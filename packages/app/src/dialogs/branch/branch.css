@@ -1,0 +1,157 @@
+/*
+ * Branch dialogs (New branch, switch prompt, Delete branch, Start a change) and the carry-over choice shared with the
+ * Branch picker (BranchPicker.md §2 "Carry-over fieldset"). Not on a board: built from the dialog language of
+ * BranchPicker / MergeStart (@gitedit/ui Modal, DialogHeader 56, DialogFooter 64). Tokens only; colour only for
+ * warnings (amber) and errors (red).
+ */
+.ge-branch-dialog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ge-branch-dialog .ge-dialog-panel__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ge-branch-dialog__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ge-branch-dialog__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ge-branch-dialog__label {
+  width: 84px;
+  flex-shrink: 0;
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-branch-dialog__row .ge-select {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-branch-dialog__row .ge-select__button {
+  width: 100%;
+  font-family: var(--ge-font-mono);
+}
+.ge-branch-dialog__now {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-branch-dialog__now .ge-mono {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-ink);
+}
+.ge-branch-dialog__lead {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-branch-dialog__lead .ge-mono,
+.ge-branch-dialog .ge-mono {
+  font-family: var(--ge-font-mono);
+  font-size: 0.92em;
+  color: var(--ge-ink);
+}
+.ge-branch-dialog__warning,
+.ge-branch-dialog__warning-text {
+  color: var(--ge-warning);
+}
+.ge-branch-dialog__warning {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-warning-border);
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-warning-bg);
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-text-strong);
+}
+.ge-branch-dialog__also {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+}
+.ge-branch-dialog__hint {
+  padding-left: 22px;
+  font-size: var(--ge-fs-120);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-text-secondary);
+}
+.ge-branch-dialog__error {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-danger);
+}
+/* The error and, when its changes are kept in a stash entry, "Put my changes back" under it. */
+.ge-branch-dialog__failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ge-branch-dialog .ge-input.is-mono {
+  font-family: var(--ge-font-mono);
+}
+
+/* Start a change: lock + lead paragraph */
+.ge-start-change__lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--ge-text-strong);
+}
+.ge-start-change__lead > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-start-change__lead p {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-start-change__lead strong {
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+
+/* Carry-over choice (BranchPicker.md §2: padding 14 20, top border, #FAFAFA, legend 12.5/600 #262626, radios 13px) */
+.ge-carry-choice--band {
+  flex-shrink: 0;
+  padding: 14px 20px;
+  border-top: 1px solid var(--ge-border-subtle);
+  background: var(--ge-surface-panel);
+}
+.ge-carry-choice__group {
+  display: flex;
+  flex-direction: column;
+}
+.ge-carry-choice .ge-radio-group__label {
+  padding: 0 0 2px;
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-strong);
+}
+.ge-carry-choice .ge-radio__label {
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-strong);
+}
+.ge-carry-choice--plain {
+  padding: 12px 14px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+}

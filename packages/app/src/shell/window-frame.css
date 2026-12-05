@@ -1,0 +1,102 @@
+/* Desktop window frame on Windows and Linux (Window frame board): no OS title bar, no menu bar. `WindowControls` sets
+   `data-window-frame="app"` on <html> and draws the window buttons in the top-right corner. */
+
+:root {
+  --ge-window-controls-width: calc(3 * var(--ge-window-button-size));
+}
+
+/* The buttons: square, one header tall (51 + the header's 1 px hairline below them), 10 px glyphs with a 1 px stroke.
+   Pointer over: #EBEBEB; Close: the OS close red with a white glyph; inactive window: grey glyphs. They sit below
+   menus and dialogs (a modal's scrim covers them, like the rest of the window). */
+.ge-window-controls {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: calc(var(--ge-z-popover) - 1);
+  display: flex;
+  height: var(--ge-window-button-size);
+  color: var(--ge-ink);
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+.ge-window-controls.is-inactive {
+  color: var(--ge-window-inactive);
+}
+.ge-window-controls__button {
+  width: var(--ge-window-button-size);
+  height: var(--ge-window-button-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  outline: none;
+}
+.ge-window-controls__button[data-hovered] {
+  background: var(--ge-surface-selected);
+}
+.ge-window-controls__button[data-pressed] {
+  background: var(--ge-surface-pressed);
+}
+.ge-window-controls__button--close[data-hovered],
+.ge-window-controls__button--close[data-pressed] {
+  background: var(--ge-window-close);
+  color: var(--ge-window-close-fg);
+}
+.ge-window-controls__button[data-focus-visible] {
+  box-shadow: inset 0 0 0 2px var(--ge-focus-color);
+}
+
+/* Drag areas: the screens' top headers (`.ge-titlebar`) move the window, a double-click maximizes. A header that
+   reaches the right edge of the window (`--end`) keeps room for the buttons, most with a divider before them
+   (`--divider`). What can be pressed in them does not drag (links, buttons, fields, the Read / Edit switch, the
+   breadcrumb). Nothing drags while a modal hides the window behind it: OS drag areas ignore stacking, so they would
+   swallow clicks on a dialog lying above them. (The shell is also inert while a branch opens; it says so with
+   `aria-busy`, and the window still moves.) */
+:root[data-window-frame='app'] .ge-titlebar--end {
+  padding-right: calc(var(--ge-window-controls-width) + 12px);
+}
+:root[data-window-frame='app'] .ge-titlebar:not(:is([inert]:not([aria-busy='true']), [aria-hidden='true']) *) {
+  -webkit-app-region: drag;
+}
+:root[data-window-frame='app']
+  .ge-titlebar
+  :is(a, button, input, select, textarea, label, [role='button'], [role='group'], [role='radiogroup'], [role='toolbar'], [tabindex], .ge-crumbs ol) {
+  -webkit-app-region: no-drag;
+}
+
+/* The breadcrumb keeps its own width, so the header between it and the actions is free to drag. */
+:root[data-window-frame='app'] .ge-titlebar .ge-crumbs ol {
+  width: fit-content;
+  max-width: 100%;
+}
+
+/* A 1 × 20 divider between the header's own actions and the window buttons. */
+:root[data-window-frame='app'] .ge-titlebar--end.ge-titlebar--divider::after {
+  content: '';
+  flex-shrink: 0;
+  width: 1px;
+  height: 20px;
+  background: var(--ge-border-subtle);
+}
+
+/* Screens without a top header (nothing selected on Changes, an empty merge): the top of the main column drags. */
+.ge-frame__drag {
+  display: none;
+}
+:root[data-window-frame='app'] .ge-frame__main:not(:has(.ge-titlebar)) > .ge-frame__drag {
+  position: fixed;
+  top: 0;
+  left: var(--ge-tree-width);
+  right: var(--ge-window-controls-width);
+  display: block;
+  height: var(--ge-window-button-size);
+  pointer-events: none;
+}
+:root[data-window-frame='app'] .ge-frame__main:not(:has(.ge-titlebar)):not(:is([inert]:not([aria-busy='true']), [aria-hidden='true']) *) > .ge-frame__drag {
+  -webkit-app-region: drag;
+}

@@ -1,0 +1,414 @@
+// `pnpm ship --channel production|beta` (D-26, D-41): deploys a release channel from this machine: the desktop
+// installers of this OS to the bucket and the website that offers them. No CI: everything is built here.
+// docs/RELEASING.md is the release process around it.
+//
+//   pnpm ship:production / pnpm ship:beta   the same as --channel production / --channel beta
+//   --dry-run       everything up to the staged website folder, without changing anything on Railway (no tag)
+//   --skip-checks   without the test suites
+//   --allow-dirty   deploy uncommitted changes (they are deployed as they are, and nothing is tagged)
+//   --any-branch    ship from another branch than the channel's
+//
+// Steps:
+//   1. Preflight: Node satisfies package.json `engines`; Railway CLI installed, logged in and linked to the project
+//      (one-time `railway login`, `railway link`); the version: production ships apps/desktop/package.json's, which
+//      docs/RELEASING.md's release commit set and docs/RELEASE_NOTES.md must have a section for (D-29); the beta ships
+//      the version its branch is named after (`beta/0.12.0-beta.3`), or the next beta (`pnpm release:version beta`).
+//      Neither may be older than the channel's newest published version. Production ships from `release/<version>` or
+//      `main`, the beta from `beta/<version>` or `develop`, both from a clean working tree (D-41).
+//   2. Checks: every suite of `pnpm test:all` (scripts/lib/tests.mjs: format, typecheck, lint, Vitest, Playwright e2e
+//      and the package suites), unless all of them passed on this very commit.
+//   3. Railway project: the bucket is created with `railway bucket create` when it is missing (IaC cannot deploy
+//      buckets yet); then `railway config plan` on .railway/railway.ts (D-24), `railway config apply` when it shows changes.
+//      Destructive changes stop the deploy (the CLI asks for --confirm-destructive, which this script never passes).
+//   4. Desktop installers: the channel's installers for this OS (scripts/lib/installer.mjs). The beta is its own app,
+//      GitEdit.md Beta (apps/desktop/scripts/release-channels.mjs).
+//   5. Bucket: uploads them (with their blockmaps and update info, D-35) to the `installers` bucket (D-25) under
+//      versioned keys (`v0.6.0/GitEdit.md-Setup.exe`, `beta/v0.7.0-beta.2/GitEdit.md-Beta-Setup.exe`), so every earlier
+//      version stays downloadable, and records version, size and checksum per version and platform in the channel's
+//      manifest there (`downloads.json`, `beta/downloads.json`), so builds uploaded from other machines (macOS, Linux)
+//      stay listed.
+//   6. Website: builds apps/website with both manifests (`VITE_DOWNLOADS`, `VITE_BETA_DOWNLOADS`), stages dist/ with
+//      the Dockerfile and nginx files in a temporary folder, adds nginx/versions.json and nginx/beta-versions.json (the
+//      published versions per platform: the redirects serve the newest and save it as GitEdit-Installer-v<version>...)
+//      and deploys it with `railway up` (prebuilt site: no repository upload, which `railway up` limits to about 45 MB,
+//      and no Node build on Railway). Either channel deploys the website of the branch it ships from.
+//   7. Smoke test: the new deployment shows the newest versions of both channels, the desktop app's update info of
+//      both (/updates/latest*.yml, /updates/beta*.yml, D-35) names the newest version and its installers download
+//      through /updates/; every production version of every installer downloads through /download/<platform>/<version>
+//      (the newest also through /download/<platform>), the newest beta through /download/beta/<platform>.
+//   8. Tag: `v<version>` on the shipped commit (annotated; push it with the release branch).
+//
+// Updates (D-35): electron-builder writes electron-updater's update info next to the installers (latest.yml on Windows,
+// latest-linux.yml for deb and rpm; the beta's beta.yml and beta-linux.yml) and a .blockmap per installer
+// (differential downloads). Step 5 uploads them under the same version folder and marks the builds in the manifest
+// (`updateInfo`, `blockmap`); step 6 writes the newest update info of each feed into the site as dist/updates/<file>,
+// its installer URLs pointing at /updates/[beta/]v<version>/<installer> (`updateInfoFor()` in nginx/download.js),
+// which nginx redirects into the bucket.
+//
+// The bucket credentials come from `railway bucket credentials` and are used in this process only.
+
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
+import download from '../apps/website/nginx/download.js';
+import { parseReleaseNotes } from '../apps/website/src/release-notes.ts';
+import { buildInstaller } from './lib/installer.mjs';
+import {
+  BUCKET,
+  bucketCredentials,
+  deploymentIds,
+  ensureBucket,
+  hasBucket,
+  railway,
+  railwayPath,
+  railwayProject,
+  readManifest,
+  readObject,
+  serviceDomain,
+  SERVICE,
+  upload,
+  waitForDeployment,
+} from './lib/railway.mjs';
+import {
+  branchProblem,
+  CHANNELS,
+  compareVersions,
+  isChannelVersion,
+  MANIFEST_KEYS,
+  newestFirst,
+  nextBetaVersion,
+  publishedVersions,
+  releaseBranch,
+  versionOfBranch,
+} from './lib/release.mjs';
+import { checkNode, desktopVersion, fail, git, gitState, pnpm, root, run, runMain, stepper } from './lib/run.mjs';
+import { ensureTestsPass, seconds } from './lib/tests.mjs';
+
+const website = join(root, 'apps/website');
+
+/** The files `apps/website/Dockerfile` copies (keep in sync with apps/website/.dockerignore); the versions files are written into the stage. */
+const IMAGE_FILES = ['Dockerfile', 'nginx.conf', 'nginx/download.js', 'dist'];
+/** Each channel's versions file in the staged image (`versionsFile` in nginx/download.js, which reads it from /etc/nginx/njs/). */
+const VERSIONS_FILES = { production: 'nginx/versions.json', beta: 'nginx/beta-versions.json' };
+
+const USAGE = 'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] (or pnpm ship:production, pnpm ship:beta)';
+
+const step = stepper('ship');
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+// The update info and blockmaps are far below 1 MB: they are shown in kB.
+const megabytes = (bytes) => (bytes < 1e6 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : `${Math.round(bytes / 1e6)} MB`);
+
+/**
+ * The release notes must list the production version being shipped (D-29): the release commit renames `## Next` to
+ * `## <version> (<date>)`. Entries still under `## Next` ship in this build without being listed, so they only warn.
+ */
+async function checkReleaseNotes(version) {
+  const releases = parseReleaseNotes(await readFile(join(root, 'docs/RELEASE_NOTES.md'), 'utf8'));
+  if (!releases.some((entry) => entry.version === version)) {
+    fail(`docs/RELEASE_NOTES.md has no section for ${version}. Rename "## Next" to "## ${version} (YYYY-MM-DD)" and add a new, empty "## Next" above it.`);
+  }
+  const next = releases.find((entry) => entry.version === null);
+  if (next && next.groups.length > 0)
+    console.log(`[ship] warning: docs/RELEASE_NOTES.md has entries under "## Next"; they ship in ${version} without being listed.`);
+}
+
+/**
+ * The version to ship: production's from apps/desktop/package.json; the beta's from its branch name, else the next
+ * beta after everything published (and tagged, for betas shipped from other machines).
+ */
+async function versionToShip(channel, branch, manifests) {
+  const production = await desktopVersion();
+  if (channel === 'production') return production;
+  const named = versionOfBranch('beta', branch);
+  if (named) {
+    if (compareVersions(named, production) <= 0) fail(`${named} is not newer than the production version ${production}; betas come before their release.`);
+    return named;
+  }
+  const tags = (await git(['tag', '--list', 'v*-beta.*'])).split('\n').map((tag) => tag.replace(/^v/, ''));
+  return nextBetaVersion(production, [...Object.keys(manifests.beta.versions), ...tags]);
+}
+
+async function sha256(path) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+/** Fetches `route` on the live site and checks it redirects to the installer `entry` describes, saved under its versioned name. */
+async function checkDownload(origin, route, id, entry, channel) {
+  const redirect = await fetch(origin + route, { redirect: 'manual' });
+  const location = redirect.headers.get('location');
+  if (redirect.status === 503) {
+    fail(
+      `${route} answered 503: the website's DOWNLOADS_* variables are empty. If the bucket was created after them, ` +
+        'save them again (railway variable set, values as in .railway/railway.ts) and run pnpm ship again.',
+    );
+  }
+  if (redirect.status !== 302 || !location) fail(`${route} answered ${redirect.status} instead of redirecting to the bucket.`);
+  const key = download.objectFor(id, entry.version, channel);
+  if (decodeURIComponent(new URL(location).pathname) !== `/${key}`) fail(`${route} leads to ${new URL(location).pathname} instead of /${key}.`);
+  const name = download.fileNameFor(id, entry.version, channel);
+  if (new URL(location).searchParams.get('response-content-disposition') !== `attachment; filename="${name}"`) fail(`${route} does not name the file ${name}.`);
+  const file = await fetch(location, { headers: { range: 'bytes=0-0' } });
+  await file.body?.cancel();
+  const total = Number(file.headers.get('content-range')?.split('/')[1] ?? file.headers.get('content-length'));
+  if (!file.ok || total !== entry.size) fail(`${route} leads to ${file.status} with ${total} bytes instead of ${entry.size}.`);
+  console.log(`[ship] ${route} -> ${key}, saved as ${name} (${megabytes(total)})`);
+}
+
+/** Polls `path` on the live site until it contains every text in `expected` (the new deployment may take a moment to serve). */
+async function waitForPage(origin, path, expected) {
+  let page = '';
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const response = await fetch(origin + path);
+    page = response.ok ? await response.text() : '';
+    if (page && expected.every((text) => page.includes(text))) return;
+    await sleep(5000);
+  }
+  if (!page) fail(`${origin}${path} does not answer.`);
+  for (const text of expected) if (!page.includes(text)) fail(`${origin}${path} does not show "${text}" yet.`);
+}
+
+/**
+ * The update feeds with update info in the bucket: `[{ channel, file, version }]`, the newest version of each of
+ * `latest.yml`, `latest-linux.yml`, `beta.yml`, `beta-linux.yml` whose builds carry that file (D-35, D-41).
+ */
+function updateFeeds(manifests) {
+  const feeds = [];
+  for (const channel of CHANNELS) {
+    for (const [file, ids] of Object.entries(download.CHANNELS[channel].updateInfo)) {
+      const manifest = manifests[channel];
+      const version = newestFirst(manifest).find((v) => ids.some((id) => manifest.versions[v][id]?.updateInfo === file));
+      if (version) feeds.push({ channel, file, version });
+    }
+  }
+  return feeds;
+}
+
+/**
+ * Writes the newest update info of every feed into the staged site (`dist/updates/<file>`), its installers pointing at
+ * /updates/[beta/]v<version>/<installer>. `local` holds this run's files by name (not uploaded in a dry run).
+ */
+async function writeUpdateInfo(credentials, manifests, siteDir, channel, local) {
+  for (const feed of updateFeeds(manifests)) {
+    const mine = feed.channel === channel ? local.get(feed.file) : undefined;
+    let text = mine?.version === feed.version ? mine.text : null;
+    if (text === null && credentials) {
+      text = await readObject(credentials, `${download.CHANNELS[feed.channel].prefix}v${feed.version}/${feed.file}`);
+      if (text === null) fail(`v${feed.version}/${feed.file} is missing in the bucket.`);
+    }
+    if (text === null) continue;
+    await mkdir(join(siteDir, 'updates'), { recursive: true });
+    await writeFile(join(siteDir, 'updates', feed.file), download.updateInfoFor(text, feed.version, feed.channel));
+    console.log(`[ship] /updates/${feed.file}: ${feed.version}`);
+  }
+}
+
+/** The desktop updater's view (D-35): each feed names its newest version, whose installers download under /updates/. */
+async function checkUpdates(origin, manifests) {
+  for (const { channel, file, version } of updateFeeds(manifests)) {
+    const { prefix, updateInfo } = download.CHANNELS[channel];
+    await waitForPage(origin, `/updates/${file}`, [`version: ${version}`, `${prefix}v${version}/`]);
+    for (const id of updateInfo[file]) {
+      const entry = manifests[channel].versions[version][id];
+      if (!entry) continue;
+      const key = download.objectFor(id, version, channel);
+      const redirect = await fetch(`${origin}/updates/${key}`, { redirect: 'manual' });
+      const location = redirect.headers.get('location');
+      if (redirect.status !== 302 || !location || decodeURIComponent(new URL(location).pathname) !== `/${key}`)
+        fail(`/updates/${key} answered ${redirect.status} instead of redirecting to the bucket.`);
+      const installer = await fetch(location, { headers: { range: 'bytes=0-0' } });
+      await installer.body?.cancel();
+      const total = Number(installer.headers.get('content-range')?.split('/')[1] ?? installer.headers.get('content-length'));
+      if (!installer.ok || total !== entry.size) fail(`/updates/${key} leads to ${installer.status} with ${total} bytes instead of ${entry.size}.`);
+      console.log(`[ship] /updates/${file} -> /updates/${key} (${megabytes(total)})`);
+    }
+  }
+}
+
+/**
+ * The landing page shows the newest production version of every platform and the newest beta in its Beta box; the
+ * release notes link every production version. The newest builds download through /download/<platform> and
+ * /download/beta/<platform>, every production build of every version through /download/<platform>/<version>.
+ */
+async function smokeTest(origin, manifests) {
+  const latest = publishedVersions(manifests.production);
+  const betas = publishedVersions(manifests.beta);
+  const versions = [...Object.values(latest), ...Object.values(betas)].map(([version]) => `Version ${version}`);
+  await waitForPage(origin, '/', [...new Set(versions), ...Object.keys(betas).map((id) => `href="/download/beta/${id}"`)]);
+  const builds = newestFirst(manifests.production).flatMap((version) =>
+    Object.entries(manifests.production.versions[version]).map(([id, entry]) => ({ id, version, entry })),
+  );
+  await waitForPage(
+    origin,
+    '/release-notes',
+    builds.map(({ id, version }) => `href="/download/${id}/${version}"`),
+  );
+  await checkUpdates(origin, manifests);
+  for (const [id, [version]] of Object.entries(latest))
+    await checkDownload(origin, `/download/${id}`, id, manifests.production.versions[version][id], 'production');
+  for (const { id, version, entry } of builds) await checkDownload(origin, `/download/${id}/${version}`, id, entry, 'production');
+  for (const [id, [version]] of Object.entries(betas)) {
+    const entry = manifests.beta.versions[version][id];
+    await checkDownload(origin, `/download/beta/${id}`, id, entry, 'beta');
+    await checkDownload(origin, `/download/beta/${id}/${version}`, id, entry, 'beta');
+  }
+}
+
+/** Tags the shipped commit `v<version>` (annotated); an existing tag is kept, with a warning when it names another commit. */
+async function tagRelease(channel, version, commit) {
+  const tag = `v${version}`;
+  if (await git(['tag', '--list', tag])) {
+    const tagged = await git(['rev-list', '-n', '1', tag]);
+    if (tagged !== commit) console.log(`[ship] warning: the tag ${tag} already names ${tagged.slice(0, 7)}, not ${commit.slice(0, 7)}; it is left as it is.`);
+    return;
+  }
+  await run('git', ['tag', '-a', tag, '-m', `${PRODUCT_NAMES[channel]} ${version}`, commit]);
+  console.log(`[ship] tagged ${tag}; push it with the release branch (git push origin ${tag}).`);
+}
+
+async function main() {
+  const started = Date.now();
+  const { values } = parseArgs({
+    options: {
+      channel: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      'skip-checks': { type: 'boolean', default: false },
+      'allow-dirty': { type: 'boolean', default: false },
+      'any-branch': { type: 'boolean', default: false },
+    },
+  });
+  const { channel } = values;
+  if (!CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
+  const dryRun = values['dry-run'];
+  await checkNode();
+  const state = await gitState();
+
+  step(`Preflight: ${PRODUCT_NAMES[channel]} (${channel}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`);
+  const project = await railwayProject();
+  console.log(`[ship] Railway project ${project.name} (${project.id}), CLI ${railwayPath()}`);
+  if (!existsSync(join(root, '.railway/node_modules/railway'))) await pnpm(['--dir', '.railway', 'install', '--frozen-lockfile']);
+  let credentials = (await hasBucket()) ? await bucketCredentials() : null;
+  const manifests = { production: await readManifest(credentials, 'production'), beta: await readManifest(credentials, 'beta') };
+  const version = await versionToShip(channel, state.branch, manifests);
+  if (!isChannelVersion(channel, version)) fail(`${version} is not a ${channel} version.`);
+  const newest = newestFirst(manifests[channel])[0];
+  if (newest && compareVersions(version, newest) < 0)
+    fail(`${version} is older than ${newest}, the newest published ${channel} version: installed copies would not update to it.`);
+  console.log(`[ship] version ${version}${newest ? ` (newest published: ${newest})` : ' (the first of its channel)'}`);
+  if (channel === 'production') await checkReleaseNotes(version);
+  // A dry run only warns, so the whole deploy can be tried from any branch.
+  const problems = [];
+  const problem = branchProblem(channel, state.branch, version);
+  if (problem && !values['any-branch'])
+    problems.push(`${problem} Create it with: git switch -c ${releaseBranch(channel, version)} origin/develop (or pass --any-branch).`);
+  if (state.dirty && !values['allow-dirty'])
+    problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
+  if (state.dirty && values['allow-dirty'])
+    console.log('[ship] warning: the working tree has uncommitted changes; they are deployed as they are and nothing is tagged.');
+  for (const text of problems) console.log(`[ship] ${dryRun ? 'warning' : 'error'}: ${text}`);
+  if (problems.length > 0 && !dryRun) fail(problems.length === 1 ? problems[0] : 'See the errors above.');
+
+  if (values['skip-checks']) step('Checks skipped (--skip-checks)');
+  else {
+    step('Checks: every suite of pnpm test:all');
+    await ensureTestsPass(state, 'ship');
+  }
+
+  step('Railway project (the bucket and .railway/railway.ts)');
+  // Bucket first: Railway resolves a reference variable when it is saved, so the service's ${{installers.*}}
+  // references stay empty if IaC writes them before the bucket exists.
+  const bucketReady = await ensureBucket(dryRun);
+  if (bucketReady && !credentials) credentials = await bucketCredentials();
+  const plan = await railway(['config', 'plan', '--detailed-exit-code'], { okCodes: [0, 2] });
+  if (plan.code === 2 && !dryRun) await railway(['config', 'apply', '--yes']);
+
+  step(`Desktop installers: ${PRODUCT_NAMES[channel]} ${version}`);
+  const { installers, updateInfo } = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined });
+
+  step(`Bucket "${BUCKET}": ${channel === 'beta' ? 'beta/' : ''}v${version}/`);
+  const { prefix, updateInfo: feeds } = download.CHANNELS[channel];
+  const manifest = manifests[channel];
+  /** This run's update info by file name (D-35), for the site even when a dry run uploads nothing. */
+  const local = new Map();
+  for (const [file, path] of updateInfo) local.set(file, { version, text: await readFile(path, 'utf8') });
+  const send = async (key, path) => {
+    const { size } = await stat(path);
+    if (dryRun) return console.log(`[ship] would upload ${key} (${megabytes(size)})`);
+    const uploadStarted = Date.now();
+    console.log(`[ship] uploading ${key} (${megabytes(size)})…`);
+    await upload(credentials ?? fail(`The bucket "${BUCKET}" is missing.`), key, path);
+    console.log(`[ship] uploaded ${key} in ${seconds(Date.now() - uploadStarted)}`);
+  };
+  for (const { id, path, blockmap } of installers) {
+    const key = download.objectFor(id, version, channel);
+    const file = Object.keys(feeds).find((name) => feeds[name].includes(id) && updateInfo.has(name));
+    (manifest.versions[version] ??= {})[id] = {
+      version,
+      size: (await stat(path)).size,
+      sha256: await sha256(path),
+      commit: state.short,
+      uploadedAt: new Date().toISOString(),
+      ...(file ? { updateInfo: file } : {}),
+      ...(blockmap ? { blockmap: true } : {}),
+    };
+    await send(key, path);
+    if (blockmap) await send(`${key}.blockmap`, blockmap);
+  }
+  for (const [file, path] of updateInfo) await send(`${prefix}v${version}/${file}`, path);
+  if (!dryRun) await upload(credentials, MANIFEST_KEYS[channel], Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
+  for (const shipped of newestFirst(manifest)) {
+    for (const [id, entry] of Object.entries(manifest.versions[shipped]))
+      console.log(`[ship] ${shipped} ${id}: ${megabytes(entry.size)} (${entry.commit}, ${entry.uploadedAt})`);
+  }
+
+  step('Website');
+  await pnpm(['--filter', '@gitedit/website', 'build'], {
+    env: { ...process.env, VITE_DOWNLOADS: JSON.stringify(manifests.production), VITE_BETA_DOWNLOADS: JSON.stringify(manifests.beta) },
+  });
+  const stage = await mkdtemp(join(tmpdir(), 'gitedit-website-'));
+  try {
+    for (const file of IMAGE_FILES) await cp(join(website, file), join(stage, file), { recursive: true });
+    // The redirects serve the newest of these and name each download after its version (GitEdit-Installer-v0.3.0.exe, nginx/download.js).
+    for (const name of CHANNELS) await writeFile(join(stage, VERSIONS_FILES[name]), JSON.stringify(publishedVersions(manifests[name]), null, 2) + '\n');
+    // electron-updater's update info of the newest version per feed (D-35, D-41).
+    await writeUpdateInfo(credentials, manifests, join(stage, 'dist'), channel, local);
+    if (dryRun) {
+      console.log(`[ship] staged ${stage}; try it with: docker build -t gitedit-website "${stage}"`);
+      console.log(`\n[ship] dry run of ${PRODUCT_NAMES[channel]} ${version} done: nothing on Railway was changed, nothing was tagged.`);
+      return;
+    }
+    const before = await deploymentIds();
+    await railway([
+      'up',
+      stage,
+      '--path-as-root',
+      '--service',
+      SERVICE,
+      '--ci',
+      '--message',
+      `${PRODUCT_NAMES[channel]} ${version} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`,
+    ]);
+    if (!(await serviceDomain())) await railway(['domain', '--service', SERVICE, '--json'], { capture: true });
+    const deployment = await waitForDeployment(before);
+    console.log(`[ship] deployment ${deployment.id} is live`);
+  } finally {
+    if (!dryRun) await rm(stage, { recursive: true, force: true });
+  }
+
+  step('Smoke test');
+  const origin = `https://${(await serviceDomain()) ?? fail('The website service has no domain.')}`;
+  await smokeTest(origin, manifests);
+
+  if (!state.dirty) {
+    step('Tag');
+    await tagRelease(channel, version, state.commit);
+  }
+  console.log(`\n[ship] ${PRODUCT_NAMES[channel]} ${version} done in ${seconds(Date.now() - started)}: ${origin}`);
+}
+
+runMain('ship', main);

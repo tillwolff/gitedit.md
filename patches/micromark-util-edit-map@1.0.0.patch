@@ -1,0 +1,35 @@
+diff --git a/dev/index.js b/dev/index.js
+index ea19c4844ace45a23c45c25b9a3794230538383d..0839113cdeb0fa8f7f80589702a48b487bad2371 100644
+--- a/dev/index.js
++++ b/dev/index.js
+@@ -129,9 +129,10 @@ export class EditMap {
+       events.length = this.map[index][0]
+     }
+ 
+-    vecs.push(events.slice())
+-    events.length = 0
+-
++    // GitEdit.md patch: `events` now holds everything before the first change,
++    // which stays where it is. Copying it out and back in made every consume
++    // cost the whole document (the document tokenizer consumes once per closed
++    // container and per lazy line), so parsing was quadratic in the length.
+     let slice = vecs.pop()
+ 
+     while (slice) {
+diff --git a/index.js b/index.js
+index 5ddf22c742d46cb5a8c2642320bf917632e56ab7..3a621310bbd60618f976eb4f42b2c802041473ad 100644
+--- a/index.js
++++ b/index.js
+@@ -124,8 +124,10 @@ export class EditMap {
+       // Truncate rest.
+       events.length = this.map[index][0];
+     }
+-    vecs.push(events.slice());
+-    events.length = 0;
++    // GitEdit.md patch: `events` now holds everything before the first change,
++    // which stays where it is. Copying it out and back in made every consume
++    // cost the whole document (the document tokenizer consumes once per closed
++    // container and per lazy line), so parsing was quadratic in the length.
+     let slice = vecs.pop();
+     while (slice) {
+       for (const element of slice) {

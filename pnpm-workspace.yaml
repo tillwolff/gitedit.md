@@ -1,0 +1,62 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Lifecycle scripts are blocked by default (IMPLEMENTATION 3.11 "Supply chain").
+# Only these packages may run install scripts.
+allowBuilds:
+  electron: true
+  esbuild: true
+  "@parcel/watcher": true
+  electron-winstaller: true
+  dmg-license: true
+  # The Copilot SDK's koffi (native FFI) serves only its experimental in-process transport, which GitEdit never uses
+  # (D-42; the host bundle stubs it): its install script stays off.
+  koffi: false
+
+# Install the per-CPU optional packages (prebuilt native binaries) for x64 and arm64, not only for this machine's CPU:
+# the Windows and macOS installers contain an x64 and an arm64 app, and each needs its own @parcel/watcher binary
+# (apps/desktop/scripts/stage-native.mjs; a test checks this list against electron-builder.yml).
+supportedArchitectures:
+  os: [current]
+  cpu: [x64, arm64]
+
+# One copy of React and ProseMirror/CodeMirror core in the whole graph.
+dedupePeerDependents: true
+
+# New package versions are installed only once they are a day old (IMPLEMENTATION 3.11 "Supply chain"). This is
+# pnpm 11's default; it is set here so the policy is visible and survives a change of default. Versions listed below
+# were let through deliberately.
+minimumReleaseAge: 1440
+
+minimumReleaseAgeExclude:
+  - '@vitest/coverage-v8@5.0.3'
+  - '@vitest/mocker@5.0.3'
+  - '@vitest/spy@5.0.3'
+  - electron@44.5.1
+  - ignore@7.0.11
+  - katex@0.18.10
+  - vitest@5.0.3
+
+# pdf.js (@gitedit/preview) renders PDF pages in the renderer's canvas; its optional Node canvas (prebuilt native
+# binaries) is never used, so it is not installed.
+ignoredOptionalDependencies:
+  - '@napi-rs/canvas'
+  # The GitHub Copilot runtime (D-42) is downloaded on first sign-in, pinned in apps/desktop/src/host/ai-runtimes.json,
+  # so the SDK's per-platform runtime packages (about 70 MB each) are not installed.
+  - '@github/copilot-sdk-darwin-arm64'
+  - '@github/copilot-sdk-darwin-x64'
+  - '@github/copilot-sdk-linux-arm64'
+  - '@github/copilot-sdk-linux-x64'
+  - '@github/copilot-sdk-linuxmusl-arm64'
+  - '@github/copilot-sdk-linuxmusl-x64'
+  - '@github/copilot-sdk-win32-arm64'
+  - '@github/copilot-sdk-win32-x64'
+
+# Fixes in dependencies that upstream has not released yet (`pnpm patch`, files in patches/). Drop an entry once a
+# release contains the fix.
+# - micromark-util-edit-map 1.0.0: `EditMap.consume` copied every event of the document out and back in, and micromark
+#   consumes once per closed container and per lazy line, so parsing a page took time quadratic in its length (a
+#   50,000-line page 12 s). The patch leaves the events before the first change where they are.
+patchedDependencies:
+  micromark-util-edit-map@1.0.0: patches/micromark-util-edit-map@1.0.0.patch

@@ -1,0 +1,8 @@
+# Docker build context for apps/website/Dockerfile (D-26): only what the image copies. `pnpm ship` stages the same
+# files, so a local `docker build apps/website` and the Railway build see the same context.
+*
+!dist/
+!nginx.conf
+!nginx/download.js
+!nginx/versions.json
+!nginx/beta-versions.json

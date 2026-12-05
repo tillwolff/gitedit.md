@@ -1,0 +1,25 @@
+{
+  "name": "@gitedit/drawio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "draw.io integration: diagram file formats, DrawioNormalizer, the iframe client (JSON embed protocol), entry page + shim, fetch/prune script.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./dom": "./src/dom/index.ts",
+    "./webapp": {
+      "types": "./scripts/webapp.d.mts",
+      "default": "./scripts/webapp.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "fetch": "node scripts/fetch.mjs",
+    "update-ai-references": "node scripts/ai-references.mjs"
+  },
+  "dependencies": {
+    "@gitedit/platform": "workspace:*"
+  }
+}

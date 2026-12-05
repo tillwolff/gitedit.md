@@ -1,0 +1,98 @@
+# electron-builder 26 configuration (IMPLEMENTATION 3.1 "Packaging", Q-03). Built on a maintainer's machine by `pnpm ship`
+# (D-26), which uploads the installers to the installers bucket. The artifact names are version-free and equal the
+# bucket keys (OBJECTS in apps/website/nginx/download.js), so the upload needs no renaming.
+# appId is also the Windows AppUserModelID of the shortcuts the installer creates; main sets the same ID (APP_ID in
+# src/shared/constants.ts, checked by a test) so the running app groups with a pinned taskbar shortcut.
+appId: md.gitedit.desktop
+productName: GitEdit.md
+copyright: Copyright © 2026 Till Wolff and GitEdit.md contributors
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - '!dist/**/*.map'
+  - '!dist/native/**'
+  - '!dist/render-sandbox-dev/**'
+  - '!dist/office-viewer-dev/**'
+  # The GitHub Copilot SDK is bundled into dist/host (D-42), its koffi import stubbed: it is a devDependency, and these
+  # keep its tree out of app.asar (koffi's native @koromix/koffi-<os>-<arch> FFI binaries above all) should it ever be
+  # listed under "dependencies" again.
+  - '!**/node_modules/@github/**'
+  - '!**/node_modules/koffi/**'
+  - '!**/node_modules/@koromix/**'
+  # @parcel/watcher's prebuilt binary package, staged by scripts/stage-native.mjs (pnpm keeps it out of reach).
+  - from: dist/native/node_modules
+    to: node_modules
+asar: true
+# The licence texts of what the app includes (THIRD-PARTY-NOTICES.txt and more, written by scripts/build.mjs) also go next to the
+# app as plain files (resources/licenses), so they can be read without unpacking app.asar. Electron's and Chromium's
+# (LICENSE.electron.txt, LICENSES.chromium.html) are added by electron-builder.
+extraResources:
+  - from: dist/licenses
+    to: licenses
+# @parcel/watcher is N-API with prebuilt binaries per platform (@parcel/watcher-<os>-<arch>): nothing to rebuild.
+npmRebuild: false
+asarUnpack:
+  - '**/node_modules/@parcel/watcher*/**'
+# Workspace packages are bundled by Vite (dist/main, dist/preload, dist/host, dist/renderer, dist/render-sandbox);
+# only the native runtime dependency (@parcel/watcher) ships as node_modules (package.json "dependencies"; a test checks
+# that it is the only one). Everything else the bundles use is a devDependency.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+# No `protocols:` entry: main does not handle `gitedit://` links yet. Register the scheme only together with a main-side
+# handler that validates the URL and asks before opening or cloning anything (deep links, FR-DIFF-13).
+# Updates (D-35): electron-updater reads latest.yml (Windows) / latest-linux.yml from the website's /updates/. With this
+# entry electron-builder writes resources/app-update.yml (the feed the app reads) and, for deb and rpm,
+# resources/package-type, and puts latest*.yml next to the installers; `pnpm ship` uploads them and serves the newest
+# under /updates/ (scripts/ship.mjs). Nothing is published by electron-builder itself (`--publish never`). The URL is
+# WEBSITE_URL in src/shared/constants.ts plus /updates (a test checks it).
+# Windows updates download only the changed blocks of the installer (differential, against the .blockmap of the
+# installed version). The bucket answers a request for several ranges at once with 416, so electron-updater would fall
+# back to the full installer every time; one range per request works.
+publish:
+  provider: generic
+  url: https://website-production-1a7d.up.railway.app/updates
+  useMultipleRangeRequest: false
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+  # Signing via Azure Artifact Signing or SignPath OSS (Q-03) is not set up yet: the installer is unsigned.
+nsis:
+  artifactName: GitEdit.md-Setup.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  # Keeps the shortcuts and the taskbar pin when installing over an older version (the reason is in the file).
+  include: build/installer.nsh
+dmg:
+  artifactName: GitEdit.md-${arch}.${ext}
+mac:
+  icon: build/icon.icns
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+  hardenedRuntime: true
+  notarize: false
+linux:
+  icon: build/icons
+  category: Development
+  target:
+    - deb
+    - rpm
+  maintainer: GitEdit.md contributors
+# ${arch} is amd64 for deb and x86_64 for rpm.
+deb:
+  artifactName: gitedit-md_${arch}.${ext}
+rpm:
+  artifactName: gitedit-md.${arch}.${ext}

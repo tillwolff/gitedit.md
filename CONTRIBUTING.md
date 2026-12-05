@@ -1,0 +1,233 @@
+# Contributing to GitEdit.md
+
+This repository is a pnpm + Turborepo monorepo. The product is specified in [REQUIREMENTS.md](docs/specs/REQUIREMENTS.md)
+(what) and [IMPLEMENTATION.md](docs/specs/IMPLEMENTATION.md) (how), decisions are recorded in [docs/decisions](docs/decisions/README.md); the MVP screens are specified by the GitEdit MVP design
+boards and their written specs (`design-specs/<Board>.md`), which the maintainer keeps privately and hands out with each
+task. Without them, follow the existing screens and the gallery of designed states (`pnpm dev:web`, then `#/gallery`).
+Requirement IDs
+(`FR-TREE-05`, `NFR-07`, ...) are stable: reference them in code comments, tests and commit messages.
+
+## Setup
+
+Requirements: Node 22.18 or newer (the desktop build scripts import `.ts` configs, which needs Node's type stripping
+on by default; Babel 8 for the React Compiler needs it too), pnpm 11 (Corepack: `corepack enable`), git 2.40 or newer.
+
+```sh
+pnpm install          # once; installs every dependency of every package, downloads the Electron binary and the spelling dictionaries
+```
+
+**Dependencies are locked.** Add a new one only when nothing installed does the job, and only common, well-maintained
+and trustworthy libraries (widely used, an active upstream, no install scripts unless unavoidable): `pnpm add` in the
+package that needs it, and name the package, its version and the reason in the pull request and the commit message so
+the maintainers know. Internal packages export their TypeScript sources (`exports` point at `src/*.ts`), so there is
+no build step between packages.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `pnpm dev` | Desktop app: renderer Vite dev server on **http://127.0.0.1:5318** + Electron. Renderer hot-reloads; restart for main/preload/host changes. |
+| `pnpm dev:website` | The landing page (`apps/website`) on **http://127.0.0.1:5319**. Docker image: see `apps/website/README.md`. |
+| `node tools/website-screenshots.mjs` | Regenerates the landing page's screenshots (`apps/website/public/screenshots/`) from the running `pnpm dev:web`, light and dark. See `apps/website/README.md` "Screenshots". |
+| `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |
+| `pnpm build` | `turbo run build` (desktop: `apps/desktop/dist/{main,preload,host,renderer}`) |
+| `pnpm typecheck` | `turbo run typecheck` (`tsc` per package; desktop checks main and renderer configs) |
+| `pnpm test` | all Vitest projects once (`vitest run`) |
+| `pnpm --filter @gitedit/<pkg> test` | one package's tests |
+| `pnpm vitest --project <pkg>` | the same through the root workspace (watch mode; add `run` for once), e.g. `pnpm vitest run --project text` |
+| `pnpm lint` | oxlint (correctness errors fail; layering rules via `no-restricted-imports`; `import/no-cycle`) |
+| `pnpm format` / `pnpm format:check` | oxfmt (Markdown, fixtures and `docs/` are excluded) |
+| `pnpm e2e` | builds the desktop app, then Playwright: `web` (dev:web) and `electron` (the built app; see `apps/e2e/README.md`) |
+| `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
+| `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`; lists every failure (`--bail`, `--only lint,test`) |
+| `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
+| `pnpm ship:beta` / `pnpm ship:production` | releases a channel from this machine (D-26, D-41): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
+
+Playwright needs its Chromium once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
+
+Spelling dictionaries: `pnpm install` (root `postinstall`, `scripts/ensure-dictionaries.mjs`) and
+`pnpm --filter @gitedit/spell run fetch` download the pinned dictionaries into `packages/spell/vendor/` (git-ignored)
+and verify their size and SHA-256: en-US, which ships with the app (the desktop build fetches it too), plus en-GB,
+de-DE, de-AT and de-CH for the spell and checks tests. Offline, the postinstall only warns, and the tests that need a
+missing dictionary fail with the fetch command in the message; `GITEDIT_SKIP_DICTIONARIES=1` skips the postinstall.
+
+Sample data: `node tools/fixture-repo/create.mjs <dest> [--state changes|clean|merge-ready|merging] [--pages N]`
+creates a git repository that matches the design boards (see `tools/fixture-repo/README.md`; output in
+`tools/fixture-repo/out/` is git-ignored).
+
+## Repository layout and ownership
+
+Top level (D-21): `docs/` holds specs and decision records, `apps/` everything that is run or shipped (apps and
+the end-to-end suites that drive them), `packages/` reusable `@gitedit/*` libraries. `tools/` and `scripts/` hold
+development helpers that are not workspace packages.
+
+Each package has a README with its responsibilities, layering rules, owned requirement IDs and a TODO checklist.
+**Work only inside the package (or app folder) you own**; contract changes in another package go through its owner.
+
+| Package | Responsibilities | Requirement IDs |
+| --- | --- | --- |
+| `packages/platform` | PAL interfaces, errors, events/observables, tasks, `RelPath` helpers (implemented) | NFR-10, NFR-12, NFR-05 (draft contract) |
+| `packages/platform-node` | Node fs (atomic writes, long paths), `@parcel/watcher`, process runner, app data/drafts | FR-REPO-09, FR-GIT-11..13, NFR-05, NFR-10 |
+| `packages/platform-electron` | preload bridge contract (port purposes, including the checks worker's), `HostApi`/`MainApi`, CSP builder, `app://`/`gitedit-asset://`/`gitedit-render://`, hardening, renderer PAL proxies | NFR-07, NFR-08, FR-MD-07, FR-MD-08, FR-REPO-12 |
+| `packages/rpc` | typed birpc over every port type, errors, cancellation, transfer, events (implemented) | NFR-03, NFR-07 |
+| `packages/text` | byte <-> text codec, edits, offsets, hashes (implemented) | FR-EDIT-02, FR-EDIT-16, NFR-10 |
+| `packages/markdown` | micromark/mdast config, block index, source maps, front matter, raw-syntax detectors | FR-MD-01..03, 05, 11, FR-EDIT-14, FR-LINK-02/03, FR-TREE-03, NFR-01 |
+| `packages/md-bridge` | ProseMirror schema/projection, format-preserving printer, canonical document, canonical ranges → WYSIWYG ranges (problem underlines) | FR-EDIT-02, 03, 14, 15, 16, FR-LINT-02, FR-CHECK-07, NFR-01 |
+| `packages/editor` | WYSIWYG + Source modes, input rules, slash menu, tables, paste, find/replace, problem underlines and card | FR-EDIT-01, 04..12, 14, 15, 17..19, FR-MD-06, FR-CHECK-07, NFR-03, NFR-11 |
+| `packages/render` | mdast -> hast -> HTML blocks, sanitize, Shiki, KaTeX, Mermaid sandbox, DOM commit, click-to-load for images from other websites | FR-MD-01..10, 12, NFR-03, NFR-07, NFR-08 |
+| `packages/drawio` | draw.io: diagram formats, `DrawioNormalizer`, JSON embed protocol, `DrawioClient` (iframe), `DrawioRenderer` (hidden render instance), entry page + shim, fetch/prune of the pinned webapp (D-17, D-27) | FR-DIO-01..08, NFR-07 |
+| `packages/preview` | read-only file previews (D-40): file types by name, CSV/TSV, Excel and PowerPoint readers over fflate, Word through mammoth (simple view, text), code through the pages' Shiki, the table compare; `./dom` draws PDF pages with pdf.js; `./viewer` is the protocol of the Word and PowerPoint viewer frame, `src/viewer/` its page (docx-preview, pptx-renderer; built with `vite.viewer.config.mjs`) | FR-ASSET-12..14 |
+| `packages/diff` | rendered + source diff engines, view models, merge-conflict model | FR-DIFF-03..11, FR-GIT-07, NFR-04 |
+| `packages/git` | `GitEngine`/`Repo` contracts, CLI driver, parsers, finding and checking the git program, provider types | FR-REPO-01/02, FR-GIT-01..15, FR-DIFF-01/03/12 |
+| `packages/workspace` | config, page tree, link index, `WorkspaceEdit` planner/applier/undo (also the `textEdits` of Checks fixes), assets, watch pipeline, drafts of earlier versions | FR-REPO-04..09, FR-TREE-01..15, FR-LINK-01..03, FR-ASSET-01..11, FR-GIT-09, FR-CHECK-08/09, NFR-02, NFR-05 |
+| `packages/search` | quick-open matcher; full-text index (D-32) | FR-LINK-01, FR-EDIT-10, FR-SRCH-01, NFR-02 |
+| `packages/spell` | our own Hunspell-compatible spell engine (affixes, compounds, casing, suggestions, diacritic folding for English), tokenizer, pinned dictionary catalogue, fetch of the bundled en-US dictionary and the test set (D-33) | FR-CHECK-12..15, FR-EDIT-17 |
+| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, FR-LINK-03/04 |
+| `packages/ai` | AI core (D-34): the shared tool set and `runTool`, scope policy, agent loop with limits and compaction, provider request/stream formats, prompts | FR-AI-08, 10..12, 14, 15, 17..20, 23..26, 31..33, 38, 42, 43 |
+| `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
+| `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
+| `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
+| `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
+| `apps/e2e` | Playwright suites (web + Electron) | NFR-13 |
+| `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
+
+Inside `packages/app`, screens are owned per folder (`src/screens/<screen>/`); see `packages/app/README.md`.
+
+## Layering
+
+```text
+apps/desktop ─────────────► everything
+app ──► ui, editor, render, diff, drawio, preview, checks, spell, workspace, git, search, markdown, md-bridge, text, rpc, platform
+editor ──► md-bridge, markdown, text, platform            (DOM)
+ui ──► react, react-aria-components                        (DOM, no domain packages)
+render, diff ──► markdown, text, platform                  (root entries DOM-free; ./dom, ./codemirror use the DOM)
+drawio ──► platform                                         (root entry DOM-free; ./dom uses the DOM)
+checks ──► spell, workspace, markdown, text, platform      (DOM-free, Node-free; rules see only a SpellingEngine)
+preview ──► render, text, platform                         (root entry DOM-free; ./dom (pdf.js) and src/viewer/ (the frame) use the DOM)
+workspace ──► git (types), markdown, text, platform        (DOM-free, Node-free)
+git, search, md-bridge, markdown ──► text, platform        (DOM-free, Node-free)
+spell ──► platform                                         (DOM-free, Node-free)
+text, rpc ──► platform                                     platform ──► nothing
+platform-node ──► platform, text, node:*                   platform-electron ──► platform, rpc, git (types), electron
+```
+
+- Only `ui`, `app`, `editor` and the `./dom`/`./codemirror` entries touch the DOM.
+- Only `platform-node`, `platform-electron` and `apps/desktop` touch `node:*` or `electron`.
+- Domain packages never import `react`, `@gitedit/app` or `@gitedit/ui`.
+- No import cycles (`import/no-cycle` is an error). `pnpm lint` enforces the import rules above.
+- Workers: domain work runs in the workspace worker (`workspace`, `search`, `git` calls), the markdown worker
+  (`render`, `diff`) and the checks worker (`checks`, `spell`; D-33); the renderer main thread renders UI only. The
+  host does all network work for Checks (dictionary downloads, external link checks).
+
+## Conventions
+
+**Paths.** Every path in contracts is a `RelPath` (`@gitedit/platform`): repository-relative, POSIX `/`, NFC, no
+`./`, no `..`, no trailing slash, on-disk case; `''` is the repository root. Convert input with `toRelPath()`;
+compare with `comparePathKey()` (respects `FsCaps.caseSensitive`). Absolute host paths appear only where the
+contract says so (folder inspection, init, clone, reveal).
+
+**Text and offsets.** Bytes become text only through `@gitedit/text` `decode()`, text becomes bytes only through
+`encode(text, encoding)`. Canonical text has no BOM and only `\n`. **Every offset is a UTF-16 offset into canonical
+text** (CodeMirror and micromark convention). Edits are `TextEdit { from, to, insert }`; map positions with
+`mapOffset`/`mapRange`, map encodings with `mapEncoding`. Untouched bytes must never change (FR-EDIT-02).
+
+**Errors.** Throw `GitEditError(code, message, { retryable, details, cause })` with a code from `ErrorCode`.
+Messages are user-readable English sentences. Do not throw strings or bare `Error`s across package boundaries.
+Errors survive RPC (`serializeError`/`deserializeError`). The UI maps codes to guided actions in
+`packages/app/src/services/errors.ts`; add a mapping whenever you add a code. Unfinished functions call
+`notImplemented('<package>.<function>')`, which throws `NOT_IMPLEMENTED`.
+
+**Tasks and cancellation.** Anything that can take longer than ~100 ms or touch the network returns a `Task<T>`
+(`runTask(title, executor)`) or accepts an `AbortSignal` as its last option. Cancellation is cooperative: check
+`throwIfAborted(signal)`, pass the signal down, kill child processes. Cancelling rejects with `CANCELLED`;
+`isAbortError()` recognizes both DOM `AbortError` and `CANCELLED`. RPC calls forward `AbortSignal` arguments
+automatically. No hidden timeouts: pass explicit ones.
+
+**Reactivity.** Services expose `Observable<T>` (`get()` + `subscribe()`); snapshots are immutable and keep their
+identity until they change, so React reads them with `useObservable()` (`useSyncExternalStore`). Use
+`Emitter`/`EventSource` for discrete events and `Disposable` for anything to release.
+
+**Security.** Renderer: `sandbox`, `contextIsolation`, no Node, a minimal preload. Production CSP enforces Trusted
+Types (`gitedit-html`, `gitedit-worker`): HTML reaches the DOM only through `trustedHtml()` with sanitized render
+output; never assign `innerHTML` elsewhere (the dev CSP is looser to allow React Refresh, so test with
+`pnpm e2e:electron`). External URLs go through `isAllowedExternalUrl()` (https, mailto). The host validates every
+call (`validateHostCall`). Tokens never cross into the renderer.
+
+**UI.** Black and white and very clean; colour only for diffs, git status, warnings, errors and syntax highlighting
+in code blocks (D-39) (`--ge-*` tokens in `@gitedit/ui/tokens.css`). There is **no navigation rail**: entry points are contextual (status bar, page header,
+tree context menu, page menu). Icon buttons and ghost buttons have hover hints phrased "Press to ...". Light and dark
+follow the OS. Fonts are bundled (Geist, Geist Mono); no Google Fonts or other network fonts. For maintainer tasks,
+build against the board: each design spec's section 7 has sizes, tokens and icon paths, section 8 the data (the mock uses it).
+
+**Code style.** TypeScript strict (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `exactOptionalPropertyTypes`
+off). Use `import type` for types. React 19 with the React Compiler: no manual `useMemo`/`useCallback` unless a
+profile shows the need. Formatting by oxfmt (print width 160, single quotes, trailing commas). Public exports get
+TSDoc with the requirement IDs they serve.
+
+## Testing
+
+- Unit tests live in `<package>/test/*.test.ts(x)` and run with Vitest 5 (`pnpm vitest --project <pkg>`).
+  Environments: Node for domain packages, happy-dom for `app` and `ui`, jsdom for `editor`.
+- Property tests with `fast-check` for anything with invariants (codec, edits, printer, planner).
+- Every package keeps at least one test; every fixed bug gets a regression test.
+- The mock services (`@gitedit/app/services/mock`) are the shared test double for UI work; the screens must render
+  every state from their board against it.
+- End to end: `pnpm e2e:web` (dev:web in Chromium) and `pnpm e2e:electron` (built app; pings every process,
+  checks the security posture). Git integration tests use `tools/fixture-repo`.
+- Before you hand in work: `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm e2e` if you touched the shell,
+  the app or the services.
+
+## License and sign-off
+
+GitEdit.md is free software under the [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only, D-46).
+
+Before your first pull request can be merged, agree to the [Contributor License Agreement](CLA.md) once, by writing
+this sentence in the pull request description: `I have read the GitEdit.md CLA (CLA.md) and agree to it.` The CLA lets
+the maintainer use your contribution in every edition of GitEdit.md, including a hosted one, and change the licence
+later; you keep your copyright, and your contribution also stays available under the licence of the version it lands
+in.
+
+Also certify the [Developer Certificate of Origin 1.1](https://developercertificate.org/): you wrote the change or
+have the right to submit it. Sign off every commit with `git commit -s`, which adds
+`Signed-off-by: Your Name <you@example.com>` with your real name.
+
+- Code copied in from elsewhere needs a permissive licence (MIT, BSD, ISC, Apache-2.0 or similar), so that the CLA can
+  cover every file; keep its copyright notice in the file and name it in the pull request. Do not copy code whose
+  licence you do not know, and no code under GPL, LGPL or AGPL. A dependency may use any OSI licence compatible with
+  AGPL-3.0, except AGPL itself.
+- A new dependency that ends up in a bundle must ship a licence text: `apps/desktop/scripts/build.mjs` writes every
+  bundled package's licence into `THIRD-PARTY-NOTICES.txt` and fails on a package that has none (add a notice to its
+  `fallback` list then).
+- Icons, logos, fonts and pictures of others need a licence that allows redistribution; credit them in
+  `apps/desktop/build/ATTRIBUTION.txt` and `packages/app/src/services/attributions.ts`.
+
+## Release notes
+
+[docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) is for end users and feeds the website's release notes page (D-29).
+A pull request with a change users notice adds a bullet under `## Next` (`### New`, `### Improved`, `### Fixed` or
+`### Security`), in plain words and without requirement IDs or internals. A production release
+(`chore(desktop): release x.y.z`, on its `release/x.y.z` branch before `pnpm ship:production`) bumps
+`apps/desktop/package.json`, renames `## Next` to `## x.y.z (YYYY-MM-DD)` and adds a new, empty `## Next` above it.
+Betas have no release notes. The format is described at the top of the file.
+
+## Branches and releases
+
+Start every branch from `develop` and open its pull request against `develop`; `main` only receives release branches
+(git flow, D-41). Beta releases are made from `develop`, production releases through a `release/<version>` branch into
+`main`. Releases are made by the maintainer from their own machine and need a Railway login; contributors never need
+one. [docs/RELEASING.md](docs/RELEASING.md) has the steps.
+
+## Deferred (not part of the MVP)
+
+- Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
+- draw.io beyond the first version (D-27): picking a page by index in the UI, a cell-level merge of a diagram change
+  not yet written with a newer version on disk (today the disk version wins, D-36), export options and the visual
+  diagram diff (FR-DIO-09, 10)
+- GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
+  compare URL (`githubCompareUrl`)
+- Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
+- UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
+  built in and other languages downloaded on demand (D-33)
+- Checks beyond the first version (D-33): a grammar layer, live checks while typing, a summary before committing
+  (Q-47 to Q-49), and reading existing markdownlint or cspell configs

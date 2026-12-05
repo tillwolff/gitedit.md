@@ -1,0 +1,368 @@
+/*
+ * Open repository · choose docs root (design-specs/Setup.md §2). Header 64 with a bottom border; content row 1040
+ * (500 form + 80 gap + 460 preview) starting 88px below the header. Narrow windows stack the preview below.
+ * Black and white only; the selected root card is a 1px ink border + 0.5px ink ring.
+ */
+.ge-docsroot {
+  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+
+/* header */
+.ge-docsroot__header {
+  height: 64px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 32px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  min-width: 0;
+}
+.ge-docsroot__header .ge-button.ge-docsroot__back {
+  gap: 8px;
+  padding: 0 10px 0 6px;
+}
+.ge-docsroot__header .ge-button.ge-docsroot__back:not([data-hovered], [data-disabled]) {
+  color: var(--ge-text-strong);
+}
+.ge-docsroot__divider {
+  width: 1px;
+  height: 20px;
+  flex-shrink: 0;
+  background: var(--ge-border-subtle);
+}
+.ge-docsroot__repo-name {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-docsroot__repo-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}
+
+/* body */
+.ge-docsroot__body {
+  flex-grow: 1;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 88px 32px 64px;
+}
+.ge-docsroot__row {
+  width: 1040px;
+  max-width: 100%;
+  display: flex;
+  gap: 80px;
+}
+
+/* left: form */
+.ge-docsroot__main {
+  width: 500px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-docsroot__step {
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-tertiary);
+}
+.ge-docsroot__title {
+  margin: 10px 0 0;
+  font-size: var(--ge-fs-360);
+  line-height: 1.1;
+  font-weight: var(--ge-weight-bold);
+  letter-spacing: -0.03em;
+}
+.ge-docsroot__lead {
+  margin: 14px 0 0;
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__form {
+  display: flex;
+  flex-direction: column;
+}
+.ge-docsroot__roots {
+  margin: 28px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ge-docsroot__loading {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__option {
+  height: 50px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 0 14px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-paper);
+  cursor: pointer;
+  min-width: 0;
+}
+.ge-docsroot__option:hover:not(.is-selected) {
+  border-color: var(--ge-border-strong);
+}
+.ge-docsroot__option.is-selected {
+  border-color: var(--ge-ink);
+  box-shadow: var(--ge-ring-selected);
+}
+.ge-docsroot__option:has(.ge-docsroot__radio:focus-visible) {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-docsroot__radio {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--ge-ink);
+}
+/* the card shows the focus ring; the native radio keeps its own outline off to avoid a double ring */
+.ge-docsroot__option .ge-docsroot__radio:focus-visible {
+  outline: none;
+}
+.ge-docsroot__option-icon {
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__option-label {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-regular);
+  color: var(--ge-ink);
+}
+.ge-docsroot__option.is-selected .ge-docsroot__option-label {
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-docsroot__option-count {
+  /* Board: 110px. Real counts ("194 Markdown files") are wider, so the box grows instead of wrapping. */
+  min-width: 110px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  text-align: right;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-tertiary);
+}
+
+/* scope */
+.ge-docsroot__scope {
+  margin: 28px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ge-docsroot__legend {
+  margin-bottom: 10px;
+  padding: 0;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-strong);
+}
+/* Radio top-aligned beside a title + description column (Setup.md §2: gap 10, text gap 2). */
+.ge-docsroot__scope-option {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: start;
+  cursor: pointer;
+}
+.ge-docsroot__scope-option .ge-docsroot__radio {
+  grid-row: span 2;
+  margin-top: 2px;
+}
+.ge-docsroot__scope-title {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-docsroot__scope-description {
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__file {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+}
+.ge-docsroot__notice {
+  margin-top: 20px;
+}
+.ge-docsroot__buttons {
+  margin-top: 32px;
+  display: flex;
+  gap: 10px;
+}
+
+/* right: preview card */
+.ge-docsroot__preview {
+  flex-grow: 1;
+  min-width: 0;
+  align-self: flex-start;
+  margin-top: 30px;
+  box-sizing: border-box;
+  padding: 22px 22px 24px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-16);
+  background: var(--ge-surface-panel);
+}
+.ge-docsroot__preview-title {
+  margin: 0;
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__summary {
+  margin-top: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.ge-docsroot__summary-root {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-180);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-docsroot__summary-count {
+  flex-shrink: 0;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__tree {
+  margin: 18px 0 0;
+  box-sizing: border-box;
+  padding: 8px;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-paper);
+}
+.ge-docsroot__tree-row {
+  height: 30px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 8px;
+  font-size: var(--ge-fs-135);
+  color: var(--ge-text-strong);
+  min-width: 0;
+}
+.ge-docsroot__tree-icon {
+  color: var(--ge-text-tertiary);
+}
+.ge-docsroot__tree-title {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-docsroot__tree-meta {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-docsroot__placeholder {
+  margin-top: 18px;
+  height: 248px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border: 1.5px dashed var(--ge-border-strong);
+  border-radius: var(--ge-radius-12);
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+  text-align: center;
+}
+.ge-docsroot__checklist {
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-docsroot__checklist li {
+  display: flex;
+  gap: 8px;
+}
+.ge-docsroot__check {
+  margin-top: 2px;
+  color: var(--ge-ink);
+}
+
+@media (max-width: 1100px) {
+  .ge-docsroot__row {
+    gap: 48px;
+  }
+}
+@media (max-width: 960px) {
+  .ge-docsroot__body {
+    padding-top: 48px;
+  }
+  .ge-docsroot__row {
+    flex-direction: column;
+  }
+  .ge-docsroot__main {
+    width: 100%;
+    max-width: 500px;
+  }
+  .ge-docsroot__preview {
+    width: 100%;
+    max-width: 500px;
+    margin-top: 0;
+  }
+}

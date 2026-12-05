@@ -1,0 +1,153 @@
+/*
+ * Repository dialogs (clone, git init, GitHub sign-in, About) and the inline notice of the repository flows.
+ * Not designed: built from the dialog styles of @gitedit/ui (Modal, DialogHeader/Body/Footer) and the board tokens.
+ * Black and white; colour only in warnings and errors (Callout tones).
+ */
+.ge-repo-dialog__form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ge-repo-dialog__message {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+  color: var(--ge-text-strong);
+}
+.ge-repo-dialog__path {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-ink);
+  overflow-wrap: anywhere;
+}
+.ge-repo-dialog__login {
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-repo-dialog__waiting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ge-repo-dialog__code {
+  margin: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-240);
+  font-weight: var(--ge-weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--ge-ink);
+}
+.ge-repo-dialog__dest {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ge-repo-dialog__dest-field {
+  flex-grow: 1;
+  min-width: 0;
+}
+/* aligns the button with the input under the field label (label 12px + gap) */
+.ge-repo-dialog__dest-button {
+  margin-top: 21px;
+}
+.ge-repo-dialog__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ge-repo-dialog__progress-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+}
+.ge-repo-dialog__progress-phase {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+  white-space: nowrap;
+}
+
+/* inline notice */
+.ge-repo-notice {
+  margin: 0;
+}
+.ge-repo-notice--info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-text-secondary);
+}
+.ge-repo-notice__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ge-repo-notice__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* About */
+.ge-about__brand {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ge-about__tagline {
+  margin: 0;
+  font-size: var(--ge-fs-150);
+  color: var(--ge-text-secondary);
+}
+.ge-about__facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-surface-panel);
+}
+.ge-about__fact {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+}
+.ge-about__fact dt {
+  color: var(--ge-text-tertiary);
+}
+.ge-about__fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ge-ink);
+}
+.ge-about__mono {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+}
+.ge-about__warning {
+  margin: 0;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-warning);
+}
+.ge-about__credits h3 {
+  margin: 0 0 6px;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-strong);
+}
+.ge-about__credits p {
+  margin: 0 0 6px;
+  font-size: var(--ge-fs-125);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-text-secondary);
+}

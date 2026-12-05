@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 160,
+  "singleQuote": true,
+  "semi": true,
+  "trailingComma": "all",
+  "arrowParens": "always",
+  "endOfLine": "lf",
+  "ignorePatterns": [
+    "**/*.md",
+    "**/fixtures/**",
+    "**/test-corpus/**",
+    "docs/**",
+    "tools/fixture-repo/**",
+    "**/dist/**",
+    "**/dist-web/**",
+    "**/release/**",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml"
+  ]
+}

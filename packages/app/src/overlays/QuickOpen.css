@@ -1,0 +1,40 @@
+/*
+ * Quick open · Ctrl P (design-specs/QuickOpen.md §2). Dialog 640 wide, 108px from the top (Modal from @gitedit/ui:
+ * r14, 1px #D6D6D6, dialog shadow, scrim). Field 58 (palette SearchField look), listbox capped at 420 and scrolling,
+ * key hint bar 40. Rows, group headings, tiles and the create row come from the @gitedit/ui list styles.
+ */
+.ge-quickopen__frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+.ge-quickopen__field {
+  flex-shrink: 0;
+}
+.ge-quickopen__list {
+  box-sizing: border-box;
+  max-height: 420px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+  outline: none;
+}
+.ge-quickopen__option {
+  user-select: none;
+}
+.ge-quickopen__empty .ge-empty--picker .ge-empty__message {
+  padding: 22px 12px 10px;
+}
+.ge-quickopen__create {
+  user-select: none;
+}
+.ge-quickopen__create[aria-disabled='true'] {
+  cursor: progress;
+}
+.ge-quickopen__error {
+  margin: 10px 10px 4px;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-danger);
+}

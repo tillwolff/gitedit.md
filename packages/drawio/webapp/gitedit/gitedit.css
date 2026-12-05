@@ -1,0 +1,10 @@
+/* GitEdit.md entry page styles: only the boot placeholder; draw.io styles itself. */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+#geInfo {
+  display: none;
+}

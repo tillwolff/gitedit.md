@@ -1,0 +1,99 @@
+/*
+ * Search · Ctrl Shift F (FR-SRCH-01, no design board): Quick open's palette at 720 wide, 92px from the top. Field 58,
+ * a 40px filter row (ghost selects), a listbox capped at 480 that scrolls, key hint bar 40. A hit is a 68px row:
+ * tile, title + path on the first line, "Section · snippet" on the second, matched words bold (HighlightedText).
+ */
+.ge-search-overlay__frame {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+}
+.ge-search-overlay__field {
+  flex-shrink: 0;
+}
+.ge-search-overlay__filters {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-search-overlay__list {
+  box-sizing: border-box;
+  max-height: 480px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 8px 8px;
+  outline: none;
+}
+.ge-search-overlay__option {
+  min-height: 68px;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--ge-radius-9);
+  user-select: none;
+}
+.ge-search-overlay__head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.ge-search-overlay__title {
+  display: block;
+  flex-shrink: 1;
+  min-width: 0;
+  font-size: var(--ge-fs-140);
+  color: var(--ge-text-strong);
+}
+.ge-search-overlay__path {
+  flex: 1 1 0;
+  min-width: 80px;
+  text-align: right;
+}
+.ge-search-overlay__snippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--ge-fs-125);
+  line-height: var(--ge-lh-compact);
+  color: var(--ge-text-secondary);
+  overflow-wrap: anywhere;
+}
+.ge-search-overlay__snippet .ge-highlight {
+  color: inherit;
+}
+.ge-search-overlay__section {
+  color: var(--ge-text-tertiary);
+}
+.ge-search-overlay__hint {
+  margin: 0;
+  padding: 22px 12px 14px;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-text-tertiary);
+  text-align: center;
+}
+.ge-search-overlay__hint code {
+  padding: 1px 4px;
+  border-radius: var(--ge-radius-4);
+  background: var(--ge-surface-code);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-strong);
+}
+.ge-search-overlay .ge-empty--picker .ge-empty__message {
+  padding: 22px 12px 10px;
+}
+.ge-search-overlay__error {
+  margin: 10px 10px 4px;
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+  color: var(--ge-danger);
+}

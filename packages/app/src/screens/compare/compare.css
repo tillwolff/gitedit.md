@@ -1,0 +1,141 @@
+/* Compare left panel (Compare.md §2.1, §3). Prefix `ge-cmp-`. */
+
+.ge-cmp-main {
+  flex-grow: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ge-cmp-head {
+  padding: 0 20px;
+}
+
+.ge-cmp-revs {
+  padding: 14px 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ge-cmp-revs__label {
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-cmp-revs__with {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 0 0 0;
+}
+.ge-cmp-revs__with .ge-cmp-revs__label {
+  flex-grow: 1;
+}
+
+.ge-cmp-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 10px;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ge-cmp-card:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-cmp-card:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+}
+.ge-cmp-card.is-loading {
+  height: 70px;
+  cursor: default;
+}
+.ge-cmp-card__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ge-cmp-card__row > svg {
+  flex-shrink: 0;
+}
+.ge-cmp-card__branch {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.ge-cmp-card__sha {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+  color: var(--ge-text-secondary);
+}
+.ge-cmp-card__subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--ge-text-strong);
+}
+.ge-cmp-card__meta {
+  font-size: 11.5px;
+  color: var(--ge-text-tertiary);
+}
+
+.ge-cmp-summary {
+  margin: 18px 12px 0 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ge-cmp-summary__text {
+  flex-grow: 1;
+  min-width: 0;
+  font-size: 12px;
+  letter-spacing: -0.015em;
+  color: var(--ge-text-secondary);
+}
+
+.ge-cmp-unchanged {
+  margin: 10px 20px 0;
+  font-size: 12.5px;
+  color: var(--ge-text-strong);
+}
+
+.ge-cmp-files {
+  padding: 8px 8px 12px;
+}
+.ge-cmp-list__group.is-next {
+  margin-top: 8px;
+}
+
+.ge-cmp-tree__row {
+  cursor: default;
+}
+.ge-cmp-tree__row.is-selectable {
+  cursor: pointer;
+}
+.ge-cmp-tree__row:focus-visible {
+  outline: none;
+  box-shadow: var(--ge-ring-target);
+}

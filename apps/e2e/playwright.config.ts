@@ -1,0 +1,33 @@
+import { defineConfig } from '@playwright/test';
+
+const PORT = Number(process.env['GITEDIT_WEB_PORT'] ?? 5317);
+// The desktop app opens its windows off screen and never takes the focus, so the suites run while you work
+// (apps/desktop `src/main/test-windows.ts`); `GITEDIT_E2E_SHOW=1` shows them. Every Electron launch passes this environment on.
+if (process.env['GITEDIT_E2E_SHOW'] !== '1') process.env['GITEDIT_TEST_HIDDEN_WINDOWS'] = '1';
+
+/**
+ * Playwright suites (NFR-13). Projects:
+ * - `web`: the shared app in Chromium against dev:web (mock services) on the fixed port 5317.
+ * - `electron`: launches the built desktop app (`pnpm --filter @gitedit/desktop build` first; `pnpm e2e` does it): the smoke
+ *   and host checks, and the flow suites on fresh `tools/fixture-repo` repositories (screenshots in `out/screens/`).
+ * Later: electron-{win,mac,linux} on CI, firefox/webkit for the web shell, axe checks, performance budgets.
+ */
+export default defineConfig({
+  testDir: 'tests',
+  timeout: 60_000,
+  fullyParallel: false,
+  reporter: [['list']],
+  use: { trace: 'retain-on-failure' },
+  projects: [
+    { name: 'web', testDir: 'tests/web', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${PORT}` } },
+    // Each Electron suite runs a whole app (main, host, two workers, a Mermaid sandbox); more than two at once starve
+    // each other's renders on a laptop.
+    { name: 'electron', testDir: 'tests/electron', workers: 2 },
+  ],
+  webServer: {
+    command: 'pnpm --filter @gitedit/app dev:web',
+    url: `http://127.0.0.1:${PORT}`,
+    reuseExistingServer: true,
+    timeout: 120_000,
+  },
+});

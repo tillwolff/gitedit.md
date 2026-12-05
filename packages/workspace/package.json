@@ -1,0 +1,28 @@
+{
+  "name": "@gitedit/workspace",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Config, page tree, link index, WorkspaceEdit planner/applier, assets, watch pipeline, drafts.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gitedit/git": "workspace:*",
+    "@gitedit/markdown": "workspace:*",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "github-slugger": "^2.0.0",
+    "ignore": "^7.0.11",
+    "picomatch": "^4.0.7",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/picomatch": "^4.0.3"
+  }
+}

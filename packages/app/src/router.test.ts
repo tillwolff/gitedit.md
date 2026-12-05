@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { formatLocation, parseLocation, REPOSITORY_SCREENS, SETTINGS_DIALOGS, SETTINGS_SECTIONS, type Route } from './router';
+
+describe('router: Settings route (Settings board)', () => {
+  it('parses the section and the dialog', () => {
+    expect(parseLocation('#/settings').route).toEqual({ screen: 'settings' });
+    expect(parseLocation('#/settings?section=git').route).toEqual({ screen: 'settings', section: 'git' });
+    expect(parseLocation('#/settings?section=spelling&dialog=add-language').route).toEqual({ screen: 'settings', section: 'spelling', dialog: 'add-language' });
+    expect(parseLocation('#/settings?dialog=words').route).toEqual({ screen: 'settings', dialog: 'words' });
+  });
+
+  it('drops unknown sections, dialogs and params', () => {
+    expect(parseLocation('#/settings?section=network').route).toEqual({ screen: 'settings' });
+    expect(parseLocation('#/settings?section=GIT').route).toEqual({ screen: 'settings' });
+    expect(parseLocation('#/settings?section=git&dialog=reset').route).toEqual({ screen: 'settings', section: 'git' });
+    expect(parseLocation('#/settings?path=docs%2Fx.md&section=').route).toEqual({ screen: 'settings' });
+  });
+
+  it('formats and parses back every section and dialog', () => {
+    for (const section of SETTINGS_SECTIONS) {
+      const route: Route = { screen: 'settings', section };
+      expect(formatLocation({ route })).toBe(`#/settings?section=${section}`);
+      expect(parseLocation(formatLocation({ route })).route).toEqual(route);
+    }
+    for (const dialog of SETTINGS_DIALOGS) {
+      const route: Route = { screen: 'settings', section: 'spelling', dialog };
+      expect(parseLocation(formatLocation({ route })).route).toEqual(route);
+    }
+    expect(formatLocation({ route: { screen: 'settings' } })).toBe('#/settings');
+  });
+
+  it('keeps an overlay next to the settings params', () => {
+    const loc = parseLocation('#/settings?section=accounts&overlay=quick-open');
+    expect(loc.route).toEqual({ screen: 'settings', section: 'accounts' });
+    expect(loc.overlay).toBe('quick-open');
+  });
+
+  it('has no About screen any more (Help opens the About dialog): #/about goes to Welcome', () => {
+    expect(parseLocation('#/about').route).toEqual({ screen: 'welcome' });
+  });
+
+  it('lists the screens that need a repository (not Welcome, Setup, Settings or the gallery)', () => {
+    expect([...REPOSITORY_SCREENS].sort()).toEqual(['changes', 'commit', 'compare', 'diagram', 'file', 'folder', 'graph', 'history', 'merge', 'page']);
+    for (const s of ['welcome', 'setup', 'settings', 'gallery'] as const) expect(REPOSITORY_SCREENS.has(s)).toBe(false);
+  });
+});
+
+describe('router: File screen (FR-ASSET-12, D-40)', () => {
+  it('parses and formats the path and an optional version', () => {
+    const route: Route = { screen: 'file', path: 'docs/reports/q3 review.assets/report.pdf' };
+    expect(formatLocation({ route })).toBe('#/file?path=docs%2Freports%2Fq3+review.assets%2Freport.pdf');
+    expect(parseLocation(formatLocation({ route })).route).toEqual(route);
+    const old: Route = { screen: 'file', path: 'docs/a.xlsx', rev: '5b20d4e' };
+    expect(parseLocation(formatLocation({ route: old })).route).toEqual(old);
+    expect(parseLocation('#/file').route).toEqual({ screen: 'file', path: '' });
+  });
+});

@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/jgraph/drawio-mcp",
+  "license": "Apache-2.0",
+  "note": "Reference texts for AI (FR-AI-42, D-43), written by `pnpm --filter @gitedit/drawio run update-ai-references` and modified as their first line says. No NOTICE file upstream; the licence ships as LICENSE.drawio-mcp.txt.",
+  "files": {
+    "xml-reference.md": {
+      "source": "shared/xml-reference.md",
+      "commit": "1feb159ae0b1d047d2a2a4c874afef10c0072a8d",
+      "sha256": "fc6534fff5c7e60dc9d029c4d90ae2b676495c947ab83a5f1096737cab91429f"
+    },
+    "style-reference.md": {
+      "source": "shared/style-reference.md",
+      "commit": "1feb159ae0b1d047d2a2a4c874afef10c0072a8d",
+      "sha256": "6323928f076027ea28e4818dcc77ffb2297966ee8f080e3ed8f95ce9902e033e"
+    },
+    "mermaid-reference.md": {
+      "source": "shared/mermaid-reference.md",
+      "commit": "1feb159ae0b1d047d2a2a4c874afef10c0072a8d",
+      "sha256": "ac7af3fe47a817c902b11efd85737080bfcc93ac0f2dc8b7b5b381a5ba32eeaf"
+    },
+    "xml-essentials.md": {
+      "source": "shared/xml-essentials.md",
+      "commit": "1feb159ae0b1d047d2a2a4c874afef10c0072a8d",
+      "sha256": "6cbc4cf0ea882bb41e76bab66f2e8f09b6cb574719e1bc88267dd85387bf3e37"
+    },
+    "LICENSE.drawio-mcp.txt": {
+      "source": "LICENSE",
+      "commit": "1feb159ae0b1d047d2a2a4c874afef10c0072a8d",
+      "sha256": "006e61a1b8c97620d75ceacc283de7a363d78da7da9a5b92203324c40feb7232"
+    }
+  }
+}

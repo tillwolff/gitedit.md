@@ -1,0 +1,80 @@
+/*
+ * Page screen: Source body (owner: editor team, screens/page/source). Values from design-specs/Source.md §2.1, §2.4,
+ * §2.5. Source tokens, gutter and active line are styled by @gitedit/editor; the compact preview by
+ * @gitedit/render/styles.css (`.ge-markdown--preview`). Tokens only.
+ */
+.ge-pagesource {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Source pane: full width, or 600px (border-box, incl. the 1px divider) next to the preview. */
+.ge-pagesource__src {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pagesource.is-split > .ge-pagesource__src {
+  flex: 0 0 600px;
+  max-width: 60%;
+  box-sizing: border-box;
+  border-right: 1px solid var(--ge-border-subtle);
+}
+
+/* 32px pane bars: "guides/deploy.md … Line wrap: preserve" and "Preview … Scroll synced". */
+.ge-panebar {
+  height: 32px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--ge-border-hairline);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ge-pagesource__preview .ge-panebar {
+  gap: 8px;
+}
+.ge-panebar__path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--ge-font-mono);
+  color: var(--ge-text-strong);
+}
+.ge-panebar__title {
+  color: var(--ge-text-strong);
+}
+.ge-panebar__spacer {
+  flex-grow: 1;
+}
+
+/* Preview pane (Source.md §2.5): 420px compact article, scrolls in sync with the source. */
+.ge-pagesource__preview {
+  flex-grow: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pagesource__preview-scroller {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.ge-pagesource__preview-scroller > .ge-markdown {
+  width: 420px;
+  max-width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: 28px 0 40vh;
+  /* Text size (Settings > Appearance): rendered page text, zoomed like Read's article (no editor in here). */
+  zoom: var(--ge-content-zoom, 1);
+}

@@ -1,0 +1,329 @@
+/*
+ * GitEdit.md design tokens: the one source of truth for colour, type, spacing, radii, elevation and focus.
+ * Values come from the "GitEdit MVP" boards (design-specs/*.md §2, §3, §7, §9).
+ *
+ * Rules
+ * - The UI is black and white. Colour is used ONLY for diffs, git status, warnings and errors (and the merge
+ *   Mine/Theirs pair, which is a diff) and for syntax highlighting inside code blocks (`--ge-syntax-*`).
+ *   Everything else uses ink/paper/text/surface/border tokens.
+ * - Light is the designed theme. Dark (FR-UX-03) keeps the same black-and-white character by inverting the neutral
+ *   ramp; signal colours switch to their dark-surface equivalents.
+ * - Theme selection: `color-scheme` drives `light-dark()`. `:root` follows the OS (`light dark`);
+ *   `data-theme="light|dark"` on <html> (settings) or on ANY element (gallery, previews) forces one theme for that
+ *   subtree. Every colour token is a `light-dark(<light>, <dark>)` pair, so tokens resolve per element.
+ *
+ * Naming is stable (screens use these names). Numeric scales (`--ge-fs-125` = 12.5px, `--ge-space-12` = 12px,
+ * `--ge-radius-7` = 7px) exist next to the semantic names so board values map 1:1.
+ */
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme='light'],
+[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'],
+[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root {
+  /* ---------------------------------------------------------------- typography */
+  --ge-font-sans: 'Geist Variable', Geist, system-ui, sans-serif;
+  --ge-font-mono: 'Geist Mono Variable', 'Geist Mono', ui-monospace, monospace;
+  --ge-font-serif-math: 'Times New Roman', Times, serif; /* KaTeX stand-in on the Compare board only */
+
+  --ge-weight-regular: 400;
+  --ge-weight-medium: 500;
+  --ge-weight-semibold: 600;
+  --ge-weight-bold: 700;
+
+  /* font sizes (px × 10 in the name) */
+  --ge-fs-100: 10px; /* HEAD badge */
+  --ge-fs-105: 10.5px; /* Kbd, small chip, edge labels */
+  --ge-fs-110: 11px; /* status letter, menu shortcut, mono meta, label chip */
+  --ge-fs-115: 11.5px; /* group headings, mono branch/path, meta */
+  --ge-fs-120: 12px; /* status bar, captions, small buttons */
+  --ge-fs-125: 12.5px; /* segmented sm, ghost dropdown, banner buttons */
+  --ge-fs-130: 13px; /* menu items, breadcrumb, body UI text, buttons */
+  --ge-fs-135: 13.5px; /* tree titles, list result titles, primary lg */
+  --ge-fs-140: 14px; /* search large, list result title, setup buttons */
+  --ge-fs-145: 14.5px; /* Welcome action buttons */
+  --ge-fs-150: 15px; /* dialog titles, list titles, alert body */
+  --ge-fs-160: 16px; /* article body, palette input */
+  --ge-fs-170: 17px; /* lead paragraph */
+  --ge-fs-180: 18px;
+  --ge-fs-200: 20px;
+  --ge-fs-220: 22px; /* diff h2 */
+  --ge-fs-240: 24px; /* article h2 */
+  --ge-fs-300: 30px; /* diff/preview h1 */
+  --ge-fs-360: 36px; /* Setup h1 */
+  --ge-fs-400: 40px; /* article h1 */
+  --ge-fs-520: 52px; /* Welcome h1 */
+
+  /* semantic type roles */
+  --ge-type-ui: var(--ge-fs-130);
+  --ge-type-caption: var(--ge-fs-120);
+  --ge-type-group-heading: var(--ge-fs-115);
+  --ge-type-dialog-title: var(--ge-fs-150);
+
+  --ge-lh-none: 1;
+  --ge-lh-tight: 1.15; /* h1 */
+  --ge-lh-heading: 1.3; /* h2 */
+  --ge-lh-compact: 1.4;
+  --ge-lh-ui: 1.5;
+  --ge-lh-body: 1.65;
+  --ge-lh-loose: 1.7; /* article body, code */
+
+  --ge-tracking-display: -0.04em; /* Welcome h1 */
+  --ge-tracking-h1: -0.025em;
+  --ge-tracking-h2: -0.015em;
+  --ge-tracking-logo: -0.045em;
+
+  /* ---------------------------------------------------------------- spacing (px in the name) */
+  --ge-space-2: 2px;
+  --ge-space-4: 4px;
+  --ge-space-5: 5px;
+  --ge-space-6: 6px;
+  --ge-space-8: 8px;
+  --ge-space-10: 10px;
+  --ge-space-12: 12px;
+  --ge-space-14: 14px;
+  --ge-space-16: 16px;
+  --ge-space-18: 18px;
+  --ge-space-20: 20px;
+  --ge-space-24: 24px;
+  --ge-space-28: 28px;
+  --ge-space-32: 32px;
+  --ge-space-40: 40px;
+
+  /* ---------------------------------------------------------------- radii */
+  --ge-radius-2: 2px; /* text selection */
+  --ge-radius-3: 3px; /* word highlight, swatch */
+  --ge-radius-4: 4px; /* Kbd, disclosure */
+  --ge-radius-5: 5px; /* inline code, status-bar buttons, Kbd large */
+  --ge-radius-6: 6px; /* small buttons, tree rows, icon button 24 */
+  --ge-radius-7: 7px; /* menu items, segments, icon button 28 */
+  --ge-radius-8: 8px; /* buttons 32/36, icon button 32, fields */
+  --ge-radius-9: 9px; /* segmented track, option rows, search large, button 40/42 */
+  --ge-radius-10: 10px; /* cards, code blocks, chip pill, button 48 */
+  --ge-radius-12: 12px; /* menus, lists, callouts */
+  --ge-radius-13: 13px; /* property pill */
+  --ge-radius-14: 14px; /* dialogs, mode pill, recent list */
+  --ge-radius-16: 16px; /* large cards */
+  --ge-radius-full: 999px;
+  /* named aliases (kept for existing usages) */
+  --ge-radius-xs: 4px;
+  --ge-radius-sm: 6px;
+  --ge-radius-md: 8px;
+  --ge-radius-lg: 10px;
+  --ge-radius-xl: 12px;
+  --ge-radius-dialog: 14px;
+  --ge-radius-card: 16px;
+
+  /* ---------------------------------------------------------------- layout */
+  --ge-tree-width: 280px;
+  --ge-statusbar-height: 28px;
+  --ge-header-height: 52px;
+  --ge-article-width: 680px;
+  --ge-outline-width: 232px;
+  --ge-menu-width: 280px;
+  --ge-dialog-top: 108px;
+  --ge-window-button-size: 51px; /* desktop window buttons (Window frame board), square, one header tall */
+
+  /* ---------------------------------------------------------------- motion and stacking */
+  --ge-duration-fast: 120ms;
+  --ge-duration-medium: 200ms;
+  --ge-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ge-z-popover: 50;
+  --ge-z-modal: 100;
+  --ge-z-toast: 200;
+  --ge-z-tooltip: 300;
+
+  /* ================================================================ colour: neutrals */
+  --ge-ink: light-dark(#0a0a0a, #fafafa); /* primary text, primary buttons, selected rings, dots */
+  --ge-ink-hover: light-dark(#262626, #e5e5e5); /* primary button hover (proposed) */
+  --ge-paper: light-dark(#ffffff, #0a0a0a); /* page background, cards, fields */
+  --ge-text-strong: light-dark(#262626, #e5e5e5); /* body text, chips, strong secondary */
+  --ge-text-secondary: light-dark(#595959, #a3a3a3); /* secondary text, ghost buttons, icons */
+  --ge-text-tertiary: light-dark(#6b6b6b, #8f8f8f); /* paths, hints, meta, shortcuts */
+  --ge-text-placeholder: light-dark(#6b6b6b, #8f8f8f); /* proposed in every spec (UA default is not set) */
+  --ge-text-gutter: light-dark(#767676, #7a7a7a); /* line numbers, markup tokens, checkbox border */
+  --ge-text-dim: light-dark(#9a9a9a, #6b6b6b); /* unchanged node icons (Compare tree) */
+  --ge-text-disabled: light-dark(#a6a6a6, #5c5c5c); /* disabled primary bg, disabled labels */
+  --ge-text-faint: light-dark(#bdbdbd, #525252); /* breadcrumb "/", disabled icons, radio ring off */
+
+  /* inverse surface (primary buttons, time-travel banner, tooltip, toolbar, toast) */
+  --ge-on-ink: light-dark(#ffffff, #0a0a0a);
+  --ge-on-ink-muted: light-dark(#bdbdbd, #525252); /* banner secondary text */
+  --ge-on-ink-soft: light-dark(#d4d4d4, #404040); /* tooltip list text */
+  --ge-on-ink-bullet: light-dark(#8f8f8f, #737373); /* tooltip bullets */
+  --ge-kbd-on-ink: light-dark(#d4d4d4, #404040);
+  --ge-border-on-ink: light-dark(#404040, #d4d4d4); /* Kbd on dark, toolbar separator */
+  --ge-border-on-ink-strong: light-dark(#525252, #bdbdbd); /* outline button on dark */
+  --ge-surface-on-ink-hover: light-dark(#262626, #e5e5e5);
+  --ge-surface-toolbar: light-dark(#0a0a0a, #fafafa); /* floating formatting toolbar */
+  --ge-surface-toolbar-pressed: light-dark(#3a3a3a, #d4d4d4);
+
+  /* surfaces */
+  --ge-surface-panel: light-dark(#fafafa, #141414); /* page tree, side panels, status bar, code blocks */
+  --ge-surface-code: light-dark(#f5f5f5, #1c1c1c); /* inline code, edited result tint */
+  --ge-surface-code-token: light-dark(#ededed, #262626); /* source editor inline code token */
+  --ge-surface-track: light-dark(#f0f0f0, #1f1f1f); /* segmented track, grip handle */
+  --ge-surface-hover: light-dark(#f2f2f2, #1c1c1c); /* row / button hover (PageTree) */
+  --ge-surface-active: light-dark(#efefef, #242424); /* menu / listbox highlighted option */
+  --ge-surface-selected: light-dark(#ebebeb, #262626); /* selected tree/list row, open icon button */
+  --ge-surface-toggle-on: light-dark(#e6e6e6, #2a2a2a); /* assets toggle on */
+  --ge-surface-pressed: light-dark(#e3e3e3, #2e2e2e); /* pressed status-bar trigger, progress track */
+  --ge-surface-selection: light-dark(#d9d9d9, #3a3a3a); /* editor text selection */
+  --ge-surface-active-line: light-dark(#f4f4f4, #171717); /* source editor active line */
+
+  /* borders */
+  --ge-border-subtle: light-dark(#e8e8e8, #262626); /* hairlines, card and list borders, header bottom */
+  --ge-border: light-dark(#e3e3e3, #2e2e2e); /* compact fields, chips, small/bordered buttons */
+  --ge-border-strong: light-dark(#d6d6d6, #3d3d3d); /* secondary buttons, menus, dialogs, large fields */
+  --ge-border-hairline: light-dark(#efefef, #1f1f1f); /* pane bars, list top border */
+  --ge-divider-statusbar: light-dark(#dcdcdc, #333333);
+  --ge-border-dashed: light-dark(#bdbdbd, #525252); /* raw Markdown block */
+
+  /* ================================================================ colour: git status (FR-TREE-10) */
+  --ge-status-modified: light-dark(#9a6700, #d29922);
+  --ge-status-added: light-dark(#1a7f37, #3fb950);
+  --ge-status-deleted: light-dark(#cf222e, #f85149);
+  --ge-status-renamed: light-dark(#0969da, #58a6ff);
+  --ge-status-copied: light-dark(#0969da, #58a6ff); /* not designed: same as renamed */
+  --ge-status-conflicted: light-dark(#cf222e, #f85149);
+  --ge-change-dot: light-dark(#bf8700, #d29922); /* folder "contains changes" dot */
+
+  /* ================================================================ colour: syntax highlighting (FR-MD-06, FR-EDIT-09)
+     Code blocks in Read mode (Shiki) and while editing (CodeMirror) share these: GitHub's "prettylights" palette
+     (github-markdown-css), so code looks like it does on GitHub. Plain code text uses `--ge-ink`. */
+  --ge-syntax-comment: light-dark(#59636e, #9198a1);
+  --ge-syntax-keyword: light-dark(#cf222e, #ff7b72); /* keywords, storage, operators */
+  --ge-syntax-string: light-dark(#0a3069, #a5d6ff);
+  --ge-syntax-constant: light-dark(#0550ae, #79c0ff); /* numbers, constants, built-ins, property names, inline code */
+  --ge-syntax-entity: light-dark(#6639ba, #d2a8ff); /* function and class names */
+  --ge-syntax-tag: light-dark(#0550ae, #7ee787); /* HTML/XML tag names */
+  --ge-syntax-variable: light-dark(#953800, #ffa657);
+  --ge-syntax-regexp: light-dark(#116329, #7ee787);
+  --ge-syntax-heading: light-dark(#0550ae, #1f6feb); /* Markdown headings inside code */
+  --ge-syntax-list: light-dark(#3b2300, #f2cc60); /* Markdown list markers inside code */
+  --ge-syntax-inserted: light-dark(#116329, #aff5b4); /* `diff` blocks */
+  --ge-syntax-deleted: light-dark(#82071e, #ffdcd7);
+  --ge-syntax-changed: light-dark(#953800, #ffdfb6);
+  --ge-syntax-diff-range: light-dark(#8250df, #d2a8ff);
+
+  /* ================================================================ colour: warnings, errors, success */
+  --ge-warning: light-dark(#9a6700, #d29922);
+  --ge-warning-bg: light-dark(#fff8c5, #272115);
+  --ge-warning-border: light-dark(#eac54f, #6c5313);
+  --ge-danger: light-dark(#cf222e, #f85149);
+  --ge-danger-solid: light-dark(#cf222e, #da3633); /* destructive button fill (white text ≥ 4.5:1 in both themes) */
+  --ge-danger-solid-hover: light-dark(#a40e26, #b62324);
+  --ge-danger-bg: light-dark(#ffebe9, #2b1416);
+  --ge-danger-border: light-dark(#ffcecb, #6e2a2e); /* status chip border */
+  --ge-success: light-dark(#1a7f37, #3fb950);
+  --ge-success-border: light-dark(#abf2bc, #1f5a33);
+
+  /* AI (FR-AI-27): the only colour AI adds. The bar beside blocks an AI edit changed, and the dot of files with AI
+     changes not committed yet. Never the only sign: the bar is a shape of its own and the hint says who changed it. */
+  --ge-ai: light-dark(#8250df, #a371f7);
+  /* Changed outside GitEdit.md while the page was open (FR-AI-27, D-36): the git "modified" colour, drawn as a dashed bar
+     so the kind does not rest on colour alone. */
+  --ge-external-change: light-dark(#9a6700, #d29922);
+
+  /* desktop window buttons (Window frame board): Close turns the OS close red, glyphs grey out in an inactive window */
+  --ge-window-close: #c42b1c;
+  --ge-window-close-fg: #ffffff;
+  --ge-window-inactive: light-dark(#8a8a8a, #737373);
+
+  /* ================================================================ colour: diffs */
+  --ge-diff-add-bg: light-dark(#e6ffec, #12261a);
+  --ge-diff-add-gutter: light-dark(#ccffd8, #173a22); /* also the new-Mermaid border */
+  --ge-diff-add-word: light-dark(#abf2bc, #1f5a33);
+  --ge-diff-add-fg: light-dark(#116329, #56d364);
+  --ge-diff-del-bg: light-dark(#ffebe9, #2b1416);
+  --ge-diff-del-gutter: light-dark(#ffd7d5, #3d1a1d);
+  --ge-diff-del-word: light-dark(#ffcecb, #6e2a2e);
+  --ge-diff-del-fg: light-dark(#a40e26, #ff7b72);
+  --ge-diff-hunk-bg: light-dark(#ddf4ff, #0f2236);
+  --ge-diff-hunk-border: light-dark(#d0e4f7, #1b3a5c);
+  --ge-diff-hunk-fg: light-dark(#0550ae, #79c0ff);
+  --ge-diff-fold-bg: light-dark(#f1f8ff, #0d1a29);
+  --ge-diff-hatch-line: light-dark(#ededed, #262626);
+  --ge-diff-hatch: repeating-linear-gradient(135deg, var(--ge-diff-hatch-line) 0 1px, transparent 1px 7px); /* rendered empty side */
+  --ge-diff-filler: repeating-linear-gradient(135deg, light-dark(#e6e6e6, #2a2a2a) 0 1px, light-dark(#fafafa, #141414) 1px 6px); /* source split filler */
+
+  /* ================================================================ colour: git graph lanes (FR-GIT-16) */
+  /* Lane n line + node fill, and the tint behind its branch chips. Lane 1 is the default branch (ink). Node initials
+     use --ge-on-ink on every lane. */
+  --ge-graph-1: light-dark(#0a0a0a, #fafafa);
+  --ge-graph-1-tint: light-dark(#f0f0f0, #262626);
+  --ge-graph-2: light-dark(#0969da, #58a6ff);
+  --ge-graph-2-tint: light-dark(#ddf4ff, #0f2236);
+  --ge-graph-3: light-dark(#bc4c00, #f0883e);
+  --ge-graph-3-tint: light-dark(#fff1e5, #2b1d10);
+  --ge-graph-4: light-dark(#8250df, #bc8cff);
+  --ge-graph-4-tint: light-dark(#fbefff, #231a33);
+  --ge-graph-5: light-dark(#1b7c83, #39c5cf);
+  --ge-graph-5-tint: light-dark(#ddf5f5, #0d2a2b);
+
+  /* ================================================================ colour: merge (Mine blue / Theirs purple) */
+  --ge-mine: light-dark(#0550ae, #79c0ff); /* text, checkbox accent */
+  --ge-mine-bg: light-dark(#ddf4ff, #0f2236); /* picked block, swatch, source conflict line */
+  --ge-mine-bg-idle: light-dark(#f4faff, #0b1828);
+  --ge-mine-ring: light-dark(#b6e3ff, #1f4d7a);
+  --ge-mine-swatch-ring: light-dark(#54aeff, #388bfd);
+  --ge-mine-tint: light-dark(#f1f8ff, #0d1a29); /* result line from mine */
+  --ge-mark-mine: light-dark(#b6e3ff, #1f4d7a); /* word highlight */
+  --ge-theirs: light-dark(#6639ba, #d2a8ff);
+  --ge-theirs-bg: light-dark(#fbefff, #231a33);
+  --ge-theirs-bg-idle: light-dark(#fcf7ff, #1a1426);
+  --ge-theirs-bg-picked: light-dark(#f7eaff, #2a1f3d);
+  --ge-theirs-ring: light-dark(#e3ccff, #4c3780);
+  --ge-theirs-swatch-ring: light-dark(#c297ff, #a371f7);
+  --ge-theirs-tint: light-dark(#faf3ff, #1d1629);
+  --ge-mark-theirs: light-dark(#ead8ff, #4c3780);
+
+  /* ================================================================ elevation, overlays, focus */
+  --ge-scrim: light-dark(rgba(10, 10, 10, 0.3), rgba(0, 0, 0, 0.55));
+  --ge-shadow-menu: 0 16px 48px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.6)), 0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ge-shadow-slash: 0 16px 48px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.6)), 0 2px 6px light-dark(rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.4));
+  --ge-shadow-dialog: 0 24px 72px light-dark(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.7)), 0 2px 8px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.5));
+  --ge-shadow-toolbar: 0 10px 28px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.6));
+  --ge-shadow-tooltip: 0 8px 24px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.6));
+  --ge-shadow-segment: 0 1px 2px light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.6)), 0 0 0 1px light-dark(rgba(0, 0, 0, 0.04), rgba(255, 255, 255, 0.08));
+  --ge-shadow-segment-icon: 0 1px 2px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.6));
+
+  /* focus: 2px ink outline, 2px offset (NFR-11). Fields switch their border to ink and add a 0.5px ring
+     (the Setup "selected option" treatment), proposed in every spec that leaves focus undesigned. */
+  --ge-focus-color: var(--ge-ink);
+  --ge-focus-width: 2px;
+  --ge-focus-offset: 2px;
+  --ge-focus-ring: 0 0 0 2px var(--ge-paper), 0 0 0 4px var(--ge-ink);
+  --ge-focus-field: 0 0 0 0.5px var(--ge-ink);
+  --ge-ring-target: inset 0 0 0 1.5px var(--ge-ink); /* tree row: context-menu target / keyboard-focused */
+  --ge-ring-selected: 0 0 0 0.5px var(--ge-ink); /* Setup selected root option */
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+
+[data-theme] {
+  color: var(--ge-ink);
+}
+
+:focus-visible {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+
+::selection {
+  background: var(--ge-surface-selection);
+  color: var(--ge-ink);
+}

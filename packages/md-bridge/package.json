@@ -1,0 +1,30 @@
+{
+  "name": "@gitedit/md-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "mdast <-> ProseMirror projection and the format-preserving printer.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@codemirror/state": "^6.7.6",
+    "@gitedit/markdown": "workspace:*",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "@types/mdast": "^4.0.4",
+    "@types/unist": "^3.0.3",
+    "diff": "^9.0.0",
+    "prosemirror-model": "^1.25.12",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.12.2"
+  },
+  "devDependencies": {
+    "@gitedit/checks": "workspace:*",
+    "@gitedit/render": "workspace:*"
+  }
+}

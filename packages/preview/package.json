@@ -1,0 +1,38 @@
+{
+  "name": "@gitedit/preview",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Read-only file previews: file types, CSV/TSV, Excel and PowerPoint readers, Word through mammoth, code, table compare; ./dom renders PDF pages with pdf.js; src/viewer is the Word and PowerPoint viewer page (docx-preview, pptx-renderer).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./dom": "./src/dom/index.ts",
+    "./testing": "./src/testing.ts",
+    "./viewer": "./src/viewer.ts",
+    "./vite.viewer.config": {
+      "types": "./vite.viewer.config.d.mts",
+      "default": "./vite.viewer.config.mjs"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "build:viewer": "vite build --config vite.viewer.config.mjs"
+  },
+  "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/render": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "@types/hast": "^3.0.5",
+    "diff": "^9.0.0",
+    "docx-preview": "0.4.1",
+    "fflate": "^0.8.3",
+    "hast-util-raw": "^9.1.0",
+    "hast-util-sanitize": "^5.0.2",
+    "hast-util-to-html": "^9.0.5",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^6.4.299"
+  }
+}

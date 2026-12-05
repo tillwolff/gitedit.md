@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Editor harness</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        display: flex;
+        flex-direction: column;
+        font-family: var(--ge-font-sans);
+        background: var(--ge-paper);
+        color: var(--ge-ink);
+      }
+      header {
+        height: 52px;
+        flex-shrink: 0;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 16px 0 24px;
+        border-bottom: 1px solid var(--ge-border-subtle);
+        font-size: 13px;
+      }
+      header .grow {
+        flex: 1;
+      }
+      header button {
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--ge-border-strong);
+        border-radius: 7px;
+        background: var(--ge-paper);
+        font: inherit;
+        color: var(--ge-ink);
+        cursor: pointer;
+      }
+      header button[aria-pressed='true'] {
+        background: var(--ge-ink);
+        color: var(--ge-on-ink);
+        border-color: var(--ge-ink);
+      }
+      #status {
+        font-family: var(--ge-font-mono);
+        font-size: 11.5px;
+        color: var(--ge-text-secondary);
+      }
+      #editor {
+        flex: 1;
+        min-height: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Deploy to production</strong>
+      <span class="grow"></span>
+      <span id="dirty"></span>
+      <button id="mode-wysiwyg" type="button" aria-pressed="true" title="Press to edit visually">Edit</button>
+      <button id="mode-source" type="button" aria-pressed="false" title="Press to edit the Markdown source">Markdown source</button>
+      <span id="status">Ln 1, Col 1</span>
+    </header>
+    <div id="editor"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

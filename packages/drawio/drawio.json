@@ -1,0 +1,13 @@
+{
+  "version": "32.6.1",
+  "repository": "https://github.com/jgraph/drawio.git",
+  "tag": "v32.6.1",
+  "commit": "84487b4891cbc0f32d7e30f34cf878c87cb1f414",
+  "license": "Apache-2.0",
+  "budgetBytes": 62000000,
+  "manifest": {
+    "files": 2714,
+    "bytes": 56796846,
+    "sha256": "d01dc5c8cc7f05d175d2568bf2a77f3253b009a978069fe26cdc881fa1da0609"
+  }
+}

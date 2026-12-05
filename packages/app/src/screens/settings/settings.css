@@ -1,0 +1,1018 @@
+/*
+ * Settings (Settings board v29). Board: 1440 × 1024; header 64 (Back); content 48px below it, centred, 1040 wide:
+ * the section list (220) and the section (up to 720), 64 apart. Rows: 18px padding, a hairline between them, the
+ * title 14/500 and description 13/1.5 on the left, the control on the right (gap 32). Black and white; the warning
+ * colour only for a git that is missing or too old and for problems in a checks file, the error colour for a failed
+ * download.
+ */
+.ge-settings {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+
+/* header (no bottom border on this board); a window drag area on the desktop frame (.ge-titlebar) */
+.ge-settings__header {
+  height: 64px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+}
+.ge-settings .ge-settings__back {
+  padding: 0 12px 0 8px;
+}
+
+.ge-settings__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 48px 32px 64px;
+}
+.ge-settings__columns {
+  width: 1040px;
+  max-width: 100%;
+  height: fit-content;
+  display: flex;
+  gap: 64px;
+}
+
+/* left column: title, section list, footnote, reset */
+.ge-settings__aside {
+  position: sticky;
+  top: 0;
+  width: 220px;
+  flex-shrink: 0;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+}
+.ge-settings__title {
+  margin: 0 0 20px 12px;
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: var(--ge-weight-bold);
+  letter-spacing: -0.03em;
+}
+.ge-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ge-settings-nav__item {
+  width: 100%;
+  height: 34px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ge-radius-8);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-135);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-secondary);
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.ge-settings-nav__item[data-hovered] {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-settings-nav__item[aria-current='page'] {
+  background: var(--ge-surface-active);
+  color: var(--ge-ink);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-settings-nav__item[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-settings__footnote {
+  margin: 24px 12px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-tertiary);
+}
+.ge-settings .ge-settings__reset {
+  align-self: flex-start;
+  height: 32px;
+  margin-top: 10px;
+  padding: 0 12px;
+  font-weight: var(--ge-weight-medium);
+}
+
+/* right column: one section */
+.ge-settings__content {
+  flex-grow: 1;
+  min-width: 0;
+  max-width: 720px;
+  padding-top: 4px;
+}
+.ge-settings__failure {
+  margin-bottom: 20px;
+}
+.ge-settings-section__title {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.2;
+  font-weight: var(--ge-weight-bold);
+  letter-spacing: -0.02em;
+}
+.ge-settings-section__lead {
+  margin: 8px 0 18px;
+  font-size: var(--ge-fs-140);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+
+.ge-settings-row {
+  padding: 18px 0;
+}
+.ge-settings-row + .ge-settings-row {
+  border-top: 1px solid var(--ge-border-hairline);
+}
+.ge-settings-row__main {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+}
+.ge-settings-row__text {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-settings-row__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ge-settings-row__title {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-settings-row__description {
+  margin-top: 3px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+/* Checks: the repository file under a row's description (".gitedit/dictionary.txt · 128 words"), 12 / secondary */
+.ge-settings-row__file {
+  display: block;
+  margin-top: 6px;
+  font-size: var(--ge-fs-120);
+  overflow-wrap: anywhere;
+}
+/* "2 problems in this file": the warning colour, icon 13 + gap 4 */
+.ge-settings-row__file-warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-warning);
+  vertical-align: bottom;
+}
+.ge-settings-row__file-warning > svg {
+  flex-shrink: 0;
+}
+/* the file's first problems, the hint under the warning */
+.ge-settings-row__problems {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+/* "Show in folder" and "Open file" */
+.ge-settings-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ge-settings-row__failure {
+  margin-top: 12px;
+}
+.ge-settings-row__below {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-row__note {
+  margin-top: 8px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-tertiary);
+}
+.ge-settings-row__main > :not(.ge-settings-row__text) {
+  flex-shrink: 0;
+}
+
+.ge-settings-code {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-strong);
+}
+.ge-settings-code--lead {
+  font-size: var(--ge-fs-130);
+}
+.ge-settings-count {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+}
+
+/* "This computer" / "Shared in the repository" */
+.ge-settings-tag {
+  height: 20px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-10);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-regular);
+  color: var(--ge-text-tertiary);
+  white-space: nowrap;
+}
+
+/* the diagram page select: 32 high like the row buttons */
+.ge-settings .ge-settings-select .ge-select__button {
+  height: 32px;
+  font-size: var(--ge-fs-130);
+}
+
+/* Spelling: language chips and "Add language…" */
+.ge-settings-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ge-settings-chip {
+  height: 28px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-7);
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+}
+.ge-settings-chip .ge-icon-button {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--ge-radius-5);
+}
+.ge-settings .ge-settings-add-language {
+  padding: 0 10px;
+  border: 1px dashed var(--ge-border-dashed);
+  border-radius: var(--ge-radius-7);
+  background: var(--ge-paper);
+  color: var(--ge-text-strong);
+  font-weight: var(--ge-weight-regular);
+}
+
+/* Checks without a repository */
+.ge-settings-note {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-settings-note > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* Git: the program in use */
+.ge-settings-git {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ge-settings-git__path {
+  flex-grow: 1;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-surface-panel);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-settings-git__status,
+.ge-settings-update__status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-git__status > svg,
+.ge-settings-update__status > svg {
+  flex-shrink: 0;
+}
+.ge-settings-git__status--warning > svg,
+.ge-settings-update__status--warning > svg {
+  color: var(--ge-warning);
+}
+/* a long path in a status line wraps instead of widening the section */
+.ge-settings-git__status > span,
+.ge-settings-update__status > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "Use the git found automatically": under the status text (icon 13 + gap 6, minus the link's own padding 4) */
+.ge-settings-git__actions,
+.ge-settings-update__actions {
+  margin: 4px 0 0 15px;
+}
+.ge-settings .ge-settings-git__automatic,
+.ge-settings .ge-settings-update__link {
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-settings-git__failure,
+.ge-settings-update__failure {
+  margin-top: 12px;
+}
+
+/* Updates (D-35): the links under the status line sit side by side */
+.ge-settings-update__actions {
+  display: flex;
+  gap: 12px;
+}
+/* GitEdit.md Beta (D-41): what its updates are, under the status line */
+.ge-settings-update__channel {
+  margin: 6px 0 0 19px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-tertiary);
+}
+
+/* dialogs: "Add a spelling language" (600) and "My dictionary" (500) */
+.ge-settings-dialog__filter {
+  padding: 0 20px;
+}
+.ge-settings-dialog .ge-settings-filter {
+  height: 36px;
+  border-color: var(--ge-border-strong);
+}
+.ge-settings-dialog .ge-settings-filter .ge-search__input {
+  font-size: var(--ge-fs-135);
+}
+.ge-settings-dialog__failure {
+  padding: 10px 20px 0;
+}
+.ge-settings-dialog__note {
+  display: flex;
+  gap: 10px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-settings-dialog__note > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-settings-langs {
+  height: 488px;
+  min-height: 96px;
+  flex-shrink: 1;
+  box-sizing: border-box;
+  margin: 10px 0 0;
+  padding: 0 20px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+.ge-settings-langs__row {
+  min-height: 54px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ge-border-hairline);
+}
+.ge-settings-langs__text {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-settings-langs__name {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-settings-langs__meta {
+  margin-top: 2px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-settings-langs__size {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+}
+.ge-settings-langs__tag {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-langs__progress {
+  width: 196px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ge-settings-langs__progress-text {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-langs__progress .ge-progress-bar__track,
+.ge-settings-langs__progress .ge-progress-bar__fill {
+  height: 4px;
+  border-radius: 2px;
+}
+.ge-settings-langs__error {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 260px;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: var(--ge-fs-120);
+  line-height: 1.4;
+  color: var(--ge-danger);
+}
+.ge-settings-langs__error > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-settings-langs__row > .ge-button {
+  flex-shrink: 0;
+}
+.ge-settings-langs__empty {
+  padding: 22px 0;
+  font-size: var(--ge-fs-135);
+  color: var(--ge-text-secondary);
+}
+
+.ge-settings-dialog__body {
+  min-height: 0;
+  flex-shrink: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20px 16px;
+}
+.ge-settings-dialog__lead {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-settings-words__add {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ge-settings-words__field {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-settings-words__add + .ge-repo-notice {
+  margin-top: 10px;
+}
+.ge-settings-words {
+  height: 380px;
+  min-height: 102px;
+  flex-shrink: 1;
+  box-sizing: border-box;
+  margin: 12px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+}
+.ge-settings-words__row {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--ge-radius-7);
+  font-size: var(--ge-fs-135);
+  color: var(--ge-ink);
+}
+.ge-settings-words__row:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-settings-words__word {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-settings-words__row .ge-icon-button {
+  width: 26px;
+  height: 26px;
+}
+.ge-settings-words__empty {
+  padding: 16px 10px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+
+/* narrow windows: the section list goes above the section */
+@media (max-width: 760px) {
+  .ge-settings__scroll {
+    padding: 24px 16px 48px;
+  }
+  .ge-settings__columns {
+    flex-direction: column;
+    gap: 32px;
+  }
+  .ge-settings__aside {
+    position: static;
+    width: auto;
+  }
+  .ge-settings-row__main {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}
+
+/* AI (SettingsAI, SettingsAIMcp, SettingsAIOff boards) */
+.ge-settings-ai__off,
+.ge-settings-ai__norepo {
+  margin-top: 18px;
+}
+.ge-settings-ai__tabs {
+  margin: 16px 0 6px;
+}
+.ge-settings-ai__lead {
+  margin: 12px 0 6px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+/* Providers (D-42): one row each, "Use" on the right; once on, its key or account, endpoint and connection test. */
+.ge-settings-ai__group {
+  margin-top: 18px;
+}
+.ge-settings-ai__group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ge-settings-ai__group-title {
+  margin: 0;
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-settings-ai__group-lead {
+  margin: 6px 0 2px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__provider {
+  padding: 16px 0;
+}
+.ge-settings-ai__provider + .ge-settings-ai__provider {
+  border-top: 1px solid var(--ge-border-hairline);
+}
+.ge-settings-ai__group + .ge-settings-row {
+  border-top: 1px solid var(--ge-border);
+}
+.ge-settings-ai__ready {
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-settings-ai__provider-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+}
+.ge-settings-ai__line,
+.ge-settings-ai__test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.ge-settings-ai__line-label {
+  min-width: 56px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__line-note {
+  flex-basis: 100%;
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+/* Models of a provider (D-42): "5 of 12 in the chat", and the dialog that turns each one on or off. */
+.ge-settings-ai__models-count {
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__dialog-lead {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(420px, 50vh);
+  overflow-y: auto;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-8);
+}
+.ge-settings-ai__model-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 6px 12px;
+}
+.ge-settings-ai__model-item + .ge-settings-ai__model-item {
+  border-top: 1px solid var(--ge-border-hairline);
+}
+.ge-settings-ai__model-item .ge-checkbox__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.ge-settings-ai__model-name {
+  font-size: var(--ge-fs-130);
+}
+.ge-settings-ai__model-id {
+  margin-left: auto;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-settings-ai__model-none {
+  padding: 12px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-tertiary);
+}
+.ge-settings-ai__account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+}
+.ge-settings-ai__account-plan {
+  color: var(--ge-text-secondary);
+}
+/* Waiting for the browser sign-in: the page to open, and the code to enter there. */
+.ge-settings-ai__signin {
+  display: flex;
+  gap: 10px;
+  align-self: stretch;
+  padding: 12px 14px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-settings-ai__signin > .ge-spinner {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.ge-settings-ai__signin-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ge-settings-ai__code {
+  padding: 1px 8px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-6);
+  background: var(--ge-paper);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-135);
+  font-weight: var(--ge-weight-semibold);
+  letter-spacing: 0.06em;
+  color: var(--ge-ink);
+}
+.ge-settings-ai__endpoint {
+  margin-top: 12px;
+}
+.ge-settings-ai__provider-body .ge-settings-ai__endpoint {
+  margin-top: 0;
+  align-self: stretch;
+}
+.ge-settings-ai__endpoint .ge-field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+}
+.ge-settings-ai__endpoint .ge-field__label {
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__endpoint .ge-field__error {
+  grid-column: 2;
+}
+.ge-settings-ai__key {
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-surface-panel);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-strong);
+}
+.ge-settings-ai__model .ge-select__button {
+  min-width: 180px;
+}
+/* Why there is no model to choose yet (no provider on, not signed in, listing, a listing error): beside the title. */
+.ge-settings-ai__model-none {
+  max-width: 280px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+/* A provider's models error (or "Listing the models…") with List models again beside it, centred in the row. */
+.ge-settings-ai__models > .ge-settings-git__status {
+  margin-top: 0;
+}
+.ge-settings-ai__for {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--ge-border);
+}
+.ge-settings-ai__for--shared {
+  margin-top: 18px;
+}
+.ge-settings-ai__for-label {
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__for-label .ge-mono {
+  font-family: var(--ge-font-mono);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+}
+/* the first row after a "For …" heading needs no hairline of its own */
+.ge-settings-ai__for + .ge-settings-row {
+  border-top: 0;
+}
+.ge-settings-ai__setup {
+  margin-top: 12px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  overflow: hidden;
+}
+.ge-settings-ai__setup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-settings-ai__setup-code {
+  margin: 0;
+  padding: 10px 12px;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  line-height: 1.55;
+  color: var(--ge-text-strong);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ge-settings-ai__clients {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ge-settings-ai__client {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: var(--ge-fs-130);
+}
+.ge-settings-ai__client-dot {
+  width: 7px;
+  height: 7px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  border: 1px solid var(--ge-text-gutter);
+  border-radius: 4px;
+}
+.ge-settings-ai__client-dot.is-connected {
+  border: 0;
+  background: var(--ge-success);
+}
+.ge-settings-ai__client-meta,
+.ge-settings-ai__empty {
+  color: var(--ge-text-tertiary);
+}
+.ge-settings-ai__empty {
+  margin: 8px 0 0;
+  font-size: var(--ge-fs-125);
+}
+.ge-settings-ai__never {
+  border-top: 0;
+}
+.ge-settings-ai__patterns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.ge-settings-ai__pattern {
+  height: 26px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-7);
+  background: var(--ge-paper);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-ink);
+}
+.ge-settings-ai__pattern.is-fixed {
+  padding: 0 8px;
+  border-color: var(--ge-border);
+  background: var(--ge-surface-panel);
+  color: var(--ge-text-secondary);
+}
+
+/* AI activity (SettingsAIActivity board) */
+.ge-ai-activity {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 128px);
+}
+.ge-ai-activity__repo {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-secondary);
+}
+.ge-ai-activity__filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+}
+.ge-ai-activity__table {
+  flex: 1 1 auto;
+  min-height: 160px;
+  overflow: auto;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-ai-activity__row {
+  display: grid;
+  grid-template-columns: 56px 110px 1fr 64px;
+  gap: 12px;
+  align-items: baseline;
+  padding: 7px 20px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-strong);
+}
+.ge-ai-activity__row.is-change {
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-ai-activity__row--head {
+  position: sticky;
+  top: 0;
+  background: var(--ge-paper);
+  border-bottom: 1px solid var(--ge-border-hairline);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-tertiary);
+}
+.ge-ai-activity__group {
+  padding: 12px 20px 4px;
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-ai-activity__time,
+.ge-ai-activity__size {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-regular);
+  color: var(--ge-text-tertiary);
+}
+.ge-ai-activity__size {
+  text-align: right;
+}
+.ge-ai-activity__what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ge-ai-activity__tool {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  font-weight: var(--ge-weight-regular);
+  color: var(--ge-text-tertiary);
+}
+.ge-ai-activity__empty {
+  margin: 0;
+  padding: 22px 20px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-ai-activity__footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-ai-activity__note {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}

@@ -1,0 +1,105 @@
+# @gitedit/workspace
+
+The workspace core (D-18): repo configuration, the page tree, the link index, the `WorkspaceEdit` planner, applier
+and undo, asset placement, the watch pipeline, recovery drafts, folder index and quick-open data. Runs in the
+workspace worker. **Status: implemented and tested: config reading and writing, the tree, the link index and link
+rewriting, every `WorkspaceEdit` planner with the applier, journal and undo (including `textEdits` for the fixes of
+Checks), asset planning, the watch pipeline, drafts and `openWorkspace`. Not done: FR-ASSET-05 (image processing on
+paste) and FR-ASSET-11 (strategy migration).**
+
+## Responsibilities
+
+| File | What it holds |
+| --- | --- |
+| `src/config.ts` | `RepoConfig` (REQUIREMENTS section 12), `DEFAULT_REPO_CONFIG`, `REPO_CONFIG_PATH` (`.gitedit/config.yml`), `UserRepoOverrides`, `mergeWithDefaults`, `resolveConfig`, `parseRepoConfig`, `setSpacesInConfigText` (keeps comments) |
+| `src/tree.ts` | `TreeNode` (`page`, `folderPage`, `plainFolder`, `assetFolder`, `asset`), `TreeSnapshot`, `TreePatch`, `applyTreePatch`, `labelCollator`, `parseOrderFile`, `buildTree`/`diffTrees`, `TreeRow`, `flattenTree` (rows exactly as design-specs/PageTree.md), `isShownInTree` (diagram files show while assets are hidden, FR-DIO-01) |
+| `src/edits.ts` | `FileOp`, `EditCause`, `EditRequest` (create, createChild, rename, move, reorder, duplicate, delete, convert, asset insert, `createFile` for "New diagram" FR-DIO-03, `convertDiagram` for FR-DIO-06, config, restore, `textEdits` for the fixes of the checks in several files, FR-CHECK-08/09), `WorkspaceEdit` (all file ops + link rewrites as one change set), `PlannerContext`, `planEdit`/`invertEdit`, `PreflightResult`, `AppliedEdit`, `EditApplier`; `diffTextEdits` (edits between two texts, one per changed region: a Myers line diff narrowed to the characters, so text between two changes keeps its offsets; used for `write` ops' `openDocumentEdits` and by the app wherever a change is known only as texts, FR-CHECK-03) |
+| `src/links.ts` | `LinkTarget`, `Backlink`, `BrokenLink`, `resolveHref`, `LinkIndex`, `createLinkIndex`, `rewriteDestination` |
+| `src/assets.ts` | `assetFolderFor`, `assetFileName`, `planAssetPath`, `pageLocalAssets`, `pastedImageName` |
+| `src/watch.ts` | `WorkspaceChange`, `createEchoRegistry` (suppresses our own writes: a page write's entry lives while the write runs and 5 s after it, and an apply's or undo's entries until it ended (`hold`), however slow the disk), `createWatchPipeline`, `decideOpenFileReaction` (an open file `changed` on disk, with its blob OID, or `deleted`; the app takes the change, D-36; a file another program holds for a moment is not deleted) |
+| `src/drafts.ts` | `DraftService`, `DraftRecovery`, `createDraftService`: the drafts earlier versions kept (nothing writes drafts since D-36, and writing a page leaves them alone): 3-way `reconcile`, `discard`, `list` with each draft's base blob for the recovery review (D-28) |
+| `src/workspace.ts` | `Workspace` (the worker-side facade), `GitPort`, `WorkspacePorts`, `OpenedFile`, `SaveResult`, `FolderIndexData`, `QuickOpenItem`, `DocsRootCandidate`, `DocsRootPreview`, `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot` |
+| `src/testing.ts` | `buildTreeSnapshotFromSpec` (tests and mocks) |
+
+Invariants: every file write goes through `@gitedit/text` `encode()` (except the `write` op, which replaces a file's
+bytes exactly: FR-GIT-09 restores whose line endings, BOM or encoding differ, and binary files; a restore reads the
+version as a checkout writes it, after git's line-ending conversion and smudge filters, NFR-10); every multi-file
+change is one `WorkspaceEdit` with a preflight (stale-plan check via content hashes, `STALE_PLAN`) and an inverse for
+undo; moves use `git mv` semantics so history follows (also for staged-new pages, planned as untracked moves).
+
+Applier options (stage 2): `retryDelaysMs` retries renames and deletes that failed with a retryable `IO_ERROR` /
+`LOCKED` (Windows sharing violations after the file system's own ~1 s of retries; default 100-2000 ms backoff).
+`undoBytesLimit` (default 128 MiB) bounds the bytes of deleted files kept in memory and in the journal for undo when
+they go to the OS trash: smallest files first, the rest is reported in `AppliedEdit.warnings` ("restore them from the
+trash"); without a trash every byte is kept. Plans warn with `unreadable-pages` when pages that are not UTF-8 text
+could not be checked or rewritten.
+
+## Layering
+
+Depends on `@gitedit/platform`, `@gitedit/text`, `@gitedit/markdown`, `@gitedit/git` (types and `GitPort` only),
+`ignore`, `picomatch`, `yaml`, `github-slugger`. DOM-free and Node-free: all I/O goes through `WorkspacePorts`.
+
+## Requirements
+
+FR-REPO-04 (recent data), FR-REPO-05, FR-REPO-06 (docs root in config + local override), FR-REPO-07 (spaces),
+FR-REPO-08 (gitignore, include/exclude), FR-REPO-09 (reload, open-file reactions), FR-TREE-01 to FR-TREE-15,
+FR-LINK-01 (quick-open data), FR-LINK-02 (link rewriting), FR-LINK-03 (broken links), FR-ASSET-01 to FR-ASSET-11,
+FR-GIT-09 (restore as an edit), FR-CHECK-08/09 (`textEdits`: fixes in closed pages), FR-UX-02 (templates),
+NFR-02 (5,000-page tree < 2 s), NFR-05 (drafts), NFR-13. Design: design-specs/PageTree.md, Folder.md, Setup.md,
+PageMenu.md, QuickOpen.md.
+
+## TODO
+
+- [x] Config defaults, merge, resolve; tree patch, flatten, order file; echo registry; tests
+- [x] A repository opens when it cannot be watched (missing native watcher): reported through `onError`, changes
+      made outside show on refresh (FR-REPO-09)
+- [x] `parseRepoConfig` (YAML + diagnostics), `setSpacesInConfigText` (comment-preserving)
+- [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
+      `diffTrees`
+- [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)
+- [x] `planEdit` for every `EditRequest`, `invertEdit`, `EditApplier` with preflight, journal, undo, recovery
+- [x] Front matter order (`pages.order: frontmatter`) after drag and drop: a page moved into another folder takes the
+      place it was dropped at, goes after the last ordered page when dropped onto an ordered folder, and loses its old
+      key when dropped onto a folder sorted by title. A move or reorder writes only the keys the new order needs (a key
+      between the neighbours', or after the last one in the folder's step, such as 40 after weights 10, 20, 30), so the
+      pages that stay keep their keys and gaps; the pages are numbered 1, 2, 3 again only when no key fits. A reorder
+      the tree would show unchanged (a folder without README.md has no front matter, so it stays after the pages) is
+      refused with the reason instead of rewriting pages (FR-TREE-04, FR-TREE-05)
+- [x] `textEdits`: text edits in several existing files as one undoable change (the checks' fixes, FR-CHECK-08/09);
+      byte-minimal per file, `expectOid` checked at plan time, open editors get `openDocumentEdits`
+- [x] `diffTextEdits`: multi-hunk edits between two texts (whole-file `write` ops' `openDocumentEdits`; the app's
+      re-anchoring of checks problems after reloads and outside changes); falls back to one hunk beyond 1,000 changed
+      lines
+- [x] Asset planning for all strategies, page-local asset travel, `unusedAssets` (FR-ASSET-09);
+      FR-ASSET-05 (image processing on paste) and FR-ASSET-11 (strategy migration) not done
+- [ ] FR-ASSET-01 "Download into repo": keep a copy of a remote image (one the AI added, too) as an asset and point the
+      page at it; remote images stay remote until then
+- [x] `createWatchPipeline` (debounce, echo suppression, git dir changes, overflow -> rescan); only `node_modules` is
+      ignored: changes to pages excluded by `exclude:` are reported (`Workspace.changes`) so the link index stays
+      current for renames and moves (FR-LINK-02), while the tree leaves them out and no refresh runs for them
+- [x] Slow disks, with a write every 0.5-2 s while the user types (D-36): echoes outlive slow writes and slow applies;
+      content refreshes are coalesced (one runs, one waits with every path); a write that changes neither the status
+      letter nor the title runs no git status and no tree rebuild; a gitignored page costs one full load, not one per
+      write; only `NOT_FOUND` means deleted (a locked file is read again, then left alone)
+- [x] Checked writes skip reading and hashing a file that still holds the last own write by its stat (size,
+      modification time, inode): only on a volume known to be local (`FsCaps.localVolume`; NFS and SMB/CIFS clients, and
+      FUSE on Linux and macOS, cache attributes, so there every write reads the file; Windows drive letters count as
+      local, see `probeLocalVolume`), sub-second times only (FAT's 2 s and other whole-second
+      times are always read), forgotten on changes from outside (content, structure, rescans), applied changes and
+      undos, branch switches, failed writes and changes reported while the write runs; the host's check before the
+      rename stays the last check (D-36)
+- [x] `saveBytes` refreshes the written file's tree entry when its status letter can change (the diagram editor's
+      first write of a committed diagram), not on every write while it stays changed (D-36)
+- [x] `createDraftService` (drafts of earlier versions: reconcile, discard, `list` reports the base blob so the UI can
+      tell a draft whose file changed since, D-28; read-only since D-36)
+- [x] `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot`
+- [x] Folder index (`folderIndex`, FR-TREE-02): pages and folder pages, and the folders without README.md with their
+      page counts (`kind: 'folder'`; each has a folder index of its own), in tree order
+- [x] Benchmark for NFR-02 against a generated 5,000-page tree (`test/tree-fixture.test.ts`; `GITEDIT_SKIP_BENCH=1` skips it)
+
+Spike material: `<scratchpad>/workspace/` (`links.mjs`, `fuzzy.mjs`, `gittree.mjs`, `igcheck.mjs`, corpus).
+Fixture repository: `node tools/fixture-repo/create.mjs <dest>`.
+
+## Tests
+
+`pnpm --filter @gitedit/workspace test` or `pnpm vitest --project workspace`.

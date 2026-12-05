@@ -1,0 +1,607 @@
+{
+  "about": "Pinned Hunspell dictionaries (wooorm/dictionaries on npm, served by jsDelivr). Single source of truth for catalogue.ts and scripts/dictionaries.mjs (D-33). Hashes verified against data.jsdelivr.com when pinned.",
+  "source": "wooorm/dictionaries via jsDelivr npm CDN; all packages published from git a7c018ca64fcb125cabbd5e4ab120b146b2fa0e8; hashes verified against data.jsdelivr.com",
+  "pinned": "2026-10-11",
+  "entries": [
+    {
+      "lang": "en-US",
+      "name": "English (US)",
+      "package": "dictionary-en",
+      "version": "4.0.0",
+      "license": "(MIT AND BSD)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/license",
+      "bundled": true,
+      "foldDiacritics": true,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/index.aff",
+        "bytes": 3086,
+        "sha256": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/index.dic",
+        "bytes": 551762,
+        "sha256": "f0b1a234bd178bdd01875b2a392a9647f888b8fe879f79c52aae62c2759b3647"
+      }
+    },
+    {
+      "lang": "en-GB",
+      "name": "English (UK)",
+      "package": "dictionary-en-gb",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-gb@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": true,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-gb@3.0.0/index.aff",
+        "bytes": 3086,
+        "sha256": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-gb@3.0.0/index.dic",
+        "bytes": 552106,
+        "sha256": "869fe17ba4ee4b5401c60a666ee2d6a3dcc237f460b7294435df1cc6a799aa57"
+      }
+    },
+    {
+      "lang": "en-AU",
+      "name": "English (Australia)",
+      "package": "dictionary-en-au",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-au@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": true,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-au@3.0.0/index.aff",
+        "bytes": 3086,
+        "sha256": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-au@3.0.0/index.dic",
+        "bytes": 554336,
+        "sha256": "aa07c46571f306b79fc1bc534357ed357af15687381b26f891ba66e8a2caed89"
+      }
+    },
+    {
+      "lang": "en-CA",
+      "name": "English (Canada)",
+      "package": "dictionary-en-ca",
+      "version": "3.0.0",
+      "license": "(MIT AND BSD)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-ca@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": true,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-ca@3.0.0/index.aff",
+        "bytes": 3086,
+        "sha256": "8ae1f19d4840d957728ad90555d5a8dff6cc5c046279c95ff0c00fc0a0136c7b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-ca@3.0.0/index.dic",
+        "bytes": 551583,
+        "sha256": "53096689870246a78fa408b1e7a8c49bc140bd466a84a384cfb509445fff7173"
+      }
+    },
+    {
+      "lang": "de-DE",
+      "name": "German (Germany)",
+      "package": "dictionary-de",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/index.aff",
+        "bytes": 19199,
+        "sha256": "57fdd1b16aac2131003c91e0cf2a488becb970382a402a9ce089307301cb3ef0"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/index.dic",
+        "bytes": 1118194,
+        "sha256": "b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77"
+      }
+    },
+    {
+      "lang": "de-AT",
+      "name": "German (Austria)",
+      "package": "dictionary-de-at",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de-at@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-at@3.0.0/index.aff",
+        "bytes": 19199,
+        "sha256": "04ebc966a0b1130d8fc62886bb801e77bf7d6a11accf205954c364d3c0c68864"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-at@3.0.0/index.dic",
+        "bytes": 1121822,
+        "sha256": "02cbbeb74af85497b861b5782413b6c8c8ffab5c9423ef2e92265599b9359870"
+      }
+    },
+    {
+      "lang": "de-CH",
+      "name": "German (Switzerland)",
+      "package": "dictionary-de-ch",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR GPL-3.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de-ch@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-ch@3.0.0/index.aff",
+        "bytes": 19199,
+        "sha256": "11d773a903ece02c71b5094d71dcf3afe27cad0383cfe063fddbde26b8443785"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-ch@3.0.0/index.dic",
+        "bytes": 1119710,
+        "sha256": "abb1abcc1951abba255d4e6289e5d44293338ae29d1331dea16c75bd89a43e1c"
+      }
+    },
+    {
+      "lang": "fr",
+      "name": "French",
+      "package": "dictionary-fr",
+      "version": "3.0.0",
+      "license": "MPL-2.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-fr@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-fr@3.0.0/index.aff",
+        "bytes": 199870,
+        "sha256": "05a735d34c912e4e381ff08ee7c747923ccf5cf9dca81d8467982fa1ca51c2b7"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-fr@3.0.0/index.dic",
+        "bytes": 1229133,
+        "sha256": "984e933237bc1224a48f42828233be9b03228260ef67aa8e2bdddcd03a26230d"
+      }
+    },
+    {
+      "lang": "es",
+      "name": "Spanish",
+      "package": "dictionary-es",
+      "version": "4.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-es@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-es@4.0.0/index.aff",
+        "bytes": 167135,
+        "sha256": "892039d59db11d747061b81c3a92a52d48ba0e055b5835af1943cbd3c2fba85b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-es@4.0.0/index.dic",
+        "bytes": 706202,
+        "sha256": "907f786a8ceb3456722b20ad91dd4dbe99c5c16e45015ea63155e36f26b06d2c"
+      }
+    },
+    {
+      "lang": "it",
+      "name": "Italian",
+      "package": "dictionary-it",
+      "version": "2.0.0",
+      "license": "GPL-3.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-it@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-it@2.0.0/index.aff",
+        "bytes": 70020,
+        "sha256": "5770cd3e16d494c045b4a9a4a9fcd7962577e642d0384a7129c020a12cdd2c79"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-it@2.0.0/index.dic",
+        "bytes": 1295754,
+        "sha256": "b1348fbdb6f441ea9dd7e33b2cfcb96ead39ccd5e48bf894972774cd5aa86abb"
+      }
+    },
+    {
+      "lang": "nl",
+      "name": "Dutch",
+      "package": "dictionary-nl",
+      "version": "2.0.0",
+      "license": "(BSD-3-Clause OR CC-BY-3.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nl@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nl@2.0.0/index.aff",
+        "bytes": 46732,
+        "sha256": "b430d9cf5f4170d9e5072397927e1402b34aa877d1f4c8fbc00dab6370d87312"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nl@2.0.0/index.dic",
+        "bytes": 2489166,
+        "sha256": "be192fdc36efd39dde0fb9a5a113143e0a906782e81ed68a74a710edced378d0"
+      }
+    },
+    {
+      "lang": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "package": "dictionary-pt",
+      "version": "4.0.0",
+      "license": "(LGPL-3.0 OR MPL-2.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pt@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt@4.0.0/index.aff",
+        "bytes": 979789,
+        "sha256": "a9f3621b94eb4d6838474bf9982027758e77dcb248815f49409b1a4a477dbd27"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt@4.0.0/index.dic",
+        "bytes": 4477692,
+        "sha256": "32e2edd83541d58613bcc83ef731a79aadf85ed57e977a16c6b5f711a7a36cee"
+      }
+    },
+    {
+      "lang": "pt-PT",
+      "name": "Portuguese (Portugal)",
+      "package": "dictionary-pt-pt",
+      "version": "2.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pt-pt@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt-pt@2.0.0/index.aff",
+        "bytes": 95089,
+        "sha256": "975a209fcc892cb382fa5f34a28c391a39668661ce373ae071287809c5fcae24"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt-pt@2.0.0/index.dic",
+        "bytes": 1475328,
+        "sha256": "fcac21564163586df74ba88cde362bb75560548b35bcaa780558c8f97f43de04"
+      }
+    },
+    {
+      "lang": "pl",
+      "name": "Polish",
+      "package": "dictionary-pl",
+      "version": "2.0.0",
+      "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-2.0)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pl@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pl@2.0.0/index.aff",
+        "bytes": 268824,
+        "sha256": "de7b54a8fa37562d58b481cf3d87a63e3dcc2d74021f6403eb0e4f5df9ecc225"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pl@2.0.0/index.dic",
+        "bytes": 4683579,
+        "sha256": "74b6155391025419967c26913541b55b36d58e80b1028037d4a0b8ddcb18d0b7"
+      }
+    },
+    {
+      "lang": "sv",
+      "name": "Swedish",
+      "package": "dictionary-sv",
+      "version": "4.0.0",
+      "license": "LGPL-3.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sv@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sv@4.0.0/index.aff",
+        "bytes": 18581,
+        "sha256": "ff8ddb979daa9f128e7489ece5edd666ada7af787933221543b7cecb2b3ed478"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sv@4.0.0/index.dic",
+        "bytes": 2344199,
+        "sha256": "540ff8d0d9b05aae66dd919625d3a0bd25026d1e157027e6602e5dd11a07b645"
+      }
+    },
+    {
+      "lang": "da",
+      "name": "Danish",
+      "package": "dictionary-da",
+      "version": "6.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-da@6.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-da@6.0.0/index.aff",
+        "bytes": 81584,
+        "sha256": "cb5ef704de0ab8575c883c97981d5d242260c7ebe47b28c15c205443aca15976"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-da@6.0.0/index.dic",
+        "bytes": 3719300,
+        "sha256": "9a12345e1881c96f18cc460dbd062e47509571d5f2a2a9bf041da169856dc19e"
+      }
+    },
+    {
+      "lang": "nb",
+      "name": "Norwegian Bokmål",
+      "package": "dictionary-nb",
+      "version": "3.0.0",
+      "license": "GPL-2.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nb@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nb@3.0.0/index.aff",
+        "bytes": 17381,
+        "sha256": "515a1e5f32ffa555d253c827830420dc5bb1d9a59ea9f720729acb0874c6a8c3"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nb@3.0.0/index.dic",
+        "bytes": 5349724,
+        "sha256": "e97fdf7f441b3c46e1d0761a8ad25fa1883d0977d70ea8cb04751cb1c47fa10e"
+      }
+    },
+    {
+      "lang": "nn",
+      "name": "Norwegian Nynorsk",
+      "package": "dictionary-nn",
+      "version": "3.0.0",
+      "license": "GPL-2.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nn@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nn@3.0.0/index.aff",
+        "bytes": 13615,
+        "sha256": "e50821655063f5680a3e4cf775b0a69c87de74bd6d2bbbb5da14ff8de4633beb"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nn@3.0.0/index.dic",
+        "bytes": 3338635,
+        "sha256": "eaf1dc7ee7c848358df9aa231640b054ca4e388f2a870185528e4b229626faa6"
+      }
+    },
+    {
+      "lang": "cs",
+      "name": "Czech",
+      "package": "dictionary-cs",
+      "version": "4.0.0",
+      "license": "GPL-2.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-cs@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-cs@4.0.0/index.aff",
+        "bytes": 112714,
+        "sha256": "175e02acb4786042a9c87e3cb6d3746e3a5b3079752118c2d4f0bb2c756ce72b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-cs@4.0.0/index.dic",
+        "bytes": 3648134,
+        "sha256": "bbc0a495671c29337279182799e171c173a21ae8968c89dd0fb7c713b40c7832"
+      }
+    },
+    {
+      "lang": "sk",
+      "name": "Slovak",
+      "package": "dictionary-sk",
+      "version": "2.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sk@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sk@2.0.0/index.aff",
+        "bytes": 99298,
+        "sha256": "a79dc992b849aa2355db38eea9c4722239993639d77bc81c9c1aa79f213e723c"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sk@2.0.0/index.dic",
+        "bytes": 3502147,
+        "sha256": "b6cdb6fb512c44881cc91329aea0b179840f5f9a3e6cb024c2ab8547f96f5d94"
+      }
+    },
+    {
+      "lang": "ru",
+      "name": "Russian",
+      "package": "dictionary-ru",
+      "version": "3.0.0",
+      "license": "BSD-3-Clause",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ru@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ru@3.0.0/index.aff",
+        "bytes": 71236,
+        "sha256": "38ce7d4af78e211e9bafe4bf7e3d6a2c420591136cb738ec6648f8fdf6524cd7"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ru@3.0.0/index.dic",
+        "bytes": 3473191,
+        "sha256": "f6047416a0204adbecf3a451b874ec8a97ee37e2cbc714466ef04d8dbcc0d6fc"
+      }
+    },
+    {
+      "lang": "uk",
+      "name": "Ukrainian",
+      "package": "dictionary-uk",
+      "version": "4.0.0",
+      "license": "GPL-3.0",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-uk@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-uk@4.0.0/index.aff",
+        "bytes": 203526,
+        "sha256": "cd22837ffdbf96d57f3f7c5702f37f9069eb480cb3078668b32e1c69b0549fc1"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-uk@4.0.0/index.dic",
+        "bytes": 8448957,
+        "sha256": "38fc49e64b54f7154a045edfd6e51f47ed4cb1e33c013a0e6de942713a82e199"
+      }
+    },
+    {
+      "lang": "tr",
+      "name": "Turkish",
+      "package": "dictionary-tr",
+      "version": "2.0.0",
+      "license": "MIT",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-tr@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-tr@2.0.0/index.aff",
+        "bytes": 240814,
+        "sha256": "6a390c79b054ad427cf9a6bf6de43463953cc1918e7f727e9dd4ebd4f9702f42"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-tr@2.0.0/index.dic",
+        "bytes": 9117192,
+        "sha256": "dc1d8f7724f4aefd117274678de431e4ea1765f2e02e6983b6ca48cbf5a7fc7c"
+      }
+    },
+    {
+      "lang": "hu",
+      "name": "Hungarian",
+      "package": "dictionary-hu",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-hu@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hu@3.0.0/index.aff",
+        "bytes": 807730,
+        "sha256": "625a5fb8bf77cf1a4d73288883b8abeff4753f736579a35ec285088fb9098d2c"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hu@3.0.0/index.dic",
+        "bytes": 3114250,
+        "sha256": "b6bda85603bb293de53b6deed5043771b1a61958f76e09aa8058c26e563f63e1"
+      }
+    },
+    {
+      "lang": "el",
+      "name": "Greek",
+      "package": "dictionary-el",
+      "version": "4.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-el@4.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-el@4.0.0/index.aff",
+        "bytes": 20058,
+        "sha256": "5d2e3580af6d3523ac4470335a4b05968e59dddc58e1a7f2b260c81342e80063"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-el@4.0.0/index.dic",
+        "bytes": 19421967,
+        "sha256": "f08daefb302600beb1b345e4fd77f4ecf6617aa080a72efe6ae7eec0ad5b2ac7"
+      }
+    },
+    {
+      "lang": "ro",
+      "name": "Romanian",
+      "package": "dictionary-ro",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ro@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ro@3.0.0/index.aff",
+        "bytes": 55040,
+        "sha256": "3ee127a667bdec829faee546ae32033e8f10f7c63117f9b572ef03ad9df2b76b"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ro@3.0.0/index.dic",
+        "bytes": 2202394,
+        "sha256": "c26a9356f598a0ae89e7be650f6bdd9ba70acce66b41d7ab14c0c68639b6ed33"
+      }
+    },
+    {
+      "lang": "ca",
+      "name": "Catalan",
+      "package": "dictionary-ca",
+      "version": "3.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ca@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ca@3.0.0/index.aff",
+        "bytes": 49922,
+        "sha256": "bfc7d8412c9450ec63e00d13f2153191a11d04868b14d51cf6c50eace71efdb2"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ca@3.0.0/index.dic",
+        "bytes": 2876608,
+        "sha256": "e272aeff4b2d1a92b428a22b52c685292d04936e34dfe7786e27539175cbef2e"
+      }
+    },
+    {
+      "lang": "hr",
+      "name": "Croatian",
+      "package": "dictionary-hr",
+      "version": "2.0.0",
+      "license": "(LGPL-2.1 OR SISSL)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-hr@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hr@2.0.0/index.aff",
+        "bytes": 96099,
+        "sha256": "230a7f0ca65159ecf8f3eea4afd79f7436415e83129b1d6b2424892074d8194d"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hr@2.0.0/index.dic",
+        "bytes": 732589,
+        "sha256": "fb436f3a758cd4faf9ef4cd5c2e6e2a1e3abe535ee183095a2f59fd18dad0731"
+      }
+    },
+    {
+      "lang": "bg",
+      "name": "Bulgarian",
+      "package": "dictionary-bg",
+      "version": "2.0.0",
+      "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-bg@2.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-bg@2.0.0/index.aff",
+        "bytes": 58189,
+        "sha256": "cb6bfc56d6b1e70c812061086d7ec5ad6aaf6d35acd927a035f1cee0188ea477"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-bg@2.0.0/index.dic",
+        "bytes": 1566242,
+        "sha256": "44408b1ee50301e8f9a133b0ec92565bb8be49818c444d91821876d447f58906"
+      }
+    },
+    {
+      "lang": "sl",
+      "name": "Slovenian",
+      "package": "dictionary-sl",
+      "version": "3.0.0",
+      "license": "(GPL-3.0 OR LGPL-2.1)",
+      "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sl@3.0.0/license",
+      "bundled": false,
+      "foldDiacritics": false,
+      "aff": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sl@3.0.0/index.aff",
+        "bytes": 15054,
+        "sha256": "511043a4f9c64a966599e3d53fa1f4e9a172a87de4a7a0c2cf327098a3a605d1"
+      },
+      "dic": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sl@3.0.0/index.dic",
+        "bytes": 3084448,
+        "sha256": "5bac615dbd301ddbefbdaafdae242a89e46605916d77958df22778e770a95b9e"
+      }
+    }
+  ]
+}

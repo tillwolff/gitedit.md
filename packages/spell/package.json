@@ -1,0 +1,25 @@
+{
+  "name": "@gitedit/spell",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Hunspell-compatible spell checker (affixes, compounds, suggestions) and the pinned dictionary catalogue.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./catalogue": "./src/catalogue.ts",
+    "./dictionaries": {
+      "types": "./scripts/dictionaries.d.mts",
+      "default": "./scripts/dictionaries.mjs"
+    },
+    "./vendor/*": "./vendor/*"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "fetch": "node scripts/fetch.mjs"
+  },
+  "dependencies": {
+    "@gitedit/platform": "workspace:*"
+  }
+}

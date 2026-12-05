@@ -1,0 +1,13 @@
+{
+  "name": "gitedit-railway",
+  "private": true,
+  "description": "Railway Infrastructure as Code for GitEdit.md (railway.ts, D-24). Not a workspace package: installed on its own with `pnpm --dir .railway install`.",
+  "type": "module",
+  "devDependencies": {
+    "railway": "3.12.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "packageManager": "pnpm@11.20.0"
+}

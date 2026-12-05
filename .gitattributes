@@ -1,0 +1,5 @@
+# Canonical LF in the repository (CONTRIBUTING: offsets are into LF text; oxfmt writes LF).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary

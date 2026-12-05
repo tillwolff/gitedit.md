@@ -1,0 +1,237 @@
+/* Commit picker (CommitPicker.md §2). Prefix `ge-cp`. */
+
+.ge-cp {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ge-cp__search {
+  padding: 0 16px 12px;
+}
+.ge-cp__field {
+  position: relative;
+  height: 40px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 9px;
+  background: var(--ge-paper);
+  color: var(--ge-text-tertiary);
+}
+.ge-cp__field:focus-within {
+  border-color: var(--ge-ink);
+  box-shadow: var(--ge-focus-field);
+}
+.ge-cp__field input {
+  flex-grow: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--ge-ink);
+}
+.ge-cp__field input::placeholder {
+  color: var(--ge-text-placeholder);
+}
+.ge-cp__field input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.ge-cp__body {
+  height: 440px;
+  display: flex;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-cp__branches {
+  width: 260px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+  border-right: 1px solid var(--ge-border-subtle);
+  background: var(--ge-surface-panel);
+}
+.ge-cp__commits {
+  flex-grow: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 4px 8px 8px;
+}
+.ge-cp__group {
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  padding: 0 10px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-cp__branch {
+  width: 100%;
+  height: 38px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  color: var(--ge-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ge-cp__branch > svg {
+  flex-shrink: 0;
+  color: var(--ge-text-secondary);
+}
+.ge-cp__branch:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-cp__branch.is-selected {
+  background: var(--ge-surface-selected);
+}
+.ge-cp__branch-name {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ge-cp__branch.is-selected .ge-cp__branch-name {
+  font-weight: 600;
+}
+.ge-cp__branch:focus-visible,
+.ge-cp__commit:focus-visible {
+  outline: none;
+  box-shadow: var(--ge-ring-target);
+}
+
+.ge-cp__commits-head {
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 0 12px 6px;
+  font-size: 11.5px;
+  color: var(--ge-text-secondary);
+}
+.ge-cp__commits-head > span:first-child {
+  font-weight: 600;
+}
+.ge-cp__mono-ink {
+  font-family: var(--ge-font-mono);
+  color: var(--ge-ink);
+}
+.ge-cp__commit {
+  width: 100%;
+  height: 58px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-family: inherit;
+  color: var(--ge-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ge-cp__commit:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-cp__commit.is-selected {
+  background: var(--ge-surface-active);
+}
+.ge-cp__commit-text {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ge-cp__commit-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ge-cp__subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 400;
+}
+.ge-cp__commit.is-selected .ge-cp__subject {
+  font-weight: 600;
+}
+.ge-cp__commit-line .ge-solid-badge {
+  flex-shrink: 0;
+}
+.ge-cp__meta {
+  font-size: 12px;
+  color: var(--ge-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-cp__sha {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  color: var(--ge-text-secondary);
+}
+.ge-cp__empty {
+  margin: 16px 10px;
+  font-size: 13px;
+  color: var(--ge-text-secondary);
+}
+.ge-cp__commits .ge-cp__empty {
+  margin: 16px 12px;
+}
+.ge-cp__more {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.ge-cp__summary {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ge-cp__summary-branch {
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ge-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-cp__summary-sha {
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  color: var(--ge-ink);
+}

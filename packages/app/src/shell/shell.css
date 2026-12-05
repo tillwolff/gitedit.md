@@ -1,0 +1,751 @@
+/*
+ * App shell, page header, breadcrumb and status bar (owner: app/shell). Values from design-specs/Main.md §2.1-2.2
+ * and StatusBar.md §2; every colour is a @gitedit/ui token (light and dark follow the OS).
+ */
+
+/* ---------------------------------------------------------------- frame (Main.md §2.1) */
+.ge-frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+.ge-frame__top {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  transition: opacity var(--ge-duration-medium) var(--ge-ease);
+}
+/* Opening a branch: the content of the previous branch fades back at once (the click visibly did something). */
+.ge-frame__top.is-switching {
+  opacity: 0.45;
+}
+.ge-frame__switching {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  pointer-events: none;
+}
+.ge-frame__switching .ge-progress-bar__track {
+  background: transparent;
+}
+.ge-frame__switching .ge-progress-bar__track,
+.ge-frame__switching .ge-progress-bar__fill {
+  height: 3px;
+  border-radius: 0;
+}
+.ge-frame__side {
+  width: var(--ge-tree-width);
+  /* A wide panel gives way when the window gets narrow, never below the design width (MAIN_MIN_WIDTH in AppShell). */
+  max-width: max(280px, 100vw - 400px);
+  flex-shrink: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-frame__side > * {
+  flex-grow: 1;
+  min-height: 0;
+}
+.ge-frame__main {
+  flex-grow: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The draggable divider between the left panel and the main column: 8 px hit area centred on the panel's hairline
+   (negative margins, so it takes no room); a 2 px line shows on hover, focus and while dragging. */
+.ge-frame__resizer {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  width: 8px;
+  margin: 0 -4px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.ge-frame__resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-frame__resizer:hover::after {
+  background: var(--ge-border-strong);
+}
+.ge-frame__resizer.is-dragging::after,
+.ge-frame__resizer:focus-visible::after {
+  background: var(--ge-focus-color);
+}
+.ge-frame__top:has(.ge-frame__resizer.is-dragging) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* ---------------------------------------------------------------- page header (Main.md §2.2) */
+.ge-pagehead {
+  height: var(--ge-header-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 0 24px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-pagehead__divider {
+  width: 1px;
+  height: 20px;
+  flex-shrink: 0;
+  background: var(--ge-border-subtle);
+}
+.ge-pagehead > :not(.ge-crumbs) {
+  flex-shrink: 0;
+}
+
+/* Breadcrumb (FR-TREE-13): 13px #595959, "/" #BDBDBD, gap 8, current #0A0A0A 500. */
+.ge-crumbs {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-crumbs ol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: normal;
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}
+.ge-crumbs li {
+  min-width: 0;
+}
+.ge-crumbs li:not([aria-current]) {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-crumbs a {
+  color: var(--ge-text-secondary);
+  text-decoration: none;
+  border-radius: 4px;
+}
+.ge-crumbs a:hover {
+  color: var(--ge-ink);
+}
+.ge-crumbs__sep {
+  flex-shrink: 0;
+  color: var(--ge-text-faint);
+}
+.ge-crumbs li[aria-current='page'] {
+  flex-shrink: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ge-ink);
+  font-weight: 500;
+}
+
+/* ---------------------------------------------------------------- status bar (StatusBar.md §2) */
+.ge-sbar {
+  height: var(--ge-statusbar-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px;
+  border-top: 1px solid var(--ge-border-subtle);
+  background: var(--ge-surface-panel);
+  font-family: var(--ge-font-sans);
+  font-size: 12px;
+  line-height: normal;
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  container: ge-sbar / inline-size;
+}
+.ge-sbar__btn {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ge-ink);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+.ge-sbar__branch {
+  padding: 0 6px 0 8px;
+}
+.ge-sbar__btn[data-hovered] {
+  background: var(--ge-surface-selected); /* proposed hover #EBEBEB (StatusBar.md §4) */
+}
+.ge-sbar__btn.is-pressed,
+.ge-sbar__btn[data-pressed] {
+  background: var(--ge-surface-pressed);
+}
+.ge-sbar__btn[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: 1px;
+}
+.ge-sbar__btn[aria-disabled='true'] {
+  cursor: default;
+}
+.ge-sbar__mono {
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+}
+.ge-sbar__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+}
+.ge-sbar__spacer {
+  flex-grow: 1;
+}
+/* A narrow window (down to its 960 px minimum, in Edit, with a long checks state) cannot fit every entry: the texts
+   "Fetched …", "· may be out of date" and "Checking … pages…" give way (ellipsis), "Fetched …" first; the buttons and
+   the file information stay whole. */
+.ge-sbar__fetched,
+.ge-sbar__stale,
+.ge-sbar__checking-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-sbar__fetched {
+  display: block;
+  flex-shrink: 4;
+}
+/* Narrow with a long checks state (out of date, or a run going on): "Fetched …" and "Markdown" (every page is Markdown)
+   make room instead of showing a bare ellipsis. */
+@container ge-sbar (max-width: 1080px) {
+  .ge-sbar:has(.ge-sbar__stale, .ge-sbar__checking) :is(.ge-sbar__fetched, .ge-sbar__filetype) {
+    display: none;
+  }
+}
+/* Live region for branch-switch progress: always in the DOM so screen readers announce it, no room while empty. */
+.ge-sbar__switching:empty {
+  padding: 0;
+}
+.ge-sbar__save-slot {
+  display: contents;
+}
+/* A write failed (D-36): the danger colour, the page's notice says why */
+.ge-sbar__save.is-failed {
+  color: var(--ge-danger);
+  font-weight: 500;
+}
+.ge-sbar__save.is-readonly {
+  color: var(--ge-ink);
+}
+.ge-sbar__error {
+  color: var(--ge-danger);
+}
+/* "Update to …" after installing failed (D-35): the icon in the warning colour */
+.ge-sbar__warning > svg {
+  color: var(--ge-warning);
+}
+.ge-sbar__divider {
+  width: 1px;
+  height: 12px;
+  margin: 0 4px;
+  flex-shrink: 0;
+  background: var(--ge-divider-statusbar);
+}
+.ge-sbar__spin {
+  animation: ge-sbar-spin 1s linear infinite;
+}
+@keyframes ge-sbar-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ge-sbar__spin {
+    animation-duration: 3s;
+  }
+}
+
+/* ---------------------------------------------------------------- checks entry (StatusBar, ProblemsFooter boards; FR-CHECK-04) */
+/* No box of its own: its entries are the status bar's (same 2 px gap), so its texts can give way like the others. */
+.ge-sbar__checks {
+  display: contents;
+}
+.ge-sbar__run {
+  padding: 0 6px 0 8px;
+}
+.ge-sbar__run[aria-expanded='true'] {
+  background: var(--ge-surface-pressed);
+}
+/* "9 problems": the error colour, 500 (the icon follows the text colour). */
+.ge-sbar__problems {
+  font-weight: var(--ge-weight-medium);
+}
+/* The count takes the colour of its highest severity (as the panel's severity icons). */
+.ge-sbar__problems--error {
+  color: var(--ge-danger);
+}
+.ge-sbar__problems--warning {
+  color: var(--ge-warning);
+}
+.ge-sbar__problems--info {
+  color: var(--ge-text-secondary);
+}
+.ge-sbar__clean {
+  color: var(--ge-text-secondary);
+}
+.ge-sbar__checking {
+  min-width: 0;
+  padding: 0 4px 0 8px;
+  color: var(--ge-ink);
+}
+.ge-sbar__checking > :not(.ge-sbar__checking-text) {
+  flex-shrink: 0;
+}
+.ge-sbar__cancel {
+  height: 20px;
+  margin-left: 2px;
+  padding: 0 7px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-4);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font: inherit;
+  font-size: var(--ge-fs-115);
+  cursor: pointer;
+  outline: none;
+}
+.ge-sbar__cancel[data-hovered] {
+  background: var(--ge-surface-hover);
+}
+.ge-sbar__cancel[data-pressed] {
+  background: var(--ge-surface-pressed);
+}
+.ge-sbar__cancel[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: 1px;
+}
+.ge-sbar__stale {
+  padding: 0 4px 0 0;
+}
+.ge-sbar__rerun {
+  font-weight: var(--ge-weight-medium);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* The menus' hint texts: the page title (ellipsis) and the page count, 12px #6B6B6B. */
+.ge-sbar__menu-meta,
+.ge-problems__menu-meta {
+  display: block;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}
+
+/* ---------------------------------------------------------------- Problems panel (Problems board; FR-CHECK-05) */
+/* The divider above the panel: an 8 px hit area centred on the panel's top border (negative margins, so it takes no
+   room); a 2 px line shows on hover, focus and while dragging, as on the divider of the side panel. */
+.ge-problems-resizer {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  height: 8px;
+  margin: -4px 0;
+  cursor: row-resize;
+  touch-action: none;
+  outline: none;
+}
+.ge-problems-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 3px 0;
+  background: transparent;
+  transition: background-color var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-problems-resizer:hover::after {
+  background: var(--ge-border-strong);
+}
+.ge-problems-resizer.is-dragging::after,
+.ge-problems-resizer:focus-visible::after {
+  background: var(--ge-focus-color);
+}
+.ge-frame__main:has(.ge-problems-resizer.is-dragging) {
+  cursor: row-resize;
+  user-select: none;
+}
+
+.ge-problems {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--ge-border-strong);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+  line-height: normal;
+  container-type: inline-size;
+}
+/* 44 h, 0 10 0 16, gap 10 (board). Two groups: the lead (title, severity toggles, summary) gives way first (the
+   summary ends in an ellipsis); in a narrow main column the tools move to a second row instead of being cut off. */
+.ge-problems__head {
+  min-height: 44px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 10px 8px 16px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  white-space: nowrap;
+}
+.ge-problems__lead {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+/* "Results may be out of date" with Run again, or a run's progress with Cancel: the whole text stays readable (the
+   tools wrap to a second row before it would be cut; the bases are what these leads need). */
+.ge-problems__head.is-stale .ge-problems__lead {
+  flex-basis: 440px;
+}
+.ge-problems__head.is-running .ge-problems__lead {
+  flex-basis: 480px;
+}
+.ge-problems__lead > * {
+  flex-shrink: 0;
+}
+.ge-problems__tools {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 10px;
+}
+.ge-problems__tools > * {
+  flex-shrink: 0;
+}
+.ge-problems__title {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  outline: none;
+}
+.ge-problems__severities {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ge-problems__sev-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 24px;
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ge-text-strong);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  cursor: pointer;
+  outline: none;
+}
+.ge-problems__sev-toggle[data-hovered] {
+  background: var(--ge-surface-hover);
+}
+/* Pressed: #E8E8E8 fill, #BDBDBD border (board). */
+.ge-problems__sev-toggle[data-selected] {
+  border-color: var(--ge-border-dashed);
+  background: var(--ge-surface-selected);
+}
+.ge-problems__sev-toggle[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-problems__sev--error {
+  color: var(--ge-danger);
+}
+.ge-problems__sev--warning {
+  color: var(--ge-warning);
+}
+.ge-problems__sev--info {
+  color: var(--ge-text-secondary);
+}
+/* The summary is the one part of the lead that gives way (ellipsis). */
+.ge-problems__lead > .ge-problems__summary,
+.ge-problems__lead > .ge-problems__running,
+.ge-problems__lead > .ge-problems__stale {
+  flex-shrink: 1;
+  min-width: 0;
+}
+.ge-problems__summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-problems__running {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ge-ink);
+}
+.ge-problems__running .ge-problems__summary {
+  min-width: 0;
+  color: var(--ge-ink);
+}
+.ge-problems__mono {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+}
+.ge-problems__stale {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.ge-problems__stale > .ge-problems__summary {
+  min-width: 0;
+}
+.ge-problems__stale .ge-button--link {
+  flex-shrink: 0;
+  min-height: 24px;
+  font-size: var(--ge-fs-120);
+}
+/* "All categories ▾": 28 h, 0 6 0 10, 1px #E3E3E3, r7, white, 12px #262626 (board). */
+.ge-problems__category .ge-select__button {
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--ge-radius-7);
+  font-family: inherit;
+  font-size: var(--ge-fs-120);
+}
+.ge-problems__sep {
+  width: 1px;
+  height: 20px;
+  background: var(--ge-border-subtle);
+}
+/* Autofix (secondary) and Clear all (ghost): 28 h, 0 10, r7, 12/500 (board). */
+.ge-button.ge-problems__action {
+  padding: 0 10px;
+  border-radius: var(--ge-radius-7);
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-button.ge-problems__clear {
+  color: var(--ge-text-strong);
+}
+.ge-button.ge-problems__clear[data-disabled],
+.ge-button.ge-problems__autofix[data-disabled] {
+  color: var(--ge-text-disabled);
+}
+.ge-button.ge-problems__autofix[data-disabled] {
+  border-color: var(--ge-border-subtle);
+  background: var(--ge-paper);
+}
+.ge-problems__autofix .ge-button__trailing {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-secondary);
+}
+.ge-problems__autofix[data-disabled] .ge-button__trailing {
+  color: var(--ge-text-disabled);
+}
+.ge-button.ge-problems__cancel {
+  padding: 0 8px;
+}
+
+/* A narrow main column: "Clear all" and the main half of "Run checks" show only their icons (their names stay for
+   screen readers, their hints for the pointer). In the board's 1160 px main column the longer status texts need that
+   room too: an out-of-date list takes the "Clear all" label, a run going on (progress and Cancel) both labels. */
+@container (max-width: 1040px) {
+  .ge-problems__clear .ge-button__label,
+  .ge-problems__run .ge-split-button__main > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+@container (max-width: 1240px) {
+  .ge-problems__head:is(.is-running, .is-stale) .ge-problems__clear .ge-button__label,
+  .ge-problems__head.is-running .ge-problems__run .ge-split-button__main > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
+.ge-problems__body {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-problems__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ge-problems__tree {
+  position: relative;
+  width: 100%;
+  outline: none;
+}
+.ge-problems__row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+/* The page row of the problems in view stays at the top (its natural place is the first row, after the 4 px list padding). */
+.ge-problems__row.is-sticky {
+  position: sticky;
+  z-index: 1;
+  margin-top: 4px;
+  background: var(--ge-paper);
+}
+.ge-problems__row:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-problems__row:focus-visible {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: calc(-1 * var(--ge-focus-width));
+}
+.ge-problems__page {
+  gap: 8px;
+  padding: 0 16px 0 12px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-ink);
+}
+.ge-problems__chevron,
+.ge-problems__page-icon {
+  color: var(--ge-text-secondary);
+}
+.ge-problems__page-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-problems__page-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-problems__count {
+  flex-shrink: 0;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ge-surface-selected);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-strong);
+}
+.ge-problems__problem {
+  gap: 10px;
+  padding: 0 16px 0 54px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+}
+.ge-problems__problem.is-selected {
+  background: var(--ge-surface-selected);
+}
+.ge-problems__problem > svg {
+  flex-shrink: 0;
+}
+.ge-problems__message {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-problems__rule {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-problems__line {
+  flex-shrink: 0;
+  width: 52px;
+  text-align: right;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-secondary);
+}
+/* Outdated: the text changed since the check (its fixes no longer apply). */
+.ge-problems__problem.is-outdated .ge-problems__message {
+  color: var(--ge-text-tertiary);
+}
+.ge-problems__problem.is-outdated .ge-problems__sev {
+  opacity: 0.5;
+}
+.ge-problems__outdated {
+  color: var(--ge-text-tertiary);
+}
+.ge-problems__empty {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+  text-align: center;
+}
+.ge-problems__empty-message {
+  margin: 0;
+}

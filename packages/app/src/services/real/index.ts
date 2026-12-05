@@ -1,0 +1,110 @@
+import type { AppServices } from '../types';
+import { createRealContext, type RealContext } from './context';
+import type { RealServicesDeps, RealServicesOverrides } from './deps';
+import { createChecksService } from './checks';
+import { createDiagramService } from './diagrams';
+import { createPagesModule, type PagesModule } from './pages';
+import { createRepositoryModule, type RepositoryModule } from './repositories';
+import { createSearchService } from './search';
+import { createAccountsService, createAppInfoService, createSettingsService, createSystemService, createTaskService } from './shell';
+import { createGitModule, type GitModule } from './gitModule';
+import { createWorkspaceService } from './workspace';
+import { createFileService } from './files';
+import { createAiService } from '../ai/service';
+import { createRealAiEnvironment } from './ai';
+
+/**
+ * `@gitedit/app/services/real` — the production AppServices (IMPLEMENTATION 2.3, 2.6, 4). Composes:
+ * - the workspace worker (`@gitedit/workspace` + `@gitedit/search` over host ports) → tree, config, structural
+ *   edits, page I/O, drafts, quick open, link resolution;
+ * - the markdown worker (`@gitedit/render`, `@gitedit/diff`) → page views, previews, time travel, diffs;
+ * - diagrams (`diagrams.ts`): the draw.io webapp at `deps.drawioBase`, normalized saves in the workspace worker;
+ * - the host on the main thread (inspection, init, clone, open/close, app data) and the shell (dialogs, external
+ *   links, window, accounts) through {@link RealServicesDeps};
+ * - git, compare and merge over the host's `Repo` calls and the markdown worker's diff and merge models
+ *   (`gitModule.ts`: `gitState.ts`, `git.ts`, `gitBranches.ts`, `gitDiff.ts`, `history.ts`, `compare.ts`,
+ *   `merge.ts`); {@link RealServicesOverrides} can replace each of them.
+ * - checks (`checks.ts`, D-33): runs in the checks worker; problems follow open editors and the files, fixes go
+ *   through the edit sessions or one undoable workspace edit.
+ */
+export function createRealServices(deps: RealServicesDeps, overrides: RealServicesOverrides = {}): AppServices {
+  return composeRealServices(deps, overrides).services;
+}
+
+export interface RealServicesComposition {
+  readonly services: AppServices;
+  readonly ctx: RealContext;
+  readonly pages: PagesModule;
+  readonly repositories: RepositoryModule;
+  readonly git: GitModule;
+}
+
+/** {@link createRealServices} plus its internals (tests and shells that need the context or the git core). */
+export function composeRealServices(deps: RealServicesDeps, overrides: RealServicesOverrides = {}): RealServicesComposition {
+  const ctx = createRealContext(deps);
+  const app = createAppInfoService(ctx);
+  const settings = createSettingsService(ctx, app.updates);
+  const repositories = createRepositoryModule(ctx);
+  const workspace = createWorkspaceService(ctx);
+  const pages = createPagesModule(ctx);
+  const diagrams = createDiagramService(ctx, workspace);
+  const pageService: AppServices['pages'] = {
+    ...pages.service,
+    async restoreRevision(path: string, sha: string) {
+      // FR-GIT-09: the restore is a planned WorkspaceEdit (preview, journal, undo; "Undo" toast via notifications). The
+      // page may have had another name in that commit: its content is read there (the History walk, following renames)
+      // and restored where the page is now.
+      await ctx.ready();
+      const { pathAtRevision } = await ctx.workspaceWorker.revision(path, sha);
+      const plan = await workspace.plan({ kind: 'restoreRevision', path, rev: sha, ...(pathAtRevision !== path ? { fromPath: pathAtRevision } : {}) });
+      return workspace.apply(plan.id);
+    },
+  };
+  const gitModule = createGitModule(ctx, pages, pageService, overrides);
+  const files = createFileService(ctx, pageService);
+  const ai = createAiService(createRealAiEnvironment(ctx, { workspace, diagrams: diagrams.ai }));
+  pages.setHeadSource(() => gitModule.git.state.get()?.headSha ?? null);
+  pages.setConflictedSource(
+    () => (gitModule.git.changes.get()?.groups.conflicted ?? []).map((e) => e.path),
+    (listener) => gitModule.git.changes.subscribe(listener),
+  );
+  let disposed = false;
+  const services: AppServices = {
+    app,
+    repositories: repositories.service,
+    accounts: createAccountsService(ctx),
+    settings,
+    workspace,
+    search: createSearchService(ctx),
+    pages: pageService,
+    diagrams,
+    files,
+    git: gitModule.git,
+    compare: gitModule.compare,
+    merge: gitModule.merge,
+    checks: createChecksService(ctx, { pages, workspace, defaultBranch: () => gitModule.core.defaultBranch() }),
+    ai,
+    tasks: createTaskService(ctx),
+    system: createSystemService(ctx),
+    notifications: ctx.notifications,
+    invalidations: ctx.invalidations,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      ai.dispose();
+      void repositories.service.close().catch(ctx.onError);
+    },
+  };
+  ai.attach(services);
+  return { services, ctx, pages, repositories, git: gitModule };
+}
+
+export type { RealServicesDeps, RealServicesOverrides, RealWindowApi, RealAccountsApi, RealUpdatesApi } from './deps';
+export type { RealContext, OpenRepositoryState } from './context';
+export type { PagesModule } from './pages';
+export type { RealPageSession } from './session';
+export type { AppGitHostApi } from './gitHost';
+export type { AppAiHostApi } from './ai';
+export type { AiAccountsBackend, AiBackend, AiMcpBackend, McpBackendEvent, McpRequest, McpResponse, McpWindowState } from '../ai/env';
+export type { GitModule } from './gitModule';
+export type { GitCore } from './gitState';

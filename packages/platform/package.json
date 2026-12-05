@@ -1,0 +1,15 @@
+{
+  "name": "@gitedit/platform",
+  "version": "0.0.0",
+  "private": true,
+  "description": "PAL interfaces, capability types, errors, tasks (no dependencies).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

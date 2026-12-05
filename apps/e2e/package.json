@@ -1,0 +1,20 @@
+{
+  "name": "@gitedit/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Playwright suites: dev:web shell and the Electron smoke test.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "e2e": "playwright test",
+    "e2e:web": "playwright test --project=web",
+    "e2e:electron": "playwright test --project=electron"
+  },
+  "devDependencies": {
+    "@gitedit/desktop": "workspace:*",
+    "@gitedit/drawio": "workspace:*",
+    "@gitedit/preview": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "electron": "44.5.1"
+  }
+}

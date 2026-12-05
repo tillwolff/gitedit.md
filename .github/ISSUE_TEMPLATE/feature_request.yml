@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an idea or an improvement for GitEdit.md.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The task or problem behind the idea, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: Your idea of a solution. Sketches and examples are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you do today instead

@@ -1,0 +1,53 @@
+{
+  "name": "@gitedit/editor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WYSIWYG (ProseMirror) and Source (CodeMirror) modes on one canonical state.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "dev": "node ../../node_modules/vite/bin/vite.js --config dev/vite.config.ts",
+    "e2e": "pnpm --filter @gitedit/e2e exec playwright test -c ../../packages/editor/e2e/playwright.config.ts"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.3",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.12.4",
+    "@codemirror/language-data": "^6.5.2",
+    "@codemirror/lint": "^6.9.7",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@gitedit/markdown": "workspace:*",
+    "@gitedit/md-bridge": "workspace:*",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/render": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "@lezer/highlight": "^1.2.5",
+    "@types/hast": "^3.0.5",
+    "@types/mdast": "^4.0.4",
+    "hast-util-from-html": "^2.0.3",
+    "hast-util-to-mdast": "^10.1.2",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.1",
+    "prosemirror-inputrules": "^1.5.1",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.12",
+    "prosemirror-search": "^1.1.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-tables": "^1.8.5",
+    "prosemirror-transform": "^1.12.2",
+    "prosemirror-view": "^1.42.6",
+    "rehype-parse": "^9.0.1"
+  },
+  "devDependencies": {
+    "@gitedit/checks": "workspace:*"
+  }
+}

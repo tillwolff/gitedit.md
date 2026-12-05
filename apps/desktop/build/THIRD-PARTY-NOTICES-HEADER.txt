@@ -1,0 +1,23 @@
+GitEdit.md third-party notices
+
+GitEdit.md is built with the open source software listed below. Each section names a package, its version and its licence, followed by the licence and notice
+texts that the package ships. The build collects them from every bundle of the app.
+
+Files in this folder that are not repeated below:
+  ATTRIBUTION.txt         icons copied from other projects
+  dictionary-en.txt       the built-in English (US) spelling dictionary (dictionary-en 4.0.0, made from SCOWL;
+                          MIT AND BSD-style terms)
+  THIRD-PARTY-MCP.txt     what the MCP server SDK bundles inside its own files
+  <package>.txt           the licences of the AI and file viewer libraries, one file each
+
+draw.io
+  The diagram editor is draw.io (jgraph/drawio) by JGraph Ltd, shipped in the app's `drawio` folder unmodified apart
+  from removing files GitEdit.md does not use. Its licence texts ship with it:
+    drawio/LICENSE.drawio.txt          draw.io, Apache License 2.0
+    drawio/js/libavoid-js/LICENSE      libavoid (Adaptagrams), GNU Lesser General Public License 2.1
+    drawio/templates/LICENSE           the diagram templates, Creative Commons Attribution 4.0 (c) JGraph Ltd
+    drawio/stencils/LICENSE, drawio/img/LICENSE   the shape libraries and icons, under their own terms
+  libavoid is used as a separate library file (drawio/js/libavoid-js/libavoid.min.js) that you may replace with your
+  own build. Its source code is at https://github.com/mjwybrow/adaptagrams, and the draw.io build of it at
+  https://github.com/jgraph/drawio (src/main/webapp/js/libavoid-js).
+

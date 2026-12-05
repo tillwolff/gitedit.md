@@ -1,0 +1,7 @@
+# .railway is its own pnpm root (D-24): the Railway SDK that railway.ts imports is a maintainer tool, not part of the
+# app workspace, so the root install never pulls it in. Same supply-chain policy as the root pnpm-workspace.yaml.
+minimumReleaseAge: 1440
+
+# tsx (the SDK's TypeScript loader) depends on esbuild, which the root allows for the same reason.
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,48 @@
+/* The Two versions window (D-37; ExternalChange board, state `overlap`): as large as the window allows, the Merge
+   screen's panes and Result inside (`merge.css`), the header's explanation under the title. */
+.ge-dc {
+  height: calc(100vh - 56px);
+}
+.ge-dc__intro {
+  margin: 0;
+  padding: 0 20px 14px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-dc__intro code {
+  font-family: var(--ge-font-mono);
+  font-size: 0.92em;
+  color: var(--ge-text-strong);
+}
+.ge-dc__body {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The panes share the height with the Result instead of the Merge screen's fixed 452 px. */
+.ge-dc__body .ge-mg-panes {
+  height: 46%;
+  max-height: none;
+  min-height: 140px;
+}
+.ge-dc__note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--ge-fs-125);
+  line-height: 1.4;
+  color: var(--ge-text-secondary);
+}
+.ge-dc__note-icon {
+  flex-shrink: 0;
+  color: var(--ge-warning);
+}
+.ge-dc__left {
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}

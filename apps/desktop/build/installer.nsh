@@ -1,0 +1,78 @@
+; Custom NSIS include for the Windows installer (electron-builder.yml `nsis.include`).
+;
+; 1. Keep the user's shortcuts and taskbar pin when a new version is installed over an old one.
+;
+; Installing over an existing version runs the old uninstaller first. It keeps the Start menu and desktop shortcuts only
+; when it is passed --keep-shortcuts. electron-builder passes that flag only for an `--updated` run once
+; `allowToChangeInstallationDirectory` is set. The app's own updater (D-35) runs the installer with `--updated`, but an
+; installer downloaded from the website and run by hand has no flag. So every such update deleted the shortcuts, which also unpinned the app from the taskbar
+; and the Start menu (WinShell::UninstShortcut, WinShell::UninstAppUserModelId), and recreated them, including a desktop
+; shortcut the user had deleted.
+;
+; This hook runs right after the directory page (assistedInstaller.nsh), so the page stays; after it, electron-builder
+; reads the define only in `setIsTryToKeepShortcuts` (include/installUtil.nsh). Shortcuts are kept only when the app
+; already exists in the chosen folder (KeepShortcuts registry value plus that check), so they are still created on a
+; first install and recreated when the user picks another folder (the page starts at the existing install's folder).
+!macro customPageAfterChangeDir
+  !ifdef allowToChangeInstallationDirectory
+    !undef allowToChangeInstallationDirectory
+  !endif
+!macroend
+
+; 2. Close the installer as soon as the user presses Finish with "Run GitEdit.md" checked, and start the app after that.
+;
+; electron-builder's finish page (assistedInstaller.nsh) starts the app from the Finish button with
+; StdUtils.ExecShellAsUser, which has Explorer start it so that it never runs elevated after an install for all users.
+; That call returns only after Windows has started the app, and even then not at once: about 1.2 s with the app already
+; on screen when it was started before (measured; a plain Exec returns at once), longer right after an install, when
+; Windows has not yet checked the new, unsigned program. All that time the installer's last page stays on screen and
+; does not respond, which looks like the installer hangs. This is the same
+; page with the same call, preceded by HideWindow, as electron-builder's own silent and one-click installs do
+; (installSection.nsh `doStartApp`): the installer disappears on Finish and exits once the app has started.
+; The function is inlined like electron-builder's: its `StartApp` macro declares a variable, and the install section
+; already inserts that macro once.
+!macro customFinishPage
+  !ifndef HIDE_RUN_AFTER_FINISH
+    Function StartApp
+      HideWindow
+      ${if} ${isUpdated}
+        StrCpy $1 "--updated"
+      ${else}
+        StrCpy $1 ""
+      ${endif}
+      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+    FunctionEnd
+
+    !define MUI_FINISHPAGE_RUN
+    !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
+  !endif
+  !insertmacro MUI_PAGE_FINISH
+!macroend
+
+; 3. Remove the AI runtimes GitEdit.md downloaded when it is uninstalled (D-42).
+;
+; GitHub Copilot and Codex are downloaded on first sign-in into %LOCALAPPDATA%\<package name>\ai\runtimes (out of the
+; roaming profile), with Copilot's cache in ...\ai\cache: up to about 500 MB that electron-builder's uninstaller does
+; not know of (it removes app data under %APPDATA% only, and only when asked to). They can be downloaded again, so they
+; go on every uninstall, also when the app data stays, but not when a new version is installed over this one
+; (`isUpdated`): that version keeps using them. Only the uninstalling user's folder is reached: for an install for all
+; users, that is the account that approves the uninstall; other accounts keep theirs. APP_PACKAGE_NAME is the package
+; name with a backslash (`@gitedit\desktop`, the beta's `@gitedit\desktop-beta`), as Electron names the app's folders.
+; The emptied parent folders go too, the `@gitedit` scope folder only when the other channel left nothing in it.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    !ifdef APP_PACKAGE_NAME
+      ${if} $installMode == "all"
+        SetShellVarContext current
+      ${endif}
+      RMDir /r "$LOCALAPPDATA\${APP_PACKAGE_NAME}\ai\runtimes"
+      RMDir /r "$LOCALAPPDATA\${APP_PACKAGE_NAME}\ai\cache"
+      RMDir "$LOCALAPPDATA\${APP_PACKAGE_NAME}\ai"
+      RMDir "$LOCALAPPDATA\${APP_PACKAGE_NAME}"
+      RMDir "$LOCALAPPDATA\@gitedit"
+      ${if} $installMode == "all"
+        SetShellVarContext all
+      ${endif}
+    !endif
+  ${endif}
+!macroend

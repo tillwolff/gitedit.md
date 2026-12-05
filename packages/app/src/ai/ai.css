@@ -1,0 +1,966 @@
+/*
+ * AI (owner: app/ai; AI chat boards, FR-AI-27, FR-AI-30 to FR-AI-36). Black and white like the rest of the app; the only
+ * colour AI adds is `--ge-ai` (the change bar and the dot of pages AI changed), and errors use the danger tokens.
+ */
+
+/* ---------------------------------------------------------------- chat panel (AiChat board: 380 wide, under the header) */
+/* The width is the `chatWidth` setting (`--ge-chat-width`, set by AppearanceSync and while its divider is dragged). */
+.ge-chat {
+  position: relative;
+  width: var(--ge-chat-width, 380px);
+  flex-shrink: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--ge-border-subtle);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+}
+.ge-chat--diagram {
+  width: auto;
+}
+/* The divider on the left edge: 8 px hit area centred on the panel's hairline; a 2 px line shows on hover, focus and
+   while dragging (like the left panel's, shell.css). */
+.ge-chat__resizer {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.ge-chat__resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 3px;
+  background: transparent;
+  transition: background-color var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-chat__resizer:hover::after {
+  background: var(--ge-border-strong);
+}
+.ge-chat__resizer.is-dragging::after,
+.ge-chat__resizer:focus-visible::after {
+  background: var(--ge-focus-color);
+}
+:root:has(.ge-chat__resizer.is-dragging) {
+  cursor: col-resize;
+  user-select: none;
+}
+.ge-chat__head {
+  height: 44px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-chat__head > .ge-icon-button:first-child {
+  margin-left: -10px;
+}
+.ge-chat__title {
+  margin: 0;
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-chat__log {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 16px;
+}
+.ge-chat__entries {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* A long conversation scrolls; its entries keep their height (the tool boxes clip their corners, so they would shrink). */
+.ge-chat__entries > * {
+  flex-shrink: 0;
+}
+.ge-chat__hint {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-tertiary);
+}
+.ge-chat__user {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 10px 12px;
+  border-radius: 12px 12px 4px 12px;
+  background: var(--ge-surface-code);
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ge-chat__thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+
+/* tool calls, collapsed under "Used n tools" */
+.ge-chat__tools {
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  overflow: hidden;
+}
+.ge-chat__tools-head {
+  width: 100%;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 0;
+  background: var(--ge-surface-panel);
+  font-family: inherit;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+.ge-chat__tools-head[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: -2px;
+}
+.ge-chat__chevron {
+  transition: transform var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-chat__chevron.is-open {
+  transform: rotate(90deg);
+}
+.ge-chat__tools-list {
+  margin: 0;
+  padding: 6px 12px 8px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-strong);
+}
+.ge-chat__tools-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+.ge-chat__tools-list li > svg {
+  flex-shrink: 0;
+  color: var(--ge-text-secondary);
+}
+.ge-chat__tools-list li.is-error,
+.ge-chat__tools-list li.is-error > svg {
+  color: var(--ge-danger);
+}
+.ge-chat__tool-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A file path in a tool line, relative to the docs root (AiChat board). */
+.ge-chat__tool-path {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+}
+
+/* answers */
+.ge-chat__answer {
+  font-size: var(--ge-fs-135);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.ge-chat__answer--plain {
+  white-space: pre-wrap;
+}
+.ge-chat__caret {
+  display: inline-block;
+  width: 7px;
+  height: 15px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--ge-ink);
+  animation: ge-chat-caret 1s steps(2) infinite;
+}
+@keyframes ge-chat-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ge-chat__caret {
+    animation: none;
+  }
+}
+.ge-markdown.ge-markdown--chat {
+  font-size: var(--ge-fs-135);
+  line-height: 1.6;
+}
+.ge-markdown.ge-markdown--chat > * {
+  max-width: none;
+}
+.ge-markdown.ge-markdown--chat h1,
+.ge-markdown.ge-markdown--chat h2,
+.ge-markdown.ge-markdown--chat h3 {
+  font-size: var(--ge-fs-140);
+  margin: 12px 0 4px;
+}
+.ge-markdown.ge-markdown--chat p {
+  margin: 0 0 8px;
+}
+/* Answers have no lead paragraph: the page's larger one under an H1 (render's styles.css) does not apply here. */
+.ge-markdown.ge-markdown--chat h1 + p,
+.ge-markdown.ge-markdown--chat .ge-block:has(> h1:only-child) + .ge-block > p:first-child {
+  margin-top: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.ge-chat__address {
+  margin-left: 6px;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-tertiary);
+  word-break: break-all;
+}
+.ge-chat__usage {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-tertiary);
+}
+.ge-chat__summary {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+  text-align: center;
+}
+
+/* notices: limits, retries, errors */
+.ge-chat__notice {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  color: var(--ge-text-secondary);
+}
+.ge-chat__notice > svg,
+.ge-chat__notice > .ge-spinner {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-chat__notice.is-danger {
+  border-color: var(--ge-danger-border);
+  background: var(--ge-danger-bg);
+}
+.ge-chat__notice.is-danger > svg {
+  color: var(--ge-danger);
+}
+.ge-chat__notice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ge-chat__notice-title {
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-chat__notice-text {
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.ge-chat__notice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ge-chat__empty {
+  display: flex;
+  gap: 10px;
+  margin: 20px 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-chat__empty > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-chat__empty-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ge-chat__empty-body p {
+  margin: 0;
+}
+
+/* the message box */
+.ge-chat__form {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-chat__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* A context tag (FR-AI-30, FR-AI-44): its icon gives way to the remove button while the pointer is on the tag or the
+   button has the keyboard focus, so the tag keeps its width. */
+.ge-chat__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 8px 0 2px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-7);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-strong);
+}
+.ge-chat__chip.is-added {
+  border-color: var(--ge-border-strong);
+  background: var(--ge-surface-code);
+}
+.ge-chat__chip.is-mono {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+}
+.ge-chat__chip-lead {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.ge-chat__chip-lead > * {
+  grid-area: 1 / 1;
+}
+.ge-chat__chip-icon {
+  color: var(--ge-text-secondary);
+  /* Hidden (opacity 0) it paints above the remove button and would take its clicks. */
+  pointer-events: none;
+}
+.ge-chat__chip .ge-chat__chip-remove {
+  opacity: 0;
+}
+.ge-chat__chip:hover .ge-chat__chip-icon,
+.ge-chat__chip:focus-within .ge-chat__chip-icon {
+  opacity: 0;
+}
+.ge-chat__chip:hover .ge-chat__chip-remove,
+.ge-chat__chip:focus-within .ge-chat__chip-remove {
+  opacity: 1;
+}
+.ge-chat__chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-chat__box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px 8px 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-10);
+}
+/* The list `@` and `#` open (FR-AI-44), above the message box. */
+.ge-chat__mentions {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  bottom: calc(100% + 6px);
+  z-index: var(--ge-z-popover);
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-paper);
+  box-shadow: var(--ge-shadow-menu);
+}
+.ge-chat__mentions-group {
+  padding: 6px 8px 4px;
+  font-size: var(--ge-fs-110);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-tertiary);
+}
+.ge-chat__mentions-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-chat__mention {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--ge-radius-6);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-strong);
+  cursor: default;
+}
+.ge-chat__mention.is-active {
+  background: var(--ge-surface-hover);
+}
+.ge-chat__mention > .ge-icon,
+.ge-chat__mention > svg {
+  flex: none;
+  color: var(--ge-text-secondary);
+}
+.ge-chat__mention-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-chat__mention-label.is-mono {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+}
+.ge-chat__mention-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-tertiary);
+}
+/* The selections added to a sent message, under its text. */
+.ge-chat__user-attached {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  white-space: normal;
+}
+.ge-chat__user-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-5);
+  background: var(--ge-paper);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-105);
+  color: var(--ge-text-secondary);
+}
+.ge-chat__input {
+  width: 100%;
+  /* Three lines to start with, growing with the message up to a third of the window, then scrolling. */
+  field-sizing: content;
+  min-height: 74px;
+  max-height: 33vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  resize: none;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-ink);
+}
+/* The message box looks the same with and without focus: no focus ring on the text area (the global
+   `:focus-visible` rule in tokens.css would draw one, whichever stylesheet loads first) and no darker border. */
+.ge-chat__input:focus,
+.ge-chat__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.ge-chat__input::placeholder {
+  color: var(--ge-text-placeholder);
+}
+.ge-chat__controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+/* A long model name gives way first (ellipsis) so Send always stays in the row, also at the narrowest width. */
+.ge-chat__model {
+  min-width: 0;
+  flex-shrink: 1;
+}
+/* The button gives way to the row; its value is a flex row (ui.css) whose `.ge-select__text` ends in an ellipsis while
+   the provider mark after it keeps its size, so two models of the same name stay told apart. */
+.ge-chat__model .ge-select__button {
+  min-width: 0;
+  max-width: 100%;
+}
+.ge-chat__mode,
+.ge-chat__effort,
+.ge-chat__send {
+  flex-shrink: 0;
+}
+.ge-chat__mode {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-left: -6px;
+  padding: 0 6px 0 7px;
+  border: 0;
+  border-radius: var(--ge-radius-6);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+  cursor: pointer;
+}
+.ge-chat__mode[data-hovered],
+.ge-chat__mode[aria-expanded='true'] {
+  background: var(--ge-surface-hover);
+}
+.ge-chat__mode[data-focus-visible],
+.ge-chat__effort[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: -2px;
+}
+.ge-chat__effort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: var(--ge-radius-6);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+  cursor: pointer;
+}
+.ge-chat__effort[data-hovered],
+.ge-chat__effort[aria-expanded='true'] {
+  background: var(--ge-surface-hover);
+}
+.ge-chat__effort-check {
+  width: 14px;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+.ge-chat__send {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-ink);
+  color: var(--ge-on-ink);
+  cursor: pointer;
+}
+.ge-chat__send[data-disabled] {
+  background: var(--ge-text-disabled);
+  cursor: default;
+}
+.ge-chat__send[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+}
+
+/* chat history (AiChatHistory board) */
+.ge-chat__history {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-chat__history-top {
+  padding: 12px 16px 4px;
+}
+.ge-chat__history-note {
+  margin: 8px 0 0;
+  font-size: var(--ge-fs-115);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+.ge-chat__history-list {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px;
+}
+.ge-chat__history-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-chat__history-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--ge-radius-8);
+}
+.ge-chat__history-list li:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-chat__history-list li.is-current {
+  background: var(--ge-surface-selected);
+}
+.ge-chat__history-list li > .ge-icon-button {
+  margin-right: 6px;
+  opacity: 0;
+}
+.ge-chat__history-list li:hover > .ge-icon-button,
+.ge-chat__history-list li:focus-within > .ge-icon-button {
+  opacity: 1;
+}
+.ge-chat__history-group {
+  padding: 12px 8px 4px;
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-chat__history-item {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ge-chat__history-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-chat__history-meta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-chat__history-error {
+  margin: 4px 16px 0;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-danger);
+}
+.ge-chat__history-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+
+/* ---------------------------------------------------------------- the page column with the chat beside it */
+.ge-pagescreen__main {
+  position: relative;
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  container: ge-page-main / inline-size;
+}
+/* A narrow window: the chat lies over the page instead of squeezing it to a sliver beside the page tree. */
+@container ge-page-main (max-width: 860px) {
+  .ge-pagescreen__main > .ge-chat {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    box-shadow: var(--ge-shadow-menu);
+  }
+}
+.ge-pagescreen__main > .ge-pagescreen__body {
+  flex-grow: 1;
+  min-width: 0;
+}
+/* A width stored in a wider window never squeezes the page below 360 px (the divider keeps to that while dragging). */
+.ge-pagescreen__main > .ge-chat {
+  max-width: max(320px, calc(100% - 360px));
+}
+
+/* ---------------------------------------------------------------- Agent on a selection (AiAskSelection board) */
+.ge-agent-pop {
+  width: 380px;
+  box-sizing: border-box;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-paper);
+  box-shadow:
+    0 16px 48px rgba(0, 0, 0, 0.14),
+    0 2px 6px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+}
+.ge-agent-pop__dialog {
+  outline: none;
+}
+.ge-agent-pop__actions {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+}
+.ge-agent-pop__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ge-radius-7);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ge-agent-pop__item > svg {
+  color: var(--ge-text-secondary);
+}
+.ge-agent-pop__item[data-hovered],
+.ge-agent-pop__item[data-focus-visible] {
+  background: var(--ge-surface-hover);
+}
+.ge-agent-pop__item[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: -2px;
+}
+.ge-agent-pop__item[data-disabled] {
+  color: var(--ge-text-disabled);
+  cursor: default;
+}
+.ge-agent-pop__shortcut {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-tertiary);
+}
+.ge-agent-pop__stop {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-6);
+  background: var(--ge-paper);
+  font-family: inherit;
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+  cursor: pointer;
+}
+.ge-agent-pop__instruction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-agent-pop__instruction input {
+  flex-grow: 1;
+  min-width: 0;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 2px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-ink);
+}
+.ge-agent-pop__note {
+  padding: 8px 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-115);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+.ge-agent-pop__status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+}
+.ge-agent-pop__error {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ge-danger-border);
+  background: var(--ge-danger-bg);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-ink);
+}
+
+/* ---------------------------------------------------------------- MCP (AiMcpApprove board, StatusBar "Controlled by") */
+.ge-ai-approve__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 20px 0;
+}
+.ge-ai-approve__icon {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-9);
+  color: var(--ge-text-strong);
+}
+.ge-ai-approve__title {
+  margin: 0;
+  font-size: var(--ge-fs-150);
+  line-height: 1.35;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-ai-approve__repo {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-ai-approve__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 20px 20px;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-ai-approve__body p {
+  margin: 0;
+}
+.ge-ai-approve__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ge-text-strong);
+}
+.ge-ai-approve__list li {
+  display: flex;
+  gap: 10px;
+}
+.ge-ai-approve__list li > svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.ge-ai-approve__body .ge-ai-approve__fine {
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-tertiary);
+}
+.ge-ai-approve .ge-ai-approve__settings {
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+  font-size: var(--ge-fs-125);
+}
+.ge-ai-mcp-menu__disconnect {
+  height: 24px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-6);
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-sbar__mcp {
+  color: var(--ge-ink);
+}
+
+/* ---------------------------------------------------------------- commit message suggestion (AiCommitSuggest board) */
+.ge-commit-suggest {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-commit-suggest__note {
+  margin: 4px 0 0;
+  font-size: var(--ge-fs-115);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+
+.ge-chat .ge-mono {
+  font-family: var(--ge-font-mono);
+}
+/* "Commit message · Suggest · Use template" fits the 280px panel on one line */
+.ge-chg-commit__caption {
+  gap: 4px;
+}
+.ge-chg-commit__caption > label {
+  white-space: nowrap;
+}
+.ge-chg-commit__caption .ge-button.ge-chg-commit__suggest {
+  height: 24px;
+  padding: 0 7px;
+}
+.ge-chg-commit__caption .ge-chg-commit__template {
+  padding: 0 4px;
+}
+.ge-commit-suggest__note .ge-mono {
+  font-family: var(--ge-font-mono);
+}

@@ -1,0 +1,817 @@
+/*
+ * Rendered Markdown content (Read mode, Source preview, rendered diffs). Owned by @gitedit/render.
+ * GitHub's structure (github-markdown-css), restyled with the @gitedit/ui tokens: monochrome, colour only for
+ * warnings, errors, diffs and code syntax (`--ge-syntax-*` in Shiki's output, D-39). Values from design-specs/Main.md §2.4 (page), Source.md §2.5 (`.ge-markdown--preview`)
+ * and PipelineDiagram.md (Mermaid figure). Every colour is a `light-dark()` token, so light and dark follow the OS or
+ * a `data-theme` subtree.
+ *
+ * Markup contract (from the pipeline): `.ge-block` wrappers (DOM commit), `h1-h6#user-content-*` with `.ge-anchor`,
+ * `.ge-alert`/`.markdown-alert`, `.ge-code` (header + Shiki `pre.shiki`), `.ge-math`, `figure.ge-mermaid`,
+ * `section.footnotes`, `[data-link-kind]`.
+ */
+@import 'katex/dist/katex.min.css';
+
+.ge-markdown {
+  font-family: var(--ge-font-sans);
+  color: var(--ge-text-strong);
+  font-size: 16px;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+.ge-markdown > :first-child,
+.ge-markdown > .ge-block:first-child > :first-child {
+  margin-top: 0;
+}
+
+/* DOM commit wrappers: off-screen blocks skip rendering (NFR-03). */
+.ge-block {
+  content-visibility: auto;
+}
+
+/* ---------------------------------------------------------------- headings */
+.ge-markdown h1,
+.ge-markdown h2,
+.ge-markdown h3,
+.ge-markdown h4,
+.ge-markdown h5,
+.ge-markdown h6 {
+  position: relative;
+  color: var(--ge-ink);
+  scroll-margin-top: 24px;
+}
+.ge-markdown h1 {
+  margin: 20px 0 0;
+  font-size: 40px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+.ge-markdown h2 {
+  margin: 40px 0 0;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.ge-markdown h3 {
+  margin: 32px 0 0;
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ge-markdown h4 {
+  margin: 28px 0 0;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.ge-markdown h5 {
+  margin: 24px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.ge-markdown h6 {
+  margin: 24px 0 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-markdown h1 code,
+.ge-markdown h2 code,
+.ge-markdown h3 code {
+  font-size: 0.8em;
+}
+
+/* Permalink after the heading text, visible on hover or focus. */
+.ge-markdown .ge-anchor {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  vertical-align: middle;
+  color: var(--ge-text-tertiary);
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-markdown :is(h1, h2, h3, h4, h5, h6):hover .ge-anchor,
+.ge-markdown .ge-anchor:focus-visible {
+  opacity: 1;
+}
+.ge-markdown .ge-anchor:hover {
+  color: var(--ge-ink);
+}
+
+/* ---------------------------------------------------------------- text */
+.ge-markdown p {
+  margin: 10px 0 0;
+}
+/* Lead paragraph under the H1 (Main.md §2.4 item 3). */
+.ge-markdown h1 + p,
+.ge-markdown .ge-block:has(> h1:only-child) + .ge-block > p:first-child {
+  margin-top: 16px;
+  font-size: 17px;
+  line-height: 1.65;
+}
+.ge-markdown strong {
+  color: var(--ge-ink);
+  font-weight: 600;
+}
+.ge-markdown a {
+  color: var(--ge-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
+.ge-markdown a:hover {
+  color: var(--ge-text-secondary);
+}
+.ge-markdown a[data-link-kind='broken'] {
+  color: var(--ge-danger);
+  text-decoration-style: wavy;
+}
+.ge-markdown del {
+  color: var(--ge-text-secondary);
+}
+.ge-markdown kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: var(--ge-font-mono);
+  font-size: 0.78em;
+  line-height: 1.5;
+  color: var(--ge-ink);
+  border: 1px solid var(--ge-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--ge-surface-panel);
+}
+.ge-markdown sub,
+.ge-markdown sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.ge-markdown hr {
+  height: 1px;
+  margin: 28px 0 0;
+  border: 0;
+  background: var(--ge-border-subtle);
+}
+.ge-markdown img {
+  max-width: 100%;
+  height: auto;
+  box-sizing: content-box;
+}
+.ge-markdown img[align='right'] {
+  padding-left: 20px;
+}
+.ge-markdown img[align='left'] {
+  padding-right: 20px;
+}
+.ge-markdown picture {
+  display: inline;
+}
+
+/* Images from other websites (Q-28): with "Click to load" the image waits, URL-less, behind a placeholder button. */
+.ge-markdown img[data-remote-src]:not([src]) {
+  display: none;
+}
+.ge-markdown .ge-remote-image {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.ge-markdown .ge-remote-image__load {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border: 1px dashed var(--ge-border-dashed);
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-surface-panel);
+  font-family: var(--ge-font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ge-text-secondary);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ge-markdown .ge-remote-image__load:hover {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-markdown .ge-remote-image__load > svg {
+  flex-shrink: 0;
+}
+.ge-markdown .ge-remote-image__alt {
+  font-weight: 500;
+  color: var(--ge-text-strong);
+  overflow-wrap: anywhere;
+}
+.ge-markdown .ge-remote-image__note {
+  overflow-wrap: anywhere;
+}
+/* An image an AI edit added (FR-AI-13): who added it, under the placeholder. */
+.ge-markdown .ge-remote-image__held {
+  flex-basis: 100%;
+  font-family: var(--ge-font-sans);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ge-text-tertiary);
+}
+.ge-markdown .ge-remote-image__all {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--ge-radius-4);
+  background: transparent;
+  font-family: var(--ge-font-sans);
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ge-text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ge-markdown .ge-remote-image__all:hover {
+  color: var(--ge-ink);
+}
+.ge-markdown .ge-remote-image [hidden] {
+  display: none;
+}
+.ge-markdown details {
+  margin: 10px 0 0;
+}
+.ge-markdown summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--ge-ink);
+}
+
+/* Inline code (Main.md §3 InlineCode). */
+.ge-markdown code {
+  font-family: var(--ge-font-mono);
+  font-size: 0.86em;
+  padding: 2px 6px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 5px;
+  background: var(--ge-surface-code);
+  color: inherit;
+}
+.ge-markdown pre code {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+}
+
+/* ---------------------------------------------------------------- lists */
+.ge-markdown ul,
+.ge-markdown ol {
+  margin: 14px 0 0;
+  padding-left: 24px;
+}
+.ge-markdown li {
+  padding-left: 4px;
+}
+.ge-markdown li + li {
+  margin-top: 2px;
+}
+.ge-markdown li > p {
+  margin-top: 6px;
+}
+.ge-markdown li > :first-child {
+  margin-top: 0;
+}
+.ge-markdown li > ul,
+.ge-markdown li > ol {
+  margin-top: 2px;
+}
+.ge-markdown .contains-task-list {
+  padding-left: 4px;
+  list-style: none;
+}
+.ge-markdown .task-list-item {
+  padding-left: 0;
+}
+.ge-markdown .task-list-item .contains-task-list {
+  padding-left: 24px;
+}
+.ge-markdown .task-list-item input[type='checkbox'] {
+  margin: 0 8px 0 0;
+  vertical-align: -1px;
+  accent-color: var(--ge-ink);
+}
+
+/* ---------------------------------------------------------------- blockquote and alerts */
+.ge-markdown blockquote {
+  margin: 16px 0 0;
+  padding: 2px 16px;
+  border-left: 3px solid var(--ge-border-strong);
+  color: var(--ge-text-secondary);
+}
+.ge-markdown blockquote > :first-child {
+  margin-top: 0;
+}
+.ge-markdown .ge-alert {
+  margin-top: 28px;
+  padding: 8px 16px;
+  border-left: 3px solid var(--ge-ink);
+  color: var(--ge-text-strong);
+}
+.ge-markdown .ge-alert__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--ge-ink);
+}
+.ge-markdown .ge-alert__icon {
+  flex-shrink: 0;
+}
+.ge-markdown .ge-alert > p:not(.ge-alert__title) {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.ge-markdown .ge-alert > ul,
+.ge-markdown .ge-alert > ol {
+  margin-top: 6px;
+  font-size: 15px;
+}
+.ge-markdown .ge-alert--warning {
+  border-left-color: var(--ge-warning);
+}
+.ge-markdown .ge-alert--warning .ge-alert__title {
+  color: var(--ge-warning);
+}
+.ge-markdown .ge-alert--caution {
+  border-left-color: var(--ge-danger);
+}
+.ge-markdown .ge-alert--caution .ge-alert__title {
+  color: var(--ge-danger);
+}
+
+/* ---------------------------------------------------------------- tables */
+.ge-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 16px 0 0;
+  overflow: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.ge-markdown th,
+.ge-markdown td {
+  padding: 6px 13px;
+  border: 1px solid var(--ge-border-subtle);
+}
+.ge-markdown th {
+  font-weight: 600;
+  color: var(--ge-ink);
+  background: var(--ge-surface-panel);
+}
+.ge-markdown tr:nth-child(2n) td {
+  background: var(--ge-surface-panel);
+}
+.ge-markdown th[align='center'],
+.ge-markdown td[align='center'] {
+  text-align: center;
+}
+.ge-markdown th[align='right'],
+.ge-markdown td[align='right'] {
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- code blocks (Main.md §2.4 item 10) */
+.ge-markdown .ge-code {
+  margin: 16px 0 0;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 10px;
+  background: var(--ge-surface-panel);
+  overflow: hidden;
+}
+.ge-markdown li .ge-code {
+  margin: 12px 0 16px;
+}
+.ge-markdown .ge-code__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 34px;
+  padding: 0 6px 0 14px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-markdown .ge-code__lang {
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+  color: var(--ge-text-secondary);
+}
+.ge-markdown .ge-code__copy {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--ge-text-secondary);
+  cursor: pointer;
+}
+.ge-markdown .ge-code__copy:hover {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-markdown .ge-code__copy--done {
+  color: var(--ge-ink);
+}
+.ge-markdown pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: var(--ge-font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ge-ink);
+  white-space: pre;
+  tab-size: 4;
+}
+.ge-markdown pre.shiki {
+  /* The container owns the background; Shiki's theme background is ignored. */
+  background-color: transparent !important;
+}
+.ge-markdown .shiki span {
+  font-weight: var(--shiki-light-font-weight, inherit);
+  font-style: var(--shiki-light-font-style, inherit);
+  text-decoration: var(--shiki-light-text-decoration, inherit);
+}
+.ge-markdown .shiki .line {
+  font-weight: inherit;
+}
+
+/* ---------------------------------------------------------------- git's conflict markers (FR-GIT-03, FR-GIT-07)
+   A region between the markers, shown as its lines (render's `conflicts.ts`): a warning-framed box, the note on the
+   warning tint, then the lines in mono as Source shows them; marker lines secondary, each version in a frame of its
+   own. Black and white plus the warning colour (D-39). */
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict {
+  margin: 16px 0 0;
+  border: 1px solid var(--ge-warning-border);
+  border-radius: 10px;
+  background: var(--ge-surface-panel);
+  overflow: hidden;
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--ge-warning-border);
+  background: var(--ge-warning-bg);
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__note .ge-alert__icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--ge-warning);
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__lines {
+  padding: 10px 14px 12px;
+  overflow-x: auto;
+  font-family: var(--ge-font-mono);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ge-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__marker {
+  min-height: 1.7em;
+  color: var(--ge-text-secondary);
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__version {
+  margin: 4px 0;
+  padding: 4px 10px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 6px;
+  background: var(--ge-paper);
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__line {
+  min-height: 1.7em;
+}
+:is(.ge-markdown, .ge-ed-prose) .ge-conflict__empty {
+  font-family: var(--ge-font-sans);
+  font-size: 12.5px;
+  font-style: italic;
+  color: var(--ge-text-tertiary);
+}
+
+/* ---------------------------------------------------------------- math */
+.ge-markdown .ge-math--display {
+  margin: 16px 0 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.ge-markdown .ge-math--display .katex-display {
+  margin: 0;
+}
+.ge-markdown .katex {
+  font-size: 1.08em;
+}
+.ge-markdown .ge-math-error {
+  color: var(--ge-danger);
+  text-decoration: underline wavy var(--ge-danger);
+  text-underline-offset: 3px;
+}
+.ge-markdown .ge-math--error pre {
+  padding: 10px 14px;
+  border: 1px solid var(--ge-danger-border);
+  border-radius: 8px;
+  background: var(--ge-surface-panel);
+}
+.ge-markdown .ge-math__message {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--ge-danger);
+}
+
+/* ---------------------------------------------------------------- Mermaid figure (Main.md §2.4 item 7) */
+.ge-markdown .ge-mermaid {
+  position: relative;
+  margin: 18px 0 0;
+  padding: 44px 24px 32px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 12px;
+  background: var(--ge-paper);
+  overflow: hidden;
+}
+.ge-markdown .ge-mermaid__source {
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--ge-text-secondary);
+}
+.ge-markdown .ge-mermaid--loading .ge-mermaid__source {
+  visibility: hidden;
+  max-height: 120px;
+  overflow: hidden;
+}
+.ge-markdown .ge-mermaid__viewport {
+  position: relative;
+  overflow: hidden;
+  outline-offset: 4px;
+}
+.ge-markdown .ge-mermaid:not(.ge-mermaid--ready) .ge-mermaid__viewport,
+.ge-markdown .ge-mermaid:not(.ge-mermaid--ready) .ge-mermaid__toolbar {
+  display: none;
+}
+.ge-markdown .ge-mermaid__canvas {
+  width: max-content;
+}
+.ge-markdown .ge-mermaid__caption {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  font-family: var(--ge-font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ge-text-tertiary);
+}
+.ge-markdown .ge-mermaid--error .ge-mermaid__caption,
+.ge-markdown .ge-mermaid--static .ge-mermaid__caption {
+  display: none;
+}
+.ge-markdown .ge-mermaid--error,
+.ge-markdown .ge-mermaid--static {
+  padding: 14px 16px;
+}
+.ge-markdown .ge-mermaid__error {
+  margin: 10px 0 0;
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ge-danger);
+}
+.ge-mermaid__toolbar {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 8px;
+  background: var(--ge-paper);
+}
+.ge-mermaid__tool {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ge-text-strong);
+  cursor: pointer;
+}
+.ge-mermaid__tool:hover {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-mermaid__readout {
+  min-width: 40px;
+  text-align: center;
+  font-family: var(--ge-font-mono);
+  font-size: 11px;
+  color: var(--ge-text-secondary);
+  user-select: none;
+}
+.ge-mermaid__divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--ge-border-subtle);
+}
+
+/* Full-screen overlay (in-app, not the Fullscreen API). */
+.ge-mermaid-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ge-z-modal, 100);
+  display: flex;
+  flex-direction: column;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+}
+.ge-mermaid-overlay .ge-mermaid__toolbar {
+  top: 14px;
+  right: 14px;
+}
+.ge-mermaid-overlay__viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+/* ---------------------------------------------------------------- footnotes */
+.ge-markdown .footnotes {
+  margin: 40px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ge-text-secondary);
+}
+.ge-markdown .footnotes ol {
+  margin-top: 0;
+}
+.ge-markdown .footnotes li > p {
+  margin-top: 4px;
+}
+.ge-markdown [data-footnote-ref] {
+  padding: 0 1px;
+  text-decoration: none;
+}
+.ge-markdown .data-footnote-backref {
+  text-decoration: none;
+}
+.ge-markdown .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------------------------------------------------------------- hover hints ("Press to ...") */
+.ge-markdown [data-hint],
+.ge-mermaid-overlay [data-hint] {
+  position: relative;
+}
+.ge-markdown [data-hint]::after,
+.ge-mermaid-overlay [data-hint]::after {
+  content: attr(data-hint);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: var(--ge-z-tooltip, 300);
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--ge-surface-toolbar);
+  color: var(--ge-on-ink);
+  box-shadow: var(--ge-shadow-tooltip);
+  font-family: var(--ge-font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-markdown [data-hint]:hover::after,
+.ge-markdown [data-hint]:focus-visible::after,
+.ge-mermaid-overlay [data-hint]:hover::after,
+.ge-mermaid-overlay [data-hint]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 400ms;
+}
+
+/* ---------------------------------------------------------------- Source split preview (Source.md §2.5) */
+.ge-markdown--preview {
+  font-size: 15px;
+  line-height: 1.65;
+}
+.ge-markdown--preview h1 {
+  margin: 0;
+  font-size: 30px;
+}
+.ge-markdown--preview h2 {
+  margin: 30px 0 0;
+  font-size: 20px;
+}
+.ge-markdown--preview p {
+  margin: 8px 0 0;
+}
+.ge-markdown--preview h1 + p,
+.ge-markdown--preview .ge-block:has(> h1:only-child) + .ge-block > p:first-child {
+  margin-top: 12px;
+  font-size: 15px;
+}
+.ge-markdown--preview code {
+  padding: 1px 5px;
+}
+.ge-markdown--preview .ge-alert {
+  margin-top: 20px;
+  padding: 6px 14px;
+}
+.ge-markdown--preview .ge-alert__title {
+  font-size: 13px;
+}
+.ge-markdown--preview .ge-alert > p:not(.ge-alert__title) {
+  margin-top: 5px;
+  font-size: 14px;
+}
+.ge-markdown--preview ul,
+.ge-markdown--preview ol {
+  margin-top: 10px;
+  padding-left: 22px;
+}
+.ge-markdown--preview .ge-code__header,
+.ge-markdown--preview .ge-mermaid__toolbar,
+.ge-markdown--preview .ge-mermaid__caption {
+  display: none;
+}
+.ge-markdown--preview pre {
+  font-size: 12px;
+}
+.ge-markdown--preview .ge-conflict {
+  margin-top: 14px;
+}
+.ge-markdown--preview .ge-conflict__note {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+.ge-markdown--preview .ge-conflict__lines {
+  padding: 8px 12px 10px;
+  font-size: 12px;
+}
+.ge-markdown--preview .ge-mermaid {
+  margin-top: 14px;
+  padding: 18px 3px 12px;
+  border-radius: 10px;
+}

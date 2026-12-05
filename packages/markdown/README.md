@@ -1,0 +1,97 @@
+# @gitedit/markdown
+
+The one Markdown parser configuration of the app (micromark + mdast extensions), the block index, per-file source
+maps, the front matter fast path and raw-syntax detectors (D-06). Every other package that needs Markdown structure
+goes through this package, so the editor, renderer, diff, link index and tree all agree on what a document is.
+**Status: implemented** (`PARSER_VERSION` `md-2`).
+
+## Responsibilities
+
+| File | What it holds |
+| --- | --- |
+| `src/extensions.ts` | `PARSER_VERSION`, `markdownExtensions()` (GFM, YAML front matter, GitHub math, syntax capture), `markdownExtensionsFor(text)`, `fragmentExtensions()` |
+| `src/math/` | `micromark-extension-github-math`: `githubMath()` (micromark), `githubMathFromMarkdown()` / `githubMathToMarkdown()` (mdast-util-math compatible nodes, delimiter form in `data.math`), `mathOf(node)` |
+| `src/syntax.ts` | records exact link/image/reference/definition sub-ranges (`data.syntax`, offsets relative to the node start) |
+| `src/parse.ts` | `parse(text, { rawSyntax })` → `ParsedDocument` (mdast + block index + front matter + raw ranges), `parseTree`, `classify`, `rangeOf` |
+| `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals) |
+| `src/alerts.ts` | `detectAlert` / `alertTypeOf` (GitHub semantics: the marker alone on its line) |
+| `src/tasklist.ts` | guard for task checks outside a list item's first paragraph (`-⏎[ ] x` stays the paragraph `[ ] x`; never asserts in development builds) |
+| `src/text.ts` | `plainText`, `headingText`, `headingSlugText`, `slugify`, `createSlugger` (github-slugger, `-1`/`-2` dedupe) |
+| `src/emoji.ts` | shortcode helpers with an injected table (`scanEmojiShortcodes`, `replaceEmojiShortcodes`, `findEmojiShortcodes`, `transformEmoji`) |
+| `src/sourcemap.ts` | `buildSourceMap` (links, images, definitions, autolinks, HTML `href`/`src`/`srcset`, headings, footnotes), `extractHeadings`, `normalizeLabel`, `percentDecode`, `decodeCharacterReferences` |
+| `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
+| `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
+| `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
+| `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
+| `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
+
+Conventions: offsets are UTF-16 offsets into canonical LF text from `@gitedit/text`. `parse()` never throws;
+problems become `diagnostics` (e.g. `frontmatter-invalid-yaml`).
+
+### Math (FR-MD-05, IMPLEMENTATION 3.5, Q-29)
+
+GitHub's rules: `$` opens when not followed by whitespace and not preceded by an alphanumeric, closes when not
+preceded by whitespace and not followed by an alphanumeric (the first `$` after the opener decides); same line;
+`\$` never delimits; `` $`…`$ `` has priority (a `$` before a backtick never opens `$…$`); a paragraph that opens and
+closes with `$$` is display math (`math` node, may span lines); `$$…$$` inside text is inline math; ```` ```math ````
+stays a `code` node (block kind `math`). Our differences: backslash escapes stay in the value, math wins over
+emphasis/links/code spans that start inside it, math works in lists and link text. Rule table: `test/math.test.ts`.
+
+### Node data added by the parser (no new node types)
+
+- `inlineMath.data.math` / `math.data.math`: `{ form, open, close, inner }` (`form`: `dollar`, `double-dollar`,
+  `dollar-backtick`, `display`). `hName`/`hProperties`/`hChildren` match mdast-util-math.
+- `link|image|linkReference|imageReference|definition .data.syntax`: `{ text, dest, angle, title, ref, label,
+  resource }`, each `[from, to]` relative to `node.position.start.offset`.
+- `ParsedDocument.raw` (raw ranges) and `BlockEntry.rawDetector` (block fully covered by a block raw range); block
+  kinds stay the CommonMark kinds.
+
+### Known upstream quirk worked around
+
+micromark-extension-frontmatter 2.0: a *failed* front matter attempt (a document starting with a `---` thematic
+break and no closing fence) disables lists and block quotes for the rest of the document. `parse()`/`parseTree()`
+only enable the construct when `locateFrontMatter` finds a complete block; use `markdownExtensionsFor(text)` if you
+call `fromMarkdown` yourself.
+
+Parse time must grow with the length of the page (`test/perf.test.ts`: 4× the text, under 6× the time). Two upstream
+causes made it quadratic (a 10,000-line page ~1 s, a 50,000-line page 12 s; NFR-04): `micromark-util-edit-map` 1.0.0
+copied the whole event list on every container close and lazy line (patched: `patches/`, `patchedDependencies` in
+`pnpm-workspace.yaml`; drop the patch once a release fixes it), and `mdast-util-from-markdown` before 2.1 spliced
+every list item into the document's events (hence `^2.1.0`).
+
+## Layering
+
+Depends on `@gitedit/platform`, `@gitedit/text`, micromark/mdast packages, `github-slugger`,
+`decode-named-character-reference` and `yaml`. No DOM, no Node. Runs in the markdown worker, the workspace worker
+and tests. Emoji tables are injected (gemoji's `nameToEmoji` lives in `@gitedit/render`).
+
+## Requirements
+
+FR-MD-01 (CommonMark + GFM), FR-MD-02 (alerts, footnotes, heading anchors, emoji helpers), FR-MD-03 (front matter),
+FR-MD-05 (math syntax, GitHub rules), FR-MD-11 (unknown syntax kept), FR-MD-12 (custom raw detectors), FR-EDIT-13
+(front matter edits), FR-EDIT-14 (raw blocks), FR-LINK-02, FR-LINK-03 (source maps for link rewriting and checking),
+FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 3.8.
+
+## TODO
+
+- [x] `parse()` with block index, front matter, alerts, Mermaid, tables, lists
+- [x] GitHub-compatible math extension (`$...$`, `$$...$$`, `` $`...`$ ``, ```` ```math ````) replacing the placeholder
+- [x] Footnotes, emoji shortcode helpers, heading anchors via `github-slugger`
+- [x] `buildSourceMap` / `extractHeadings` (links, images, definitions, autolinks, HTML attributes, headings, footnotes)
+- [x] `detectRawSyntax` for MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX; profiles (Q-10)
+- [x] `scanFrontMatter`, `readFrontMatter`, `parseFrontMatter`, `editFrontMatter`, `extractTitle`
+- [x] `reparse` (incremental, block granularity) with a property test against full `parse()`
+- [x] `reparseRegions` (separate windows for changes far apart, e.g. a moved section; NFR-04) with a property test
+      against full `parse()` and counted parse work (`test/regions.test.ts`)
+- [ ] Lint rule "GitHub renders this math differently" (Q-29) — belongs to the lint package/rules; `data.math` has
+      what it needs
+- [ ] Incremental raw-syntax detection (today `reparse` re-runs the detectors over the whole document, ~0.5 ms)
+- [ ] Bump `PARSER_VERSION` whenever output changes (cache invalidation)
+
+## Tests
+
+`pnpm vitest run --project markdown`: math rule table, totality over all 652 CommonMark spec examples (plus a
+math-injected variant and fuzzing) with position sanity checks, source-map exactness (angle brackets, `%20`, titles,
+nested brackets, HTML attributes, CRLF through the codec), front matter scanner vs `yaml.parse` (property),
+byte-exact CST edits (property), titles (fast path vs full parse, property), raw detectors, incremental reparse (one window and
+separate windows) vs full parse (property) and a performance report (`test/perf.test.ts`).

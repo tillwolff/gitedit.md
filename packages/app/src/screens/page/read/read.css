@@ -1,0 +1,415 @@
+/*
+ * Page screen: Read layout, properties, outline, Last change, notices, placeholder editor (owner: app/screens/page).
+ * Values from design-specs/Main.md §2.3-2.5 (rendered blocks are styled by @gitedit/render/styles.css). Tokens only.
+ */
+
+/* ---------------------------------------------------------------- page screen frame */
+.ge-pagescreen {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pagescreen__body {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pagescreen__state {
+  max-width: 520px;
+  margin: 96px auto 0;
+  padding: 0 24px;
+  text-align: center;
+  color: var(--ge-text-secondary);
+}
+.ge-pagescreen__state h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--ge-ink);
+}
+.ge-pagescreen__state p {
+  margin: 0 0 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.ge-pagescreen__state code {
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  color: var(--ge-text-strong);
+}
+
+/* ---------------------------------------------------------------- Read layout (Main.md §2.3) */
+.ge-read {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  container-type: inline-size;
+  container-name: ge-read;
+}
+.ge-read__main {
+  flex-grow: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-read__scroller {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* Keep the 680px column centred in the full 928px column (Main.md §2.4: x 404) with classic scrollbars too. */
+  scrollbar-gutter: stable both-edges;
+  outline: none;
+}
+.ge-read__article {
+  width: var(--ge-content-width, var(--ge-article-width));
+  max-width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: 36px 0 120px;
+  zoom: var(--ge-content-zoom, 1);
+}
+.ge-read__aside {
+  width: var(--ge-outline-width);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 40px 24px 24px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  overflow-y: auto;
+}
+@container ge-read (max-width: 960px) {
+  .ge-read__aside {
+    display: none;
+  }
+}
+.ge-read__aside-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: normal;
+  color: var(--ge-text-secondary);
+}
+
+/* ---------------------------------------------------------------- properties (Main.md §2.4 item 1, FR-MD-03) */
+.ge-props + .ge-markdown {
+  margin-top: 20px;
+}
+.ge-props__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ge-props__toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: normal;
+  color: var(--ge-text-secondary);
+  cursor: pointer;
+  outline: none;
+}
+.ge-props__toggle[data-hovered] {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-props__toggle[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-props__chevron {
+  transition: transform var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-props.is-open .ge-props__chevron {
+  transform: rotate(90deg);
+}
+.ge-props__more {
+  padding-left: 2px;
+  font-size: 12px;
+  color: var(--ge-text-tertiary);
+}
+.ge-props__warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 4px;
+  font-size: 12px;
+  color: var(--ge-warning);
+}
+.ge-props__panel {
+  margin-top: 8px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 12px;
+  background: var(--ge-paper);
+  overflow: hidden;
+}
+.ge-props__list {
+  margin: 0;
+  padding: 4px 0;
+}
+.ge-props__item {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  padding: 7px 16px;
+}
+.ge-props__item + .ge-props__item {
+  border-top: 1px solid var(--ge-border-hairline);
+}
+.ge-props__key {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+  color: var(--ge-text-tertiary);
+}
+.ge-props__value {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ge-ink);
+  overflow-wrap: anywhere;
+}
+.ge-props__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ge-props__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 11px;
+  font-size: 12px;
+  line-height: normal;
+  white-space: nowrap;
+}
+.ge-props__empty {
+  color: var(--ge-text-faint);
+}
+.ge-props__json {
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  color: var(--ge-text-secondary);
+}
+.ge-props__error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 16px;
+  border-top: 1px solid var(--ge-border-hairline);
+  font-size: 12.5px;
+  color: var(--ge-warning);
+}
+.ge-props__list:empty + .ge-props__error,
+.ge-props__panel > .ge-props__error:first-child {
+  border-top: 0;
+}
+
+/* ---------------------------------------------------------------- outline (Main.md §2.5, FR-MD-10) */
+.ge-toc ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ge-toc__link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ge-text-secondary);
+  text-decoration: none;
+}
+.ge-toc__link:hover {
+  color: var(--ge-ink);
+}
+.ge-toc__link.is-nested {
+  padding-left: 14px;
+}
+.ge-toc__link[aria-current='location'] {
+  color: var(--ge-ink);
+  font-weight: 500;
+}
+.ge-toc__dot,
+.ge-toc__spacer {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  border-radius: 3px;
+}
+.ge-toc__dot {
+  background: var(--ge-ink);
+}
+.ge-toc__text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- Last change (Main.md §2.5 item 2) */
+.ge-lastchange {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 20px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-lastchange .ge-read__aside-title {
+  margin-bottom: 4px;
+}
+.ge-lastchange__subject {
+  color: var(--ge-ink);
+}
+.ge-lastchange__sha {
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+}
+.ge-lastchange__link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--ge-ink);
+  font-weight: 500;
+  text-decoration: none;
+  border-radius: 4px;
+}
+.ge-lastchange__link:hover {
+  color: var(--ge-text-secondary);
+}
+
+/* ---------------------------------------------------------------- notices under the header */
+.ge-pagescreen__notices {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------------------------------------------------------------- checks: "go to problem" in Read (FR-CHECK-06/07) */
+/* CSS Custom Highlight API: the problem's words (Problems board: error #FFEBE9, warning #FFF8C5) with its underline. */
+::highlight(ge-problem-error) {
+  background-color: var(--ge-danger-bg);
+  text-decoration: underline wavy var(--ge-danger);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+::highlight(ge-problem-warning) {
+  background-color: var(--ge-warning-bg);
+  text-decoration: underline wavy var(--ge-warning);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+::highlight(ge-problem-info) {
+  background-color: var(--ge-surface-selected);
+  text-decoration: underline dotted var(--ge-text-tertiary);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+/* Where the words cannot be highlighted (an image, markup only, no Highlight API): the element, for a moment. */
+.ge-read-reveal {
+  outline: 2px solid var(--ge-warning);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.ge-read-reveal--error {
+  outline-color: var(--ge-danger);
+}
+.ge-read-reveal--info {
+  outline-color: var(--ge-border-strong);
+}
+
+/* ---------------------------------------------------------------- placeholder editor (until @gitedit/editor lands) */
+.ge-pageph {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+}
+.ge-pageph__source {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+}
+.ge-pageph.is-split .ge-pageph__source {
+  flex: 0 0 600px;
+  max-width: 55%;
+  border-right: 1px solid var(--ge-border-subtle);
+}
+.ge-pageph__textarea {
+  flex-grow: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 16px 24px 120px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-mono);
+  font-size: 12.5px;
+  line-height: 22px;
+  tab-size: 4;
+}
+.ge-pageph__preview {
+  flex-grow: 1;
+  min-width: 0;
+  overflow-y: auto;
+}
+.ge-pageph__preview > .ge-markdown {
+  width: 420px;
+  max-width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: 28px 0 96px;
+}
+
+/* Embedded draw.io diagrams open the read-only diagram viewer on click (FR-DIO-05); plain files only in the working tree. */
+.ge-markdown--view-diagrams img[data-asset-path$='.drawio.svg' i],
+.ge-markdown--view-diagrams img[data-asset-path$='.drawio.png' i],
+.ge-markdown--view-diagrams:not(.ge-markdown--old) img[data-asset-path$='.drawio' i] {
+  cursor: zoom-in;
+  border-radius: var(--ge-radius-4);
+}
+.ge-markdown--view-diagrams img[data-asset-path$='.drawio.svg' i]:hover,
+.ge-markdown--view-diagrams img[data-asset-path$='.drawio.png' i]:hover,
+.ge-markdown--view-diagrams:not(.ge-markdown--old) img[data-asset-path$='.drawio' i]:hover {
+  outline: 1px solid var(--ge-border-strong);
+  outline-offset: 4px;
+}
+
+/* Plain .drawio files render in-app (FR-DIO-06): a quiet frame while the picture renders or when it cannot. */
+.ge-markdown img.ge-plain-diagram.is-rendering,
+.ge-markdown img.ge-plain-diagram.is-failed {
+  display: block;
+  width: 240px;
+  height: 120px;
+  border: 1px dashed var(--ge-border-strong);
+  border-radius: var(--ge-radius-4);
+}

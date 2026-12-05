@@ -1,0 +1,46 @@
+import { isDiagramPath } from '@gitedit/drawio';
+import type { TreeSnapshot } from '@gitedit/workspace';
+import { useServices } from '../services/context';
+import type { AppServices } from '../services/types';
+import { diagramEditorPool } from './editorPool';
+
+/** Handlers to spread on an "Edit diagram" action (a `Button` or `MenuItem`; React Aria hover and focus events). */
+export interface WarmDiagramEditorHandlers {
+  readonly onHoverStart: () => void;
+  readonly onFocus: () => void;
+}
+
+/**
+ * Boots the draw.io editor on the first hover or focus of an "Edit diagram" action (IMPLEMENTATION 3.9 "Start-up",
+ * D-30), so the click that follows finds it booting or ready. This is the preload where the editor's frame shares the
+ * page's main thread (`diagrams.editorIsolated` is `false`: dev:web, the web): booting it on idle there blocked typing
+ * for 1.2–1.8 s. Where the frame has a process of its own (desktop), {@link DiagramEditorPreload} boots it on idle and
+ * these handlers do nothing. See {@link warmDiagramEditorOnIntent} for the conditions.
+ */
+export function useWarmDiagramEditor(): WarmDiagramEditorHandlers {
+  const services = useServices();
+  const warm = () => warmDiagramEditorOnIntent(services);
+  return { onHoverStart: warm, onFocus: warm };
+}
+
+/**
+ * Warms the services' editor pool ({@link diagramEditorPool}) unless the editor is isolated (the idle preload covers
+ * it), there is no bundled editor, the pool already holds an instance (booting, ready, or failed: the next open replaces
+ * a failed one, so a failing boot is not repeated on every hover), the user setting `diagramEditorPreload` is off, or
+ * the open repository has no diagram files. Uses the app's current theme.
+ */
+export function warmDiagramEditorOnIntent(services: AppServices): void {
+  if (services.diagrams.editorIsolated) return;
+  const pool = diagramEditorPool(services);
+  if (!pool || pool.warm) return;
+  if (!services.settings.value.get().diagramEditorPreload) return;
+  const tree = services.workspace.tree.get();
+  if (!tree || !treeHasDiagrams(tree)) return;
+  pool.warmUp({ dark: services.app.theme.get() === 'dark' });
+}
+
+/** Whether the tree lists a draw.io file (`.drawio`, `.drawio.svg`, `.drawio.png`). */
+export function treeHasDiagrams(tree: TreeSnapshot): boolean {
+  for (const n of tree.nodes.values()) if (isDiagramPath(n.path)) return true;
+  return false;
+}

@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AI · GitEdit.md</title>
+    <meta
+      name="description"
+      content="An AI agent beside the page that reads your docs and edits pages and diagrams, every change written to your files and marked until you commit. Bring your own key, or connect Claude Code and Cursor."
+    />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body data-download-base="%GITEDIT_DOWNLOAD_BASE_URL%" data-published-downloads="%GITEDIT_PUBLISHED_DOWNLOADS%">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container site-header__inner">
+        <a class="logo" href="/" aria-label="GitEdit.md home">
+          <svg class="logo__mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+            <path
+              fill="currentColor"
+              d="M7 1.5L15.5 1.5L15.5 6C15.5 7.105 16.395 8 17.5 8L22.5 8L22.5 17C22.5 20.038 20.038 22.5 17 22.5L7 22.5C3.962 22.5 1.5 20.038 1.5 17L1.5 7C1.5 3.962 3.962 1.5 7 1.5ZM15.918 17.508Q16.422 17.508 16.814 17.293Q17.205 17.078 17.403 16.691L17.43 17.4L18.725 17.4L18.725 11.01L17.375 11.01L17.375 13.264Q17.182 12.889 16.808 12.679Q16.433 12.468 15.918 12.468Q15.319 12.468 14.873 12.777Q14.426 13.085 14.183 13.652Q13.94 14.218 13.94 14.988Q13.94 15.758 14.181 16.325Q14.421 16.891 14.865 17.199Q15.308 17.508 15.918 17.508ZM6.599 17.4L7.949 17.4L7.949 14.693Q7.949 14.329 8.043 14.069Q8.137 13.809 8.308 13.674Q8.48 13.539 8.727 13.539Q9.123 13.539 9.283 13.834Q9.443 14.129 9.443 14.693L9.443 17.4L10.664 17.4L10.664 14.693Q10.664 14.326 10.756 14.067Q10.847 13.809 11.019 13.674Q11.191 13.539 11.438 13.539Q11.819 13.539 11.993 13.822Q12.167 14.104 12.167 14.671L12.167 17.4L13.517 17.4L13.517 14.299Q13.517 13.701 13.318 13.293Q13.119 12.886 12.757 12.677Q12.395 12.468 11.899 12.468Q11.53 12.468 11.232 12.618Q10.934 12.769 10.732 13.058Q10.612 13.23 10.534 13.45Q10.405 13.07 10.136 12.818Q9.764 12.468 9.159 12.468Q8.815 12.468 8.526 12.612Q8.237 12.756 8.035 13.026Q7.923 13.175 7.845 13.359L7.816 12.576L6.599 12.576ZM17 1.5L22.5 7L17 7ZM16.363 16.469Q15.895 16.469 15.613 16.065Q15.332 15.661 15.332 14.988Q15.332 14.3 15.611 13.903Q15.89 13.507 16.363 13.507Q16.689 13.507 16.914 13.672Q17.139 13.838 17.257 14.166Q17.375 14.495 17.375 14.988Q17.375 15.474 17.257 15.804Q17.139 16.135 16.914 16.302Q16.689 16.469 16.363 16.469ZM4.716 17.4L6.181 17.4L6.181 16.021L4.716 16.021Z"
+            />
+          </svg>
+          <span class="logo__text">GitEdit.md</span>
+        </a>
+        <a class="button button--small button--primary site-header__download" href="/#download" data-primary-download
+          ><svg class="icon button__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg
+          >Download</a
+        >
+        <nav class="site-header__nav" aria-label="Site">
+          <ul class="site-nav">
+            <li><a href="/#features">Features</a></li>
+            <li><a href="/#history">One history</a></li>
+            <li><a href="/ai" aria-current="page">AI</a></li>
+            <li><a href="/#soon">Coming soon</a></li>
+            <li><a href="/release-notes">Release notes</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero container" aria-labelledby="ai-title">
+        <a class="pill pill--link" href="/release-notes#v0.9.0"
+          ><span class="ai-dot" aria-hidden="true"></span>New in version 0.9.0<span class="pill__more"
+            >What changed<svg class="icon" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
+              <path d="M5 12h14M13 6l6 6-6 6" /></svg></span
+        ></a>
+        <h1 id="ai-title">AI beside the page. The last word stays yours.</h1>
+        <p class="lead">
+          Ask about a page or say what should change. The agent reads your docs, checks its work and edits pages and diagrams. Its changes are written to the
+          files at once and stay marked, and nothing is committed until you commit it.
+        </p>
+        <div class="actions">
+          <a class="button button--primary" href="/#download" data-primary-download>
+            <svg class="icon button__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" />
+            </svg>
+            <span data-primary-label>Download the desktop app</span>
+          </a>
+          <a class="button button--secondary" href="#tools">Connect Claude Code or Cursor</a>
+        </div>
+        <p class="hint">Off until you turn it on. Use your own key for Anthropic or OpenAI, or a model on your computer.</p>
+        <figure class="hero__shot">
+          <div class="shot shot--ai-chat">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/screenshots/ai-chat-dark.webp" />
+              <img
+                src="/screenshots/ai-chat-light.webp"
+                alt="GitEdit.md with the agent open beside the page Deploy to production. Asked to add the smoke test command to the deploy steps, it changed step 3, which is marked with a purple bar."
+                width="1440"
+                height="1024"
+                fetchpriority="high"
+              />
+            </picture>
+          </div>
+        </figure>
+      </section>
+
+      <section id="agent" class="section section--rule" aria-labelledby="agent-title">
+        <div class="container">
+          <p class="section__eyebrow">Agent</p>
+          <h2 id="agent-title" class="section__title section__title--medium">Ask about the page, or say what should change.</h2>
+          <p class="section__lead section__lead--small">
+            Open the agent with the chat icon in the page header, <strong>Agent</strong> in the page menu, or <strong>Ctrl L</strong>. It works with the pages
+            of the repository you have open.
+          </p>
+          <ul class="ai-points">
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" />
+                  <path d="M9 13h6M9 17h4" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Reads your whole wiki</span
+                ><span class="point__body"
+                  >Pages, search, links and backlinks, page history and what changed. Turn on <strong>Read the whole repository</strong> and it checks your docs
+                  against the code too.</span
+                ></span
+              >
+            </li>
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path d="M4 4l7 17 2.5-7.5L21 11z" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Knows what you are looking at</span
+                ><span class="point__body"
+                  >The open page, your selection and the branch go along as chips you can remove. “This paragraph” means the one you selected.</span
+                ></span
+              >
+            </li>
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Edits pages, not just text</span
+                ><span class="point__body"
+                  >Writes and rewrites pages, fills in front matter, adds images and moves or renames pages with every link updated.</span
+                ></span
+              >
+            </li>
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="m8 12 3 3 5-6" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Checks its own work</span
+                ><span class="point__body"
+                  >After an edit it runs the same checks you do, for broken links, spelling and headings, and fixes what it finds.</span
+                ></span
+              >
+            </li>
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M4 7h9M19 7h1M4 17h3M13 17h7" />
+                  <circle cx="16" cy="7" r="2.5" />
+                  <circle cx="10" cy="17" r="2.5" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Your model, your effort</span
+                ><span class="point__body"
+                  >Pick the model and how long it thinks right next to the message box. Every answer shows the tokens it used.</span
+                ></span
+              >
+            </li>
+            <li class="point">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M12 7v5l3 2" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Every chat kept</span
+                ><span class="point__body"
+                  >Pick up an earlier chat from the chat history. Chats are kept per repository, on your computer, never in the repository.</span
+                ></span
+              >
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="control" class="section section--rule section--panel" aria-labelledby="control-title">
+        <div class="container">
+          <div class="section__head">
+            <p class="section__eyebrow">You stay in control</p>
+            <h2 id="control-title" class="section__title section__title--large">Nothing changes behind your back.</h2>
+            <p class="section__lead">
+              The agent edits the way you do: into the page, one step at a time, written to the file at once. Committing stays with you.
+            </p>
+          </div>
+          <div class="control">
+            <div
+              class="marks"
+              role="img"
+              aria-label="A page in Edit with two blocks the agent changed, each marked with a purple bar in the margin. A hint on the bar says the agent changed it and Ctrl Z undoes it. The bar below says the agent changed 3 pages that are not committed yet."
+            >
+              <div class="marks__bar">
+                <span>guides</span><span class="marks__slash" aria-hidden="true">/</span><span class="marks__title">Deploy to production</span>
+              </div>
+              <div class="marks__page">
+                <p class="marks__h">Deploy to production</p>
+                <p>Every release goes to staging first. Production follows once the smoke test passes.</p>
+                <div class="marks__changed">
+                  <p>Staging is at <span class="marks__link">staging.eu.example.com</span>. Open it to check the release before you continue.</p>
+                </div>
+                <div class="marks__changed marks__changed--hint">
+                  <ol class="marks__list">
+                    <li>Run <code>make smoke-test</code> against staging.</li>
+                    <li>Approve the release in the deploy channel.</li>
+                  </ol>
+                  <span class="marks__hint"><span class="ai-dot ai-dot--on-ink"></span>Changed by the agent · Ctrl Z undoes it</span>
+                </div>
+                <p>If the smoke test fails, follow <span class="marks__link">Roll back a release</span>.</p>
+              </div>
+              <div class="marks__status">
+                <span class="ai-dot ai-dot--large"></span><span class="marks__spacer">3 pages changed by the agent · not committed yet</span
+                ><span class="marks__changes">Changes</span>
+              </div>
+            </div>
+            <ul class="points">
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M9 14 4 9l5-5" />
+                    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">Marked until you commit</span
+                  ><span class="point__body"
+                    >Every block the agent changed gets a purple bar, and pages it changed get a purple dot. Ctrl Z takes back one change at a time.</span
+                  ></span
+                >
+              </li>
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M3 12h6M15 12h6" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">You commit, the AI can’t</span
+                  ><span class="point__body"
+                    >The agent can’t commit or push. Changes shows everything it did next to your own edits, ready for review.</span
+                  ></span
+                >
+              </li>
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <rect x="2" y="7" width="20" height="10" rx="5" />
+                    <circle cx="16" cy="12" r="3" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">You decide what it may do</span
+                  ><span class="point__body"
+                    >Off, Read or Edit, per repository, for the agent and your AI tools separately. A cloned repository can never turn AI on, and one switch
+                    turns it all off.</span
+                  ></span
+                >
+              </li>
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">Everything on record</span
+                  ><span class="point__body">AI activity in Settings lists what the agent and your AI tools read and changed in the last 30 days.</span></span
+                >
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section id="helpers" class="section section--rule" aria-labelledby="helpers-title">
+        <div class="container">
+          <p class="section__eyebrow">Right where you write</p>
+          <h2 id="helpers-title" class="section__title section__title--medium">Small help, without opening a chat.</h2>
+          <div class="figures figures--review">
+            <figure>
+              <div class="shot shot--ai-ask">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/ai-ask-dark.webp" />
+                  <img
+                    src="/screenshots/ai-ask-light.webp"
+                    alt="Agent on a selection in Edit: Shorter, Clearer, Fix grammar, Ask in the chat, and a box to say what should change."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption>
+                <strong class="figure__title">Agent on a selection</strong>Select text in Edit and make it shorter, clearer or fix its grammar, or say what
+                should change. The result replaces the selection as one marked change.
+              </figcaption>
+            </figure>
+            <figure>
+              <div class="shot shot--ai-commit">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/ai-commit-dark.webp" />
+                  <img
+                    src="/screenshots/ai-commit-light.webp"
+                    alt="Changes with a commit message the agent suggested from the staged changes."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption>
+                <strong class="figure__title">Suggest a commit message</strong>Press <strong>Suggest</strong> next to the commit message and get a message
+                written from your changes, in the style of your recent commits. Edit it, then commit as usual.
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="diagrams" class="section section--rule" aria-labelledby="diagrams-title">
+        <div class="container split">
+          <div class="split__text">
+            <p class="section__eyebrow">Diagrams</p>
+            <h2 id="diagrams-title" class="section__title section__title--medium">Change a diagram by saying how.</h2>
+            <p class="section__lead section__lead--small">
+              The agent works in the open diagram editor. It adds and changes shapes while you watch, and you keep editing.
+            </p>
+            <ul class="checks">
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Each change is one step you can undo, and the new shapes are selected afterwards</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Select shapes first and say “make these one group”</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Turns Mermaid or a CSV table into a draw.io diagram</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Everything runs on your computer, nothing goes to diagrams.net</span>
+              </li>
+            </ul>
+          </div>
+          <div
+            class="diagram"
+            role="img"
+            aria-label="Illustration of the diagram editor with the agent: asked to add a cache between the API and the database, it added a Cache shape and two connectors, which are selected."
+          >
+            <div class="diagram__bar">
+              <svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                <path d="M6.5 10v4a3 3 0 0 0 3 3H14" /></svg
+              ><span class="diagram__file">overview.drawio.svg</span><span class="marks__spacer"></span><span class="ai-dot ai-dot--large"></span
+              ><span>Changed by the agent</span>
+            </div>
+            <svg class="diagram__canvas" viewBox="0 0 520 250" width="520" height="250" aria-hidden="true" focusable="false">
+              <path class="diagram__edge" d="M110 70h120M290 70h120" />
+              <path class="diagram__edge diagram__edge--new" d="M260 92v66" />
+              <path class="diagram__edge diagram__edge--new" d="M320 188h110V92" />
+              <g class="diagram__node">
+                <rect x="20" y="45" width="90" height="50" rx="8" />
+                <text x="65" y="74">Web client</text>
+              </g>
+              <g class="diagram__node">
+                <rect x="230" y="45" width="60" height="50" rx="8" />
+                <text x="260" y="74">API</text>
+              </g>
+              <g class="diagram__node">
+                <rect x="410" y="45" width="90" height="50" rx="8" />
+                <text x="455" y="74">Database</text>
+              </g>
+              <g class="diagram__node">
+                <rect x="200" y="158" width="120" height="60" rx="8" />
+                <text x="260" y="192">Cache</text>
+              </g>
+              <rect class="diagram__selection" x="196" y="154" width="128" height="68" />
+              <g class="diagram__handles">
+                <rect x="192" y="150" width="8" height="8" />
+                <rect x="320" y="150" width="8" height="8" />
+                <rect x="192" y="218" width="8" height="8" />
+                <rect x="320" y="218" width="8" height="8" />
+              </g>
+            </svg>
+            <div class="diagram__chat">
+              <p class="chat__ask">Add a cache between the API and the database.</p>
+              <p class="chat__answer">I added a <strong>Cache</strong> and connected it to the API and the Database. The new shapes are selected.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tools" class="section section--rule section--panel" aria-labelledby="tools-title">
+        <div class="container">
+          <p class="section__eyebrow">Your AI tools</p>
+          <h2 id="tools-title" class="section__title section__title--medium">Already use Claude Code or Cursor? Bring them in.</h2>
+          <p class="section__lead section__lead--small">
+            While GitEdit.md runs, Claude Code, Claude Desktop, Cursor and other MCP tools can work in the repositories you have open. They use the same tools
+            as the agent, and their edits are marked the same way. When a tool writes files with its own tools instead, the open page takes the change at once
+            and marks it “Changed outside GitEdit.md”.
+          </p>
+          <div class="split split--top">
+            <div class="split__text">
+              <ol class="why__list">
+                <li>
+                  <span class="why__n" aria-hidden="true">01</span>
+                  <span
+                    ><span class="why__title">Copy the setup</span
+                    ><span class="why__body">From <strong>Settings › AI › Your AI tools</strong>, ready for your tool.</span></span
+                  >
+                </li>
+                <li>
+                  <span class="why__n" aria-hidden="true">02</span>
+                  <span
+                    ><span class="why__title">Allow it once</span
+                    ><span class="why__body">The first time a tool connects to a repository, GitEdit.md asks for your OK.</span></span
+                  >
+                </li>
+                <li>
+                  <span class="why__n" aria-hidden="true">03</span>
+                  <span
+                    ><span class="why__title">See who is connected</span
+                    ><span class="why__body">The status bar shows every connected tool, with Disconnect. Closing GitEdit.md ends all access.</span></span
+                  >
+                </li>
+              </ol>
+              <div class="setup">
+                <details class="setup__item" name="setup" open>
+                  <summary>Claude Code</summary>
+                  <p class="setup__where">Run in a terminal</p>
+                  <pre class="setup__code"><code>claude mcp add gitedit -- "[path to GitEdit.md]" --mcp</code></pre>
+                </details>
+                <details class="setup__item" name="setup">
+                  <summary>Claude Desktop</summary>
+                  <p class="setup__where">Add to <code>claude_desktop_config.json</code></p>
+                  <pre class="setup__code"><code>{
+  "mcpServers": {
+    "gitedit": { "command": "[path to GitEdit.md]", "args": ["--mcp"] }
+  }
+}</code></pre>
+                </details>
+                <details class="setup__item" name="setup">
+                  <summary>Cursor</summary>
+                  <p class="setup__where">Add to <code>~/.cursor/mcp.json</code></p>
+                  <pre class="setup__code"><code>{
+  "mcpServers": {
+    "gitedit": { "command": "[path to GitEdit.md]", "args": ["--mcp"] }
+  }
+}</code></pre>
+                </details>
+                <p class="setup__note">Settings › AI › Your AI tools fills in the path of GitEdit.md on your computer.</p>
+              </div>
+            </div>
+            <div class="shot shot--ai-tools">
+              <picture>
+                <source media="(prefers-color-scheme: dark)" srcset="/screenshots/ai-tools-dark.webp" />
+                <img
+                  src="/screenshots/ai-tools-light.webp"
+                  alt="Cursor asks to work in the repository acme/platform for the first time. GitEdit.md says what it may do and shows Allow and Don’t allow."
+                  width="1440"
+                  height="1024"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </picture>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" class="section section--rule" aria-labelledby="privacy-title">
+        <div class="container">
+          <p class="section__eyebrow">Your provider</p>
+          <h2 id="privacy-title" class="section__title section__title--medium">Your key, your model, your computer.</h2>
+          <ul class="providers" aria-label="Providers">
+            <li>Anthropic</li>
+            <li>OpenAI</li>
+            <li>Ollama, on your computer</li>
+            <li>Any OpenAI-compatible server</li>
+          </ul>
+          <ul class="more">
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <circle cx="8" cy="15" r="4" />
+                  <path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Bring your own key</span
+                ><span class="more__body">Pay your provider directly. GitEdit.md adds nothing on top, and a budget in Settings stops long requests.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <rect x="5" y="11" width="14" height="10" rx="2" />
+                  <path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Kept in your keychain</span
+                ><span class="more__body">Your key stays in your system’s keychain and only GitEdit.md’s background process uses it.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Secrets stay out</span
+                ><span class="more__body">Files that hold secrets, such as <code>.env</code>, and files git ignores are never sent to AI.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <circle cx="9" cy="9" r="1.5" />
+                  <path d="m21 15-5-5L5 21" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">No surprises in your pages</span
+                ><span class="more__body"
+                  >Images the AI adds from other websites load only when you click them, and links it adds show their full address.</span
+                ></span
+              >
+            </li>
+          </ul>
+          <p class="footnote providers__note">
+            What you send to a provider falls under that provider’s data policy. With a model on your computer, nothing leaves it.
+          </p>
+        </div>
+      </section>
+
+      <section id="ai-soon" class="section section--rule" aria-labelledby="ai-soon-title">
+        <div class="container">
+          <div class="section__head">
+            <span class="soon"
+              ><svg class="icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" /></svg
+              >Coming soon</span
+            >
+            <h2 id="ai-soon-title" class="section__title section__title--medium">Next for AI</h2>
+            <p class="section__lead section__lead--small">Docs that stay true take more than writing. Here is what we are building next.</p>
+          </div>
+          <ul class="next">
+            <li class="point next__item">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" />
+                  <path d="M11 8v3l2 1" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Find outdated pages</span
+                ><span class="point__body"
+                  >The agent compares your pages with the code they describe and lists what no longer matches, with a suggested fix for each, before a reader or
+                  an AI assistant repeats it.</span
+                ></span
+              >
+            </li>
+            <li class="point next__item">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <circle cx="6" cy="6" r="2.5" />
+                  <circle cx="6" cy="18" r="2.5" />
+                  <circle cx="18" cy="8" r="2.5" />
+                  <path d="M6 8.5v7" />
+                  <path d="M18 10.5c0 4-6 3-11 5.5" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Review a branch before you merge</span
+                ><span class="point__body"
+                  >Before merging, the agent reads the branch against the rest of your docs and points out contradictions, outdated facts and links that will
+                  break.</span
+                ></span
+              >
+            </li>
+            <li class="point next__item">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">Fix problems in one go</span
+                ><span class="point__body"
+                  >After Run checks, let the agent fix what it found: broken links, missing alt text and descriptions. Every fix marked, every fix
+                  undoable.</span
+                ></span
+              >
+            </li>
+            <li class="point next__item">
+              <span class="point__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" />
+                  <path d="M9 13h6M9 17h4" /></svg
+              ></span>
+              <span class="point__text"
+                ><span class="point__title">llms.txt, always current</span
+                ><span class="point__body"
+                  >GitEdit.md keeps an <code>llms.txt</code> index of your docs up to date as you write, so AI tools and search find the right pages.</span
+                ></span
+              >
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section section--rule" aria-labelledby="try-title">
+        <div class="container">
+          <div class="cta">
+            <div>
+              <h2 id="try-title" class="section__title section__title--medium">Try it with your own key.</h2>
+              <p class="section__lead section__lead--small">
+                Download GitEdit.md, open a repository, and turn on AI in <strong>Settings › AI</strong>. The app stays free to use.
+              </p>
+            </div>
+            <div class="cta__actions">
+              <a class="button button--primary" href="/#download" data-primary-download
+                ><svg class="icon button__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                  <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg
+                ><span data-primary-label>Download the desktop app</span></a
+              >
+              <p class="footnote"><a href="/release-notes">Release notes</a> list what changed in each version.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container site-footer__inner">
+        <div class="site-footer__about">
+          <p class="site-footer__name">
+            <svg class="logo__mark logo__mark--small" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <path
+                fill="currentColor"
+                d="M7 1.5L15.5 1.5L15.5 6C15.5 7.105 16.395 8 17.5 8L22.5 8L22.5 17C22.5 20.038 20.038 22.5 17 22.5L7 22.5C3.962 22.5 1.5 20.038 1.5 17L1.5 7C1.5 3.962 3.962 1.5 7 1.5ZM15.918 17.508Q16.422 17.508 16.814 17.293Q17.205 17.078 17.403 16.691L17.43 17.4L18.725 17.4L18.725 11.01L17.375 11.01L17.375 13.264Q17.182 12.889 16.808 12.679Q16.433 12.468 15.918 12.468Q15.319 12.468 14.873 12.777Q14.426 13.085 14.183 13.652Q13.94 14.218 13.94 14.988Q13.94 15.758 14.181 16.325Q14.421 16.891 14.865 17.199Q15.308 17.508 15.918 17.508ZM6.599 17.4L7.949 17.4L7.949 14.693Q7.949 14.329 8.043 14.069Q8.137 13.809 8.308 13.674Q8.48 13.539 8.727 13.539Q9.123 13.539 9.283 13.834Q9.443 14.129 9.443 14.693L9.443 17.4L10.664 17.4L10.664 14.693Q10.664 14.326 10.756 14.067Q10.847 13.809 11.019 13.674Q11.191 13.539 11.438 13.539Q11.819 13.539 11.993 13.822Q12.167 14.104 12.167 14.671L12.167 17.4L13.517 17.4L13.517 14.299Q13.517 13.701 13.318 13.293Q13.119 12.886 12.757 12.677Q12.395 12.468 11.899 12.468Q11.53 12.468 11.232 12.618Q10.934 12.769 10.732 13.058Q10.612 13.23 10.534 13.45Q10.405 13.07 10.136 12.818Q9.764 12.468 9.159 12.468Q8.815 12.468 8.526 12.612Q8.237 12.756 8.035 13.026Q7.923 13.175 7.845 13.359L7.816 12.576L6.599 12.576ZM17 1.5L22.5 7L17 7ZM16.363 16.469Q15.895 16.469 15.613 16.065Q15.332 15.661 15.332 14.988Q15.332 14.3 15.611 13.903Q15.89 13.507 16.363 13.507Q16.689 13.507 16.914 13.672Q17.139 13.838 17.257 14.166Q17.375 14.495 17.375 14.988Q17.375 15.474 17.257 15.804Q17.139 16.135 16.914 16.302Q16.689 16.469 16.363 16.469ZM4.716 17.4L6.181 17.4L6.181 16.021L4.716 16.021Z"
+              /></svg
+            >GitEdit.md
+          </p>
+          <p>Free to use. Made for people who write documentation.</p>
+        </div>
+        <ul class="site-footer__links">
+          <li><a href="/#features">Features</a></li>
+          <li><a href="/ai">AI</a></li>
+          <li><a href="/#soon">Coming soon</a></li>
+          <li><a href="/#download">Download</a></li>
+          <li><a href="/release-notes">Release notes</a></li>
+          <li><a href="/imprint">Imprint</a></li>
+          <li><a href="/privacy">Privacy</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,75 @@
+/* The diagram viewer (FR-DIO-01, FR-DIO-06; not designed, follows the Folder index). */
+.ge-diagram-view {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-diagram-view__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ge-diagram-view__article {
+  width: 960px;
+  max-width: calc(100% - 48px);
+  margin: 0 auto;
+  padding: 44px 0 64px;
+}
+.ge-diagram-view__kind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ge-text-secondary);
+}
+.ge-diagram-view__path {
+  font-family: var(--ge-font-mono);
+  font-size: 12px;
+  color: var(--ge-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-diagram-view__title {
+  margin: 12px 0 0;
+  font-family: var(--ge-font-mono);
+  font-size: 28px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ge-ink);
+  overflow-wrap: anywhere;
+}
+.ge-diagram-view__intro {
+  margin: 12px 0 0;
+  max-width: 680px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--ge-text-secondary);
+}
+.ge-diagram-view__figure {
+  margin: 28px 0 0;
+  padding: 24px;
+  display: flex;
+  justify-content: center;
+  border: 1px solid var(--ge-border);
+  border-radius: 12px;
+}
+.ge-diagram-view__image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  /* Diagrams are exported in the light theme (Q-36): the picture keeps a light canvas in dark mode too. */
+  background: #fff;
+  border-radius: var(--ge-radius-sm);
+}
+.ge-diagram-view__message {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 120px;
+  font-size: 14px;
+  color: var(--ge-text-secondary);
+}

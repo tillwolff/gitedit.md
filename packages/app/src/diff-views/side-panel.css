@@ -1,0 +1,57 @@
+/* Side panel shell of Changes and Compare (Changes.md §2.1, Compare.md §2.1). Prefix `ge-dsp`. */
+
+.ge-dsp {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--ge-surface-panel);
+  border-right: 1px solid var(--ge-border-subtle);
+}
+.ge-dsp__back {
+  height: 56px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+}
+.ge-dsp__back .ge-button {
+  padding: 0 10px 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ge-text-secondary);
+}
+.ge-dsp__h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 19px;
+  color: var(--ge-ink);
+}
+.ge-dsp__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ge-dsp__group-heading {
+  margin: 0;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-dsp__empty {
+  margin: 16px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+/* Changes: the heading takes the focus when a staged, unstaged or reverted file's group is gone (NFR-11). */
+.ge-dsp__h2:focus {
+  outline: none;
+}

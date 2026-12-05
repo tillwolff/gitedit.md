@@ -1,0 +1,274 @@
+/* Page tree widget (design-specs/PageTree.md §2.4). Row visuals come from @gitedit/ui TreeRow (.ge-tree-row). */
+
+/* Rows area: padding 4 8 12 (the 4 and 12 are virtualizer paddings), scrolls in the app. */
+.ge-page-tree__scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  padding: 0 8px;
+  overscroll-behavior: contain;
+}
+.ge-page-tree {
+  position: relative;
+  outline: none;
+}
+.ge-page-tree .ge-tree-row {
+  box-sizing: border-box;
+}
+.ge-page-tree .ge-tree-row:focus-visible {
+  outline: none;
+  box-shadow: var(--ge-ring-target);
+}
+.ge-page-tree .ge-empty {
+  margin: 0;
+}
+
+/* Drag and drop (FR-TREE-05): 2px ink insertion line; "into" targets get the context-target ring. */
+.ge-page-tree__dragline {
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--ge-ink);
+  z-index: 1;
+}
+.ge-page-tree.is-dragging .ge-tree-row__add {
+  visibility: hidden;
+}
+.ge-tree-row.is-dragged {
+  opacity: 0.45;
+}
+
+/* Inline rename (F2): the label becomes an input in the same font. */
+.ge-page-tree__rename {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  margin: 0 0 0 -4px;
+  padding: 0 4px;
+  border: 1px solid var(--ge-ink);
+  border-radius: 5px;
+  outline: none;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font: inherit;
+  font-weight: 400;
+}
+.ge-tree-row.is-renaming .ge-tree-row__label {
+  overflow: visible;
+}
+
+/* FR-TREE-14: subtle "Draft" badge (front matter status: draft). Black and white only. */
+.ge-page-tree__draft {
+  flex-shrink: 0;
+  height: 16px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  border: 1px solid var(--ge-border);
+  border-radius: 4px;
+  font-family: var(--ge-font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ge-text-tertiary);
+}
+
+/* ============================================================== Tree panel (PageTree.md §2) */
+.ge-tree {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--ge-surface-panel);
+  border-right: 1px solid var(--ge-border-subtle);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+/* §2.1 repo header: 56 h, padding 0 10, gap 4. */
+.ge-tree__repo {
+  height: 56px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+}
+.ge-tree__switcher {
+  flex-grow: 1;
+  min-width: 0;
+  height: 36px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ge-ink);
+  font: inherit;
+  cursor: pointer;
+  outline: none;
+}
+.ge-tree__switcher > svg {
+  flex-shrink: 0;
+  color: var(--ge-text-tertiary);
+}
+.ge-tree__switcher[data-hovered] {
+  background: var(--ge-surface-hover);
+}
+.ge-tree__switcher[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: 1px;
+}
+.ge-tree__mark {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.ge-tree__repo-name {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+/* §2.2 section header: 40 h, padding 0 10 0 20, gap 2. */
+.ge-tree__section {
+  height: 40px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px 0 20px;
+}
+.ge-tree__section h2 {
+  flex-grow: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-tree__section h2 .ge-mono {
+  font-family: var(--ge-font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ge-text-tertiary);
+}
+.ge-tree__section h2 .ge-select {
+  align-self: center;
+  margin-left: -8px;
+}
+.ge-tree__space {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-tree__labels {
+  min-width: 30px;
+  height: 28px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-family: var(--ge-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+  cursor: pointer;
+  outline: none;
+}
+.ge-tree__labels[data-hovered],
+.ge-tree__labels[data-pressed] {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-tree__labels[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: 1px;
+}
+/* §2.3 filter: 44 h (32 field + 12 bottom). */
+.ge-tree__filter {
+  height: 44px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 12px 12px;
+}
+.ge-tree__filter .ge-search {
+  width: 100%;
+}
+/* §2.5 footer: the changes card. */
+.ge-tree__footer {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-tree__changes {
+  height: 52px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--ge-border);
+  border-radius: 10px;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+}
+.ge-tree__changes[data-hovered] {
+  border-color: var(--ge-border-strong);
+}
+.ge-tree__changes[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: 2px;
+}
+.ge-tree__changes > svg {
+  flex-shrink: 0;
+  color: var(--ge-text-secondary);
+}
+.ge-tree__changes-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  background: var(--ge-ink);
+}
+.ge-tree__changes-text {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-tree__changes-text strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.ge-tree__changes-text span {
+  font-size: 11.5px;
+  color: var(--ge-text-tertiary);
+}

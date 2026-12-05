@@ -1,0 +1,278 @@
+/*
+ * Welcome · recent repositories (design-specs/Welcome.md §2). Board: 1440 × 1024, header 64, content row 1040 wide
+ * (380 intro + 120 gap + 540 recent) starting 112px below the header. Narrow windows stack the two sections.
+ * Black and white only; hover (not designed) uses the PageTree row hover `#F2F2F2`.
+ */
+.ge-start {
+  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+
+/* header (no bottom border on this board) */
+.ge-start__header {
+  height: 64px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+}
+.ge-start__header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+/* "Update to …" (D-35; the status bar's entry, here because Welcome has no status bar) */
+.ge-start__update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: var(--ge-text-secondary);
+}
+.ge-start__update--failed svg {
+  color: var(--ge-warning);
+}
+
+/* body */
+.ge-start__body {
+  flex-grow: 1;
+  display: flex;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 112px 32px 64px;
+}
+.ge-start__row {
+  width: 1040px;
+  max-width: 100%;
+  display: flex;
+  gap: 120px;
+}
+
+/* left: welcome */
+.ge-start__intro {
+  width: 380px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-start__title {
+  margin: 0;
+  font-size: var(--ge-fs-520);
+  line-height: 1.02;
+  font-weight: var(--ge-weight-bold);
+  letter-spacing: var(--ge-tracking-display);
+}
+.ge-start__lead {
+  margin: 20px 0 0;
+  font-size: var(--ge-fs-170);
+  line-height: 1.6;
+  color: var(--ge-text-secondary);
+}
+.ge-start__actions {
+  margin-top: 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ge-start__actions .ge-button {
+  width: 100%;
+}
+/* "for push and PRs" is Geist 12px, unlike the mono "HTTPS or SSH" (Welcome.md §2) */
+.ge-start__sign-in .ge-button__trailing {
+  font-family: var(--ge-font-sans);
+  font-size: var(--ge-fs-120);
+}
+.ge-start__privacy {
+  margin: 32px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-tertiary);
+}
+.ge-start__notice {
+  margin-top: 20px;
+}
+
+/* right: recent repositories */
+.ge-start__recent {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-start__recent-head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ge-start__recent-title {
+  margin: 0;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-start__list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-14);
+  overflow: hidden;
+}
+.ge-start__list > li + li {
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-start__repo {
+  width: 100%;
+  height: 76px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0;
+  padding: 0 16px 0 18px;
+  border: 0;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ge-start__repo:hover {
+  background: var(--ge-surface-hover);
+}
+/* inside the clipped list the ring is drawn inset */
+.ge-start__repo:focus-visible {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: -2px;
+}
+.ge-start__tile {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-10);
+  color: var(--ge-text-strong);
+}
+.ge-start__tile.is-filled {
+  border-color: var(--ge-ink);
+  background: var(--ge-ink);
+  color: var(--ge-on-ink);
+}
+.ge-start__repo-text {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ge-start__repo-name,
+.ge-start__repo-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-start__repo-name {
+  font-size: var(--ge-fs-150);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-start__repo-path {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}
+.ge-start__repo > .ge-chip {
+  max-width: 180px;
+  overflow: hidden;
+}
+.ge-start__time {
+  width: 84px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-tertiary);
+}
+/* Remove from list: the x takes the time's place while the row is hovered or focused. */
+.ge-start__item {
+  position: relative;
+}
+.ge-start__remove {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+  opacity: 0;
+}
+.ge-start__item:hover .ge-start__remove,
+.ge-start__item:focus-within .ge-start__remove {
+  opacity: 1;
+}
+.ge-start__item:hover .ge-start__time,
+.ge-start__item:focus-within .ge-start__time {
+  visibility: hidden;
+}
+.ge-start__empty {
+  padding: 16px 18px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-tertiary);
+}
+
+/* drop zone (drag-over: ink border, monochrome) */
+.ge-start__drop {
+  margin-top: 16px;
+  height: 96px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border: 1.5px dashed var(--ge-border-strong);
+  border-radius: var(--ge-radius-14);
+  font-size: var(--ge-fs-135);
+  color: var(--ge-text-secondary);
+  transition:
+    border-color var(--ge-duration-fast) var(--ge-ease),
+    background-color var(--ge-duration-fast) var(--ge-ease);
+}
+.ge-start__drop.is-over {
+  border-color: var(--ge-ink);
+  background: var(--ge-surface-panel);
+  color: var(--ge-ink);
+}
+
+@media (max-width: 1100px) {
+  .ge-start__row {
+    gap: 64px;
+  }
+}
+@media (max-width: 960px) {
+  .ge-start__body {
+    padding-top: 48px;
+  }
+  .ge-start__row {
+    flex-direction: column;
+    gap: 48px;
+  }
+  .ge-start__intro {
+    width: 100%;
+    max-width: 480px;
+  }
+}

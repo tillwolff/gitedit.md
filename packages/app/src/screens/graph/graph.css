@@ -1,0 +1,658 @@
+/*
+ * Git graph · all branches and the commit diff (Git graph board; FR-GIT-16, FR-GIT-17). The side panels reuse the
+ * `ge-dsp` shell of Changes/Compare. Lane colours are `--ge-graph-1..5` (git visualisation, like diffs and status
+ * letters); everything else is ink on paper. Prefixes: `ge-graph-*` (graph), `ge-commit-*` (commit diff).
+ */
+
+.ge-graph-screen,
+.ge-commit-screen {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-graph-screen__body {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* ---------------------------------------------------------------- side panel: branches */
+.ge-graph-side__title {
+  padding: 0 20px;
+}
+.ge-graph-side__title p {
+  margin: 4px 0 0;
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+.ge-graph-side__filter {
+  margin: 14px 12px 0;
+}
+.ge-graph-side__filter .ge-search__input {
+  font-size: var(--ge-fs-125);
+}
+.ge-graph-side__list {
+  padding: 10px 8px 16px;
+}
+.ge-graph-side__group + .ge-graph-side__group {
+  margin-top: 14px;
+}
+.ge-graph-side__heading {
+  gap: 8px;
+}
+.ge-graph-side__count {
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-tertiary);
+}
+.ge-graph-branch {
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 10px 0 14px;
+  border: 0;
+  border-radius: var(--ge-radius-7);
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  color: var(--ge-ink);
+  cursor: pointer;
+}
+.ge-graph-branch[data-hovered] {
+  background: var(--ge-surface-hover);
+}
+.ge-graph-branch.is-selected {
+  background: var(--ge-surface-selected);
+}
+.ge-graph-branch[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: -2px;
+}
+.ge-graph-branch__dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 4px;
+}
+.ge-graph-branch__name {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-120);
+}
+.ge-graph-branch.is-current .ge-graph-branch__name {
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-graph-branch__meta {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  color: var(--ge-text-secondary);
+}
+
+/* ---------------------------------------------------------------- main column */
+.ge-graph-main {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-graph-head {
+  height: var(--ge-header-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px 0 20px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-graph-head__title {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+}
+.ge-graph-head__name {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-graph-head__summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-head .ge-button {
+  flex-shrink: 0;
+  font-size: var(--ge-fs-125);
+}
+.ge-graph-head__count {
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ge-ink);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-105);
+  color: var(--ge-on-ink);
+}
+
+.ge-graph-cols {
+  height: 32px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-cols > :nth-child(1) {
+  padding-left: 14px;
+}
+.ge-graph-cols > :nth-child(2) {
+  padding-left: 10px;
+}
+.ge-graph-cols > :nth-child(3) {
+  padding-left: 4px;
+}
+
+.ge-graph-scroll {
+  flex-grow: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ge-graph-list {
+  position: relative;
+}
+.ge-graph-row {
+  width: 100%;
+  height: 40px;
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  color: var(--ge-ink);
+  cursor: pointer;
+}
+.ge-graph-row:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-graph-row.is-selected {
+  background: var(--ge-surface-selected);
+}
+.ge-graph-row:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: -2px;
+}
+.ge-graph-row__refs {
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  overflow: hidden;
+}
+.ge-graph-row__connector {
+  flex-grow: 1;
+  min-width: 6px;
+  height: 1px;
+}
+.ge-graph-chip {
+  height: 22px;
+  min-width: 0;
+  max-width: 156px;
+  flex-shrink: 1;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border: 1px solid;
+  border-radius: var(--ge-radius-6);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-medium);
+  white-space: nowrap;
+  color: var(--ge-ink);
+}
+.ge-graph-chip.is-current {
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-on-ink);
+}
+.ge-graph-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ge-graph-row__message {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 4px;
+}
+.ge-graph-row__subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-130);
+}
+.ge-graph-row.is-selected .ge-graph-row__subject {
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-graph-row__subject.is-merge {
+  color: var(--ge-text-secondary);
+}
+.ge-graph-row__wip {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-row__pending {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  border-radius: 10px;
+  background: var(--ge-surface-track);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-strong);
+  white-space: nowrap;
+}
+.ge-graph-row__author {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 10px;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-row__date {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}
+
+/* The lanes: one SVG over the Graph column (after the 184 px label column). */
+.ge-graph-lines {
+  position: absolute;
+  left: 184px;
+  top: 0;
+  pointer-events: none;
+}
+.ge-graph-lines__initials {
+  font-family: var(--ge-font-sans);
+  font-size: 9px;
+  font-weight: var(--ge-weight-semibold);
+  letter-spacing: 0.02em;
+  fill: var(--ge-on-ink);
+}
+
+.ge-graph-list__footer {
+  height: 44px;
+  display: flex;
+  align-items: center;
+  padding-left: 324px;
+}
+.ge-graph-list__end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}
+
+/* ---------------------------------------------------------------- right panel: the selected commit */
+.ge-graph-aside {
+  width: 360px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--ge-border-subtle);
+  background: var(--ge-paper);
+}
+/* Desktop frame on Windows and Linux (shell/window-frame.css): the header row continues above the panel, empty, and
+   holds the window buttons. */
+.ge-graph-aside__titlebar {
+  display: none;
+}
+:root[data-window-frame='app'] .ge-graph-aside__titlebar {
+  display: block;
+  flex-shrink: 0;
+  height: var(--ge-header-height);
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-graph-commit {
+  flex-shrink: 0;
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-graph-commit__id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-commit__sha {
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-graph-commit__subject {
+  margin: 8px 0 0;
+  font-size: var(--ge-fs-160);
+  line-height: 1.4;
+  font-weight: var(--ge-weight-semibold);
+  overflow-wrap: anywhere;
+}
+.ge-graph-commit__body {
+  margin: 8px 0 0;
+  font-size: var(--ge-fs-130);
+  line-height: 1.55;
+  color: var(--ge-text-strong);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* The message is clamped (subject 2 lines, body 3) so the changed files keep the panel; expanded it scrolls. */
+.ge-graph-commit__message.is-expanded {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ge-graph-commit__subject.is-clamped,
+.ge-graph-commit__body.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ge-graph-commit__subject.is-clamped {
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.ge-graph-commit__body.is-clamped {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.ge-graph-commit__more {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0 -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--ge-radius-6);
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-secondary);
+  cursor: pointer;
+}
+.ge-graph-commit__more[data-hovered] {
+  background: var(--ge-surface-hover);
+  color: var(--ge-ink);
+}
+.ge-graph-commit__more[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 1px;
+}
+.ge-graph-commit__author {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ge-graph-avatar {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  font-size: var(--ge-fs-110);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-on-ink);
+}
+.ge-graph-avatar--small {
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  font-size: 8.5px;
+}
+.ge-graph-commit__who {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-graph-commit__name {
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+}
+.ge-graph-commit__time {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-commit__note {
+  margin: 14px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-surface-code);
+  font-size: var(--ge-fs-120);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-graph-commit__review {
+  margin-top: 14px;
+}
+.ge-graph-pending-dot {
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--ge-graph-2);
+  border-radius: 5px;
+}
+
+.ge-graph-files {
+  flex-grow: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 8px 16px;
+}
+.ge-graph-files__head {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+.ge-graph-files__head h3,
+.ge-graph-files__group {
+  margin: 0;
+  flex-grow: 1;
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-graph-files__group {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 0 12px;
+}
+.ge-graph-files__state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 12px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-graph-files .ge-file-row__trailing {
+  align-items: center;
+  gap: 8px;
+}
+.ge-graph-files__chevron {
+  color: var(--ge-text-tertiary);
+}
+
+.ge-graph-state {
+  flex-grow: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.ge-graph-state__box {
+  max-width: 460px;
+  margin: 96px auto 0;
+  padding: 0 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  color: var(--ge-text-secondary);
+}
+.ge-graph-state__box h1 {
+  margin: 0;
+  font-size: var(--ge-fs-180);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-graph-state__box p {
+  margin: 0 0 10px;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+}
+
+/* ---------------------------------------------------------------- commit diff */
+.ge-commit-card {
+  margin: 0 12px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-paper);
+}
+.ge-commit-card__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ge-commit-card__sha {
+  flex-grow: 1;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-commit-card__date {
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-secondary);
+}
+.ge-commit-card__subject {
+  font-size: var(--ge-fs-130);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ge-commit-card__meta {
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+.ge-commit-side__count {
+  margin: 18px 20px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-commit-side__files {
+  padding: 8px 8px 16px;
+}
+.ge-commit-head {
+  height: var(--ge-header-height);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 0 14px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+}
+.ge-commit-head__crumbs {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-commit-head__crumbs ol {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}
+.ge-commit-head__crumbs .ge-mono {
+  font-size: var(--ge-fs-120);
+}
+.ge-commit-head__sep {
+  color: var(--ge-text-faint);
+}
+.ge-commit-head__file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-commit-head__count {
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}
+.ge-commit-screen .ge-dv-panel {
+  flex-grow: 1;
+  min-height: 0;
+}

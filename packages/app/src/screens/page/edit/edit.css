@@ -1,0 +1,61 @@
+/*
+ * Page screen: Edit (WYSIWYG) body (owner: editor team, screens/page/edit). Values from design-specs/Edit.md §2.1 and
+ * §2.4. The editor surface itself (680px article, block handle, toolbar, slash menu, node views) is styled by
+ * @gitedit/editor (EDITOR_CSS, --ge-* tokens). Tokens only.
+ */
+
+/* ---------------------------------------------------------------- shared editor host (moved between Edit and Source) */
+/*
+ * Text size (Settings > Appearance, `fontScale` -> `--ge-content-zoom` on <html>, shell/Appearance.tsx): page text in
+ * Edit and Source scales through the editor's `--ge-ed-text-scale`, i.e. font sizes rather than CSS `zoom`, so
+ * ProseMirror and CodeMirror keep mapping pointer and caret positions correctly. The editor's own chrome (toolbar, menus,
+ * problem card), the page header, panels, tree and status bar keep their size.
+ */
+.ge-pageeditor__host {
+  --ge-ed-text-scale: var(--ge-content-zoom, 1);
+}
+.ge-pageeditor__slot {
+  flex-grow: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pageeditor__host {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ge-pageeditor__host > .ge-editor {
+  flex-grow: 1;
+}
+
+/* ---------------------------------------------------------------- Edit layout (Edit.md §2.1: 928px column + 232px panel) */
+.ge-pageedit {
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  container-type: inline-size;
+  container-name: ge-pageedit;
+}
+.ge-pageedit__main {
+  flex-grow: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Edit.md §2.4: no Last change box and no gap in the edit variant of the panel. */
+.ge-pageedit > .ge-read__aside {
+  padding: 40px 24px 0 8px;
+}
+.ge-pageedit .ge-editor {
+  /* The column widens with the text size, like Read's zoomed article, so lines break alike in both modes. */
+  --ge-article-width: calc(var(--ge-content-width, 680px) * var(--ge-content-zoom, 1));
+}
+@container ge-pageedit (max-width: 960px) {
+  .ge-pageedit > .ge-read__aside {
+    display: none;
+  }
+}

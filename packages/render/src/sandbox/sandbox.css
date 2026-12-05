@@ -1,0 +1,13 @@
+/*
+ * Mermaid sandbox page. Mermaid measures label text in this document, so it needs the same font the app shows the
+ * SVG with. `vite.sandbox.config.ts` aliases `@gitedit/sandbox-font` to the bundled Geist stylesheet when it can find
+ * it (fonts are inlined/copied into the sandbox build; no network fonts, NFR-08).
+ */
+@import '@gitedit/sandbox-font';
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  font-family: 'Geist Variable', Geist, system-ui, sans-serif;
+}

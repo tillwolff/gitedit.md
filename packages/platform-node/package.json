@@ -1,0 +1,19 @@
+{
+  "name": "@gitedit/platform-node",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Node implementations of the PAL (desktop host).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "@parcel/watcher": "^2.6.0"
+  }
+}

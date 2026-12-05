@@ -1,0 +1,24 @@
+/**
+ * @gitedit/markdown — the one micromark extension set, mdast adapters, block index, per-file source maps,
+ * front matter fast path and raw-syntax detectors (D-06). DOM-free, Node-free.
+ *
+ * Requirement IDs: FR-MD-01, FR-MD-02 (alerts, footnotes, heading anchors, emoji helpers), FR-MD-03, FR-MD-05
+ * (`micromark-extension-github-math`), FR-MD-11, FR-MD-12 (detector extension point), FR-EDIT-13/14,
+ * FR-LINK-02/03 (source maps), FR-TREE-03 (titles), NFR-01.
+ */
+export * from './types';
+export * from './extensions';
+export { parse, parseTree, rangeOf, withRawSyntax } from './parse';
+export { alertTypeOf, detectAlert, type AlertInfo, type DetectAlertOptions } from './alerts';
+export * from './math/index';
+export type { LinkSyntaxData } from './syntax';
+export { normalizePositions } from './normalize';
+export * from './text';
+export * from './emoji';
+export * from './sourcemap';
+export * from './rawsyntax';
+export { locateFrontMatter } from './fence';
+export * from './frontmatter';
+export * from './frontmatter-edit';
+export * from './incremental';
+export { reparseRegions } from './regions';

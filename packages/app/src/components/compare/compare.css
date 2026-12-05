@@ -1,0 +1,292 @@
+/* Compare-and-decide dialogs (D-28): almost the whole window, like the diagram editor. Scrim, border, radius and
+   shadow follow the dialog style of @gitedit/ui. Black and white; colour comes only from the diff views. */
+
+.ge-compare-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ge-z-modal);
+  display: flex;
+  box-sizing: border-box;
+  padding: 24px;
+  background: var(--ge-scrim);
+}
+.ge-compare-scrim[data-entering] {
+  animation: ge-fade-in var(--ge-duration-medium) var(--ge-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ge-compare-scrim[data-entering] {
+    animation: none;
+  }
+}
+.ge-compare-modal {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+.ge-compare {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-14);
+  background: var(--ge-paper);
+  box-shadow: var(--ge-shadow-dialog);
+  color: var(--ge-ink);
+  outline: none;
+}
+.ge-compare__header {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--ge-border);
+}
+.ge-compare__titles {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 5px;
+}
+.ge-compare__title {
+  margin: 0;
+  font-size: var(--ge-fs-150);
+  font-weight: var(--ge-weight-semibold);
+  line-height: var(--ge-lh-tight);
+}
+.ge-compare__description {
+  margin: 0;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-130);
+  line-height: var(--ge-lh-ui);
+}
+.ge-compare__main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ge-compare__aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 300px;
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--ge-border);
+  background: var(--ge-surface-panel);
+}
+.ge-compare__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ge-compare__footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 64px;
+  padding: 0 16px 0 20px;
+  border-top: 1px solid var(--ge-border);
+}
+.ge-compare__footer-start {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-120);
+}
+
+/* Two arbitrary panes (images, rendered text). */
+.ge-compare-panes {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  min-height: 0;
+}
+.ge-compare-panes__pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ge-compare-panes__pane.is-left {
+  border-right: 1px solid var(--ge-border);
+}
+.ge-compare-panes__label {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: 8px;
+  height: 36px;
+  box-sizing: border-box;
+  padding: 10px 16px 0;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-120);
+}
+.ge-compare-panes__name {
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-compare-panes__detail {
+  color: var(--ge-text-tertiary);
+}
+.ge-compare-panes__content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+}
+
+/* A page diff in a dialog. */
+.ge-compare-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ge-compare-page__notice {
+  flex: none;
+  padding: 12px 16px 0;
+}
+
+/* Recovery list (aside). */
+.ge-recovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+}
+.ge-recovery-list__heading {
+  margin: 0;
+  padding: 14px 18px 4px;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-recovery-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--ge-radius-9);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+.ge-recovery-item[data-hovered] {
+  background: var(--ge-surface-hover);
+}
+.ge-recovery-item[data-selected] {
+  background: var(--ge-surface-selected);
+}
+.ge-recovery-item[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: -2px;
+}
+.ge-recovery-item__icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ge-text-secondary);
+}
+.ge-recovery-item__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ge-recovery-item__title {
+  overflow: hidden;
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-recovery-item__path {
+  overflow: hidden;
+  color: var(--ge-text-tertiary);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-recovery-item__meta {
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-115);
+}
+.ge-recovery-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 32px;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-130);
+  text-align: center;
+}
+.ge-recovery-empty strong {
+  color: var(--ge-ink);
+  font-size: var(--ge-fs-140);
+}
+.ge-recovery-error {
+  overflow: hidden;
+  color: var(--ge-danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Diagram pictures (D-28): the image centred on a light canvas; diagrams are exported in the light theme (Q-36), so the
+   canvas stays light in dark mode too (as in the diagram viewer). */
+.ge-compare-picture {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+.ge-compare-picture[data-status='loading'],
+.ge-compare-picture[data-status='none'],
+.ge-compare-picture[data-status='error'] {
+  align-items: center;
+}
+.ge-compare-picture__img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  padding: 12px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-sm);
+  background: #fff;
+}
+.ge-compare-picture__note {
+  max-width: 320px;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-130);
+  text-align: center;
+}
+.ge-compare-picture__note[role='alert'] {
+  color: var(--ge-danger);
+}

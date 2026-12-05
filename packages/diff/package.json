@@ -1,0 +1,27 @@
+{
+  "name": "@gitedit/diff",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Source diff helpers, rendered (mdast) diff engine, merge-conflict model.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./codemirror": "./src/codemirror.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@codemirror/merge": "^6.12.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@gitedit/markdown": "workspace:*",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/text": "workspace:*",
+    "@sanity/diff-match-patch": "^3.2.1",
+    "@types/mdast": "^4.0.4",
+    "diff": "^9.0.0"
+  }
+}

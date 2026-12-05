@@ -1,0 +1,261 @@
+/* Changes left panel and commit form (Changes.md §2.1). Prefix `ge-chg-`. */
+
+.ge-chg-main {
+  flex-grow: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ge-chg-title {
+  height: 60px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 12px 0 20px;
+}
+.ge-chg-title__text {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-chg-title__branch {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+  color: var(--ge-text-tertiary);
+}
+.ge-chg-title__branch > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-chg-title__branch > svg {
+  flex-shrink: 0;
+}
+
+.ge-chg-groups {
+  padding: 0 8px 16px;
+}
+.ge-chg-group + .ge-chg-group {
+  margin-top: 12px;
+}
+.ge-chg-group__head {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 12px;
+}
+.ge-chg-group__head h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+/* Tree view ("Show as: Tree"): page-tree rows; plain folders only open and close. */
+.ge-chg-tree__row {
+  cursor: default;
+}
+.ge-chg-tree__row.is-selectable {
+  cursor: pointer;
+}
+.ge-chg-tree__row:focus-visible {
+  outline: none;
+  box-shadow: var(--ge-ring-target);
+}
+/* `Aa` / `.md` before "Page titles" / "File names" in the ⋯ menu. */
+.ge-chg-glyph {
+  width: 15px;
+  flex-shrink: 0;
+  text-align: center;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-105);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-chg-group__note {
+  margin: 2px 12px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ge-text-tertiary);
+}
+.ge-chg-compare {
+  margin: 20px 12px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ge-ink);
+  text-decoration: none;
+}
+.ge-chg-compare:hover {
+  color: var(--ge-text-secondary);
+}
+.ge-chg-compare:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.ge-chg-failure {
+  margin: 0 4px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ge-danger-bg);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ge-danger);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+/* commit form */
+.ge-chg-commit {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 14px 16px;
+  border-top: 1px solid var(--ge-border-subtle);
+  background: var(--ge-paper);
+}
+.ge-chg-commit__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ge-chg-commit__caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ge-text-secondary);
+}
+.ge-chg-commit__caption .ge-button {
+  height: 18px;
+  font-weight: 500;
+}
+.ge-chg-commit textarea {
+  width: 100%;
+  height: 84px;
+  box-sizing: border-box;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 8px;
+  outline: none;
+  background: var(--ge-paper);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ge-ink);
+}
+.ge-chg-commit textarea:focus-visible {
+  box-shadow: var(--ge-focus-field);
+  border-color: var(--ge-ink);
+}
+.ge-chg-commit textarea:disabled {
+  color: var(--ge-text-secondary);
+}
+.ge-chg-commit__meta {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+.ge-chg-commit__note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ge-text-tertiary);
+}
+.ge-chg-commit__note.is-warning {
+  color: var(--ge-warning);
+}
+.ge-chg-commit__note .ge-button {
+  height: auto;
+  margin-left: 4px;
+  padding: 0;
+  font-size: 11.5px;
+}
+.ge-chg-commit__result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ge-text-strong);
+}
+.ge-chg-commit__result strong {
+  font-weight: 600;
+}
+.ge-chg-commit__result.is-error {
+  background: var(--ge-danger-bg);
+}
+.ge-chg-commit__result.is-error strong {
+  color: var(--ge-danger);
+}
+.ge-chg-commit__result.is-warning {
+  background: var(--ge-warning-bg);
+}
+.ge-chg-commit__result.is-warning strong {
+  color: var(--ge-warning);
+}
+.ge-chg-commit__result.is-success {
+  background: var(--ge-surface-panel);
+  border: 1px solid var(--ge-border-subtle);
+}
+.ge-chg-commit__output {
+  margin: 4px 0 0;
+  max-height: 120px;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--ge-paper);
+  font-family: var(--ge-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ge-chg-commit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+.ge-chg-commit__actions .ge-button {
+  height: auto;
+  padding: 0;
+  font-size: 12px;
+}
+.ge-chg-commit__hooks summary {
+  cursor: pointer;
+  color: var(--ge-text-secondary);
+}
+/* A longer label ("Commit all 12 files", a push in progress) puts "Commit & push" on its own row instead of past the panel. */
+.ge-chg-commit__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ge-chg-commit__buttons .ge-button {
+  flex-grow: 1;
+}
+.ge-chg-commit__buttons .ge-button--primary {
+  min-width: 0;
+}

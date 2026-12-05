@@ -1,0 +1,29 @@
+{
+  "name": "@gitedit/platform-electron",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Electron glue: host API contract, renderer proxies, main-process protocols and dialogs.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./main": "./src/main/index.ts",
+    "./renderer": "./src/renderer/index.ts",
+    "./proxies": "./src/renderer/proxies.ts",
+    "./host-api": "./src/host-api.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gitedit/git": "workspace:*",
+    "@gitedit/platform": "workspace:*",
+    "@gitedit/rpc": "workspace:*"
+  },
+  "devDependencies": {
+    "electron": "44.5.1"
+  },
+  "peerDependencies": {
+    "electron": ">=44"
+  }
+}

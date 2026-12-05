@@ -1,0 +1,4 @@
+/* The page tree's repository button while its menu is open (PageTree board: #EBEBEB). */
+.ge-tree__switcher[aria-expanded='true'] {
+  background: var(--ge-surface-selected);
+}

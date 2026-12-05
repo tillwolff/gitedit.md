@@ -1,0 +1,1213 @@
+{
+  "about": "Expected verdicts follow Hunspell 1.7 spell() semantics for the pinned wooorm packages. Each was cross-checked with scripts/minicheck.mjs, a throwaway partial re-implementation (char flags, affixes incl. cross products and affix-carried compound flags, COMPOUNDBEGIN/MIDDLE/END, COMPOUNDRULE, NEEDAFFIX, ONLYINCOMPOUND, FORBIDDENWORD, CHECKSHARPS, BREAK, ICONV, case fallbacks, hidden ONLYUPCASE homonyms, trailing-dot abbreviations, numbers). \"path\" shows how the checker accepted the word.",
+  "dictionaries": {
+    "en": "dictionary-en@4.0.0 (en-US, SCOWL 2020.12.07)",
+    "en-gb": "dictionary-en-gb@3.0.0",
+    "de": "dictionary-de@3.0.0 (igerman98 20161207, de-DE)",
+    "de-at": "dictionary-de-at@3.0.0",
+    "de-ch": "dictionary-de-ch@3.0.0"
+  },
+  "en": {
+    "dictionary": "en",
+    "correct": [
+      {
+        "word": "the",
+        "expected": true,
+        "why": "plain entry",
+        "path": "dic:the"
+      },
+      {
+        "word": "receive",
+        "expected": true,
+        "why": "plain entry",
+        "path": "dic:receive"
+      },
+      {
+        "word": "separate",
+        "expected": true,
+        "why": "plain entry",
+        "path": "dic:separate"
+      },
+      {
+        "word": "definitely",
+        "expected": true,
+        "why": "SFX Y (-ly) on definite",
+        "path": "affix:definite +SFX Y"
+      },
+      {
+        "word": "necessary",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:necessary"
+      },
+      {
+        "word": "accommodate",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:accommodate"
+      },
+      {
+        "word": "occurrence",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:occurrence"
+      },
+      {
+        "word": "government",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:government"
+      },
+      {
+        "word": "rhythm",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:rhythm"
+      },
+      {
+        "word": "conscience",
+        "expected": true,
+        "why": "found as PFX F (con-) + science: affix path wins before compounding",
+        "path": "affix:science +PFX F"
+      },
+      {
+        "word": "embarrass",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:embarrass"
+      },
+      {
+        "word": "privilege",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:privilege"
+      },
+      {
+        "word": "maintenance",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:maintenance"
+      },
+      {
+        "word": "February",
+        "expected": true,
+        "why": "capitalised entry",
+        "path": "dic:February"
+      },
+      {
+        "word": "Wednesday",
+        "expected": true,
+        "why": "capitalised entry",
+        "path": "dic:Wednesday"
+      },
+      {
+        "word": "library",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:library"
+      },
+      {
+        "word": "environment",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:environment"
+      },
+      {
+        "word": "knowledge",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:knowledge"
+      },
+      {
+        "word": "colleague",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:colleague"
+      },
+      {
+        "word": "achieve",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:achieve"
+      },
+      {
+        "word": "believe",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:believe"
+      },
+      {
+        "word": "cemetery",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:cemetery"
+      },
+      {
+        "word": "recommend",
+        "expected": true,
+        "why": "PFX A (re-) + commend",
+        "path": "affix:commend +PFX A"
+      },
+      {
+        "word": "restaurant",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:restaurant"
+      },
+      {
+        "word": "tomorrow",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:tomorrow"
+      },
+      {
+        "word": "weird",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:weird"
+      },
+      {
+        "word": "apparently",
+        "expected": true,
+        "why": "SFX Y on apparent",
+        "path": "affix:apparent +SFX Y"
+      },
+      {
+        "word": "independent",
+        "expected": true,
+        "why": "PFX I (in-) + dependent",
+        "path": "affix:dependent +PFX I"
+      },
+      {
+        "word": "questionnaire",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:questionnaire"
+      },
+      {
+        "word": "millennium",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:millennium"
+      },
+      {
+        "word": "liaison",
+        "expected": true,
+        "why": "plain",
+        "path": "dic:liaison"
+      },
+      {
+        "word": "judgment",
+        "expected": true,
+        "why": "US spelling",
+        "path": "dic:judgment"
+      },
+      {
+        "word": "happiest",
+        "expected": true,
+        "why": "SFX T: y -> iest, condition [^aeiou]y",
+        "path": "affix:happy +SFX T"
+      },
+      {
+        "word": "studies",
+        "expected": true,
+        "why": "SFX S: y -> ies",
+        "path": "affix:study +SFX S"
+      },
+      {
+        "word": "reorganized",
+        "expected": true,
+        "why": "cross product PFX A + SFX D on organize",
+        "path": "affix:organize +PFX A +SFX D"
+      },
+      {
+        "word": "recommendations",
+        "expected": true,
+        "why": "cross product PFX A + SFX S on commendation",
+        "path": "affix:commendation +PFX A +SFX S"
+      },
+      {
+        "word": "unhappiness",
+        "expected": true,
+        "why": "PFX U + happiness",
+        "path": "affix:happiness +PFX U"
+      },
+      {
+        "word": "unbelievable",
+        "expected": true,
+        "why": "PFX U + believable",
+        "path": "affix:believable +PFX U"
+      },
+      {
+        "word": "children's",
+        "expected": true,
+        "why": "SFX M ('s)",
+        "path": "affix:children +SFX M"
+      },
+      {
+        "word": "it's",
+        "expected": true,
+        "why": "SFX M on it",
+        "path": "affix:it +SFX M"
+      },
+      {
+        "word": "don't",
+        "expected": true,
+        "why": "entry with ASCII apostrophe",
+        "path": "dic:don't"
+      },
+      {
+        "word": "don’t",
+        "expected": true,
+        "why": "ICONV maps U+2019 to ASCII apostrophe",
+        "path": "dic:don't"
+      },
+      {
+        "word": "I'm",
+        "expected": true,
+        "why": "entry",
+        "path": "dic:I'm"
+      },
+      {
+        "word": "Hello",
+        "expected": true,
+        "why": "INITCAP input, lowercase entry",
+        "path": "dic:hello"
+      },
+      {
+        "word": "HELLO",
+        "expected": true,
+        "why": "ALLCAP input, lowercase entry",
+        "path": "dic:hello"
+      },
+      {
+        "word": "NASA",
+        "expected": true,
+        "why": "all-caps entry",
+        "path": "dic:NASA"
+      },
+      {
+        "word": "America",
+        "expected": true,
+        "why": "proper noun",
+        "path": "dic:America"
+      },
+      {
+        "word": "iPhone",
+        "expected": true,
+        "why": "mixed-case entry, exact match",
+        "path": "dic:iPhone"
+      },
+      {
+        "word": "IPHONE",
+        "expected": true,
+        "why": "hidden ONLYUPCASE homonym \"Iphone\" generated at load time",
+        "path": "dic:Iphone"
+      },
+      {
+        "word": "JavaScript",
+        "expected": true,
+        "why": "mixed-case entry",
+        "path": "dic:JavaScript"
+      },
+      {
+        "word": "GitHub",
+        "expected": true,
+        "why": "mixed-case entry",
+        "path": "dic:GitHub"
+      },
+      {
+        "word": "well-known",
+        "expected": true,
+        "why": "default BREAK table (-, ^-, -$): well + known",
+        "path": "dic:well | break '-'"
+      },
+      {
+        "word": "self-esteem",
+        "expected": true,
+        "why": "default BREAK",
+        "path": "dic:self | break '-'"
+      },
+      {
+        "word": "21st",
+        "expected": true,
+        "why": "COMPOUNDRULE n*mp: 2/nm + 1st/p",
+        "path": "rule n*mp: 2+1st"
+      },
+      {
+        "word": "112th",
+        "expected": true,
+        "why": "COMPOUNDRULE n*1t: 1/n + 1/1 + 2th/tc",
+        "path": "rule n*1t: 1+1+2th"
+      },
+      {
+        "word": "11th",
+        "expected": true,
+        "why": "COMPOUNDRULE n*1t: 1 + 1th (ONLYINCOMPOUND c)",
+        "path": "rule n*1t: 1+1th"
+      },
+      {
+        "word": "3rd",
+        "expected": true,
+        "why": "plain entry",
+        "path": "dic:3rd"
+      },
+      {
+        "word": "1,234.56",
+        "expected": true,
+        "why": "Hunspell number rule: digits with single . , - separators",
+        "path": "number"
+      },
+      {
+        "word": "Dr.",
+        "expected": true,
+        "why": "trailing dot stripped (abbreviation), entry Dr",
+        "path": "dic:Dr"
+      },
+      {
+        "word": "organizations",
+        "expected": true,
+        "why": "SFX S on organization",
+        "path": "affix:organization +SFX S"
+      }
+    ],
+    "misspelled": [
+      {
+        "word": "recieve",
+        "expected": false
+      },
+      {
+        "word": "seperate",
+        "expected": false
+      },
+      {
+        "word": "definately",
+        "expected": false
+      },
+      {
+        "word": "neccessary",
+        "expected": false
+      },
+      {
+        "word": "accomodate",
+        "expected": false
+      },
+      {
+        "word": "occurence",
+        "expected": false
+      },
+      {
+        "word": "goverment",
+        "expected": false
+      },
+      {
+        "word": "rythm",
+        "expected": false
+      },
+      {
+        "word": "alot",
+        "expected": false,
+        "why": "REP alot -> a_lot is only a suggestion"
+      },
+      {
+        "word": "embarass",
+        "expected": false
+      },
+      {
+        "word": "priviledge",
+        "expected": false
+      },
+      {
+        "word": "maintainance",
+        "expected": false
+      },
+      {
+        "word": "Febuary",
+        "expected": false
+      },
+      {
+        "word": "Wensday",
+        "expected": false
+      },
+      {
+        "word": "libary",
+        "expected": false
+      },
+      {
+        "word": "enviroment",
+        "expected": false
+      },
+      {
+        "word": "knowlege",
+        "expected": false
+      },
+      {
+        "word": "collegue",
+        "expected": false
+      },
+      {
+        "word": "acheive",
+        "expected": false
+      },
+      {
+        "word": "beleive",
+        "expected": false
+      },
+      {
+        "word": "cemetary",
+        "expected": false
+      },
+      {
+        "word": "reccomend",
+        "expected": false
+      },
+      {
+        "word": "restaraunt",
+        "expected": false
+      },
+      {
+        "word": "tommorow",
+        "expected": false
+      },
+      {
+        "word": "untill",
+        "expected": false
+      },
+      {
+        "word": "wierd",
+        "expected": false
+      },
+      {
+        "word": "apparantly",
+        "expected": false
+      },
+      {
+        "word": "independant",
+        "expected": false
+      },
+      {
+        "word": "publically",
+        "expected": false
+      },
+      {
+        "word": "questionaire",
+        "expected": false
+      },
+      {
+        "word": "millenium",
+        "expected": false
+      },
+      {
+        "word": "liason",
+        "expected": false
+      },
+      {
+        "word": "america",
+        "expected": false,
+        "why": "lowercase form of a capitalised entry"
+      },
+      {
+        "word": "wednesday",
+        "expected": false,
+        "why": "lowercase form of a capitalised entry"
+      },
+      {
+        "word": "Iphone",
+        "expected": false,
+        "why": "INITCAP input must not match the hidden ONLYUPCASE homonym"
+      },
+      {
+        "word": "iphone",
+        "expected": false,
+        "why": "lowercase of mixed-case entry"
+      },
+      {
+        "word": "11st",
+        "expected": false,
+        "why": "no COMPOUNDRULE matches (1 has no m flag)"
+      },
+      {
+        "word": "2th",
+        "expected": false,
+        "why": "2th/tc is ONLYINCOMPOUND, alone it is not a compound"
+      },
+      {
+        "word": "colour",
+        "expected": false,
+        "why": "British spelling, en-US dictionary"
+      },
+      {
+        "word": "thier",
+        "expected": false
+      }
+    ]
+  },
+  "de": {
+    "dictionary": "de",
+    "correct": [
+      {
+        "word": "Haus",
+        "expected": true,
+        "why": "plain noun",
+        "path": "dic:Haus"
+      },
+      {
+        "word": "Häuser",
+        "expected": true,
+        "why": "SFX p: aus -> äuser (umlaut plural, strip non-zero)",
+        "path": "affix:Haus +SFX p"
+      },
+      {
+        "word": "HAUSTÜR",
+        "expected": true,
+        "why": "ALLCAP -> INITCAP fallback, then compound",
+        "path": "cpd:Haus[j] + tür"
+      },
+      {
+        "word": "Haustür",
+        "expected": true,
+        "why": "Haus + SFX j (0 0/xoc: COMPOUNDBEGIN via affix) + tür/ozm (COMPOUNDEND, ONLYINCOMPOUND)",
+        "path": "cpd:Haus[j] + tür"
+      },
+      {
+        "word": "Haustüren",
+        "expected": true,
+        "why": "compound; last part tür + SFX P",
+        "path": "cpd:Haus[j] + türen(root tür sfx P)"
+      },
+      {
+        "word": "Bundesverfassungsgericht",
+        "expected": true,
+        "why": "Bundes/hij (NEEDAFFIX pseudo-root) + verfassungs/hke (middle via SFX e) + gericht/ozm",
+        "path": "cpd:Bundes[j] + verfassungs[e] + gericht"
+      },
+      {
+        "word": "Donaudampfschifffahrt",
+        "expected": true,
+        "why": "Donau + dampf (middle) + schifffahrt (end), three f",
+        "path": "cpd:Donau[j] + dampf[e] + schifffahrt"
+      },
+      {
+        "word": "Fußballweltmeisterschaft",
+        "expected": true,
+        "why": "Fuß + ball + welt + meister + schaft, five parts",
+        "path": "cpd:Fuß[j] + ball[e] + welt[e] + meister[e] + schaft"
+      },
+      {
+        "word": "Weltmeisterschaften",
+        "expected": true,
+        "why": "compound; last part schaft + SFX P",
+        "path": "cpd:Welt[j] + meister[e] + schaften(root schaft sfx P)"
+      },
+      {
+        "word": "Kindergarten",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Kinder[j] + garten"
+      },
+      {
+        "word": "Krankenhaus",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Kranken[j] + haus"
+      },
+      {
+        "word": "Lebensversicherungsgesellschaft",
+        "expected": true,
+        "why": "compound with two Fugen-s parts",
+        "path": "cpd:Lebens[j] + versicherungs[e] + gesellschaft"
+      },
+      {
+        "word": "Rechtsanwaltskanzlei",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Rechts[j] + anwalts[e] + kanzlei"
+      },
+      {
+        "word": "Bahnhofsstraße",
+        "expected": true,
+        "why": "compound with ß in last part",
+        "path": "cpd:Bahnhofs[j] + straße"
+      },
+      {
+        "word": "Datenschutzgrundverordnung",
+        "expected": true,
+        "why": "four parts; last part via SFX J on verordnen",
+        "path": "cpd:Daten[j] + schutz[e] + grund[e] + verordnung(root verordnen sfx J)"
+      },
+      {
+        "word": "Softwareentwicklung",
+        "expected": true,
+        "why": "compound, last part via SFX J",
+        "path": "cpd:Software[j] + entwicklung(root entwickeln sfx J)"
+      },
+      {
+        "word": "Geburtstagskuchen",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Geburtstags[j] + kuchen"
+      },
+      {
+        "word": "Autobahnraststätte",
+        "expected": true,
+        "why": "four parts",
+        "path": "cpd:Auto[j] + bahn[e] + rast[e] + stätte"
+      },
+      {
+        "word": "Sonnenblumenkerne",
+        "expected": true,
+        "why": "last part kern + SFX E",
+        "path": "cpd:Sonnen[j] + blumen[e] + kerne(root kern sfx E)"
+      },
+      {
+        "word": "Wohnungsschlüssel",
+        "expected": true,
+        "why": "Fugen-s form Wohnungs/hij",
+        "path": "cpd:Wohnungs[j] + schlüssel"
+      },
+      {
+        "word": "Lieblingsfarbe",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Lieblings[j] + farbe"
+      },
+      {
+        "word": "Zusammenarbeit",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Zusammen[j] + arbeit"
+      },
+      {
+        "word": "Bewerbungsgespräch",
+        "expected": true,
+        "why": "compound",
+        "path": "cpd:Bewerbungs[j] + gespräch"
+      },
+      {
+        "word": "Arbeitnehmer",
+        "expected": true,
+        "why": "dictionary entry",
+        "path": "dic:Arbeitnehmer"
+      },
+      {
+        "word": "Straße",
+        "expected": true,
+        "why": "entry with ß",
+        "path": "dic:Straße"
+      },
+      {
+        "word": "STRASSE",
+        "expected": true,
+        "why": "CHECKSHARPS: SS in all-caps may stand for ß",
+        "path": "dic:Straße"
+      },
+      {
+        "word": "STRAßE",
+        "expected": true,
+        "why": "ALLCAP with ß (ß is case-neutral)",
+        "path": "dic:Straße"
+      },
+      {
+        "word": "Fuß",
+        "expected": true,
+        "why": "ß",
+        "path": "dic:Fuß"
+      },
+      {
+        "word": "Füße",
+        "expected": true,
+        "why": "SFX p umlaut plural",
+        "path": "affix:Fuß +SFX p"
+      },
+      {
+        "word": "Fußball",
+        "expected": true,
+        "why": "compound Fuß + ball",
+        "path": "cpd:Fuß[j] + ball"
+      },
+      {
+        "word": "groß",
+        "expected": true,
+        "why": "ß adjective",
+        "path": "dic:groß"
+      },
+      {
+        "word": "größer",
+        "expected": true,
+        "why": "entry",
+        "path": "dic:größer"
+      },
+      {
+        "word": "größte",
+        "expected": true,
+        "why": "entry",
+        "path": "dic:größte"
+      },
+      {
+        "word": "Grüße",
+        "expected": true,
+        "why": "SFX p on Gruß",
+        "path": "affix:Gruß +SFX p"
+      },
+      {
+        "word": "Spaß",
+        "expected": true,
+        "why": "ß",
+        "path": "dic:Spaß"
+      },
+      {
+        "word": "heißen",
+        "expected": true,
+        "why": "ß verb",
+        "path": "dic:heißen"
+      },
+      {
+        "word": "außerdem",
+        "expected": true,
+        "why": "ß adverb",
+        "path": "dic:außerdem"
+      },
+      {
+        "word": "dass",
+        "expected": true,
+        "why": "reformed spelling",
+        "path": "dic:dass"
+      },
+      {
+        "word": "Mädchen",
+        "expected": true,
+        "why": "umlaut noun",
+        "path": "dic:Mädchen"
+      },
+      {
+        "word": "Mädchens",
+        "expected": true,
+        "why": "SFX S genitive",
+        "path": "affix:Mädchen +SFX S"
+      },
+      {
+        "word": "Wirtschaft",
+        "expected": true,
+        "why": "noun",
+        "path": "dic:Wirtschaft"
+      },
+      {
+        "word": "Regierung",
+        "expected": true,
+        "why": "SFX J (-ung) on the nominalised verb Regieren",
+        "path": "affix:Regieren +SFX J"
+      },
+      {
+        "word": "Universität",
+        "expected": true,
+        "why": "noun",
+        "path": "dic:Universität"
+      },
+      {
+        "word": "Öl",
+        "expected": true,
+        "why": "two-letter noun, COMPOUNDMIN 2",
+        "path": "dic:Öl"
+      },
+      {
+        "word": "ÖL",
+        "expected": true,
+        "why": "ALLCAP",
+        "path": "dic:Öl"
+      },
+      {
+        "word": "Ärger",
+        "expected": true,
+        "why": "noun",
+        "path": "dic:Ärger"
+      },
+      {
+        "word": "Übung",
+        "expected": true,
+        "why": "SFX J on Üben",
+        "path": "affix:Üben +SFX J"
+      },
+      {
+        "word": "gehen",
+        "expected": true,
+        "why": "verb",
+        "path": "dic:gehen"
+      },
+      {
+        "word": "Gehen",
+        "expected": true,
+        "why": "sentence-initial capital of a lowercase entry",
+        "path": "dic:Gehen"
+      },
+      {
+        "word": "usw.",
+        "expected": true,
+        "why": "entry with trailing dot (WORDCHARS contains .)",
+        "path": "dic:usw."
+      },
+      {
+        "word": "gegangen",
+        "expected": true,
+        "why": "participle",
+        "path": "dic:gegangen"
+      },
+      {
+        "word": "gesprochen",
+        "expected": true,
+        "why": "participle",
+        "path": "dic:gesprochen"
+      },
+      {
+        "word": "schöner",
+        "expected": true,
+        "why": "SFX A",
+        "path": "affix:schön +SFX A"
+      },
+      {
+        "word": "schönsten",
+        "expected": true,
+        "why": "SFX C",
+        "path": "affix:schön +SFX C"
+      },
+      {
+        "word": "Kindern",
+        "expected": true,
+        "why": "SFX R",
+        "path": "affix:Kind +SFX R"
+      },
+      {
+        "word": "Bücher",
+        "expected": true,
+        "why": "entry",
+        "path": "dic:Bücher"
+      },
+      {
+        "word": "arbeitete",
+        "expected": true,
+        "why": "SFX Y",
+        "path": "affix:arbeiten +SFX Y"
+      },
+      {
+        "word": "Lehrerinnen",
+        "expected": true,
+        "why": "SFX F female plural",
+        "path": "affix:Lehrer +SFX F"
+      },
+      {
+        "word": "US-Wirtschaft",
+        "expected": true,
+        "why": "BREAK -: US + Wirtschaft",
+        "path": "dic:US | break '-'"
+      },
+      {
+        "word": "Haus-",
+        "expected": true,
+        "why": "truncated compound (Haus- und Gartenarbeit) via SFX j 0 -/cz",
+        "path": "affix:Haus +SFX j"
+      }
+    ],
+    "misspelled": [
+      {
+        "word": "Strasse",
+        "expected": false,
+        "why": "de-DE needs ß (CHECKSHARPS only applies to ALLCAP input)"
+      },
+      {
+        "word": "strasse",
+        "expected": false
+      },
+      {
+        "word": "haus",
+        "expected": false,
+        "why": "lowercase noun; the lowercase entry haus/Tpozm is ONLYINCOMPOUND"
+      },
+      {
+        "word": "tür",
+        "expected": false,
+        "why": "lowercase compound-only entry"
+      },
+      {
+        "word": "HausTür",
+        "expected": false,
+        "why": "camel case: Tür has no COMPOUNDEND"
+      },
+      {
+        "word": "Arbeits",
+        "expected": false,
+        "why": "NEEDAFFIX pseudo-root; its zero affix is ONLYINCOMPOUND"
+      },
+      {
+        "word": "Arbeitsgeber",
+        "expected": false,
+        "why": "FORBIDDENWORD d (would otherwise compound)",
+        "path": "FORBIDDEN"
+      },
+      {
+        "word": "Standart",
+        "expected": false,
+        "why": "FORBIDDENWORD",
+        "path": "FORBIDDEN"
+      },
+      {
+        "word": "Wiederspruch",
+        "expected": false,
+        "why": "FORBIDDENWORD",
+        "path": "FORBIDDEN"
+      },
+      {
+        "word": "Endgeld",
+        "expected": false,
+        "why": "FORBIDDENWORD",
+        "path": "FORBIDDEN"
+      },
+      {
+        "word": "Atomsphäre",
+        "expected": false,
+        "why": "FORBIDDENWORD",
+        "path": "FORBIDDEN"
+      },
+      {
+        "word": "daß",
+        "expected": false,
+        "why": "pre-1996 spelling"
+      },
+      {
+        "word": "Schiffahrt",
+        "expected": false,
+        "why": "pre-1996 spelling"
+      },
+      {
+        "word": "Donaudampfschiffahrt",
+        "expected": false,
+        "why": "pre-1996 spelling"
+      },
+      {
+        "word": "Fussball",
+        "expected": false,
+        "why": "ss for ß in de-DE"
+      },
+      {
+        "word": "Fußbal",
+        "expected": false
+      },
+      {
+        "word": "Weltmeisterschat",
+        "expected": false
+      },
+      {
+        "word": "Bundesverfasungsgericht",
+        "expected": false
+      },
+      {
+        "word": "Wohnungschlüssel",
+        "expected": false,
+        "why": "missing Fugen-s: Wohnung has no compound-begin form"
+      },
+      {
+        "word": "Haustuer",
+        "expected": false,
+        "why": "ue for ü is only a REP suggestion"
+      },
+      {
+        "word": "Rhytmus",
+        "expected": false
+      },
+      {
+        "word": "Rythmus",
+        "expected": false
+      },
+      {
+        "word": "nähmlich",
+        "expected": false
+      },
+      {
+        "word": "Maschiene",
+        "expected": false
+      },
+      {
+        "word": "Addresse",
+        "expected": false
+      },
+      {
+        "word": "Reperatur",
+        "expected": false
+      },
+      {
+        "word": "Packet",
+        "expected": false
+      },
+      {
+        "word": "Gallerie",
+        "expected": false
+      },
+      {
+        "word": "Komission",
+        "expected": false
+      },
+      {
+        "word": "interresant",
+        "expected": false
+      },
+      {
+        "word": "Vorraussetzung",
+        "expected": false
+      },
+      {
+        "word": "agressiv",
+        "expected": false
+      },
+      {
+        "word": "Akkustik",
+        "expected": false
+      },
+      {
+        "word": "Appartment",
+        "expected": false
+      },
+      {
+        "word": "brilliant",
+        "expected": false
+      },
+      {
+        "word": "Hobbies",
+        "expected": false,
+        "why": "German plural is Hobbys"
+      },
+      {
+        "word": "Karrussell",
+        "expected": false
+      },
+      {
+        "word": "garnicht",
+        "expected": false,
+        "why": "written apart: gar nicht"
+      },
+      {
+        "word": "seperat",
+        "expected": false
+      },
+      {
+        "word": "tötlich",
+        "expected": false
+      }
+    ]
+  },
+  "regional": [
+    {
+      "word": "colour",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "color",
+      "expected": {
+        "en": true,
+        "en-gb": false
+      }
+    },
+    {
+      "word": "organise",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "organize",
+      "expected": {
+        "en": true,
+        "en-gb": false
+      },
+      "why": "en-GB package is SCOWL en_GB-ise"
+    },
+    {
+      "word": "travelled",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "centre",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "programme",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "grey",
+      "expected": {
+        "en": false,
+        "en-gb": true
+      }
+    },
+    {
+      "word": "Jänner",
+      "expected": {
+        "de": false,
+        "de-at": true,
+        "de-ch": false
+      }
+    },
+    {
+      "word": "Paradeiser",
+      "expected": {
+        "de": false,
+        "de-at": true,
+        "de-ch": false
+      }
+    },
+    {
+      "word": "Velo",
+      "expected": {
+        "de": false,
+        "de-at": false,
+        "de-ch": true
+      }
+    },
+    {
+      "word": "Strasse",
+      "expected": {
+        "de": false,
+        "de-at": false,
+        "de-ch": false
+      },
+      "why": "wooorm de-CH keeps ß spellings; Swiss ss is NOT accepted without an app-level ss->ß fallback"
+    },
+    {
+      "word": "Fussball",
+      "expected": {
+        "de": false,
+        "de-at": false,
+        "de-ch": false
+      },
+      "why": "same de-CH caveat"
+    },
+    {
+      "word": "Straße",
+      "expected": {
+        "de": true,
+        "de-at": true,
+        "de-ch": true
+      }
+    },
+    {
+      "word": "Einbusse",
+      "expected": {
+        "de": false,
+        "de-at": false,
+        "de-ch": true
+      },
+      "why": "forbidden in de/de-AT; in de-CH accepted only by accident as compound Ein + Busse"
+    }
+  ]
+}

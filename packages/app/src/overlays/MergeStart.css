@@ -1,0 +1,158 @@
+/* Merge branches dialog (design-specs/MergeStart.md §2, §3). Shell, header, footer and buttons come from @gitedit/ui. */
+
+.ge-ms-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 6px;
+  align-items: center;
+}
+.ge-ms-caption {
+  grid-row: 1;
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-secondary);
+}
+.ge-ms-card-slot {
+  grid-row: 2;
+  min-width: 0;
+  display: flex;
+}
+.ge-ms-swap {
+  grid-row: 2;
+  grid-column: 2;
+  display: flex;
+}
+.ge-ms-card {
+  flex-grow: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-10);
+  background: transparent;
+  color: var(--ge-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.ge-ms-card[data-hovered] {
+  border-color: var(--ge-border-dashed);
+}
+.ge-ms-card[data-focus-visible] {
+  outline: var(--ge-focus-width) solid var(--ge-focus-color);
+  outline-offset: var(--ge-focus-offset);
+}
+.ge-ms-card__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ge-ms-card__name {
+  flex-grow: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-ms-card__lock {
+  display: flex;
+  color: var(--ge-text-secondary);
+}
+.ge-ms-card__sha {
+  flex-shrink: 0;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-secondary);
+}
+.ge-ms-card__note {
+  font-size: var(--ge-fs-115);
+  color: var(--ge-text-tertiary);
+}
+
+.ge-ms-preview {
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-12);
+}
+.ge-ms-preview__title {
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-strong);
+}
+.ge-ms-preview__list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-strong);
+}
+.ge-ms-preview__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.ge-ms-preview__mark {
+  width: 14px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  color: var(--ge-text-secondary);
+}
+.ge-ms-preview__mark.is-danger {
+  color: var(--ge-danger);
+}
+.ge-ms-preview__text {
+  flex-grow: 1;
+  flex-shrink: 0;
+}
+.ge-ms-preview__names {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-tertiary);
+}
+.ge-ms-preview__foot {
+  margin: 12px 0 0;
+  font-size: var(--ge-fs-120);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+
+.ge-ms-error {
+  margin: 0;
+  display: flex;
+  gap: 10px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-danger);
+}
+.ge-ms-error > svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+/* The message and, when the changes the merge set aside are kept in a stash entry, "Put my changes back" under it. */
+.ge-ms-error__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.ge-ms-error strong {
+  font-weight: var(--ge-weight-semibold);
+}

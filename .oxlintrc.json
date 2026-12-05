@@ -1,0 +1,178 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "react", "jsx-a11y", "vitest"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    "no-unused-vars": [
+      "warn",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrors": "none"
+      }
+    ],
+    "react/react-in-jsx-scope": "off",
+    "import/no-cycle": "error",
+    "jsx-a11y/anchor-is-valid": "warn",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "react/set-state-in-effect": "warn",
+    "unicorn/no-array-sort": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "import/no-named-as-default-member": "off",
+    "import/default": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "jsx-a11y/no-autofocus": "off",
+    "jsx-a11y/control-has-associated-label": "warn"
+  },
+  "ignorePatterns": ["**/dist/**", "**/dist-web/**", "**/release/**", "**/node_modules/**", "tools/fixture-repo/**", "**/test-results/**"],
+  "overrides": [
+    {
+      "files": [
+        "packages/platform/src/**",
+        "packages/text/src/**",
+        "packages/markdown/src/**",
+        "packages/md-bridge/src/**",
+        "packages/workspace/src/**",
+        "packages/git/src/**",
+        "packages/search/src/**",
+        "packages/diff/src/**",
+        "packages/render/src/**",
+        "packages/drawio/src/**",
+        "packages/spell/src/**",
+        "packages/checks/src/**",
+        "packages/ai/src/**",
+        "packages/preview/src/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "path",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "os",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "child_process",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "worker_threads",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "electron",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "react",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "react-dom",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/app",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/ui",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "react-dom/*", "@gitedit/app/*", "@gitedit/platform-electron/*"],
+                "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/ui/src/**", "packages/editor/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "electron",
+                "message": "UI packages must not depend on the app or on shell packages."
+              },
+              {
+                "name": "@gitedit/app",
+                "message": "UI packages must not depend on the app or on shell packages."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "UI packages must not depend on the app or on shell packages."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "UI packages must not depend on the app or on shell packages."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "@gitedit/app/*", "@gitedit/platform-electron/*"],
+                "message": "UI packages must not depend on the app or on shell packages."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/app/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "electron",
+                "message": "The shared app talks to shells only through AppServices and the PAL."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "The shared app talks to shells only through AppServices and the PAL."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "The shared app talks to shells only through AppServices and the PAL."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "@gitedit/platform-electron/*"],
+                "message": "The shared app talks to shells only through AppServices and the PAL."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "note": "Written by apps/desktop/scripts/ai-runtimes.mjs from registry.npmjs.org (D-42). Do not edit; run the script.",
+  "copilot": {
+    "name": "GitHub Copilot",
+    "version": "1.0.25",
+    "leaveOut": [],
+    "platforms": {
+      "win32-x64": {
+        "package": "@github/copilot-sdk-win32-x64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-win32-x64/-/copilot-sdk-win32-x64-1.0.25.tgz",
+        "integrity": "sha512-7QsDyxBysOIuMnih9hYsCA5sRPpH4DC80yIjutsSN80iCmZxqz0YH61fI1oAq4dv+suRO7SBQcI3WKWAuw51Ow==",
+        "size": 61795821,
+        "unpackedSize": 161319907,
+        "executable": "prebuilds/win32-x64/copilot-runtime.exe"
+      },
+      "win32-arm64": {
+        "package": "@github/copilot-sdk-win32-arm64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-win32-arm64/-/copilot-sdk-win32-arm64-1.0.25.tgz",
+        "integrity": "sha512-nYdOLwLkAjFRhqQgkj/GLF0AWWVxBVL1BfN6ZyuOsjBngVKIxPRXTPIW7Gpo+GpVYju27Mmwy1Zrvo8HEsT31A==",
+        "size": 66223970,
+        "unpackedSize": 148871045,
+        "executable": "prebuilds/win32-arm64/copilot-runtime.exe"
+      },
+      "darwin-x64": {
+        "package": "@github/copilot-sdk-darwin-x64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-darwin-x64/-/copilot-sdk-darwin-x64-1.0.25.tgz",
+        "integrity": "sha512-xg3m86m4D72tNOVlfnCZ60/QHhlJ+iXlZ+Ms33vCVhGyT1DOLbdoTOgdyuPuWVAmE5IUvDv2DDNvZgg/ZgKDmQ==",
+        "size": 77077608,
+        "unpackedSize": 184307597,
+        "executable": "prebuilds/darwin-x64/copilot-runtime"
+      },
+      "darwin-arm64": {
+        "package": "@github/copilot-sdk-darwin-arm64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-darwin-arm64/-/copilot-sdk-darwin-arm64-1.0.25.tgz",
+        "integrity": "sha512-pNjCd0q8femu8zRtt96+i8peDHARkJhkf494CsmZhtDJCOg8+RA9VoqJch4GlgOx4qGNH6mF5x5o3k/Ub/O6XA==",
+        "size": 66295813,
+        "unpackedSize": 149629831,
+        "executable": "prebuilds/darwin-arm64/copilot-runtime"
+      },
+      "linux-x64": {
+        "package": "@github/copilot-sdk-linux-x64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-linux-x64/-/copilot-sdk-linux-x64-1.0.25.tgz",
+        "integrity": "sha512-36Tv2Xs18zMnKDXB5YkfL0s0vZPkdu/lKHa1wYLwicHj/u4TIvr7/ogGsiya8PoqSlKEG8ar+ALokRkX8zYMEg==",
+        "size": 67085141,
+        "unpackedSize": 169558626,
+        "executable": "prebuilds/linux-x64/copilot-runtime"
+      },
+      "linux-arm64": {
+        "package": "@github/copilot-sdk-linux-arm64@1.0.25",
+        "tarball": "https://registry.npmjs.org/@github/copilot-sdk-linux-arm64/-/copilot-sdk-linux-arm64-1.0.25.tgz",
+        "integrity": "sha512-vh5o1qD+w4LwyCb9O6gId+f9xR4LThyNnzzLrfBA5c8cMidhV2qljHJR+pXGu2fT+IWQJlC9wZadQhcbRcO8wg==",
+        "size": 69314331,
+        "unpackedSize": 157917098,
+        "executable": "prebuilds/linux-arm64/copilot-runtime"
+      }
+    }
+  },
+  "codex": {
+    "name": "Codex",
+    "version": "0.163.0",
+    "leaveOut": ["README.md", "vendor/*/codex-resources/voice/**"],
+    "platforms": {
+      "win32-x64": {
+        "package": "@openai/codex@0.163.0-win32-x64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-win32-x64.tgz",
+        "integrity": "sha512-QQGQ/q9dCJ5C5jqhgFrwycpWG3szIyFNThMiKl6hYtu6N/eM3Qd7StesgnCFAfzVED8IkE3N3oH71szzcludqw==",
+        "size": 167618721,
+        "unpackedSize": 465693832,
+        "executable": "vendor/x86_64-pc-windows-msvc/bin/codex.exe"
+      },
+      "win32-arm64": {
+        "package": "@openai/codex@0.163.0-win32-arm64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-win32-arm64.tgz",
+        "integrity": "sha512-QnLn3gR2dExcdTThE/HAo5BrUq0/C8zDGQ0UZL3hNzfqt9ZklT6jGTyt8JhDyNZX4uSB4HhcJtbcOWucZGC0VQ==",
+        "size": 156994368,
+        "unpackedSize": 403951752,
+        "executable": "vendor/aarch64-pc-windows-msvc/bin/codex.exe"
+      },
+      "darwin-x64": {
+        "package": "@openai/codex@0.163.0-darwin-x64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-darwin-x64.tgz",
+        "integrity": "sha512-Ioj7h+B1ME9ZU1PH1ATfvFV5DiototEpFFaSSbg3kfDifB9djhl5fcJ++g5mpcL/+uVbcnReei+RiSXEx8o+kw==",
+        "size": 147149519,
+        "unpackedSize": 365159718,
+        "executable": "vendor/x86_64-apple-darwin/bin/codex"
+      },
+      "darwin-arm64": {
+        "package": "@openai/codex@0.163.0-darwin-arm64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-darwin-arm64.tgz",
+        "integrity": "sha512-i7Dzk2a5aGmuGM9aNZgaUVTojZ/4bc5lRfosz++Y7X2BGhDkz+cySgbD+NYS1pOxfm0VEbLi9PZ3pAulI4kchw==",
+        "size": 137871195,
+        "unpackedSize": 340793950,
+        "executable": "vendor/aarch64-apple-darwin/bin/codex"
+      },
+      "linux-x64": {
+        "package": "@openai/codex@0.163.0-linux-x64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-linux-x64.tgz",
+        "integrity": "sha512-uwRaOsrYogLQhcxAM/GoeWrw0QIWEMRo7c9gM8sKAviVkZQHlu9kRLJ5PkufbV+ABGjyZgIwiFdJ0LCJ0N6e8w==",
+        "size": 162055867,
+        "unpackedSize": 429938138,
+        "executable": "vendor/x86_64-unknown-linux-musl/bin/codex"
+      },
+      "linux-arm64": {
+        "package": "@openai/codex@0.163.0-linux-arm64",
+        "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-0.163.0-linux-arm64.tgz",
+        "integrity": "sha512-IH2/R+4OarjGvsAf1ll3fdyLwrPgYLl3uzp6u9CyD9sj2Lw+ViDSe3QBZVHdcHJs0eIiZFg6Wprcuy4CRZaUGw==",
+        "size": 154715729,
+        "unpackedSize": 385143188,
+        "executable": "vendor/aarch64-unknown-linux-musl/bin/codex"
+      }
+    }
+  }
+}

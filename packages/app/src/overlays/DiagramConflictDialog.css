@@ -1,0 +1,87 @@
+/* The diagram editor's Two versions window (D-38): the page window's frame (`.ge-dc`, diskConflict.css) and the Merge
+   screen's panes and Result bar (merge.css), with pictures instead of text. It opens over the diagram editor. */
+.ge-ddc {
+  z-index: 1;
+}
+.ge-ddc__pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 20px 16px;
+  box-sizing: border-box;
+}
+.ge-ddc__what {
+  margin: 2px 0 0;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-ddc__picture {
+  flex-grow: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  /* Diagrams are drawn in the light theme (Q-36): the canvas stays light in dark mode too, as in the compare dialogs. */
+  background: #fff;
+  overflow: hidden;
+}
+.ge-ddc__picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.ge-ddc__picture.is-empty {
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-secondary);
+  background: transparent;
+  border-style: dashed;
+}
+.ge-ddc__result {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 20px 16px;
+  box-sizing: border-box;
+}
+.ge-ddc__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.ge-ddc__item {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--ge-radius-8);
+  background: transparent;
+  font: inherit;
+  font-size: var(--ge-fs-125);
+  color: var(--ge-text-strong);
+  text-align: left;
+  cursor: pointer;
+}
+.ge-ddc__item:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-ddc__item.is-current {
+  border-color: var(--ge-border-strong);
+}
+.ge-ddc__item-name {
+  flex-grow: 1;
+  min-width: 0;
+}
+.ge-ddc__item-state {
+  flex-shrink: 0;
+  color: var(--ge-text-secondary);
+}

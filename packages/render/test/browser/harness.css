@@ -1,0 +1,12 @@
+body {
+  margin: 0;
+  background: var(--ge-paper);
+}
+main {
+  display: flex;
+  justify-content: center;
+}
+#page {
+  width: 680px;
+  padding: 36px 0 80px;
+}

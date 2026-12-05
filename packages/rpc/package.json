@@ -1,0 +1,18 @@
+{
+  "name": "@gitedit/rpc",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Typed birpc over MessagePort / MessagePortMain / Worker with AbortSignal bridging.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gitedit/platform": "workspace:*",
+    "birpc": "^4.2.0"
+  }
+}

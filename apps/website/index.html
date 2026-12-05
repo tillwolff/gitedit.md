@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>GitEdit.md: writing documentation should be fun</title>
+    <meta
+      name="description"
+      content="GitEdit.md is a documentation editor that feels like writing a document. Pages stay plain Markdown in git, so every page shares one perfect history. Free to use."
+    />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body data-download-base="%GITEDIT_DOWNLOAD_BASE_URL%" data-published-downloads="%GITEDIT_PUBLISHED_DOWNLOADS%">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+      <div class="container site-header__inner">
+        <a class="logo" href="/" aria-label="GitEdit.md home">
+          <svg class="logo__mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+            <path
+              fill="currentColor"
+              d="M7 1.5L15.5 1.5L15.5 6C15.5 7.105 16.395 8 17.5 8L22.5 8L22.5 17C22.5 20.038 20.038 22.5 17 22.5L7 22.5C3.962 22.5 1.5 20.038 1.5 17L1.5 7C1.5 3.962 3.962 1.5 7 1.5ZM15.918 17.508Q16.422 17.508 16.814 17.293Q17.205 17.078 17.403 16.691L17.43 17.4L18.725 17.4L18.725 11.01L17.375 11.01L17.375 13.264Q17.182 12.889 16.808 12.679Q16.433 12.468 15.918 12.468Q15.319 12.468 14.873 12.777Q14.426 13.085 14.183 13.652Q13.94 14.218 13.94 14.988Q13.94 15.758 14.181 16.325Q14.421 16.891 14.865 17.199Q15.308 17.508 15.918 17.508ZM6.599 17.4L7.949 17.4L7.949 14.693Q7.949 14.329 8.043 14.069Q8.137 13.809 8.308 13.674Q8.48 13.539 8.727 13.539Q9.123 13.539 9.283 13.834Q9.443 14.129 9.443 14.693L9.443 17.4L10.664 17.4L10.664 14.693Q10.664 14.326 10.756 14.067Q10.847 13.809 11.019 13.674Q11.191 13.539 11.438 13.539Q11.819 13.539 11.993 13.822Q12.167 14.104 12.167 14.671L12.167 17.4L13.517 17.4L13.517 14.299Q13.517 13.701 13.318 13.293Q13.119 12.886 12.757 12.677Q12.395 12.468 11.899 12.468Q11.53 12.468 11.232 12.618Q10.934 12.769 10.732 13.058Q10.612 13.23 10.534 13.45Q10.405 13.07 10.136 12.818Q9.764 12.468 9.159 12.468Q8.815 12.468 8.526 12.612Q8.237 12.756 8.035 13.026Q7.923 13.175 7.845 13.359L7.816 12.576L6.599 12.576ZM17 1.5L22.5 7L17 7ZM16.363 16.469Q15.895 16.469 15.613 16.065Q15.332 15.661 15.332 14.988Q15.332 14.3 15.611 13.903Q15.89 13.507 16.363 13.507Q16.689 13.507 16.914 13.672Q17.139 13.838 17.257 14.166Q17.375 14.495 17.375 14.988Q17.375 15.474 17.257 15.804Q17.139 16.135 16.914 16.302Q16.689 16.469 16.363 16.469ZM4.716 17.4L6.181 17.4L6.181 16.021L4.716 16.021Z"
+            />
+          </svg>
+          <span class="logo__text">GitEdit.md</span>
+        </a>
+        <a class="button button--small button--primary site-header__download" href="#download" data-primary-download
+          ><svg class="icon button__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg
+          >Download</a
+        >
+        <nav class="site-header__nav" aria-label="Site">
+          <ul class="site-nav">
+            <li><a href="#features">Features</a></li>
+            <li><a href="#history">One history</a></li>
+            <li><a href="/ai">AI</a></li>
+            <li><a href="#soon">Coming soon</a></li>
+            <li><a href="/release-notes">Release notes</a></li>
+          </ul>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero container" aria-labelledby="hero-title">
+        <p class="pill">Free to use<span class="pill__dot" aria-hidden="true">·</span>%GITEDIT_AVAILABILITY%</p>
+        <h1 id="hero-title">Writing documentation should be fun.</h1>
+        <p class="lead">
+          GitEdit.md feels like writing a document, not like editing files. Your pages stay plain Markdown in git, so every change to every page lands in one
+          shared history.
+        </p>
+        <div class="actions">
+          <a class="button button--primary" href="#download" data-primary-download>
+            <svg class="icon button__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" />
+            </svg>
+            <span data-primary-label>Download the desktop app</span>
+          </a>
+          <!-- web-app:available -->
+          <a class="button button--secondary" href="%GITEDIT_WEB_APP_URL%">Open the web version</a>
+          <!-- /web-app:available -->
+          <!-- web-app:unavailable -->
+          <span class="button button--secondary button--unavailable">Web version coming soon</span>
+          <!-- /web-app:unavailable -->
+        </div>
+        <p class="hint" data-primary-hint>Free for Windows, macOS and Linux.</p>
+        <figure class="hero__shot">
+          <div class="shot shot--read">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/screenshots/read-dark.webp" />
+              <img
+                src="/screenshots/read-light.webp"
+                alt="GitEdit.md showing the page Deploy to production in Read mode, with the page tree on the left and the page outline on the right."
+                width="1440"
+                height="940"
+                fetchpriority="high"
+              />
+            </picture>
+          </div>
+        </figure>
+      </section>
+
+      <section class="section section--rule" aria-labelledby="why-title">
+        <div class="container why">
+          <div>
+            <p class="section__eyebrow">Why now</p>
+            <h2 id="why-title" class="section__title section__title--medium">In the age of AI, your docs are the source of truth.</h2>
+          </div>
+          <ol class="why__list">
+            <li>
+              <span class="why__n" aria-hidden="true">01</span>
+              <span
+                ><span class="why__title">AI answers from what you wrote.</span
+                ><span class="why__body"
+                  >Assistants, agents and search read your docs. An outdated page is no longer a nuisance: it becomes a wrong answer, given with
+                  confidence.</span
+                ></span
+              >
+            </li>
+            <li>
+              <span class="why__n" aria-hidden="true">02</span>
+              <span
+                ><span class="why__title">Plain Markdown is what AI reads best.</span
+                ><span class="why__body"
+                  >No export, no lock-in. Your pages are already in the format every AI tool understands, right next to your code.</span
+                ></span
+              >
+            </li>
+            <li>
+              <span class="why__n" aria-hidden="true">03</span>
+              <span
+                ><span class="why__title">Good docs need people who like writing them.</span
+                ><span class="why__body">That is what GitEdit.md is for: product owners, writers and developers, working in one place.</span></span
+              >
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <section id="features" class="section section--rule" aria-labelledby="write-title">
+        <div class="container write">
+          <div class="write__text">
+            <p class="section__eyebrow">Write</p>
+            <h2 id="write-title" class="section__title section__title--medium">Edit like a document. Save like code.</h2>
+            <p class="section__lead section__lead--small">
+              Headings, tables, task lists, code, math and diagrams, edited in place. Switch between Read and Edit with one click.
+            </p>
+            <ul class="checks">
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Saved as you type, only the lines you touched</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Diagrams with draw.io and Mermaid</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Spell checking in your language, as you type</span>
+              </li>
+              <li>
+                <svg class="icon check__icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5" /></svg
+                ><span>Light and dark, follows your system</span>
+              </li>
+            </ul>
+          </div>
+          <div class="shot shot--edit">
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="/screenshots/edit-dark.webp" />
+              <img
+                src="/screenshots/edit-light.webp"
+                alt="The page Deploy to production in Edit mode, with a spelling suggestion and the formatting toolbar."
+                width="1440"
+                height="1024"
+                loading="lazy"
+                decoding="async"
+              />
+            </picture>
+          </div>
+        </div>
+      </section>
+
+      <section id="history" class="section section--rule section--panel" aria-labelledby="history-title">
+        <div class="container">
+          <div class="section__head">
+            <p class="section__eyebrow">Why git</p>
+            <h2 id="history-title" class="section__title section__title--large">One history for all your pages.</h2>
+            <p class="section__lead">
+              Wikis live on links. When pages depend on each other, they have to change together, and go back together. With git they do.
+            </p>
+          </div>
+          <div class="history">
+            <div class="linkmap" role="group" aria-label="One commit that renamed a page and updated the pages linking to it">
+              <svg class="linkmap__lines" viewBox="0 0 560 380" width="560" height="380" aria-hidden="true" focusable="false">
+                <line class="is-changed" x1="280" y1="183" x2="112" y2="41" />
+                <line class="is-changed" x1="280" y1="183" x2="448" y2="41" />
+                <line x1="280" y1="183" x2="112" y2="325" />
+                <line class="is-changed" x1="280" y1="183" x2="448" y2="325" />
+              </svg>
+              <div class="linkmap__commit">
+                <span class="linkmap__dot" aria-hidden="true"></span>
+                <span class="linkmap__commit-text"
+                  ><span class="linkmap__commit-title">Rename the deploy guide and update its links</span
+                  ><span class="linkmap__commit-meta">Maria Keller · today · 4 pages in one commit</span></span
+                >
+                <span class="linkmap__sha">a4f9e21</span>
+              </div>
+              <ul class="linkmap__pages">
+                <li class="linkmap__page linkmap__page--hub is-changed">
+                  <span class="page-card">
+                    <svg class="icon page-card__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="page-card__text"
+                      ><span class="page-card__title">Deploy to production</span><span class="page-card__path">guides/deploy.md</span></span
+                    >
+                    <span class="badge-letter is-renamed" title="Renamed">R<span class="visually-hidden"> renamed</span></span>
+                  </span>
+                </li>
+                <li class="linkmap__page linkmap__page--tl is-changed">
+                  <span class="page-card">
+                    <svg class="icon page-card__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="page-card__text"
+                      ><span class="page-card__title">Roll back a release</span><span class="page-card__path">guides/rollback.md</span></span
+                    >
+                    <span class="badge-letter is-modified" title="Modified">M<span class="visually-hidden"> modified</span></span>
+                  </span>
+                </li>
+                <li class="linkmap__page linkmap__page--tr is-changed">
+                  <span class="page-card">
+                    <svg class="icon page-card__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="page-card__text"
+                      ><span class="page-card__title">Hotfix process</span><span class="page-card__path">guides/hotfix.md</span></span
+                    >
+                    <span class="badge-letter is-modified" title="Modified">M<span class="visually-hidden"> modified</span></span>
+                  </span>
+                </li>
+                <li class="linkmap__page linkmap__page--bl">
+                  <span class="page-card">
+                    <svg class="icon page-card__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="page-card__text"
+                      ><span class="page-card__title">Environments</span><span class="page-card__path">reference/environments.md</span></span
+                    >
+                    <span class="visually-hidden"> not changed</span>
+                  </span>
+                </li>
+                <li class="linkmap__page linkmap__page--br is-changed">
+                  <span class="page-card">
+                    <svg class="icon page-card__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                      <path d="M14 3v5h5" />
+                    </svg>
+                    <span class="page-card__text"
+                      ><span class="page-card__title">On-call handbook</span><span class="page-card__path">team/on-call.md</span></span
+                    >
+                    <span class="badge-letter is-modified" title="Modified">M<span class="visually-hidden"> modified</span></span>
+                  </span>
+                </li>
+              </ul>
+            </div>
+            <ul class="points">
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3" />
+                    <path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">Links that change together, stay together</span
+                  ><span class="point__body"
+                    >Rename a page and every page that links to it is updated in the same commit. One step, one entry in the history.</span
+                  ></span
+                >
+              </li>
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+                    <path d="M3 3v5h5" />
+                    <path d="M12 7v5l3 2" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">Every version of every page</span
+                  ><span class="point__body">Go back to any day, for one page or the whole wiki. Restore a version, or compare it with today.</span></span
+                >
+              </li>
+              <li class="point">
+                <span class="point__icon"
+                  ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" /></svg
+                ></span>
+                <span class="point__text"
+                  ><span class="point__title">Know who changed what, and why</span
+                  ><span class="point__body">Each change has an author, a date and a message. Nothing is overwritten, nothing gets lost.</span></span
+                >
+              </li>
+            </ul>
+          </div>
+          <div class="figures">
+            <figure>
+              <div class="shot shot--history">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/history-dark.webp" />
+                  <img
+                    src="/screenshots/history-light.webp"
+                    alt="Page history: every commit that changed Deploy to production, following its rename."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption><strong>Page history.</strong> Every change to a page, even across renames.</figcaption>
+            </figure>
+            <figure>
+              <div class="shot shot--graph">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/graph-dark.webp" />
+                  <img
+                    src="/screenshots/graph-light.webp"
+                    alt="The git graph of all branches, with the commits, authors and the changed pages of the selected commit."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption><strong>All branches.</strong> See what everyone is working on.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="review" class="section section--rule" aria-labelledby="review-title">
+        <div class="container">
+          <p class="section__eyebrow">Review</p>
+          <h2 id="review-title" class="section__title section__title--medium">Nothing goes live by accident.</h2>
+          <p class="section__lead section__lead--small">
+            Work on a branch, look at the changes as they will read, and merge when they are ready. In plain words, no git knowledge needed.
+          </p>
+          <div class="figures figures--review">
+            <figure>
+              <div class="shot shot--merge">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/merge-dark.webp" />
+                  <img
+                    src="/screenshots/merge-light.webp"
+                    alt="Resolving a merge conflict: your version and the other version side by side, and the result below."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption>
+                <strong class="figure__title">Merge without fear</strong>When two people changed the same paragraph, GitEdit.md shows both versions side by side
+                and lets you pick.
+              </figcaption>
+            </figure>
+            <figure>
+              <div class="shot shot--problems">
+                <picture>
+                  <source media="(prefers-color-scheme: dark)" srcset="/screenshots/problems-dark.webp" />
+                  <img
+                    src="/screenshots/problems-light.webp"
+                    alt="The Problems panel under a page, listing a broken link, a possible misspelling and a missing image description."
+                    width="1440"
+                    height="1024"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </picture>
+              </div>
+              <figcaption>
+                <strong class="figure__title">Broken links, found first</strong>Checks run on every page: broken links, missing images, spelling. Fix them
+                before your readers find them.
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section id="ai" class="section section--rule" aria-labelledby="ai-title">
+        <div class="container">
+          <div class="assistant">
+            <div class="assistant__text">
+              <p class="section__eyebrow section__eyebrow--badge">
+                AI<span class="new-badge"><span class="ai-dot"></span>New in 0.9.0</span>
+              </p>
+              <h2 id="ai-title" class="section__title section__title--medium">Write with AI, on your terms.</h2>
+              <p class="section__lead section__lead--small">
+                AI is off until you turn it on. Then an agent that knows your whole wiki works beside the page, and you decide what it keeps.
+              </p>
+              <ul class="points points--tight">
+                <li class="point">
+                  <span class="point__icon"
+                    ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                      <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" /></svg
+                  ></span>
+                  <span class="point__text"
+                    ><span class="point__title">An agent beside the page</span
+                    ><span class="point__body"
+                      >Ask about a page or say what should change. It reads your docs, checks its work and edits pages and diagrams.</span
+                    ></span
+                  >
+                </li>
+                <li class="point">
+                  <span class="point__icon"
+                    ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                      <path d="M9 14 4 9l5-5" />
+                      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg
+                  ></span>
+                  <span class="point__text"
+                    ><span class="point__title">Every change marked, nothing committed</span
+                    ><span class="point__body">Its edits are written at once and marked in purple, Ctrl Z undoes each one, and only you can commit.</span></span
+                  >
+                </li>
+                <li class="point">
+                  <span class="point__icon"
+                    ><svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                      <path d="M9 2v6M15 2v6" />
+                      <path d="M6 8h12v3a6 6 0 0 1-12 0z" />
+                      <path d="M12 17v5" /></svg
+                  ></span>
+                  <span class="point__text"
+                    ><span class="point__title">Your own AI tools, your own key</span
+                    ><span class="point__body"
+                      >Claude Code, Cursor and other MCP tools work in GitEdit.md too. Use Anthropic, OpenAI or a model on your computer.</span
+                    ></span
+                  >
+                </li>
+              </ul>
+              <p class="assistant__more">
+                <a class="button button--secondary" href="/ai"
+                  >See everything AI can do<svg class="icon button__icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                    <path d="M5 12h14M13 6l6 6-6 6" /></svg
+                ></a>
+              </p>
+            </div>
+            <div
+              class="chat"
+              role="img"
+              aria-label="Mock of the agent: asked to update the staging address, it changed 3 pages. The pages are marked purple until you commit, ready for review in Changes."
+            >
+              <div class="chat__bar">
+                <svg class="icon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" focusable="false">
+                  <path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" /></svg
+                ><span class="chat__bar-title">Agent</span><span class="chat__model">Claude Sonnet 5.5</span>
+              </div>
+              <div class="chat__body">
+                <p class="chat__ask">Staging moved to staging.eu.example.com. Update every page that mentions it.</p>
+                <p class="chat__tools">
+                  <svg class="icon" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d="m9 6 6 6-6 6" /></svg>Used 5 tools
+                </p>
+                <p class="chat__answer">
+                  Done. I changed <strong>3 pages</strong>. The changes are marked, so you can check each one in Changes before you commit.
+                </p>
+                <div class="chat__diff">
+                  <div class="chat__lines">
+                    <div class="chat__line is-removed"><span class="chat__sign">−</span>| staging | staging.example.com |</div>
+                    <div class="chat__line is-added"><span class="chat__sign">+</span>| staging | staging.eu.example.com |</div>
+                  </div>
+                  <div class="chat__page">
+                    <span class="ai-dot ai-dot--large"></span><span class="chat__page-title">Environments</span
+                    ><span class="chat__page-path">reference/environments.md</span>
+                  </div>
+                  <div class="chat__page">
+                    <span class="ai-dot ai-dot--large"></span><span class="chat__page-title">Deploy to production</span
+                    ><span class="chat__page-path">guides/deploy.md</span>
+                  </div>
+                  <div class="chat__page">
+                    <span class="ai-dot ai-dot--large"></span><span class="chat__page-title">On-call handbook</span
+                    ><span class="chat__page-path">team/on-call.md</span>
+                  </div>
+                </div>
+                <div class="chat__actions"><span class="chat__button chat__button--primary">Review in Changes</span><span class="chat__button">Undo</span></div>
+              </div>
+              <div class="chat__input">
+                <span class="chat__placeholder">Say what should change…</span
+                ><span class="chat__key"
+                  ><svg class="icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+                    <circle cx="8" cy="15" r="4" />
+                    <path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11" /></svg
+                  >Your API key</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="soon" class="section section--rule" aria-labelledby="soon-title">
+        <div class="container">
+          <div class="section__head">
+            <span class="soon"
+              ><svg class="icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" /></svg
+              >Coming soon</span
+            >
+            <h2 id="soon-title" class="section__title section__title--large">Coming soon</h2>
+            <p class="section__lead">Here is what we are building next.</p>
+          </div>
+
+          <div class="extensions">
+            <div class="extensions__head">
+              <div>
+                <h3 class="subtitle">Extensions, and a marketplace for them.</h3>
+                <p class="extensions__lead">
+                  Make GitEdit.md fit your team: import from other tools, publish your docs, add checks. Built by us and by the community.
+                </p>
+              </div>
+              <span class="soon"
+                ><svg class="icon" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" focusable="false">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" /></svg
+                >Coming soon</span
+              >
+            </div>
+            <div class="market" role="img" aria-label="Mock of the extension marketplace with example extensions.">
+              <div class="market__bar">
+                <span class="market__search"
+                  ><svg class="icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="m20 20-3.5-3.5" /></svg
+                  >Search extensions</span
+                ><span class="market__chips"
+                  ><span class="chip is-active">All</span><span class="chip">Import</span><span class="chip">Publish</span><span class="chip">Checks</span
+                  ><span class="chip">Links</span><span class="chip">Content</span></span
+                >
+              </div>
+              <ul class="market__grid">
+                <li class="market__item">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <path d="M12 3v12m0 0-4-4m4 4 4-4" />
+                        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /></svg></span
+                    ><span class="market__name"><span class="market__title">Confluence import</span><span class="market__cat">Import</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Bring Confluence spaces over as Markdown pages.</span>
+                </li>
+                <li class="market__item">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" /></svg></span
+                    ><span class="market__name"><span class="market__title">Publish to the web</span><span class="market__cat">Publish</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Turn your docs into a fast, searchable website.</span>
+                </li>
+                <li class="market__item">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <path d="M4 20h4L19 9l-4-4L4 16z" />
+                        <path d="m13.5 6.5 4 4" /></svg></span
+                    ><span class="market__name"><span class="market__title">House style</span><span class="market__cat">Checks</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Check pages against your style guide while you write.</span>
+                </li>
+                <li class="market__item">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <path d="M10 14a4 4 0 0 0 5.7 0l3.6-3.6a4 4 0 0 0-5.7-5.7L12 6.3" />
+                        <path d="M14 10a4 4 0 0 0-5.7 0l-3.6 3.6a4 4 0 0 0 5.7 5.7l1.6-1.6" /></svg></span
+                    ><span class="market__name"><span class="market__title">Issue links</span><span class="market__cat">Links</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Show the status of Jira and Linear issues next to their links.</span>
+                </li>
+                <li class="market__item market__item--extra">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <path
+                          d="M8 3H7a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-1"
+                        /></svg></span
+                    ><span class="market__name"><span class="market__title">API reference</span><span class="market__cat">Content</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Turn OpenAPI files into readable reference pages.</span>
+                </li>
+                <li class="market__item market__item--extra">
+                  <span class="market__top"
+                    ><span class="market__icon"
+                      ><svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">
+                        <path d="M4 5h9M8.5 3v2M11 5c-1 4-3.5 7-7 9M6 9c1.5 2 3.5 3.5 6 4.5" />
+                        <path d="m13 21 4-9 4 9M14.5 18h5" /></svg></span
+                    ><span class="market__name"><span class="market__title">Translations</span><span class="market__cat">Content</span></span
+                    ><span class="market__install">Install</span></span
+                  >
+                  <span class="market__desc">Keep pages in several languages in step.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--rule section--panel" aria-labelledby="more-title">
+        <div class="container">
+          <h2 id="more-title" class="section__title section__title--small">And everything else you need.</h2>
+          <ul class="more">
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+                  <path d="M14 3v5h5" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">No lock-in</span
+                ><span class="more__body">Pages are plain GitHub Flavored Markdown files. Leave any time, take everything.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <circle cx="6" cy="6" r="2.5" />
+                  <circle cx="6" cy="18" r="2.5" />
+                  <circle cx="18" cy="8" r="2.5" />
+                  <path d="M6 8.5v7" />
+                  <path d="M18 10.5c0 4-6 3-11 5.5" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Your repositories</span
+                ><span class="more__body"
+                  >Open a folder or a git repository on your computer, with your own git and credentials. GitHub sign-in is built in.</span
+                ></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Find anything</span
+                ><span class="more__body">Open any page by name, or search the text of all pages at once.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="3.5" />
+                  <path d="m6.5 14 3.5 7H3z" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Diagrams included</span
+                ><span class="more__body">draw.io and Mermaid diagrams live next to your pages, in the same history.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Your computer, your data</span
+                ><span class="more__body">The app works on your own files. No telemetry, and your tokens stay on your computer.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path d="M4 7V5h16v2M12 5v14M9 19h6" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Spelling that knows your words</span
+                ><span class="more__body">Many languages, plus a dictionary for your product names.</span></span
+              >
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" /></svg
+              ></span>
+              <span class="more__text"><span class="more__title">Light and dark</span><span class="more__body">Follows your system, calm in both.</span></span>
+            </li>
+            <li class="more__item">
+              <span class="more__icon"
+                ><svg class="icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                  <rect x="3" y="4" width="18" height="12" rx="2" />
+                  <path d="M8 20h8M12 16v4" /></svg
+              ></span>
+              <span class="more__text"
+                ><span class="more__title">Desktop and web</span
+                ><span class="more__body"
+                  ><!-- web-app:available -->The desktop app, and the same app in your browser.<!-- /web-app:available --><!-- web-app:unavailable -->The
+                  desktop app today, and a web app coming soon.<!-- /web-app:unavailable --></span
+                ></span
+              >
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="download" class="section section--rule download" aria-labelledby="download-title">
+        <div class="container">
+          <div class="download__card">
+            <div class="download__text">
+              <h2 id="download-title" class="section__title section__title--large">Free to use.</h2>
+              <p class="section__lead section__lead--small">Download GitEdit.md, open a repository or a folder, and start writing. No trial, no seat limits.</p>
+              <p class="download__cta">
+                <a class="button button--primary" href="#download" data-primary-download
+                  ><svg class="icon button__icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+                    <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg
+                  ><span data-primary-label>Download the desktop app</span></a
+                >
+              </p>
+              <p class="footnote">
+                Each button downloads the latest version. The <a href="/release-notes">release notes</a> say what changed in each version and have the downloads
+                of earlier versions.
+              </p>
+            </div>
+            <div class="download__list">
+              <ul class="downloads">
+                <li class="download-item" data-download="windows" data-platform="Windows" data-detail="Installer for x64 and Arm64.">
+                  <div class="download-item__text">
+                    <p class="download-item__name">Windows <span class="badge" data-recommended hidden>Recommended for this device</span></p>
+                    <p class="download-item__detail">Installer (.exe) for x64 and Arm64, Windows 10 and later</p>
+                  </div>
+                  <a class="button button--small" href="%GITEDIT_DOWNLOAD_BASE_URL%windows">Download<span class="visually-hidden"> for Windows</span></a>
+                </li>
+                <li
+                  class="download-item"
+                  data-download="macos-arm64"
+                  data-platform="macOS (Apple silicon)"
+                  data-detail="Disk image for Macs with Apple silicon."
+                >
+                  <div class="download-item__text">
+                    <p class="download-item__name">macOS, Apple silicon <span class="badge" data-recommended hidden>Recommended for this device</span></p>
+                    <p class="download-item__detail">Disk image (.dmg) for M-series Macs, macOS 13 and later</p>
+                  </div>
+                  <a class="button button--small" href="%GITEDIT_DOWNLOAD_BASE_URL%macos-arm64"
+                    >Download<span class="visually-hidden"> for macOS, Apple silicon</span></a
+                  >
+                </li>
+                <li class="download-item" data-download="macos-x64" data-platform="macOS (Intel)" data-detail="Disk image for Intel Macs.">
+                  <div class="download-item__text">
+                    <p class="download-item__name">macOS, Intel <span class="badge" data-recommended hidden>Recommended for this device</span></p>
+                    <p class="download-item__detail">Disk image (.dmg) for Intel Macs, macOS 13 and later</p>
+                  </div>
+                  <a class="button button--small" href="%GITEDIT_DOWNLOAD_BASE_URL%macos-x64">Download<span class="visually-hidden"> for macOS, Intel</span></a>
+                </li>
+                <li class="download-item" data-download="linux-deb" data-platform="Linux (.deb)" data-detail="Package for Debian and Ubuntu, x64.">
+                  <div class="download-item__text">
+                    <p class="download-item__name">Linux, Debian and Ubuntu <span class="badge" data-recommended hidden>Recommended for this device</span></p>
+                    <p class="download-item__detail">.deb package, x64</p>
+                  </div>
+                  <a class="button button--small" href="%GITEDIT_DOWNLOAD_BASE_URL%linux-deb"
+                    >Download<span class="visually-hidden"> for Linux, Debian and Ubuntu</span></a
+                  >
+                </li>
+                <li class="download-item" data-download="linux-rpm" data-platform="Linux (.rpm)" data-detail="Package for Fedora, RHEL and openSUSE, x64.">
+                  <div class="download-item__text">
+                    <p class="download-item__name">
+                      Linux, Fedora, RHEL and openSUSE <span class="badge" data-recommended hidden>Recommended for this device</span>
+                    </p>
+                    <p class="download-item__detail">.rpm package, x64</p>
+                  </div>
+                  <a class="button button--small" href="%GITEDIT_DOWNLOAD_BASE_URL%linux-rpm"
+                    >Download<span class="visually-hidden"> for Linux, Fedora, RHEL and openSUSE</span></a
+                  >
+                </li>
+              </ul>
+              <!-- beta -->
+              <section id="beta" class="beta" aria-labelledby="beta-title">
+                <h3 id="beta-title" class="beta__title"><span class="badge">Beta</span>Try new features first</h3>
+                <p class="beta__lead">
+                  The beta gets new features before they are released and may have rough edges. It installs next to GitEdit.md as GitEdit.md Beta, keeps its own
+                  settings and updates itself to every new beta.
+                </p>
+                <ul class="downloads">
+                  <!-- beta-downloads -->
+                </ul>
+              </section>
+              <!-- /beta -->
+              <!-- web-app:available -->
+              <p class="download__web">
+                <span>The same app in your browser, nothing to install. <a href="%GITEDIT_WEB_APP_URL%">Open the web version</a>.</span>
+              </p>
+              <!-- /web-app:available -->
+              <!-- web-app:unavailable -->
+              <p class="download__web">
+                <span class="soon soon--small"
+                  ><svg class="icon" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" /></svg
+                  >Web app</span
+                ><span>Coming soon: the same app in your browser, nothing to install.</span>
+              </p>
+              <!-- /web-app:unavailable -->
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container site-footer__inner">
+        <div class="site-footer__about">
+          <p class="site-footer__name">
+            <svg class="logo__mark logo__mark--small" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
+              <path
+                fill="currentColor"
+                d="M7 1.5L15.5 1.5L15.5 6C15.5 7.105 16.395 8 17.5 8L22.5 8L22.5 17C22.5 20.038 20.038 22.5 17 22.5L7 22.5C3.962 22.5 1.5 20.038 1.5 17L1.5 7C1.5 3.962 3.962 1.5 7 1.5ZM15.918 17.508Q16.422 17.508 16.814 17.293Q17.205 17.078 17.403 16.691L17.43 17.4L18.725 17.4L18.725 11.01L17.375 11.01L17.375 13.264Q17.182 12.889 16.808 12.679Q16.433 12.468 15.918 12.468Q15.319 12.468 14.873 12.777Q14.426 13.085 14.183 13.652Q13.94 14.218 13.94 14.988Q13.94 15.758 14.181 16.325Q14.421 16.891 14.865 17.199Q15.308 17.508 15.918 17.508ZM6.599 17.4L7.949 17.4L7.949 14.693Q7.949 14.329 8.043 14.069Q8.137 13.809 8.308 13.674Q8.48 13.539 8.727 13.539Q9.123 13.539 9.283 13.834Q9.443 14.129 9.443 14.693L9.443 17.4L10.664 17.4L10.664 14.693Q10.664 14.326 10.756 14.067Q10.847 13.809 11.019 13.674Q11.191 13.539 11.438 13.539Q11.819 13.539 11.993 13.822Q12.167 14.104 12.167 14.671L12.167 17.4L13.517 17.4L13.517 14.299Q13.517 13.701 13.318 13.293Q13.119 12.886 12.757 12.677Q12.395 12.468 11.899 12.468Q11.53 12.468 11.232 12.618Q10.934 12.769 10.732 13.058Q10.612 13.23 10.534 13.45Q10.405 13.07 10.136 12.818Q9.764 12.468 9.159 12.468Q8.815 12.468 8.526 12.612Q8.237 12.756 8.035 13.026Q7.923 13.175 7.845 13.359L7.816 12.576L6.599 12.576ZM17 1.5L22.5 7L17 7ZM16.363 16.469Q15.895 16.469 15.613 16.065Q15.332 15.661 15.332 14.988Q15.332 14.3 15.611 13.903Q15.89 13.507 16.363 13.507Q16.689 13.507 16.914 13.672Q17.139 13.838 17.257 14.166Q17.375 14.495 17.375 14.988Q17.375 15.474 17.257 15.804Q17.139 16.135 16.914 16.302Q16.689 16.469 16.363 16.469ZM4.716 17.4L6.181 17.4L6.181 16.021L4.716 16.021Z"
+              /></svg
+            >GitEdit.md
+          </p>
+          <p>Free to use. Made for people who write documentation.</p>
+        </div>
+        <ul class="site-footer__links">
+          <li><a href="#features">Features</a></li>
+          <li><a href="/ai">AI</a></li>
+          <li><a href="#soon">Coming soon</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="/release-notes">Release notes</a></li>
+          <li><a href="/imprint">Imprint</a></li>
+          <li><a href="/privacy">Privacy</a></li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>

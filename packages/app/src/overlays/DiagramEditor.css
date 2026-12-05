@@ -1,0 +1,185 @@
+/* Diagram editor overlay (IMPLEMENTATION 3.9 "UX inside GitEdit"): almost the whole window, GitEdit header above the
+   draw.io frame. Scrim, border, radius and shadow follow the dialog style of @gitedit/ui. */
+
+.ge-diagram-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ge-z-modal);
+  display: flex;
+  box-sizing: border-box;
+  padding: 24px;
+  background: var(--ge-scrim);
+}
+.ge-diagram-scrim[data-entering] {
+  animation: ge-fade-in var(--ge-duration-medium) var(--ge-ease);
+}
+.ge-diagram-modal {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  outline: none;
+}
+.ge-diagram {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-14);
+  background: var(--ge-paper);
+  box-shadow: var(--ge-shadow-dialog);
+  outline: none;
+}
+.ge-diagram__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  box-sizing: border-box;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid var(--ge-border);
+  color: var(--ge-ink);
+}
+.ge-diagram__titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.ge-diagram__title {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+  line-height: var(--ge-lh-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-diagram__path {
+  overflow: hidden;
+  color: var(--ge-text-tertiary);
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-110);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-diagram__state {
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding-right: 6px;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-120);
+}
+/* D-36: quiet notes and the write state ("Saved to working tree", "Saving…" only for a slow write). */
+.ge-diagram__note,
+.ge-diagram__written {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.ge-diagram__written {
+  color: var(--ge-text-tertiary);
+}
+.ge-diagram__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--ge-radius-full);
+}
+/* The AI made the last change (FR-AI-27), as in the page tree. */
+.ge-diagram__dot.is-ai {
+  background: var(--ge-ai);
+}
+/* Deleted outside GitEdit.md (FR-REPO-09, D-36): warning colour, with "Put it back". */
+.ge-diagram__warning {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ge-warning);
+  white-space: nowrap;
+}
+.ge-diagram__warning > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A write failed (D-36): "Not saved." with the reason and Try again. */
+.ge-diagram__error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ge-danger);
+}
+.ge-diagram__error-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ge-diagram__error-text > strong {
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-diagram__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.ge-diagram__frame {
+  position: absolute;
+  inset: 0;
+}
+/* Laid out while starting (draw.io must not measure 0×0), just not visible. */
+.ge-diagram__frame.is-hidden {
+  visibility: hidden;
+}
+.ge-diagram__frame > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+}
+.ge-diagram__frame[data-theme='dark'] > iframe {
+  background: #121212;
+}
+.ge-diagram__message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--ge-text-secondary);
+  font-size: var(--ge-fs-130);
+  text-align: center;
+}
+
+/* FR-AI-41 (AiDiagramLive board): the chat beside the canvas, 380 wide by default (the `chatWidth` setting, dragged
+   with the divider on its left edge); the draw.io frame gives it the room. */
+.ge-diagram__body.has-chat .ge-diagram__frame,
+.ge-diagram__body.has-chat .ge-diagram__message {
+  right: min(var(--ge-chat-width, 380px), max(320px, calc(100% - 360px)));
+}
+.ge-diagram__chat {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(var(--ge-chat-width, 380px), max(320px, calc(100% - 360px)));
+  display: flex;
+  border-left: 1px solid var(--ge-border-subtle);
+  background: var(--ge-paper);
+}
+.ge-diagram__chat > * {
+  flex: 1 1 auto;
+  min-width: 0;
+}

@@ -1,0 +1,14 @@
+{
+  "name": "@gitedit/website",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GitEdit.md landing page: desktop downloads and the web app link (static site, served from a Docker image).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}
