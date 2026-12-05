@@ -110,7 +110,8 @@ async function startApp(base: {
   const win = await app.firstWindow();
   const errors: string[] = [];
   win.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    // A resource that failed names only its status; the URL says which one.
+    if (m.type() === 'error') errors.push(m.location().url && m.text().startsWith('Failed to load resource') ? `${m.text()} (${m.location().url})` : m.text());
   });
   win.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   await win.setViewportSize({ width: 1440, height: 1024 });
