@@ -3,7 +3,7 @@ import { LruCache } from './hash';
 import type { MathRenderer } from './types';
 
 /**
- * KaTeX 0.18 (FR-MD-05, IMPLEMENTATION 3.5 "Math"): `trust: false` (no `\href`, `\includegraphics`, `\htmlClass`...),
+ * KaTeX 0.19 (FR-MD-05, IMPLEMENTATION 3.5 "Math"): `trust: false` (no `\href`, `\includegraphics`, `\htmlClass`...),
  * a `maxExpand` limit against macro bombs, `maxSize` against huge boxes, HTML + MathML output (screen readers read the
  * MathML). Invalid TeX throws; the pipeline turns the error into an inline error and a `math-syntax` diagnostic.
  * Results are memoized per expression (the block cache covers unchanged blocks, this covers repeated formulas).
