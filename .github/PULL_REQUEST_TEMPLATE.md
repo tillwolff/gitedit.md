@@ -8,7 +8,7 @@
 
 ## Checklist
 
-- [ ] Branched from `develop`, and this pull request targets `develop`
+- [ ] Branched from `develop` as `increment/<topic>`, and this pull request targets `develop`
 - [ ] `pnpm typecheck`, `pnpm lint` and `pnpm test` pass (plus `pnpm e2e` for changes to the shell, app or services)
 - [ ] A bullet under `## Next` in `docs/RELEASE_NOTES.md` if users notice the change
 - [ ] Every commit is signed off (`git commit -s`), see [CONTRIBUTING.md](https://github.com/tillwolff/gitedit.md/blob/develop/CONTRIBUTING.md#license-and-sign-off)

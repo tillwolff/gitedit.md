@@ -1,4 +1,4 @@
-# The production release (D-47): runs when a pull request into stable (from beta or hotfix/*) is merged.
+# The production release (D-47): runs when a pull request into stable (from beta or increment/hotfix/*) is merged.
 # docs/RELEASING.md describes it.
 #
 #   1. Release commit: `chore(desktop): release <version>` on stable (pnpm release:commit: the version from "## Next" in

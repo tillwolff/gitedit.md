@@ -52,9 +52,16 @@ pnpm --filter @gitedit/drawio run fetch  # fetch + prune the pinned draw.io weba
 
 **Branches (git flow, D-41, D-47).** `develop` is the integration branch: start every feature branch from
 `origin/develop` and open its pull request against `develop`. Two release branches follow it, and merging into either
-releases: `beta` only receives pull requests from `develop`, `stable` only from `beta` (or a `hotfix/*` branch),
-and only the repository owner opens and merges them. A workflow closes every other pull request into `beta` or
-`stable`. There is no `main` branch.
+releases: `beta` only receives pull requests from `develop`, `stable` only from `beta` (or an `increment/hotfix/*`
+branch), and only the repository owner opens and merges them. A workflow closes every other pull request into `beta`
+or `stable`. There is no `main` branch.
+
+**Branch names (D-48).** Every branch other than `develop`, `beta` and `stable` is named `increment/<topic>`
+(lowercase, words joined by `-`, such as `increment/fix-safari-export`); a hotfix is `increment/hotfix/<topic>`. This
+applies to Claude too: if your session or tool suggests another name (such as `claude/...`), create and push
+`increment/<topic>` instead and open the pull request from it. A ruleset rejects pushes that create any other branch
+name, so a push to a `claude/...` or `feature/...` branch fails; only Dependabot's `dependabot/...` branches are
+exempt. Branches that already exist keep their names.
 
 **Releasing** (owner only; contributors never release). Releases run on GitHub Actions (D-47); the process, the
 repository settings it needs and what to do when a run fails are in [docs/RELEASING.md](docs/RELEASING.md). Two

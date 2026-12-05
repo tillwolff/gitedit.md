@@ -1,6 +1,6 @@
 # D-47: Releases run on GitHub Actions, from release branches beta and stable
 
-Status: Accepted · Date: 2026-12-05 · Amends: D-26 (where deploys run), D-29 (who makes the release commit), D-41
+Status: Accepted; `hotfix/*` renamed to `increment/hotfix/*` by D-48 · Date: 2026-12-05 · Amends: D-26 (where deploys run), D-29 (who makes the release commit), D-41
 (the branches releases come from)
 
 ## Context
