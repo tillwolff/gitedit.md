@@ -1,4 +1,4 @@
-# Every test suite (`pnpm test:all`) and a Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for
+# Every test suite (`pnpm test:all`, on Windows) and a Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for
 # the pull requests into beta and stable. Needs no secrets.
 name: Tests
 
@@ -20,25 +20,18 @@ permissions:
 jobs:
   test-all:
     name: Every test suite
-    runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    # Windows, the only platform GitEdit.md ships for: the tests meet Git for Windows, Windows paths
+    # and file locks, and the Electron tests a real desktop session (window buttons, focus).
+    runs-on: windows-2025
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Playwright's Chromium and the libraries it and Electron need
-        run: pnpm --filter @gitedit/e2e exec playwright install --with-deps chromium
-      - name: Let Electron's sandbox start (Ubuntu 24.04 restricts unprivileged user namespaces)
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: A virtual display with a window manager (the window tests maximize and restore)
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb fluxbox > /dev/null
-          Xvfb :99 -screen 0 1920x1080x24 > /dev/null 2>&1 &
-          sleep 2
-          DISPLAY=:99 fluxbox > /dev/null 2>&1 &
-          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+      - name: Playwright's Chromium
+        run: pnpm --filter @gitedit/e2e exec playwright install chromium
       - run: pnpm test:all
       # The Playwright traces, screenshots and error context of failed tests (no secrets: this job has none).
       - if: failure()
