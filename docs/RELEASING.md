@@ -110,12 +110,14 @@ in `apps/website/nginx/download.js`.
   `beta` would release a beta right away. Until the first beta and release bring the workflows to `beta` and `stable`,
   the Release branch guard does not run there (`pull_request_target` uses the base branch's copy), so close outside
   pull requests into them by hand.
-- **Environments** (Settings › Environments): `production`, deployment branch `stable` only, and `beta`,
-  deployment branch `beta` only. Secrets (all of them secrets, never variables: the repository's Actions logs are public, and
-  GitHub masks only secrets):
+- **Environments** (GitHub's Settings › Environments, not Railway's): `production`, deployment branch `stable` only,
+  and `beta`, deployment branch `beta` only. Secrets (all of them secrets, never variables: the repository's Actions
+  logs are public, and GitHub masks only secrets):
   - `RAILWAY_TOKEN` (both environments): a Railway project token for the GitEdit.md project (Railway › project
-    settings › Tokens). If it cannot reach the bucket, a workspace token as `RAILWAY_API_TOKEN` plus the project's ID
-    as `RAILWAY_PROJECT_ID`.
+    settings › Tokens), for its `production` environment. Railway has only that one environment: both channels
+    deploy there, the beta under `beta/` in the same bucket. The same token can go into both GitHub environments, or
+    one token each, to revoke them separately. If it cannot reach the bucket, a workspace token as
+    `RAILWAY_API_TOKEN` plus the project's ID as `RAILWAY_PROJECT_ID`.
   - `RELEASE_DEPLOY_KEY` (`production` only, never `beta`: it can bypass every branch's rulesets, and only the
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
