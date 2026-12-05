@@ -14,16 +14,16 @@ The repository follows git flow, simplified. There is no `main` branch; `develop
 | --- | --- | --- | --- |
 | `develop` | | `beta`, through the owner's pull request | Integration. Every change lands here first, through a pull request. |
 | `beta` | | `stable`, through the owner's pull request | The beta channel. It only receives the owner's pull requests from `develop`; merging one releases a beta. |
-| `stable` | | | The production channel (GitEdit.md). It only receives the owner's pull requests from `beta` (or `hotfix/*`); merging one releases it. |
-| feature branches (`feature/<topic>`, `claude/<name>`, ...) | `develop` | `develop`, through a pull request | One change each. |
-| `hotfix/<topic>` | `stable` | `stable`, through the owner's pull request | A fix released without what else is on `develop` and `beta`. The release merges it back into both. |
+| `stable` | | | The production channel (GitEdit.md). It only receives the owner's pull requests from `beta` (or `increment/hotfix/*`); merging one releases it. |
+| `increment/<topic>` | `develop` | `develop`, through a pull request | One change each. Every branch other than `develop`, `beta` and `stable` starts with `increment/` (D-48). |
+| `increment/hotfix/<topic>` | `stable` | `stable`, through the owner's pull request | A fix released without what else is on `develop` and `beta`. The release merges it back into both. |
 
 ```text
-feature/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (owner)──▶ stable ──Release workflow──▶ release commit,
-                     ▲                     │  ▲                     │          installers, website, tag
-                     │                     │  └─ stable merged back ─┤
-                     └─────────────────────┼──── stable merged back ─┘
-                          Beta release ◀───┘ (every merge into beta: GitEdit.md Beta, tag)
+increment/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (owner)──▶ stable ──Release workflow──▶ release commit,
+                       ▲                     │  ▲                     │          installers, website, tag
+                       │                     │  └─ stable merged back ─┤
+                       └─────────────────────┼──── stable merged back ─┘
+                            Beta release ◀───┘ (every merge into beta: GitEdit.md Beta, tag)
 ```
 
 Every release is tagged `v<version>` on the commit it shipped. A workflow (`release-guard.yml`) closes every pull
@@ -33,7 +33,7 @@ request into `beta` or `stable` that is not the owner's from the branch before i
 
 | | Production | Beta |
 | --- | --- | --- |
-| Ships from | `stable`, when a pull request from `beta` (or `hotfix/*`) is merged | `beta`, when a pull request from `develop` is merged |
+| Ships from | `stable`, when a pull request from `beta` (or `increment/hotfix/*`) is merged | `beta`, when a pull request from `develop` is merged |
 | Version | `x.y.z`, set by the release commit the Release workflow makes, from `## Next` | `x.y.z-beta.n`, computed, never committed: the minor after the production version, `n` counting up (`pnpm release:version beta`) |
 | Release notes | `docs/RELEASE_NOTES.md` (D-29), on the website's `/release-notes` and in the GitHub Release | none |
 | App | GitEdit.md (`md.gitedit.desktop`) | GitEdit.md Beta (`md.gitedit.desktop.beta`): a separate app with its own install folder, shortcuts, taskbar button and settings, so it installs next to GitEdit.md |
@@ -127,7 +127,9 @@ in `apps/website/nginx/download.js`.
   creations, updates and deletions, bypass: the owner and deploy keys; the `v*-beta.*` exclusion is needed, because
   `v*` alone also matches beta tags and would stop the workflow's token); beta tags `v*-beta.*` (restrict updates and
   deletions, block force pushes, bypass: the owner), so the Beta release workflow's own token can create a beta tag
-  but nobody else can move or delete one.
+  but nobody else can move or delete one; branch names (all branches, excluding `develop`, `beta`, `stable`,
+  `increment/**` and `dependabot/**`; "Restrict creations", no bypass), so every new branch is named `increment/...`
+  (D-48).
 - **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
   requests; once public, require approval for workflows from all external contributors.
 - After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `beta` for `beta`, from `stable`
@@ -147,7 +149,7 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
 
 ## When something goes wrong
 
-- **Beta or Release PR checks fail:** fix it in `develop` (or the `hotfix/*` branch) through a pull request and bring
+- **Beta or Release PR checks fail:** fix it in `develop` (or the `increment/hotfix/*` branch) through a pull request and bring
   it to `beta` with the next beta pull request; the checks run again on the open pull request.
 - **The Beta release workflow fails:** re-run the failed jobs. The version is computed again from the bucket, so a
   failed beta's number is used again.
@@ -167,4 +169,4 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
   Railway check.
 - **A release has a bad bug:** there is no rollback, because installed apps never update to an older version. Fix
-  forward: the next beta, or a patch through `hotfix/<topic>` into `stable`.
+  forward: the next beta, or a patch through `increment/hotfix/<topic>` into `stable`.

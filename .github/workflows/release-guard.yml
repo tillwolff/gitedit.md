@@ -1,7 +1,8 @@
 # Only the repository owner opens pull requests into the release branches (D-47): into beta only from develop, into
-# stable only from beta or a hotfix/* branch, both from this repository. GitHub cannot restrict who opens a pull
-# request per branch, so this closes every other one with a comment. `pull_request_target` runs this file as it is on
-# the base branch, with a token that may comment and close; it never checks out or runs anything from the pull request.
+# stable only from beta or an increment/hotfix/* branch (D-48), both from this repository. GitHub cannot restrict who
+# opens a pull request per branch, so this closes every other one with a comment. `pull_request_target` runs this file
+# as it is on the base branch, with a token that may comment and close; it never checks out or runs anything from the
+# pull request.
 name: Release branch guard
 
 on:
@@ -36,7 +37,7 @@ jobs:
           if [ "$AUTHOR" = "$OWNER" ] && [ "$HEAD_REPO" = "$REPO" ]; then
             case "$BASE_REF" in
               beta) [ "$HEAD_REF" = develop ] && allowed=true ;;
-              stable) { [ "$HEAD_REF" = beta ] || [[ "$HEAD_REF" == hotfix/* ]]; } && allowed=true ;;
+              stable) { [ "$HEAD_REF" = beta ] || [[ "$HEAD_REF" == increment/hotfix/* ]]; } && allowed=true ;;
             esac
           fi
           if [ "$allowed" = true ]; then
@@ -45,5 +46,5 @@ jobs:
           fi
           gh api "repos/$REPO/issues/$NUMBER/comments" --silent -f body="Thanks for your pull request! Changes go into \`develop\` first: \`beta\` and \`stable\` only receive releases, which the maintainer opens. Please open it again with \`develop\` as the base branch (see CONTRIBUTING.md). This pull request was closed automatically."
           gh api -X PATCH "repos/$REPO/pulls/$NUMBER" --silent -f state=closed
-          echo "::error::Closed: pull requests into beta come only from the owner's develop, into stable only from the owner's beta or hotfix/* branches."
+          echo "::error::Closed: pull requests into beta come only from the owner's develop, into stable only from the owner's beta or increment/hotfix/* branches."
           exit 1

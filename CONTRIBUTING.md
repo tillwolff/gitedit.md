@@ -212,7 +212,10 @@ A pull request with a change users notice adds a bullet under `## Next` (`### Ne
 
 ## Branches and releases
 
-Start every branch from `develop` and open its pull request against `develop` (git flow, D-41). Pull requests into
+Name every branch `increment/<topic>` (lowercase, words joined by `-`, such as `increment/fix-safari-export`), start
+it from `develop` and open its pull request against `develop` (git flow, D-41, D-48). Only `develop`, `beta` and
+`stable` have other names; a ruleset rejects pushes that create any other branch in this repository, and the
+maintainer's hotfixes are `increment/hotfix/<topic>`. Please use the same names in your fork. Pull requests into
 `develop` run no GitHub Actions: run `pnpm typecheck`, `pnpm lint` and `pnpm test` (or `pnpm test:all`) yourself
 before you open one; the maintainer's release pull requests run every suite. The release branches `beta` and `stable` only
 receive the maintainer's release pull requests (`develop` into `beta`, `beta` into `stable`); a pull request into
