@@ -229,7 +229,9 @@ test('another app changes the open diagram: it loads at once with a note; a page
   await eventually(() => expect(cells(readFileSync(file(), 'utf8'))).toBeGreaterThan(cells(written)));
   await editor().getByRole('button', { name: 'Close' }).click();
   await expect(editor()).toBeHidden();
-  expect(unexpectedErrors(l.errors)).toEqual([]);
+  // The page under the editor shows the diagram's image: while the file was deleted, loading it again found nothing.
+  const deletedImage = /^Failed to load resource: .* 404 .*\/worktree\/docs\/architecture\/diagrams\/overview\.drawio\.svg\?v=/;
+  expect(unexpectedErrors(l.errors).filter((e) => !deletedImage.test(e))).toEqual([]);
 });
 
 test('an edit not written yet meets another app’s change: other shapes combine on their own, the same shapes ask in the Two versions window (D-38)', async () => {
