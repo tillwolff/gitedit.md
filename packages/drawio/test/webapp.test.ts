@@ -4,7 +4,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { FETCH_COMMAND, checkoutCommit, checkoutGaps, checkoutGapsIn, checkoutProblem } from '../scripts/webapp.mjs';
+import {
+  FETCH_COMMAND,
+  LIBAVOID_BUNDLE,
+  LIBAVOID_FILE,
+  checkoutCommit,
+  checkoutGaps,
+  checkoutGapsIn,
+  checkoutProblem,
+  replaceLibavoid,
+  webappDir,
+} from '../scripts/webapp.mjs';
 
 // Regression: a checkout under a deep worktree path left three files over Windows' MAX_PATH unwritten, git exited 0,
 // and the pruned tree (2,789 instead of 2,792 files) was recorded as the pinned manifest.
@@ -176,5 +186,82 @@ describe('checkoutCommit: byte for byte, whatever the git configuration (real gi
 describe('FETCH_COMMAND', () => {
   it('uses "run": "pnpm fetch" is a built-in that rejects --update-manifest', () => {
     expect(FETCH_COMMAND).toBe('pnpm --filter @gitedit/drawio run fetch');
+  });
+});
+
+// LGPL-2.1 section 6: the app can be built with the user's own libavoid (GITEDIT_LIBAVOID in apps/desktop/scripts/build.mjs).
+describe('replaceLibavoid', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  /** A webapp folder shaped like draw.io's: libavoid on its own and joined into the extensions bundle. */
+  function webapp(bundle: (libavoid: string) => string) {
+    const dir = mkdtempSync(join(tmpdir(), 'gitedit-libavoid-'));
+    made.push(dir);
+    const libavoid = 'var initAvoidModule=(()=>{/* JGraph build */})();\n(function(){window.Avoid={}})();\n';
+    mkdirSync(join(dir, 'js', 'libavoid-js'), { recursive: true });
+    writeFileSync(join(dir, LIBAVOID_FILE), libavoid);
+    writeFileSync(join(dir, LIBAVOID_BUNDLE), bundle(libavoid));
+    return dir;
+  }
+
+  it("puts the user's script in place of draw.io's, in the bundle and in the file", async () => {
+    const dir = webapp((l) => `Bridge.init();\n${l}/*\n * libavoid-routing.js */\nvar AvoidRouting={};`);
+    await replaceLibavoid(dir, 'window.Avoid = myOwnBuild()\n');
+    expect(readFileSync(join(dir, LIBAVOID_BUNDLE), 'utf8')).toBe(
+      'Bridge.init();\nwindow.Avoid = myOwnBuild()\n;\n/*\n * libavoid-routing.js */\nvar AvoidRouting={};',
+    );
+    expect(readFileSync(join(dir, LIBAVOID_FILE), 'utf8')).toBe('window.Avoid = myOwnBuild()\n;\n');
+  });
+
+  it("fails when the bundle does not hold draw.io's libavoid exactly once", async () => {
+    await expect(
+      replaceLibavoid(
+        webapp(() => 'Bridge.init();'),
+        'window.Avoid={}',
+      ),
+    ).rejects.toThrow(/exactly once/);
+    await expect(
+      replaceLibavoid(
+        webapp((l) => l + l),
+        'window.Avoid={}',
+      ),
+    ).rejects.toThrow(/exactly once/);
+  });
+
+  it('keeps the bundle code after a script that ends in a comment or has CRLF line endings', async () => {
+    const dir = webapp((l) => `Bridge.init();\n${l}var AvoidRouting={};`);
+    await replaceLibavoid(dir, 'window.Avoid = own();\r\n// built by me\r\n');
+    const bundle = readFileSync(join(dir, LIBAVOID_BUNDLE), 'utf8');
+    // The newline after draw.io's libavoid stays, so the comment cannot swallow the next part of the bundle.
+    expect(bundle).toBe('Bridge.init();\nwindow.Avoid = own();\r\n// built by me\n;\nvar AvoidRouting={};');
+  });
+
+  // After a draw.io pin update: the bundle draw.io loads must still hold libavoid.min.js exactly once.
+  const vendor = webappDir();
+  it.skipIf(!existsSync(join(vendor, LIBAVOID_BUNDLE)))('works on the pinned draw.io webapp', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gitedit-libavoid-real-'));
+    made.push(dir);
+    mkdirSync(join(dir, 'js', 'libavoid-js'), { recursive: true });
+    for (const rel of [LIBAVOID_FILE, LIBAVOID_BUNDLE]) writeFileSync(join(dir, rel), readFileSync(join(vendor, rel)));
+    const before = readFileSync(join(dir, LIBAVOID_BUNDLE), 'utf8');
+    await replaceLibavoid(dir, 'window.Avoid = { own: true };');
+    const after = readFileSync(join(dir, LIBAVOID_BUNDLE), 'utf8');
+    expect(after).toContain('window.Avoid = { own: true };');
+    expect(after).not.toContain('var initAvoidModule=');
+    // Everything around libavoid stays: draw.io's code before it and the routing core after it.
+    expect(after.startsWith(before.slice(0, 2000))).toBe(true);
+    expect(after.endsWith(before.slice(-2000))).toBe(true);
+  });
+
+  it('refuses an empty script', async () => {
+    await expect(
+      replaceLibavoid(
+        webapp((l) => l),
+        '  \n',
+      ),
+    ).rejects.toThrow(/empty/);
   });
 });

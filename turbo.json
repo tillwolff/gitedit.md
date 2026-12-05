@@ -5,6 +5,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": ["GITEDIT_LIBAVOID"],
       "outputs": ["dist/**", "release/**"]
     },
     "typecheck": {

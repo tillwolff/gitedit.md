@@ -26,7 +26,7 @@ export function appAttributions(): Attribution[] {
     },
     {
       subject: 'Diagram editor',
-      text: 'draw.io (jgraph/drawio 32.6.1) by JGraph Ltd, bundled unmodified apart from pruning. Includes libavoid (Adaptagrams, LGPL-2.1, source code at https://github.com/mjwybrow/adaptagrams), templates (CC BY 4.0, © JGraph Ltd) and shape libraries under their own terms (stencils/LICENSE, img/LICENSE in the bundled webapp).',
+      text: 'draw.io (jgraph/drawio 32.6.1) by JGraph Ltd, bundled unmodified apart from pruning. Includes libavoid for edge routing (Adaptagrams, LGPL-2.1; you may build the app with your own version: THIRD-PARTY-NOTICES.txt says where its source code is and how), templates (CC BY 4.0, © JGraph Ltd) and shape libraries under their own terms (stencils/LICENSE, img/LICENSE in resources/licenses/drawio).',
       license: 'Apache-2.0',
       url: 'https://github.com/jgraph/drawio/blob/v32.6.1/LICENSE',
     },

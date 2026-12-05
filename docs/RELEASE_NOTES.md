@@ -21,6 +21,7 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Help › About** shows GitEdit.md's open source license, the GNU AGPL 3.0, and links to its source code.
 - Mention files in the chat: type **@** to pick a page, folder or other file, or **#** to pick a section of the open
   page by its heading. What you pick goes with your message, so the agent can answer from it right away.
 - Right-click selected text in Read or Edit and choose **Add to chat**. The selection shows as a tag above the message
@@ -96,6 +97,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - Typing, spaces and deleting in very long paragraphs, also ones full of links and bold, respond at once again.
 - **Help › About** links the privacy policy and says where the license texts of the open source software GitEdit.md
   includes are: they now all ship with the app, in its `resources/licenses` folder.
+- The diagram editor's license texts now ship with the app too, with a note on where to get the source code of its
+  parts.
 
 ### Fixed
 
