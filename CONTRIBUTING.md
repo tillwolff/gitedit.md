@@ -42,7 +42,7 @@ no build step between packages.
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
 | `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`; lists every failure (`--bail`, `--only lint,test`) |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
-| `pnpm ship:beta` / `pnpm ship:production` | releases a channel from this machine (D-26, D-41): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
+| `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); run whole from a maintainer's machine, it is the fallback. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
 
 Playwright needs its Chromium once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
 
@@ -206,17 +206,19 @@ have the right to submit it. Sign off every commit with `git commit -s`, which a
 
 [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) is for end users and feeds the website's release notes page (D-29).
 A pull request with a change users notice adds a bullet under `## Next` (`### New`, `### Improved`, `### Fixed` or
-`### Security`), in plain words and without requirement IDs or internals. A production release
-(`chore(desktop): release x.y.z`, on its `release/x.y.z` branch before `pnpm ship:production`) bumps
-`apps/desktop/package.json`, renames `## Next` to `## x.y.z (YYYY-MM-DD)` and adds a new, empty `## Next` above it.
-Betas have no release notes. The format is described at the top of the file.
+`### Security`), in plain words and without requirement IDs or internals. Leave `## Next` and the version in
+`apps/desktop/package.json` as they are: the release workflow renames `## Next` to the new version when it releases
+(D-47). Betas have no release notes. The format is described at the top of the file.
 
 ## Branches and releases
 
-Start every branch from `develop` and open its pull request against `develop`; `main` only receives release branches
-(git flow, D-41). Beta releases are made from `develop`, production releases through a `release/<version>` branch into
-`main`. Releases are made by the maintainer from their own machine and need a Railway login; contributors never need
-one. [docs/RELEASING.md](docs/RELEASING.md) has the steps.
+Start every branch from `develop` and open its pull request against `develop` (git flow, D-41). Pull requests into
+`develop` run no GitHub Actions: run `pnpm typecheck`, `pnpm lint` and `pnpm test` (or `pnpm test:all`) yourself
+before you open one; the maintainer's release pull requests run every suite. The release branches `beta` and `stable` only
+receive the maintainer's release pull requests (`develop` into `beta`, `beta` into `stable`); a pull request into
+either from anyone else is closed automatically. Releases run on GitHub
+Actions (D-47) and are started by the maintainer; contributors never need access to them.
+[docs/RELEASING.md](docs/RELEASING.md) describes the process.
 
 ## Deferred (not part of the MVP)
 

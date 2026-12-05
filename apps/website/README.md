@@ -105,7 +105,7 @@ match, and that the keys are the names electron-builder writes.
 ## Beta
 
 The beta (D-41, [docs/RELEASING.md](../../docs/RELEASING.md)) is a separate app, GitEdit.md Beta, released from
-`develop` with versions like `0.12.0-beta.3`. The download section offers it in a Beta box under the download list
+the `beta` branch with versions like `0.12.0-beta.3`. The download section offers it in a Beta box under the download list
 (`<!-- beta -->` in `index.html`, filled by `renderBeta()` in `vite.config.ts`): one row per published beta build with
 its version and size, each linked to `/download/beta/<platform>`. Without a published beta the box is left out;
 without a manifest (`pnpm dev:website`) every platform is offered, without versions. The release notes page lists
@@ -249,13 +249,16 @@ Railway builds.
 
 ## Deploy
 
-`pnpm ship` from the repository root releases one channel from this machine (D-26, D-41; there is no CI and pushes to
-GitHub deploy nothing). The release process around it, branches and versions included, is
-[docs/RELEASING.md](../../docs/RELEASING.md).
+`pnpm ship` from the repository root releases one channel (D-26, D-41, D-47). Releases run on GitHub Actions, which
+call it in two halves: `--build-only --out <dir>` builds the installers on a Windows runner without credentials,
+`--from <dir>` publishes them with the Railway token (steps 3 and 5 to 8 below; the update info and blockmaps are
+recomputed from the installers first, so a code-signed installer still updates). Run whole on a maintainer's machine,
+it does everything, as the fallback. Pushes to GitHub deploy nothing by themselves. The release process around it,
+branches and versions included, is [docs/RELEASING.md](../../docs/RELEASING.md).
 
 ```sh
-pnpm ship:production      # = pnpm ship --channel production, from release/<version> or main
-pnpm ship:beta            # = pnpm ship --channel beta, from beta/<version> or develop
+pnpm ship:production      # = pnpm ship --channel production, from stable (fallback; releases run on GitHub Actions, D-47)
+pnpm ship:beta            # = pnpm ship --channel beta, from beta
 pnpm ship:beta --dry-run  # everything that does not change Railway (plan instead of apply, no upload, no deploy, no tag)
 pnpm ship:beta --skip-checks   # without the test suites
 pnpm ship:beta --allow-dirty   # with uncommitted changes (deployed as they are, not tagged)
@@ -264,8 +267,7 @@ pnpm ship:beta --any-branch    # from another branch than the channel's
 
 1. Preflight: the Railway CLI is installed, logged in and linked; the version: production's from
    `apps/desktop/package.json`, which `docs/RELEASE_NOTES.md` must have a section for (D-29; warns when `## Next`
-   still has entries), the beta's from its branch name (`beta/0.12.0-beta.3`) or the next beta after the published
-   ones; neither older than the newest published version of the channel; the branch matches the channel and the
+   still has entries), the beta's from `--version` or the next beta after the published ones; neither older than the newest published version of the channel; the branch matches the channel and the
    working tree is clean (a dry run only warns).
 2. Checks: every suite of `pnpm test:all` (`format:check`, `typecheck`, `lint`, `test`, `e2e`, the `@gitedit/ui` and
    `@gitedit/editor` Playwright suites), unless they all passed on this commit with a clean working tree.

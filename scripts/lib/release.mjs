@@ -25,8 +25,8 @@ export function isChannelVersion(channel, version) {
  */
 export const MANIFEST_KEYS = { production: 'downloads.json', beta: 'beta/downloads.json' };
 
-/** The branch each channel ships from, besides its release branches: develop for the beta, main for production. */
-export const BASE_BRANCHES = { production: 'main', beta: 'develop' };
+/** The branch each channel ships from (D-47): beta for the beta, stable for production. */
+export const BASE_BRANCHES = { production: 'stable', beta: 'beta' };
 
 /** The release branch of a version: `release/0.11.0`, `beta/0.12.0-beta.3` (docs/RELEASING.md). */
 export function releaseBranch(channel, version) {
@@ -41,8 +41,8 @@ export function versionOfBranch(channel, branch) {
 }
 
 /**
- * Why `branch` must not ship `version` to `channel`, or `null`: production ships from `release/<version>` (or `main`),
- * the beta from `beta/<version>` (or `develop`), never from a feature branch.
+ * Why `branch` must not ship `version` to `channel`, or `null`: production ships from `stable` (or `release/<version>`),
+ * the beta from `beta` (or `beta/<version>`), never from a feature branch.
  */
 export function branchProblem(channel, branch, version) {
   if (branch === releaseBranch(channel, version) || branch === BASE_BRANCHES[channel]) return null;

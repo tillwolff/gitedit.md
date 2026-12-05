@@ -7,7 +7,7 @@
 // Prints the version on the last line, so `$(pnpm -s release:version beta | tail -1)` is just the version.
 
 import { bucketCredentials, hasBucket, railwayProject, readManifest } from './lib/railway.mjs';
-import { CHANNELS, compareVersions, nextBetaVersion, releaseBranch } from './lib/release.mjs';
+import { CHANNELS, compareVersions, nextBetaVersion } from './lib/release.mjs';
 import { checkNode, desktopVersion, git, runMain } from './lib/run.mjs';
 
 runMain('release:version', async () => {
@@ -22,7 +22,7 @@ runMain('release:version', async () => {
     // Tags of betas shipped from other machines count too (`pnpm ship` tags every release).
     const tags = (await git(['tag', '--list', 'v*-beta.*'])).split('\n').map((tag) => tag.replace(/^v/, ''));
     const version = nextBetaVersion(production, [...published, ...tags]);
-    console.log(`[release:version] newest published beta: ${published.at(-1) ?? 'none'}; next: ${version} on ${releaseBranch('beta', version)}`);
+    console.log(`[release:version] newest published beta: ${published.at(-1) ?? 'none'}; next: ${version}`);
     console.log(version);
     return;
   }

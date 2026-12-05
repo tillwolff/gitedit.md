@@ -24,6 +24,8 @@
     "ship": "node scripts/ship.mjs",
     "ship:beta": "node scripts/ship.mjs --channel beta",
     "ship:production": "node scripts/ship.mjs --channel production",
+    "release:commit": "node scripts/release-commit.mjs",
+    "railway:check": "node scripts/railway-check.mjs",
     "postinstall": "node scripts/ensure-electron.mjs && node scripts/ensure-dictionaries.mjs"
   },
   "devDependencies": {

@@ -43,31 +43,47 @@ pnpm e2e                         # builds desktop, then Playwright web + electro
 pnpm e2e:web / pnpm e2e:electron
 pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, Playwright (e2e, ui, editor); --bail, --only a,b
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
-pnpm release:version beta        # the next beta's version and branch name (reads the bucket); `production`: the newest published
-pnpm ship:beta / pnpm ship:production  # release a channel from this machine (D-26, D-41; docs/RELEASING.md); --dry-run changes nothing
+pnpm release:commit plan         # what the next production release does and its version (from ## Next); `apply` writes the release commit's changes
+pnpm release:version beta        # the next beta's version (reads the bucket); `production`: the newest published
+pnpm ship:beta / pnpm ship:production  # release a channel from this machine: the fallback, releases run on GitHub Actions (D-47); --dry-run changes nothing
+pnpm railway:check               # whether the Railway login or token reaches everything `pnpm ship` needs, changing nothing
 pnpm --filter @gitedit/drawio run fetch  # fetch + prune the pinned draw.io webapp into packages/drawio/vendor (build/dev do it too)
 ```
 
-**Branches (git flow, D-41).** `develop` is the integration branch: start every feature branch from `origin/develop`
-and open its pull request against `develop`, never `main`. `main` is production and only receives release branches
-through a pull request. Releases are `beta/<version>` and `release/<version>` branches from `develop`.
+**Branches (git flow, D-41, D-47).** `develop` is the integration branch: start every feature branch from
+`origin/develop` and open its pull request against `develop`. Two release branches follow it, and merging into either
+releases: `beta` only receives pull requests from `develop`, `stable` only from `beta` (or a `hotfix/*` branch),
+and only the repository owner opens and merges them. A workflow closes every other pull request into `beta` or
+`stable`. There is no `main` branch.
 
-**Releasing** (maintainer only; contributors never need Railway). There is no CI and pushes deploy nothing; releases
-run on the maintainer's machine, by
-[docs/RELEASING.md](docs/RELEASING.md), which has the exact commands. Two channels: production (GitEdit.md, `x.y.z`,
-from `main`) and beta (GitEdit.md Beta, a separate app that installs next to it, `x.y.z-beta.n`, from `develop`),
-each with its own update feed. Only the Windows installer and the website are released.
-- **"Do a beta release"**: `pnpm release:version beta`, then a `beta/<version>` branch from the latest `origin/develop`;
-  `pnpm test:all` and fix every failure on the branch (one commit per fix, with a regression test) until it passes;
-  `pnpm ship:beta` (builds, deploys, smoke-tests, tags `v<version>`); then merge the branch into `develop` (`--no-ff`)
-  and push `develop` with the tag. No release notes and no version commit for a beta.
-- **"Do a production release"**: decide the version from `## Next` in the release notes (minor for New or Improved,
-  patch for fixes only), a `release/<version>` branch from the latest `origin/develop`; `pnpm test:all` and fix on the
-  branch until it passes; `pnpm build:installer`; the release commit (below); `pnpm ship:production`; then merge the
-  branch into `develop`, push `develop` with the tag, push the branch and open a pull request from it to `main`.
-- `pnpm ship` needs the channel, refuses another branch than the channel's or uncommitted changes, runs `pnpm test:all`
-  unless it already passed on that commit, and needs a Railway login and a linked project (`railway login`,
-  `railway link`). Every deploy builds the website from the branch it ships. Details: `apps/website/README.md` "Deploy".
+**Releasing** (owner only; contributors never release). Releases run on GitHub Actions (D-47); the process, the
+repository settings it needs and what to do when a run fails are in [docs/RELEASING.md](docs/RELEASING.md). Two
+channels: production (GitEdit.md, `x.y.z`, from `stable`) and beta (GitEdit.md Beta, a separate app that installs
+next to it, `x.y.z-beta.n`, from `beta`), each with its own update feed. Only the Windows installer and the website are
+released.
+- **Beta:** the owner opens a pull request from `develop` into `beta`. "Beta PR checks" runs every test suite and a
+  Windows installer build; "Ready for beta" is the required check. Merging it starts the Beta release workflow: the next
+  beta version (from the bucket), build, publish, tag. No release notes and no version commit.
+- **Production:** the owner opens a pull request from `beta` into `stable`. "Release PR checks" runs every test
+  suite, a Windows installer build and the release check; "Ready to release" is the required check. Merging it starts
+  the Release workflow: the release commit on `stable` (`chore(desktop): release <version>`, made by
+  `pnpm release:commit`, never by hand), `stable` merged back into `beta` and `develop`, the installer built on
+  Windows, the upload and website deploy, the tag and the GitHub Release.
+- **"Do a release" from a chat** means: check that the source branch is ready (`pnpm test:all`; for production also
+  `pnpm release:commit plan` shows the expected version and `## Next` reads well) and tell the owner to open the pull
+  request (`develop` into `beta` for a beta, `beta` into `stable` for production). Claude never opens pull requests
+  into `beta` or `stable`, never pushes to `develop`, `beta` or `stable` and never creates `v*` tags; the
+  workflows do that.
+- **Workflows** (`.github/workflows/`), none of them on pull requests into `develop`: `beta-pr.yml`, `release-pr.yml`
+  and `tests.yml` (pull requests into `beta` and `stable`), `release-guard.yml`, `beta.yml` (push to `beta`),
+  `release.yml` (push to `stable`), `railway-check.yml`. Actions are pinned by
+  commit SHA with the version in a comment (Dependabot updates them); jobs ask only for the permissions they need;
+  secrets live in the `production` and `beta` environments and go only to the steps that need them. Never echo a
+  secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
+  out or run a pull request's code in a `pull_request_target` workflow.
+- **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project
+  (docs/RELEASING.md "Releasing from a machine"). `pnpm ship` refuses another branch than the channel's or
+  uncommitted changes, and runs `pnpm test:all` unless it already passed on that commit.
 
 **Release notes** (`docs/RELEASE_NOTES.md`, D-29). They are for end users: the website's `/release-notes` page is
 built from that file.
@@ -75,10 +91,10 @@ built from that file.
   `### Security`. Write what users can do now or what works better, in the app's words. Leave out requirement and
   decision IDs, package or function names, git internals and KB/ms figures. Refactoring, tests, build, deploy, docs
   and website changes get no entry.
-- A production release makes one `chore(desktop): release x.y.z` commit on its `release/x.y.z` branch: bump
-  `apps/desktop/package.json`, rename `## Next` to `## x.y.z (YYYY-MM-DD)`, add a new, empty `## Next` above it, then
-  `pnpm ship:production`. The website tests and the `pnpm ship` preflight fail when the desktop version has no section.
-  Betas have no release notes; their changes stay under `## Next` until the production release.
+- The Release workflow makes the release commit on `stable` (`pnpm release:commit apply`): the version from `## Next`
+  (a minor for New or Improved, a patch for Fixed or Security only), `## Next` renamed to `## x.y.z (YYYY-MM-DD)`, a
+  new, empty `## Next` above it. Never rename `## Next` or bump `apps/desktop/package.json` in a pull request. Betas
+  have no release notes; their changes stay under `## Next` until the production release.
 - Only the subset described at the top of the file renders (one summary paragraph, `- ` items, `code`, **bold**,
   https links); the website build rejects anything else.
 
