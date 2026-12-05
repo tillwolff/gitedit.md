@@ -456,6 +456,9 @@ How to keep it (CLAUDE.md "Release notes"):
 - While you are signed in to GitHub, GitEdit.md gives your GitHub sign-in only to github.com itself. A repository
   address made to look like github.com can no longer get it without asking you, also with an older git.
 - Update checks no longer send an ID of your installation, and the ID that earlier versions saved on your computer is removed.
+- GitEdit.md comes with the latest security fixes of the browser engine it runs on, including no longer trusting
+  certificates from a certificate authority whose certificates were compromised, and it cleans HTML in pages and Mermaid diagrams more
+  strictly, closing several ways unsafe content could slip through.
 
 ## 0.10.1 (2026-10-20)
 
