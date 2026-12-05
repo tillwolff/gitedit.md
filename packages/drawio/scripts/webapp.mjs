@@ -310,8 +310,9 @@ export async function replaceLibavoid(dir, script) {
   }
   const own = script.trim();
   if (!own) throw new Error('The replacement libavoid script is empty.');
-  // `;` keeps a script that ends without one from running into the next part of the bundle.
-  const replacement = own.endsWith(';') ? own : `${own};`;
+  // `;` keeps a script that ends without one from running into the next part of the bundle; the newline before it ends
+  // a last line that is a `//` comment.
+  const replacement = own.endsWith(';') ? own : `${own}\n;`;
   await writeFile(bundleFile, bundle.slice(0, at) + replacement + bundle.slice(at + original.length));
   await writeFile(join(dir, ...LIBAVOID_FILE.split('/')), `${replacement}\n`);
 }

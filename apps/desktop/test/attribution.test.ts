@@ -35,3 +35,13 @@ describe('build/ATTRIBUTION.txt: the borrowed marks (D-42)', () => {
     expect(await notices()).not.toContain('Jason Long');
   });
 });
+
+describe('Help > About: the copyright line (AGPL-3.0 section 5(d), D-46)', () => {
+  it('is the copyright electron-builder writes into the app', async () => {
+    const builder = await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8');
+    const about = await readFile(new URL('../../../packages/app/src/dialogs/repo/AboutDialog.tsx', import.meta.url), 'utf8');
+    const copyright = /^copyright: (.+)$/m.exec(builder)?.[1];
+    expect(copyright).toMatch(/^Copyright © \d{4} /);
+    expect(about).toContain(`export const COPYRIGHT = '${copyright}.';`);
+  });
+});
