@@ -14,9 +14,10 @@ default names start with `claude/`.
 
 - Every branch other than `develop`, `beta` and `stable` is named `increment/<topic>`. A hotfix (D-47) is
   `increment/hotfix/<topic>`; the Release branch guard and the Release PR checks accept it instead of `hotfix/*`.
-- A branch ruleset targets all branches except `develop`, `beta`, `stable`, `increment/**` and `dependabot/**`, with
-  "Restrict creations" and no bypass, not even the owner's: Claude pushes as the owner, so an owner bypass would let
-  Claude's branches through.
+- A branch ruleset ("Branch names: increment/ only") targets all branches except `develop`, `beta`, `stable`,
+  `increment/**`, `increment/**/*`, `dependabot/**` and `dependabot/**/*` (GitHub's `**` stops at a `/`, so the
+  `/**/*` patterns are needed for names with more than one `/`), with "Restrict creations" and no bypass, not even the
+  owner's: Claude pushes as the owner, so an owner bypass would let Claude's branches through.
 - Dependabot is exempt because GitHub fixes its `dependabot/...` prefix.
 - CLAUDE.md tells Claude to create and push `increment/<topic>` even when its session suggests another name.
 

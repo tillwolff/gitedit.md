@@ -128,8 +128,9 @@ in `apps/website/nginx/download.js`.
   `v*` alone also matches beta tags and would stop the workflow's token); beta tags `v*-beta.*` (restrict updates and
   deletions, block force pushes, bypass: the owner), so the Beta release workflow's own token can create a beta tag
   but nobody else can move or delete one; branch names (all branches, excluding `develop`, `beta`, `stable`,
-  `increment/**` and `dependabot/**`; "Restrict creations", no bypass), so every new branch is named `increment/...`
-  (D-48).
+  `increment/**`, `increment/**/*`, `dependabot/**` and `dependabot/**/*`; "Restrict creations", no bypass), so every
+  new branch is named `increment/...` (D-48). GitHub's `**` stops at a `/`, so `increment/**` alone would not exclude
+  `increment/hotfix/<topic>`, nor `dependabot/**` Dependabot's `dependabot/github_actions/...` branches.
 - **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
   requests; once public, require approval for workflows from all external contributors.
 - After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `beta` for `beta`, from `stable`
