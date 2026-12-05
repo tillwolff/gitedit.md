@@ -30,7 +30,7 @@ What the design has to keep:
   with a comment, because GitHub cannot restrict who opens a pull request per branch; "Restrict updates" on both lets
   only the owner and the deploy key update them.
 - **The pull request runs the release's tests.** "Beta PR checks" (`beta-pr.yml`) runs every test suite
-  (`pnpm test:all`, the Electron tests under Xvfb with a window manager) and a Windows installer build, required check
+  (`pnpm test:all` on a Windows runner, the platform GitEdit.md ships for) and a Windows installer build, required check
   "Ready for beta". "Release PR checks" (`release-pr.yml`) runs the same and the release check, required check "Ready
   to release". Their jobs start only for the owner's pull requests from the allowed branches.
 - **A beta is released on every merge into `beta`** (`beta.yml`): the next beta version from the bucket, the build,
