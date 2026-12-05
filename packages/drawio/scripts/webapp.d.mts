@@ -32,3 +32,10 @@ export function checkoutCommit(
   cache: string,
   log?: (message: string) => void,
 ): Promise<void>;
+/** libavoid's script in the webapp (LGPL-2.1), and the bundle draw.io loads it from. */
+export const LIBAVOID_FILE: string;
+export const LIBAVOID_BUNDLE: string;
+/** The webapp's licence files, also shipped as plain files next to the installed app. */
+export const WEBAPP_LICENCE_FILES: readonly string[];
+/** Puts the user's own libavoid build in place of the bundled one in a copy of the webapp (LGPL-2.1 section 6). */
+export function replaceLibavoid(dir: string, script: string): Promise<void>;

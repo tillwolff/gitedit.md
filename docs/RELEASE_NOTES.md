@@ -96,6 +96,9 @@ How to keep it (CLAUDE.md "Release notes"):
 - Typing, spaces and deleting in very long paragraphs, also ones full of links and bold, respond at once again.
 - **Help › About** links the privacy policy and says where the license texts of the open source software GitEdit.md
   includes are: they now all ship with the app, in its `resources/licenses` folder.
+- **Help › About** shows GitEdit.md's open source license, the GNU AGPL 3.0, and links to its source code.
+- The diagram editor's license texts now ship with the app too, and its notice explains how to get the source code of
+  the edge-routing library (libavoid) and build GitEdit.md with your own version of it.
 
 ### Fixed
 

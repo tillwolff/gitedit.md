@@ -270,3 +270,48 @@ async function fetchWebapp(pin, dir, o) {
   await rename(tmp, dir);
   await stat(dir);
 }
+
+/**
+ * libavoid (Adaptagrams, LGPL-2.1), draw.io's orthogonal edge router, as JGraph builds it: one script that sets
+ * `window.Avoid`. draw.io loads it from {@link LIBAVOID_BUNDLE}, which holds this file byte for byte; the file itself
+ * ships too but is not loaded. Paths are relative to the webapp folder.
+ */
+export const LIBAVOID_FILE = 'js/libavoid-js/libavoid.min.js';
+/** The bundle draw.io loads, with libavoid concatenated into it (draw.io's `etc/build/github-build.xml`). */
+export const LIBAVOID_BUNDLE = 'js/extensions.min.js';
+
+/**
+ * The licence files of the bundled webapp, relative to its folder: they also ship as plain files next to the
+ * installed app (resources/licenses/drawio), because the webapp itself is packed into app.asar.
+ */
+export const WEBAPP_LICENCE_FILES = [
+  'LICENSE.drawio.txt',
+  'js/libavoid-js/LICENSE',
+  'js/libavoid-js/README.md',
+  'templates/LICENSE',
+  'stencils/LICENSE',
+  'img/LICENSE',
+];
+
+/**
+ * Puts the user's own build of libavoid in place of the bundled one in a copy of the webapp (`dir`, e.g. the desktop
+ * build's dist/drawio), so the app can be built with a changed libavoid (LGPL-2.1 section 6; the build's
+ * `GITEDIT_LIBAVOID`). `script` is the replacement for {@link LIBAVOID_FILE}: a plain script that sets `window.Avoid`
+ * the way JGraph's build does. Replaces the file and its copy inside {@link LIBAVOID_BUNDLE}; fails when the bundle
+ * does not hold the file exactly once (another draw.io build), so a changed libavoid is never silently left out.
+ */
+export async function replaceLibavoid(dir, script) {
+  const original = (await readFile(join(dir, ...LIBAVOID_FILE.split('/')), 'utf8')).trim();
+  const bundleFile = join(dir, ...LIBAVOID_BUNDLE.split('/'));
+  const bundle = await readFile(bundleFile, 'utf8');
+  const at = original ? bundle.indexOf(original) : -1;
+  if (at < 0 || bundle.indexOf(original, at + 1) >= 0) {
+    throw new Error(`${LIBAVOID_BUNDLE} does not hold ${LIBAVOID_FILE} exactly once; replace libavoid by hand in this draw.io version.`);
+  }
+  const own = script.trim();
+  if (!own) throw new Error('The replacement libavoid script is empty.');
+  // `;` keeps a script that ends without one from running into the next part of the bundle.
+  const replacement = own.endsWith(';') ? own : `${own};`;
+  await writeFile(bundleFile, bundle.slice(0, at) + replacement + bundle.slice(at + original.length));
+  await writeFile(join(dir, ...LIBAVOID_FILE.split('/')), `${replacement}\n`);
+}

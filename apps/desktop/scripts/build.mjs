@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// Where the build was started (pnpm's INIT_CWD), for a relative GITEDIT_LIBAVOID path.
+const startDir = process.env.INIT_CWD ?? process.cwd();
 process.chdir(root);
 const mode = process.env.NODE_ENV === 'development' ? 'development' : 'production';
 const { nodeBundleConfig } = await import('../vite.node.config.ts');
@@ -41,11 +43,19 @@ console.log('[build] render sandbox ok');
 // The Word and PowerPoint viewer (D-40): framed and spoken to by the packaged app origin only.
 results.push(await build(viewerViteConfig({ outDir: resolve(root, 'dist/office-viewer'), appOrigins: ['app://gitedit'], mode })));
 console.log('[build] office viewer ok');
-const { ensureWebapp } = await import('@gitedit/drawio/webapp');
+const { ensureWebapp, replaceLibavoid, WEBAPP_LICENCE_FILES } = await import('@gitedit/drawio/webapp');
 const drawio = await ensureWebapp();
 await rm(resolve(root, 'dist/drawio'), { recursive: true, force: true });
 await cp(drawio, resolve(root, 'dist/drawio'), { recursive: true, filter: (src) => !src.endsWith('.gitedit-manifest.json') });
 console.log('[build] draw.io webapp ok');
+// libavoid (LGPL-2.1) inside draw.io: GITEDIT_LIBAVOID=<script> builds the app with the user's own libavoid in place of
+// JGraph's build (section 6; the steps are in build/THIRD-PARTY-NOTICES-HEADER.txt). The installed app cannot be
+// patched instead: its fuses refuse a changed app.asar.
+if (process.env.GITEDIT_LIBAVOID) {
+  const own = resolve(startDir, process.env.GITEDIT_LIBAVOID);
+  await replaceLibavoid(resolve(root, 'dist/drawio'), await readFile(own, 'utf8'));
+  console.log(`[build] libavoid replaced with ${own}`);
+}
 // Licences of the libraries bundled into dist/host and dist/mcp for the AI features (FR-AI-29, FR-AI-35, D-42): the
 // Anthropic SDK, the MCP server SDK and what it bundles, vscode-jsonrpc of the GitHub Copilot SDK (whose own licence,
 // missing from its npm package, is kept in build/); and of the file viewers in dist/renderer and
@@ -79,6 +89,12 @@ await copyFile(resolve(root, 'build/THIRD-PARTY-MCP.txt'), resolve(root, 'dist/l
 await copyFile(resolve(root, 'build/LICENSE-github-copilot-sdk.txt'), resolve(root, 'dist/licenses/@github__copilot-sdk.txt'));
 // GitEdit.md's own licence (AGPL-3.0-only, D-46): every copy of the app carries it.
 await copyFile(resolve(root, '../../LICENSE'), resolve(root, 'dist/licenses/LICENSE.txt'));
+// draw.io's webapp is packed into app.asar, so its licence texts also go next to the app as plain files
+// (resources/licenses/drawio), where THIRD-PARTY-NOTICES.txt points.
+for (const rel of WEBAPP_LICENCE_FILES) {
+  await mkdir(dirname(resolve(root, 'dist/licenses/drawio', rel)), { recursive: true });
+  await copyFile(resolve(root, 'dist/drawio', rel), resolve(root, 'dist/licenses/drawio', rel));
+}
 // Credits of what is copied into our own files, not packages: the GitHub Copilot icon (MIT).
 await copyFile(resolve(root, 'build/ATTRIBUTION.txt'), resolve(root, 'dist/licenses/ATTRIBUTION.txt'));
 // Every third-party package in any bundle (the modules of each build result and the sources of every source map, which

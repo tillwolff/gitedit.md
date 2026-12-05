@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WEBAPP_LICENCE_FILES } from '@gitedit/drawio/webapp';
 // @ts-expect-error -- a plain ES module of the build scripts, without types
 import { licenceFiles, mitNotice, moduleIdsOf, packageDirOf, sourceMapSources, thirdPartyNotices } from '../scripts/third-party.mjs';
 
@@ -125,5 +126,29 @@ describe('thirdPartyNotices: only', () => {
     expect(missing).toEqual([]);
     expect(text).toContain('own licence');
     expect(text).not.toContain('many more');
+  });
+});
+
+describe('build/THIRD-PARTY-NOTICES-HEADER.txt: libavoid (LGPL-2.1)', () => {
+  const header = () => readFile(new URL('../build/THIRD-PARTY-NOTICES-HEADER.txt', import.meta.url), 'utf8');
+
+  it('names where libavoid is, where its source code is, and how to build the app with your own', async () => {
+    const text = await header();
+    expect(text).toContain('GNU Lesser General Public License, version 2.1');
+    expect(text).toContain('js/extensions.min.js');
+    expect(text).toContain('https://github.com/mjwybrow/adaptagrams');
+    expect(text).toContain('src/main/webapp/js/libavoid-js');
+    expect(text).toContain('https://github.com/tillwolff/gitedit.md');
+    expect(text).toContain('GITEDIT_LIBAVOID');
+    // Regression: the notice said users could replace a separate libavoid file in the installed app, but draw.io loads
+    // libavoid from its extensions bundle and the app's fuses refuse a changed app.asar.
+    expect(text).not.toMatch(/separate library file/);
+    expect(text).toContain('the installed app refuses changed files');
+  });
+
+  it('lists the licence files the build copies next to the app', async () => {
+    const text = await header();
+    for (const rel of WEBAPP_LICENCE_FILES) expect(text).toContain(`drawio/${rel}`);
+    expect(text).toContain('LICENSE.txt');
   });
 });
