@@ -161,7 +161,8 @@ describe('locks on every write (FR-GIT-12)', () => {
       const { repo } = await open(dir, { runner });
       writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
       const r = await repo.checkout('other', { localChanges: 'stash' });
-      expect([kind, pushes]).toEqual([kind, [1]]);
+      // One `stash push`, which failed (git 2.43 exits 1 there, 2.56 exits 128).
+      expect([kind, pushes.map((code) => code !== 0)]).toEqual([kind, [true]]);
       expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(r.stash!.oid);
       expect(git(dir, ['status', '--porcelain'])).toBe('');
       expect(git(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('other');

@@ -102,6 +102,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- **Commit** no longer goes through when you have not told git your name and email and your computer has a network
+  domain name. git used to make up an author from your user account and computer name; now you are asked to set your
+  name and email first, as on other computers.
 - **Push** no longer sends a branch to a branch of another name. A branch you made from `origin/main` was pushed
   onto `main`; now it is published under its own name.
 - **Revert** of a page you renamed or moved brings the page back under its old name. Before, it deleted the page.

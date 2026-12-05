@@ -98,7 +98,7 @@ export function classifyGitFailure(stderr: string, exitCode: number, args: reado
 }
 
 /** git does not know the user's name or email (`user.name`, `user.email`): `CONFIG_INVALID` with `details.reason: 'identity'`. */
-const IDENTITY_MISSING = /Please tell me who you are|Author identity unknown|Committer identity unknown|empty ident name|unable to auto-detect email/i;
+const IDENTITY_MISSING = /Please tell me who you are|Author identity unknown|Committer identity unknown|empty ident name|unable to auto-detect email|auto-detection is disabled/i;
 
 /** The git subcommand in an argument list (skips `-c k=v` and global flags). */
 export function subcommand(args: readonly string[]): string {
