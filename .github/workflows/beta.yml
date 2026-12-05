@@ -2,8 +2,10 @@
 # branch develop). docs/RELEASING.md describes it. Betas have no release notes and no version commit: the version is
 # the next beta after the published ones (pnpm release:version beta), set at build time.
 #
-# Secrets of the `beta` environment, which only develop may use: RAILWAY_TOKEN (the version and the publish step) and
-# RELEASE_DEPLOY_KEY (the tag job only).
+# Secrets of the `beta` environment, which only develop may use: RAILWAY_TOKEN (the version and the publish step). The
+# release deploy key is NOT one of them, because it may bypass main's rulesets and workflow code on develop must not hold
+# it: the tag job pushes the beta tag with the workflow's own token, which the "Beta tags" ruleset allows to create
+# v*-beta.* tags but not to move or delete them.
 name: Beta release
 
 on:
@@ -40,7 +42,7 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
-          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
         run: |
           node scripts/release-version.mjs beta | tee version.log
           echo "version=$(tail -1 version.log)" >> "$GITHUB_OUTPUT"
@@ -49,6 +51,8 @@ jobs:
     name: Tests
     needs: version
     uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
     with:
       installer: false
 
@@ -103,7 +107,7 @@ jobs:
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
-          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
           VERSION: ${{ needs.version.outputs.version }}
         run: pnpm ship --channel beta --version "$VERSION" --from ship-out --any-branch --no-tag
 
@@ -112,14 +116,12 @@ jobs:
     needs: [version, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: beta
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - env:
           VERSION: ${{ needs.version.outputs.version }}
           SHA: ${{ github.sha }}

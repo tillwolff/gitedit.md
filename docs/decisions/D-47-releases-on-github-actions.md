@@ -46,8 +46,11 @@ What the design has to keep:
   One concurrency group, shared with the beta, runs one release at a time, because each deploy writes both channels'
   downloads into the website.
 - **One deploy key does what the rulesets reserve for the owner.** It is the rulesets' only other bypass (`main`,
-  `develop`, `v*` tags), a secret of the `production` and `beta` environments (usable only from `main` and `develop`),
-  and used only by the short jobs that commit, merge or tag, which install nothing. The Railway token (a project token)
+  `develop`, release tags), a secret of the `production` environment only (usable only from `main`), and used only by
+  the short jobs that commit, merge or tag, which install nothing. Deploy keys cannot be limited per ruleset, so the
+  `beta` environment, which code on `develop` can reach, does not get it: the Beta release tags with the workflow's own
+  token, and a separate beta tags ruleset (`v*-beta.*`, excluded from the release tags one) lets it create beta tags
+  but not move or delete them. The Railway token (a project token)
   is given only to the steps that need Railway, and `pnpm ship` leaves every `RAILWAY_*` variable out of the builds it
   starts. The workflow's own token stays read-only except where a job comments, closes or creates the GitHub Release.
 - **Only the owner opens pull requests into `main`.** GitHub cannot restrict that per branch, so the Main guard

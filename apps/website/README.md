@@ -257,8 +257,8 @@ it does everything, as the fallback. Pushes to GitHub deploy nothing by themselv
 branches and versions included, is [docs/RELEASING.md](../../docs/RELEASING.md).
 
 ```sh
-pnpm ship:production      # = pnpm ship --channel production, from release/<version> or main
-pnpm ship:beta            # = pnpm ship --channel beta, from beta/<version> or develop
+pnpm ship:production      # = pnpm ship --channel production, from main (fallback; releases run on GitHub Actions, D-47)
+pnpm ship:beta            # = pnpm ship --channel beta, from develop
 pnpm ship:beta --dry-run  # everything that does not change Railway (plan instead of apply, no upload, no deploy, no tag)
 pnpm ship:beta --skip-checks   # without the test suites
 pnpm ship:beta --allow-dirty   # with uncommitted changes (deployed as they are, not tagged)

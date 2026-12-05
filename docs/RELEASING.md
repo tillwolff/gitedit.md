@@ -72,6 +72,9 @@ Actions › Beta release › Run workflow, on `develop`. It computes the next be
 (`pnpm release:version beta`), runs every test suite, builds GitEdit.md Beta on Windows, publishes it like a
 production release and tags `develop`'s commit `v<version>`. A beta has no version commit and no release notes.
 
+Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: a beta
+started while a release runs is cancelled if another merge into `main` arrives before it starts. Start it again then.
+
 ## Scripts
 
 | Command | What it does |
@@ -91,16 +94,21 @@ in `apps/website/nginx/download.js`.
 ## Repository setup (once, by the owner)
 
 - **Environments** (Settings › Environments): `production`, deployment branch `main` only, and `beta`, deployment
-  branch `develop` only. Each holds two secrets:
-  - `RAILWAY_TOKEN`: a Railway project token for the GitEdit.md project (Railway › project settings › Tokens). If it
-    cannot reach the bucket, a workspace token as `RAILWAY_API_TOKEN` plus the variable `RAILWAY_PROJECT_ID`.
-  - `RELEASE_DEPLOY_KEY`: the private half of an SSH key whose public half is a deploy key with write access
+  branch `develop` only. Secrets (all of them secrets, never variables: the repository's Actions logs are public, and
+  GitHub masks only secrets):
+  - `RAILWAY_TOKEN` (both environments): a Railway project token for the GitEdit.md project (Railway › project
+    settings › Tokens). If it cannot reach the bucket, a workspace token as `RAILWAY_API_TOKEN` plus the project's ID
+    as `RAILWAY_PROJECT_ID`.
+  - `RELEASE_DEPLOY_KEY` (`production` only, never `beta`: it can bypass `main`'s rulesets, and workflow code on
+    `develop` must not hold it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
 - **Rulesets** (Settings › Rules): `develop` (pull request required, required check "Checks", bypass: the owner and
   deploy keys); `main` (pull request required, "Restrict updates", bypass: the owner and deploy keys); `main` checks
-  (required check "Ready to release", bypass: deploy keys only); `v*` tags (restrict creations, updates and
-  deletions, bypass: the owner and deploy keys).
+  (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict
+  creations, updates and deletions, bypass: the owner and deploy keys); beta tags `v*-beta.*` (restrict updates and
+  deletions, block force pushes, bypass: the owner), so the Beta release workflow's own token can create a beta tag
+  but nobody else can move or delete one.
 - **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
   requests; once public, require approval for workflows from all external contributors.
 - After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `develop` for `beta`, from `main` for

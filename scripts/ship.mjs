@@ -21,8 +21,8 @@
 //      (one-time `railway login`, `railway link`); the version: production ships apps/desktop/package.json's, which
 //      docs/RELEASING.md's release commit set and docs/RELEASE_NOTES.md must have a section for (D-29); the beta ships
 //      the version its branch is named after (`beta/0.12.0-beta.3`), or the next beta (`pnpm release:version beta`).
-//      Neither may be older than the channel's newest published version. Production ships from `release/<version>` or
-//      `main`, the beta from `beta/<version>` or `develop`, both from a clean working tree (D-41).
+//      Neither may be older than the channel's newest published version. Production ships from `main`, the beta from
+//      `develop`, both from a clean working tree (D-41, D-47; the Release and Beta release workflows pass --any-branch).
 //   2. Checks: every suite of `pnpm test:all` (scripts/lib/tests.mjs: format, typecheck, lint, Vitest, Playwright e2e
 //      and the package suites), unless all of them passed on this very commit.
 //   3. Railway project: the bucket is created with `railway bucket create` when it is missing (IaC cannot deploy
@@ -90,7 +90,6 @@ import {
   newestFirst,
   nextBetaVersion,
   publishedVersions,
-  releaseBranch,
   versionOfBranch,
 } from './lib/release.mjs';
 import { checkNode, desktopVersion, fail, git, gitState, pnpm, root, run, runMain, stepper } from './lib/run.mjs';
@@ -338,7 +337,7 @@ async function main() {
   const problems = [];
   const problem = branchProblem(channel, state.branch, version);
   if (problem && !values['any-branch'])
-    problems.push(`${problem} Create it with: git switch -c ${releaseBranch(channel, version)} origin/develop (or pass --any-branch).`);
+    problems.push(`${problem} Releases run on GitHub Actions (docs/RELEASING.md); pass --any-branch to ship from here anyway.`);
   if (state.dirty && !values['allow-dirty'])
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   if (state.dirty && values['allow-dirty'])

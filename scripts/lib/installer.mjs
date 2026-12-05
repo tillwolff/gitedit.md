@@ -73,8 +73,9 @@ export async function loadBuild(dir) {
   if (!existsSync(file)) fail(`${dir} holds no ${BUILD_FILE}; build it with pnpm ship --build-only --out <dir>.`);
   const record = JSON.parse(await readFile(file, 'utf8'));
   const installers = record.installers.map(({ id, file: name, blockmap }) => ({ id, path: join(dir, name), blockmap: blockmap ? join(dir, blockmap) : null }));
-  for (const { path } of installers) if (!existsSync(path)) fail(`${path} is missing.`);
   const updateInfo = new Map(record.updateInfo.map((name) => [name, join(dir, name)]));
+  const files = [...installers.flatMap(({ path, blockmap }) => (blockmap ? [path, blockmap] : [path])), ...updateInfo.values()];
+  for (const path of files) if (!existsSync(path)) fail(`${path} is missing (named in ${BUILD_FILE}).`);
   return { record, installers, updateInfo };
 }
 
