@@ -26,8 +26,10 @@ on:
 permissions: {}
 
 # One release at a time, betas included: every deploy writes both channels' downloads into the website.
+# The release commit's own push has nothing to do: it gets a group of its own, so that it never takes the one waiting
+# place in the queue from a real release and has it cancelled.
 concurrency:
-  group: release
+  group: "${{ startsWith(github.event.head_commit.message, 'chore(desktop): release ') && format('noop-{0}', github.run_id) || 'release' }}"
   cancel-in-progress: false
 
 jobs:
@@ -103,30 +105,32 @@ jobs:
           node-version: 22
       - env:
           VERSION: ${{ needs.commit.outputs.version }}
+          SHA: ${{ needs.commit.outputs.sha }}
           BRANCH: ${{ matrix.branch }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The commit this run released, not stable's tip: a rerun after a newer release must not merge that one.
           git fetch origin stable
-          if git merge-base --is-ancestor origin/stable HEAD; then
+          if git merge-base --is-ancestor "$SHA" HEAD; then
             echo "stable is merged into $BRANCH already."
             exit 0
           fi
           # Entries added to "## Next" after the release was cut would merge into the released section: merge-notes
           # writes the release notes from both sides instead (any conflict in them included). Other conflicts stop.
-          if ! git merge --no-ff --no-commit origin/stable; then
+          if ! git merge --no-ff --no-commit "$SHA"; then
             if git diff --name-only --diff-filter=U | grep -qv '^docs/RELEASE_NOTES.md$'; then
               git merge --abort
               echo "::error::stable does not merge into $BRANCH cleanly. The release goes on; merge stable into $BRANCH by hand."
               exit 1
             fi
           fi
-          node scripts/release-commit.mjs merge-notes "$VERSION" origin/stable
+          node scripts/release-commit.mjs merge-notes "$VERSION" "$SHA"
           git add docs/RELEASE_NOTES.md
           # beta.yml skips a push whose commit message starts with "Merge stable into beta": this merge only brings
           # the release commit back, so it starts no beta.
           git commit --signoff -m "Merge stable into $BRANCH after the release of $VERSION"
-          node scripts/release-commit.mjs check-merge "$VERSION" origin/stable
+          node scripts/release-commit.mjs check-merge "$VERSION" "$SHA"
           git push origin "HEAD:$BRANCH"
 
   build:

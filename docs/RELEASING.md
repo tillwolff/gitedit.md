@@ -19,7 +19,7 @@ The repository follows git flow, simplified. There is no `main` branch; `develop
 | `hotfix/<topic>` | `stable` | `stable`, through the owner's pull request | A fix released without what else is on `develop` and `beta`. The release merges it back into both. |
 
 ```text
-feature/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (owner)──▶ production ──Release workflow──▶ release commit,
+feature/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (owner)──▶ stable ──Release workflow──▶ release commit,
                      ▲                     │  ▲                     │          installers, website, tag
                      │                     │  └─ stable merged back ─┤
                      └─────────────────────┼──── stable merged back ─┘
@@ -106,7 +106,10 @@ in `apps/website/nginx/download.js`.
 ## Repository setup (once, by the owner)
 
 - **Branches:** rename `main` to `stable` (Settings › Branches, or the branch list), create `beta` from it, keep
-  `develop` the default branch.
+  `develop` the default branch. Create `beta` from `stable`, not from `develop`: a push of `develop`'s workflows to
+  `beta` would release a beta right away. Until the first beta and release bring the workflows to `beta` and `stable`,
+  the Release branch guard does not run there (`pull_request_target` uses the base branch's copy), so close outside
+  pull requests into them by hand.
 - **Environments** (Settings › Environments): `production`, deployment branch `stable` only, and `beta`,
   deployment branch `beta` only. Secrets (all of them secrets, never variables: the repository's Actions logs are public, and
   GitHub masks only secrets):
@@ -151,10 +154,14 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
 - **The Release workflow fails before publishing** (build, upload): re-run the failed jobs. The release commit is
   reused, and so is the version: when `apps/desktop/package.json` is ahead of the newest published version, the next
   run ships that version again instead of skipping it.
-- **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts, or an
-  entry was edited after the release was cut so that the merged notes differ. The release itself goes on. Merge `stable` into that branch by hand
-  (into `develop` through a pull request; into `beta` the owner pushes the merge, its message starting with
-  "Merge stable into beta" so that it starts no beta) and keep the new entries under `## Next`.
+- **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts. The release
+  itself goes on. Merge `stable` into that branch by hand (into `develop` through a pull request; into `beta` the
+  owner pushes the merge with `git merge --no-ff -m "Merge stable into beta" origin/stable`, a message the Beta release
+  workflow skips; git's own "Merge branch 'stable' into beta" would release a beta) and keep the new entries under
+  `## Next`.
+- **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
+  `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
+  the old one from `## Next` through a pull request.
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the

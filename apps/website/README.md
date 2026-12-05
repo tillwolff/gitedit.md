@@ -267,8 +267,7 @@ pnpm ship:beta --any-branch    # from another branch than the channel's
 
 1. Preflight: the Railway CLI is installed, logged in and linked; the version: production's from
    `apps/desktop/package.json`, which `docs/RELEASE_NOTES.md` must have a section for (D-29; warns when `## Next`
-   still has entries), the beta's from its branch name (`beta/0.12.0-beta.3`) or the next beta after the published
-   ones; neither older than the newest published version of the channel; the branch matches the channel and the
+   still has entries), the beta's from `--version` or the next beta after the published ones; neither older than the newest published version of the channel; the branch matches the channel and the
    working tree is clean (a dry run only warns).
 2. Checks: every suite of `pnpm test:all` (`format:check`, `typecheck`, `lint`, `test`, `e2e`, the `@gitedit/ui` and
    `@gitedit/editor` Playwright suites), unless they all passed on this commit with a clean working tree.

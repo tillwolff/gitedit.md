@@ -16,8 +16,10 @@ on:
 permissions: {}
 
 # Shared with release.yml: every deploy writes both channels' downloads into the website.
+# The Release workflow's back-merge push has nothing to do: it gets a group of its own, so that it never takes the one
+# waiting place in the queue from a real release and has it cancelled.
 concurrency:
-  group: release
+  group: "${{ startsWith(github.event.head_commit.message, 'Merge stable into beta') && format('noop-{0}', github.run_id) || 'release' }}"
   cancel-in-progress: false
 
 jobs:

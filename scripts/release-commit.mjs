@@ -99,8 +99,11 @@ runMain('release:commit', async () => {
     if (!version || !ref) fail('Usage: pnpm release:commit merge-notes <version> <ref>');
     const [ours, theirs] = await Promise.all([git(['show', 'HEAD:docs/RELEASE_NOTES.md']), git(['show', `${ref}:docs/RELEASE_NOTES.md`])]);
     // `git show` output comes trimmed: end the file with its newline again.
-    await writeFile(NOTES, `${mergeReleaseNotes({ ours, theirs, version }).trimEnd()}\n`);
-    console.log(`[release:commit] docs/RELEASE_NOTES.md merged: the section of ${version} from ${ref}, newer "## Next" entries kept under "## Next".`);
+    const { notes, kept } = mergeReleaseNotes({ ours, theirs, version });
+    await writeFile(NOTES, `${notes.trimEnd()}\n`);
+    console.log(`[release:commit] docs/RELEASE_NOTES.md merged: the section of ${version} from ${ref}; ${kept.length} newer entries stay under "## Next".`);
+    // An entry reworded after the release was cut shows up here as well; it then needs removing by hand.
+    for (const entry of kept) console.log(`[release:commit]   kept: ${entry.replaceAll('\n', ' ')}`);
     return;
   }
   if (command === 'check-merge') {

@@ -94,7 +94,7 @@ function blocksOf(lines) {
     if (line.startsWith('- ')) blocks.push({ kind: 'item', lines: [line] });
     else if (line.startsWith('### ')) blocks.push({ kind: 'group', lines: [line] });
     else if (line.trim() === '') blocks.push({ kind: 'blank', lines: [line] });
-    else if (last?.kind === 'item' && line.startsWith('  ')) last.lines.push(line);
+    else if ((last?.kind === 'item' && line.startsWith('  ')) || last?.kind === 'text') last.lines.push(line);
     else blocks.push({ kind: 'text', lines: [line] });
   }
   return blocks;
@@ -107,7 +107,9 @@ const key = (lines) => lines.map((line) => line.trim()).join(' ');
  * file before the merge, `theirs` the released branch's, with `## <version> (...)`. Git merges the two cleanly but
  * wrongly when the branch added entries to `## Next` after the release was cut: the new entries end up in the released
  * section. This keeps the branch's `## Next` minus everything the release shipped (empty groups dropped), followed by
- * the released section and the older versions from `theirs`, and the branch's own text above `## Next`.
+ * the released section and the older versions from `theirs`, and the branch's own text above `## Next`. Entries are
+ * matched by their text: one reworded after the release was cut stays under `## Next` (and in `kept`, which the
+ * workflow prints so that it can be removed by hand). Returns the notes and the entries kept under `## Next`.
  */
 export function mergeReleaseNotes({ ours, theirs, version }) {
   const our = ours.replaceAll('\r\n', '\n').split('\n');
@@ -124,25 +126,30 @@ export function mergeReleaseNotes({ ours, theirs, version }) {
       .map((block) => key(block.lines)),
   );
 
-  // What `## Next` still has to release, by group; text (a summary paragraph) only if the release did not ship it.
-  const remaining = [];
-  let group = null;
+  // What `## Next` still has to release, by group (blank lines between entries kept, empty groups dropped); text (a
+  // summary paragraph) only if the release did not ship it.
+  const segments = [{ heading: null, blocks: [] }];
   for (const block of blocksOf(our.slice(nextStart + 1, nextEnd === -1 ? undefined : nextEnd))) {
-    if (block.kind === 'group') {
-      group = { heading: block.lines[0], items: [] };
-      remaining.push(group);
-    } else if (block.kind === 'item' && !shipped.has(key(block.lines))) {
-      if (group) group.items.push(block.lines);
-      else remaining.push({ heading: null, items: [block.lines] });
-    } else if (block.kind === 'text' && !shipped.has(key(block.lines)) && !group) remaining.push({ heading: null, items: [block.lines] });
+    if (block.kind === 'group') segments.push({ heading: block.lines[0], blocks: [] });
+    else if (block.kind === 'blank' || !shipped.has(key(block.lines))) segments.at(-1).blocks.push(block);
   }
-  const next = remaining
-    .filter((entry) => entry.items.length > 0)
-    .flatMap((entry) => [...(entry.heading ? [entry.heading, ''] : []), ...entry.items.flat(), '']);
+  const remaining = segments
+    .map((segment) => ({ ...segment, items: segment.blocks.filter((block) => block.kind !== 'blank').map((block) => block.lines) }))
+    .filter((segment) => segment.items.length > 0);
+  const next = remaining.flatMap((segment) => {
+    const lines = segment.blocks
+      .flatMap((block) => block.lines)
+      .filter((line, index, all) => line.trim() !== '' || (index > 0 && all[index - 1].trim() !== ''));
+    while (lines.length > 0 && lines[0].trim() === '') lines.shift();
+    while (lines.length > 0 && lines.at(-1).trim() === '') lines.pop();
+    return [...(segment.heading ? [segment.heading, ''] : []), ...lines, ''];
+  });
 
-  const result = [...our.slice(0, nextStart), '## Next', '', ...next, ...their.slice(released)].join('\n');
+  // Every released section from `theirs`, starting at its newest, even if `version` is not the newest any more.
+  const sections = their.findIndex((line) => line.startsWith('## ') && line.trimEnd() !== '## Next');
+  const result = [...our.slice(0, nextStart), '## Next', '', ...next, ...their.slice(sections)].join('\n');
   const releases = parseReleaseNotes(result);
   if (releaseSection(result, version) !== releaseSection(theirs, version) || !releases.some((release) => release.version === null))
     throw new Error(`Merging the release notes of ${version} went wrong; merge them by hand.`);
-  return result;
+  return { notes: result, kept: remaining.flatMap((segment) => segment.items.map((lines) => lines.join('\n'))) };
 }
