@@ -3,9 +3,9 @@ import { defineRailway, project, service } from 'railway/iac';
 /**
  * The GitEdit.md Railway project as Infrastructure as Code (D-24): one `service()` per deployable app in `apps/`.
  *
- * `pnpm ship` (scripts/ship.mjs, D-26) applies this file whenever `railway config plan` shows changes, then deploys
- * from the maintainer's machine. No service has a source: pushes deploy nothing, and every deployment is a
- * `railway up` of a folder `pnpm ship` prepared. Generated `*.up.railway.app` domains are not part of IaC (`pnpm ship`
+ * `pnpm ship` (scripts/ship.mjs, D-26) applies this file whenever `railway config plan` shows changes, then deploys,
+ * on GitHub Actions (D-47) or from a maintainer's machine. No service has a source: pushes deploy nothing by
+ * themselves, and every deployment is a `railway up` of a folder `pnpm ship` prepared. Generated `*.up.railway.app` domains are not part of IaC (`pnpm ship`
  * creates one when the service has none); custom domains go in `domains`.
  *
  * The installers bucket (D-25) is not declared here: the IaC engine of Railway CLI 5.63 creates buckets without

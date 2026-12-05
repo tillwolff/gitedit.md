@@ -1,0 +1,14 @@
+# Keeps the GitHub Actions the workflows use (pinned by commit, D-47) up to date. npm dependencies get security updates
+# only (repository settings), no version updates.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup
+    target-branch: develop
+    schedule:
+      interval: monthly
+    groups:
+      github-actions:
+        patterns: ['*']

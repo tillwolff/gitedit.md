@@ -1,5 +1,7 @@
-// `pnpm ship --channel production|beta` (D-26, D-41): deploys a release channel from this machine: the desktop
-// installers of this OS to the bucket and the website that offers them. No CI: everything is built here.
+// `pnpm ship --channel production|beta` (D-26, D-41, D-47): deploys a release channel: the desktop installers of this
+// OS to the bucket and the website that offers them. Releases normally run on GitHub Actions (.github/workflows/
+// release.yml and beta.yml), which call it in two halves: `--build-only` on a Windows runner, `--from` on a Linux
+// runner with the Railway token. Run whole on a maintainer's machine, it does both, as the fallback.
 // docs/RELEASING.md is the release process around it.
 //
 //   pnpm ship:production / pnpm ship:beta   the same as --channel production / --channel beta
@@ -7,6 +9,12 @@
 //   --skip-checks   without the test suites
 //   --allow-dirty   deploy uncommitted changes (they are deployed as they are, and nothing is tagged)
 //   --any-branch    ship from another branch than the channel's
+//   --version <v>   the beta's version (needed with --build-only, which does not read the bucket)
+//   --build-only --out <dir>
+//                   steps 1 (without Railway), 2 and 4 only: the installers, their update info and build.json in <dir>
+//   --from <dir>    the installers of a --build-only run (maybe code signed since) instead of building: their
+//                   blockmaps and update info are recomputed from the files, then steps 3 and 5 to 8
+//   --no-tag        leave out step 8 (the Release workflow tags with its own key)
 //
 // Steps:
 //   1. Preflight: Node satisfies package.json `engines`; Railway CLI installed, logged in and linked to the project
@@ -56,7 +64,7 @@ import { parseArgs } from 'node:util';
 import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
 import download from '../apps/website/nginx/download.js';
 import { parseReleaseNotes } from '../apps/website/src/release-notes.ts';
-import { buildInstaller } from './lib/installer.mjs';
+import { buildInstaller, finalizeBuild, loadBuild, saveBuild } from './lib/installer.mjs';
 import {
   BUCKET,
   bucketCredentials,
@@ -95,7 +103,11 @@ const IMAGE_FILES = ['Dockerfile', 'nginx.conf', 'nginx/download.js', 'dist'];
 /** Each channel's versions file in the staged image (`versionsFile` in nginx/download.js, which reads it from /etc/nginx/njs/). */
 const VERSIONS_FILES = { production: 'nginx/versions.json', beta: 'nginx/beta-versions.json' };
 
-const USAGE = 'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] (or pnpm ship:production, pnpm ship:beta)';
+const USAGE =
+  'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] [--version <v>] [--build-only --out <dir> | --from <dir>] [--no-tag] (or pnpm ship:production, pnpm ship:beta)';
+
+/** The environment without the Railway token, for the builds this script starts (no build step needs it). */
+const withoutRailway = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('RAILWAY_')));
 
 const step = stepper('ship');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -280,21 +292,42 @@ async function main() {
       'skip-checks': { type: 'boolean', default: false },
       'allow-dirty': { type: 'boolean', default: false },
       'any-branch': { type: 'boolean', default: false },
+      version: { type: 'string' },
+      'build-only': { type: 'boolean', default: false },
+      out: { type: 'string' },
+      from: { type: 'string' },
+      'no-tag': { type: 'boolean', default: false },
     },
   });
   const { channel } = values;
   if (!CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
   const dryRun = values['dry-run'];
+  if (values['build-only'] && !values.out) fail(`--build-only needs --out <dir>. Usage: ${USAGE}`);
+  if (values['build-only'] && values.from) fail('--build-only and --from are the two halves of a release; pass one of them.');
+  if (values.version && !isChannelVersion(channel, values.version)) fail(`${values.version} is not a ${channel} version.`);
   await checkNode();
   const state = await gitState();
 
+  if (values['build-only']) return buildOnly(channel, values, state);
+
   step(`Preflight: ${PRODUCT_NAMES[channel]} (${channel}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`);
+  const built = values.from ? await loadBuild(values.from) : null;
+  if (built) {
+    const { record } = built;
+    if (record.channel !== channel) fail(`${values.from} holds a ${record.channel} build, not ${channel}.`);
+    if (record.commit !== state.commit)
+      fail(`${values.from} was built from ${record.commit.slice(0, 7)}, but this checkout is ${state.short}: the website must come from the same commit.`);
+    if (values.version && values.version !== record.version) fail(`${values.from} holds ${record.version}, not ${values.version}.`);
+    console.log(`[ship] installers of ${record.version} from ${values.from} (built from ${state.short})`);
+  }
   const project = await railwayProject();
   console.log(`[ship] Railway project ${project.name} (${project.id}), CLI ${railwayPath()}`);
   if (!existsSync(join(root, '.railway/node_modules/railway'))) await pnpm(['--dir', '.railway', 'install', '--frozen-lockfile']);
   let credentials = (await hasBucket()) ? await bucketCredentials() : null;
   const manifests = { production: await readManifest(credentials, 'production'), beta: await readManifest(credentials, 'beta') };
-  const version = await versionToShip(channel, state.branch, manifests);
+  const version = built?.record.version ?? values.version ?? (await versionToShip(channel, state.branch, manifests));
+  if (channel === 'production' && version !== (await desktopVersion()))
+    fail(`Production ships apps/desktop/package.json's version (${await desktopVersion()}), not ${version}.`);
   if (!isChannelVersion(channel, version)) fail(`${version} is not a ${channel} version.`);
   const newest = newestFirst(manifests[channel])[0];
   if (newest && compareVersions(version, newest) < 0)
@@ -313,7 +346,7 @@ async function main() {
   for (const text of problems) console.log(`[ship] ${dryRun ? 'warning' : 'error'}: ${text}`);
   if (problems.length > 0 && !dryRun) fail(problems.length === 1 ? problems[0] : 'See the errors above.');
 
-  if (values['skip-checks']) step('Checks skipped (--skip-checks)');
+  if (values['skip-checks'] || built) step(`Checks skipped (${built ? 'the installers were built' : '--skip-checks'})`);
   else {
     step('Checks: every suite of pnpm test:all');
     await ensureTestsPass(state, 'ship');
@@ -328,7 +361,12 @@ async function main() {
   if (plan.code === 2 && !dryRun) await railway(['config', 'apply', '--yes']);
 
   step(`Desktop installers: ${PRODUCT_NAMES[channel]} ${version}`);
-  const { installers, updateInfo } = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined });
+  let installers, updateInfo;
+  if (built) {
+    ({ installers, updateInfo } = built);
+    const changed = await finalizeBuild(built);
+    console.log(`[ship] blockmaps and update info recomputed from the installers${changed.length > 0 ? `; changed: ${changed.join(', ')}` : ', unchanged'}`);
+  } else ({ installers, updateInfo } = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined, env: withoutRailway(process.env) }));
 
   step(`Bucket "${BUCKET}": ${channel === 'beta' ? 'beta/' : ''}v${version}/`);
   const { prefix, updateInfo: feeds } = download.CHANNELS[channel];
@@ -368,7 +406,7 @@ async function main() {
 
   step('Website');
   await pnpm(['--filter', '@gitedit/website', 'build'], {
-    env: { ...process.env, VITE_DOWNLOADS: JSON.stringify(manifests.production), VITE_BETA_DOWNLOADS: JSON.stringify(manifests.beta) },
+    env: { ...withoutRailway(process.env), VITE_DOWNLOADS: JSON.stringify(manifests.production), VITE_BETA_DOWNLOADS: JSON.stringify(manifests.beta) },
   });
   const stage = await mkdtemp(join(tmpdir(), 'gitedit-website-'));
   try {
@@ -404,11 +442,37 @@ async function main() {
   const origin = `https://${(await serviceDomain()) ?? fail('The website service has no domain.')}`;
   await smokeTest(origin, manifests);
 
-  if (!state.dirty) {
+  if (!state.dirty && !values['no-tag']) {
     step('Tag');
     await tagRelease(channel, version, state.commit);
   }
   console.log(`\n[ship] ${PRODUCT_NAMES[channel]} ${version} done in ${seconds(Date.now() - started)}: ${origin}`);
+}
+
+/**
+ * `--build-only`: the first half of a release on GitHub (D-47): preflight without Railway, the checks and the installers,
+ * saved with their update info and build.json to `--out`. Needs no credentials, so it runs on a plain Windows runner.
+ */
+async function buildOnly(channel, values, state) {
+  step(`Preflight (build only): ${PRODUCT_NAMES[channel]} (${channel}) from ${state.branch || 'a detached HEAD'} at ${state.short}`);
+  const version =
+    channel === 'production' ? await desktopVersion() : (values.version ?? fail('A beta build needs --version <x.y.z-beta.n> (pnpm release:version beta).'));
+  if (!isChannelVersion(channel, version)) fail(`${version} is not a ${channel} version.`);
+  if (channel === 'production') await checkReleaseNotes(version);
+  const problem = branchProblem(channel, state.branch, version);
+  if (problem && !values['any-branch']) fail(`${problem} (or pass --any-branch).`);
+  if (state.dirty && !values['allow-dirty']) fail('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
+  if (values['skip-checks']) step('Checks skipped (--skip-checks)');
+  else {
+    step('Checks: every suite of pnpm test:all');
+    await ensureTestsPass(state, 'ship');
+  }
+  step(`Desktop installers: ${PRODUCT_NAMES[channel]} ${version}`);
+  const build = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined, env: withoutRailway(process.env) });
+  const record = await saveBuild(build, { channel, version, commit: state.commit }, values.out);
+  for (const { file, blockmap } of record.installers) console.log(`[ship] ${values.out}/${file}${blockmap ? ' (+ .blockmap)' : ''}`);
+  for (const name of record.updateInfo) console.log(`[ship] ${values.out}/${name}`);
+  console.log(`\n[ship] ${PRODUCT_NAMES[channel]} ${version} built into ${values.out}; publish it with pnpm ship --channel ${channel} --from ${values.out}.`);
 }
 
 runMain('ship', main);

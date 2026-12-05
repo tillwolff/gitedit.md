@@ -1,0 +1,137 @@
+# A beta release (D-41, D-47): GitEdit.md Beta from develop, started by hand (Actions > Beta release > Run workflow,
+# branch develop). docs/RELEASING.md describes it. Betas have no release notes and no version commit: the version is
+# the next beta after the published ones (pnpm release:version beta), set at build time.
+#
+# Secrets of the `beta` environment, which only develop may use: RAILWAY_TOKEN (the version and the publish step) and
+# RELEASE_DEPLOY_KEY (the tag job only).
+name: Beta release
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# Shared with release.yml: every deploy writes both channels' downloads into the website.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Next beta version
+    if: github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: beta
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - run: npm install --global @railway/cli@5.77.2
+      - id: version
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+        run: |
+          node scripts/release-version.mjs beta | tee version.log
+          echo "version=$(tail -1 version.log)" >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Tests
+    needs: version
+    uses: ./.github/workflows/tests.yml
+    with:
+      installer: false
+
+  build:
+    name: Build the Windows installer
+    needs: [version, tests]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: pnpm ship --channel beta --version "$VERSION" --build-only --out ship-out --skip-checks --any-branch
+        shell: bash
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-beta-${{ needs.version.outputs.version }}
+          path: ship-out/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: beta
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: The Railway CLI and the Railway IaC package
+        run: |
+          npm install --global @railway/cli@5.77.2
+          pnpm --dir .railway install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ship-out
+      - name: Upload, deploy the website, smoke test
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: pnpm ship --channel beta --version "$VERSION" --from ship-out --any-branch --no-tag
+
+  tag:
+    name: Tag
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: beta
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - env:
+          VERSION: ${{ needs.version.outputs.version }}
+          SHA: ${{ github.sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tag="v$VERSION"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            tagged=$(git rev-list -n 1 "$tag")
+            [ "$tagged" = "$SHA" ] || { echo "::error::$tag already names ${tagged:0:7}, not ${SHA:0:7}."; exit 1; }
+            echo "$tag exists on ${SHA:0:7}."
+          else
+            git tag -a "$tag" -m "GitEdit.md Beta $VERSION" "$SHA"
+            git push origin "refs/tags/$tag"
+          fi

@@ -1,0 +1,41 @@
+# Only the repository owner opens pull requests into main, and only from develop or a hotfix/* branch of this
+# repository (D-47). GitHub cannot restrict who opens a pull request per branch, so this closes every other one with a
+# comment. `pull_request_target` runs this file as it is on main, with a token that may comment and close; it never
+# checks out or runs anything from the pull request.
+name: Main guard
+
+on:
+  pull_request_target:
+    branches: [main]
+    # `edited` covers a pull request whose base is changed to main.
+    types: [opened, reopened, edited, synchronize]
+
+permissions: {}
+
+jobs:
+  guard:
+    name: Main guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Close the pull request unless the owner opened it from develop or hotfix/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [ "$AUTHOR" = "$OWNER" ] && [ "$HEAD_REPO" = "$REPO" ] && { [ "$HEAD_REF" = develop ] || [[ "$HEAD_REF" == hotfix/* ]]; }; then
+            echo "Allowed: opened by the owner from $HEAD_REF."
+            exit 0
+          fi
+          gh api "repos/$REPO/issues/$NUMBER/comments" --silent -f body="Thanks for your pull request! Changes go into \`develop\` first: \`main\` only receives releases, which the maintainer opens. Please open it again with \`develop\` as the base branch (see CONTRIBUTING.md). This pull request was closed automatically."
+          gh api -X PATCH "repos/$REPO/pulls/$NUMBER" --silent -f state=closed
+          echo "::error::Closed: pull requests into main come only from the owner's develop or hotfix/* branches."
+          exit 1

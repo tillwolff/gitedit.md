@@ -1,6 +1,7 @@
 # D-41: A beta channel, released from develop (git flow)
 
-Status: Accepted · Date: 2026-10-22 · Amends: D-26 (`pnpm ship` per channel, guarded by branch and tests), D-35
+Status: Accepted; release branches, the release commit by hand and releasing from a machine superseded by D-47 ·
+Date: 2026-10-22 · Amends: D-26 (`pnpm ship` per channel, guarded by branch and tests), D-35
 (one update feed per channel)
 
 ## Context

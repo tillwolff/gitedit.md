@@ -1,6 +1,6 @@
 # D-29: Release notes in `docs/RELEASE_NOTES.md`, extended by every pull request
 
-Status: Accepted · Date: 2026-10-09
+Status: Accepted; the release commit is made by the Release workflow since D-47 · Date: 2026-10-09
 
 ## Context
 

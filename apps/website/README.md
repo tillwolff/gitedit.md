@@ -249,9 +249,12 @@ Railway builds.
 
 ## Deploy
 
-`pnpm ship` from the repository root releases one channel from this machine (D-26, D-41; there is no CI and pushes to
-GitHub deploy nothing). The release process around it, branches and versions included, is
-[docs/RELEASING.md](../../docs/RELEASING.md).
+`pnpm ship` from the repository root releases one channel (D-26, D-41, D-47). Releases run on GitHub Actions, which
+call it in two halves: `--build-only --out <dir>` builds the installers on a Windows runner without credentials,
+`--from <dir>` publishes them with the Railway token (steps 3 and 5 to 8 below; the update info and blockmaps are
+recomputed from the installers first, so a code-signed installer still updates). Run whole on a maintainer's machine,
+it does everything, as the fallback. Pushes to GitHub deploy nothing by themselves. The release process around it,
+branches and versions included, is [docs/RELEASING.md](../../docs/RELEASING.md).
 
 ```sh
 pnpm ship:production      # = pnpm ship --channel production, from release/<version> or main
