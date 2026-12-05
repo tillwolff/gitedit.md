@@ -1,15 +1,17 @@
-# A beta release (D-41, D-47): GitEdit.md Beta from develop, started by hand (Actions > Beta release > Run workflow,
-# branch develop). docs/RELEASING.md describes it. Betas have no release notes and no version commit: the version is
-# the next beta after the published ones (pnpm release:version beta), set at build time.
+# A beta release (D-41, D-47): GitEdit.md Beta, released when the owner's pull request from develop into beta is merged
+# (its tests ran on that pull request, beta-pr.yml). docs/RELEASING.md describes it. Betas have no release notes and no
+# version commit: the version is the next beta after the published ones (pnpm release:version beta), set at build time.
+# The Release workflow's merge of stable back into beta starts no beta: the version job skips it.
 #
-# Secrets of the `beta` environment, which only develop may use: RAILWAY_TOKEN (the version and the publish step). The
-# release deploy key is NOT one of them, because it may bypass main's rulesets and workflow code on develop must not hold
-# it: the tag job pushes the beta tag with the workflow's own token, which the "Beta tags" ruleset allows to create
-# v*-beta.* tags but not to move or delete them.
+# Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version and the publish
+# step). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
+# beta tag with the workflow's own token, which the "Beta tags" ruleset allows to create v*-beta.* tags but not to move
+# or delete them.
 name: Beta release
 
 on:
-  workflow_dispatch:
+  push:
+    branches: [beta]
 
 permissions: {}
 
@@ -21,7 +23,8 @@ concurrency:
 jobs:
   version:
     name: Next beta version
-    if: github.ref == 'refs/heads/develop'
+    # The Release workflow's merge of stable back into beta only brings the release commit: nothing to release.
+    if: "!startsWith(github.event.head_commit.message, 'Merge stable into beta')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: beta
@@ -47,18 +50,9 @@ jobs:
           node scripts/release-version.mjs beta | tee version.log
           echo "version=$(tail -1 version.log)" >> "$GITHUB_OUTPUT"
 
-  tests:
-    name: Tests
-    needs: version
-    uses: ./.github/workflows/tests.yml
-    permissions:
-      contents: read
-    with:
-      installer: false
-
   build:
     name: Build the Windows installer
-    needs: [version, tests]
+    needs: version
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:

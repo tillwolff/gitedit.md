@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { bumpOf, bumpVersion, packageJsonFor, planRelease, releaseNotesFor, releaseSection, updateInfoVersion } from '../lib/release-commit.mjs';
+import {
+  bumpOf,
+  bumpVersion,
+  mergeReleaseNotes,
+  packageJsonFor,
+  planRelease,
+  releaseNotesFor,
+  releaseSection,
+  updateInfoVersion,
+} from '../lib/release-commit.mjs';
 import { updateInfoWithFile } from '../lib/update-info.mjs';
 import { parseReleaseNotes } from '../../apps/website/src/release-notes.ts';
 
 /**
- * The release commit the Release workflow makes on main (D-29, D-47): the version "## Next" asks for, the notes and
- * package.json it changes, and the check that merging main back into develop kept the released section intact.
+ * The release commit the Release workflow makes on stable (D-29, D-47): the version "## Next" asks for, the notes and
+ * package.json it changes, and merging stable back into beta and develop with the released section intact.
  */
 
 const notes = (next: string) =>
@@ -82,6 +91,34 @@ describe('releaseSection', () => {
     // What a clean merge produces when develop added an entry under "## Next" meanwhile: it lands under 0.11.0.
     const merged = released.replace('- A thing.', '- A thing.\n- Added on develop meanwhile.');
     expect(releaseSection(merged, '0.11.0')).not.toBe(releaseSection(released, '0.11.0'));
+  });
+});
+
+describe('mergeReleaseNotes', () => {
+  const released = releaseNotesFor(notes('### New\n\n- A thing.\n\n### Fixed\n\n- A fix,\n  on two lines.'), '0.11.0', '2026-12-06');
+
+  it('keeps entries added to "## Next" after the release was cut out of the released section', () => {
+    // develop got two more entries after its "## Next" went to beta and then into the release.
+    const ours = notes('### New\n\n- A thing.\n- A newer thing.\n\n### Fixed\n\n- A fix,\n  on two lines.\n\n### Security\n\n- Safer.');
+    const merged = mergeReleaseNotes({ ours, theirs: released, version: '0.11.0' });
+    expect(releaseSection(merged, '0.11.0')).toBe(releaseSection(released, '0.11.0'));
+    const next = parseReleaseNotes(merged).find((release) => release.version === null);
+    expect(next?.groups.map((group) => [group.title, group.items.length])).toEqual([
+      ['New', 1],
+      ['Security', 1],
+    ]);
+    expect(merged).toContain('## Next\n\n### New\n\n- A newer thing.\n\n### Security\n\n- Safer.\n\n## 0.11.0 (2026-12-06)');
+    expect(merged).toContain('## 0.10.1 (2026-10-20)');
+  });
+
+  it('leaves an empty "## Next" when nothing was added, and keeps the text above it', () => {
+    const ours = notes('### New\n\n- A thing.\n\n### Fixed\n\n- A fix,\n  on two lines.').replace('Maintainer notes.', 'Newer maintainer notes.');
+    const merged = mergeReleaseNotes({ ours, theirs: released, version: '0.11.0' });
+    expect(merged).toContain('Newer maintainer notes.\n\n## Next\n\n## 0.11.0 (2026-12-06)');
+  });
+
+  it('fails without the released section', () => {
+    expect(() => mergeReleaseNotes({ ours: notes(''), theirs: notes(''), version: '0.11.0' })).toThrow(/no section for 0.11.0/);
   });
 });
 

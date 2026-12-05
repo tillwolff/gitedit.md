@@ -1,5 +1,5 @@
-# Every test suite (`pnpm test:all`) and a Windows installer build (D-47), called by release-pr.yml for the pull request
-# into main and by beta.yml before a beta release. Needs no secrets.
+# Every test suite (`pnpm test:all`) and a Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for
+# the pull requests into beta and stable. Needs no secrets.
 name: Tests
 
 on:

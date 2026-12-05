@@ -1,22 +1,27 @@
-# The production release (D-47): runs when a pull request into main is merged. docs/RELEASING.md describes it.
+# The production release (D-47): runs when a pull request into stable (from beta or hotfix/*) is merged.
+# docs/RELEASING.md describes it.
 #
-#   1. Release commit: `chore(desktop): release <version>` on main (pnpm release:commit: the version from "## Next" in
+#   1. Release commit: `chore(desktop): release <version>` on stable (pnpm release:commit: the version from "## Next" in
 #      docs/RELEASE_NOTES.md, the section renamed and dated). A rerun reuses it; when apps/desktop/package.json is
 #      ahead of the newest published version (an earlier release failed after its commit), that version ships again.
-#   2. Back into develop: main merged into develop, pushed only if the version's section reads the same on both.
+#   2. Back into beta and develop: stable merged into each; the release notes are merged by `release:commit
+#      merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next". Pushed only if the
+#      version's section then reads the same on both. The Beta release workflow skips the merge into beta, so it starts
+#      no beta release.
 #   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets). Code
 #      signing (SignPath) will go between this and the next job.
 #   4. Publish: `pnpm ship --from` uploads the installers to the bucket, deploys the website and smoke-tests it.
 #   5. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
 #
-# The deploy key (secret RELEASE_DEPLOY_KEY) may bypass the rulesets of main, develop and the v* tags; it is only used in
-# the short jobs that commit, merge or tag, which install nothing. The Railway token (RAILWAY_TOKEN) is only given to
-# the publish step. Both are secrets of the `production` environment, which only main may use.
+# The deploy key (secret RELEASE_DEPLOY_KEY) may bypass the rulesets of stable, beta, develop and the release tags;
+# it is only used in the short jobs that commit, merge or tag, which install nothing. The Railway token (RAILWAY_TOKEN)
+# is only given to the publish step. Both are secrets of the `production` environment, which only the stable
+# branch may use.
 name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [stable]
 
 permissions: {}
 
@@ -28,7 +33,7 @@ concurrency:
 jobs:
   commit:
     name: Release commit
-    # The release commit's own push to main starts this workflow again; that run has nothing to do.
+    # The release commit's own push to stable starts this workflow again; that run has nothing to do.
     if: "!startsWith(github.event.head_commit.message, 'chore(desktop): release ')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -41,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: main
+          ref: stable
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -55,7 +60,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           head=$(git rev-parse HEAD)
           if [ "$head" != "$MERGED" ]; then
-            # A rerun after main moved on: reuse this merge's release commit if it is the one right on top.
+            # A rerun after stable moved on: reuse this merge's release commit if it is the one right on top.
             subject=$(git log -1 --format=%s)
             if [ "$(git rev-parse HEAD^1)" = "$MERGED" ] && [[ "$subject" == "chore(desktop): release "* ]]; then
               echo "Reusing $subject (${head:0:7})."
@@ -63,30 +68,34 @@ jobs:
               echo "sha=$head" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "::error::main is at ${head:0:7}, past ${MERGED:0:7}: the run of the newer merge releases it."
+            echo "::error::stable is at ${head:0:7}, past ${MERGED:0:7}: the run of the newer merge releases it."
             exit 1
           fi
           node scripts/release-commit.mjs apply
           version=$(node -p "require('./apps/desktop/package.json').version")
           if ! git diff --quiet; then
             git commit --signoff -am "chore(desktop): release $version"
-            git push origin HEAD:main
+            git push origin HEAD:stable
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   merge-back:
-    name: Merge main into develop
+    name: Merge stable into ${{ matrix.branch }}
     needs: commit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [beta, develop]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: develop
+          ref: ${{ matrix.branch }}
           fetch-depth: 0
           ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -94,17 +103,31 @@ jobs:
           node-version: 22
       - env:
           VERSION: ${{ needs.commit.outputs.version }}
+          BRANCH: ${{ matrix.branch }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git fetch origin main
-          if ! git merge --no-ff --signoff -m "Merge main into develop after the release of $VERSION" origin/main; then
-            git merge --abort
-            echo "::error::main does not merge into develop cleanly. The release goes on; merge main into develop by hand."
-            exit 1
+          git fetch origin stable
+          if git merge-base --is-ancestor origin/stable HEAD; then
+            echo "stable is merged into $BRANCH already."
+            exit 0
           fi
-          node scripts/release-commit.mjs check-merge "$VERSION" origin/main
-          git push origin HEAD:develop
+          # Entries added to "## Next" after the release was cut would merge into the released section: merge-notes
+          # writes the release notes from both sides instead (any conflict in them included). Other conflicts stop.
+          if ! git merge --no-ff --no-commit origin/stable; then
+            if git diff --name-only --diff-filter=U | grep -qv '^docs/RELEASE_NOTES.md$'; then
+              git merge --abort
+              echo "::error::stable does not merge into $BRANCH cleanly. The release goes on; merge stable into $BRANCH by hand."
+              exit 1
+            fi
+          fi
+          node scripts/release-commit.mjs merge-notes "$VERSION" origin/stable
+          git add docs/RELEASE_NOTES.md
+          # beta.yml skips a push whose commit message starts with "Merge stable into beta": this merge only brings
+          # the release commit back, so it starts no beta.
+          git commit --signoff -m "Merge stable into $BRANCH after the release of $VERSION"
+          node scripts/release-commit.mjs check-merge "$VERSION" origin/stable
+          git push origin "HEAD:$BRANCH"
 
   build:
     name: Build the Windows installer

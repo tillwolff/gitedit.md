@@ -85,3 +85,64 @@ export function releaseSection(notes, version) {
 export function updateInfoVersion(yml) {
   return /^version:\s*['"]?([^'"\s]+)['"]?\s*$/m.exec(yml)?.[1] ?? null;
 }
+
+/** `## Next`'s lines, split into a heading line, `- ` items (with their indented continuation lines) and other text. */
+function blocksOf(lines) {
+  const blocks = [];
+  for (const line of lines) {
+    const last = blocks.at(-1);
+    if (line.startsWith('- ')) blocks.push({ kind: 'item', lines: [line] });
+    else if (line.startsWith('### ')) blocks.push({ kind: 'group', lines: [line] });
+    else if (line.trim() === '') blocks.push({ kind: 'blank', lines: [line] });
+    else if (last?.kind === 'item' && line.startsWith('  ')) last.lines.push(line);
+    else blocks.push({ kind: 'text', lines: [line] });
+  }
+  return blocks;
+}
+
+const key = (lines) => lines.map((line) => line.trim()).join(' ');
+
+/**
+ * docs/RELEASE_NOTES.md of a branch that the released branch is merged back into (D-47): `ours` is the branch's own
+ * file before the merge, `theirs` the released branch's, with `## <version> (...)`. Git merges the two cleanly but
+ * wrongly when the branch added entries to `## Next` after the release was cut: the new entries end up in the released
+ * section. This keeps the branch's `## Next` minus everything the release shipped (empty groups dropped), followed by
+ * the released section and the older versions from `theirs`, and the branch's own text above `## Next`.
+ */
+export function mergeReleaseNotes({ ours, theirs, version }) {
+  const our = ours.replaceAll('\r\n', '\n').split('\n');
+  const their = theirs.replaceAll('\r\n', '\n').split('\n');
+  const nextStart = our.findIndex((line) => line.trimEnd() === '## Next');
+  if (nextStart === -1) throw new Error('docs/RELEASE_NOTES.md has no "## Next" section.');
+  const nextEnd = our.findIndex((line, index) => index > nextStart && line.startsWith('## '));
+  const released = their.findIndex((line) => line.startsWith(`## ${version} (`));
+  if (released === -1) throw new Error(`The released docs/RELEASE_NOTES.md has no section for ${version}.`);
+  const releasedEnd = their.findIndex((line, index) => index > released && line.startsWith('## '));
+  const shipped = new Set(
+    blocksOf(their.slice(released + 1, releasedEnd === -1 ? undefined : releasedEnd))
+      .filter((block) => block.kind === 'item' || block.kind === 'text')
+      .map((block) => key(block.lines)),
+  );
+
+  // What `## Next` still has to release, by group; text (a summary paragraph) only if the release did not ship it.
+  const remaining = [];
+  let group = null;
+  for (const block of blocksOf(our.slice(nextStart + 1, nextEnd === -1 ? undefined : nextEnd))) {
+    if (block.kind === 'group') {
+      group = { heading: block.lines[0], items: [] };
+      remaining.push(group);
+    } else if (block.kind === 'item' && !shipped.has(key(block.lines))) {
+      if (group) group.items.push(block.lines);
+      else remaining.push({ heading: null, items: [block.lines] });
+    } else if (block.kind === 'text' && !shipped.has(key(block.lines)) && !group) remaining.push({ heading: null, items: [block.lines] });
+  }
+  const next = remaining
+    .filter((entry) => entry.items.length > 0)
+    .flatMap((entry) => [...(entry.heading ? [entry.heading, ''] : []), ...entry.items.flat(), '']);
+
+  const result = [...our.slice(0, nextStart), '## Next', '', ...next, ...their.slice(released)].join('\n');
+  const releases = parseReleaseNotes(result);
+  if (releaseSection(result, version) !== releaseSection(theirs, version) || !releases.some((release) => release.version === null))
+    throw new Error(`Merging the release notes of ${version} went wrong; merge them by hand.`);
+  return result;
+}

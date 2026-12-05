@@ -1,5 +1,5 @@
 // `pnpm release:commit` (D-47): the release commit of a production release, which the Release workflow
-// (.github/workflows/release.yml) makes on `main` after a pull request from `develop` is merged, and the checks around
+// (.github/workflows/release.yml) makes on `stable` after a pull request from `beta` is merged, and the checks around
 // it. Needs no `pnpm install` and no credentials: the newest published version comes from the website's public update
 // feed (`/updates/latest.yml`). docs/RELEASING.md describes the process.
 //
@@ -9,6 +9,10 @@
 //   pnpm release:commit notes <version> [--links]
 //                                                the version's section of the release notes; with --links followed by
 //                                                a link to its downloads (the GitHub Release text)
+//   pnpm release:commit merge-notes <version> <ref>
+//                                                while <ref> (the released branch) is merged into this one: writes the
+//                                                release notes with this branch's newer "## Next" entries kept out of
+//                                                the released section (HEAD's file + <ref>'s)
 //   pnpm release:commit check-merge <version> <ref>
 //                                                fails unless the version's section reads the same here and in <ref>
 //
@@ -20,7 +24,7 @@ import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { WEBSITE_URL } from '../apps/desktop/src/shared/constants.ts';
-import { packageJsonFor, planRelease, releaseNotesFor, releaseSection, updateInfoVersion } from './lib/release-commit.mjs';
+import { mergeReleaseNotes, packageJsonFor, planRelease, releaseNotesFor, releaseSection, updateInfoVersion } from './lib/release-commit.mjs';
 import { checkNode, fail, git, root, runMain } from './lib/run.mjs';
 
 const NOTES = join(root, 'docs/RELEASE_NOTES.md');
@@ -90,6 +94,15 @@ runMain('release:commit', async () => {
     if (values.links) console.log(`\n[Download GitEdit.md ${version}](${WEBSITE_URL}/release-notes#v${version}) for Windows from the website.`);
     return;
   }
+  if (command === 'merge-notes') {
+    const [version, ref] = args;
+    if (!version || !ref) fail('Usage: pnpm release:commit merge-notes <version> <ref>');
+    const [ours, theirs] = await Promise.all([git(['show', 'HEAD:docs/RELEASE_NOTES.md']), git(['show', `${ref}:docs/RELEASE_NOTES.md`])]);
+    // `git show` output comes trimmed: end the file with its newline again.
+    await writeFile(NOTES, `${mergeReleaseNotes({ ours, theirs, version }).trimEnd()}\n`);
+    console.log(`[release:commit] docs/RELEASE_NOTES.md merged: the section of ${version} from ${ref}, newer "## Next" entries kept under "## Next".`);
+    return;
+  }
   if (command === 'check-merge') {
     const [version, ref] = args;
     if (!version || !ref) fail('Usage: pnpm release:commit check-merge <version> <ref>');
@@ -101,5 +114,7 @@ runMain('release:commit', async () => {
     console.log(`[release:commit] the section of ${version} reads the same as in ${ref}.`);
     return;
   }
-  fail('Usage: pnpm release:commit plan | apply [--date YYYY-MM-DD] | notes <version> [--links] | check-merge <version> <ref> [--published <version>]');
+  fail(
+    'Usage: pnpm release:commit plan | apply [--date YYYY-MM-DD] | notes <version> [--links] | merge-notes <version> <ref> | check-merge <version> <ref> [--published <version>]',
+  );
 });

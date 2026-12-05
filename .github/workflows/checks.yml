@@ -1,6 +1,6 @@
 # Quick checks of every pull request into develop (D-47): format, types, lint (with the layering rules) and every
-# Vitest project. The full suites, end-to-end tests included, run once per release, on the pull request into main
-# (release-pr.yml). "Checks" is a required check on develop.
+# Vitest project. The full suites, end-to-end tests included, run on the pull requests into beta and stable
+# (beta-pr.yml, release-pr.yml). "Checks" is a required check on develop.
 name: Checks
 
 on:

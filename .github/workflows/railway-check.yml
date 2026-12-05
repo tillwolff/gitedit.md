@@ -1,6 +1,6 @@
 # Tests the Railway token of an environment without changing anything (pnpm railway:check, D-47): the project, the
 # installers bucket and its credentials, both channels' manifests and the plan of .railway/railway.ts. Run it after
-# adding or renewing RAILWAY_TOKEN: from develop for `beta`, from main for `production`.
+# adding or renewing RAILWAY_TOKEN: from the beta branch for `beta`, from stable for `production`.
 name: Railway check
 
 on:

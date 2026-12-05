@@ -1,13 +1,13 @@
-# The checks of a pull request into main (D-47): every test suite, a Windows installer build and the release check,
-# which applies the release commit the Release workflow will make (release-commit.mjs) and tests the website with it.
-# They run only for the repository owner's pull requests from develop or hotfix/* of this repository; the Main guard
-# (main-guard.yml) closes every other pull request into main, so they never start anything for them.
-# "Ready to release" is the required check on main: it fails unless every job above passed.
+# The checks of a pull request into stable (D-47): every test suite, a Windows installer build and the release
+# check, which applies the release commit the Release workflow will make (release-commit.mjs) and tests the website with
+# it. They run only for the repository owner's pull requests from beta or hotfix/* of this repository; the Release
+# branch guard (release-guard.yml) closes every other pull request into stable, so they never start anything for
+# them. "Ready to release" is the required check on stable: it fails unless every job above passed.
 name: Release PR checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [stable]
     # Not `edited`: a re-run for a new title would report its skipped jobs over an earlier result.
     types: [opened, synchronize, reopened]
 
@@ -24,7 +24,7 @@ jobs:
     if: >-
       github.event.pull_request.user.login == github.repository_owner &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.pull_request.head.ref == 'develop' || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+      (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
     uses: ./.github/workflows/tests.yml
 
   release-check:
@@ -32,7 +32,7 @@ jobs:
     if: >-
       github.event.pull_request.user.login == github.repository_owner &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.pull_request.head.ref == 'develop' || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
+      (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'hotfix/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -61,6 +61,6 @@ jobs:
         run: |
           echo "Tests: $TESTS, release check: $RELEASE_CHECK"
           if [ "$TESTS" != success ] || [ "$RELEASE_CHECK" != success ]; then
-            echo "::error::Not ready to release. Only the owner's pull requests from develop or hotfix/* run the checks."
+            echo "::error::Not ready to release. Only the owner's pull requests from beta or hotfix/* run the checks."
             exit 1
           fi

@@ -105,7 +105,7 @@ match, and that the keys are the names electron-builder writes.
 ## Beta
 
 The beta (D-41, [docs/RELEASING.md](../../docs/RELEASING.md)) is a separate app, GitEdit.md Beta, released from
-`develop` with versions like `0.12.0-beta.3`. The download section offers it in a Beta box under the download list
+the `beta` branch with versions like `0.12.0-beta.3`. The download section offers it in a Beta box under the download list
 (`<!-- beta -->` in `index.html`, filled by `renderBeta()` in `vite.config.ts`): one row per published beta build with
 its version and size, each linked to `/download/beta/<platform>`. Without a published beta the box is left out;
 without a manifest (`pnpm dev:website`) every platform is offered, without versions. The release notes page lists
@@ -257,8 +257,8 @@ it does everything, as the fallback. Pushes to GitHub deploy nothing by themselv
 branches and versions included, is [docs/RELEASING.md](../../docs/RELEASING.md).
 
 ```sh
-pnpm ship:production      # = pnpm ship --channel production, from main (fallback; releases run on GitHub Actions, D-47)
-pnpm ship:beta            # = pnpm ship --channel beta, from develop
+pnpm ship:production      # = pnpm ship --channel production, from stable (fallback; releases run on GitHub Actions, D-47)
+pnpm ship:beta            # = pnpm ship --channel beta, from beta
 pnpm ship:beta --dry-run  # everything that does not change Railway (plan instead of apply, no upload, no deploy, no tag)
 pnpm ship:beta --skip-checks   # without the test suites
 pnpm ship:beta --allow-dirty   # with uncommitted changes (deployed as they are, not tagged)

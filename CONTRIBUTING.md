@@ -213,8 +213,9 @@ A pull request with a change users notice adds a bullet under `## Next` (`### Ne
 ## Branches and releases
 
 Start every branch from `develop` and open its pull request against `develop` (git flow, D-41). Pull requests get the
-quick checks (format, typecheck, lint, Vitest) on GitHub Actions. `main` only receives the maintainer's release pull
-requests from `develop`; a pull request into `main` from anyone else is closed automatically. Releases run on GitHub
+quick checks (format, typecheck, lint, Vitest) on GitHub Actions. The release branches `beta` and `stable` only
+receive the maintainer's release pull requests (`develop` into `beta`, `beta` into `stable`); a pull request into
+either from anyone else is closed automatically. Releases run on GitHub
 Actions (D-47) and are started by the maintainer; contributors never need access to them.
 [docs/RELEASING.md](docs/RELEASING.md) describes the process.
 

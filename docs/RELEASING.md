@@ -1,35 +1,39 @@
 # Releasing
 
-How GitEdit.md is released (D-41, D-47): two release channels, beta and production, built and deployed by GitHub
-Actions. A production release is a pull request from `develop` into `main`; merging it releases. A beta is started by
-hand. What gets released is the Windows desktop app and the website; macOS and Linux builds are not part of the
-process yet. Only the repository owner releases; contributors never need any of this.
+How GitEdit.md is released (D-41, D-47): two release channels, beta and production, each with its own branch, built
+and deployed by GitHub Actions. A beta is a pull request from `develop` into `beta`, a production release a pull
+request from `beta` into `stable`; merging either releases. What gets released is the Windows desktop app and the
+website; macOS and Linux builds are not part of the process yet. Only the repository owner releases; contributors never
+need any of this.
 
 ## Branches
 
-The repository follows git flow, simplified:
+The repository follows git flow, simplified. There is no `main` branch; `develop` is the default branch.
 
 | Branch | Starts from | Merges into | What it is |
 | --- | --- | --- | --- |
-| `develop` | | | Integration. Every change lands here first, through a pull request. Betas are released from it. |
-| `main` | | | Production. It only receives pull requests from `develop` (or `hotfix/*`), opened by the owner; merging one releases it. |
+| `develop` | | `beta`, through the owner's pull request | Integration. Every change lands here first, through a pull request. |
+| `beta` | | `stable`, through the owner's pull request | The beta channel. It only receives the owner's pull requests from `develop`; merging one releases a beta. |
+| `stable` | | | The production channel (GitEdit.md). It only receives the owner's pull requests from `beta` (or `hotfix/*`); merging one releases it. |
 | feature branches (`feature/<topic>`, `claude/<name>`, ...) | `develop` | `develop`, through a pull request | One change each. |
-| `hotfix/<topic>` | `main` | `main`, through a pull request | A fix released without what else is on `develop`. The release merges it back into `develop`. |
+| `hotfix/<topic>` | `stable` | `stable`, through the owner's pull request | A fix released without what else is on `develop` and `beta`. The release merges it back into both. |
 
 ```text
-feature/x ──PR──▶ develop ──PR (owner)──▶ main ──Release workflow──▶ release commit, installers, website, tag
-                     ▲                                 │
-                     └──────── main merged back ───────┘
-develop ──Beta release (Run workflow)──▶ GitEdit.md Beta, tag
+feature/x ──PR──▶ develop ──PR (owner)──▶ beta ──PR (owner)──▶ production ──Release workflow──▶ release commit,
+                     ▲                     │  ▲                     │          installers, website, tag
+                     │                     │  └─ stable merged back ─┤
+                     └─────────────────────┼──── stable merged back ─┘
+                          Beta release ◀───┘ (every merge into beta: GitEdit.md Beta, tag)
 ```
 
-Every release is tagged `v<version>` on the commit it shipped.
+Every release is tagged `v<version>` on the commit it shipped. A workflow (`release-guard.yml`) closes every pull
+request into `beta` or `stable` that is not the owner's from the branch before it.
 
 ## Channels
 
 | | Production | Beta |
 | --- | --- | --- |
-| Ships from | `main`, when a pull request from `develop` (or `hotfix/*`) is merged | `develop`, started by hand |
+| Ships from | `stable`, when a pull request from `beta` (or `hotfix/*`) is merged | `beta`, when a pull request from `develop` is merged |
 | Version | `x.y.z`, set by the release commit the Release workflow makes, from `## Next` | `x.y.z-beta.n`, computed, never committed: the minor after the production version, `n` counting up (`pnpm release:version beta`) |
 | Release notes | `docs/RELEASE_NOTES.md` (D-29), on the website's `/release-notes` and in the GitHub Release | none |
 | App | GitEdit.md (`md.gitedit.desktop`) | GitEdit.md Beta (`md.gitedit.desktop.beta`): a separate app with its own install folder, shortcuts, taskbar button and settings, so it installs next to GitEdit.md |
@@ -44,43 +48,51 @@ beta, and GitEdit.md Beta is only ever offered the next beta. Beta versions only
 one newer. To switch channels, install the other app; both can stay installed.
 
 **The website is one site.** Every deploy, beta or production, builds the website from the branch it ships and shows
-both channels from the bucket. A website change merged into `develop` therefore goes live with the next beta or production release.
+both channels from the bucket. A website change merged into `develop` therefore goes live with the next beta or
+production release.
+
+## How a beta release runs
+
+1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
+   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`) and build the Windows installer once.
+   "Ready for beta" turns green when both passed.
+2. **Merge.** The Beta release workflow (`beta.yml`) computes the next beta version from the bucket
+   (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release and tags
+   the merge commit `v<version>`. A beta has no version commit and no release notes.
 
 ## How a production release runs
 
-1. **Release pull request.** The owner opens a pull request from `develop` into `main` (title: "Release"). Release PR
-   checks (`.github/workflows/release-pr.yml`) run every test suite (`pnpm test:all`), build the Windows installer
-   once and run the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the
-   version from `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the
-   website's tests and build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once
-   more as a user would (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests, and the
-   release pull request picks them up.
+1. **Release pull request.** The owner opens a pull request from `beta` into `stable` (title: "Release"). Release
+   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once and run the
+   release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
+   `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
+   build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
+   (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
+   beta, and the release pull request picks them up.
 2. **Merge.** The Release workflow (`release.yml`) then:
-   1. commits `chore(desktop): release <version>` on `main`: the version in `apps/desktop/package.json`, `## Next`
-      renamed to `## <version> (<day of the merge>)`, a new, empty `## Next`. New or Improved entries make a new
-      minor version, Fixed or Security only a patch;
-   2. merges `main` into `develop`, and pushes it only if the version's section reads the same on both;
+   1. commits `chore(desktop): release <version>` on `stable`: the version in `apps/desktop/package.json`,
+      `## Next` renamed to `## <version> (<day of the merge>)`, a new, empty `## Next`. New or Improved entries make a
+      new minor version, Fixed or Security only a patch;
+   2. merges `stable` into `beta` and into `develop`. The release notes are merged by `pnpm release:commit
+      merge-notes`: entries added to `## Next` on `develop` after the beta was cut stay under `## Next` (a plain git
+      merge would put them into the released section). Each branch is pushed only if the version's section then reads
+      the same as on `stable`. The merge into `beta` starts no beta: the Beta release workflow skips it;
    3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
       artifact;
    4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
    5. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
 3. **Check** the run under Actions, the website and the GitHub Release.
 
-## How a beta release runs
-
-Actions › Beta release › Run workflow, on `develop`. It computes the next beta version from the bucket
-(`pnpm release:version beta`), runs every test suite, builds GitEdit.md Beta on Windows, publishes it like a
-production release and tags `develop`'s commit `v<version>`. A beta has no version commit and no release notes.
-
-Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: a beta
-started while a release runs is cancelled if another merge into `main` arrives before it starts. Start it again then.
+Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
+a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
+then.
 
 ## Scripts
 
 | Command | What it does |
 | --- | --- |
 | `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects), `e2e` (desktop build, Playwright web and electron) and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`. Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
-| `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `check-merge <version> <ref>` compares it with another branch. Needs no credentials. |
+| `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
@@ -93,26 +105,30 @@ in `apps/website/nginx/download.js`.
 
 ## Repository setup (once, by the owner)
 
-- **Environments** (Settings › Environments): `production`, deployment branch `main` only, and `beta`, deployment
-  branch `develop` only. Secrets (all of them secrets, never variables: the repository's Actions logs are public, and
+- **Branches:** rename `main` to `stable` (Settings › Branches, or the branch list), create `beta` from it, keep
+  `develop` the default branch.
+- **Environments** (Settings › Environments): `production`, deployment branch `stable` only, and `beta`,
+  deployment branch `beta` only. Secrets (all of them secrets, never variables: the repository's Actions logs are public, and
   GitHub masks only secrets):
   - `RAILWAY_TOKEN` (both environments): a Railway project token for the GitEdit.md project (Railway › project
     settings › Tokens). If it cannot reach the bucket, a workspace token as `RAILWAY_API_TOKEN` plus the project's ID
     as `RAILWAY_PROJECT_ID`.
-  - `RELEASE_DEPLOY_KEY` (`production` only, never `beta`: it can bypass `main`'s rulesets, and workflow code on
-    `develop` must not hold it): the private half of an SSH key whose public half is a deploy key with write access
+  - `RELEASE_DEPLOY_KEY` (`production` only, never `beta`: it can bypass every branch's rulesets, and only the
+    Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
 - **Rulesets** (Settings › Rules): `develop` (pull request required, required check "Checks", bypass: the owner and
-  deploy keys); `main` (pull request required, "Restrict updates", bypass: the owner and deploy keys); `main` checks
-  (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict
-  creations, updates and deletions, bypass: the owner and deploy keys); beta tags `v*-beta.*` (restrict updates and
+  deploy keys); `beta` and `stable` (pull request required, merge commits only, no deletion or force push,
+  "Restrict updates", bypass: the owner and deploy keys); `beta` checks (required check "Ready for beta", bypass: deploy
+  keys only); `stable` checks (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict
+  creations, updates and deletions, bypass: the owner and deploy keys; the `v*-beta.*` exclusion is needed, because
+  `v*` alone also matches beta tags and would stop the workflow's token); beta tags `v*-beta.*` (restrict updates and
   deletions, block force pushes, bypass: the owner), so the Beta release workflow's own token can create a beta tag
   but nobody else can move or delete one.
 - **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
   requests; once public, require approval for workflows from all external contributors.
-- After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `develop` for `beta`, from `main` for
-  `production`).
+- After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `beta` for `beta`, from `stable`
+  for `production`).
 
 ## Releasing from a machine (fallback)
 
@@ -120,25 +136,28 @@ When GitHub Actions cannot release, the owner can release from a Windows PC with
 (`railway login`, `railway link`, project `gitedit.md`), Node and pnpm as in the root `package.json`, `pnpm install`
 and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install chromium`):
 
-- **Beta:** on an up-to-date `develop`, `pnpm ship:beta` (it computes the version), then
+- **Beta:** on an up-to-date `beta`, `pnpm ship:beta` (it computes the version), then
   `git push origin v<version>`.
-- **Production:** on `main` with the release commit (`pnpm release:commit apply`, commit
-  `chore(desktop): release <version>`), `pnpm ship:production`, push `main` and the tag, then merge `main` into
-  `develop`.
+- **Production:** on `stable` with the release commit (`pnpm release:commit apply`, commit
+  `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
+  `stable` into `beta` and `develop`.
 
 ## When something goes wrong
 
-- **Release PR checks fail:** fix it in `develop` (or the `hotfix/*` branch) through a pull request; the checks run
-  again on the release pull request.
+- **Beta or Release PR checks fail:** fix it in `develop` (or the `hotfix/*` branch) through a pull request and bring
+  it to `beta` with the next beta pull request; the checks run again on the open pull request.
+- **The Beta release workflow fails:** re-run the failed jobs. The version is computed again from the bucket, so a
+  failed beta's number is used again.
 - **The Release workflow fails before publishing** (build, upload): re-run the failed jobs. The release commit is
   reused, and so is the version: when `apps/desktop/package.json` is ahead of the newest published version, the next
   run ships that version again instead of skipping it.
-- **"Merge main into develop" fails:** an entry merged into `develop` meanwhile conflicts with the release commit, or
-  landed in the released section. The release itself goes on. Merge `main` into `develop` by hand through a pull
-  request and keep the new entries under `## Next`.
+- **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts, or an
+  entry was edited after the release was cut so that the merged notes differ. The release itself goes on. Merge `stable` into that branch by hand
+  (into `develop` through a pull request; into `beta` the owner pushes the merge, its message starting with
+  "Merge stable into beta" so that it starts no beta) and keep the new entries under `## Next`.
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
   Railway check.
 - **A release has a bad bug:** there is no rollback, because installed apps never update to an older version. Fix
-  forward: the next beta, or a patch through `hotfix/<topic>` into `main`.
+  forward: the next beta, or a patch through `hotfix/<topic>` into `stable`.
