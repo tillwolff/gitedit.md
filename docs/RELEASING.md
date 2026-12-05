@@ -120,7 +120,7 @@ in `apps/website/nginx/download.js`.
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
-- **Rulesets** (Settings › Rules): `develop` (pull request required, required check "Checks", bypass: the owner and
+- **Rulesets** (Settings › Rules): `develop` (pull request required, no required checks, bypass: the owner and
   deploy keys); `beta` and `stable` (pull request required, merge commits only, no deletion or force push,
   "Restrict updates", bypass: the owner and deploy keys); `beta` checks (required check "Ready for beta", bypass: deploy
   keys only); `stable` checks (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict

@@ -66,8 +66,8 @@ What the design has to keep:
   comments, closes, tags a beta or creates the GitHub Release.
 - **Each release gets a GitHub Release** on its tag, with the version's section of the release notes and a link to its
   downloads on the website. The installers stay on the website (one download source, every version, D-31).
-- **Feature pull requests into `develop` get the quick checks** ("Checks": format, typecheck, lint, Vitest); the full
-  suites run on the pull requests into `beta` and `stable`. Actions are pinned by commit and kept current by
+- **Pull requests into `develop` run no GitHub Actions** (the owner's choice): every test suite runs on the pull
+  requests into `beta` and `stable`, so whatever reaches a release is tested. Actions are pinned by commit and kept current by
   Dependabot; the Railway CLI version is pinned in the workflows.
 
 ## Consequences
@@ -85,4 +85,4 @@ What the design has to keep:
   installer but does not run the end-to-end tests.
 - The repository settings carry part of the design: the `stable` and `beta` branches, the `production` and `beta`
   environments with their branch rules and secrets, the deploy key, and the rulesets (required checks "Ready to
-  release" on `stable`, "Ready for beta" on `beta`, "Checks" on `develop`). `docs/RELEASING.md` lists them.
+  release" on `stable`, "Ready for beta" on `beta`). `docs/RELEASING.md` lists them.

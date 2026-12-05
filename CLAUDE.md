@@ -74,7 +74,7 @@ released.
   request (`develop` into `beta` for a beta, `beta` into `stable` for production). Claude never opens pull requests
   into `beta` or `stable`, never pushes to `develop`, `beta` or `stable` and never creates `v*` tags; the
   workflows do that.
-- **Workflows** (`.github/workflows/`): `checks.yml` (pull requests into `develop`), `beta-pr.yml`, `release-pr.yml`
+- **Workflows** (`.github/workflows/`), none of them on pull requests into `develop`: `beta-pr.yml`, `release-pr.yml`
   and `tests.yml` (pull requests into `beta` and `stable`), `release-guard.yml`, `beta.yml` (push to `beta`),
   `release.yml` (push to `stable`), `railway-check.yml`. Actions are pinned by
   commit SHA with the version in a comment (Dependabot updates them); jobs ask only for the permissions they need;
