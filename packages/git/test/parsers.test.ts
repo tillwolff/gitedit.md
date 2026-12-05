@@ -16,6 +16,7 @@ import {
   parseBlamePorcelain,
   parseFetchPorcelain,
   parseForEachRef,
+  isoOffset,
   parseGitVersion,
   parseLog,
   parseMergeTree,
@@ -25,6 +26,7 @@ import {
   parseRemoteVerbose,
   parseStashList,
   parseStatusV2,
+  parseTags,
   parseTrack,
   parseWorktreeList,
   toGitDirPath,
@@ -168,6 +170,16 @@ describe('parseLog', () => {
     ]);
     expect(commits[1]!.changes).toEqual([{ status: 'R', path: 'docs/guides/deploy.md', oldPath: 'docs/deploy.md', similarity: 92 }]);
     expect(commits[0]!.author).toEqual({ name: 'Ann', email: 'ann@x', date: '2026-09-24T11:42:00+02:00' });
+  });
+
+  it('writes UTC as +00:00, which git 2.56 prints as Z, in log, branch, tag and stash dates', () => {
+    const log = parseLog(enc(`\x1e${O1}\0\0Ann\0ann@x\x002026-12-05T21:36:54Z\0Bob\0bob@x\x002026-12-05T21:36:54+00:00\0s\0\0\0`));
+    expect([log[0]!.author.date, log[0]!.committer.date]).toEqual(['2026-12-05T21:36:54+00:00', '2026-12-05T21:36:54+00:00']);
+    const branches = parseForEachRef(enc(`${['refs/heads/main', O1, '*', '', '', '', '2026-12-05T21:36:54Z', 'Ann', 's', ''].join('\0')}\x1e\n`), []);
+    const tags = parseTags(enc(`refs/tags/v1\0${O1}\0commit\0\x002026-12-05T21:36:54Z\x1e`));
+    const stashes = parseStashList(enc(`${O1}\0On main: aside\x002026-12-05T21:36:54Z\x1e`));
+    expect([branches[0]!.lastCommit.date, tags[0]!.date, stashes[0]!.date]).toEqual(Array(3).fill('2026-12-05T21:36:54+00:00'));
+    expect(isoOffset('2026-12-05T22:36:54+01:00')).toBe('2026-12-05T22:36:54+01:00');
   });
 });
 
@@ -388,6 +400,10 @@ describe('classifyGitFailure', () => {
     const e = gitFailure(['commit', '-F', '-'], 128, '*** Please tell me who you are.\n\nRun\n\n  git config --global user.email "you@example.com"\n');
     expect(e).toMatchObject({ code: 'CONFIG_INVALID', details: expect.objectContaining({ reason: 'identity' }) });
     expect(gitFailure(['commit'], 128, 'fatal: empty ident name (for <a@b>) not allowed').details).toMatchObject({ reason: 'identity' });
+    // `user.useConfigOnly`, which GitEdit's commits set, so that git does not make up a name or email from the system.
+    expect(gitFailure(['-c', 'user.useConfigOnly=true', 'commit'], 128, 'fatal: no email was given and auto-detection is disabled').details).toMatchObject({
+      reason: 'identity',
+    });
     expect(gitFailure(['status'], 128, 'fatal: bad config line 3 in file .git/config').details?.['reason']).toBeUndefined();
   });
 

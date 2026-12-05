@@ -1401,10 +1401,18 @@ export class CliRepo implements Repo {
     });
   }
 
-  /** Runs a commit-producing command with streamed hook output (trace2 events identify hooks) and builds the result. */
+  /**
+   * Runs a commit-producing command with streamed hook output (trace2 events identify hooks) and builds the result.
+   *
+   * `user.useConfigOnly`: without it, git makes up a missing name or email from the system (the account's full name,
+   * `user@host.domain` when the machine has a domain name) and commits with it, so a user who never told git who they
+   * are publishes their account and machine name in every commit, while the commit form says the name and email are not
+   * set. With it, git refuses like on a machine without a domain name, and the user gets "Tell git your name and email"
+   * (FR-GIT-02). `GIT_AUTHOR_*` / `GIT_COMMITTER_*` in the environment still count.
+   */
   async #commitLike(args: readonly string[], o: { stdin?: string; signal?: AbortSignal; onOutput?: (line: string) => void }): Promise<CommitResult> {
     let hooks = new HookTracker(o.onOutput);
-    const r = await this.#raw(args, {
+    const r = await this.#raw(['-c', 'user.useConfigOnly=true', ...args], {
       ...(o.stdin !== undefined ? { stdin: o.stdin } : {}),
       ...(o.signal ? { signal: o.signal } : {}),
       env: { GIT_TRACE2_EVENT: '2', GIT_EDITOR: 'true' },

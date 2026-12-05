@@ -367,8 +367,8 @@ export function parseLogRecord(rec: string): CommitInfo | null {
     parents: parents === '' ? [] : parents.split(' '),
     subject,
     body: body.replace(/\n+$/, ''),
-    author: { name: an, email: ae, date: ad },
-    committer: { name: cn, email: ce, date: cd },
+    author: { name: an, email: ae, date: isoOffset(ad) },
+    committer: { name: cn, email: ce, date: isoOffset(cd) },
     ...(rest.length > 0 ? { changes } : {}),
   };
 }
@@ -475,7 +475,7 @@ export function parseForEachRef(stdout: Uint8Array | string, remotes: readonly s
       ...(remote !== undefined ? { remote } : {}),
       // `%(worktreepath)` also names this worktree for its own branch (`%(HEAD)` = `*`).
       ...(local && worktreePath && head !== '*' ? { worktreePath } : {}),
-      lastCommit: { date: date ?? '', authorName: authorName ?? '', subject: subject ?? '' },
+      lastCommit: { date: isoOffset(date ?? ''), authorName: authorName ?? '', subject: subject ?? '' },
     });
   }
   return out;
@@ -492,7 +492,7 @@ export function parseTags(stdout: Uint8Array | string): TagInfo[] {
     const [ref, oid, type, peeled, date] = rec.split('\0') as string[];
     if (!ref || !oid) continue;
     const annotated = type === 'tag';
-    out.push({ name: shortRefName(ref), oid, target: annotated && peeled ? peeled : oid, annotated, date: date ?? '' });
+    out.push({ name: shortRefName(ref), oid, target: annotated && peeled ? peeled : oid, annotated, date: isoOffset(date ?? '') });
   }
   return out;
 }
@@ -722,7 +722,7 @@ export function parseStashList(stdout: Uint8Array | string): StashEntry[] {
     const m = /^(?:WIP on|On) (.+?): (.*)$/s.exec(subject ?? '');
     const branch = m ? (m[1] === '(no branch)' ? null : m[1]!) : null;
     const message = m ? m[2]! : (subject ?? '');
-    out.push({ oid, message, branch, date: date ?? '', ...(message.startsWith(GITEDIT_STASH_TAG) ? { gitEdit: true } : {}) });
+    out.push({ oid, message, branch, date: isoOffset(date ?? ''), ...(message.startsWith(GITEDIT_STASH_TAG) ? { gitEdit: true } : {}) });
   }
   return out;
 }
@@ -775,6 +775,14 @@ export function parseBlamePorcelain(stdout: Uint8Array | string, path?: RelPath)
   }
   flush();
   return out;
+}
+
+/**
+ * A strict ISO 8601 date from git with its offset written out: git 2.56 prints UTC as `Z` (`%aI`, `iso-strict`) where
+ * older versions print `+00:00`. Dates in the engine's results always end in `±hh:mm`, whatever git version made them.
+ */
+export function isoOffset(date: string): string {
+  return date.endsWith('Z') ? `${date.slice(0, -1)}+00:00` : date;
 }
 
 function isoFromEpoch(seconds: number, tz: string): string {
