@@ -29,10 +29,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           install: 'false'
-      - name: The Railway CLI and the Railway IaC package
-        run: |
-          npm install --global @railway/cli@5.77.2
-          pnpm --dir .railway install --frozen-lockfile
+      - uses: ./.github/actions/railway-cli
       - env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}

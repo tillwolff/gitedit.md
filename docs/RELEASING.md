@@ -78,7 +78,9 @@ production release.
    2. merges `stable` into `beta` and into `develop`. The release notes are merged by `pnpm release:commit
       merge-notes`: entries added to `## Next` on `develop` after the beta was cut stay under `## Next` (a plain git
       merge would put them into the released section). Each branch is pushed only if the version's section then reads
-      the same as on `stable`. The merge into `beta` starts no beta: the Beta release workflow skips it;
+      the same as on `stable`. No code of `beta` or `develop` runs in a release: the merge uses `stable`'s scripts on
+      the branch's checkout without secrets, and a separate job with the deploy key, which runs only git, pushes it if
+      it is a merge of the branch's tip and the release that matches git's own merge, the release notes aside (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
    3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
       artifact;
    4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
@@ -124,21 +126,27 @@ in `apps/website/nginx/download.js`.
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
-- **Rulesets** (Settings › Rules): `develop` (pull request required, no required checks, bypass: the owner and
-  deploy keys); `beta` and `stable` (pull request required, merge commits only, no creation, deletion or force push,
-  bypass: the owner and deploy keys); `beta` checks (required check "Ready for beta", bypass: deploy
-  keys only); `stable` checks (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict
-  creations, updates and deletions, bypass: the owner and deploy keys; the `v*-beta.*` exclusion is needed, because
-  `v*` alone also matches beta tags and would stop the workflow's token); beta tags `v*-beta.*` (restrict updates and
-  deletions, block force pushes, bypass: the owner), so the Beta release workflow's own token can create a beta tag
-  but nobody else can move or delete one; branch names (all branches, excluding `develop`, `beta`, `stable`,
-  `increment/**`, `increment/**/*`, `dependabot/**` and `dependabot/**/*`; "Restrict creations", no bypass), so every
-  new branch is named `increment/...` (D-48). GitHub's `**` stops at a `/`, so `increment/**` alone would not exclude
-  `increment/hotfix/<topic>`, nor `dependabot/**` Dependabot's `dependabot/github_actions/...` branches. Only the
-  release pull requests are closed to others (the guard workflow); the required checks, not "Restrict updates", decide
-  when they merge, so the owner merges with the normal button and never ticks a bypass box.
-- **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
-  requests; once public, require approval for workflows from all external contributors.
+- **Rulesets** (Settings › Rules, D-50):
+  - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
+    Release workflow can push its commit and merges, and the owner (for pull requests only).
+  - "develop, beta and stable: no deletion or force push": no bypass at all, not even the deploy key.
+  - "beta and stable: no creation": bypass the owner and deploy keys.
+  - "beta checks" (required check "Ready for beta") and "stable checks" (required check "Ready to release"): bypass
+    deploy keys only, so the owner merges with the normal button once the check is green.
+  - "Release tags" (`v*`, excluding `v*-beta.*`): restrict creations; bypass the owner and deploy keys. Beta tags are
+    excluded because the Beta release workflow creates them with its own token.
+  - "Tags: no update or deletion" (`v*`, beta tags included): restrict updates and deletions, block force pushes; no
+    bypass. Nobody moves or deletes a published version's tag.
+  - "Branch names: increment/ only" (all branches, excluding `develop`, `beta`, `stable`, `increment/**`,
+    `increment/**/*`, `dependabot/**` and `dependabot/**/*`; "Restrict creations", no bypass), so every new branch is
+    named `increment/...` (D-48). GitHub's `**` stops at a `/`, so `increment/**` alone would not exclude
+    `increment/hotfix/<topic>`, nor `dependabot/**` Dependabot's `dependabot/github_actions/...` branches.
+
+  Only the release pull requests are closed to others (the guard workflow); the required checks decide when they
+  merge. To undo a ruleset in an emergency, set it to Disabled and back to Active right after.
+- **Actions** (Settings › Actions › General): actions must be pinned to a full-length commit SHA, workflow permissions
+  read-only, Actions may not create or approve pull requests, approval required for workflows from all external
+  contributors.
 - After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `beta` for `beta`, from `stable`
   for `production`).
 
@@ -154,8 +162,9 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
   `stable` into `beta` and `develop`.
 
-A push to `beta` or `stable` from a machine needs the `beta` checks or `stable` checks ruleset set to Disabled
-(Settings › Rules), because its required check applies to the owner too; set it back to Active right after.
+A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
+`stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because
+the owner may bypass its pull request rule only through a pull request (D-50). Set both back to Active right after.
 
 ## When something goes wrong
 
@@ -169,8 +178,12 @@ A push to `beta` or `stable` from a machine needs the `beta` checks or `stable` 
 - **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts. The release
   itself goes on. Merge `stable` into that branch by hand (into `develop` through a pull request; into `beta` the owner
   pushes the merge with `git merge --no-ff -m "Merge stable into beta" origin/stable`, a message the Beta release
-  workflow skips, while the `beta` checks ruleset is Disabled (see "Releasing from a machine"); git's own "Merge branch
+  workflow skips, while the `beta` checks and "develop, beta and stable" rulesets are Disabled (see "Releasing from a
+  machine"); git's own "Merge branch
   'stable' into beta" would release a beta) and keep the new entries under `## Next`.
+- **"Merge stable into …" fails in its Push job** with "Not pushed": the branch moved after the merge job, or the
+  merge is not what was asked for. Re-run that call's Merge job (Push runs again after it), not the whole run: the
+  merge is made again on the branch as it is.
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.
