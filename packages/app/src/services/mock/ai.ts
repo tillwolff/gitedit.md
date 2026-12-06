@@ -53,15 +53,18 @@ export interface MockAiOptions {
   readonly copilotToken?: boolean;
 }
 
-export type MockAiFailure = 'auth' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
+export type MockAiFailure = 'auth' | 'key-elsewhere' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
 
 export interface MockAiControls {
   /**
    * Makes the next model request fail like a provider does (`busy`: retries, then gives up; `cut-off`: the answer stops
    * halfway at the model's output limit; `refusal`: the model declines; `empty`: it ends without any text, as a reasoning
-   * model that spent its budget on thinking).
+   * model that spent its budget on thinking; `key-elsewhere`: the desktop host sent no key, because it is saved for
+   * another server).
    */
   failNext(kind: MockAiFailure): void;
+  /** The keys saved so far with the endpoint they are for (`setKey`), oldest first. */
+  readonly keySaves: readonly { readonly provider: string; readonly endpoint: string | undefined }[];
   /** Model requests so far (newest last). */
   readonly requests: readonly ModelRequest[];
   /** The provider of each request in {@link requests} (D-42). */
@@ -146,6 +149,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
   };
   const accountView = (k: AccountProviderKind) => tokenAccount(k) ?? accountsNow.get(k) ?? SIGNED_OUT;
   const accountReads: AccountProviderKind[] = [];
+  const keySaves: { provider: string; endpoint: string | undefined }[] = [];
   /** Account reads wait for this while {@link MockAiControls.holdAccounts} holds them. */
   let accountsHeld: Promise<string | undefined> | null = null;
   const modelListings: { provider: ProviderKind; endpoint: string | null }[] = [];
@@ -274,8 +278,9 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
   const env: AiEnvironment = {
     backend: {
       key: async (provider) => keyView(provider),
-      async setKey(provider, k) {
+      async setKey(provider, k, o) {
         keys.set(provider, k);
+        keySaves.push({ provider, endpoint: o?.endpoint });
         return keyView(provider);
       },
       async removeKey(provider) {
@@ -450,6 +455,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     requests,
     requestProviders,
     accountReads,
+    keySaves,
     holdAccounts() {
       let release!: (error?: string) => void;
       const held = new Promise<string | undefined>((resolve) => (release = resolve));
@@ -580,6 +586,12 @@ async function* streamTurn(request: ModelRequest, signal: AbortSignal, latency: 
     throw new GitEditError('RATE_LIMITED', 'It did not answer after 5 attempts. Try again in a moment.');
   }
   if (fail === 'auth') throw new GitEditError('AUTH_FAILED', 'Anthropic did not accept the API key.');
+  if (fail === 'key-elsewhere') {
+    throw new GitEditError(
+      'AUTH_REQUIRED',
+      'Your API key is saved for api.openai.com, so it was not sent to localhost:11434. To use it there, enter it again in Settings › AI.',
+    );
+  }
   if (fail === 'offline') throw new GitEditError('NETWORK', 'Anthropic could not be reached.');
   if (fail === 'too-long') throw new GitEditError('TOO_LARGE', 'The request is too long for the model.');
   if (fail === 'branch-wait') await delay(60_000, signal);

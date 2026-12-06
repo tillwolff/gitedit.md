@@ -7,6 +7,7 @@ import type { AiKeyProviderWire, GitProgramState, MainApi, RepositoryFolderPurpo
 import { openExternalSafely } from '@gitedit/platform-electron/main';
 import type { RepositoryFolderGrants } from './folder-grants';
 import type { RecentRepositoryStore } from './recent';
+import { endpointOrigin } from '@gitedit/ai';
 import { openRepositoryFile } from './repo-files';
 import { windowStateOf } from './window-frame';
 import type { AiKeyStore } from './ai-key';
@@ -277,10 +278,13 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     // GitHub Copilot's key is the user's GitHub token (D-42); Codex has none (the user's account) and is refused as a
     // rejection, like any other.
     aiKey: async (provider) => deps.aiKey.state(keyProvider(provider)),
-    async setAiKey(provider, key) {
+    async setAiKey(provider, key, o) {
       const p = keyProvider(provider);
       if (typeof key !== 'string') throw new GitEditError('INVALID_ARGUMENT', 'Enter an API key.');
-      return deps.aiKey.set(p, key);
+      if (o !== undefined && (typeof o !== 'object' || o === null || (o.endpoint !== undefined && typeof o.endpoint !== 'string')))
+        throw new GitEditError('INVALID_ARGUMENT', 'setAiKey takes the endpoint as text.');
+      // The OpenAI-compatible key goes only to the server of the endpoint it is saved with (`host/ai-key-origin.ts`).
+      return deps.aiKey.set(p, key, p === 'openai' ? endpointOrigin(o?.endpoint) : undefined);
     },
     removeAiKey: async (provider) => deps.aiKey.remove(keyProvider(provider)),
     mcpCommand: async () => deps.mcpCommand(),

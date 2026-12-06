@@ -2747,8 +2747,11 @@ export interface AiService {
   readonly providers: Observable<readonly AiProviderView[]>;
   /** The models of every provider that is on and ready, in provider order; listed again when one changes. */
   readonly models: Observable<readonly AiModelOption[]>;
-  /** Stores the provider's key in the system keychain (FR-AI-29). `INVALID_ARGUMENT` for an empty key. */
-  setApiKey(provider: KeyProviderKind, key: string): Promise<void>;
+  /**
+   * Stores the provider's key in the system keychain (FR-AI-29). `INVALID_ARGUMENT` for an empty key. The
+   * OpenAI-compatible key is for `endpoint` (default: the saved endpoint); the desktop app sends it to no other server.
+   */
+  setApiKey(provider: KeyProviderKind, key: string, o?: { readonly endpoint?: string }): Promise<void>;
   removeApiKey(provider: KeyProviderKind): Promise<void>;
   /**
    * Signs in to the provider with the user's own account (D-42): the account shows `signing-in` with the page to open

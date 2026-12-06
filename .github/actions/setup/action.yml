@@ -4,7 +4,7 @@ name: Set up the workspace
 description: Node 22, pnpm from package.json's packageManager, the download caches and `pnpm install --frozen-lockfile`.
 inputs:
   install:
-    description: Whether to run `pnpm install` (the Railway CLI needs only Node).
+    description: Whether to run `pnpm install` (the Railway jobs install only .railway, with the railway-cli action).
     default: 'true'
 runs:
   using: composite

@@ -47,6 +47,10 @@ export interface AiProviderOptions {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   /** The stored API key of a key provider, or `null` (each provider has its own, D-42). */
   readonly key: (provider: 'anthropic' | 'openai') => string | null;
+  /** The OpenAI-compatible key for a request to `origin`: `null` when the key is for another server (`ai-key-origin.ts`). */
+  readonly keyFor: (provider: 'openai', origin: string) => Promise<string | null>;
+  /** The server the OpenAI-compatible key is for, `null` when it is not bound to one yet (`ai-key-origin.ts`). */
+  readonly keyBoundTo?: (provider: 'openai') => Promise<string | null>;
   /** GitHub Copilot and Codex; without them those providers are `UNSUPPORTED`. */
   readonly accounts?: Pick<AccountProviders, 'stream' | 'models' | 'test'>;
   readonly log?: (message: string, err?: unknown) => void;
@@ -220,15 +224,20 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
   const refused = new Map<string, Shape>();
   const shapeOf = (config: ProviderConfig, url: string) =>
     refused.get(`${url}|${config.model}`) ?? (new URL(url).hostname === 'api.openai.com' ? { completionTokens: true as const } : {});
-  const headers = (): Record<string, string> => {
-    const key = o.key('openai');
-    return { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(key ? { authorization: `Bearer ${key}` } : {}) };
+  /**
+   * Headers and redirect mode of a request to `url` (NFR-07): the key only when it is for that server, and then no
+   * redirects, which would take the key to wherever the server (or an open redirect on it) points.
+   */
+  const keyed = async (url: string): Promise<Pick<RequestInit, 'headers' | 'redirect'>> => {
+    const key = await o.keyFor('openai', new URL(url).origin);
+    const accept = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    return key ? { headers: { ...accept, authorization: `Bearer ${key}` }, redirect: 'error' } : { headers: accept };
   };
 
-  async function openAiFetch(url: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
+  async function openAiFetch(url: string, init: Omit<RequestInit, 'headers' | 'signal' | 'redirect'>, signal: AbortSignal): Promise<Response> {
     let res: Response;
     try {
-      res = await o.fetch(url, { ...init, signal });
+      res = await o.fetch(url, { ...init, ...(await keyed(url)), signal });
     } catch (err) {
       if (signal.aborted) throw cancelled();
       const local = isLocal(url);
@@ -238,7 +247,18 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
         { cause: err, retryable: !local },
       );
     }
-    if (!res.ok) throw await httpError(res, new URL(url).host);
+    if (!res.ok) {
+      const err = await httpError(res, new URL(url).host);
+      // The saved key went to another server: say so, rather than that this one refused a key it never got.
+      const boundTo = err.code === 'AUTH_FAILED' ? await o.keyBoundTo?.('openai') : null;
+      if (boundTo && boundTo !== new URL(url).origin) {
+        throw new GitEditError(
+          'AUTH_REQUIRED',
+          `Your API key is saved for ${new URL(boundTo).host}, so it was not sent to ${new URL(url).host}. To use it there, enter it again in Settings › AI.`,
+        );
+      }
+      throw err;
+    }
     return res;
   }
 
@@ -254,7 +274,7 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
         const shape = shapeOf(config, url);
         const sent = shapedBody(body, shape);
         try {
-          res = await openAiFetch(url, { method: 'POST', headers: headers(), body: JSON.stringify(sent) }, signal);
+          res = await openAiFetch(url, { method: 'POST', body: JSON.stringify(sent) }, signal);
         } catch (err) {
           // A field the server refused: send the request once more without it, and from now on.
           const fix = attempt < 2 ? refusedField(err, sent) : null;
@@ -304,7 +324,7 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
   async function openAiModels(config: ProviderConfig, signal?: AbortSignal): Promise<ModelInfo[]> {
     const s = signal ?? new AbortController().signal;
     const url = `${base(config)}/models`;
-    const res = await openAiFetch(url, { method: 'GET', headers: headers() }, s);
+    const res = await openAiFetch(url, { method: 'GET' }, s);
     const json = (await res.json().catch(() => null)) as {
       data?: { id?: unknown; created?: unknown }[];
       models?: { name?: unknown; model?: unknown }[];

@@ -1,6 +1,6 @@
 # D-47: Releases run on GitHub Actions, from release branches beta and stable
 
-Status: Accepted; `hotfix/*` renamed to `increment/hotfix/*` by D-48 · Date: 2026-12-05 · Amends: D-26 (where deploys run), D-29 (who makes the release commit), D-41
+Status: Accepted; `hotfix/*` renamed to `increment/hotfix/*` by D-48; deploy key, merge back, rulesets and Railway CLI amended by D-50 · Date: 2026-12-05 · Amends: D-26 (where deploys run), D-29 (who makes the release commit), D-41
 (the branches releases come from)
 
 ## Context
@@ -56,11 +56,12 @@ What the design has to keep:
   published version (a release failed after its commit), the next run ships that version again instead of skipping it.
   One concurrency group, shared by beta and production, runs one deploy at a time, because each deploy writes both
   channels' downloads into the website.
-- **One deploy key does what the rulesets reserve for the owner.** It is the rulesets' only other bypass (`stable`,
+- **One deploy key does what the rulesets reserve for the owner** (narrowed by D-50: it never meets unreleased code,
+  and no ruleset lets it delete or force-push a branch or move a tag). It is the rulesets' only other bypass (`stable`,
   `beta`, `develop`, release tags), a secret of the `production` environment only (usable only from `stable`), and used
   only by the short jobs that commit, merge or tag, which install nothing. Deploy keys cannot be limited per ruleset, so
-  the `beta` environment does not get it: the Beta release tags with the workflow's own token, and a separate beta tags
-  ruleset (`v*-beta.*`, excluded from the release tags one) lets it create beta tags but not move or delete them. The
+  the `beta` environment does not get it: the Beta release tags with the workflow's own token, which may create beta
+  tags because the release tags ruleset excludes `v*-beta.*`; since D-50 no ruleset lets anyone move or delete a tag. The
   Railway token (a project token) is given only to the steps that need Railway, and `pnpm ship` leaves every
   `RAILWAY_*` variable out of the builds it starts. The workflow's own token stays read-only except where a job
   comments, closes, tags a beta or creates the GitHub Release.
@@ -68,7 +69,7 @@ What the design has to keep:
   downloads on the website. The installers stay on the website (one download source, every version, D-31).
 - **Pull requests into `develop` run no GitHub Actions** (the owner's choice): every test suite runs on the pull
   requests into `beta` and `stable`, so whatever reaches a release is tested. Actions are pinned by commit and kept current by
-  Dependabot; the Railway CLI version is pinned in the workflows.
+  Dependabot; the Railway CLI version is pinned in `.railway`'s lockfile (D-50).
 
 ## Consequences
 

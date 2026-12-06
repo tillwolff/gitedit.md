@@ -470,6 +470,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - GitEdit.md comes with the latest security fixes of the browser engine it runs on. Among them, it no longer trusts
   certificates from a certificate authority that was compromised. HTML in pages and Mermaid diagrams is cleaned more
   strictly, closing several ways unsafe content could slip through.
+- An API key you saved for an OpenAI-compatible server is sent only to that server. When you switch to
+  another server, enter its key again in **Settings › AI**.
 
 ## 0.10.1 (2026-10-20)
 

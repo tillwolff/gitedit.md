@@ -30,8 +30,13 @@ async function store(o: { readonly safeStorage?: SafeStorageLike; readonly legac
   const safeStorage = o.safeStorage ?? keychain();
   if (o.legacy !== undefined) await writeFile(join(dir, 'key.bin'), safeStorage.encryptString(o.legacy));
   if (o.settings !== undefined) await createJsonAppDataStore(join(userData, 'app-data')).set('settings', o.settings);
-  const toHost: [string, string | null, string][] = [];
-  const keys = createAiKeyStore({ dir, settingsFile: settingsFileIn(userData), safeStorage, toHost: async (p, k, s) => void toHost.push([p, k, s]) });
+  const toHost: (string | null)[][] = [];
+  const keys = createAiKeyStore({
+    dir,
+    settingsFile: settingsFileIn(userData),
+    safeStorage,
+    toHost: async (p, k, s, origin) => void toHost.push(origin === undefined ? [p, k, s] : [p, k, s, origin]),
+  });
   return { dir, userData, keys, toHost };
 }
 
@@ -45,7 +50,11 @@ describe('AI key store', () => {
     expect((await keys.state('openai')).status).toBe('stored');
     const file = await readFile(join(dir, 'keys', 'anthropic.bin'), 'utf8');
     expect(file).not.toContain('sk-ant');
-    expect(toHost.at(-1)).toEqual(['openai', 'sk-proj-0123456789-9z9z', 'stored']);
+    // The OpenAI-compatible key goes with the server it is for (`null`: none named yet), the others without one.
+    expect(toHost.at(-2)).toEqual(['anthropic', 'sk-ant-api03-abcdef-4f2a', 'stored']);
+    expect(toHost.at(-1)).toEqual(['openai', 'sk-proj-0123456789-9z9z', 'stored', null]);
+    await keys.set('openai', 'sk-proj-0123456789-9z9z', 'https://api.openai.com');
+    expect(toHost.at(-1)).toEqual(['openai', 'sk-proj-0123456789-9z9z', 'stored', 'https://api.openai.com']);
     await keys.remove('anthropic');
     expect((await keys.state('anthropic')).status).toBe('none');
     expect((await keys.state('openai')).status).toBe('stored');

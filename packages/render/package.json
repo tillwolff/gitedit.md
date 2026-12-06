@@ -25,7 +25,7 @@
     "@types/hast": "^3.0.5",
     "@types/mdast": "^4.0.4",
     "@types/unist": "^3.0.3",
-    "dompurify": "^3.5.0",
+    "dompurify": "^3.5.1",
     "gemoji": "^8.1.0",
     "github-markdown-css": "^5.9.0",
     "github-slugger": "^2.0.0",

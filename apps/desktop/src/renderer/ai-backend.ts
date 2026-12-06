@@ -117,7 +117,7 @@ export function createDesktopAiBackend(host: HostClient, main: MainClient): AiBa
 
   return {
     key: async (provider) => keyView(await main.remote.aiKey(provider)),
-    setKey: async (provider, k) => keyView(await main.remote.setAiKey(provider, k)),
+    setKey: async (provider, k, o) => keyView(await main.remote.setAiKey(provider, k, o?.endpoint !== undefined ? { endpoint: o.endpoint } : undefined)),
     removeKey: async (provider) => keyView(await main.remote.removeAiKey(provider)),
     accounts,
     stream,

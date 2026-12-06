@@ -5,8 +5,8 @@
 #
 # Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version and the publish
 # step). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
-# beta tag with the workflow's own token, which the "Beta tags" ruleset allows to create v*-beta.* tags but not to move
-# or delete them.
+# beta tag with the workflow's own token: no ruleset restricts creating v*-beta.* tags, and "Tags: no update or deletion"
+# lets nobody move or delete one (D-50).
 name: Beta release
 
 on:
@@ -39,10 +39,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: ./.github/actions/setup
         with:
-          node-version: 22
-      - run: npm install --global @railway/cli@5.77.2
+          install: 'false'
+      - uses: ./.github/actions/railway-cli
       - id: version
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
@@ -91,10 +91,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: The Railway CLI and the Railway IaC package
-        run: |
-          npm install --global @railway/cli@5.77.2
-          pnpm --dir .railway install --frozen-lockfile
+      - uses: ./.github/actions/railway-cli
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}

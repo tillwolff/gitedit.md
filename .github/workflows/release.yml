@@ -4,19 +4,21 @@
 #   1. Release commit: `chore(desktop): release <version>` on stable (pnpm release:commit: the version from "## Next" in
 #      docs/RELEASE_NOTES.md, the section renamed and dated). A rerun reuses it; when apps/desktop/package.json is
 #      ahead of the newest published version (an earlier release failed after its commit), that version ships again.
-#   2. Back into beta and develop: stable merged into each; the release notes are merged by `release:commit
-#      merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next". Pushed only if the
-#      version's section then reads the same on both. The Beta release workflow skips the merge into beta, so it starts
-#      no beta release.
+#   2. Back into beta and develop (merge-back.yml): stable merged into each; the release notes are merged by
+#      `release:commit merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next".
+#      Pushed only if the version's section then reads the same on both. Only released code runs: the merge uses
+#      stable's scripts on the branch's checkout, and the job that pushes with the deploy key runs only git (D-50). The Beta release workflow skips the merge into beta, so it
+#      starts no beta release.
 #   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets). Code
 #      signing (SignPath) will go between this and the next job.
 #   4. Publish: `pnpm ship --from` uploads the installers to the bucket, deploys the website and smoke-tests it.
 #   5. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
 #
-# The deploy key (secret RELEASE_DEPLOY_KEY) may bypass the rulesets of stable, beta, develop and the release tags;
-# it is only used in the short jobs that commit, merge or tag, which install nothing. The Railway token (RAILWAY_TOKEN)
-# is only given to the publish step. Both are secrets of the `production` environment, which only the stable
-# branch may use.
+# The deploy key (secret RELEASE_DEPLOY_KEY) may push to stable, beta and develop and create release tags without a
+# pull request, but no ruleset lets it delete or force-push a branch or move a tag (D-50). It is only used in the
+# short jobs that commit, push a merge or tag, which install nothing and run only released code (stable's). The
+# Railway token (RAILWAY_TOKEN) is only given to the publish step. Both are secrets of the `production` environment,
+# which only the stable branch may use.
 name: Release
 
 on:
@@ -82,56 +84,29 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  merge-back:
-    name: Merge stable into ${{ matrix.branch }}
+  # In a workflow of its own: its merge job runs stable's scripts on the branch without secrets, its push job holds the
+  # deploy key and runs only git (D-50).
+  merge-into-beta:
+    name: Merge stable into beta
     needs: commit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    environment: production
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        branch: [beta, develop]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ matrix.branch }}
-          fetch-depth: 0
-          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - env:
-          VERSION: ${{ needs.commit.outputs.version }}
-          SHA: ${{ needs.commit.outputs.sha }}
-          BRANCH: ${{ matrix.branch }}
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          # The commit this run released, not stable's tip: a rerun after a newer release must not merge that one.
-          git fetch origin stable
-          if git merge-base --is-ancestor "$SHA" HEAD; then
-            echo "stable is merged into $BRANCH already."
-            exit 0
-          fi
-          # Entries added to "## Next" after the release was cut would merge into the released section: merge-notes
-          # writes the release notes from both sides instead (any conflict in them included). Other conflicts stop.
-          if ! git merge --no-ff --no-commit "$SHA"; then
-            if git diff --name-only --diff-filter=U | grep -qv '^docs/RELEASE_NOTES.md$'; then
-              git merge --abort
-              echo "::error::stable does not merge into $BRANCH cleanly. The release goes on; merge stable into $BRANCH by hand."
-              exit 1
-            fi
-          fi
-          node scripts/release-commit.mjs merge-notes "$VERSION" "$SHA"
-          git add docs/RELEASE_NOTES.md
-          # beta.yml skips a push whose commit message starts with "Merge stable into beta": this merge only brings
-          # the release commit back, so it starts no beta.
-          git commit --signoff -m "Merge stable into $BRANCH after the release of $VERSION"
-          node scripts/release-commit.mjs check-merge "$VERSION" "$SHA"
-          git push origin "HEAD:$BRANCH"
+    uses: ./.github/workflows/merge-back.yml
+    with:
+      branch: beta
+      version: ${{ needs.commit.outputs.version }}
+      sha: ${{ needs.commit.outputs.sha }}
+
+  merge-into-develop:
+    name: Merge stable into develop
+    needs: commit
+    permissions:
+      contents: read
+    uses: ./.github/workflows/merge-back.yml
+    with:
+      branch: develop
+      version: ${{ needs.commit.outputs.version }}
+      sha: ${{ needs.commit.outputs.sha }}
 
   build:
     name: Build the Windows installer
@@ -171,10 +146,7 @@ jobs:
           ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: The Railway CLI and the Railway IaC package
-        run: |
-          npm install --global @railway/cli@5.77.2
-          pnpm --dir .railway install --frozen-lockfile
+      - uses: ./.github/actions/railway-cli
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ needs.build.outputs.artifact-id }}

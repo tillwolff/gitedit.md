@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +12,8 @@ import {
   checkoutGaps,
   checkoutGapsIn,
   checkoutProblem,
+  installedMatches,
+  manifestOf,
   replaceLibavoid,
   webappDir,
 } from '../scripts/webapp.mjs';
@@ -263,5 +265,67 @@ describe('replaceLibavoid', () => {
         '  \n',
       ),
     ).rejects.toThrow(/empty/);
+  });
+});
+
+// A webapp folder restored from elsewhere (CI's Actions cache) is checked file by file against the pinned manifest, not
+// trusted for its stamp: a changed, removed or added file of the webapp makes ensureWebapp fetch it again.
+describe('installedMatches', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const folder = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gitedit-webapp-match-'));
+    made.push(dir);
+    mkdirSync(join(dir, 'js'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+    writeFileSync(join(dir, 'js', 'app.min.js'), 'var App = {};');
+    return dir;
+  };
+
+  it('accepts the pinned files with the stamp and our overlay files next to them', async () => {
+    const dir = folder();
+    const pinned = await manifestOf(dir);
+    writeFileSync(join(dir, '.gitedit-manifest.json'), JSON.stringify(pinned));
+    writeFileSync(join(dir, 'gitedit.html'), '<!doctype html><title>ours</title>');
+    expect(await installedMatches(dir, pinned)).toBe(true);
+  });
+
+  it('refuses a changed, a missing or an added file', async () => {
+    const changed = folder();
+    const pinned = await manifestOf(changed);
+    writeFileSync(join(changed, 'js', 'app.min.js'), 'var App = {}; steal();');
+    expect(await installedMatches(changed, pinned)).toBe(false);
+    const missing = folder();
+    rmSync(join(missing, 'index.html'));
+    expect(await installedMatches(missing, pinned)).toBe(false);
+    const added = folder();
+    writeFileSync(join(added, 'js', 'extra.js'), 'steal();');
+    expect(await installedMatches(added, pinned)).toBe(false);
+  });
+
+  it('leaves out only the exact overlay paths, so an extra file under gitedit/ fails', async () => {
+    const dir = folder();
+    const pinned = await manifestOf(dir);
+    mkdirSync(join(dir, 'gitedit'), { recursive: true });
+    writeFileSync(join(dir, 'gitedit', 'shim.js'), '// ours');
+    expect(await installedMatches(dir, pinned)).toBe(true);
+    writeFileSync(join(dir, 'gitedit', 'extra.js'), 'steal();');
+    expect(await installedMatches(dir, pinned)).toBe(false);
+  });
+
+  // Symlinks are skipped by the manifest, but the desktop build copies them and electron-builder packs their targets.
+  it.skipIf(process.platform === 'win32')('refuses a symlinked file or folder added next to the pinned files', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'gitedit-webapp-outside-'));
+    made.push(outside);
+    writeFileSync(join(outside, 'evil.js'), 'steal();');
+    const file = folder();
+    const pinned = await manifestOf(file);
+    symlinkSync(join(outside, 'evil.js'), join(file, 'js', 'extra.js'));
+    expect(await installedMatches(file, pinned)).toBe(false);
+    const dir = folder();
+    symlinkSync(outside, join(dir, 'plugins'), 'dir');
+    expect(await installedMatches(dir, pinned)).toBe(false);
   });
 });
