@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createJsonAppDataStore } from '@gitedit/platform-node';
 import { isGitEditError } from '@gitedit/platform';
-import { AI_KEY_ORIGINS_KEY, createKeyOrigins, endpointOrigin, readBindings } from '../src/host/ai-key-origin';
+import { endpointOrigin } from '@gitedit/ai';
+import { AI_KEY_ORIGINS_KEY, createKeyOrigins, readBindings } from '../src/host/ai-key-origin';
 import { createAiProvider } from '../src/host/ai-provider';
 import { validateHostCall } from '../src/host/validate';
 import { withoutUrlCredentials } from '../src/host/remote-url';
+import { connect, connectMain, makeCore } from './helpers';
 
 /**
  * What a renderer can get the host to hand out (FR-AI-29, NFR-07): the OpenAI-compatible key goes only to the server
@@ -71,6 +73,15 @@ describe('the OpenAI-compatible key and its server', () => {
     expect(await o.keyFor('openai', null, OPENAI)).toBeNull();
   });
 
+  it('forgets the binding when the key is removed', async () => {
+    const { store, make } = await origins();
+    const o = make();
+    await o.bind('openai', KEY, OPENAI);
+    await o.forget('openai');
+    expect(await store.get(AI_KEY_ORIGINS_KEY)).toBeUndefined();
+    expect(await make().boundTo('openai', KEY)).toBeNull();
+  });
+
   it('stores the SHA-256 of the key, never the key, and ignores a malformed note', async () => {
     const { store, make } = await origins();
     await make().bind('openai', KEY, OPENAI);
@@ -101,6 +112,58 @@ describe('the OpenAI-compatible key and its server', () => {
     expect(isGitEditError(err) && err.code).toBe('AUTH_REQUIRED');
     expect(String((err as Error).message)).toContain('api.openai.com');
   });
+
+  it('sends the key without following redirects, and requests without a key as before', async () => {
+    const { make } = await origins();
+    const o = make();
+    await o.bind('openai', KEY, OPENAI);
+    const seen: { url: string; auth: string | null; redirect: RequestRedirect | undefined }[] = [];
+    const provider = createAiProvider({
+      key: () => KEY,
+      keyFor: (p, origin) => o.keyFor(p, KEY, origin),
+      fetch: async (url, init) => {
+        seen.push({ url, auth: new Headers(init.headers).get('authorization'), redirect: init.redirect });
+        return Response.json({ data: [{ id: 'gpt-x' }] });
+      },
+    });
+    await provider.models({ kind: 'openai', endpoint: 'https://api.openai.com/v1', model: 'x' });
+    await provider.models({ kind: 'openai', endpoint: 'http://localhost:11434/v1', model: 'x' }).catch(() => {});
+    expect(seen[0]).toMatchObject({ auth: `Bearer ${KEY}`, redirect: 'error' });
+    expect(seen.find((r) => r.url.startsWith('http://localhost'))).toMatchObject({ auth: null, redirect: undefined });
+  });
+});
+
+describe('the host core binds the key main hands it', () => {
+  it('sends a saved key only to its server, forgets it on removal, and binds only the OpenAI-compatible key', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gitedit-key-core-'));
+    dirs.push(dir);
+    const auth: [string, string | null][] = [];
+    const core = makeCore(join(dir, 'ud'), {
+      fetch: async (url: string, init: RequestInit) => {
+        auth.push([new URL(url).origin, new Headers(init.headers).get('authorization')]);
+        return Response.json({ data: [{ id: 'm' }] });
+      },
+    });
+    const main = connectMain(core, { trashItem: async () => {} });
+    const ui = connect(core, { purpose: 'host', windowId: 1 });
+    try {
+      await core.ready;
+      await main.remote.aiUseKey('openai', KEY, 'stored', OPENAI);
+      await ui.remote.aiModels({ kind: 'openai', endpoint: 'https://attacker.example/v1', model: '' }).catch(() => {});
+      await ui.remote.aiModels({ kind: 'openai', endpoint: `${OPENAI}/v1`, model: '' }).catch(() => {});
+      expect(auth).toEqual([
+        ['https://attacker.example', null],
+        [OPENAI, `Bearer ${KEY}`],
+      ]);
+      await expect(main.remote.aiUseKey('anthropic', 'sk-ant-1', 'stored', OPENAI)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+      await main.remote.aiUseKey('openai', null, 'stored');
+      expect(await createJsonAppDataStore(join(dir, 'ud', 'host-data')).get(AI_KEY_ORIGINS_KEY)).toBeUndefined();
+    } finally {
+      ui.close();
+      main.close();
+      await core.dispose();
+    }
+  });
 });
 
 describe('what renderers may read of git (NFR-07)', () => {
@@ -117,6 +180,12 @@ describe('what renderers may read of git (NFR-07)', () => {
     for (const bad of ['https://api.openai.com/v1', 'api.openai.com', 'https://u:p@api.openai.com', 42])
       expect(() => validateHostCall('aiUseKey', ['openai', KEY, 'stored', bad], fromMain)).toThrowError(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
     expect(() => validateHostCall('aiUseKey', ['openai', KEY, 'stored', OPENAI])).toThrowError(expect.objectContaining({ code: 'PERMISSION_DENIED' }));
+  });
+
+  it('keeps the user name but not the password of other URL schemes', () => {
+    expect(withoutUrlCredentials('ssh://git:secret@host/acme/docs.git')).toBe('ssh://git@host/acme/docs.git');
+    expect(withoutUrlCredentials('ftps://me:pw@host/docs.git')).toBe('ftps://me@host/docs.git');
+    expect(withoutUrlCredentials('git+ssh://git@host/docs.git')).toBe('git+ssh://git@host/docs.git');
   });
 
   it('leaves passwords and tokens out of http(s) remote URLs and SSH addresses as they are', () => {

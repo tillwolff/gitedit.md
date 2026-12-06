@@ -456,6 +456,7 @@ export interface FolderInspection {
   readonly repository: RepoLocation | null;
   /** `owner/name` from the origin remote, else the folder name (Welcome "acme/platform"). */
   readonly displayName: string;
+  /** The origin remote's URL without credentials (NFR-07; `host/remote-url.ts`). */
   readonly originUrl: string | null;
   /** Whether `.gitedit/config.yml` exists (with spaces) → skip Setup. */
   readonly hasRepoConfig: boolean;

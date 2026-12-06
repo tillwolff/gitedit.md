@@ -7,7 +7,7 @@ import type { AiKeyProviderWire, GitProgramState, MainApi, RepositoryFolderPurpo
 import { openExternalSafely } from '@gitedit/platform-electron/main';
 import type { RepositoryFolderGrants } from './folder-grants';
 import type { RecentRepositoryStore } from './recent';
-import { endpointOrigin } from '../host/ai-key-origin';
+import { endpointOrigin } from '@gitedit/ai';
 import { openRepositoryFile } from './repo-files';
 import { windowStateOf } from './window-frame';
 import type { AiKeyStore } from './ai-key';

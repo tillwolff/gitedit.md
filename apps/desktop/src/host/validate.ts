@@ -1,7 +1,7 @@
 import { GitEditError, isRelPath } from '@gitedit/platform';
 import type { HostMainApi } from '@gitedit/platform-electron';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
-import { endpointOrigin } from './ai-key-origin';
+import { endpointOrigin } from '@gitedit/ai';
 
 /**
  * Schema validation of every host call (IMPLEMENTATION 3.1 "schema-validated IPC with workspace path containment",

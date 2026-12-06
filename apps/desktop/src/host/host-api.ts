@@ -1038,7 +1038,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     } catch {
       hasRepoConfig = false;
     }
-    return { ...base, repository, displayName: displayNameFor(originUrl, repository.root), originUrl, hasRepoConfig };
+    return {
+      ...base,
+      repository,
+      displayName: displayNameFor(originUrl, repository.root),
+      originUrl: originUrl === null ? null : withoutUrlCredentials(originUrl),
+      hasRepoConfig,
+    };
   };
 
   /** NFR-07 (SEC-02): open, init and clone only in folders main granted (a dialog result or a folder the user confirmed). */
@@ -1397,10 +1403,12 @@ export function createHostCore(o: HostCoreOptions): HostCore {
 
       // main-only (validate refuses them elsewhere)
       async aiUseKey(provider, key, status, origin) {
+        if (origin !== undefined && provider !== 'openai') throw new GitEditError('INVALID_ARGUMENT', 'Only the OpenAI-compatible key is bound to a server.');
         if (key === null) aiKeys.delete(provider);
         else aiKeys.set(provider, { value: key, status });
         // A key the user just saved (with the endpoint it is for); keys main reads at start come without one.
         if (provider === 'openai' && key !== null && origin !== undefined) await keyOrigins.bind('openai', key, origin);
+        if (provider === 'openai' && key === null) await keyOrigins.forget('openai');
         // GitHub Copilot signs in with the token instead of its own login (D-42).
         if (provider === 'copilot') await aiAccounts.useToken('copilot', key);
       },

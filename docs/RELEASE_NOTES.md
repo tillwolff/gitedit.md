@@ -9,8 +9,6 @@ How to keep it (CLAUDE.md "Release notes"):
 - Every pull request with a change users notice adds a bullet under `## Next`, in the group that fits:
   `### New`, `### Improved`, `### Fixed` or `### Security`. Changes users do not notice (refactoring, tests,
   build, deploy, docs, the website) get no entry.
-- An API key you saved for an OpenAI-compatible server is sent only to that server. When you switch to another
-  server, enter its key again in **Settings › AI**.
 - Write for end users: what they can do now or what works better, in the app's own words (page, Edit, Read mode,
   Commit, branch). No requirement or decision IDs, package or function names, git internals, sizes in KB or
   timings in ms.
@@ -472,6 +470,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - GitEdit.md comes with the latest security fixes of the browser engine it runs on. Among them, it no longer trusts
   certificates from a certificate authority that was compromised. HTML in pages and Mermaid diagrams is cleaned more
   strictly, closing several ways unsafe content could slip through.
+- An API key you saved for an OpenAI-compatible server is sent only to that server. When you switch to
+  another server, enter its key again in **Settings › AI**.
 
 ## 0.10.1 (2026-10-20)
 

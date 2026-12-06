@@ -47,11 +47,8 @@ export interface AiProviderOptions {
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   /** The stored API key of a key provider, or `null` (each provider has its own, D-42). */
   readonly key: (provider: 'anthropic' | 'openai') => string | null;
-  /**
-   * The OpenAI-compatible key for a request to `origin`: `null` when the key is for another server (`ai-key-origin.ts`).
-   * Without it the key goes to every endpoint (tests).
-   */
-  readonly keyFor?: (provider: 'openai', origin: string) => Promise<string | null>;
+  /** The OpenAI-compatible key for a request to `origin`: `null` when the key is for another server (`ai-key-origin.ts`). */
+  readonly keyFor: (provider: 'openai', origin: string) => Promise<string | null>;
   /** The server the OpenAI-compatible key is for, `null` when it is not bound to one yet (`ai-key-origin.ts`). */
   readonly keyBoundTo?: (provider: 'openai') => Promise<string | null>;
   /** GitHub Copilot and Codex; without them those providers are `UNSUPPORTED`. */
@@ -227,17 +224,20 @@ export function createAiProvider(o: AiProviderOptions): AiProvider {
   const refused = new Map<string, Shape>();
   const shapeOf = (config: ProviderConfig, url: string) =>
     refused.get(`${url}|${config.model}`) ?? (new URL(url).hostname === 'api.openai.com' ? { completionTokens: true as const } : {});
-  /** The headers of a request to `url`: the key only when it is for that server (NFR-07). */
-  const headers = async (url: string): Promise<Record<string, string>> => {
-    const origin = new URL(url).origin;
-    const key = o.keyFor ? await o.keyFor('openai', origin) : o.key('openai');
-    return { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(key ? { authorization: `Bearer ${key}` } : {}) };
+  /**
+   * Headers and redirect mode of a request to `url` (NFR-07): the key only when it is for that server, and then no
+   * redirects, which would take the key to wherever the server (or an open redirect on it) points.
+   */
+  const keyed = async (url: string): Promise<Pick<RequestInit, 'headers' | 'redirect'>> => {
+    const key = await o.keyFor('openai', new URL(url).origin);
+    const accept = { 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
+    return key ? { headers: { ...accept, authorization: `Bearer ${key}` }, redirect: 'error' } : { headers: accept };
   };
 
-  async function openAiFetch(url: string, init: Omit<RequestInit, 'headers' | 'signal'>, signal: AbortSignal): Promise<Response> {
+  async function openAiFetch(url: string, init: Omit<RequestInit, 'headers' | 'signal' | 'redirect'>, signal: AbortSignal): Promise<Response> {
     let res: Response;
     try {
-      res = await o.fetch(url, { ...init, headers: await headers(url), signal });
+      res = await o.fetch(url, { ...init, ...(await keyed(url)), signal });
     } catch (err) {
       if (signal.aborted) throw cancelled();
       const local = isLocal(url);

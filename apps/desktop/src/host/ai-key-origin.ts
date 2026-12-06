@@ -1,5 +1,3 @@
-import { tokenId } from './github-handed';
-
 /**
  * Which server the API key of the OpenAI-compatible provider is for (FR-AI-29, NFR-07).
  * The renderer names the endpoint with every request, so without this the host would send the stored key to any
@@ -15,6 +13,10 @@ import { tokenId } from './github-handed';
  * The binding is kept in the host's private store (`<userData>/host-data`, which no renderer call reaches) under the
  * key's SHA-256, never the key itself, so a new key always starts a new binding.
  */
+import { endpointOrigin } from '@gitedit/ai';
+import { tokenId } from './github-handed';
+
+/** Key under which the bindings are kept in the host's private store. */
 export const AI_KEY_ORIGINS_KEY = 'ai-key-origins';
 
 /** The providers whose key goes to a server the user names (Anthropic's goes only to Anthropic's own API). */
@@ -28,19 +30,6 @@ export interface KeyOrigin {
 }
 
 type Bindings = Readonly<Partial<Record<BoundKeyProvider, KeyOrigin>>>;
-
-/** The origin of an http(s) endpoint without user name or password, else `null`. */
-export function endpointOrigin(endpoint: unknown): string | null {
-  if (typeof endpoint !== 'string' || endpoint.length > 2048) return null;
-  let u: URL;
-  try {
-    u = new URL(endpoint.trim());
-  } catch {
-    return null;
-  }
-  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '' || u.host === '') return null;
-  return u.origin;
-}
 
 /** A stored value read back: unusable entries are left out. */
 export function readBindings(value: unknown): Bindings {
@@ -61,8 +50,15 @@ export interface KeyOrigins {
   keyFor(provider: BoundKeyProvider, key: string | null, origin: string): Promise<string | null>;
   /** The origin `key` is bound to, `null` when it is not bound. */
   boundTo(provider: BoundKeyProvider, key: string | null): Promise<string | null>;
+  /** The user removed the provider's key: its binding goes too. */
+  forget(provider: BoundKeyProvider): Promise<void>;
 }
 
+/**
+ * The bindings of the host (one per {@link BoundKeyProvider}), read from and written to its private store through
+ * `read` / `write` (`undefined` removes the entry). Writes are queued in order; the in-memory bindings change before a
+ * write settles, so a request right after {@link KeyOrigins.bind} already sees the new binding.
+ */
 export function createKeyOrigins(o: {
   readonly read: () => Promise<unknown>;
   readonly write: (value: Bindings | undefined) => Promise<void>;
@@ -113,6 +109,10 @@ export function createKeyOrigins(o: {
       if (key === null) return null;
       await load();
       return current(provider, key)?.origin ?? null;
+    },
+    async forget(provider) {
+      await load();
+      if (bindings[provider]) await save(Object.fromEntries(Object.entries(bindings).filter(([p]) => p !== provider)));
     },
   };
 }
