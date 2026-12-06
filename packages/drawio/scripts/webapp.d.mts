@@ -13,6 +13,8 @@ export function webappDir(): string;
 export const overlayDir: string;
 export const PRUNE: readonly RegExp[];
 export function manifestOf(dir: string, o?: { exclude?: (rel: string) => boolean }): Promise<{ files: number; bytes: number; sha256: string }>;
+/** Whether the webapp in `dir` (leaving out the stamp and our overlay files) has exactly the pinned manifest. */
+export function installedMatches(dir: string, manifest: { readonly files: number; readonly bytes: number; readonly sha256: string }): Promise<boolean>;
 export function ensureWebapp(o?: { log?: (message: string) => void; updateManifest?: boolean }): Promise<string>;
 export const FETCH_COMMAND: string;
 export interface CheckoutGaps {

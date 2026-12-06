@@ -12,6 +12,8 @@ import {
   checkoutGaps,
   checkoutGapsIn,
   checkoutProblem,
+  installedMatches,
+  manifestOf,
   replaceLibavoid,
   webappDir,
 } from '../scripts/webapp.mjs';
@@ -263,5 +265,43 @@ describe('replaceLibavoid', () => {
         '  \n',
       ),
     ).rejects.toThrow(/empty/);
+  });
+});
+
+// A webapp folder restored from elsewhere (CI's Actions cache) is checked file by file against the pinned manifest, not
+// trusted for its stamp: a changed, removed or added file of the webapp makes ensureWebapp fetch it again.
+describe('installedMatches', () => {
+  const made: string[] = [];
+  afterEach(() => {
+    for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const folder = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gitedit-webapp-match-'));
+    made.push(dir);
+    mkdirSync(join(dir, 'js'), { recursive: true });
+    writeFileSync(join(dir, 'index.html'), '<!doctype html>');
+    writeFileSync(join(dir, 'js', 'app.min.js'), 'var App = {};');
+    return dir;
+  };
+
+  it('accepts the pinned files with the stamp and our overlay files next to them', async () => {
+    const dir = folder();
+    const pinned = await manifestOf(dir);
+    writeFileSync(join(dir, '.gitedit-manifest.json'), JSON.stringify(pinned));
+    writeFileSync(join(dir, 'gitedit.html'), '<!doctype html><title>ours</title>');
+    expect(await installedMatches(dir, pinned)).toBe(true);
+  });
+
+  it('refuses a changed, a missing or an added file', async () => {
+    const changed = folder();
+    const pinned = await manifestOf(changed);
+    writeFileSync(join(changed, 'js', 'app.min.js'), 'var App = {}; steal();');
+    expect(await installedMatches(changed, pinned)).toBe(false);
+    const missing = folder();
+    rmSync(join(missing, 'index.html'));
+    expect(await installedMatches(missing, pinned)).toBe(false);
+    const added = folder();
+    writeFileSync(join(added, 'js', 'extra.js'), 'steal();');
+    expect(await installedMatches(added, pinned)).toBe(false);
   });
 });

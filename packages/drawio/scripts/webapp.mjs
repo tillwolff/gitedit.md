@@ -4,8 +4,10 @@
 // - `packages/drawio/drawio.json` pins the release (tag + commit) and records the manifest of the pruned files
 //   (count, bytes, one SHA-256 over every path and file hash). The webapp itself is never committed.
 // - `ensureWebapp()` fetches the pinned commit with a sparse, blob-filtered git clone (only `src/main/webapp`), prunes
-//   it, checks the manifest and the size budget, and installs it into `packages/drawio/vendor/<version>/`. Our own
-//   entry page and shim (`packages/drawio/webapp/`) are copied over it on every call, so edits to them take effect.
+//   it, checks the manifest and the size budget, and installs it into `packages/drawio/vendor/<version>/`. An installed
+//   folder is checked against the manifest on every call (CI restores it from a cache), and fetched again unless it
+//   matches file for file. Our own entry page and shim (`packages/drawio/webapp/`) are copied over it on every call,
+//   so edits to them take effect.
 // - The checkout is the commit's blobs byte for byte on every machine ({@link RAW_GIT} and {@link RAW_ATTRIBUTES}):
 //   whatever the user's git configuration says about line endings, filters or attributes, so the manifest is the same
 //   on Windows, macOS and Linux.
@@ -229,11 +231,33 @@ export async function ensureWebapp(o = {}) {
   const dir = webappDir();
   const stampFile = join(dir, '.gitedit-manifest.json');
   const stamp = existsSync(stampFile) ? JSON.parse(readFileSync(stampFile, 'utf8')) : null;
-  if (!stamp || stamp.commit !== pin.commit || (pin.manifest && stamp.sha256 !== pin.manifest.sha256)) {
-    await fetchWebapp(pin, dir, { log, updateManifest: o.updateManifest === true });
+  let fresh = !stamp || stamp.commit !== pin.commit || (pin.manifest && stamp.sha256 !== pin.manifest.sha256);
+  // A folder from elsewhere (CI restores vendor/ from the Actions cache) is trusted for its files, not for its stamp.
+  if (!fresh && pin.manifest && !(await installedMatches(dir, pin.manifest))) {
+    log('the installed webapp does not match its pinned manifest; fetching it again');
+    fresh = true;
   }
+  if (fresh) await fetchWebapp(pin, dir, { log, updateManifest: o.updateManifest === true });
   await cp(overlayDir, dir, { recursive: true, force: true });
   return dir;
+}
+
+/** Paths (relative, `/`) of our own files that {@link ensureWebapp} copies over the webapp. */
+async function overlayFiles() {
+  const files = new Set();
+  for await (const rel of walk(overlayDir)) files.add(rel);
+  return files;
+}
+
+/**
+ * Whether the installed webapp in `dir` is exactly the pinned one: the manifest of its files, leaving out the stamp and
+ * our overlay files (which are copied fresh on every call), equals `manifest`. Any changed, missing or added file of the
+ * webapp fails it.
+ */
+export async function installedMatches(dir, manifest) {
+  const overlay = await overlayFiles();
+  const installed = await manifestOf(dir, { exclude: (rel) => rel === '.gitedit-manifest.json' || overlay.has(rel) });
+  return installed.sha256 === manifest.sha256 && installed.files === manifest.files && installed.bytes === manifest.bytes;
 }
 
 async function fetchWebapp(pin, dir, o) {
