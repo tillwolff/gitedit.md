@@ -19,6 +19,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+## 0.12.0 (2026-12-06)
+
 ### Improved
 
 - GitEdit.md has a new app icon: the black page with ".md", without the black square around it. When Windows is in
