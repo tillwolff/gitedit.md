@@ -4,7 +4,7 @@ The GitEdit.md landing page: what the product is and why (writing docs should be
 one shared git history for all pages), screenshots of the app, the AI features on their own page (`/ai`: the agent,
 your own AI tools over MCP, your own key, and what is next for AI), what is coming soon (extensions and a marketplace),
 the desktop downloads, the link to the web app and the release notes. The app is free to
-use but its source is not published yet, so the pages link no repository and show no licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
+use and open source (AGPL-3.0, D-46): every footer links the source code, and the download section names the licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
 `/download/<platform>[/<version>]` redirects into the Railway bucket that holds the installers of every version
 (D-25, D-31). Deployed together with the installers by `pnpm ship` from a maintainer's machine (D-26). **Status: page,
 OS detection, Docker image, download redirects, Railway IaC and `pnpm ship` done; live at
@@ -28,13 +28,16 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
   card, release notes) lead to the download list. On every page `src/main.ts` points them straight at the visitor's
   build when it is published (from `data-published-downloads` on `<body>`), so a click starts the download; for a
   device without a build they keep leading to the list. It writes text and attributes only, so the production CSP enforces Trusted Types with no policy.
-- Legal (Austria, where the maintainer lives): every footer links `/imprint` and `/privacy`. The imprint names the media
+- Legal (Austria, where the maintainer lives): every footer links `/imprint`, `/privacy` and `/code-signing-policy`. The imprint names the media
   owner (name, city, contact email) and names the trademarks; the GitEdit.md mark is our own (D-44), so it credits nobody. The privacy policy describes exactly what the site and the app send where: keep it in sync (and its
   "Last updated" date) when the site or the app starts contacting another host, sets a cookie, stores something in the
   browser, adds analytics, or when the hosting, the bucket or the contact address change. The site loads nothing from
   other servers, which the CSP and `test/config.test.ts` enforce.
 - Phone width without horizontal scrolling; semantic landmarks, skip link, visible focus (2px ink outline), link texts
   that make sense out of context.
+- Search engines (see "Search engines" below): every indexed page names its canonical address on https://gitedit.md
+  and has Open Graph tags; no analytics, verification files or other scripts from search engines (Google Search Console
+  is verified with a DNS record in Cloudflare instead).
 
 ## Structure
 
@@ -43,6 +46,7 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 | `404.html` | the page nginx serves for unknown paths (`error_page 404`); same header, footer and stylesheet |
 | `ai.html` | `/ai`: the AI features (agent, change marks and control, Agent on a selection and Suggest, diagrams, your AI tools over MCP with their setup, provider and privacy, Next for AI); linked from every header between One history and Coming soon |
 | `imprint.html`, `privacy.html` | `/imprint` (media owner and contact under section 25 of the Austrian Media Act, liability, trademarks and copyright) and `/privacy` (GDPR privacy policy for the website, the downloads, the app and email); linked from every footer (see "Legal") |
+| `code-signing-policy.html` | `/code-signing-policy`: the Windows code signing policy that SignPath Foundation's terms require (signpath.org/terms section 5): the attribution sentence word for word, what is signed, how, the team roles and a privacy summary; linked from every footer and the download section. Keep the roles and the privacy summary in sync with the repository settings and `/privacy` |
 | `index.html` | the page: hero, why now, write, one history, review, AI (links `/ai`), coming soon, more, download; `%GITEDIT_*%` placeholders (`%GITEDIT_AVAILABILITY%` is "Windows now, macOS and Linux soon"), the `web-app:available` / `web-app:unavailable` blocks and the download items are filled at build time |
 | `release-notes.html` | `/release-notes`; the `<!-- release-notes -->` mark is replaced at build time with the versions from `docs/RELEASE_NOTES.md` (D-29), each with its downloads (D-31) |
 | `src/styles.css` | all styles (token subset, layout, components) |
@@ -50,7 +54,7 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 | `src/platform.ts` | pure OS / architecture detection, the download ids (`DOWNLOAD_IDS`) and the recommendation (tested) |
 | `src/release-notes.ts` | parser and HTML renderer for `docs/RELEASE_NOTES.md` (used by `vite.config.ts` and the `pnpm ship` preflight; tested) |
 | `vite.config.ts` | dev/preview on **http://127.0.0.1:5319**, build to `dist/`, the build-time config (`resolveSiteConfig`, `renderIndexHtml`) |
-| `public/` | favicon (`favicon.svg`) and touch icon, copied from `apps/desktop/build` (`favicon.svg` and `icons/256x256.png`, generated by `build/icons.mjs`), and `screenshots/` (see "Screenshots") |
+| `public/` | favicon (`favicon.svg`) and touch icon, copied from `apps/desktop/build` (`favicon.svg` and `icons/256x256.png`, generated by `build/icons.mjs`), and `screenshots/` (see "Screenshots"), and for search engines and link previews `robots.txt`, `sitemap.xml` and `og-image.png` (see "Search engines") |
 | `test/` | Vitest (Node): platform detection, config resolution, HTML rendering, release notes, URL signing and the redirect handler |
 | `Dockerfile`, `.dockerignore`, `nginx.conf` | the image: `nginx-unprivileged` serving the prebuilt `dist/` on `$PORT` (default 8080) |
 | `nginx/download.js` | njs module for `/download/<platform>[/<version>]`: presigns a bucket URL and redirects (D-25, D-31); `/updates/v<version>/<installer>` for the desktop updater (D-35, see "Desktop updates"); the same for the beta under `/download/beta/` and `/updates/beta/` (`CHANNELS`, D-41, see "Beta"); `pnpm ship` uses its `presign()`, keys and `updateInfoFor()`; `download.d.ts` types it |
@@ -314,6 +318,19 @@ Notes:
   dashboard edits back into the file. Later apps (`apps/web`, `apps/backend`) become further `service()`s there and
   further steps in `scripts/ship.mjs`.
 
+## Search engines
+
+Minimal SEO, kept static so the site loads nothing from other servers:
+
+- Every indexed page has a `<link rel="canonical">` to its address on https://gitedit.md (so the Railway address is
+  not indexed as a copy), a title of at most 60 characters, a description of at most 160, and Open Graph and Twitter
+  card tags that repeat them with the preview image `public/og-image.png` (1200 x 630). The 404 page is `noindex`.
+- `public/sitemap.xml` lists the indexed pages; `public/robots.txt` names it and keeps crawlers out of `/download/`
+  and `/updates/`, which only redirect to installers in the bucket. Cloudflare prepends its managed content signals to
+  robots.txt. A new page goes into the sitemap and the `INDEXED` list in `test/config.test.ts`, which checks all of this.
+- Google Search Console has a Domain property for gitedit.md, verified with a TXT record in Cloudflare DNS; the sitemap
+  is submitted there.
+
 ## TODO
 
 - [x] Page: pitch, features, desktop downloads for every electron-builder target, web app link, GitHub links
@@ -340,4 +357,6 @@ Notes:
 - [x] Delete the object under the old version-free key from the bucket (`GitEdit.md-Setup.exe`, deleted 2026-10-11)
 - [x] Beta channel (D-41): the Beta box, `/download/beta/<platform>`, the beta's update feed and bucket folder, `pnpm ship --channel beta`
 - [ ] First beta release (`pnpm ship:beta`), then the Beta box checked on the live site
-- [ ] Social preview image (`og:image`)
+- [x] Social preview image (`og:image`)
+- [x] Minimal SEO: canonical addresses, Open Graph tags and preview image, sitemap and robots.txt (see "Search engines")
+- [ ] Submit the sitemap in Google Search Console once the website deploy with it is live
