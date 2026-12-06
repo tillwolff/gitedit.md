@@ -19,6 +19,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Improved
+
+- GitEdit.md has a new app icon: the black page with ".md", without the black square around it. When Windows is in
+  dark mode, the app and its shortcuts show it in white.
+
 ### Fixed
 
 - Checking the pages changed on your branch no longer leaves out a page you are editing when it is saved at the

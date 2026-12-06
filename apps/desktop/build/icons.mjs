@@ -7,15 +7,20 @@
  *   node apps/desktop/build/icons.mjs        # writes next to this file
  *
  * Outputs (electron-builder `buildResources: build`):
- * - icon.svg              tile + mark, the source of truth (board geometry: mark 0.625 × side, radius ≈ 0.23 × side)
+ * - icon.svg              the source of truth. GitEdit.md: the bare page in black on transparent, with ".md" and the fold
+ *                         line in white (D-51); the page's 24-unit box fills the icon, so the page covers 87.5 % of it
  * - icon.png              1024 × 1024 (also the fallback electron-builder converts from)
  * - icons/<N>x<N>.png     16 … 1024 (Linux icon set; 1024, 512 and 256 are the sizes the desktop build needs)
  * - icon.ico              Windows: 16, 24, 32, 48, 64, 128 (BMP) and 256 (PNG)
- * - icon.icns             macOS: the tile on Apple's icon grid (824 of 1024, centred) at 16 … 1024
+ * - icon.icns             macOS: the icon on Apple's icon grid (824 of 1024, centred) at 16 … 1024
  * - favicon.svg           the bare mark (favicon rule: below 32 px no tile), ink on light, white on dark; ".md" is cut
  *                         out, so it shows the page behind
- * - beta/                 the same icons (favicon aside) for GitEdit.md Beta (D-41), colours inverted (black mark on a
- *                         white tile) so the two installed apps tell apart (scripts/release-channels.mjs points here)
+ * - dark/                 icon.svg, icon.png and icon.ico of GitEdit.md's page inverted (white page, black ".md" and fold):
+ *                         the window and shortcut icon while Windows' taskbar is dark (D-51, src/main/window-icon.ts,
+ *                         installer.nsh); Windows does not switch an unpackaged app's icons with the theme itself
+ * - beta/                 the same icons (favicon aside) for GitEdit.md Beta (D-41, D-51): an orange banner with "BETA"
+ *                         across the bottom of the page, so the two installed apps tell apart (scripts/release-channels.mjs
+ *                         points here); beta/dark/ is its window icon on a dark taskbar, like dark/
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,20 +36,38 @@ const OUT = dirname(fileURLToPath(import.meta.url));
 export const MARK_PATH =
   'M7 1.5L15.5 1.5L15.5 6C15.5 7.105 16.395 8 17.5 8L22.5 8L22.5 17C22.5 20.038 20.038 22.5 17 22.5L7 22.5C3.962 22.5 1.5 20.038 1.5 17L1.5 7C1.5 3.962 3.962 1.5 7 1.5ZM15.918 17.508Q16.422 17.508 16.814 17.293Q17.205 17.078 17.403 16.691L17.43 17.4L18.725 17.4L18.725 11.01L17.375 11.01L17.375 13.264Q17.182 12.889 16.808 12.679Q16.433 12.468 15.918 12.468Q15.319 12.468 14.873 12.777Q14.426 13.085 14.183 13.652Q13.94 14.218 13.94 14.988Q13.94 15.758 14.181 16.325Q14.421 16.891 14.865 17.199Q15.308 17.508 15.918 17.508ZM6.599 17.4L7.949 17.4L7.949 14.693Q7.949 14.329 8.043 14.069Q8.137 13.809 8.308 13.674Q8.48 13.539 8.727 13.539Q9.123 13.539 9.283 13.834Q9.443 14.129 9.443 14.693L9.443 17.4L10.664 17.4L10.664 14.693Q10.664 14.326 10.756 14.067Q10.847 13.809 11.019 13.674Q11.191 13.539 11.438 13.539Q11.819 13.539 11.993 13.822Q12.167 14.104 12.167 14.671L12.167 17.4L13.517 17.4L13.517 14.299Q13.517 13.701 13.318 13.293Q13.119 12.886 12.757 12.677Q12.395 12.468 11.899 12.468Q11.53 12.468 11.232 12.618Q10.934 12.769 10.732 13.058Q10.612 13.23 10.534 13.45Q10.405 13.07 10.136 12.818Q9.764 12.468 9.159 12.468Q8.815 12.468 8.526 12.612Q8.237 12.756 8.035 13.026Q7.923 13.175 7.845 13.359L7.816 12.576L6.599 12.576ZM17 1.5L22.5 7L17 7ZM16.363 16.469Q15.895 16.469 15.613 16.065Q15.332 15.661 15.332 14.988Q15.332 14.3 15.611 13.903Q15.89 13.507 16.363 13.507Q16.689 13.507 16.914 13.672Q17.139 13.838 17.257 14.166Q17.375 14.495 17.375 14.988Q17.375 15.474 17.257 15.804Q17.139 16.135 16.914 16.302Q16.689 16.469 16.363 16.469ZM4.716 17.4L6.181 17.4L6.181 16.021L4.716 16.021Z';
 
-/** The colours of each release channel's app icon (D-41): GitEdit.md's white mark on black, inverted for the beta. */
-export const ICON_COLORS = {
-  production: { tile: '#0A0A0A', mark: '#FFFFFF' },
-  beta: { tile: '#FFFFFF', mark: '#0A0A0A' },
+/**
+ * What fills the mark's cut-outs on the bare page icon: the fold line between the page and its folded corner, and a box
+ * behind ".md". Both reach a little into the page, which is painted over them, so no seam shows; the fold line ends at
+ * the page's top and right edges.
+ */
+export const CUT_FILL_PATH = 'M15.4 1.5L17.1 1.5L17.1 6.9L22.5 6.9L22.5 8.1L15.4 8.1ZM4.6 10.9L18.9 10.9L18.9 17.6L4.6 17.6Z';
+
+/** The page's outline: the first contour of MARK_PATH (the banner is cut to it). */
+const PAGE_OUTLINE_PATH = MARK_PATH.slice(0, MARK_PATH.indexOf('Z') + 1);
+
+/** Where GitEdit.md Beta's banner starts (24-unit box): below ".md", down to the page's bottom edge. */
+export const BANNER_TOP = 18.2;
+
+/** "BETA" (Geist 700, 3.5 units, tracked 0.25, as outlines) centred on the banner, so no font is needed. */
+export const BETA_TEXT_PATH =
+  'M7.24 21.55V19.065H8.207Q8.669 19.065 8.914 19.227Q9.158 19.389 9.158 19.74Q9.158 19.895 9.096 20.009Q9.033 20.123 8.912 20.189Q8.791 20.255 8.618 20.268L8.617 20.263Q8.931 20.282 9.097 20.442Q9.263 20.601 9.263 20.865Q9.263 21.211 9.02 21.381Q8.776 21.55 8.326 21.55ZM7.771 21.117H8.299Q8.491 21.117 8.608 21.039Q8.726 20.96 8.726 20.802Q8.726 20.644 8.609 20.562Q8.493 20.48 8.299 20.48H7.771ZM7.771 20.093H8.19Q8.388 20.093 8.504 20.017Q8.621 19.941 8.621 19.796Q8.621 19.642 8.507 19.57Q8.394 19.498 8.19 19.498H7.771ZM9.95 21.55V19.065H11.679V19.512H10.482V20.083H11.637V20.525H10.482V21.103H11.707V21.55ZM12.9 21.55V19.512H12.156V19.065H14.178V19.512H13.434V21.55ZM14.53 21.55 15.426 19.065H16.057L16.953 21.55H16.401L16.218 21.021H15.263L15.08 21.55ZM15.413 20.585H16.07L15.743 19.624Z';
+
+/**
+ * Each app icon (D-41, D-51): GitEdit.md is the bare page (`page` on transparent, `cut` in ".md" and the fold line),
+ * `dark` the same inverted for a dark taskbar; GitEdit.md Beta adds an orange banner with "BETA" across the bottom of
+ * the page (`betaDark` on the inverted page). The orange is the icon's own: the app's UI stays black and white (D-39).
+ */
+export const ICON_STYLES = {
+  production: { title: 'GitEdit.md', page: '#0A0A0A', cut: '#FFFFFF' },
+  dark: { title: 'GitEdit.md', page: '#FFFFFF', cut: '#0A0A0A' },
+  beta: { title: 'GitEdit.md Beta', page: '#0A0A0A', cut: '#FFFFFF', banner: '#E8590C', bannerText: '#FFFFFF' },
+  betaDark: { title: 'GitEdit.md Beta', page: '#FFFFFF', cut: '#0A0A0A', banner: '#E8590C', bannerText: '#FFFFFF' },
 };
 
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
 
 // ------------------------------------------------------------------------------------------------- geometry
-
-/** Board rule: radius ≈ 0.23 × side (96 → 22, 64 → 15), 0.25 at 32 px and below (32 → 8). */
-export function tileRadius(side) {
-  return side <= 32 ? side * 0.25 : side * 0.23;
-}
 
 /** Parses SVG path data (M L H V C S Q T Z, absolute and relative) into polylines in path units. */
 export function flattenPath(d, segmentsPerCurve = 24) {
@@ -153,23 +176,6 @@ export function flattenPath(d, segmentsPerCurve = 24) {
   return polys;
 }
 
-/** Rounded rectangle as one closed polyline. */
-function roundedRect(x, y, w, h, r, segments = 32) {
-  const pts = [];
-  const corner = (cx, cy, a0) => {
-    for (let k = 0; k <= segments; k++) {
-      const a = a0 + (k / segments) * (Math.PI / 2);
-      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
-    }
-  };
-  corner(x + w - r, y + r, -Math.PI / 2);
-  corner(x + w - r, y + h - r, 0);
-  corner(x + r, y + h - r, Math.PI / 2);
-  corner(x + r, y + r, Math.PI);
-  pts.push(pts[0]);
-  return [pts];
-}
-
 const transform = (polys, scale, dx, dy) => polys.map((p) => p.map(([px, py]) => [px * scale + dx, py * scale + dy]));
 
 // ------------------------------------------------------------------------------------------------- rasterizer
@@ -247,18 +253,37 @@ function paint(width, height, layers) {
 }
 
 const MARK = flattenPath(MARK_PATH);
+const CUT_FILL = flattenPath(CUT_FILL_PATH);
+const BETA_TEXT = flattenPath(BETA_TEXT_PATH);
+
+/** The part of a closed polyline at or below `y0` (Sutherland–Hodgman against one horizontal edge). */
+export function clipBelow(poly, y0) {
+  const out = [];
+  for (let k = 0; k + 1 < poly.length; k++) {
+    const [ax, ay] = poly[k];
+    const [bx, by] = poly[k + 1];
+    if (ay >= y0) out.push([ax, ay]);
+    if (ay >= y0 !== by >= y0) out.push([ax + ((y0 - ay) * (bx - ax)) / (by - ay), y0]);
+  }
+  if (out.length) out.push(out[0]);
+  return out;
+}
+
+const BANNER = [clipBelow(flattenPath(PAGE_OUTLINE_PATH)[0], BANNER_TOP)];
 
 /**
- * The app icon at `canvas` px: a tile of `tile` px (centred) with the mark at 62.5 % of the tile, in `colors` (white on
- * black for GitEdit.md). Board geometry: `tile === canvas`; macOS grid: tile 824/1024 of the canvas.
+ * The app icon at `canvas` px in `style` (ICON_STYLES), the page's 24-unit box drawn at `box` px centred on the canvas
+ * (`box === canvas`, or 824/1024 of it on Apple's grid): the cut-out fill, the page, then the beta's banner and text.
  */
-export function renderAppIcon(canvas, tile = canvas, colors = ICON_COLORS.production) {
-  const off = (canvas - tile) / 2;
-  const mark = tile * 0.625;
-  return paint(canvas, canvas, [
-    { polys: roundedRect(off, off, tile, tile, tileRadius(tile)), color: rgb(colors.tile) },
-    { polys: transform(MARK, mark / 24, off + (tile - mark) / 2, off + (tile - mark) / 2), color: rgb(colors.mark) },
-  ]);
+export function renderAppIcon(canvas, box = canvas, style = ICON_STYLES.production) {
+  const off = (canvas - box) / 2;
+  const at = (polys) => transform(polys, box / 24, off, off);
+  const layers = [
+    { polys: at(CUT_FILL), color: rgb(style.cut) },
+    { polys: at(MARK), color: rgb(style.page) },
+  ];
+  if (style.banner) layers.push({ polys: at(BANNER), color: rgb(style.banner) }, { polys: at(BETA_TEXT), color: rgb(style.bannerText) });
+  return paint(canvas, canvas, layers);
 }
 
 // ------------------------------------------------------------------------------------------------- encoders
@@ -375,16 +400,22 @@ export function encodeIcns(pngBySize) {
 
 // ------------------------------------------------------------------------------------------------- SVG sources
 
-export function appIconSvg(side = 1024, colors = ICON_COLORS.production) {
-  const r = +tileRadius(side).toFixed(2);
-  const mark = side * 0.625;
-  const off = (side - mark) / 2;
-  const scale = +(mark / 24).toFixed(4);
+export function appIconSvg(side = 1024, style = ICON_STYLES.production) {
+  const banner = style.banner
+    ? [
+        `    <clipPath id="page"><path d="${PAGE_OUTLINE_PATH}"/></clipPath>`,
+        `    <rect y="${BANNER_TOP}" width="24" height="${24 - BANNER_TOP}" fill="${style.banner}" clip-path="url(#page)"/>`,
+        `    <path fill="${style.bannerText}" d="${BETA_TEXT_PATH}"/>`,
+      ]
+    : [];
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}">`,
-    `  <title>${colors === ICON_COLORS.beta ? 'GitEdit.md Beta' : 'GitEdit.md'}</title>`,
-    `  <rect width="${side}" height="${side}" rx="${r}" fill="${colors.tile}"/>`,
-    `  <path transform="translate(${off} ${off}) scale(${scale})" fill="${colors.mark}" d="${MARK_PATH}"/>`,
+    `  <title>${style.title}</title>`,
+    `  <g transform="scale(${+(side / 24).toFixed(4)})">`,
+    `    <path fill="${style.cut}" d="${CUT_FILL_PATH}"/>`,
+    `    <path fill="${style.page}" d="${MARK_PATH}"/>`,
+    ...banner,
+    `  </g>`,
     `</svg>`,
     '',
   ].join('\n');
@@ -402,27 +433,30 @@ export function faviconSvg() {
 
 // ------------------------------------------------------------------------------------------------- main
 
-/** Writes one channel's app icons (svg, png, icons/, ico, icns) into `dir`. */
-function writeAppIcons(dir, colors) {
-  mkdirSync(join(dir, 'icons'), { recursive: true });
-  writeFileSync(join(dir, 'icon.svg'), appIconSvg(1024, colors));
+/** Writes one channel's app icons (svg, png, icons/, ico, icns) into `dir`; `windowOnly`: svg, png and ico alone. */
+function writeAppIcons(dir, style, windowOnly = false) {
+  mkdirSync(windowOnly ? dir : join(dir, 'icons'), { recursive: true });
+  writeFileSync(join(dir, 'icon.svg'), appIconSvg(1024, style));
 
   const board = new Map();
-  for (const size of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) board.set(size, renderAppIcon(size, size, colors));
-  for (const size of [16, 32, 48, 64, 128, 256, 512, 1024]) writeFileSync(join(dir, 'icons', `${size}x${size}.png`), encodePng(board.get(size), size, size));
+  for (const size of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) board.set(size, renderAppIcon(size, size, style));
   writeFileSync(join(dir, 'icon.png'), encodePng(board.get(1024), 1024, 1024));
   writeFileSync(join(dir, 'icon.ico'), encodeIco([16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, rgba: board.get(size) }))));
+  if (windowOnly) return;
+  for (const size of [16, 32, 48, 64, 128, 256, 512, 1024]) writeFileSync(join(dir, 'icons', `${size}x${size}.png`), encodePng(board.get(size), size, size));
 
-  // macOS: the tile sits on Apple's icon grid (824 of 1024, i.e. 100/1024 margin on every side).
+  // macOS: the icon sits on Apple's icon grid (824 of 1024, i.e. 100/1024 margin on every side).
   const mac = new Map();
-  for (const size of [16, 32, 64, 128, 256, 512, 1024]) mac.set(size, encodePng(renderAppIcon(size, Math.round((size * 824) / 1024), colors), size, size));
+  for (const size of [16, 32, 64, 128, 256, 512, 1024]) mac.set(size, encodePng(renderAppIcon(size, Math.round((size * 824) / 1024), style), size, size));
   writeFileSync(join(dir, 'icon.icns'), encodeIcns(mac));
 }
 
 function main() {
   const t0 = Date.now();
-  writeAppIcons(OUT, ICON_COLORS.production);
-  writeAppIcons(join(OUT, 'beta'), ICON_COLORS.beta);
+  writeAppIcons(OUT, ICON_STYLES.production);
+  writeAppIcons(join(OUT, 'dark'), ICON_STYLES.dark, true);
+  writeAppIcons(join(OUT, 'beta'), ICON_STYLES.beta);
+  writeAppIcons(join(OUT, 'beta', 'dark'), ICON_STYLES.betaDark, true);
   writeFileSync(join(OUT, 'favicon.svg'), faviconSvg());
   console.log(`icons written to ${OUT} in ${Date.now() - t0} ms`);
 }
