@@ -28,7 +28,7 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
   card, release notes) lead to the download list. On every page `src/main.ts` points them straight at the visitor's
   build when it is published (from `data-published-downloads` on `<body>`), so a click starts the download; for a
   device without a build they keep leading to the list. It writes text and attributes only, so the production CSP enforces Trusted Types with no policy.
-- Legal (Austria, where the maintainer lives): every footer links `/imprint` and `/privacy`. The imprint names the media
+- Legal (Austria, where the maintainer lives): every footer links `/imprint`, `/privacy` and `/code-signing-policy`. The imprint names the media
   owner (name, city, contact email) and names the trademarks; the GitEdit.md mark is our own (D-44), so it credits nobody. The privacy policy describes exactly what the site and the app send where: keep it in sync (and its
   "Last updated" date) when the site or the app starts contacting another host, sets a cookie, stores something in the
   browser, adds analytics, or when the hosting, the bucket or the contact address change. The site loads nothing from
@@ -46,6 +46,7 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 | `404.html` | the page nginx serves for unknown paths (`error_page 404`); same header, footer and stylesheet |
 | `ai.html` | `/ai`: the AI features (agent, change marks and control, Agent on a selection and Suggest, diagrams, your AI tools over MCP with their setup, provider and privacy, Next for AI); linked from every header between One history and Coming soon |
 | `imprint.html`, `privacy.html` | `/imprint` (media owner and contact under section 25 of the Austrian Media Act, liability, trademarks and copyright) and `/privacy` (GDPR privacy policy for the website, the downloads, the app and email); linked from every footer (see "Legal") |
+| `code-signing-policy.html` | `/code-signing-policy`: the Windows code signing policy that SignPath Foundation's terms require (signpath.org/terms section 5): the attribution sentence word for word, what is signed, how, the team roles and a privacy summary; linked from every footer and the download section. Keep the roles and the privacy summary in sync with the repository settings and `/privacy` |
 | `index.html` | the page: hero, why now, write, one history, review, AI (links `/ai`), coming soon, more, download; `%GITEDIT_*%` placeholders (`%GITEDIT_AVAILABILITY%` is "Windows now, macOS and Linux soon"), the `web-app:available` / `web-app:unavailable` blocks and the download items are filled at build time |
 | `release-notes.html` | `/release-notes`; the `<!-- release-notes -->` mark is replaced at build time with the versions from `docs/RELEASE_NOTES.md` (D-29), each with its downloads (D-31) |
 | `src/styles.css` | all styles (token subset, layout, components) |

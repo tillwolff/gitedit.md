@@ -303,8 +303,9 @@ export default defineConfig(({ mode }) => {
       target: 'es2023',
       // No data: URIs, so the production CSP can stay at img-src 'self' (see nginx.conf).
       assetsInlineLimit: 0,
-      // The landing page, the AI page, the release notes, the imprint and the privacy policy (nginx serves /ai, /release-notes, /imprint and
-      // /privacy from their .html files) and the 404 page nginx serves for unknown paths (error_page in nginx.conf).
+      // The landing page, the AI page, the release notes, the imprint, the privacy policy and the code signing policy (nginx serves /ai,
+      // /release-notes, /imprint, /privacy and /code-signing-policy from their .html files) and the 404 page nginx serves for unknown paths
+      // (error_page in nginx.conf).
       rolldownOptions: {
         input: {
           index: 'index.html',
@@ -312,6 +313,7 @@ export default defineConfig(({ mode }) => {
           releaseNotes: 'release-notes.html',
           imprint: 'imprint.html',
           privacy: 'privacy.html',
+          codeSigningPolicy: 'code-signing-policy.html',
           notFound: '404.html',
         },
       },
