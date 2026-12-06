@@ -104,6 +104,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- Checking the pages changed on your branch no longer leaves out a page you are editing when it is saved at the
+  moment the check starts.
 - When a pull stops at a conflict, the Merge screen shows it as your pull again. It could say "Started outside
   GitEdit.md" and call it a rebase.
 - On Windows, GitEdit.md no longer stops working when you close a repository or a window while files in it are
