@@ -120,6 +120,12 @@ jobs:
         with:
           artifact-ids: ${{ needs.merge.outputs.artifact-id }}
           path: ${{ runner.temp }}/merge
+      # Without the key, checkout falls back to the read-only GITHUB_TOKEN and the push fails at the very end.
+      - name: Check that the deploy key reached this job
+        env:
+          HAS_KEY: ${{ secrets.RELEASE_DEPLOY_KEY != '' }}
+        run: |
+          [ "$HAS_KEY" = true ] || { echo "::error::Not pushed: RELEASE_DEPLOY_KEY is empty here. The calling job must pass it (secrets: inherit)."; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch }}

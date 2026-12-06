@@ -228,8 +228,8 @@ the file as it is. The beta is a separate app, GitEdit.md Beta: `appId` `md.gite
 main sets as the AppUserModelID of versions `x.y.z-beta.n`, `appIdFor(releaseChannelOf(version))`), its own product
 name, package name (`@gitedit/desktop-beta`: Electron's app name, so its own `userData` folder, settings and
 single-instance lock, and electron-updater's own cache folder), installer names (`GitEdit.md-Beta-Setup.exe`, ...),
-app icon (`build/beta/`, written by `build/icons.mjs`: the same icon with its colours inverted, a black mark on a
-white tile; main takes the window icon of beta versions from `dist/icons/beta/`), the version given at build time (never
+app icon (`build/beta/`, written by `build/icons.mjs`: the page with an orange "BETA" banner, D-51; main takes the
+window icon of beta versions from `dist/icons/beta/`, and `dist/icons/beta/dark/` while Windows' taskbar is dark), the version given at build time (never
 committed) and the update channel `beta`, so `resources/app-update.yml` asks the website for `beta.yml`. It installs next to GitEdit.md, and each only updates within its own channel. Betas have no
 release notes, so the updater offers no "What's new" link for them.
 
@@ -336,7 +336,8 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
 - [x] Installers built and published by `pnpm ship` (D-26; Windows verified)
 - [x] Release channels (D-41): GitEdit.md Beta as a separate app with its own feed (`scripts/release-channels.mjs`;
       Windows installer, `beta.yml` and `app-update.yml` with `channel: beta` verified)
-- [x] GitEdit.md Beta's own app icon: the same icon with its colours inverted (`build/beta/`, `build/icons.mjs`)
+- [x] GitEdit.md Beta's own app icon: the page with an orange "BETA" banner (`build/beta/`, `build/icons.mjs`, D-51)
+- [x] App icon is the bare page; the window and shortcut icons turn white while Windows' taskbar is dark (`build/installer.nsh`, `src/main/window-icon.ts`, D-51)
 - [ ] Code signing and notarization settings; embed the icon into the Windows exe (`rcedit`, needs
       the signing toolchain download)
 - [x] Auto-update with electron-updater (D-35): generic provider on the website's `/updates/` (published by `pnpm ship`),

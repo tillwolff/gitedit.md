@@ -186,6 +186,14 @@ describe('renderIndexHtml', () => {
     expect(download).toContain('<a href="https://github.com/tillwolff/gitedit.md">source code</a>');
   });
 
+  it('links the GitHub repository from every header menu, after the release notes (D-46)', () => {
+    for (const file of PAGES) {
+      const nav = /<ul class="site-nav">[\s\S]*?<\/ul>/.exec(pageHtml(file))?.[0] ?? '';
+      const links = [...nav.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((m) => `${m[2]} ${m[1]}`);
+      expect({ file, last: links.slice(-2) }).toEqual({ file, last: ['Release notes /release-notes', 'GitHub https://github.com/tillwolff/gitedit.md'] });
+    }
+  });
+
   it('links the imprint, the privacy policy and the code signing policy from every footer', () => {
     for (const file of PAGES) {
       const footer = /<ul class="site-footer__links">[\s\S]*?<\/ul>/.exec(pageHtml(file))?.[0] ?? '';
@@ -315,7 +323,7 @@ describe('renderIndexHtml', () => {
       // The file name is part of what is compared, so a failure says which page it is.
       expect({ file, nav: [...nav.matchAll(/>([^<>]+)<\/a>/g)].map(([, label]) => label), footerLinksAi: footer.includes('<a href="/ai">AI</a>') }).toEqual({
         file,
-        nav: ['Features', 'One history', 'AI', 'Coming soon', 'Release notes'],
+        nav: ['Features', 'One history', 'AI', 'Coming soon', 'Release notes', 'GitHub'],
         footerLinksAi: true,
       });
     }

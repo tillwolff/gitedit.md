@@ -102,14 +102,23 @@ describe('brand', () => {
     expect(MARK_PATH).toMatch(/^[MLQCZ\d .-]+$/);
   });
 
-  it('app icon follows the tile geometry', () => {
-    const { container } = render(<AppIcon size={96} label="GitEdit.md" />);
-    const tile = screen.getByRole('img', { name: 'GitEdit.md' });
-    expect(tile.style.borderRadius).toBe('22px');
-    expect(container.querySelector('svg')!.getAttribute('width')).toBe('60');
-    expect(container.querySelector('path')!.getAttribute('fill')).toBe('#FFFFFF');
-    render(<AppIcon size={96} inverse label="GitEdit.md Beta" />);
-    expect(screen.getByRole('img', { name: 'GitEdit.md Beta' }).querySelector('path')!.getAttribute('fill')).toBe('#0A0A0A');
+  it('app icon is the black page with a white ".md" and fold, inverted for dark, with a banner for the beta (D-51)', () => {
+    render(<AppIcon size={96} label="GitEdit.md" />);
+    const icon = screen.getByRole('img', { name: 'GitEdit.md' });
+    expect(icon.getAttribute('width')).toBe('96');
+    expect([...icon.querySelectorAll('path')].map((p) => p.getAttribute('fill'))).toEqual(['#FFFFFF', '#0A0A0A']);
+    expect(icon.querySelectorAll('path')[1]!.getAttribute('d')).toBe(MARK_PATH);
+    expect(icon.querySelector('rect')).toBeNull();
+    render(<AppIcon size={96} dark label="GitEdit.md dark" />);
+    expect([...screen.getByRole('img', { name: 'GitEdit.md dark' }).querySelectorAll(':scope > path')].map((p) => p.getAttribute('fill'))).toEqual([
+      '#0A0A0A',
+      '#FFFFFF',
+    ]);
+    render(<AppIcon size={96} beta label="GitEdit.md Beta" />);
+    const beta = screen.getByRole('img', { name: 'GitEdit.md Beta' });
+    const banner = beta.querySelector('rect')!;
+    expect(banner.getAttribute('fill')).toBe('#E8590C');
+    expect(banner.getAttribute('clip-path')).toBe(`url(#${beta.querySelector('clipPath')!.id})`);
   });
 });
 

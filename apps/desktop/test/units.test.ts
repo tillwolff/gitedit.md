@@ -576,7 +576,7 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     for (const version of [undefined, '0.11.0', '0.11.0-beta', '0.11.0-rc.1']) expect(() => builderConfig('beta', version, '0.10.1')).toThrow(/beta/);
   });
 
-  it('gives the beta its own app icon: the same icon with its colours inverted (build/beta/, from build/icons.mjs)', async () => {
+  it('gives the beta its own app icon: the page with an orange BETA banner (build/beta/, from build/icons.mjs, D-51)', async () => {
     const beta = builderConfig('beta', '0.11.0-beta.2', '0.10.1');
     expect(beta.win).toEqual({ icon: 'build/beta/icon.ico' });
     expect(beta.mac).toEqual({ icon: 'build/beta/icon.icns' });
@@ -591,8 +591,32 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
       expect(betaFile.equals(production) ? file : null).toBeNull();
     }
     const svg = await readFile(new URL('../build/beta/icon.svg', import.meta.url), 'utf8');
-    expect(svg).toMatch(/<rect [^>]*fill="#FFFFFF"/);
-    expect(svg).toMatch(/<path [^>]*fill="#0A0A0A"/);
+    expect(svg).toMatch(/<rect [^>]*fill="#E8590C"[^>]*clip-path="url\(#page\)"/);
     expect(svg).toContain('<title>GitEdit.md Beta</title>');
+    const production = await readFile(new URL('../build/icon.svg', import.meta.url), 'utf8');
+    expect(production).not.toContain('<rect');
+    expect([...production.matchAll(/<path fill="(#[0-9A-F]{6})"/g)].map((m) => m[1])).toEqual(['#FFFFFF', '#0A0A0A']);
+    // The window icons on a dark taskbar (src/main/window-icon.ts): the inverted page, for each channel.
+    for (const dir of ['dark', 'beta/dark']) {
+      const dark = await readFile(new URL(`../build/${dir}/icon.svg`, import.meta.url), 'utf8');
+      expect([...dark.matchAll(/<path fill="(#[0-9A-F]{6})"/g)].map((m) => m[1]).slice(0, 2)).toEqual(['#0A0A0A', '#FFFFFF']);
+      for (const file of ['icon.ico', 'icon.png']) await readFile(new URL(`../build/${dir}/${file}`, import.meta.url));
+    }
+  });
+
+  it('draws the app icon in @gitedit/ui with the same paths as build/icons.mjs (D-51)', async () => {
+    // A plain .mjs script without types: the constants this test reads.
+    const iconsModule: string = '../build/icons.mjs';
+    const icons = (await import(iconsModule)) as {
+      MARK_PATH: string;
+      CUT_FILL_PATH: string;
+      BETA_TEXT_PATH: string;
+      BANNER_TOP: number;
+      ICON_STYLES: { beta: { banner: string } };
+    };
+    const ui = await readFile(new URL('../../../packages/ui/src/icons.tsx', import.meta.url), 'utf8');
+    for (const path of [icons.MARK_PATH, icons.CUT_FILL_PATH, icons.BETA_TEXT_PATH]) expect(ui).toContain(`'${path}'`);
+    expect(ui).toContain(`y={${icons.BANNER_TOP}}`);
+    expect(ui).toContain(`fill="${icons.ICON_STYLES.beta.banner}"`);
   });
 });

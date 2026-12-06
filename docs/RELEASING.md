@@ -183,7 +183,11 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   'stable' into beta" would release a beta) and keep the new entries under `## Next`.
 - **"Merge stable into …" fails in its Push job** with "Not pushed": the branch moved after the merge job, or the
   merge is not what was asked for. Re-run that call's Merge job (Push runs again after it), not the whole run: the
-  merge is made again on the branch as it is.
+  merge is made again on the branch as it is. "RELEASE_DEPLOY_KEY is empty here" (or a 403 for `github-actions[bot]`
+  on the push) means the key did not reach the job: `release.yml` must call `merge-back.yml` with `secrets: inherit`.
+  A re-run uses the workflow files of the release's own commit, so merge `stable` into `develop` by hand through a pull
+  request (`git merge --no-ff origin/stable`, then `pnpm release:commit merge-notes <version> origin/stable` and
+  `check-merge`); `beta` gets it with the next beta pull request.
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.

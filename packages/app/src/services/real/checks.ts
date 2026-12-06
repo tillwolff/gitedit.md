@@ -994,6 +994,9 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const branchPages = async (signal: AbortSignal): Promise<RelPath[]> => {
     const r = ctx.requireRepo();
     const git = gitHostOf(ctx);
+    // An open page's last edits may not be written yet (D-36). Taken before the diff: a page whose write lands while git
+    // runs was pending here, and one written before this is in the diff (taken after it, such a page was in neither).
+    const unwritten = [...deps.pages.sessions.values()].filter((s) => !s.closed && s.pending).map((s) => s.path);
     const name = deps.defaultBranch();
     let base: string | null = null;
     for (const rev of [name, `origin/${name}`]) {
@@ -1009,8 +1012,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const pages = new Set(treePages());
     const out = new Set<RelPath>();
     for (const c of changes) if (c.status !== 'D' && pages.has(c.path)) out.add(c.path);
-    // An open page's last edits may not be written yet (D-36).
-    for (const s of deps.pages.sessions.values()) if (!s.closed && s.pending && pages.has(s.path)) out.add(s.path);
+    for (const path of unwritten) if (pages.has(path)) out.add(path);
     return [...out].sort();
   };
 

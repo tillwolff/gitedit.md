@@ -195,4 +195,6 @@ minimal text splice, so untouched bytes never change (FR-EDIT-02); Source mode i
   trailing commas.
 - **Tests** live in `<package>/test/*.test.ts(x)`. Environments: Node for domain packages, happy-dom for `app` and
   `ui`, jsdom for `editor`. Use `fast-check` property tests for invariants (codec, edits, printer, planner); every
-  fixed bug gets a regression test. Git integration tests use `tools/fixture-repo`.
+  fixed bug gets a regression test. Git integration tests use `tools/fixture-repo`. Every test is deterministic: the
+  same result on every run (parallel runs are fine), no random seeds or inputs that change between runs; fast-check
+  uses the fixed seed from `scripts/vitest-deterministic.ts` (`FC_SEED=<n>` to try others by hand).
