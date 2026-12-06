@@ -5,6 +5,6 @@ export default defineProject({
     name: 'ui',
     environment: 'happy-dom',
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
-    setupFiles: ['./test/setup.ts'],
+    setupFiles: ['../../scripts/vitest-deterministic.ts', './test/setup.ts'],
   },
 });
