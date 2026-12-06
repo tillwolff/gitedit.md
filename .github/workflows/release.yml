@@ -92,6 +92,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/merge-back.yml
+    # A called workflow gets no secret its caller does not pass, not even one of the environment its job names (the
+    # push job's ssh-key was empty in the 0.11.0 release). The repository has no repository or organization secrets,
+    # so this passes nothing else; RELEASE_DEPLOY_KEY reaches only the push job, which names `production`.
+    secrets: inherit
     with:
       branch: beta
       version: ${{ needs.commit.outputs.version }}
@@ -103,6 +107,10 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/merge-back.yml
+    # A called workflow gets no secret its caller does not pass, not even one of the environment its job names (the
+    # push job's ssh-key was empty in the 0.11.0 release). The repository has no repository or organization secrets,
+    # so this passes nothing else; RELEASE_DEPLOY_KEY reaches only the push job, which names `production`.
+    secrets: inherit
     with:
       branch: develop
       version: ${{ needs.commit.outputs.version }}
