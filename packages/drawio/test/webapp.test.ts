@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -303,5 +303,29 @@ describe('installedMatches', () => {
     const added = folder();
     writeFileSync(join(added, 'js', 'extra.js'), 'steal();');
     expect(await installedMatches(added, pinned)).toBe(false);
+  });
+
+  it('leaves out only the exact overlay paths, so an extra file under gitedit/ fails', async () => {
+    const dir = folder();
+    const pinned = await manifestOf(dir);
+    mkdirSync(join(dir, 'gitedit'), { recursive: true });
+    writeFileSync(join(dir, 'gitedit', 'shim.js'), '// ours');
+    expect(await installedMatches(dir, pinned)).toBe(true);
+    writeFileSync(join(dir, 'gitedit', 'extra.js'), 'steal();');
+    expect(await installedMatches(dir, pinned)).toBe(false);
+  });
+
+  // Symlinks are skipped by the manifest, but the desktop build copies them and electron-builder packs their targets.
+  it.skipIf(process.platform === 'win32')('refuses a symlinked file or folder added next to the pinned files', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'gitedit-webapp-outside-'));
+    made.push(outside);
+    writeFileSync(join(outside, 'evil.js'), 'steal();');
+    const file = folder();
+    const pinned = await manifestOf(file);
+    symlinkSync(join(outside, 'evil.js'), join(file, 'js', 'extra.js'));
+    expect(await installedMatches(file, pinned)).toBe(false);
+    const dir = folder();
+    symlinkSync(outside, join(dir, 'plugins'), 'dir');
+    expect(await installedMatches(dir, pinned)).toBe(false);
   });
 });

@@ -198,18 +198,23 @@ export function checkoutGapsIn(cache) {
   return checkoutGaps(r.stdout);
 }
 
-async function* walk(dir, root = dir) {
+/** A file inside an installed webapp that is not a regular file or folder (a symlink, FIFO, socket…). */
+class NotRegularFile extends Error {}
+
+/** Every regular file under `dir` (relative, `/`). `strict` throws on any other entry, such as a symlink, instead of skipping it. */
+async function* walk(dir, root = dir, strict = false) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walk(p, root);
+    if (e.isDirectory()) yield* walk(p, root, strict);
     else if (e.isFile()) yield relative(root, p).split(sep).join('/');
+    else if (strict) throw new NotRegularFile(`${relative(root, p).split(sep).join('/')} is not a regular file`);
   }
 }
 
 /** Count, bytes and one SHA-256 over `path NUL sha256 LF` of every file, sorted by path. */
 export async function manifestOf(dir, o = {}) {
   const files = [];
-  for await (const rel of walk(dir)) if (!o.exclude?.(rel)) files.push(rel);
+  for await (const rel of walk(dir, dir, o.strict === true)) if (!o.exclude?.(rel)) files.push(rel);
   files.sort();
   const all = createHash('sha256');
   let bytes = 0;
@@ -252,11 +257,18 @@ async function overlayFiles() {
 /**
  * Whether the installed webapp in `dir` is exactly the pinned one: the manifest of its files, leaving out the stamp and
  * our overlay files (which are copied fresh on every call), equals `manifest`. Any changed, missing or added file of the
- * webapp fails it.
+ * webapp fails it, and so does any entry that is not a regular file or folder (a symlink could point the build at
+ * files outside the folder).
  */
 export async function installedMatches(dir, manifest) {
   const overlay = await overlayFiles();
-  const installed = await manifestOf(dir, { exclude: (rel) => rel === '.gitedit-manifest.json' || overlay.has(rel) });
+  let installed;
+  try {
+    installed = await manifestOf(dir, { strict: true, exclude: (rel) => rel === '.gitedit-manifest.json' || overlay.has(rel) });
+  } catch (err) {
+    if (err instanceof NotRegularFile) return false;
+    throw err;
+  }
   return installed.sha256 === manifest.sha256 && installed.files === manifest.files && installed.bytes === manifest.bytes;
 }
 
@@ -276,6 +288,11 @@ async function fetchWebapp(pin, dir, o) {
     kept++;
   }
   await cp(join(cache, 'LICENSE'), join(tmp, 'LICENSE.drawio.txt'));
+  // Our overlay must add files, never replace one of draw.io's: installedMatches leaves overlay paths out.
+  const overlay = await overlayFiles();
+  for await (const rel of walk(tmp)) {
+    if (overlay.has(rel)) throw new Error(`draw.io ${pin.version} has its own ${rel}, which packages/drawio/webapp/ would replace. Rename our file.`);
+  }
   const manifest = await manifestOf(tmp);
   o.log(`pruned to ${kept} files, ${(manifest.bytes / 1e6).toFixed(1)} MB`);
   if (manifest.bytes > pin.budgetBytes) throw new Error(`draw.io webapp is ${manifest.bytes} bytes, over the budget of ${pin.budgetBytes}.`);
