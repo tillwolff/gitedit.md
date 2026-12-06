@@ -58,6 +58,16 @@ async function editorReady(): Promise<void> {
 }
 
 /**
+ * Adds a rectangle with the toolbar's Rectangle button. Not from the shapes panel: draw.io collapses that panel when it
+ * starts on a small screen (a 1024 x 768 Windows runner), so its first shape is out of reach there.
+ */
+async function addShape(): Promise<void> {
+  await canvas()
+    .getByTitle(/^Rectangle/)
+    .click();
+}
+
+/**
  * Ctrl+W in the canvas: draw.io passes it through and GitEdit closes the editor, which removes the frame. The key is held
  * until the editor is gone: with `keyboard.press`, the keyup can still be routed to the frame being torn down, is never
  * acknowledged, and `press` hangs until the test times out.
@@ -211,7 +221,7 @@ test('slash menu: a new diagram is stored as .drawio.png per the asset strategy 
   await expect(editor().getByText('New .drawio.png file for README.md')).toBeVisible();
   // Nothing exists until the first change is written.
   expect(existsSync(join(l.repo, 'docs/architecture/architecture.assets'))).toBe(false);
-  await canvas().locator('.geSidebar a.geItem').first().click();
+  await addShape();
   await expect(editor().getByRole('heading', { name: 'diagram.drawio.png' })).toBeVisible({ timeout: 30_000 });
   await expect(editor().getByTestId('diagram-written')).toHaveText('Saved and added to the page');
   await expect(win).toHaveURL(/o\.path=docs%2Farchitecture%2Farchitecture\.assets%2Fdiagram\.drawio\.png/);
@@ -428,7 +438,7 @@ test('page tree: New diagram asks for a name; closed untouched it creates nothin
   await editorReady();
   await expect(win).toHaveURL(/o\.create=docs%2Fguides%2Frelease-flow\.drawio\.png/);
   expect(existsSync(created)).toBe(false);
-  await canvas().locator('.geSidebar a.geItem').first().click();
+  await addShape();
   await expect(editor().getByRole('heading', { name: 'release-flow.drawio.png' })).toBeVisible({ timeout: 30_000 });
   expect(pngXml(readFileSync(created))).toContain('<mxfile host="GitEdit">');
   await editor().getByRole('button', { name: 'Close' }).click();
