@@ -83,7 +83,8 @@ interface MergeRecord {
   readonly stash: { readonly oid: string; readonly message: string } | null;
   readonly setAside: WorkInProgressView;
   message: string;
-  readonly startedHere: boolean;
+  /** GitEdit started it; becomes true when git's marker says so after the session was adopted (a pull's rebase). */
+  startedHere: boolean;
   pages: MergePage[];
   /** Pages whose result Finish already wrote and staged (a hook may have stopped the commit). */
   written: Record<RelPath, true>;
@@ -401,6 +402,9 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
   const syncCore = async () => {
     const r = ctx.repo.get();
     if (!r || busy > 0) return;
+    // A pull or Sync is running: git may have stopped its rebase or merge already while the pull has not marked it
+    // GitEdit's yet (FR-GIT-14), which would show it as started outside GitEdit.md. Read it once the pull is done.
+    if (core.state.get()?.syncing) return;
     const gen = generation;
     const snap = await host().gitSnapshot(r.repoId);
     if (gen !== generation || busy > 0) return;
@@ -422,9 +426,17 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
         const next = await adopt(op, snap, record?.stash ?? null, sameRebase && record?.startedHere === true);
         if (gen !== generation || busy > 0) return;
         await setRecord(next);
-      } else if (!record.mergeHead && op.incoming) {
-        record.mergeHead = op.incoming;
-        persistSoon();
+      } else {
+        if (!record.mergeHead && op.incoming) {
+          record.mergeHead = op.incoming;
+          persistSoon();
+        }
+        // A change event during a pull can read the stopped rebase before the pull returned and marked it GitEdit's
+        // (FR-GIT-14): the marker only ever names GitEdit's own operation, so it upgrades the adopted session.
+        if (op.startedByGitEdit && !record.startedHere) {
+          record.startedHere = true;
+          persistSoon();
+        }
       }
       await publish();
       return;
@@ -517,6 +529,12 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
   });
   core.repoChanges.subscribe((change) => {
     if (change.kinds.some((k) => k === 'operation' || k === 'head' || k === 'index' || k === 'refs')) void sync();
+  });
+  let wasSyncing = false;
+  core.state.subscribe((st) => {
+    const now = st?.syncing === true;
+    if (wasSyncing && !now) void sync();
+    wasSyncing = now;
   });
 
   const requireSession = () => {
