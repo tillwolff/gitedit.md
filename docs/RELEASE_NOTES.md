@@ -19,6 +19,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+## 0.11.0 (2026-12-06)
+
 ### New
 
 - **Help › About** shows GitEdit.md's open source license, the GNU AGPL 3.0, and links to its source code.
