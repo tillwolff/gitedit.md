@@ -23,7 +23,7 @@ import { open, press, type, type Opened } from './helpers';
  * into an item; otherwise (the list stays loose as the user made it, and undo, redo, Turn into list or a paste project
  * it loose as written) for the lists that the printer's blank lines made loose (`forcedLoose`). Sessions with Source
  * edits skip it (the bytes are the user's). Undoing everything gives the original bytes back, and redoing it all the
- * session's bytes. Sizes `ED_LIST_RUNS` (default 300), seed `ED_LIST_SEED`.
+ * session's bytes. Sizes `ED_LIST_RUNS` (default 300), seed `ED_LIST_SEED` (default: the fixed seed of every test run).
  */
 
 const HEAD = '# Head\n\n';
@@ -494,7 +494,8 @@ describe('editing sessions over lists (FR-EDIT-02, FR-EDIT-04)', () => {
         if (r.hit) hits++;
         expect(found(r)).toEqual(ok(start));
       }),
-      { numRuns: RUNS, seed: SEED },
+      // Without ED_LIST_SEED, the fixed seed of every run (scripts/vitest-deterministic.ts).
+      { numRuns: RUNS, ...(SEED !== undefined ? { seed: SEED } : {}) },
     );
     // The sessions reach the state this suite is about (an empty first sub-item under an item's text) often enough.
     expect(hits).toBeGreaterThan(RUNS / 20);

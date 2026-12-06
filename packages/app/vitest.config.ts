@@ -4,7 +4,7 @@ export default defineProject({
   test: {
     name: 'app',
     environment: 'happy-dom',
-    setupFiles: ['test/setup-dom.ts'],
+    setupFiles: ['../../scripts/vitest-deterministic.ts', 'test/setup-dom.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,tsx}'],
   },
 });
