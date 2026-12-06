@@ -5,3 +5,6 @@ minimumReleaseAge: 1440
 # tsx (the SDK's TypeScript loader) depends on esbuild, which the root allows for the same reason.
 allowBuilds:
   esbuild: true
+  # The Railway CLI's install script downloads the CLI binary of its version. The workflows install the CLI from this
+  # lockfile, so its dependencies are pinned too (D-50).
+  "@railway/cli": true

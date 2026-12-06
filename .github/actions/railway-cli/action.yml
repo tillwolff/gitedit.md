@@ -1,0 +1,14 @@
+# The Railway CLI and the Railway IaC package for the workflows that deploy (D-47, D-50), from .railway's lockfile: the
+# CLI's npm package and its dependencies are pinned there, unlike with `npm install --global`. Needs Node and pnpm (the
+# setup action with `install: 'false'` is enough). Sets RAILWAY_CLI, which scripts/lib/railway.mjs prefers over PATH.
+name: Railway CLI
+description: The Railway CLI and the IaC package from .railway's lockfile; sets RAILWAY_CLI.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        pnpm --dir .railway install --frozen-lockfile
+        cli="$GITHUB_WORKSPACE/.railway/node_modules/@railway/cli/bin/railway"
+        "$cli" --version
+        echo "RAILWAY_CLI=$cli" >> "$GITHUB_ENV"
