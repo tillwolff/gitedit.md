@@ -78,8 +78,9 @@ production release.
    2. merges `stable` into `beta` and into `develop`. The release notes are merged by `pnpm release:commit
       merge-notes`: entries added to `## Next` on `develop` after the beta was cut stay under `## Next` (a plain git
       merge would put them into the released section). Each branch is pushed only if the version's section then reads
-      the same as on `stable`. The merge runs without secrets (`develop` holds code no release has shipped yet); a
-      separate job with the deploy key, which runs no code from the repository, checks the merge and pushes it (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
+      the same as on `stable`. No code of `beta` or `develop` runs in a release: the merge uses `stable`'s scripts on
+      the branch's checkout without secrets, and a separate job with the deploy key, which runs only git, pushes it if
+      it is a merge of the branch's tip and the release that matches git's own merge, the release notes aside (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
    3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
       artifact;
    4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
@@ -181,7 +182,8 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   machine"); git's own "Merge branch
   'stable' into beta" would release a beta) and keep the new entries under `## Next`.
 - **"Merge stable into …" fails in its Push job** with "Not pushed": the branch moved after the merge job, or the
-  merge is not what was asked for. Re-run all jobs of the workflow run; the merge is made again on the branch as it is.
+  merge is not what was asked for. Re-run that call's Merge job (Push runs again after it), not the whole run: the
+  merge is made again on the branch as it is.
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.

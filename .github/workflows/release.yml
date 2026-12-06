@@ -6,8 +6,8 @@
 #      ahead of the newest published version (an earlier release failed after its commit), that version ships again.
 #   2. Back into beta and develop (merge-back.yml): stable merged into each; the release notes are merged by
 #      `release:commit merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next".
-#      Pushed only if the version's section then reads the same on both, by a job that runs no code from the branch
-#      (develop's code has not been released yet, D-50). The Beta release workflow skips the merge into beta, so it
+#      Pushed only if the version's section then reads the same on both. Only released code runs: the merge uses
+#      stable's scripts on the branch's checkout, and the job that pushes with the deploy key runs only git (D-50). The Beta release workflow skips the merge into beta, so it
 #      starts no beta release.
 #   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets). Code
 #      signing (SignPath) will go between this and the next job.
@@ -16,9 +16,9 @@
 #
 # The deploy key (secret RELEASE_DEPLOY_KEY) may push to stable, beta and develop and create release tags without a
 # pull request, but no ruleset lets it delete or force-push a branch or move a tag (D-50). It is only used in the
-# short jobs that commit, push a merge or tag, which install nothing and run only released code (stable's). The Railway token (RAILWAY_TOKEN)
-# is only given to the publish step. Both are secrets of the `production` environment, which only the stable
-# branch may use.
+# short jobs that commit, push a merge or tag, which install nothing and run only released code (stable's). The
+# Railway token (RAILWAY_TOKEN) is only given to the publish step. Both are secrets of the `production` environment,
+# which only the stable branch may use.
 name: Release
 
 on:
@@ -84,8 +84,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  # In a workflow of its own: its merge job runs the branch's code without secrets, its push job holds the deploy key
-  # and runs no code from the repository (D-50).
+  # In a workflow of its own: its merge job runs stable's scripts on the branch without secrets, its push job holds the
+  # deploy key and runs only git (D-50).
   merge-into-beta:
     name: Merge stable into beta
     needs: commit

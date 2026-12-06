@@ -1,12 +1,14 @@
 # Step 2 of the Release workflow (release.yml, D-47, D-50): merges the released commit of stable into beta or develop
-# and pushes the merge. Two jobs, so that the release deploy key never meets the branch's own code:
+# and pushes the merge. No code from beta or develop runs in a release, and the deploy key is only on a runner that
+# runs no code from the repository at all:
 #
-#   1. Merge: checks out the branch, merges, writes the release notes with the branch's own scripts
-#      (`release:commit merge-notes` and `check-merge`), and hands the merge on as a git bundle. No secrets: develop may
-#      hold code that no release has shipped yet, and none of it runs where the key is.
-#   2. Push: a fresh runner with the deploy key that runs no code from the repository. It pushes the merge only when it
-#      is what step 1 was asked to make: a merge commit of the branch as it was and the released commit, with the
-#      expected message, that changes no file beside those the release changed since the two met.
+#   1. Merge (no secrets): checks out the branch and, next to it, the released commit; merges with git and writes the
+#      release notes with the RELEASED scripts (`release:commit merge-notes` and `check-merge`, pointed at the branch's
+#      checkout by GITEDIT_REPO_ROOT). develop may hold code no release has shipped yet: none of it runs here.
+#   2. Push (deploy key, only git): pushes the merge only if it is a merge of the branch's current tip and the released
+#      commit, with the expected message, and its files are exactly what git's own merge of the two gives, except the
+#      release notes (written by merge-notes, checked by check-merge, and only ever parsed by the strict release notes
+#      parser of the website build).
 name: Merge stable back
 
 on:
@@ -42,16 +44,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.branch }}
+          path: branch
           fetch-depth: 0
+          persist-credentials: false
+      # The released scripts, which run against the branch's checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sha }}
+          path: released
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - id: merge
+        working-directory: branch
         env:
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.sha }}
           BRANCH: ${{ inputs.branch }}
+          GITEDIT_REPO_ROOT: ${{ github.workspace }}/branch
+          RELEASE_COMMIT: ${{ github.workspace }}/released/scripts/release-commit.mjs
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -73,12 +85,12 @@ jobs:
               exit 1
             fi
           fi
-          node scripts/release-commit.mjs merge-notes "$VERSION" "$SHA"
+          node "$RELEASE_COMMIT" merge-notes "$VERSION" "$SHA"
           git add docs/RELEASE_NOTES.md
           # beta.yml skips a push whose commit message starts with "Merge stable into beta": this merge only brings
           # the release commit back, so it starts no beta.
           git commit --signoff -m "Merge stable into $BRANCH after the release of $VERSION"
-          node scripts/release-commit.mjs check-merge "$VERSION" "$SHA"
+          node "$RELEASE_COMMIT" check-merge "$VERSION" "$SHA"
           git branch merge-result HEAD
           git bundle create "$RUNNER_TEMP/merge.bundle" merge-result "^$base"
           echo "merged=true" >> "$GITHUB_OUTPUT"
@@ -90,6 +102,8 @@ jobs:
           path: ${{ runner.temp }}/merge.bundle
           if-no-files-found: error
           retention-days: 1
+          # A re-run uploads again under the same name; the push job downloads by id.
+          overwrite: true
 
   push:
     name: Push
@@ -116,24 +130,28 @@ jobs:
           VERSION: ${{ inputs.version }}
           SHA: ${{ inputs.sha }}
           BRANCH: ${{ inputs.branch }}
-          BASE: ${{ needs.merge.outputs.base }}
+          MERGED_ON: ${{ needs.merge.outputs.base }}
         run: |
+          fail() { echo "::error::Not pushed: $1"; exit 1; }
+          # The branch as it is now, from this job's own checkout: the merge job's word for it is not taken.
+          base=$(git rev-parse HEAD)
+          [ "$base" = "$MERGED_ON" ] || fail "$BRANCH moved from ${MERGED_ON:0:7} to ${base:0:7} since the merge. Re-run this call's Merge job."
           bundle=$(find "$RUNNER_TEMP/merge" -name merge.bundle | head -n 1)
-          [ -n "$bundle" ] || { echo "::error::The merge job's bundle is missing."; exit 1; }
+          [ -n "$bundle" ] || fail "the merge job's bundle is missing."
           git fetch --quiet origin stable
           git bundle verify --quiet "$bundle"
           git fetch --quiet "$bundle" refs/heads/merge-result:refs/merge-result
           merge=$(git rev-parse refs/merge-result)
-          fail() { echo "::error::Not pushed: $1"; exit 1; }
           [ "$(git rev-list --no-walk --parents "$merge" | wc -w)" = 3 ] || fail "${merge:0:7} is not a merge of two commits."
-          [ "$(git rev-parse "$merge^1")" = "$BASE" ] || fail "${merge:0:7} is not on top of $BRANCH at ${BASE:0:7}."
+          [ "$(git rev-parse "$merge^1")" = "$base" ] || fail "${merge:0:7} is not on top of $BRANCH at ${base:0:7}."
           [ "$(git rev-parse "$merge^2")" = "$SHA" ] || fail "${merge:0:7} does not merge the released commit ${SHA:0:7}."
           [ "$(git log -1 --format=%s "$merge")" = "Merge stable into $BRANCH after the release of $VERSION" ] || fail "unexpected message."
-          # A merge changes only files that the merged side changed since the two branches met.
-          released=$(git diff --name-only "$(git merge-base "$BASE" "$SHA")" "$SHA" | sort)
-          changed=$(git diff --name-only "$BASE" "$merge" | sort)
-          extra=$(comm -13 <(echo "$released") <(echo "$changed"))
-          [ -z "$extra" ] || fail "the merge changes files the release did not: $extra"
-          # A plain push: if $BRANCH moved since the merge job, it is refused, and a rerun merges again.
+          # git's own merge of the two (exit 1 on a conflict, which may only be in the release notes; the tree is on the
+          # first line either way). Every file but the release notes must match it byte for byte.
+          tree=$(git merge-tree --write-tree "$base" "$SHA") || true
+          expected=${tree%%$'\n'*}
+          [ "$(git cat-file -t "$expected" 2> /dev/null)" = tree ] || fail "git could not merge ${SHA:0:7} into ${base:0:7}."
+          git diff --quiet "$expected" "$merge" -- . ':(exclude)docs/RELEASE_NOTES.md' || fail "the merge differs from git's own merge: $(git diff --name-only "$expected" "$merge" -- . ':(exclude)docs/RELEASE_NOTES.md' | tr '\n' ' ')"
+          # A plain push: the no-force-push ruleset has no bypass, so it only ever adds the merge on top of $base.
           git push origin "$merge:refs/heads/$BRANCH"
           echo "Pushed ${merge:0:7} to $BRANCH."

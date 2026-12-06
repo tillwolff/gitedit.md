@@ -60,8 +60,8 @@ What the design has to keep:
   and no ruleset lets it delete or force-push a branch or move a tag). It is the rulesets' only other bypass (`stable`,
   `beta`, `develop`, release tags), a secret of the `production` environment only (usable only from `stable`), and used
   only by the short jobs that commit, merge or tag, which install nothing. Deploy keys cannot be limited per ruleset, so
-  the `beta` environment does not get it: the Beta release tags with the workflow's own token, and a separate beta tags
-  ruleset (`v*-beta.*`, excluded from the release tags one) lets it create beta tags but not move or delete them. The
+  the `beta` environment does not get it: the Beta release tags with the workflow's own token, which may create beta
+  tags because the release tags ruleset excludes `v*-beta.*`; since D-50 no ruleset lets anyone move or delete a tag. The
   Railway token (a project token) is given only to the steps that need Railway, and `pnpm ship` leaves every
   `RAILWAY_*` variable out of the builds it starts. The workflow's own token stays read-only except where a job
   comments, closes, tags a beta or creates the GitHub Release.

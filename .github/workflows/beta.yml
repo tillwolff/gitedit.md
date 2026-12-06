@@ -5,8 +5,8 @@
 #
 # Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version and the publish
 # step). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
-# beta tag with the workflow's own token, which the "Beta tags" ruleset allows to create v*-beta.* tags but not to move
-# or delete them.
+# beta tag with the workflow's own token: no ruleset restricts creating v*-beta.* tags, and "Tags: no update or deletion"
+# lets nobody move or delete one (D-50).
 name: Beta release
 
 on:
