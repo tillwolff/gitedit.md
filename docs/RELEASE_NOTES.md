@@ -101,6 +101,8 @@ How to keep it (CLAUDE.md "Release notes"):
   includes are: they now all ship with the app, in its `resources/licenses` folder.
 - The diagram editor's license texts now ship with the app too, with a note on where to get the source code of its
   parts.
+- The Windows installer's last page now links to the privacy policy and says that GitEdit.md checks for updates,
+  which you can turn off in Settings › Updates.
 
 ### Fixed
 

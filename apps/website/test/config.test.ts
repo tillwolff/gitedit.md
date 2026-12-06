@@ -6,7 +6,15 @@ import { DEFAULT_SITE_CONFIG, describeAvailability, latestDownloads, publishedDo
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 /** Every page of the site (the build inputs in vite.config.ts). */
-const PAGES = ['../index.html', '../ai.html', '../release-notes.html', '../imprint.html', '../privacy.html', '../404.html'] as const;
+const PAGES = [
+  '../index.html',
+  '../ai.html',
+  '../release-notes.html',
+  '../imprint.html',
+  '../privacy.html',
+  '../code-signing-policy.html',
+  '../404.html',
+] as const;
 const pageHtml = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 describe('resolveSiteConfig', () => {
@@ -178,21 +186,39 @@ describe('renderIndexHtml', () => {
     expect(download).toContain('<a href="https://github.com/tillwolff/gitedit.md">source code</a>');
   });
 
-  it('links the imprint and the privacy policy from every footer', () => {
+  it('links the imprint, the privacy policy and the code signing policy from every footer', () => {
     for (const file of PAGES) {
       const footer = /<ul class="site-footer__links">[\s\S]*?<\/ul>/.exec(pageHtml(file))?.[0] ?? '';
       expect({
         file,
         imprint: /<a href="\/imprint"( aria-current="page")?>Imprint<\/a>/.test(footer),
         privacy: /<a href="\/privacy"( aria-current="page")?>Privacy<\/a>/.test(footer),
+        codeSigning: /<a href="\/code-signing-policy"( aria-current="page")?>Code signing policy<\/a>/.test(footer),
       }).toEqual({
         file,
         imprint: true,
         privacy: true,
+        codeSigning: true,
       });
     }
     expect(pageHtml('../imprint.html')).toContain('<a href="/imprint" aria-current="page">Imprint</a>');
     expect(pageHtml('../privacy.html')).toContain('<a href="/privacy" aria-current="page">Privacy</a>');
+    expect(pageHtml('../code-signing-policy.html')).toContain('<a href="/code-signing-policy" aria-current="page">Code signing policy</a>');
+  });
+
+  // SignPath Foundation's terms (signpath.org/terms, section 5): the attribution word for word, the team roles and a privacy statement on a code
+  // signing policy page that the home and download pages link.
+  it('has the code signing policy SignPath Foundation requires', () => {
+    const policy = pageHtml('../code-signing-policy.html').replace(/\s+/g, ' ');
+    expect(policy).toContain(
+      'Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.',
+    );
+    expect(policy).toMatch(/Committers and reviewers: <a href="https:\/\/github.com\/[^"]+">/);
+    expect(policy).toMatch(/Approvers: <a href="https:\/\/github.com\/[^"]+">/);
+    expect(policy).toContain('<a href="/privacy">privacy policy</a>');
+    const downloadSection = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0].replace(/\s+/g, ' ') ?? '';
+    expect(downloadSection).toContain('SignPath Foundation');
+    expect(downloadSection).toContain('<a href="/code-signing-policy">code signing policy</a>');
   });
 
   it('names the media owner and a contact in the imprint and the privacy policy (MedienG section 25, GDPR Article 13)', () => {
@@ -248,7 +274,10 @@ describe('renderIndexHtml', () => {
     expect(privacy).toContain('sets no cookies');
     for (const file of PAGES) {
       // Only the page's own stylesheet and module: nothing that the privacy policy would have to name.
-      const external = [...pageHtml(file).matchAll(/<(?:link|script|img|source)\b[^>]*\b(?:href|src|srcset)="(https?:)?\/\//g)];
+      // The canonical link names the page's own address and loads nothing.
+      const external = [...pageHtml(file).matchAll(/<(?:link|script|img|source)\b[^>]*\b(?:href|src|srcset)="(https?:)?\/\//g)].filter(
+        ([tag]) => !tag.startsWith('<link rel="canonical" '),
+      );
       expect({ file, external: external.length }).toEqual({ file, external: 0 });
     }
   });
@@ -334,5 +363,88 @@ describe('describeAvailability', () => {
     expect(describeAvailability({ windows: build, 'macos-arm64': build })).toBe('Windows and macOS now, Linux soon');
     expect(describeAvailability({ 'linux-deb': build })).toBe('Linux now, Windows and macOS soon');
     expect(describeAvailability({})).toBe('Windows, macOS and Linux soon');
+  });
+});
+
+describe('search engines and link previews', () => {
+  const SITE = 'https://gitedit.md';
+  /** The pages search engines index, with the address nginx serves them at (nginx.conf). */
+  const INDEXED = {
+    '../index.html': '/',
+    '../ai.html': '/ai',
+    '../release-notes.html': '/release-notes',
+    '../imprint.html': '/imprint',
+    '../privacy.html': '/privacy',
+    '../code-signing-policy.html': '/code-signing-policy',
+  };
+  const publicFile = (name: string) => readFileSync(new URL(`../public/${name}`, import.meta.url));
+  const meta = (html: string, attribute: 'name' | 'property', key: string) =>
+    [...html.matchAll(new RegExp(`<meta\\s+${attribute}="${key}"\\s+content="([^"]*)"\\s*/>`, 'g'))].map(([, content]) => content);
+
+  it('lists every page except the 404 page', () => {
+    expect([...Object.keys(INDEXED), '../404.html'].sort()).toEqual([...PAGES].sort());
+  });
+
+  it('gives every indexed page its canonical address, title, description and preview image', () => {
+    for (const [file, path] of Object.entries(INDEXED)) {
+      const html = pageHtml(file);
+      const title = html.match(/<title>([^<]*)<\/title>/)?.[1];
+      const description = html.match(/<meta\s+name="description"\s+content="([^"]*)"\s*\/>/)?.[1];
+      expect({ file, canonical: [...html.matchAll(/<link rel="canonical" href="([^"]*)" \/>/g)].map(([, href]) => href) }).toEqual({
+        file,
+        canonical: [SITE + path],
+      });
+      expect({ file, robots: meta(html, 'name', 'robots') }).toEqual({ file, robots: [] });
+      expect({ file, titleLength: (title?.length ?? 0) <= 60, descriptionLength: (description?.length ?? 0) <= 160 }).toEqual({
+        file,
+        titleLength: true,
+        descriptionLength: true,
+      });
+      expect({
+        file,
+        og: {
+          type: meta(html, 'property', 'og:type'),
+          siteName: meta(html, 'property', 'og:site_name'),
+          title: meta(html, 'property', 'og:title'),
+          description: meta(html, 'property', 'og:description'),
+          url: meta(html, 'property', 'og:url'),
+          image: meta(html, 'property', 'og:image'),
+          card: meta(html, 'name', 'twitter:card'),
+        },
+      }).toEqual({
+        file,
+        og: {
+          type: ['website'],
+          siteName: ['GitEdit.md'],
+          title: [title],
+          description: [description],
+          url: [SITE + path],
+          image: [`${SITE}/og-image.png`],
+          card: ['summary_large_image'],
+        },
+      });
+    }
+  });
+
+  it('keeps the 404 page out of the index', () => {
+    const notFound = pageHtml('../404.html');
+    expect(notFound).toContain('<meta name="robots" content="noindex" />');
+    expect(notFound).not.toContain('rel="canonical"');
+  });
+
+  it('lists the indexed pages in the sitemap, which robots.txt names', () => {
+    const sitemap = publicFile('sitemap.xml').toString('utf8');
+    expect([...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc)).toEqual(Object.values(INDEXED).map((path) => SITE + path));
+    const robots = publicFile('robots.txt').toString('utf8');
+    expect(robots).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+    // The download and updater redirects lead to installers in the bucket, which crawlers should not fetch.
+    expect(robots).toMatch(/^User-agent: \*\nDisallow: \/download\/\nDisallow: \/updates\/$/m);
+    expect(robots).not.toMatch(/^Disallow: \/$/m);
+  });
+
+  it('ships the preview image as a 1200 x 630 PNG', () => {
+    const png = publicFile('og-image.png');
+    expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   });
 });
