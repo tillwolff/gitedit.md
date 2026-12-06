@@ -1,0 +1,6 @@
+# Search engines may index every page. /download/ and /updates/ only redirect to installers, so crawlers skip them.
+User-agent: *
+Disallow: /download/
+Disallow: /updates/
+
+Sitemap: https://gitedit.md/sitemap.xml
