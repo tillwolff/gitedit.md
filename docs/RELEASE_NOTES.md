@@ -102,6 +102,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- On Windows, the agent can read, list and search pages in a folder whose `.gitignore` is a link to another
+  file. Before, it refused every file in that folder.
 - **Commit** no longer goes through when you have not told git your name and email and your computer has a network
   domain name. git used to make up an author from your user account and computer name; now you are asked to set your
   name and email first, as on other computers.

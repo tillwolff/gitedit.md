@@ -53,6 +53,8 @@ async function editorReady(): Promise<void> {
   await expect(editor()).toBeVisible({ timeout: 20_000 });
   await expect(editor().locator('.ge-diagram__frame:not(.is-hidden) iframe')).toBeVisible({ timeout: 45_000 });
   await expect(canvas().locator('.geDiagramContainer')).toBeVisible({ timeout: 20_000 });
+  // The overlay's opening animation has ended (a click into the canvas during it lands on the scrim; seen on Windows).
+  await expect(l.win.locator('.ge-diagram-scrim[data-entering]')).toHaveCount(0, { timeout: 10_000 });
 }
 
 /**
