@@ -56,7 +56,9 @@ production release.
 1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
    (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`) and build the Windows installer once.
    "Ready for beta" turns green when both passed.
-2. **Merge.** The Beta release workflow (`beta.yml`) computes the next beta version from the bucket
+2. **Merge.** Once "Ready for beta" is green, the owner merges. GitHub shows "Merge is blocked: Cannot update this
+   protected ref", because the `beta` and `stable` ruleset lets only its bypass actors update the branch: tick "Merge
+   without waiting for requirements to be met (bypass rules)", then Merge pull request. The Beta release workflow (`beta.yml`) computes the next beta version from the bucket
    (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release and tags
    the merge commit `v<version>`. A beta has no version commit and no release notes.
 
@@ -69,7 +71,8 @@ production release.
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
    (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
    beta, and the release pull request picks them up.
-2. **Merge.** The Release workflow (`release.yml`) then:
+2. **Merge.** Once "Ready to release" is green, the owner merges, ticking the bypass box as for a beta. The Release
+   workflow (`release.yml`) then:
    1. commits `chore(desktop): release <version>` on `stable`: the version in `apps/desktop/package.json`,
       `## Next` renamed to `## <version> (<day of the merge>)`, a new, empty `## Next`. New or Improved entries make a
       new minor version, Fixed or Security only a patch;
