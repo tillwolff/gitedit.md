@@ -6,7 +6,15 @@ import { DEFAULT_SITE_CONFIG, describeAvailability, latestDownloads, publishedDo
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 /** Every page of the site (the build inputs in vite.config.ts). */
-const PAGES = ['../index.html', '../ai.html', '../release-notes.html', '../imprint.html', '../privacy.html', '../404.html'] as const;
+const PAGES = [
+  '../index.html',
+  '../ai.html',
+  '../release-notes.html',
+  '../imprint.html',
+  '../privacy.html',
+  '../code-signing-policy.html',
+  '../404.html',
+] as const;
 const pageHtml = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 
 describe('resolveSiteConfig', () => {
@@ -178,21 +186,39 @@ describe('renderIndexHtml', () => {
     expect(download).toContain('<a href="https://github.com/tillwolff/gitedit.md">source code</a>');
   });
 
-  it('links the imprint and the privacy policy from every footer', () => {
+  it('links the imprint, the privacy policy and the code signing policy from every footer', () => {
     for (const file of PAGES) {
       const footer = /<ul class="site-footer__links">[\s\S]*?<\/ul>/.exec(pageHtml(file))?.[0] ?? '';
       expect({
         file,
         imprint: /<a href="\/imprint"( aria-current="page")?>Imprint<\/a>/.test(footer),
         privacy: /<a href="\/privacy"( aria-current="page")?>Privacy<\/a>/.test(footer),
+        codeSigning: /<a href="\/code-signing-policy"( aria-current="page")?>Code signing policy<\/a>/.test(footer),
       }).toEqual({
         file,
         imprint: true,
         privacy: true,
+        codeSigning: true,
       });
     }
     expect(pageHtml('../imprint.html')).toContain('<a href="/imprint" aria-current="page">Imprint</a>');
     expect(pageHtml('../privacy.html')).toContain('<a href="/privacy" aria-current="page">Privacy</a>');
+    expect(pageHtml('../code-signing-policy.html')).toContain('<a href="/code-signing-policy" aria-current="page">Code signing policy</a>');
+  });
+
+  // SignPath Foundation's terms (signpath.org/terms, section 5): the attribution word for word, the team roles and a privacy statement on a code
+  // signing policy page that the home and download pages link.
+  it('has the code signing policy SignPath Foundation requires', () => {
+    const policy = pageHtml('../code-signing-policy.html').replace(/\s+/g, ' ');
+    expect(policy).toContain(
+      'Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.',
+    );
+    expect(policy).toMatch(/Committers and reviewers: <a href="https:\/\/github.com\/[^"]+">/);
+    expect(policy).toMatch(/Approvers: <a href="https:\/\/github.com\/[^"]+">/);
+    expect(policy).toContain('<a href="/privacy">privacy policy</a>');
+    const downloadSection = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0].replace(/\s+/g, ' ') ?? '';
+    expect(downloadSection).toContain('SignPath Foundation');
+    expect(downloadSection).toContain('<a href="/code-signing-policy">code signing policy</a>');
   });
 
   it('names the media owner and a contact in the imprint and the privacy policy (MedienG section 25, GDPR Article 13)', () => {
