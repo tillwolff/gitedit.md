@@ -239,7 +239,8 @@ const aiKey = createAiKeyStore({
   // The move of the one key of versions with one provider follows the provider their settings name.
   settingsFile: settingsFileIn(app.getPath('userData')),
   safeStorage,
-  toHost: (provider, key, status) => ensureHostLink().remote.aiUseKey(provider, key, status),
+  toHost: (provider, key, status, origin) =>
+    origin === undefined ? ensureHostLink().remote.aiUseKey(provider, key, status) : ensureHostLink().remote.aiUseKey(provider, key, status, origin),
   log: (m, e) => console.error(`[main] ${m}`, e ?? ''),
 });
 

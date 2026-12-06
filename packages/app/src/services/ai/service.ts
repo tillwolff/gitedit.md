@@ -1836,7 +1836,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
     models,
     async setApiKey(kind: KeyProviderKind, k: string) {
       if (!k.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter an API key.');
-      const view = await env.backend.setKey(kind, k.trim());
+      const view = await env.backend.setKey(kind, k.trim(), kind === 'openai' ? { endpoint: settings().endpoint.trim() } : undefined);
       relist(kind, (p) => ({ ...p, key: view, test: null }));
       await turnOn(kind);
       recompute();

@@ -1,6 +1,7 @@
 import { GitEditError, isRelPath } from '@gitedit/platform';
 import type { HostMainApi } from '@gitedit/platform-electron';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
+import { endpointOrigin } from './ai-key-origin';
 
 /**
  * Schema validation of every host call (IMPLEMENTATION 3.1 "schema-validated IPC with workspace path containment",
@@ -122,6 +123,10 @@ const httpUrl: Check = (v, w) => {
   }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
 };
+/** `scheme://host[:port]` of an http(s) URL, as `URL.origin` writes it (the server an API key is for). */
+const origin: Check = (v, w) => {
+  if (typeof v !== 'string' || v.length > 2048 || endpointOrigin(v) !== v) fail('INVALID_ARGUMENT', `${w} must be the origin of an http(s) URL.`);
+};
 const domain: Check = (v, w) => {
   if (typeof v !== 'string' || v.length > 253 || v.includes('/') || hasSpaceOrControl(v)) fail('INVALID_ARGUMENT', `${w} must be a domain name.`);
 };
@@ -230,6 +235,12 @@ const logOptions = obj({
   signal,
 });
 
+/**
+ * The git config keys a renderer may read (`gitConfig`). Repository and user config can hold secrets (an
+ * `http.extraHeader` with a token, credentials in URLs), and the app needs only these.
+ */
+export const RENDERER_CONFIG_KEYS: readonly string[] = ['merge.conflictStyle'];
+
 /** Argument schemas per method (`HostMainApi` = `HostApi` + main-only methods). */
 export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] } = {
   ping: [any],
@@ -298,7 +309,7 @@ export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] 
   gitContinueOperation: [repoId, taskId, optObj({ message: str, signal })],
   gitAbortOperation: [repoId],
   gitListTree: [repoId, rev, obj({ prefix: relPath, cursor, limit: int }, ['cursor'])],
-  gitConfig: [repoId, key],
+  gitConfig: [repoId, oneOf(...RENDERER_CONFIG_KEYS)],
   gitStashes: [repoId],
   gitStashApply: [repoId, oid],
   gitStashDrop: [repoId, oid],
@@ -353,7 +364,7 @@ export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] 
   allowPickedFiles: [list(absPath, 1000)],
   allowRepositoryFolders: [list(absPath, 100)],
   setGitProgram: [absPath],
-  aiUseKey: [aiKeyProvider, (v, w) => v === null || key(v, w), oneOf('stored', 'session')],
+  aiUseKey: [aiKeyProvider, (v, w) => v === null || key(v, w), oneOf('stored', 'session'), opt((v, w) => v === null || origin(v, w))],
   githubUseAccount: [(v, w) => v === null || obj({ token: key, login: key }, ['token', 'login'])(v, w)],
 };
 
