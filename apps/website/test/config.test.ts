@@ -375,6 +375,7 @@ describe('search engines and link previews', () => {
     '../release-notes.html': '/release-notes',
     '../imprint.html': '/imprint',
     '../privacy.html': '/privacy',
+    '../code-signing-policy.html': '/code-signing-policy',
   };
   const publicFile = (name: string) => readFileSync(new URL(`../public/${name}`, import.meta.url));
   const meta = (html: string, attribute: 'name' | 'property', key: string) =>
