@@ -246,7 +246,14 @@ describe('locks on every write (FR-GIT-12)', () => {
       lockAfterStashStored(dir, kind, 1500);
       const { repo } = await open(dir, { lockRetryDelaysMs: [20, 40] });
       writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
-      await expect(repo.checkout('other', { localChanges: 'stash' })).rejects.toMatchObject({ code: kind === 'held' ? 'LOCKED' : 'GIT_FAILED' });
+      // A lock whose delete is pending: Git for Windows reports "Permission denied" (GIT_FAILED after the retries) or, as
+      // on GitHub's windows-2025 runner, a held lock (LOCKED). Either way the switch stops with every change where it was.
+      const failed = await repo.checkout('other', { localChanges: 'stash' }).then(
+        () => null,
+        (e: unknown) => (e as { code?: string }).code,
+      );
+      const codes = kind === 'held' ? /^LOCKED$/ : /^(GIT_FAILED|LOCKED)$/;
+      expect([kind, failed]).toEqual([kind, expect.stringMatching(codes)]);
       expect([kind, read(dir, 'a.md'), existsSync(nodePath.join(dir, 'new-page.md')) && read(dir, 'new-page.md')]).toEqual([kind, 'edited\n', 'new page\n']);
       expect([kind, git(dir, ['stash', 'list'])]).toEqual([kind, '']);
       expect(git(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('main');

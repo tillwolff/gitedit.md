@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WEBAPP_LICENCE_FILES } from '@gitedit/drawio/webapp';
 // @ts-expect-error -- a plain ES module of the build scripts, without types
@@ -108,7 +108,8 @@ describe('thirdPartyNotices', () => {
 
   it('reports a bundled path whose package cannot be found instead of leaving it out', async () => {
     const { missing } = await thirdPartyNotices([join(dir, 'node_modules/gone/i.js')]);
-    expect(missing).toEqual([`${join(dir, 'node_modules/gone')} (no package.json)`]);
+    // Package folders are named with "/" on every OS (packageDirOf), also on Windows.
+    expect(missing).toEqual([`${join(dir, 'node_modules/gone').split(sep).join('/')} (no package.json)`]);
   });
 
   it('adds extra package folders, such as fonts that CSS brings in', async () => {

@@ -34,7 +34,7 @@ const LONG_PATHS: readonly string[] = process.platform === 'win32' ? ['-c', 'cor
  * Permission denied`, or `Filename too long`): git goes on without its rules and exits as if they were not there, so
  * its answer would let ignored files through. Two such warnings do not count:
  * - a `.gitignore` git refuses because it is a symbolic link (`Too many levels of symbolic links`, ELOOP; Git for
- *   Windows says the same, musl `Symbolic link loop`): since git 2.32 it never follows an in-tree `.gitignore` that is
+ *   Windows `too many symbolic link levels`, musl `Symbolic link loop`): since git 2.32 it never follows an in-tree `.gitignore` that is
  *   one, and warns about it on every call. Its rules apply nowhere, so git's answer is already final (Changes and the
  *   page tree show those files too). git opens only an in-tree `.gitignore` that way, and prints it relative to the
  *   work tree: the same reason for another file (`info/exclude`, the user's excludes file, also one named `.gitignore`
@@ -51,7 +51,8 @@ const unreadFile = (r: { readonly stderr: string }) =>
     const [, file = '', reason = ''] = m;
     // git prints an in-tree `.gitignore` relative to the work tree, the excludes file (`~/.gitignore`) by its full path.
     const inTree = !/^([\\/]|[A-Za-z]:)/.test(file);
-    const refusedLink = /^(too many levels of symbolic links|symbolic link loop)$/i.test(reason) && /(^|[\\/])\.gitignore$/.test(file) && inTree;
+    const refusedLink =
+      /^(too many levels of symbolic links|too many symbolic link levels|symbolic link loop)$/i.test(reason) && /(^|[\\/])\.gitignore$/.test(file) && inTree;
     return !refusedLink && !/(^|[\\/])\.gitattributes$/.test(file);
   });
 
