@@ -252,8 +252,10 @@ function run(o: Opened, step: Step): void {
       }
       return;
     case 'clear': {
-      // The text of the textblock with the caret selected and deleted.
+      // The text of the textblock with the caret selected and deleted. A selected block (Delete at the end of a textblock
+      // before an alert selects the alert) has no textblock: from the document's start that would select everything.
       const { $from } = view.state.selection;
+      if (!$from.parent.isTextblock) return;
       const start = $from.start();
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, start + $from.parent.content.size)));
       press(view, 'Backspace');
@@ -285,6 +287,8 @@ function run(o: Opened, step: Step): void {
       const to = text.lastIndexOf(TAIL) >= from ? text.lastIndexOf(TAIL) : text.length;
       const ends: number[] = [];
       for (let i = from; i <= to; i++) if (i === to || text[i] === '\n') ends.push(i);
+      // Nothing between the heading and the paragraph after the list (all of it deleted): no line to edit.
+      if (ends.length === 0) return;
       const end = ends[step.line % ends.length]!;
       if (step.del) {
         if (end > from && text[end - 1] !== '\n') o.doc.apply([{ from: end - 1, to: end, insert: '' }], { userEvent: 'delete.backward' });
@@ -463,6 +467,15 @@ describe('editing sessions over lists (FR-EDIT-02, FR-EDIT-04)', () => {
   ])('%j: Delete at the end of a list before an alert', (start, steps) => {
     expect(found(session(start, steps))).toEqual(ok(start));
   });
+
+  // A session the random ones found on the Windows release checks: Delete at the end of the heading selects the alert
+  // after it, so there is no textblock to clear (the step selected the whole document), and a Source edit after it.
+  it.each<[string, Step[]]>([['> [!NOTE]\n> - a\n> - b', [caret(0, true), { k: 'key', key: 'Delete' }, { k: 'clear' }, { k: 'src', line: 0, del: false }]]])(
+    '%j: clearing while the alert after the heading is selected',
+    (start, steps) => {
+      expect(found(session(start, steps))).toEqual(ok(start));
+    },
+  );
 
   // A session the random ones found: Delete twice at the end of the last item moved "Tail." into the list (`  Tail.`),
   // and a Source edit that emptied the first item ended the item, so `  Tail.` is a paragraph after the list again. Its
