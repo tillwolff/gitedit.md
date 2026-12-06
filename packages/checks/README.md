@@ -118,7 +118,7 @@ NFR-08. Decision D-33. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spellin
 
 ## Performance
 
-`test/perf.test.ts` (Windows laptop, medians of 5 runs, generated pages with every rule on, a fake spelling engine
+`test/perf-bench.test.ts` (Windows laptop, medians of 5 runs, generated pages with every rule on, a fake spelling engine
 and a 2,000-file repository): 8 KB about 15-25 ms, 80 KB about 90-120 ms (244 / 2,356 problems). `parse()` is
 most of it; the rules alone take about 25 ms for 80 KB (spelling 13 ms, links 3 ms, everything else 1-3 ms each).
 Pass `PageInput.doc` to reuse a parse. Quick suggestions are computed for at most 100 distinct words per page (more
