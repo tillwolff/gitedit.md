@@ -280,6 +280,16 @@ describe('AI service (FR-AI-08 to FR-AI-34)', () => {
     expect(v.canRetry).toBe(false);
   });
 
+  it('says which server the API key is for when the host did not send it there (NFR-07)', async () => {
+    const s = open();
+    await ready(s);
+    s.mock.ai.failNext('key-elsewhere');
+    s.ai.send('Hello');
+    const v = await settle(s);
+    const notice = v.entries.find((e) => e.kind === 'notice');
+    expect(notice?.kind === 'notice' && notice.notice).toMatchObject({ kind: 'auth', message: expect.stringContaining('saved for api.openai.com') });
+  });
+
   it('stops after 25 tool calls and continues on request (FR-AI-33)', async () => {
     const s = open();
     await ready(s);
@@ -1132,5 +1142,18 @@ describe('AI providers in parallel (FR-AI-29, D-42)', () => {
     await s.ai.removeApiKey('anthropic');
     expect(view(s, 'anthropic').key?.status).toBe('none');
     expect(view(s, 'openai').key?.status).toBe('stored');
+  });
+
+  it('saves the OpenAI-compatible key with the endpoint it is for (NFR-07)', async () => {
+    const s = open({ ai: { key: true, chat: 'read' } });
+    await ready(s);
+    await s.ai.setApiKey('openai', 'sk-openai-test-9z9z');
+    await s.ai.setApiKey('openai', 'sk-openai-test-8y8y', { endpoint: ' https://api.openai.com/v1 ' });
+    await s.ai.setApiKey('anthropic', 'sk-ant-api03-test-7x7x');
+    expect(s.mock.ai.keySaves).toEqual([
+      { provider: 'openai', endpoint: s.settings.value.get().ai.endpoint },
+      { provider: 'openai', endpoint: 'https://api.openai.com/v1' },
+      { provider: 'anthropic', endpoint: undefined },
+    ]);
   });
 });

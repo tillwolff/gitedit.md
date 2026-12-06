@@ -22,9 +22,10 @@ const turnOn = async (win: Page, kind: string, name: string) => {
   await expect(use).toBeChecked();
 };
 
-async function addKey(win: Page, kind: string, key: string): Promise<void> {
+async function addKey(win: Page, kind: string, key: string, endpoint?: string): Promise<void> {
   await provider(win, kind).getByTestId(`ai-add-key-${kind}`).click();
   const dialog = win.getByRole('dialog', { name: 'API key' });
+  if (endpoint !== undefined) await dialog.getByLabel('Endpoint', { exact: true }).fill(endpoint);
   await dialog.getByLabel(/API key/).fill(key);
   await dialog.getByRole('button', { name: 'Save key' }).click();
   await expect(dialog).toHaveCount(0);
@@ -47,8 +48,10 @@ test('keeps an API key per provider; the page sees only hints', async () => {
   await addKey(win, 'anthropic', 'sk-ant-api03-e2e-test-key-4f2a');
   await expect(provider(win, 'anthropic').getByTestId('ai-key-hint-anthropic')).toHaveText('sk-ant-…4f2a');
   await turnOn(win, 'openai', 'OpenAI-compatible');
-  await addKey(win, 'openai', 'sk-proj-e2e-other-key-9z9z');
+  // The key is saved with the server it is for: the dialog asks for the endpoint, which the row then shows.
+  await addKey(win, 'openai', 'sk-proj-e2e-other-key-9z9z', 'https://api.openai.com/v1');
   await expect(provider(win, 'openai').getByTestId('ai-key-hint-openai')).toHaveText('sk-proj-…9z9z');
+  await expect(provider(win, 'openai').getByLabel('Endpoint', { exact: true })).toHaveValue('https://api.openai.com/v1');
   // Anthropic kept its own key.
   await expect(provider(win, 'anthropic').getByTestId('ai-key-hint-anthropic')).toHaveText('sk-ant-…4f2a');
   // Neither key reached the page.

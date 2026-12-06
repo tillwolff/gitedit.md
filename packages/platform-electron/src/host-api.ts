@@ -456,6 +456,7 @@ export interface FolderInspection {
   readonly repository: RepoLocation | null;
   /** `owner/name` from the origin remote, else the folder name (Welcome "acme/platform"). */
   readonly displayName: string;
+  /** The origin remote's URL without credentials (NFR-07; `host/remote-url.ts`). */
   readonly originUrl: string | null;
   /** Whether `.gitedit/config.yml` exists (with spaces) → skip Setup. */
   readonly hasRepoConfig: boolean;
@@ -555,9 +556,11 @@ export interface HostMainApi extends HostApi {
   /**
    * (v5) An AI provider's API key, decrypted by main from its keychain-protected store (FR-AI-29), or `null` when
    * none is stored; (v6) one per key provider (D-42). Kept in memory only; renderers never read it (they get
-   * {@link HostApi.aiKeyState}).
+   * {@link HostApi.aiKeyState}). (v11) `origin`: the user saved the OpenAI-compatible key for the endpoint at this
+   * origin (`null`: none was entered yet); the host then sends it to no other server. Keys main reads at start come
+   * without it and keep the server they were bound to.
    */
-  aiUseKey(provider: AiKeyProviderWire, key: string | null, status: 'stored' | 'session'): Promise<void>;
+  aiUseKey(provider: AiKeyProviderWire, key: string | null, status: 'stored' | 'session', origin?: string | null): Promise<void>;
   /**
    * (v8) The GitHub account the user signed in to with a personal access token (FR-REPO-03), decrypted by main, or
    * `null` when signed out. Kept in memory only: git's HTTPS prompts for github.com are answered with it (git's own
@@ -582,6 +585,6 @@ export interface HostMainPortMessage {
 }
 
 /** Version of this contract; bumped on additive changes (see the README, "HostApi changes"). */
-export const HOST_API_VERSION = 10;
+export const HOST_API_VERSION = 11;
 
 export type { AccountStatus };

@@ -588,6 +588,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     const seen: { url: string; auth: string | null; body: Record<string, unknown> }[] = [];
     const provider = createAiProvider({
       key: () => 'sk-local-1234567890',
+      keyFor: async () => 'sk-local-1234567890',
       fetch: async (url, init) => {
         seen.push({ url, auth: new Headers(init.headers).get('authorization'), body: JSON.parse(String(init.body)) as Record<string, unknown> });
         return sse([
@@ -629,7 +630,11 @@ describe('AI provider (OpenAI-compatible)', () => {
 
   it('a stream that ends without a finish reason or [DONE] is a broken connection, not a finished answer (FR-AI-33)', async () => {
     const run = async (body: string, contentType = 'text/event-stream') => {
-      const provider = createAiProvider({ key: () => null, fetch: async () => new Response(body, { status: 200, headers: { 'content-type': contentType } }) });
+      const provider = createAiProvider({
+        key: () => null,
+        keyFor: async () => null,
+        fetch: async () => new Response(body, { status: 200, headers: { 'content-type': contentType } }),
+      });
       const events: ModelStreamEvent[] = [];
       const request = { model: 'qwen3', system: 'S', messages: [], tools: [], maxTokens: 100, effort: null, cache: false } as const;
       const err = await provider
@@ -663,6 +668,7 @@ describe('AI provider (OpenAI-compatible)', () => {
   it('Test connection without a model asks the server, and says when it can not be reached', async () => {
     const down = createAiProvider({
       key: () => null,
+      keyFor: async () => null,
       fetch: async () => {
         throw new TypeError('fetch failed');
       },
@@ -673,6 +679,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     expect(test.message).toMatch(/localhost:9|reach/i);
     const empty = createAiProvider({
       key: () => null,
+      keyFor: async () => null,
       fetch: async () => new Response(JSON.stringify({ data: [] }), { headers: { 'content-type': 'application/json' } }),
     });
     expect((await empty.test({ kind: 'openai', endpoint: 'http://localhost:11434/v1', model: '' })).message).toBe(
@@ -685,6 +692,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     const refuse = (message: string) => new Response(JSON.stringify({ error: { message } }), { status: 400 });
     const provider = createAiProvider({
       key: () => 'sk-1',
+      keyFor: async () => 'sk-1',
       fetch: async (url, init) => {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         bodies.push({ url, ...body });
@@ -712,6 +720,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     const efforts: unknown[] = [];
     const provider = createAiProvider({
       key: () => 'sk-1',
+      keyFor: async () => 'sk-1',
       fetch: async (_url, init) => {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         efforts.push(body['reasoning_effort']);
@@ -739,6 +748,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     let calls = 0;
     const provider = createAiProvider({
       key: () => 'sk-1',
+      keyFor: async () => 'sk-1',
       sleep: async () => {},
       fetch: async () => {
         calls++;
@@ -765,6 +775,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     const seen: { url: string; body: Record<string, unknown> }[] = [];
     const provider = createAiProvider({
       key: () => 'sk-1',
+      keyFor: async () => 'sk-1',
       fetch: async (url, init) => {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         seen.push({ url, body });
@@ -808,6 +819,7 @@ describe('AI provider (OpenAI-compatible)', () => {
   it('lists the chat models only, newest first', async () => {
     const provider = createAiProvider({
       key: () => 'sk-1',
+      keyFor: async () => 'sk-1',
       fetch: async () =>
         Response.json({
           data: [
@@ -836,6 +848,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     let calls = 0;
     const provider = createAiProvider({
       key: () => null,
+      keyFor: async () => null,
       sleep: async () => {},
       fetch: async () => {
         calls++;
@@ -851,6 +864,7 @@ describe('AI provider (OpenAI-compatible)', () => {
 
     const down = createAiProvider({
       key: () => null,
+      keyFor: async () => null,
       fetch: async () => {
         throw new TypeError('fetch failed');
       },
@@ -869,6 +883,7 @@ describe('AI provider (OpenAI-compatible)', () => {
     const answer = (retry: 'true' | 'false') =>
       createAiProvider({
         key: () => 'sk-ant-test',
+        keyFor: async () => 'sk-ant-test',
         sleep: async () => {},
         fetch: async () => {
           calls++;
@@ -906,7 +921,7 @@ describe('AI provider (OpenAI-compatible)', () => {
   });
 
   it('asks for a key before talking to Anthropic', async () => {
-    const provider = createAiProvider({ key: () => null, fetch: async () => new Response('{}') });
+    const provider = createAiProvider({ key: () => null, keyFor: async () => null, fetch: async () => new Response('{}') });
     await expect(
       provider.stream(
         { kind: 'anthropic', endpoint: null, model: 'claude-sonnet-5-5' },

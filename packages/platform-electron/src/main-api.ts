@@ -104,10 +104,11 @@ export interface MainApi extends PingApi {
    * `userData` and hands it to the host, which alone sends requests with it. Renderers only ever get its state and a
    * hint (`sk-ant-…4f2a`). Without a usable keychain (some Linux desktops) the key is kept for this run only
    * (`session`). `setAiKey` rejects `INVALID_ARGUMENT` for an empty or overlong key. (v8) One key per key provider
-   * (D-42); GitHub Copilot's is the user's GitHub token, used instead of the runtime's sign-in.
+   * (D-42); GitHub Copilot's is the user's GitHub token, used instead of the runtime's sign-in. (v10) `endpoint`: the
+   * OpenAI-compatible endpoint the key is for; the host sends the key to no other server.
    */
   aiKey(provider: AiKeyProviderWire): Promise<AiKeyStateWire>;
-  setAiKey(provider: AiKeyProviderWire, key: string): Promise<AiKeyStateWire>;
+  setAiKey(provider: AiKeyProviderWire, key: string, o?: { readonly endpoint?: string }): Promise<AiKeyStateWire>;
   removeAiKey(provider: AiKeyProviderWire): Promise<AiKeyStateWire>;
   /**
    * (v6) The command AI tools start to reach GitEdit.md over MCP (FR-AI-35, FR-AI-39): this program with `--mcp`. Its

@@ -221,6 +221,22 @@ export function endpointProblem(url: string): string | null {
   return null;
 }
 
+/**
+ * The origin (`scheme://host[:port]`) of an http(s) endpoint without user name or password, else `null`: the server an
+ * OpenAI-compatible API key is bound to (NFR-07; the desktop host sends it nowhere else).
+ */
+export function endpointOrigin(endpoint: unknown): string | null {
+  if (typeof endpoint !== 'string' || endpoint.length > 2048) return null;
+  let u: URL;
+  try {
+    u = new URL(endpoint.trim());
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '' || u.host === '') return null;
+  return u.origin;
+}
+
 /** Display name of a model id (`claude-sonnet-5-5` → `Claude Sonnet 5.5`). */
 export function modelDisplayName(id: string): string {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?$/.exec(id);

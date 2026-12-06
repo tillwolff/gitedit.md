@@ -106,7 +106,7 @@ describe('MainApi AI key methods (MainApi v8, D-42)', () => {
     const aiKey: AiKeyStore = {
       load: async () => {},
       state: async (p) => (calls.push(`state ${p}`), state),
-      set: async (p, k) => (calls.push(`set ${p} ${k}`), state),
+      set: async (p, k, origin) => (calls.push(origin === undefined ? `set ${p} ${k}` : `set ${p} ${k} ${origin}`), state),
       remove: async (p) => (calls.push(`remove ${p}`), state),
     };
     const api = createMainApi({} as BrowserWindow, { aiKey } as unknown as MainApiDeps);
@@ -121,7 +121,12 @@ describe('MainApi AI key methods (MainApi v8, D-42)', () => {
     // GitHub Copilot's key is the fine-grained token a user can enter instead of signing in (D-42).
     await api.setAiKey('copilot', 'github_pat_k');
     await api.removeAiKey('copilot');
-    expect(calls).toEqual(['set openai sk-proj-k', 'state anthropic', 'remove anthropic', 'set copilot github_pat_k', 'remove copilot']);
+    expect(calls).toEqual(['set openai sk-proj-k null', 'state anthropic', 'remove anthropic', 'set copilot github_pat_k', 'remove copilot']);
+    // The OpenAI-compatible key goes to the host with the origin of its endpoint (MainApi v10); other keys without one.
+    await api.setAiKey('openai', 'sk-proj-k', { endpoint: 'https://api.openai.com/v1' });
+    await api.setAiKey('openai', 'sk-proj-k', { endpoint: 'not a url' });
+    await api.setAiKey('anthropic', 'sk-ant-k', { endpoint: 'https://api.openai.com/v1' });
+    expect(calls.slice(5)).toEqual(['set openai sk-proj-k https://api.openai.com', 'set openai sk-proj-k null', 'set anthropic sk-ant-k']);
     // Codex signs in with the user's account: no key is stored for it.
     const loose = api as unknown as Record<'setAiKey' | 'aiKey' | 'removeAiKey', (...a: unknown[]) => Promise<unknown>>;
     for (const provider of ['codex', 'Anthropic', '', undefined, null]) {
@@ -134,6 +139,8 @@ describe('MainApi AI key methods (MainApi v8, D-42)', () => {
     await expect(loose.aiKey()).rejects.toEqual(invalid);
     await expect(loose.removeAiKey()).rejects.toEqual(invalid);
     await expect(loose.setAiKey('anthropic', 42)).rejects.toEqual(invalid);
-    expect(calls).toHaveLength(5);
+    for (const o of [42, null, 'https://api.openai.com/v1', { endpoint: 42 }])
+      await expect(loose.setAiKey('openai', 'sk-proj-k', o)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(calls).toHaveLength(8);
   });
 });

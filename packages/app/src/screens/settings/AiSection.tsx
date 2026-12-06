@@ -432,6 +432,12 @@ function EndpointField() {
   const { settings, update } = useUserSettings();
   const ai = settings.ai;
   const [endpoint, setEndpoint] = useState(ai.endpoint);
+  // Saved elsewhere too (the API key dialog asks for the endpoint the key is for).
+  const [saved, setSaved] = useState(ai.endpoint);
+  if (saved !== ai.endpoint) {
+    setSaved(ai.endpoint);
+    setEndpoint(ai.endpoint);
+  }
   const problem = endpointProblem(endpoint);
   const commit = () => {
     const value = endpoint.trim();
@@ -712,18 +718,28 @@ function ConnectionStatus({ provider }: { readonly provider: AiProviderView }) {
   );
 }
 
+/**
+ * Add or replace a key provider's API key. The OpenAI-compatible key is saved together with the endpoint it is for: the
+ * desktop app sends it to that server only, so the dialog asks for the endpoint first (prefilled with the saved one).
+ */
 function ApiKeyDialog({ provider, replacing, onClose }: { readonly provider: KeyProviderKind; readonly replacing: boolean; readonly onClose: () => void }) {
   const services = useServices();
+  const { settings, update } = useUserSettings();
   const [key, setKey] = useState('');
+  const [endpoint, setEndpoint] = useState(settings.ai.endpoint);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const forEndpoint = provider === 'openai';
+  const endpointError = forEndpoint ? endpointProblem(endpoint.trim()) : null;
   const save = (e?: FormEvent) => {
     e?.preventDefault();
-    if (!key.trim() || busy) return;
+    if (!key.trim() || busy || endpointError !== null) return;
     setBusy(true);
     setError(null);
+    const url = endpoint.trim();
+    if (forEndpoint && url !== settings.ai.endpoint) update({ ai: { ...settings.ai, endpoint: url } });
     services.ai
-      .setApiKey(provider, key)
+      .setApiKey(provider, key, forEndpoint ? { endpoint: url } : undefined)
       .then(() => onClose())
       .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
       .finally(() => setBusy(false));
@@ -733,6 +749,17 @@ function ApiKeyDialog({ provider, replacing, onClose }: { readonly provider: Key
       <DialogHeader title={replacing ? 'Replace the API key' : 'Add an API key'} onClose={onClose} />
       <form onSubmit={save}>
         <DialogBody>
+          {forEndpoint ? (
+            <TextField
+              label="Endpoint"
+              mono
+              spellCheck="false"
+              value={endpoint}
+              onChange={setEndpoint}
+              description="The key is sent only to this server. To use another server later, enter its key again."
+              {...(endpointError !== null ? { isInvalid: true, errorMessage: endpointError } : {})}
+            />
+          ) : null}
           <TextField
             label={provider === 'anthropic' ? 'Anthropic API key' : 'API key for the OpenAI-compatible endpoint'}
             type="password"
@@ -750,7 +777,7 @@ function ApiKeyDialog({ provider, replacing, onClose }: { readonly provider: Key
           <Button size={36} onPress={onClose}>
             Cancel
           </Button>
-          <Button size={36} variant="primary" type="submit" isDisabled={!key.trim() || busy}>
+          <Button size={36} variant="primary" type="submit" isDisabled={!key.trim() || busy || endpointError !== null}>
             Save key
           </Button>
         </DialogFooter>
