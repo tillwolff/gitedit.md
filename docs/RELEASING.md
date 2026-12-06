@@ -56,11 +56,10 @@ production release.
 1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
    (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`) and build the Windows installer once.
    "Ready for beta" turns green when both passed.
-2. **Merge.** Once "Ready for beta" is green, the owner merges. GitHub shows "Merge is blocked: Cannot update this
-   protected ref", because the `beta` and `stable` ruleset lets only its bypass actors update the branch: tick "Merge
-   without waiting for requirements to be met (bypass rules)", then Merge pull request. The Beta release workflow (`beta.yml`) computes the next beta version from the bucket
-   (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release and tags
-   the merge commit `v<version>`. A beta has no version commit and no release notes.
+2. **Merge.** Once "Ready for beta" is green, the owner merges with Merge pull request (the `beta` checks ruleset
+   keeps the button disabled until then). The Beta release workflow (`beta.yml`) computes the next beta version from
+   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release
+   and tags the merge commit `v<version>`. A beta has no version commit and no release notes.
 
 ## How a production release runs
 
@@ -71,7 +70,7 @@ production release.
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
    (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
    beta, and the release pull request picks them up.
-2. **Merge.** Once "Ready to release" is green, the owner merges, ticking the bypass box as for a beta. The Release
+2. **Merge.** Once "Ready to release" is green, the owner merges with Merge pull request. The Release
    workflow (`release.yml`) then:
    1. commits `chore(desktop): release <version>` on `stable`: the version in `apps/desktop/package.json`,
       `## Next` renamed to `## <version> (<day of the merge>)`, a new, empty `## Next`. New or Improved entries make a
@@ -126,8 +125,8 @@ in `apps/website/nginx/download.js`.
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
 - **Rulesets** (Settings › Rules): `develop` (pull request required, no required checks, bypass: the owner and
-  deploy keys); `beta` and `stable` (pull request required, merge commits only, no deletion or force push,
-  "Restrict updates", bypass: the owner and deploy keys); `beta` checks (required check "Ready for beta", bypass: deploy
+  deploy keys); `beta` and `stable` (pull request required, merge commits only, no creation, deletion or force push,
+  bypass: the owner and deploy keys); `beta` checks (required check "Ready for beta", bypass: deploy
   keys only); `stable` checks (required check "Ready to release", bypass: deploy keys only); release tags `v*`, excluding `v*-beta.*` (restrict
   creations, updates and deletions, bypass: the owner and deploy keys; the `v*-beta.*` exclusion is needed, because
   `v*` alone also matches beta tags and would stop the workflow's token); beta tags `v*-beta.*` (restrict updates and
@@ -135,7 +134,9 @@ in `apps/website/nginx/download.js`.
   but nobody else can move or delete one; branch names (all branches, excluding `develop`, `beta`, `stable`,
   `increment/**`, `increment/**/*`, `dependabot/**` and `dependabot/**/*`; "Restrict creations", no bypass), so every
   new branch is named `increment/...` (D-48). GitHub's `**` stops at a `/`, so `increment/**` alone would not exclude
-  `increment/hotfix/<topic>`, nor `dependabot/**` Dependabot's `dependabot/github_actions/...` branches.
+  `increment/hotfix/<topic>`, nor `dependabot/**` Dependabot's `dependabot/github_actions/...` branches. Only the
+  release pull requests are closed to others (the guard workflow); the required checks, not "Restrict updates", decide
+  when they merge, so the owner merges with the normal button and never ticks a bypass box.
 - **Actions** (Settings › Actions › General): workflow permissions read-only, Actions may not create or approve pull
   requests; once public, require approval for workflows from all external contributors.
 - After adding or renewing `RAILWAY_TOKEN`, run Actions › Railway check (from `beta` for `beta`, from `stable`
@@ -153,6 +154,9 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
   `stable` into `beta` and `develop`.
 
+A push to `beta` or `stable` from a machine needs the `beta` checks or `stable` checks ruleset set to Disabled
+(Settings › Rules), because its required check applies to the owner too; set it back to Active right after.
+
 ## When something goes wrong
 
 - **Beta or Release PR checks fail:** fix it in `develop` (or the `increment/hotfix/*` branch) through a pull request and bring
@@ -163,10 +167,10 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   reused, and so is the version: when `apps/desktop/package.json` is ahead of the newest published version, the next
   run ships that version again instead of skipping it.
 - **"Merge stable into beta" or "… into develop" fails:** another file than the release notes conflicts. The release
-  itself goes on. Merge `stable` into that branch by hand (into `develop` through a pull request; into `beta` the
-  owner pushes the merge with `git merge --no-ff -m "Merge stable into beta" origin/stable`, a message the Beta release
-  workflow skips; git's own "Merge branch 'stable' into beta" would release a beta) and keep the new entries under
-  `## Next`.
+  itself goes on. Merge `stable` into that branch by hand (into `develop` through a pull request; into `beta` the owner
+  pushes the merge with `git merge --no-ff -m "Merge stable into beta" origin/stable`, a message the Beta release
+  workflow skips, while the `beta` checks ruleset is Disabled (see "Releasing from a machine"); git's own "Merge branch
+  'stable' into beta" would release a beta) and keep the new entries under `## Next`.
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.
