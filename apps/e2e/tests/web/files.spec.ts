@@ -13,6 +13,13 @@ const ASSETS = 'docs/reports/q3-review.assets';
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
+/**
+ * The first view of a PDF, a Word document or a presentation waits for its viewer to load (pdf.js, docx-preview,
+ * pptx-renderer), which the dev server compiles on first use: about 1 s here, up to 5 s and once more than that on the
+ * Windows runner. Waiting as long as loading may take, not the 5 s default, gives the same result on every machine.
+ */
+const FIRST_LOAD = { timeout: 30_000 };
+
 /** Dark pixels on a canvas: pdf.js drew text, not only the white page. */
 async function inkOn(page: Page, selector: string): Promise<number> {
   return page
@@ -33,7 +40,7 @@ test('a link to a PDF opens the File screen, and pdf.js draws its pages', async 
   await page.getByRole('link', { name: 'Signed report' }).click();
   await expect(page).toHaveURL(/#\/file\?path=docs%2Freports%2Fq3-review\.assets%2Fq3-report\.pdf$/);
   await expect(page.getByTestId('file-kind')).toContainText('PDF document');
-  await expect(page.getByRole('toolbar', { name: 'PDF' })).toContainText('2 pages');
+  await expect(page.getByRole('toolbar', { name: 'PDF' })).toContainText('2 pages', FIRST_LOAD);
   await expect(page.getByTestId('file-pdf-page')).toHaveCount(2);
   await expect.poll(() => inkOn(page, '[data-testid="file-pdf-page"] canvas')).toBeGreaterThan(200);
   // Zoom in: the page gets wider and is drawn again.
@@ -49,7 +56,7 @@ test('Word and PowerPoint files show in the viewer frame, and an unchanged file 
   await page.goto(`/${SEARCH}#/file?path=${encodeURIComponent(`${ASSETS}/summary.docx`)}`);
   const frame = () => page.frameLocator('[data-testid="file-office"] iframe');
   // docx-preview: Word's page with its styles.
-  await expect(frame().locator('section.docx')).toHaveCount(1);
+  await expect(frame().locator('section.docx')).toHaveCount(1, FIRST_LOAD);
   await expect(frame().getByText('Q3 summary')).toBeVisible();
   await expect(frame().getByText('ahead of plan.')).toHaveCSS('font-weight', '700');
   await expect(page.getByRole('toolbar', { name: 'Document' })).toContainText('1 page');
@@ -59,7 +66,7 @@ test('Word and PowerPoint files show in the viewer frame, and an unchanged file 
     .evaluate((el) => el.setAttribute('data-e2e-kept', '1'));
   await page.evaluate((p) => (location.hash = `#/file?path=${encodeURIComponent(p)}`), `${ASSETS}/kickoff.pptx`);
   // pptx-renderer: the slides with the master's bullets.
-  await expect(frame().getByText('Q4 kickoff')).toBeVisible();
+  await expect(frame().getByText('Q4 kickoff')).toBeVisible(FIRST_LOAD);
   await expect(frame().getByText('Revenue +11%')).toBeVisible();
   await expect(page.getByRole('toolbar', { name: 'Slides' })).toContainText('2 slides');
   await page.goBack();
@@ -71,7 +78,7 @@ test('Word and PowerPoint files show in the viewer frame, and an unchanged file 
 test('the diff of a Word document shows both versions in viewer frames', async ({ page }) => {
   await page.goto(`/${SEARCH}#/changes?group=unstaged&path=${encodeURIComponent(`${ASSETS}/summary.docx`)}`);
   const compare = page.getByTestId('file-compare');
-  await expect(compare.frameLocator('section[aria-label="Before"] iframe').getByText('Revenue grew 8% over the second quarter.')).toBeVisible();
+  await expect(compare.frameLocator('section[aria-label="Before"] iframe').getByText('Revenue grew 8% over the second quarter.')).toBeVisible(FIRST_LOAD);
   await expect(compare.frameLocator('section[aria-label="After"] iframe').getByText('ahead of plan.')).toBeVisible();
 });
 
