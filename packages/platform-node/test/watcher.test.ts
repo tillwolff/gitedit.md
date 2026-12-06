@@ -3,7 +3,16 @@ import * as fsp from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import type { WatchEvent } from '@gitedit/platform';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createNodeFileSystem, createNodeWatcher, resolveGitDirs, type NodeWatchHandle, type WatchBackend } from '../src/index';
+import { ignoreMatcher } from '../src/fs-watch-backend';
+import {
+  createFsWatchBackend,
+  createNodeFileSystem,
+  createNodeWatcher,
+  resolveGitDirs,
+  type NodeWatchHandle,
+  type NodeWatcherOptions,
+  type WatchBackend,
+} from '../src/index';
 import { enc, tempDir, waitFor } from './helpers';
 
 let dir: string;
@@ -37,12 +46,22 @@ const git = (cwd: string, ...args: string[]) =>
     env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: nodePath.join(cwd, '..', 'no-global') },
   });
 
-describe('createNodeWatcher (@parcel/watcher)', () => {
+/**
+ * The real backends: the platform default (Node's `fs.watch` on Windows, D-49, else `@parcel/watcher`) and, on macOS,
+ * the `fs.watch` backend too. Not on Linux: Node emulates recursive watching there in JavaScript and misses events
+ * (a file deleted in a folder created after the watch started), and GitEdit uses that backend only on Windows.
+ */
+const BACKENDS: [string, NodeWatcherOptions][] = [
+  ['platform default', {}],
+  ...(process.platform === 'darwin' ? [['fs.watch', { backend: createFsWatchBackend(), readyProbe: true }] as [string, NodeWatcherOptions]] : []),
+];
+
+describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
   it('reports working-tree changes as RelPaths, honours ignore globs and skips temp files', async () => {
     const root = nodePath.join(dir, 'ws');
     await fsp.mkdir(root);
     const c = collector();
-    const h = await createNodeWatcher(root).watch({ ignore: ['**/node_modules/**', 'drafts/**'], gitDir: false }, c.cb);
+    const h = await createNodeWatcher(root, base).watch({ ignore: ['**/node_modules/**', 'drafts/**'], gitDir: false }, c.cb);
     handles.push(h);
     const fs = await createNodeFileSystem({ root });
     await fs.writeFile('docs/guide.md', enc('hello'), { mkdirp: true });
@@ -65,7 +84,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     const root = nodePath.join(dir, 'ws');
     await fsp.mkdir(root);
     const c = collector();
-    handles.push(await createNodeWatcher(root).watch({ ignore: [], gitDir: false }, c.cb));
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
     // Written with an NFD name (as macOS tools do); reported under the NFC RelPath.
     await fsp.writeFile(nodePath.join(root, 'Cafe\u0301.md'), 'x');
     await waitFor(() => c.has('create', 'Caf\u00e9.md') || c.has('update', 'Caf\u00e9.md'));
@@ -79,7 +98,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     await fsp.mkdir(root);
     git(root, 'init', '-q', '-b', 'main');
     const c = collector();
-    handles.push(await createNodeWatcher(root).watch({ ignore: [], gitDir: true }, c.cb));
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: true }, c.cb));
     await fsp.writeFile(nodePath.join(root, 'a.md'), 'a');
     git(root, 'add', 'a.md');
     git(root, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'one');
@@ -96,7 +115,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     await fsp.mkdir(root);
     git(root, 'init', '-q', '-b', 'main');
     const c = collector();
-    handles.push(await createNodeWatcher(root).watch({ ignore: [], gitDir: false }, c.cb));
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
     await fsp.writeFile(nodePath.join(root, 'a.md'), 'a');
     git(root, 'add', 'a.md');
     await waitFor(() => c.has('create', 'a.md') || c.has('update', 'a.md'));
@@ -120,7 +139,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     expect(dirs[0]!.dir.toLowerCase()).toBe(nodePath.join(common, 'worktrees', 'wt').toLowerCase());
     expect(dirs[1]!.ignore).toContain('worktrees/wt');
     const c = collector();
-    handles.push(await createNodeWatcher(wt).watch({ ignore: [], gitDir: true }, c.cb));
+    handles.push(await createNodeWatcher(wt, base).watch({ ignore: [], gitDir: true }, c.cb));
     git(wt, 'branch', 'feature');
     await waitFor(() => c.has('create', '.git/refs/heads/feature'));
     git(wt, 'checkout', '-q', 'feature');
@@ -133,7 +152,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     await fsp.mkdir(root);
     for (let i = 0; i < 8; i++) {
       const c = collector();
-      const h = await createNodeWatcher(root, { batchMs: 5 }).watch({ ignore: [], gitDir: false }, c.cb);
+      const h = await createNodeWatcher(root, { ...base, batchMs: 5 }).watch({ ignore: [], gitDir: false }, c.cb);
       await fsp.writeFile(nodePath.join(root, `n${i}.md`), String(i));
       await waitFor(() => c.has('create', `n${i}.md`) || c.has('update', `n${i}.md`), 3000);
       await h.close();
@@ -146,7 +165,7 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     const root = nodePath.join(dir, 'ws');
     await fsp.mkdir(root);
     const c = collector();
-    const h = await createNodeWatcher(root).watch({ ignore: [], gitDir: false }, c.cb);
+    const h = await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb);
     await fsp.writeFile(nodePath.join(root, 'one.md'), '1');
     await waitFor(() => c.has('create', 'one.md') || c.has('update', 'one.md'));
     h.dispose();
@@ -157,6 +176,32 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     expect(c.events().length).toBe(n);
   });
 
+  it('a real burst arrives in a few batches with every path', async () => {
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(root);
+    const c = collector();
+    handles.push(await createNodeWatcher(root, { ...base, batchMs: 50 }).watch({ ignore: [], gitDir: false }, c.cb));
+    await Promise.all(Array.from({ length: 200 }, (_, i) => fsp.writeFile(nodePath.join(root, `f${i}.md`), String(i))));
+    await waitFor(() => new Set(c.events().flatMap((e) => ('path' in e ? [e.path] : []))).size >= 200 || c.has('overflow'), 10_000);
+    expect(c.batches.length).toBeLessThan(50);
+  });
+
+  it('reports a deleted and a renamed folder', async () => {
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(nodePath.join(root, 'old', 'sub'), { recursive: true });
+    await fsp.mkdir(nodePath.join(root, 'gone'));
+    await fsp.writeFile(nodePath.join(root, 'old', 'sub', 'a.md'), 'a');
+    await fsp.writeFile(nodePath.join(root, 'gone', 'b.md'), 'b');
+    const c = collector();
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
+    await fsp.rename(nodePath.join(root, 'old'), nodePath.join(root, 'new'));
+    await fsp.rm(nodePath.join(root, 'gone'), { recursive: true });
+    await waitFor(() => c.has('delete', 'old') && c.has('create', 'new') && c.has('delete', 'gone'));
+    expect(c.has('overflow')).toBe(false);
+  });
+});
+
+describe('createNodeWatcher (fake backend)', () => {
   it('reports overflow when the backend drops events and when a batch is too large', async () => {
     // A fake backend: the OS buffer overflow surfaces as an error in the callback (ERROR_NOTIFY_ENUM_DIR, FSEvents).
     let deliver: ((err: Error | null, events: { path: string; type: 'create' | 'update' | 'delete' }[]) => unknown) | null = null;
@@ -210,14 +255,16 @@ describe('createNodeWatcher (@parcel/watcher)', () => {
     const expected = { win32: 'windows', darwin: 'fs-events', linux: 'inotify' }[process.platform as string];
     expect(seen).toEqual([expected]);
   });
+});
 
-  it('a real burst arrives in a few batches with every path', async () => {
-    const root = nodePath.join(dir, 'ws');
-    await fsp.mkdir(root);
-    const c = collector();
-    handles.push(await createNodeWatcher(root, { batchMs: 50 }).watch({ ignore: [], gitDir: false }, c.cb));
-    await Promise.all(Array.from({ length: 200 }, (_, i) => fsp.writeFile(nodePath.join(root, `f${i}.md`), String(i))));
-    await waitFor(() => new Set(c.events().flatMap((e) => ('path' in e ? [e.path] : []))).size >= 200 || c.has('overflow'), 10_000);
-    expect(c.batches.length).toBeLessThan(50);
+describe('ignoreMatcher (fs.watch backend)', () => {
+  it('matches a path by a glob on it or on one of its folders, and plain paths with everything below them', () => {
+    const m = ignoreMatcher(['**/node_modules/**', 'drafts/**', '**/.~gitedit-*.tmp', '.git', 'worktrees/wt', 'objects/']);
+    const ignored = ['node_modules', 'node_modules/x/y.js', 'a/node_modules/b.js', 'drafts', 'drafts/x.md', 'docs/.~gitedit-1.tmp', '.~gitedit-2.tmp'];
+    ignored.push('.git', '.git/index', 'worktrees/wt', 'worktrees/wt/HEAD', 'objects', 'objects/ab/cd');
+    const kept = ['docs/guide.md', 'node_modules2/x', 'draftsy.md', '.github/x.yml', 'worktrees/wt2/HEAD', 'worktrees', 'objectsx'];
+    expect(ignored.filter((p) => !m(p))).toEqual([]);
+    expect(kept.filter((p) => m(p))).toEqual([]);
+    expect(ignoreMatcher([])('a.md')).toBe(false);
   });
 });

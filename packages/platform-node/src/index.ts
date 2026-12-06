@@ -7,6 +7,7 @@
  */
 export { createNodeFileSystem, type NodeFileSystem, type NodeFileSystemOptions } from './fs';
 export { defaultFsCaps, probeFsCaps, probeLocalVolume } from './caps';
+export { createFsWatchBackend } from './fs-watch-backend';
 export { createNodeWatcher, resolveGitDirs, type NodeWatcher, type NodeWatcherOptions, type NodeWatchHandle, type WatchBackend } from './watcher';
 export {
   createLineSplitter,
