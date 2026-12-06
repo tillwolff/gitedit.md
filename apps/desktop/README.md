@@ -337,7 +337,7 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
 - [x] Release channels (D-41): GitEdit.md Beta as a separate app with its own feed (`scripts/release-channels.mjs`;
       Windows installer, `beta.yml` and `app-update.yml` with `channel: beta` verified)
 - [x] GitEdit.md Beta's own app icon: the page with an orange "BETA" banner (`build/beta/`, `build/icons.mjs`, D-51)
-- [x] App icon is the bare page; the window icon turns white while Windows' taskbar is dark (`src/main/window-icon.ts`, D-51)
+- [x] App icon is the bare page; the window and shortcut icons turn white while Windows' taskbar is dark (`build/installer.nsh`, `src/main/window-icon.ts`, D-51)
 - [ ] Code signing and notarization settings; embed the icon into the Windows exe (`rcedit`, needs
       the signing toolchain download)
 - [x] Auto-update with electron-updater (D-35): generic provider on the website's `/updates/` (published by `pnpm ship`),

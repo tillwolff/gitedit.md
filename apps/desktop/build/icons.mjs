@@ -16,8 +16,8 @@
  * - favicon.svg           the bare mark (favicon rule: below 32 px no tile), ink on light, white on dark; ".md" is cut
  *                         out, so it shows the page behind
  * - dark/                 icon.svg, icon.png and icon.ico of GitEdit.md's page inverted (white page, black ".md" and fold):
- *                         the window icon while Windows' taskbar is dark (D-51, src/main/window-icon.ts); shortcuts and
- *                         the installer keep the black page, as Windows gives unpackaged apps one icon for every theme
+ *                         the window and shortcut icon while Windows' taskbar is dark (D-51, src/main/window-icon.ts,
+ *                         installer.nsh); Windows does not switch an unpackaged app's icons with the theme itself
  * - beta/                 the same icons (favicon aside) for GitEdit.md Beta (D-41, D-51): an orange banner with "BETA"
  *                         across the bottom of the page, so the two installed apps tell apart (scripts/release-channels.mjs
  *                         points here); beta/dark/ is its window icon on a dark taskbar, like dark/

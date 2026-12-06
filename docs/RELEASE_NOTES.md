@@ -21,8 +21,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
-- GitEdit.md has a new app icon: the black page with ".md", without the black square around it. On Windows the open
-  app shows it in white while the taskbar is dark.
+- GitEdit.md has a new app icon: the black page with ".md", without the black square around it. When Windows is in
+  dark mode, the app and its shortcuts show it in white.
 
 ### Fixed
 

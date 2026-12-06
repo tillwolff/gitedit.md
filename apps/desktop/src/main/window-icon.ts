@@ -1,15 +1,18 @@
 /**
  * The window icon of each release channel and Windows taskbar theme (D-51).
  *
- * GitEdit.md's app icon is a black page on transparent, which almost disappears on a dark taskbar. Windows gives an app
- * installed outside the Store one icon for every theme (shortcuts, Start menu, a pinned taskbar button), so those keep
- * the black page; the running app's windows switch to the inverted page (`build/dark/`, copied to `dist/icons/dark/`)
- * while the taskbar is dark. The taskbar follows Windows' own mode (`SystemUsesLightTheme`), not the app mode that
+ * GitEdit.md's app icon is a black page on transparent, which almost disappears on a dark taskbar. Windows does not
+ * switch the icons of an app installed outside the Store with the theme, so the running app's windows switch to the
+ * inverted page themselves (`build/dark/`, copied to `dist/icons/dark/`) while the taskbar is dark. The taskbar follows Windows' own mode (`SystemUsesLightTheme`), not the app mode that
  * `nativeTheme` reports and the app's own theme setting overrides, so it is read from the registry.
+ *
+ * The shortcuts follow too, as far as Windows lets them: the installer gives the ones it creates the icon for the mode
+ * at install time (build/installer.nsh), and the running app points its own shortcuts at the icon for the current mode
+ * (`syncShortcutIcons`). The icons for that lie next to the app in `resources/icons/` (electron-builder.yml).
  */
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { ReleaseChannel } from '../shared/constants';
 
 /** Where Windows keeps the light/dark mode of the taskbar and Start (`SystemUsesLightTheme`) and of apps. */
@@ -57,4 +60,53 @@ export function windowIconPath(
       if (exists(p)) return p;
     }
   return undefined;
+}
+
+/** The parts of Electron's `shell` that read and change a Windows shortcut (`.lnk`). */
+export interface ShortcutShell {
+  readShortcutLink(path: string): { target: string; icon?: string; iconIndex?: number };
+  writeShortcutLink(path: string, operation: 'update', options: { target: string; icon: string; iconIndex: number }): boolean;
+}
+
+/** Where the installer (and the user, by pinning) put this app's shortcuts: Start menu, desktop, taskbar. */
+export function shortcutPaths(execPath: string, folders: { appData: string; desktop: string }): string[] {
+  const name = `${basename(execPath).replace(/\.exe$/i, '')}.lnk`;
+  return [
+    join(folders.appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs', name),
+    join(folders.desktop, name),
+    join(folders.appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar', name),
+  ];
+}
+
+/**
+ * Points this app's own shortcuts at the icon for the taskbar's theme (D-51): the dark twin (`darkIcon`, a file next to
+ * the app, since a shortcut cannot point into app.asar) on a dark taskbar, else the icon in the executable. Only a
+ * shortcut that exists and starts this executable is changed, and only when its icon differs. Returns the changed paths.
+ * Explorer may show the new icon only after it refreshes (a pinned button often after the next sign-in).
+ */
+export function syncShortcutIcons(
+  paths: readonly string[],
+  execPath: string,
+  darkIcon: string | undefined,
+  taskbarDark: boolean,
+  shell: ShortcutShell,
+  exists: (path: string) => boolean = existsSync,
+): string[] {
+  const icon = taskbarDark && darkIcon && exists(darkIcon) ? darkIcon : execPath;
+  const same = (a: string | undefined, b: string) => (a ?? '').toLowerCase() === b.toLowerCase();
+  const changed: string[] = [];
+  for (const path of paths) {
+    if (!exists(path)) continue;
+    let link: ReturnType<ShortcutShell['readShortcutLink']>;
+    try {
+      link = shell.readShortcutLink(path);
+    } catch {
+      continue; // not a shortcut Windows can read
+    }
+    if (!same(link.target, execPath)) continue;
+    // The installer's shortcuts have no icon of their own (the executable's) or one of ours.
+    if ((link.icon ? same(link.icon, icon) : icon === execPath) && (link.iconIndex ?? 0) === 0) continue;
+    if (shell.writeShortcutLink(path, 'update', { target: link.target, icon, iconIndex: 0 })) changed.push(path);
+  }
+  return changed;
 }
