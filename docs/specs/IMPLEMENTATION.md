@@ -1900,7 +1900,7 @@ Each question has a recommended default, so none of them blocks the spikes. "Nee
 | draw.io webapp (jgraph/drawio; avoid 24.8.6–25.x) | v32.6.1 | | commonmark-spec | 0.31.2 | |
 
 **AI (D-34, 2026-10-15; D-42, 2026-10-22).** Desktop only, bundled by Vite: `@anthropic-ai/sdk` 0.133.0 (MIT) and
-`@github/copilot-sdk` 1.0.25 (MIT, with `vscode-jsonrpc` 8.2.1 and `zod` 4.3.6; its `koffi` is stubbed, its per-platform
+`@github/copilot-sdk` 1.0.25 (MIT, with `vscode-jsonrpc` 8.2.1; it declares `zod` but never imports it; its `koffi` is stubbed, its per-platform
 runtime packages are not installed) in the host, `@modelcontextprotocol/server` 2.3.1 with `@modelcontextprotocol/core`
 2.3.1 (Apache-2.0) and `zod` 4.6.7 (MIT) in the `--mcp` relay. Their licences, and those of the libraries the MCP SDK
 bundles, ship in `dist/licenses`. The GitHub Copilot runtime (`@github/copilot-sdk-<platform>` 1.0.25, GitHub Copilot
