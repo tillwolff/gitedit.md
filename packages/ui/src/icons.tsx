@@ -1,4 +1,4 @@
-import { createElement, type CSSProperties, type ReactElement } from 'react';
+import { createElement, useId, type CSSProperties, type ReactElement } from 'react';
 
 /**
  * Icon set from the design boards (24×24 viewBox, `fill="none" stroke="currentColor" stroke-linecap="round"
@@ -341,30 +341,54 @@ export function Logo({
   );
 }
 
+/** What fills the mark's cut-outs on the app icon: the fold line and a box behind ".md" (`CUT_FILL_PATH` in build/icons.mjs). */
+const CUT_FILL_PATH = 'M15.4 1.5L17.1 1.5L17.1 6.9L22.5 6.9L22.5 8.1L15.4 8.1ZM4.6 10.9L18.9 10.9L18.9 17.6L4.6 17.6Z';
+/** The page's outline, the first contour of {@link MARK_PATH}. */
+const PAGE_OUTLINE_PATH = MARK_PATH.slice(0, MARK_PATH.indexOf('Z') + 1);
+/** "BETA" as outlines, the same as `BETA_TEXT_PATH` in build/icons.mjs. */
+const BETA_TEXT_PATH =
+  'M7.24 21.55V19.065H8.207Q8.669 19.065 8.914 19.227Q9.158 19.389 9.158 19.74Q9.158 19.895 9.096 20.009Q9.033 20.123 8.912 20.189Q8.791 20.255 8.618 20.268L8.617 20.263Q8.931 20.282 9.097 20.442Q9.263 20.601 9.263 20.865Q9.263 21.211 9.02 21.381Q8.776 21.55 8.326 21.55ZM7.771 21.117H8.299Q8.491 21.117 8.608 21.039Q8.726 20.96 8.726 20.802Q8.726 20.644 8.609 20.562Q8.493 20.48 8.299 20.48H7.771ZM7.771 20.093H8.19Q8.388 20.093 8.504 20.017Q8.621 19.941 8.621 19.796Q8.621 19.642 8.507 19.57Q8.394 19.498 8.19 19.498H7.771ZM9.95 21.55V19.065H11.679V19.512H10.482V20.083H11.637V20.525H10.482V21.103H11.707V21.55ZM12.9 21.55V19.512H12.156V19.065H14.178V19.512H13.434V21.55ZM14.53 21.55 15.426 19.065H16.057L16.953 21.55H16.401L16.218 21.021H15.263L15.08 21.55ZM15.413 20.585H16.07L15.743 19.624Z';
+
 /**
- * App icon tile (Logo board): rounded square, mark centred at 62.5 % of the side, radius ≈ 23 % (96 → 22, 64 → 15,
- * 32 → 8). The mark is white on the black tile, so ".md" shows the tile; `inverse` is the white tile with a black mark
- * (GitEdit.md Beta's icon, D-41). Below 32 px use the bare {@link Mark}.
+ * App icon (Logo board, D-51): the bare page in black on transparent, with ".md" and the fold line in white; `dark` is
+ * the same inverted (the window icon on a dark Windows taskbar); `beta` adds GitEdit.md Beta's orange "BETA" banner
+ * across the bottom of the page. The page fills 87.5 % of the icon. The orange is the icon's own, not a UI colour.
  */
-export function AppIcon({ size = 64, inverse = false, label }: { readonly size?: number; readonly inverse?: boolean; readonly label?: string }) {
-  const radius = size >= 96 ? 22 : size >= 64 ? 15 : Math.round(size * 0.25);
+export function AppIcon({
+  size = 64,
+  beta = false,
+  dark = false,
+  label,
+}: {
+  readonly size?: number;
+  readonly beta?: boolean;
+  readonly dark?: boolean;
+  readonly label?: string;
+}) {
+  const clip = `ge-app-icon-${useId().replace(/[^\w-]/g, '')}`;
+  const page = dark ? '#FFFFFF' : '#0A0A0A';
+  const cut = dark ? '#0A0A0A' : '#FFFFFF';
   return (
-    <span
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : 'true'}
-      style={{
-        width: size,
-        height: size,
-        borderRadius: radius,
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexShrink: 0,
-        background: inverse ? '#FFFFFF' : '#0A0A0A',
-      }}
+      style={{ flexShrink: 0 }}
     >
-      <Mark size={Math.round(size * 0.625)} color={inverse ? '#0A0A0A' : '#FFFFFF'} />
-    </span>
+      <path fill={cut} d={CUT_FILL_PATH} />
+      <path fill={page} d={MARK_PATH} />
+      {beta && (
+        <>
+          <clipPath id={clip}>
+            <path d={PAGE_OUTLINE_PATH} />
+          </clipPath>
+          <rect y={18.2} width={24} height={5.8} fill="#E8590C" clipPath={`url(#${clip})`} />
+          <path fill="#FFFFFF" d={BETA_TEXT_PATH} />
+        </>
+      )}
+    </svg>
   );
 }

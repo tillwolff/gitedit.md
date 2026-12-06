@@ -91,6 +91,7 @@ import { createMainApi, sameRoot, type MainUpdates, type WindowRegistry } from '
 import { createRecentRepositoryStore } from './recent';
 import { cachedBlockmapPath, createUpdater, forgetInstallationId, withoutInstallationId, type UnsupportedReason, type Updater } from './updater';
 import { handleWindowShortcuts, installApplicationMenu, watchWindowState, windowFrameOptions } from './window-frame';
+import { readTaskbarDark, windowIconPath } from './window-icon';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const devUrl = process.env[DEV_SERVER_ENV];
@@ -363,15 +364,21 @@ function folderArgument(args: readonly string[], cwd: string): string | null {
   return null;
 }
 
-/** The window icon of this release channel: GitEdit.md Beta's has its colours inverted, black on white (D-41). */
+/** Whether Windows' taskbar was dark when last read (D-51): the windows then take the inverted icon. */
+let taskbarDark = false;
+
+/** The window icon of this release channel (GitEdit.md Beta's has its banner, D-41) for the taskbar's theme (D-51). */
 function windowIcon(): string | undefined {
-  const name = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
-  const channel = releaseChannelOf(app.getVersion()) === 'beta' ? 'beta' : '';
-  for (const dir of [join(here, '../icons'), join(here, '../../build')]) {
-    const p = join(dir, channel, name);
-    if (existsSync(p)) return p;
-  }
-  return undefined;
+  return windowIconPath([join(here, '../icons'), join(here, '../../build')], releaseChannelOf(app.getVersion()), taskbarDark);
+}
+
+/** Reads the taskbar's theme again and, when it changed, gives every window the icon for it (Windows only). */
+async function refreshWindowIcons(): Promise<void> {
+  const dark = await readTaskbarDark();
+  if (dark === undefined || dark === taskbarDark) return;
+  taskbarDark = dark;
+  const icon = windowIcon();
+  if (icon) for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.setIcon(icon);
 }
 
 function createWindow(launchPath?: string): BrowserWindow {
@@ -614,7 +621,14 @@ async function onReady(): Promise<void> {
   }
   nativeTheme.on('updated', () => {
     for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('theme-changed', { dark: nativeTheme.shouldUseDarkColors });
+    void refreshWindowIcons();
   });
+  // The taskbar's theme is Windows' own mode, which nativeTheme does not report while the app's theme setting overrides
+  // it: read it again whenever a window comes back to the front (after a change in Settings, say).
+  if (process.platform === 'win32') {
+    app.on('browser-window-focus', () => void refreshWindowIcons());
+    void refreshWindowIcons();
+  }
   ipcMain.on(IPC.requestPort, onRequestPort);
   installApplicationMenu();
   ensureHost();
