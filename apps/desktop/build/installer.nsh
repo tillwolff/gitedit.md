@@ -96,3 +96,41 @@
     !endif
   ${endif}
 !macroend
+
+; 4. Give the shortcuts the app icon that suits Windows' mode (D-51).
+;
+; The app icon is a black page, which almost disappears on a dark taskbar, and Windows shows a shortcut's icon the same
+; in either mode. So when the taskbar is dark (SystemUsesLightTheme = 0, Windows' own mode, not the app mode), the
+; shortcuts electron-builder just created or kept (installer.nsh addStartMenuLink / addDesktopLink, both run before this
+; hook) are made again, the same way, with the inverted page from resources\icons (electron-builder.yml extraResources);
+; when it is light, with the icon in the executable, which also undoes a dark icon from an earlier install. A shortcut
+; the user deleted stays deleted. The running app keeps them in line when the mode changes later (src/main/window-icon.ts).
+!macro geShortcutIcon LINK ICON
+  ${if} ${FileExists} "${LINK}"
+    CreateShortCut "${LINK}" "$appExe" "" "${ICON}" 0 "" "" "${APP_DESCRIPTION}"
+    ClearErrors
+    WinShell::SetLnkAUMI "${LINK}" "${APP_ID}"
+  ${endif}
+!macroend
+
+!macro customInstall
+  Var /GLOBAL geShortcutIconFile
+  !if "${APP_ID}" == "md.gitedit.desktop.beta"
+    !define GE_DARK_ICON "$INSTDIR\resources\icons\beta\dark\icon.ico"
+  !else
+    !define GE_DARK_ICON "$INSTDIR\resources\icons\dark\icon.ico"
+  !endif
+  StrCpy $geShortcutIconFile "$appExe"
+  ClearErrors
+  ReadRegDWORD $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" "SystemUsesLightTheme"
+  ${ifNot} ${Errors}
+  ${andIf} $0 == 0
+  ${andIf} ${FileExists} "${GE_DARK_ICON}"
+    StrCpy $geShortcutIconFile "${GE_DARK_ICON}"
+  ${endif}
+  ClearErrors
+  !insertmacro geShortcutIcon "$newStartMenuLink" "$geShortcutIconFile"
+  !insertmacro geShortcutIcon "$newDesktopLink" "$geShortcutIconFile"
+  System::Call 'Shell32::SHChangeNotify(i 0x8000000, i 0, i 0, i 0)'
+  !undef GE_DARK_ICON
+!macroend

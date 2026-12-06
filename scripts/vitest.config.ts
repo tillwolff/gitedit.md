@@ -5,6 +5,7 @@ export default defineProject({
   test: {
     name: 'scripts',
     environment: 'node',
+    setupFiles: ['./vitest-deterministic.ts'],
     include: ['test/**/*.test.ts'],
   },
 });

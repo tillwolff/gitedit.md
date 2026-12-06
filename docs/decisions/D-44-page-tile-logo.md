@@ -1,6 +1,6 @@
 # D-44: The logo is our own page tile
 
-Status: Accepted · Date: 2026-12-05 · Replaces: the Git-logo mark of the Logos board
+Status: Accepted; app icon superseded by D-51 · Date: 2026-12-05 · Replaces: the Git-logo mark of the Logos board
 
 ## Context
 

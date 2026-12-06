@@ -170,6 +170,10 @@ TSDoc with the requirement IDs they serve.
 - Unit tests live in `<package>/test/*.test.ts(x)` and run with Vitest 5 (`pnpm vitest --project <pkg>`).
   Environments: Node for domain packages, happy-dom for `app` and `ui`, jsdom for `editor`.
 - Property tests with `fast-check` for anything with invariants (codec, edits, printer, planner).
+- Every automated test behaves the same on every run, so a failure can be reproduced from the commit alone (running in
+  parallel is fine). No random inputs, seeds or orders that change between runs: fast-check draws from one fixed seed
+  (`scripts/vitest-deterministic.ts`, loaded by every Vitest project); a test that names its own seed gives a fixed
+  default. `FC_SEED=<n> pnpm test` tries other inputs by hand, and a failure it finds becomes a regression test.
 - Every package keeps at least one test; every fixed bug gets a regression test.
 - The mock services (`@gitedit/app/services/mock`) are the shared test double for UI work; the screens must render
   every state from their board against it.

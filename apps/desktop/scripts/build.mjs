@@ -129,8 +129,11 @@ await writeFile(
 await copyFile(resolve(root, 'build/LICENSE-dictionary-en.txt'), resolve(root, 'dist/licenses/dictionary-en.txt'));
 console.log(`[build] third-party notices ok (${notices.packages.length} packages)`);
 console.log('[build] licences ok');
-await mkdir(resolve(root, 'dist/icons/beta'), { recursive: true });
-for (const dir of ['', 'beta']) for (const f of ['icon.png', 'icon.ico']) await copyFile(resolve(root, 'build', dir, f), resolve(root, 'dist/icons', dir, f));
+// The window icons (src/main/window-icon.ts): each channel's, and its dark/ twin for a dark Windows taskbar (D-51).
+for (const dir of ['', 'dark', 'beta', 'beta/dark']) {
+  await mkdir(resolve(root, 'dist/icons', dir), { recursive: true });
+  for (const f of ['icon.png', 'icon.ico']) await copyFile(resolve(root, 'build', dir, f), resolve(root, 'dist/icons', dir, f));
+}
 console.log('[build] icons ok');
 
 /**

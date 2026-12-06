@@ -97,7 +97,14 @@ export default defineConfig({
     react(),
     babel({ include: [/[\\/]packages[\\/](app|ui)[\\/](src|dev)[\\/].*\.tsx?$/], presets: [reactCompilerPreset()] }),
   ],
-  server: { port: DEV_WEB_PORT, strictPort: true, host: '127.0.0.1' },
+  server: {
+    port: DEV_WEB_PORT,
+    strictPort: true,
+    host: '127.0.0.1',
+    // The PDF view is its own lazy chunk (with pdf.js): compiled at start instead of on the first PDF opened, which took
+    // seconds on a slow machine (the File screen e2e tests).
+    warmup: { clientFiles: ['../src/files/PdfView.tsx'] },
+  },
   preview: { port: DEV_WEB_PORT, strictPort: true, host: '127.0.0.1' },
   worker: { format: 'es' },
   build: { outDir: '../dist-web', emptyOutDir: true, target: 'es2023' },

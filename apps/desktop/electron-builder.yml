@@ -32,6 +32,11 @@ asar: true
 extraResources:
   - from: dist/licenses
     to: licenses
+  # The app icons as files (resources/icons, from scripts/build.mjs): the dark/ twins are what the installer
+  # (build/installer.nsh) and the running app (src/main/window-icon.ts) point the shortcuts at while Windows' taskbar is
+  # dark (D-51); a shortcut cannot take its icon from inside app.asar.
+  - from: dist/icons
+    to: icons
 # @parcel/watcher is N-API with prebuilt binaries per platform (@parcel/watcher-<os>-<arch>): nothing to rebuild.
 npmRebuild: false
 asarUnpack:

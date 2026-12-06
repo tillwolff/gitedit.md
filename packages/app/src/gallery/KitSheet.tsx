@@ -1516,7 +1516,8 @@ function Brand({ theme }: { readonly theme: string }) {
         <Mark size={22} />
         <AppIcon size={64} />
         <AppIcon size={32} />
-        <AppIcon size={64} inverse />
+        <AppIcon size={64} dark />
+        <AppIcon size={64} beta />
       </Row>
     </Section>
   );

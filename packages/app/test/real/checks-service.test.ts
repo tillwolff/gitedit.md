@@ -8,6 +8,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError, type RelPath } from '@gitedit/platform';
+import { WORKTREE_REV } from '@gitedit/git';
 import { applyEdits, type TextEdit } from '@gitedit/text';
 import { parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
@@ -1213,8 +1214,18 @@ describe('dictionaries and links to other websites (FR-CHECK-11, FR-CHECK-13)', 
 
 describe('pages changed on this branch (real git, design fixture)', () => {
   let g: GitHarness;
+  /** While set, runs after the window's diff against the working tree has its answer, before the service gets it. */
+  let afterWorktreeDiff: (() => Promise<void>) | null = null;
   beforeAll(async () => {
-    g = await createGitHarness('changes');
+    g = await createGitHarness('changes', {
+      hostCalls: (real) => ({
+        gitDiffTrees: async (repoId, a, b, o) => {
+          const changes = await real.gitDiffTrees(repoId, a, b, o);
+          if (b === WORKTREE_REV && afterWorktreeDiff) await afterWorktreeDiff();
+          return changes;
+        },
+      }),
+    });
   }, 120_000);
   afterAll(async () => {
     await g?.dispose();
@@ -1246,6 +1257,33 @@ describe('pages changed on this branch (real git, design fixture)', () => {
     s.update({ edits: [{ from: 0, to: 0, insert: 'Draft. ' }], text: `Draft. ${s.initial.text}` });
     await g.services.checks.run({ kind: 'branch' }).result;
     expect(g.services.checks.state.get().lastRun?.pageCount).toBe(expected.length + 1);
+    await s.close();
+  }, 60_000);
+
+  it('counts an open page whose edits are written while git compares the branch (regression: Windows release checks)', async () => {
+    const tree = await until(() => {
+      const t = g.services.workspace.tree.get();
+      if (!t) throw new Error('no tree yet');
+      return t;
+    });
+    const pages = new Set([...tree.nodes.values()].map((n) => n.pagePath).filter((p): p is string => p !== null));
+    const base = git(g.repo, ['merge-base', 'main', 'HEAD']).trim();
+    const changed = new Set(git(g.repo, ['diff', '--name-only', '-z', base]).split('\0'));
+    const untracked = new Set(git(g.repo, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0'));
+    const unchanged = [...pages].filter((p) => !changed.has(p) && !untracked.has(p) && p.endsWith('.md')).sort()[0]!;
+    await g.services.checks.run({ kind: 'branch' }).result;
+    const before = g.services.checks.state.get().lastRun?.pageCount ?? 0;
+
+    const s = await g.services.pages.openEditor(unchanged);
+    s.update({ edits: [{ from: 0, to: 0, insert: 'Late. ' }], text: `Late. ${s.initial.text}` });
+    // The write lands after git looked at the file and before the run asks which open pages have unwritten edits.
+    afterWorktreeDiff = () => s.flush();
+    try {
+      await g.services.checks.run({ kind: 'branch' }).result;
+    } finally {
+      afterWorktreeDiff = null;
+    }
+    expect(g.services.checks.state.get().lastRun?.pageCount).toBe(before + 1);
     await s.close();
   }, 60_000);
 });
