@@ -53,7 +53,7 @@ break and no closing fence) disables lists and block quotes for the rest of the 
 only enable the construct when `locateFrontMatter` finds a complete block; use `markdownExtensionsFor(text)` if you
 call `fromMarkdown` yourself.
 
-Parse time must grow with the length of the page (`test/perf.test.ts`: 4× the text, under 6× the time). Two upstream
+Parse time must grow with the length of the page (`test/perf-bench.test.ts`: 4× the text, under 6× the time). Two upstream
 causes made it quadratic (a 10,000-line page ~1 s, a 50,000-line page 12 s; NFR-04): `micromark-util-edit-map` 1.0.0
 copied the whole event list on every container close and lazy line (patched: `patches/`, `patchedDependencies` in
 `pnpm-workspace.yaml`; drop the patch once a release fixes it), and `mdast-util-from-markdown` before 2.1 spliced
@@ -94,4 +94,4 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 math-injected variant and fuzzing) with position sanity checks, source-map exactness (angle brackets, `%20`, titles,
 nested brackets, HTML attributes, CRLF through the codec), front matter scanner vs `yaml.parse` (property),
 byte-exact CST edits (property), titles (fast path vs full parse, property), raw detectors, incremental reparse (one window and
-separate windows) vs full parse (property) and a performance report (`test/perf.test.ts`).
+separate windows) vs full parse (property) and a performance report (`test/perf-bench.test.ts`).
