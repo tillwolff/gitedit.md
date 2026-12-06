@@ -4,6 +4,7 @@
   "description": "Railway Infrastructure as Code for GitEdit.md (railway.ts, D-24). Not a workspace package: installed on its own with `pnpm --dir .railway install`.",
   "type": "module",
   "devDependencies": {
+    "@railway/cli": "5.77.2",
     "railway": "3.12.0"
   },
   "engines": {

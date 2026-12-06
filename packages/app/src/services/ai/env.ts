@@ -47,7 +47,8 @@ export interface AiBackend {
    * user can enter instead of signing in (D-42): the shell hands it to the runtime, which then signs in with it.
    */
   key(provider: KeyProviderKind | TokenProviderKind): Promise<AiKeyView>;
-  setKey(provider: KeyProviderKind | TokenProviderKind, key: string): Promise<AiKeyView>;
+  /** `endpoint`: the OpenAI-compatible endpoint the key is for; the desktop host sends it to no other server. */
+  setKey(provider: KeyProviderKind | TokenProviderKind, key: string, o?: { readonly endpoint?: string }): Promise<AiKeyView>;
   removeKey(provider: KeyProviderKind | TokenProviderKind): Promise<AiKeyView>;
   /** Accounts of GitHub Copilot and Codex; `null` where the shell can not run them (web). */
   readonly accounts: AiAccountsBackend | null;

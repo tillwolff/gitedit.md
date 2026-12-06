@@ -163,5 +163,9 @@ test('the draw.io editor frame is sandboxed: own origin, no network, no app orig
     exportUrl: 'null',
     parentDoc: 'blocked',
   });
-  await win.keyboard.press('Escape');
+  // Close the editor the way a user does (Escape does not close it), so the app quits from a page, not from an open
+  // editor whose hidden render instance may still be starting.
+  const editor = win.getByTestId('diagram-editor');
+  await editor.getByRole('button', { name: 'Close' }).click();
+  await expect(editor).toBeHidden();
 });

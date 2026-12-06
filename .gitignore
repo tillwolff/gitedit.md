@@ -175,3 +175,6 @@ packages/drawio/vendor/
 
 # Hunspell dictionaries: fetched and verified by packages/spell/scripts/fetch.mjs (D-33), never committed
 packages/spell/vendor/
+
+# Installers handed between the build and publish jobs of a release (pnpm ship --build-only --out ship-out)
+ship-out/

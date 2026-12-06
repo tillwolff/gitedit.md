@@ -49,6 +49,8 @@ import type {
 } from '@gitedit/platform-electron';
 import { startAskpassServer, type AskpassServer } from './askpass';
 import { ASKPASS_TOKEN_VAR, createCredentialRunner, REJECT_TIMEOUT_MS, type ChildAskpass, type Forgotten, type RejectPlace } from './credential-runner';
+import { AI_KEY_ORIGINS_KEY, createKeyOrigins } from './ai-key-origin';
+import { withoutUrlCredentials } from './remote-url';
 import { GITHUB_HANDED_KEY, NO_HANDED, readHandedNote, tokenId, withHanded, withoutHanded, withSettled, type HandedNote } from './github-handed';
 import { createChecksHost, createFetchTransport, type ChecksHostOptions, type LinkTransport } from './checks-host';
 import { GIT_PROGRAM_KEY, readChosenGit, type ChosenGit } from './git-program';
@@ -379,7 +381,20 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     clientVersion: o.appVersion ?? '0.0.0',
     log,
   });
-  const aiProvider = createAiProvider({ fetch: httpFetch, key: (provider) => aiKeys.get(provider)?.value ?? null, accounts: aiAccounts, log });
+  /** Which server the OpenAI-compatible key is for (`ai-key-origin.ts`): it goes to no other. */
+  const keyOrigins = createKeyOrigins({
+    read: () => hostData.get(AI_KEY_ORIGINS_KEY),
+    write: (value) => hostData.set(AI_KEY_ORIGINS_KEY, value),
+    log,
+  });
+  const aiProvider = createAiProvider({
+    fetch: httpFetch,
+    key: (provider) => aiKeys.get(provider)?.value ?? null,
+    keyFor: (provider, origin) => keyOrigins.keyFor(provider, aiKeys.get(provider)?.value ?? null, origin),
+    keyBoundTo: (provider) => keyOrigins.boundTo(provider, aiKeys.get(provider)?.value ?? null),
+    accounts: aiAccounts,
+    log,
+  });
   const aiFiles = createAiFiles({
     git: async (root, args, signal) => {
       const g = await (await engine()).probe();
@@ -1023,7 +1038,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     } catch {
       hasRepoConfig = false;
     }
-    return { ...base, repository, displayName: displayNameFor(originUrl, repository.root), originUrl, hasRepoConfig };
+    return {
+      ...base,
+      repository,
+      displayName: displayNameFor(originUrl, repository.root),
+      originUrl: originUrl === null ? null : withoutUrlCredentials(originUrl),
+      hasRepoConfig,
+    };
   };
 
   /** NFR-07 (SEC-02): open, init and clone only in folders main granted (a dialog result or a folder the user confirmed). */
@@ -1230,7 +1251,11 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         onRepo(repoId, (repo) =>
           runHostTask(conn, taskId, 'checkout', opts.signal, (signal) => repo.checkout(target, { localChanges: opts.localChanges, signal })),
         ),
-      gitRemotes: (repoId) => onRepo(repoId, (r) => r.remotes()),
+      // Remote URLs leave the host without a password or token in them (`remote-url.ts`).
+      gitRemotes: (repoId) =>
+        onRepo(repoId, async (r) =>
+          (await r.remotes()).map((x) => ({ ...x, fetchUrl: withoutUrlCredentials(x.fetchUrl), pushUrl: withoutUrlCredentials(x.pushUrl) })),
+        ),
       gitFetch: (repoId, taskId, opts) =>
         onRepo(repoId, (repo) => {
           const { signal: outer, ...rest } = opts ?? {};
@@ -1279,7 +1304,11 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       gitStashApply: (repoId, oid) => onRepo(repoId, (r) => r.stashApply(oid)),
       gitStashDrop: (repoId, oid) => onRepo(repoId, (r) => r.stashDrop(oid)),
       gitRestore: (repoId, paths, opts) => onRepo(repoId, (r) => r.restore(paths, opts)),
-      gitRemoteUrl: (repoId, remote) => onRepo(repoId, (r) => r.remoteUrl(remote)),
+      gitRemoteUrl: (repoId, remote) =>
+        onRepo(repoId, async (r) => {
+          const url = await r.remoteUrl(remote);
+          return url === null ? null : withoutUrlCredentials(url);
+        }),
       gitBlame: (repoId, rev, path) => onRepo(repoId, (r) => r.blame(rev, path)),
       gitRefresh: (repoId) => onRepo(repoId, (r) => r.refresh()),
       gitPruneWorktrees: (repoId) => onRepo(repoId, (r) => r.pruneWorktrees()),
@@ -1373,9 +1402,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       },
 
       // main-only (validate refuses them elsewhere)
-      async aiUseKey(provider, key, status) {
+      async aiUseKey(provider, key, status, origin) {
+        if (origin !== undefined && provider !== 'openai') throw new GitEditError('INVALID_ARGUMENT', 'Only the OpenAI-compatible key is bound to a server.');
         if (key === null) aiKeys.delete(provider);
         else aiKeys.set(provider, { value: key, status });
+        // A key the user just saved (with the endpoint it is for); keys main reads at start come without one.
+        if (provider === 'openai' && key !== null && origin !== undefined) await keyOrigins.bind('openai', key, origin);
+        if (provider === 'openai' && key === null) await keyOrigins.forget('openai');
         // GitHub Copilot signs in with the token instead of its own login (D-42).
         if (provider === 'copilot') await aiAccounts.useToken('copilot', key);
       },

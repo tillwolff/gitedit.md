@@ -3,6 +3,7 @@ import * as fsp from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { GitEditError, type Disposable, type RelPath, type WatchEvent, type WatchOptions, type Watcher } from '@gitedit/platform';
 import { ATOMIC_TEMP_GLOB, isAtomicTempName } from './atomic';
+import { createFsWatchBackend } from './fs-watch-backend';
 import { HOST_CASE_INSENSITIVE, hostKey, stripLongPrefix, toWorkspaceRelPath } from './paths';
 
 /** The subset of `@parcel/watcher` we use (a test seam: tests inject a fake backend to simulate overflow). */
@@ -32,7 +33,7 @@ export interface NodeWatcherOptions {
   readonly batchMs?: number;
   /** A batch with more distinct paths than this is reported as `overflow` (the consumer rescans). Default 10,000. */
   readonly maxBatchPaths?: number;
-  /** Default: `@parcel/watcher`, loaded on first use. */
+  /** Default: Node's `fs.watch` on Windows (D-49), else `@parcel/watcher`, loaded on first use. */
   readonly backend?: WatchBackend;
   /**
    * After subscribing, create and delete a `.gitedit-watch-*` file in each watched folder and wait (up to 1 s) for its
@@ -77,7 +78,8 @@ export interface NodeWatcher extends Watcher {
 const GIT_DIR_IGNORES = ['objects', 'logs', 'lfs', 'hooks', 'modules', 'fsmonitor--daemon', 'rr-cache'];
 
 /**
- * `@parcel/watcher` over the working tree plus the git dir(s) (FR-REPO-09, FR-GIT-13; IMPLEMENTATION 2.6, 3.8):
+ * `@parcel/watcher` (Node's recursive `fs.watch` on Windows, D-49) over the working tree plus the git dir(s) (FR-REPO-09,
+ * FR-GIT-13; IMPLEMENTATION 2.6, 3.8):
  *
  * - Working tree: `ignore` globs (picomatch, relative to the root) are applied natively; `.git` and our atomic-write
  *   temp files are always ignored.
@@ -97,7 +99,7 @@ export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): Nod
   const readyProbe = o.readyProbe ?? o.backend === undefined;
   return {
     async watch(opts: WatchOptions, cb: (batch: WatchEvent[]) => void): Promise<NodeWatchHandle> {
-      const backend = o.backend ?? (await loadParcel());
+      const backend = o.backend ?? (process.platform === 'win32' ? createFsWatchBackend() : await loadParcel());
       let realRoot: string;
       try {
         realRoot = stripLongPrefix(await fsp.realpath(nodePath.resolve(root)));

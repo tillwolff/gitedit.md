@@ -4,8 +4,10 @@
 // - `packages/drawio/drawio.json` pins the release (tag + commit) and records the manifest of the pruned files
 //   (count, bytes, one SHA-256 over every path and file hash). The webapp itself is never committed.
 // - `ensureWebapp()` fetches the pinned commit with a sparse, blob-filtered git clone (only `src/main/webapp`), prunes
-//   it, checks the manifest and the size budget, and installs it into `packages/drawio/vendor/<version>/`. Our own
-//   entry page and shim (`packages/drawio/webapp/`) are copied over it on every call, so edits to them take effect.
+//   it, checks the manifest and the size budget, and installs it into `packages/drawio/vendor/<version>/`. An installed
+//   folder is checked against the manifest on every call (CI restores it from a cache), and fetched again unless it
+//   matches file for file. Our own entry page and shim (`packages/drawio/webapp/`) are copied over it on every call,
+//   so edits to them take effect.
 // - The checkout is the commit's blobs byte for byte on every machine ({@link RAW_GIT} and {@link RAW_ATTRIBUTES}):
 //   whatever the user's git configuration says about line endings, filters or attributes, so the manifest is the same
 //   on Windows, macOS and Linux.
@@ -196,18 +198,23 @@ export function checkoutGapsIn(cache) {
   return checkoutGaps(r.stdout);
 }
 
-async function* walk(dir, root = dir) {
+/** A file inside an installed webapp that is not a regular file or folder (a symlink, FIFO, socket…). */
+class NotRegularFile extends Error {}
+
+/** Every regular file under `dir` (relative, `/`). `strict` throws on any other entry, such as a symlink, instead of skipping it. */
+async function* walk(dir, root = dir, strict = false) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
-    if (e.isDirectory()) yield* walk(p, root);
+    if (e.isDirectory()) yield* walk(p, root, strict);
     else if (e.isFile()) yield relative(root, p).split(sep).join('/');
+    else if (strict) throw new NotRegularFile(`${relative(root, p).split(sep).join('/')} is not a regular file`);
   }
 }
 
 /** Count, bytes and one SHA-256 over `path NUL sha256 LF` of every file, sorted by path. */
 export async function manifestOf(dir, o = {}) {
   const files = [];
-  for await (const rel of walk(dir)) if (!o.exclude?.(rel)) files.push(rel);
+  for await (const rel of walk(dir, dir, o.strict === true)) if (!o.exclude?.(rel)) files.push(rel);
   files.sort();
   const all = createHash('sha256');
   let bytes = 0;
@@ -229,11 +236,40 @@ export async function ensureWebapp(o = {}) {
   const dir = webappDir();
   const stampFile = join(dir, '.gitedit-manifest.json');
   const stamp = existsSync(stampFile) ? JSON.parse(readFileSync(stampFile, 'utf8')) : null;
-  if (!stamp || stamp.commit !== pin.commit || (pin.manifest && stamp.sha256 !== pin.manifest.sha256)) {
-    await fetchWebapp(pin, dir, { log, updateManifest: o.updateManifest === true });
+  let fresh = !stamp || stamp.commit !== pin.commit || (pin.manifest && stamp.sha256 !== pin.manifest.sha256);
+  // A folder from elsewhere (CI restores vendor/ from the Actions cache) is trusted for its files, not for its stamp.
+  if (!fresh && pin.manifest && !(await installedMatches(dir, pin.manifest))) {
+    log('the installed webapp does not match its pinned manifest; fetching it again');
+    fresh = true;
   }
+  if (fresh) await fetchWebapp(pin, dir, { log, updateManifest: o.updateManifest === true });
   await cp(overlayDir, dir, { recursive: true, force: true });
   return dir;
+}
+
+/** Paths (relative, `/`) of our own files that {@link ensureWebapp} copies over the webapp. */
+async function overlayFiles() {
+  const files = new Set();
+  for await (const rel of walk(overlayDir)) files.add(rel);
+  return files;
+}
+
+/**
+ * Whether the installed webapp in `dir` is exactly the pinned one: the manifest of its files, leaving out the stamp and
+ * our overlay files (which are copied fresh on every call), equals `manifest`. Any changed, missing or added file of the
+ * webapp fails it, and so does any entry that is not a regular file or folder (a symlink could point the build at
+ * files outside the folder).
+ */
+export async function installedMatches(dir, manifest) {
+  const overlay = await overlayFiles();
+  let installed;
+  try {
+    installed = await manifestOf(dir, { strict: true, exclude: (rel) => rel === '.gitedit-manifest.json' || overlay.has(rel) });
+  } catch (err) {
+    if (err instanceof NotRegularFile) return false;
+    throw err;
+  }
+  return installed.sha256 === manifest.sha256 && installed.files === manifest.files && installed.bytes === manifest.bytes;
 }
 
 async function fetchWebapp(pin, dir, o) {
@@ -252,6 +288,11 @@ async function fetchWebapp(pin, dir, o) {
     kept++;
   }
   await cp(join(cache, 'LICENSE'), join(tmp, 'LICENSE.drawio.txt'));
+  // Our overlay must add files, never replace one of draw.io's: installedMatches leaves overlay paths out.
+  const overlay = await overlayFiles();
+  for await (const rel of walk(tmp)) {
+    if (overlay.has(rel)) throw new Error(`draw.io ${pin.version} has its own ${rel}, which packages/drawio/webapp/ would replace. Rename our file.`);
+  }
   const manifest = await manifestOf(tmp);
   o.log(`pruned to ${kept} files, ${(manifest.bytes / 1e6).toFixed(1)} MB`);
   if (manifest.bytes > pin.budgetBytes) throw new Error(`draw.io webapp is ${manifest.bytes} bytes, over the budget of ${pin.budgetBytes}.`);
@@ -269,4 +310,50 @@ async function fetchWebapp(pin, dir, o) {
   await rm(dir, { recursive: true, force: true });
   await rename(tmp, dir);
   await stat(dir);
+}
+
+/**
+ * libavoid (Adaptagrams, LGPL-2.1), draw.io's orthogonal edge router, as JGraph builds it: one script that sets
+ * `window.Avoid`. draw.io loads it from {@link LIBAVOID_BUNDLE}, which holds this file byte for byte; the file itself
+ * ships too but is not loaded. Paths are relative to the webapp folder.
+ */
+export const LIBAVOID_FILE = 'js/libavoid-js/libavoid.min.js';
+/** The bundle draw.io loads, with libavoid concatenated into it (draw.io's `etc/build/github-build.xml`). */
+export const LIBAVOID_BUNDLE = 'js/extensions.min.js';
+
+/**
+ * The licence files of the bundled webapp, relative to its folder: they also ship as plain files next to the
+ * installed app (resources/licenses/drawio), because the webapp itself is packed into app.asar.
+ */
+export const WEBAPP_LICENCE_FILES = [
+  'LICENSE.drawio.txt',
+  'js/libavoid-js/LICENSE',
+  'js/libavoid-js/README.md',
+  'templates/LICENSE',
+  'stencils/LICENSE',
+  'img/LICENSE',
+];
+
+/**
+ * Puts the user's own build of libavoid in place of the bundled one in a copy of the webapp (`dir`, e.g. the desktop
+ * build's dist/drawio), so the app can be built with a changed libavoid (LGPL-2.1 section 6; the build's
+ * `GITEDIT_LIBAVOID`). `script` is the replacement for {@link LIBAVOID_FILE}: a plain script that sets `window.Avoid`
+ * the way JGraph's build does. Replaces the file and its copy inside {@link LIBAVOID_BUNDLE}; fails when the bundle
+ * does not hold the file exactly once (another draw.io build), so a changed libavoid is never silently left out.
+ */
+export async function replaceLibavoid(dir, script) {
+  const original = (await readFile(join(dir, ...LIBAVOID_FILE.split('/')), 'utf8')).trim();
+  const bundleFile = join(dir, ...LIBAVOID_BUNDLE.split('/'));
+  const bundle = await readFile(bundleFile, 'utf8');
+  const at = original ? bundle.indexOf(original) : -1;
+  if (at < 0 || bundle.indexOf(original, at + 1) >= 0) {
+    throw new Error(`${LIBAVOID_BUNDLE} does not hold ${LIBAVOID_FILE} exactly once; replace libavoid by hand in this draw.io version.`);
+  }
+  const own = script.trim();
+  if (!own) throw new Error('The replacement libavoid script is empty.');
+  // `;` keeps a script that ends without one from running into the next part of the bundle; the newline before it ends
+  // a last line that is a `//` comment.
+  const replacement = own.endsWith(';') ? own : `${own}\n;`;
+  await writeFile(bundleFile, bundle.slice(0, at) + replacement + bundle.slice(at + original.length));
+  await writeFile(join(dir, ...LIBAVOID_FILE.split('/')), `${replacement}\n`);
 }

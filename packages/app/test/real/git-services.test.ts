@@ -285,12 +285,15 @@ describe('status reads while an editor writes (D-36, slow-disk audit)', () => {
       expect(core.stats().changesBuilt).toBe(before.changesBuilt);
       expect(h.services.git.changes.get()!.groups.unstaged.find((e) => e.path === u.path)).toMatchObject(row);
       expect(readFileSync(join(h.repo, u.path), 'utf8')).toBe(text);
-      // settled() does not wait out the pause: a write followed by the commit dialog reads the status at once.
+      // settled() does not wait out the pause: a write followed by the commit dialog reads the status at once. Checked by
+      // the read starting when settled() is called, not by a time limit: how long the read takes depends on the machine
+      // (a Windows runner took 2.9 s for it).
       type(end, end, '\n\nA new paragraph.');
       await session.flush();
-      const t = Date.now();
-      await core.settled();
-      expect(Date.now() - t).toBeLessThan(2000);
+      const reads = core.stats().statusReads;
+      const settled = core.settled();
+      expect(core.stats().statusReads).toBe(reads + 1);
+      await settled;
       expect(h.services.git.changes.get()!.groups.unstaged.find((e) => e.path === u.path)).toMatchObject({ added: u.plus + 2 });
       await h.services.git.discard([u.path]);
       await session.close();

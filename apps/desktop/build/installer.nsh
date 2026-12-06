@@ -46,7 +46,27 @@
     !define MUI_FINISHPAGE_RUN
     !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
   !endif
+
+  ; 2b. The privacy policy, shown during installation as SignPath Foundation's terms require of signed software that
+  ; sends data to a system the user did not choose (signpath.org/terms section 3): the update check (D-35). The page keeps
+  ; its translated text and adds one English sentence (the app is in English) and a link. MUI opens the link with
+  ; ExecShell, which after an install for all users would start the browser as administrator; the show function points
+  ; the link at a function that opens it through Explorer as the signed-in user, like StartApp. Both functions follow
+  ; the page, which declares the link's variable.
+  !define MUI_FINISHPAGE_TEXT "$(MUI_TEXT_FINISH_INFO_TEXT)$\r$\n$\r$\n$(^Name) checks gitedit.md for new versions. You can turn this off in Settings › Updates."
+  !define MUI_FINISHPAGE_TEXT_LARGE
+  !define MUI_FINISHPAGE_LINK "Privacy policy"
+  !define MUI_FINISHPAGE_LINK_LOCATION "https://gitedit.md/privacy"
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishPageShow
   !insertmacro MUI_PAGE_FINISH
+
+  Function OpenPrivacyPolicy
+    ${StdUtils.ExecShellAsUser} $0 "https://gitedit.md/privacy" "open" ""
+  FunctionEnd
+
+  Function FinishPageShow
+    ${NSD_OnClick} $mui.FinishPage.Link OpenPrivacyPolicy
+  FunctionEnd
 !macroend
 
 ; 3. Remove the AI runtimes GitEdit.md downloaded when it is uninstalled (D-42).

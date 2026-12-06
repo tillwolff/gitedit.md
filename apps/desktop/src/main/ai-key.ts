@@ -31,7 +31,11 @@ export interface AiKeyStore {
   /** Reads the stored keys and hands each to the host (app start, host restart). */
   load(): Promise<void>;
   state(provider: AiKeyProviderWire): Promise<AiKeyStateWire>;
-  set(provider: AiKeyProviderWire, key: string): Promise<AiKeyStateWire>;
+  /**
+   * Saves `key`; `origin`: the OpenAI-compatible endpoint's origin it is for (`null`: none entered yet), handed to the
+   * host with it so that the host sends the key to no other server (`host/ai-key-origin.ts`).
+   */
+  set(provider: AiKeyProviderWire, key: string, origin?: string | null): Promise<AiKeyStateWire>;
   remove(provider: AiKeyProviderWire): Promise<AiKeyStateWire>;
 }
 
@@ -50,7 +54,7 @@ export function createAiKeyStore(o: {
    */
   readonly settingsFile?: string;
   readonly safeStorage: SafeStorageLike;
-  readonly toHost: (provider: AiKeyProviderWire, key: string | null, status: 'stored' | 'session') => Promise<void>;
+  readonly toHost: (provider: AiKeyProviderWire, key: string | null, status: 'stored' | 'session', origin?: string | null) => Promise<void>;
   readonly log?: (message: string, err?: unknown) => void;
 }): AiKeyStore {
   const keys = new Map<AiKeyProviderWire, { value: string; status: 'stored' | 'session' }>();
@@ -66,9 +70,11 @@ export function createAiKeyStore(o: {
     const k = keys.get(provider);
     return { status: k ? k.status : 'none', hint: keyHint(k?.value ?? null) };
   };
-  const toHost = (provider: AiKeyProviderWire) => {
+  const toHost = (provider: AiKeyProviderWire, origin?: string | null) => {
     const k = keys.get(provider);
-    return o.toHost(provider, k?.value ?? null, k?.status ?? 'stored');
+    return origin === undefined
+      ? o.toHost(provider, k?.value ?? null, k?.status ?? 'stored')
+      : o.toHost(provider, k?.value ?? null, k?.status ?? 'stored', origin);
   };
   const write = async (provider: AiKeyProviderWire, key: string) => {
     await mkdir(join(o.dir, 'keys'), { recursive: true, mode: 0o700 });
@@ -138,7 +144,7 @@ export function createAiKeyStore(o: {
       await load();
       return view(provider);
     },
-    async set(provider, next) {
+    async set(provider, next, origin) {
       await load();
       const k = next.trim();
       if (!k || k.length > MAX_KEY || /\s/.test(k)) throw new GitEditError('INVALID_ARGUMENT', 'Enter the API key as one word, without spaces.');
@@ -150,7 +156,7 @@ export function createAiKeyStore(o: {
         await supersedeLegacy(provider);
         keys.set(provider, { value: k, status: 'session' });
       }
-      await toHost(provider);
+      await toHost(provider, provider === 'openai' ? (origin ?? null) : undefined);
       return view(provider);
     },
     async remove(provider) {

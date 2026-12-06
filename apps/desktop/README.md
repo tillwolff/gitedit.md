@@ -188,8 +188,13 @@ origin `app://gitedit` only), `drawio/` (the pinned, pruned draw.io webapp from 
 `icons/`. Before the renderer, it runs `@gitedit/spell`'s `ensureDictionaries` for the bundled language (English
 (US), pinned SHA-256): the checks worker imports `@gitedit/spell/vendor/en-US/index.{aff,dic}?url&no-inline`, so both
 files become static assets (`dist/renderer/assets/index-*.aff`, `index-*.dic`), fetched by the worker on first use.
-`dist/licenses/` holds the bundled libraries' licence files and `ATTRIBUTION.txt` (the Git logo, the GitHub Copilot
-icon). The build fails when `main`, `preload`, `host` or `mcp` still imports a package at run time other than
+`dist/licenses/` holds the bundled libraries' licence files, `ATTRIBUTION.txt` (the GitHub Copilot icon, Lucide),
+GitEdit.md's own `LICENSE.txt` and, in `drawio/`, the draw.io webapp's licence files (`WEBAPP_LICENCE_FILES`; the
+webapp itself is packed into app.asar). `GITEDIT_LIBAVOID=<script>` (a path, relative to where the build was started)
+builds the app with the user's own libavoid in place of JGraph's build in `dist/drawio` (`replaceLibavoid` of
+`@gitedit/drawio/webapp`): libavoid is LGPL-2.1, whose section 6 asks that users can use the app with a changed
+version, and the fuses refuse a changed app.asar, so this is the supported way. `build/THIRD-PARTY-NOTICES-HEADER.txt`
+tells users how. The build fails when `main`, `preload`, `host` or `mcp` still imports a package at run time other than
 `electron` and `@parcel/watcher` (`scripts/bundle-imports.mjs`): the packaged app has no other node_modules, so a
 package left outside a bundle would only fail there, e.g. at the first GitHub Copilot sign-in (D-42).
 `scripts/dev.mjs` (which fetches it too) runs the renderer dev server on

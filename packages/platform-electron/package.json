@@ -21,7 +21,7 @@
     "@gitedit/rpc": "workspace:*"
   },
   "devDependencies": {
-    "electron": "44.5.1"
+    "electron": "44.12.1"
   },
   "peerDependencies": {
     "electron": ">=44"

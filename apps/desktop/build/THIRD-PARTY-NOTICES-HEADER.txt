@@ -4,6 +4,8 @@ GitEdit.md is built with the open source software listed below. Each section nam
 texts that the package ships. The build collects them from every bundle of the app.
 
 Files in this folder that are not repeated below:
+  LICENSE.txt             GitEdit.md's own licence, the GNU Affero General Public License 3.0 only; the source
+                          code is at https://github.com/tillwolff/gitedit.md
   ATTRIBUTION.txt         icons copied from other projects
   dictionary-en.txt       the built-in English (US) spelling dictionary (dictionary-en 4.0.0, made from SCOWL;
                           MIT AND BSD-style terms)
@@ -11,13 +13,33 @@ Files in this folder that are not repeated below:
   <package>.txt           the licences of the AI and file viewer libraries, one file each
 
 draw.io
-  The diagram editor is draw.io (jgraph/drawio) by JGraph Ltd, shipped in the app's `drawio` folder unmodified apart
-  from removing files GitEdit.md does not use. Its licence texts ship with it:
-    drawio/LICENSE.drawio.txt          draw.io, Apache License 2.0
-    drawio/js/libavoid-js/LICENSE      libavoid (Adaptagrams), GNU Lesser General Public License 2.1
-    drawio/templates/LICENSE           the diagram templates, Creative Commons Attribution 4.0 (c) JGraph Ltd
+  The diagram editor is draw.io (jgraph/drawio) by JGraph Ltd, shipped inside the app (folder `dist/drawio` in app.asar)
+  unmodified apart from removing files GitEdit.md does not use. Its licence texts are also in the `drawio` folder next
+  to this file:
+    drawio/LICENSE.drawio.txt                  draw.io, Apache License 2.0
+    drawio/js/libavoid-js/LICENSE              libavoid (Adaptagrams), GNU Lesser General Public License 2.1
+    drawio/js/libavoid-js/README.md            how JGraph builds libavoid for draw.io
+    drawio/templates/LICENSE                   the diagram templates, Creative Commons Attribution 4.0 (c) JGraph Ltd
     drawio/stencils/LICENSE, drawio/img/LICENSE   the shape libraries and icons, under their own terms
-  libavoid is used as a separate library file (drawio/js/libavoid-js/libavoid.min.js) that you may replace with your
-  own build. Its source code is at https://github.com/mjwybrow/adaptagrams, and the draw.io build of it at
-  https://github.com/jgraph/drawio (src/main/webapp/js/libavoid-js).
 
+libavoid (LGPL-2.1)
+  draw.io's orthogonal edge routing uses libavoid, part of Adaptagrams (Copyright (C) Monash University, by Michael
+  Wybrow and others), licensed under the GNU Lesser General Public License, version 2.1. GitEdit.md ships JGraph's
+  build of it unchanged: JGraph compiled libavoid to JavaScript with its own binding code and small changes (its VPSC
+  code no longer throws exceptions), and joined the result into draw.io's `js/extensions.min.js`, from which draw.io
+  loads it. The same build also ships on its own as `js/libavoid-js/libavoid.min.js`.
+
+  Where to get the source code:
+    libavoid (Adaptagrams)            https://github.com/mjwybrow/adaptagrams
+    JGraph's build                    https://github.com/jgraph/drawio, folder src/main/webapp/js/libavoid-js, at the
+                                      draw.io version named in Help > About's credits: the built file and a README
+                                      on how it was built. JGraph has not published its binding code and changes.
+    GitEdit.md, this version          https://github.com/tillwolff/gitedit.md, tag v<version> (the version in Help >
+                                      About), with everything needed to build the app
+
+  Using GitEdit.md with your own libavoid: the installed app refuses changed files, so build the app instead. Check out
+  GitEdit.md's tag for this version, build libavoid as one script that sets `window.Avoid` with the classes draw.io
+  uses (see the README above and draw.io's js/libavoid-js/libavoid-routing.js), set the environment variable
+  GITEDIT_LIBAVOID to that script's path and run `pnpm build:installer` (on Linux and macOS:
+  `GITEDIT_LIBAVOID=/path/to/libavoid.js pnpm build:installer`). The build puts your script in place of JGraph's in
+  both files above. CONTRIBUTING.md lists what the build needs.

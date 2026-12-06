@@ -120,7 +120,9 @@ describe('files over real git (FR-ASSET-12..14, D-40)', () => {
       const pdf = await h.services.files.preview({ path: PDF, rev: null });
       expect(pdf).toMatchObject({ type: { kind: 'pdf' }, content: { kind: 'pdf' } });
       expect(pdf.content.kind === 'pdf' && head(pdf.content.data)).toBe('%PDF-');
-      expect(pdf.url).toMatch(/^gitedit-asset:\/\/[a-z0-9-]+\/worktree\/docs\/reports\/report\.pdf$/);
+      // A cache-busting token follows once the watcher reported a change in the working tree (on Windows it can report the
+      // fixture's files after the repository opened).
+      expect(pdf.url).toMatch(/^gitedit-asset:\/\/[a-z0-9-]+\/worktree\/docs\/reports\/report\.pdf(?:\?v=[0-9a-z]+)?$/);
       expect(pdf.size).toBeGreaterThan(300);
       expect((await h.services.files.preview({ path: PDF, rev: 'HEAD' })).content.kind).toBe('pdf');
     },

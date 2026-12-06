@@ -10,7 +10,7 @@ and the bundled webapp.
 | `@gitedit/drawio` | Diagram formats (`diagramFormatOf`), the `mxfile` XML in `.drawio` / `.drawio.svg` (`content`) / `.drawio.png` (`tEXt`/`zTXt`/`iTXt`), the canonical form that decides whether a change is written (`canonicalDiagramXml`), the `DrawioNormalizer` (`normalizeDiagramSave`), PNG chunks, a small XML reader/printer, the JSON embed protocol (`drawioEditorUrl`, `drawioConfig`, `parseDrawioMessage`, `drawioSvgExportRequest` / `drawioPngExportRequest`), pages and the export page (`diagramPages`, `imageExportPage`) | workspace worker, Node, renderer |
 | `@gitedit/drawio/dom` | `DrawioClient`: one draw.io instance in a sandboxed cross-origin iframe (source + origin + schema checks, explicit target origin, one request in flight, timeouts). `DrawioEditorPool`: the warm editor instance (kept between opens in an offscreen parking host, `warmUp` before the first open). `DrawioRenderer`: the hidden render instance (offscreen `DrawioClient` that never takes focus, lazy, idle disposal, recycling, queue, content-hash cache) turning XML into SVG/PNG of the first page; `svgDataUrl`, `contentKey` | renderer main thread |
 | `@gitedit/drawio` (AI, D-34, D-43) | `ai.ts`: page models of an `mxfile` (`diagramModelPages`, `replaceDiagramPage`, `mxfileOf`), the pages of an AI's input and the one a change is for (`modelPagesFromInput`, `pageForTarget`, `hasDiagramXml`), XML checks and repair (`checkModelXml`, `repairDiagramXml` and `leakedArguments`, ports of drawio-mcp's `repair-xml.js`), cell operations (`applyCellOperations`), `diffModelCells` and `modelCellIndex` (canonical form), the version token (`diagramVersion`); `mermaid.ts`: `mermaidDiagramType`, `isMermaidSource`, `isFlowchartSource`, `mermaidLayout`, `selectsElkLayout` and `withElkLayout` (ports of drawio-mcp's `mermaid-elk.js`, reading the config as draw.io 32.6.1's Mermaid converter does); `shapes.ts`: shape search over the bundled palettes (`searchShapeIndex`, library weights, soundex); `protocol.ts`: the AI message channel (`DrawioAiMessage`, `parseDrawioAiMessage`) and the embed `layout` event | renderer, workers |
-| `@gitedit/drawio/webapp` | `scripts/webapp.mjs`: the pin (`drawio.json`), `ensureWebapp()` (sparse clone of the pinned commit, prune, manifest + size budget, install into `vendor/<version>/`), our entry page and shim (`webapp/`) | build and dev scripts (Node) |
+| `@gitedit/drawio/webapp` | `scripts/webapp.mjs`: the pin (`drawio.json`), `ensureWebapp()` (sparse clone of the pinned commit, prune, manifest + size budget, install into `vendor/<version>/`; an installed folder is re-hashed against the manifest on every call and fetched again when it differs or holds a symlink), our entry page and shim (`webapp/`) | build and dev scripts (Node) |
 | `scripts/ai-references.mjs` | `pnpm --filter @gitedit/drawio run update-ai-references [<commit>]` (D-43): drawio-mcp's references and XML rules at a commit (default: its main branch) into `webapp/gitedit/ai/` with our edits and a provenance line, the pin `drawio-mcp.json` (commit, SHA-256), and `packages/ai/src/tools/drawioEssentials.ts` | maintainers (Node, git) |
 
 **Not here:** the overlay UI (`packages/app/src/overlays/DiagramEditor.tsx`), file I/O (`WorkspaceWorkerApi.diagram*`
@@ -55,6 +55,17 @@ in `packages/app`), the `gitedit-drawio://` protocol handler and CSP (`packages/
   (the hidden render instance, `drawioRenderBase`: another site, so its own process) with a CSP that allows only the
   folder itself, `data:` and `blob:` (FR-DIO-08); dev:web serves it at `/__drawio/<version>/` (same origin, one
   process, development only).
+
+## libavoid (LGPL-2.1)
+
+draw.io's orthogonal edge routing (and the AI's `routing: 'libavoid'` layout pass, D-43) uses libavoid from
+Adaptagrams, LGPL-2.1, in JGraph's own pure-JS build (`js/libavoid-js/libavoid.min.js`, documented in the README next
+to it). draw.io loads it from `js/extensions.min.js`, which holds that file byte for byte; the file on its own is not
+loaded. JGraph does not publish the sources of its build (its embind binding and the VPSC patches), only the upstream
+Adaptagrams code. `replaceLibavoid(dir, script)` puts a user's own build in place of it in both files of a copy of the
+webapp, and fails unless the bundle holds the original exactly once (check after a draw.io pin update); the desktop
+build calls it for `GITEDIT_LIBAVOID`. `WEBAPP_LICENCE_FILES` are the licence files the desktop build also ships as
+plain files.
 
 ## Images of writes (D-36, slow-disk audit)
 
@@ -137,6 +148,8 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
       `defaultLabelBackgroundColor=page`, `labelPlacement`) show in GitEdit.md too; the shim's internals checked, the
       `write-*` fixtures recorded again (the comparison ignores draw.io's random `ge-svg-…` id, which the normalizer
       replaces)
+- [x] libavoid (LGPL-2.1): `replaceLibavoid` and `WEBAPP_LICENCE_FILES` for the desktop build's `GITEDIT_LIBAVOID`
+      and resources/licenses/drawio; check that `js/extensions.min.js` still holds `libavoid.min.js` after a pin update
 - [ ] The visual diagram diff (FR-DIO-10) on `DrawioRenderer`
 - [ ] Keep compressed files compressed (Q-37; today changed pages are written uncompressed, unchanged pages keep their encoding)
 - [ ] PNG size check against the expected bounds (64 MP downscale guard)

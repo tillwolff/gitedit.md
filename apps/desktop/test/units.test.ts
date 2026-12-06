@@ -30,6 +30,10 @@ import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, 
 import { builderConfig, PRODUCT_NAMES, updateInfoFiles } from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
+/** What installer.nsh adds to electron-builder's finish page for the privacy policy (SignPath Foundation terms section 3). */
+const PRIVACY_LINES =
+  /\n\s*Function (OpenPrivacyPolicy|FinishPageShow)\n[\s\S]*?FunctionEnd|\n\s*!define (MUI_FINISHPAGE_TEXT|MUI_FINISHPAGE_TEXT_LARGE|MUI_FINISHPAGE_LINK|MUI_FINISHPAGE_LINK_LOCATION|MUI_PAGE_CUSTOMFUNCTION_SHOW)\b[^\n]*/g;
+
 describe('validateHostCall (schema-validated IPC, NFR-07)', () => {
   it('accepts well-formed calls, including omitted optional arguments', () => {
     expect(() => validateHostCall('fsReadFile', ['abc123', 'docs/a.md'])).not.toThrow();
@@ -509,10 +513,26 @@ describe('Windows installer (electron-builder.yml)', () => {
         .split('\n')
         .map((l) => l.trim())
         .filter((l) => l !== '' && !l.startsWith('#'));
-    const ours = lines(nsh.match(/^!macro customFinishPage\n([\s\S]*?)\n!macroend$/m)?.[1]);
+    // NSIS comments (`;`) and the privacy policy's lines (next test) aside.
+    const ours = lines(nsh.match(/^!macro customFinishPage\n([\s\S]*?)\n!macroend$/m)?.[1]?.replace(PRIVACY_LINES, '')).filter((l) => !l.startsWith(';'));
     const theirs = lines(template.match(/!ifmacrodef customFinishPage\n\s*!insertmacro customFinishPage\n\s*!else\n([\s\S]*?)\n\s*!endif\n!else\n/)?.[1]);
     expect(theirs).toContain('Function StartApp');
     expect(ours).toEqual(theirs.toSpliced(theirs.indexOf('Function StartApp') + 1, 0, 'HideWindow'));
+  });
+
+  it('shows the privacy policy on the finish page, opened as the signed-in user (SignPath Foundation terms section 3)', async () => {
+    // Signed software that sends data to a system the user did not choose (the update check, D-35) must show its privacy
+    // policy during installation and say how to turn that off.
+    const nsh = await readFile(new URL('../build/installer.nsh', import.meta.url), 'utf8');
+    const macro = nsh.match(/^!macro customFinishPage\n([\s\S]*?)\n!macroend$/m)?.[1] ?? '';
+    expect(macro).toContain('!define MUI_FINISHPAGE_LINK_LOCATION "https://gitedit.md/privacy"');
+    expect(macro).toMatch(/!define MUI_FINISHPAGE_TEXT ".*checks gitedit\.md for new versions\. You can turn this off in Settings › Updates\."/);
+    // MUI's own link handler (ExecShell) would start the browser as administrator after an install for all users.
+    expect(macro).toContain('!define MUI_PAGE_CUSTOMFUNCTION_SHOW FinishPageShow');
+    expect(macro).toMatch(/Function FinishPageShow\s+\$\{NSD_OnClick\} \$mui\.FinishPage\.Link OpenPrivacyPolicy\s+FunctionEnd/);
+    expect(macro).toMatch(/Function OpenPrivacyPolicy\s+\$\{StdUtils\.ExecShellAsUser\} \$0 "https:\/\/gitedit\.md\/privacy" "open" ""\s+FunctionEnd/);
+    // The functions follow the page, which declares $mui.FinishPage.Link (makensis runs with -WX).
+    expect(macro.indexOf('!insertmacro MUI_PAGE_FINISH')).toBeLessThan(macro.indexOf('Function FinishPageShow'));
   });
 });
 

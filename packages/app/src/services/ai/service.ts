@@ -1493,7 +1493,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
           ? {
               kind,
               title: `${p} didn’t accept your API key`,
-              message: 'The key may have been revoked or mistyped. Your message is kept, and nothing was changed.',
+              message: message ?? 'The key may have been revoked or mistyped. Your message is kept, and nothing was changed.',
             }
           : {
               kind,
@@ -1548,8 +1548,10 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
     const code: ErrorCode | null = isGitEditError(err) ? err.code : null;
     switch (code) {
       case 'AUTH_FAILED':
-      case 'AUTH_REQUIRED':
         return noticeTexts('auth', model);
+      case 'AUTH_REQUIRED':
+        // A key provider's host says why it sent no key (the key is saved for another server); account providers ask to sign in.
+        return noticeTexts('auth', model, isKeyProvider(model.provider) ? errorMessage(err) : undefined);
       case 'NETWORK':
       case 'TIMEOUT':
         return noticeTexts('offline', model);
@@ -1834,9 +1836,9 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
     availability,
     providers,
     models,
-    async setApiKey(kind: KeyProviderKind, k: string) {
+    async setApiKey(kind: KeyProviderKind, k: string, o?: { readonly endpoint?: string }) {
       if (!k.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter an API key.');
-      const view = await env.backend.setKey(kind, k.trim());
+      const view = await env.backend.setKey(kind, k.trim(), kind === 'openai' ? { endpoint: (o?.endpoint ?? settings().endpoint).trim() } : undefined);
       relist(kind, (p) => ({ ...p, key: view, test: null }));
       await turnOn(kind);
       recompute();

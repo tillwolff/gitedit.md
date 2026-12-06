@@ -30,6 +30,7 @@ export {
   conflictKindFromXY,
   conflictMarkerSize,
   diffRefSnapshots,
+  isoOffset,
   parseBlamePorcelain,
   parseCheckAttr,
   parseFetchPorcelain,

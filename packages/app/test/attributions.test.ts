@@ -32,3 +32,16 @@ describe('Help / About: the Lucide icons', () => {
     expect(credit!.text).toContain('Cole Bemis');
   });
 });
+
+describe('Help / About: libavoid inside the diagram editor (LGPL-2.1)', () => {
+  it('says libavoid may be replaced by building the app, and where to read how', () => {
+    const credit = appAttributions().find((a) => a.subject === 'Diagram editor');
+    expect(credit!.text).toContain('libavoid');
+    expect(credit!.text).toContain('LGPL-2.1');
+    expect(credit!.text).toContain('build the app with your own version');
+    expect(credit!.text).toContain('THIRD-PARTY-NOTICES.txt');
+    // Regression: the notice once said libavoid was a separate file users could swap in the installed app, which the
+    // app's fuses (ASAR integrity) do not allow.
+    expect(credit!.text).not.toMatch(/separate library file/);
+  });
+});

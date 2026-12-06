@@ -298,6 +298,23 @@ describe('AboutDialog (credits)', () => {
     expect(open).toHaveBeenCalledWith('https://gitedit.md/privacy');
   });
 
+  it('shows the license (AGPL-3.0 section 5(d), D-46) and links the source code and the license text', async () => {
+    const user = userEvent.setup();
+    const mock = createMockServices();
+    const open = vi.spyOn(mock.system, 'openExternal');
+    renderWith(mock, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    const license = within(dialog).getByRole('region', { name: 'License' });
+    expect(license.textContent).toContain('Copyright © 2026 Till Wolff and GitEdit.md contributors.');
+    expect(license.textContent).toContain('GNU Affero General Public License, version 3 only');
+    expect(license.textContent).toContain('no warranty');
+    expect(license.textContent).toContain('resources/licenses/LICENSE.txt');
+    await user.click(within(license).getByRole('link', { name: 'Source code' }));
+    expect(open).toHaveBeenLastCalledWith('https://github.com/tillwolff/gitedit.md');
+    await user.click(within(license).getByRole('link', { name: 'AGPL-3.0-only' }));
+    expect(open).toHaveBeenLastCalledWith('https://www.gnu.org/licenses/agpl-3.0.html');
+  });
+
   it('falls back without about(): the git version comes from the open repository', async () => {
     const mock = createMockServices();
     const { about: _about, ...app } = mock.app;

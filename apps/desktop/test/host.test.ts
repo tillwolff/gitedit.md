@@ -72,6 +72,15 @@ describe('repositories', () => {
     expect(info.displayName).toBe('acme/platform');
     expect(info.originUrl).toContain('remotes/acme/platform.git');
 
+    // A token written into the remote URL stays in the host (NFR-07).
+    const tokenRepo = join(root, 'token-remote');
+    await mkdir(tokenRepo);
+    git(tokenRepo, ['init', '-q']);
+    git(tokenRepo, ['remote', 'add', 'origin', 'https://user:ghp_secret123@github.com/acme/docs.git']);
+    const withToken = await ui.remote.inspectFolder(tokenRepo);
+    expect(withToken.originUrl).toBe('https://github.com/acme/docs.git');
+    expect(withToken.displayName).toBe('acme/docs');
+
     expect(await ui.remote.inspectFolder(join(root, 'nope'))).toMatchObject({ exists: false, repository: null });
     expect(await ui.remote.inspectFolder(join(root, 'ud'))).toMatchObject({ exists: true, isDirectory: true, repository: null, displayName: 'ud' });
   });
