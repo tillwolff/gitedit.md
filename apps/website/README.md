@@ -4,7 +4,7 @@ The GitEdit.md landing page: what the product is and why (writing docs should be
 one shared git history for all pages), screenshots of the app, the AI features on their own page (`/ai`: the agent,
 your own AI tools over MCP, your own key, and what is next for AI), what is coming soon (extensions and a marketplace),
 the desktop downloads, the link to the web app and the release notes. The app is free to
-use but its source is not published yet, so the pages link no repository and show no licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
+use and open source (AGPL-3.0, D-46): every footer links the source code, and the download section names the licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
 `/download/<platform>[/<version>]` redirects into the Railway bucket that holds the installers of every version
 (D-25, D-31). Deployed together with the installers by `pnpm ship` from a maintainer's machine (D-26). **Status: page,
 OS detection, Docker image, download redirects, Railway IaC and `pnpm ship` done; live at
