@@ -1,6 +1,6 @@
 {
   "name": "@gitedit/desktop",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "private": true,
   "description": "GitEdit.md desktop shell: Electron main, preload, host utilityProcess, renderer entry.",
   "homepage": "https://website-production-1a7d.up.railway.app",
