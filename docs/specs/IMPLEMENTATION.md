@@ -268,7 +268,7 @@ interface Platform {
 | Interface | Desktop (Electron) | Web, GitHub mode (OPFS) | Web, local folder (File System Access) |
 | --- | --- | --- | --- |
 | FileSystem | `fs/promises` in the host. Writes go to a temp file, then fsync and rename. Long paths via `\\?\`. | Repo worker using sync access handles. Directory rename is copy + delete, with a journal. | Handles plus `createWritable`. Directory rename is copy + delete. |
-| Watcher | `@parcel/watcher`: working tree plus git dir, with an overflow event | Internal event bus (the app is the only writer) | `FileSystemObserver` (Chrome 133+), else mtime polling |
+| Watcher | `@parcel/watcher` (Node's recursive `fs.watch` on Windows, [D-49](../decisions/D-49-windows-watcher-fs-watch.md)): working tree plus git dir, with an overflow event | Internal event bus (the app is the only writer) | `FileSystemObserver` (Chrome 133+), else mtime polling |
 | GitEngine | System git CLI, with bundled git as fallback | isomorphic-git + sparse layer, through the proxy | isomorphic-git on the handle; git writes only when capabilities allow |
 | Secrets (internal) | `safeStorage` in main (Keychain, DPAPI, libsecret). If the Linux backend is `basic_text`, session only. | Non-extractable WebCrypto AES-GCM key in IndexedDB, used only by the repo worker | Same as GitHub mode |
 | Dialogs | `dialog.*`; confirmations are in-app | `<input type=file>` | `showDirectoryPicker`, with permission re-requests |

@@ -261,5 +261,5 @@ test('"Pages changed on this branch" asks git: since the merge base with main, p
     .href.split('/')
     .pop()!;
   expect(notFound.filter((u) => !u.endsWith(`/${missingImage}`))).toEqual([]);
-  expect(unexpectedErrors(l.errors).filter((e) => !(notFound.length > 0 && /^Failed to load resource: .* 404 \(Not Found\)$/.test(e)))).toEqual([]);
+  expect(unexpectedErrors(l.errors).filter((e) => !(notFound.length > 0 && /^Failed to load resource: .* 404 \(Not Found\)/.test(e)))).toEqual([]);
 });

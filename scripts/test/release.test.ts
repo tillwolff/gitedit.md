@@ -47,14 +47,14 @@ describe('release branches', () => {
     }
   });
 
-  it('ships production from its release branch or main, and the beta from its branch or develop', () => {
+  it('ships production from stable or its release branch, and the beta from beta or its branch', () => {
     expect(branchProblem('production', 'release/0.11.0', '0.11.0')).toBeNull();
-    expect(branchProblem('production', 'main', '0.11.0')).toBeNull();
+    expect(branchProblem('production', 'stable', '0.11.0')).toBeNull();
     expect(branchProblem('beta', 'beta/0.12.0-beta.3', '0.12.0-beta.3')).toBeNull();
-    expect(branchProblem('beta', 'develop', '0.12.0-beta.3')).toBeNull();
+    expect(branchProblem('beta', 'beta', '0.12.0-beta.3')).toBeNull();
     expect(branchProblem('production', 'release/0.10.2', '0.11.0')).toMatch(/release branch of 0.10.2/);
-    expect(branchProblem('production', 'develop', '0.11.0')).toMatch(/release\/0.11.0 or main/);
-    expect(branchProblem('beta', 'main', '0.12.0-beta.3')).toMatch(/beta\/0.12.0-beta.3 or develop/);
+    expect(branchProblem('production', 'develop', '0.11.0')).toMatch(/release\/0.11.0 or stable/);
+    expect(branchProblem('beta', 'develop', '0.12.0-beta.3')).toMatch(/beta\/0.12.0-beta.3 or beta/);
     expect(branchProblem('beta', 'feature/x', '0.12.0-beta.3')).toMatch(/not from feature\/x/);
     expect(branchProblem('beta', '', '0.12.0-beta.3')).toMatch(/detached HEAD/);
   });

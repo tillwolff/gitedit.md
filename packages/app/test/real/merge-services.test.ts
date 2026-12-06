@@ -584,6 +584,26 @@ describe('a pull that stopped at one of your commits (a rebase; --state clean, F
     },
     T,
   );
+
+  it(
+    'a rebase that stops while a pull runs is read once the pull is done',
+    async () => {
+      // Regression (Windows): a change event read the pull's stopped rebase before the pull had marked it GitEdit's, so
+      // the Merge screen said "Started outside GitEdit.md". Here another tool's pull stops while GitEdit's still runs.
+      let done!: () => void;
+      const pulling = h.git.core.syncing(new Promise<void>((r) => (done = r)));
+      divergeOn(h, 'docs/deploy-guide', 'docs/race-notes.md', 'Priya\n', 'Maria\n');
+      expect(() => git(h.repo, ['pull', '--rebase', '--autostash', '--quiet'])).toThrow(/CONFLICT|could not apply/i);
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(h.services.merge.session.get()).toBeNull();
+      done();
+      await pulling;
+      expect(await sessionOf(h.services, (x) => x.kind === 'rebase')).toMatchObject({ startedElsewhere: true });
+      git(h.repo, ['rebase', '--abort']);
+      await noSession(h.services);
+    },
+    T,
+  );
 });
 
 describe('a pull stopped at your commit while another page was edited (a rebase; --state clean, FR-GIT-14)', () => {

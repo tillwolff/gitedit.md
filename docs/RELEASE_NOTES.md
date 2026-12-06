@@ -21,6 +21,7 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Help › About** shows GitEdit.md's open source license, the GNU AGPL 3.0, and links to its source code.
 - Mention files in the chat: type **@** to pick a page, folder or other file, or **#** to pick a section of the open
   page by its heading. What you pick goes with your message, so the agent can answer from it right away.
 - Right-click selected text in Read or Edit and choose **Add to chat**. The selection shows as a tag above the message
@@ -96,9 +97,20 @@ How to keep it (CLAUDE.md "Release notes"):
 - Typing, spaces and deleting in very long paragraphs, also ones full of links and bold, respond at once again.
 - **Help › About** links the privacy policy and says where the license texts of the open source software GitEdit.md
   includes are: they now all ship with the app, in its `resources/licenses` folder.
+- The diagram editor's license texts now ship with the app too, with a note on where to get the source code of its
+  parts.
 
 ### Fixed
 
+- When a pull stops at a conflict, the Merge screen shows it as your pull again. It could say "Started outside
+  GitEdit.md" and call it a rebase.
+- On Windows, GitEdit.md no longer stops working when you close a repository or a window while files in it are
+  changing, for example during a build or a sync.
+- On Windows, the agent can read, list and search pages in a folder whose `.gitignore` is a link to another
+  file. Before, it refused every file in that folder.
+- **Commit** no longer goes through when you have not told git your name and email and your computer has a network
+  domain name. git used to make up an author from your user account and computer name; now you are asked to set your
+  name and email first, as on other computers.
 - **Push** no longer sends a branch to a branch of another name. A branch you made from `origin/main` was pushed
   onto `main`; now it is published under its own name.
 - **Revert** of a page you renamed or moved brings the page back under its old name. Before, it deleted the page.
@@ -453,6 +465,9 @@ How to keep it (CLAUDE.md "Release notes"):
 - While you are signed in to GitHub, GitEdit.md gives your GitHub sign-in only to github.com itself. A repository
   address made to look like github.com can no longer get it without asking you, also with an older git.
 - Update checks no longer send an ID of your installation, and the ID that earlier versions saved on your computer is removed.
+- GitEdit.md comes with the latest security fixes of the browser engine it runs on. Among them, it no longer trusts
+  certificates from a certificate authority that was compromised. HTML in pages and Mermaid diagrams is cleaned more
+  strictly, closing several ways unsafe content could slip through.
 
 ## 0.10.1 (2026-10-20)
 

@@ -1,5 +1,5 @@
-# electron-builder 26 configuration (IMPLEMENTATION 3.1 "Packaging", Q-03). Built on a maintainer's machine by `pnpm ship`
-# (D-26), which uploads the installers to the installers bucket. The artifact names are version-free and equal the
+# electron-builder 26 configuration (IMPLEMENTATION 3.1 "Packaging", Q-03). Built by `pnpm ship` (D-26) on a
+# GitHub-hosted Windows runner (D-47), which uploads the installers to the installers bucket. The artifact names are version-free and equal the
 # bucket keys (OBJECTS in apps/website/nginx/download.js), so the upload needs no renaming.
 # appId is also the Windows AppUserModelID of the shortcuts the installer creates; main sets the same ID (APP_ID in
 # src/shared/constants.ts, checked by a test) so the running app groups with a pinned taskbar shortcut.
@@ -66,7 +66,8 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  # Signing via Azure Artifact Signing or SignPath OSS (Q-03) is not set up yet: the installer is unsigned.
+  # Signing via SignPath Foundation (Q-03, D-47: between the workflow's build and publish jobs) is not set up yet: the
+  # installer is unsigned.
 nsis:
   artifactName: GitEdit.md-Setup.${ext}
   oneClick: false

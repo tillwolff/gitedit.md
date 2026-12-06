@@ -1,0 +1,30 @@
+# Node, pnpm and the workspace's dependencies for the workflows (D-47), with the downloads the install and the builds
+# fetch (Electron, electron-builder's tools, the draw.io webapp, the spelling dictionaries) cached between runs.
+name: Set up the workspace
+description: Node 22, pnpm from package.json's packageManager, the download caches and `pnpm install --frozen-lockfile`.
+inputs:
+  install:
+    description: Whether to run `pnpm install` (the Railway CLI needs only Node).
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 22
+        cache: pnpm
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cache/electron
+          ~/.cache/electron-builder
+          ~/AppData/Local/electron/Cache
+          ~/AppData/Local/electron-builder/Cache
+          packages/drawio/vendor
+          packages/spell/vendor
+        key: downloads-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'packages/drawio/drawio.json', 'packages/spell/scripts/dictionaries.mjs') }}
+        restore-keys: downloads-${{ runner.os }}-
+    - if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

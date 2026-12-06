@@ -56,6 +56,17 @@ in `packages/app`), the `gitedit-drawio://` protocol handler and CSP (`packages/
   folder itself, `data:` and `blob:` (FR-DIO-08); dev:web serves it at `/__drawio/<version>/` (same origin, one
   process, development only).
 
+## libavoid (LGPL-2.1)
+
+draw.io's orthogonal edge routing (and the AI's `routing: 'libavoid'` layout pass, D-43) uses libavoid from
+Adaptagrams, LGPL-2.1, in JGraph's own pure-JS build (`js/libavoid-js/libavoid.min.js`, documented in the README next
+to it). draw.io loads it from `js/extensions.min.js`, which holds that file byte for byte; the file on its own is not
+loaded. JGraph does not publish the sources of its build (its embind binding and the VPSC patches), only the upstream
+Adaptagrams code. `replaceLibavoid(dir, script)` puts a user's own build in place of it in both files of a copy of the
+webapp, and fails unless the bundle holds the original exactly once (check after a draw.io pin update); the desktop
+build calls it for `GITEDIT_LIBAVOID`. `WEBAPP_LICENCE_FILES` are the licence files the desktop build also ships as
+plain files.
+
 ## Images of writes (D-36, slow-disk audit)
 
 The diagram editor writes 1 s after draw.io's last change. Nothing of that write runs in the open editor's frame: it
@@ -137,6 +148,8 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
       `defaultLabelBackgroundColor=page`, `labelPlacement`) show in GitEdit.md too; the shim's internals checked, the
       `write-*` fixtures recorded again (the comparison ignores draw.io's random `ge-svg-…` id, which the normalizer
       replaces)
+- [x] libavoid (LGPL-2.1): `replaceLibavoid` and `WEBAPP_LICENCE_FILES` for the desktop build's `GITEDIT_LIBAVOID`
+      and resources/licenses/drawio; check that `js/extensions.min.js` still holds `libavoid.min.js` after a pin update
 - [ ] The visual diagram diff (FR-DIO-10) on `DrawioRenderer`
 - [ ] Keep compressed files compressed (Q-37; today changed pages are written uncompressed, unchanged pages keep their encoding)
 - [ ] PNG size check against the expected bounds (64 MP downscale guard)

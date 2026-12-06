@@ -410,30 +410,34 @@ describe('AI file checks with an ignore file git cannot read (FR-AI-11)', () => 
   // for Windows). Its rules apply nowhere, so git's answer is final, but AI refused every file in that folder and failed
   // whole-repository listing and search. Attributes do not decide what git ignores, so a `.gitattributes` git cannot
   // read does not count either.
-  it('reads, lists and searches when git refuses a symbolic-link .gitignore or cannot read a .gitattributes', async () => {
-    const { root } = await repo();
-    await writeFile(join(root, '.gitignore'), 'secret.md\n');
-    await writeFile(join(root, 'docs', 'secret.md'), 'TOKEN\n');
-    const refused = "warning: unable to access 'docs/.gitignore': Too many levels of symbolic links\n";
-    const attributes = "warning: unable to access 'docs/.gitattributes': Permission denied\n";
-    const files = createAiFiles({
-      git: async (dir, args) => {
-        const r = await git(dir, args);
-        const extra = args.includes('grep') ? `${refused}${attributes}` : args.includes('check-ignore') || args.includes('ls-files') ? refused : '';
-        return { ...r, stderr: `${r.stderr}${extra}` };
-      },
-    });
-    expect(text(await files.readFile(root, 'docs/page.md'))).toBe('# Page\n');
-    await expect(files.checkPath(root, 'docs/page.md')).resolves.toBeUndefined();
-    expect((await files.listFiles(root, '')).map((f) => f.path)).toEqual(expect.arrayContaining(['docs/page.md']));
-    expect((await files.searchFiles(root, '# Page', { folder: null, limit: 10 })).map((r) => r.path)).toEqual(['docs/page.md']);
-    // The rules git reads still apply.
-    await expect(files.readFile(root, 'docs/secret.md')).rejects.toMatchObject({
-      code: 'PERMISSION_DENIED',
-      message: 'docs/secret.md is ignored by git, so AI does not read it.',
-    });
-    expect((await files.listFiles(root, '')).map((f) => f.path)).not.toContain('docs/secret.md');
-  });
+  // Git for Windows words ELOOP its own way (Git for Windows 2.5x on GitHub's windows-2025 runner).
+  it.each(['Too many levels of symbolic links', 'too many symbolic link levels'])(
+    'reads, lists and searches when git refuses a symbolic-link .gitignore (%s) or cannot read a .gitattributes',
+    async (reason) => {
+      const { root } = await repo();
+      await writeFile(join(root, '.gitignore'), 'secret.md\n');
+      await writeFile(join(root, 'docs', 'secret.md'), 'TOKEN\n');
+      const refused = `warning: unable to access 'docs/.gitignore': ${reason}\n`;
+      const attributes = "warning: unable to access 'docs/.gitattributes': Permission denied\n";
+      const files = createAiFiles({
+        git: async (dir, args) => {
+          const r = await git(dir, args);
+          const extra = args.includes('grep') ? `${refused}${attributes}` : args.includes('check-ignore') || args.includes('ls-files') ? refused : '';
+          return { ...r, stderr: `${r.stderr}${extra}` };
+        },
+      });
+      expect(text(await files.readFile(root, 'docs/page.md'))).toBe('# Page\n');
+      await expect(files.checkPath(root, 'docs/page.md')).resolves.toBeUndefined();
+      expect((await files.listFiles(root, '')).map((f) => f.path)).toEqual(expect.arrayContaining(['docs/page.md']));
+      expect((await files.searchFiles(root, '# Page', { folder: null, limit: 10 })).map((r) => r.path)).toEqual(['docs/page.md']);
+      // The rules git reads still apply.
+      await expect(files.readFile(root, 'docs/secret.md')).rejects.toMatchObject({
+        code: 'PERMISSION_DENIED',
+        message: 'docs/secret.md is ignored by git, so AI does not read it.',
+      });
+      expect((await files.listFiles(root, '')).map((f) => f.path)).not.toContain('docs/secret.md');
+    },
+  );
 
   it('reads, lists and searches a repository with a .gitignore and a .gitattributes that are symbolic links', async (ctx) => {
     const { root } = await repo();
@@ -459,7 +463,8 @@ describe('AI file checks with an ignore file git cannot read (FR-AI-11)', () => 
     // git refuses the links and warns (it applies no rules from them: docs/secret.md is not ignored).
     const warned = await gitC(root, ['check-ignore', '-q', '--', './docs/page.md']);
     expect(warned.exitCode).toBe(1);
-    expect(warned.stderr).toContain("unable to access 'docs/.gitignore': Too many levels of symbolic links");
+    // ELOOP in the C library's words: glibc, or Git for Windows' own.
+    expect(warned.stderr).toMatch(/unable to access 'docs\/\.gitignore': (Too many levels of symbolic links|too many symbolic link levels)/);
     expect(text(await files.readFile(root, 'docs/page.md'))).toBe('# Page\n');
     await expect(files.checkPath(root, 'docs/page.md')).resolves.toBeUndefined();
     expect((await files.listFiles(root, '')).map((f) => f.path)).toEqual(expect.arrayContaining(['docs/page.md', 'docs/secret.md']));

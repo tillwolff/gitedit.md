@@ -55,12 +55,22 @@ export const railwayPath = () => (railwayCli ??= findRailway());
 export const railway = (args, opts = {}) => run(railwayPath(), args, { env: { ...process.env, _: railwayPath() }, ...opts });
 export const railwayJson = async (args) => JSON.parse((await railway(args, { capture: true })).stdout);
 
-/** Fails unless the Railway CLI is logged in and this folder is linked; returns the project's status. */
+/**
+ * Fails unless the Railway CLI can reach the project; returns the project's status. On a maintainer's machine that is
+ * `railway login` and `railway link`. On GitHub Actions (D-47) a token in the environment replaces both: a project token
+ * (`RAILWAY_TOKEN`) names its project and environment itself and cannot answer `railway whoami`; with a workspace token
+ * (`RAILWAY_API_TOKEN`) the folder is linked to `RAILWAY_PROJECT_ID` (and `RAILWAY_ENVIRONMENT`, default production).
+ */
 export async function railwayProject() {
-  await railway(['whoami'], { capture: true }).catch(() => fail('Log in to Railway first: railway login'));
-  return railwayJson(['status', '--json']).catch(() =>
-    fail('Link this folder to the Railway project first: railway link (or create one: railway init --name gitedit.md)'),
-  );
+  const token = process.env.RAILWAY_TOKEN || process.env.RAILWAY_API_TOKEN;
+  if (!token) await railway(['whoami'], { capture: true }).catch(() => fail('Log in to Railway first: railway login'));
+  const status = () => railwayJson(['status', '--json']);
+  return status().catch(async () => {
+    const project = process.env.RAILWAY_PROJECT_ID;
+    if (!token || !project) fail('Link this folder to the Railway project first: railway link (or create one: railway init --name gitedit.md)');
+    await railway(['link', '--project', project, '--environment', process.env.RAILWAY_ENVIRONMENT || 'production'], { capture: true });
+    return status().catch((error) => fail(`The Railway token cannot read the project: ${error.message}`));
+  });
 }
 
 /**

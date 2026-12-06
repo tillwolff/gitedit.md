@@ -1,0 +1,40 @@
+# Tests the Railway token of an environment without changing anything (pnpm railway:check, D-47): the project, the
+# installers bucket and its credentials, both channels' manifests and the plan of .railway/railway.ts. Run it after
+# adding or renewing RAILWAY_TOKEN: from the beta branch for `beta`, from stable for `production`.
+name: Railway check
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment whose RAILWAY_TOKEN to test.
+        type: choice
+        options: [beta, production]
+        default: beta
+
+permissions: {}
+
+jobs:
+  check:
+    name: Railway check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          install: 'false'
+      - name: The Railway CLI and the Railway IaC package
+        run: |
+          npm install --global @railway/cli@5.77.2
+          pnpm --dir .railway install --frozen-lockfile
+      - env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+        run: node scripts/railway-check.mjs

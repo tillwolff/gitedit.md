@@ -1,0 +1,228 @@
+# The production release (D-47): runs when a pull request into stable (from beta or increment/hotfix/*) is merged.
+# docs/RELEASING.md describes it.
+#
+#   1. Release commit: `chore(desktop): release <version>` on stable (pnpm release:commit: the version from "## Next" in
+#      docs/RELEASE_NOTES.md, the section renamed and dated). A rerun reuses it; when apps/desktop/package.json is
+#      ahead of the newest published version (an earlier release failed after its commit), that version ships again.
+#   2. Back into beta and develop: stable merged into each; the release notes are merged by `release:commit
+#      merge-notes`, so entries added to "## Next" since the release was cut stay under "## Next". Pushed only if the
+#      version's section then reads the same on both. The Beta release workflow skips the merge into beta, so it starts
+#      no beta release.
+#   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets). Code
+#      signing (SignPath) will go between this and the next job.
+#   4. Publish: `pnpm ship --from` uploads the installers to the bucket, deploys the website and smoke-tests it.
+#   5. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
+#
+# The deploy key (secret RELEASE_DEPLOY_KEY) may bypass the rulesets of stable, beta, develop and the release tags;
+# it is only used in the short jobs that commit, merge or tag, which install nothing. The Railway token (RAILWAY_TOKEN)
+# is only given to the publish step. Both are secrets of the `production` environment, which only the stable
+# branch may use.
+name: Release
+
+on:
+  push:
+    branches: [stable]
+
+permissions: {}
+
+# One release at a time, betas included: every deploy writes both channels' downloads into the website.
+# The release commit's own push has nothing to do: it gets a group of its own, so that it never takes the one waiting
+# place in the queue from a real release and has it cancelled.
+concurrency:
+  group: "${{ startsWith(github.event.head_commit.message, 'chore(desktop): release ') && format('noop-{0}', github.run_id) || 'release' }}"
+  cancel-in-progress: false
+
+jobs:
+  commit:
+    name: Release commit
+    # The release commit's own push to stable starts this workflow again; that run has nothing to do.
+    if: "!startsWith(github.event.head_commit.message, 'chore(desktop): release ')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.commit.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: stable
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - id: commit
+        env:
+          MERGED: ${{ github.sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          head=$(git rev-parse HEAD)
+          if [ "$head" != "$MERGED" ]; then
+            # A rerun after stable moved on: reuse this merge's release commit if it is the one right on top.
+            subject=$(git log -1 --format=%s)
+            if [ "$(git rev-parse HEAD^1)" = "$MERGED" ] && [[ "$subject" == "chore(desktop): release "* ]]; then
+              echo "Reusing $subject (${head:0:7})."
+              echo "version=${subject#chore(desktop): release }" >> "$GITHUB_OUTPUT"
+              echo "sha=$head" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::stable is at ${head:0:7}, past ${MERGED:0:7}: the run of the newer merge releases it."
+            exit 1
+          fi
+          node scripts/release-commit.mjs apply
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          if ! git diff --quiet; then
+            git commit --signoff -am "chore(desktop): release $version"
+            git push origin HEAD:stable
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  merge-back:
+    name: Merge stable into ${{ matrix.branch }}
+    needs: commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [beta, develop]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - env:
+          VERSION: ${{ needs.commit.outputs.version }}
+          SHA: ${{ needs.commit.outputs.sha }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # The commit this run released, not stable's tip: a rerun after a newer release must not merge that one.
+          git fetch origin stable
+          if git merge-base --is-ancestor "$SHA" HEAD; then
+            echo "stable is merged into $BRANCH already."
+            exit 0
+          fi
+          # Entries added to "## Next" after the release was cut would merge into the released section: merge-notes
+          # writes the release notes from both sides instead (any conflict in them included). Other conflicts stop.
+          if ! git merge --no-ff --no-commit "$SHA"; then
+            if git diff --name-only --diff-filter=U | grep -qv '^docs/RELEASE_NOTES.md$'; then
+              git merge --abort
+              echo "::error::stable does not merge into $BRANCH cleanly. The release goes on; merge stable into $BRANCH by hand."
+              exit 1
+            fi
+          fi
+          node scripts/release-commit.mjs merge-notes "$VERSION" "$SHA"
+          git add docs/RELEASE_NOTES.md
+          # beta.yml skips a push whose commit message starts with "Merge stable into beta": this merge only brings
+          # the release commit back, so it starts no beta.
+          git commit --signoff -m "Merge stable into $BRANCH after the release of $VERSION"
+          node scripts/release-commit.mjs check-merge "$VERSION" "$SHA"
+          git push origin "HEAD:$BRANCH"
+
+  build:
+    name: Build the Windows installer
+    needs: commit
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm ship --channel production --build-only --out ship-out --skip-checks --any-branch
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-production-${{ needs.commit.outputs.version }}
+          path: ship-out/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish
+    needs: [commit, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: The Railway CLI and the Railway IaC package
+        run: |
+          npm install --global @railway/cli@5.77.2
+          pnpm --dir .railway install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact-id }}
+          path: ship-out
+      - name: Upload, deploy the website, smoke test
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+        run: pnpm ship --channel production --from ship-out --any-branch --no-tag
+
+  tag:
+    name: Tag and GitHub Release
+    needs: [commit, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.commit.outputs.version }}
+          SHA: ${{ needs.commit.outputs.sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          tag="v$VERSION"
+          if git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            tagged=$(git rev-list -n 1 "$tag")
+            [ "$tagged" = "$SHA" ] || { echo "::error::$tag already names ${tagged:0:7}, not ${SHA:0:7}."; exit 1; }
+            echo "$tag exists on ${SHA:0:7}."
+          else
+            git tag -a "$tag" -m "GitEdit.md $VERSION" "$SHA"
+            git push origin "refs/tags/$tag"
+          fi
+          if gh api "repos/$REPO/releases/tags/$tag" --silent 2> /dev/null; then
+            echo "The GitHub Release of $tag exists."
+          else
+            node scripts/release-commit.mjs notes "$VERSION" --links > notes.md
+            gh api "repos/$REPO/releases" --silent -f tag_name="$tag" -f name="GitEdit.md $VERSION" -F body=@notes.md -f make_latest=true
+          fi

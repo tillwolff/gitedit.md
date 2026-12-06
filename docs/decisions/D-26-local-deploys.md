@@ -1,6 +1,7 @@
 # D-26: Deploys run from a maintainer's machine (`pnpm ship`)
 
-Status: Accepted, amended by D-41 (release channels) · Date: 2026-10-07 · Supersedes: D-22 in part (how the website image is built), D-23 and D-24 in
+Status: Accepted, amended by D-41 (release channels) and D-47 (deploys run on GitHub Actions; this machine is the
+fallback) · Date: 2026-10-07 · Supersedes: D-22 in part (how the website image is built), D-23 and D-24 in
 part (push deploys), D-25 in part (manual uploads)
 
 ## Context

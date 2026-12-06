@@ -1,0 +1,66 @@
+# The checks of a pull request into stable (D-47): every test suite, a Windows installer build and the release
+# check, which applies the release commit the Release workflow will make (release-commit.mjs) and tests the website with
+# it. They run only for the repository owner's pull requests from beta or increment/hotfix/* (D-48) of this
+# repository; the Release branch guard (release-guard.yml) closes every other pull request into stable, so they never
+# start anything for them. "Ready to release" is the required check on stable: it fails unless every job above passed.
+name: Release PR checks
+
+on:
+  pull_request:
+    branches: [stable]
+    # Not `edited`: a re-run for a new title would report its skipped jobs over an earlier result.
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'increment/hotfix/'))
+    uses: ./.github/workflows/tests.yml
+
+  release-check:
+    name: Release check
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'increment/hotfix/'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Apply the release commit (version from "## Next", newest published version from the update feed)
+        run: pnpm release:commit apply
+      - name: The website's tests and build with the released notes
+        run: |
+          pnpm vitest run --project website
+          pnpm --filter @gitedit/website build
+
+  ready:
+    name: Ready to release
+    if: always()
+    needs: [tests, release-check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          TESTS: ${{ needs.tests.result }}
+          RELEASE_CHECK: ${{ needs.release-check.result }}
+        run: |
+          echo "Tests: $TESTS, release check: $RELEASE_CHECK"
+          if [ "$TESTS" != success ] || [ "$RELEASE_CHECK" != success ]; then
+            echo "::error::Not ready to release. Only the owner's pull requests from beta or increment/hotfix/* run the checks."
+            exit 1
+          fi
