@@ -163,13 +163,19 @@ describe('renderIndexHtml', () => {
     expect(pill({ ...DEFAULT_SITE_CONFIG, downloads: { windows: { version: '0.2.0', size: 1 } } })).toContain('Windows now, macOS and Linux soon');
   });
 
-  it('has no link to the source repository and no licence note: the app is free to use, its source not published yet', () => {
+  it('links the published source code from every footer and names the AGPL-3.0 next to the downloads (D-46)', () => {
+    const source = '<a href="https://github.com/tillwolff/gitedit.md">Source code</a>';
     for (const file of PAGES) {
       // Source comments (the mark's attribution) are not shown on the page.
       const html = pageHtml(file).replace(/<!--[\s\S]*?-->/g, '');
-      expect(html).not.toMatch(/github\.com|GitHub<|open[- ]source|MIT licen[cs]e|%GITEDIT_REPO_URL%/i);
+      const footer = /<ul class="site-footer__links">[\s\S]*?<\/ul>/.exec(html)?.[0] ?? '';
+      expect({ file, footer: footer.includes(source) }).toEqual({ file, footer: true });
+      expect(html).not.toMatch(/MIT licen[cs]e|%GITEDIT_REPO_URL%/i);
       expect(html).toContain('Free to use');
     }
+    const download = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0] ?? '';
+    expect(download).toContain('open source under the AGPL-3.0');
+    expect(download).toContain('<a href="https://github.com/tillwolff/gitedit.md">source code</a>');
   });
 
   it('links the imprint and the privacy policy from every footer', () => {
