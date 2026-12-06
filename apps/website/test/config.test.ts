@@ -248,7 +248,10 @@ describe('renderIndexHtml', () => {
     expect(privacy).toContain('sets no cookies');
     for (const file of PAGES) {
       // Only the page's own stylesheet and module: nothing that the privacy policy would have to name.
-      const external = [...pageHtml(file).matchAll(/<(?:link|script|img|source)\b[^>]*\b(?:href|src|srcset)="(https?:)?\/\//g)];
+      // The canonical link names the page's own address and loads nothing.
+      const external = [...pageHtml(file).matchAll(/<(?:link|script|img|source)\b[^>]*\b(?:href|src|srcset)="(https?:)?\/\//g)].filter(
+        ([tag]) => !tag.startsWith('<link rel="canonical" '),
+      );
       expect({ file, external: external.length }).toEqual({ file, external: 0 });
     }
   });
@@ -334,5 +337,87 @@ describe('describeAvailability', () => {
     expect(describeAvailability({ windows: build, 'macos-arm64': build })).toBe('Windows and macOS now, Linux soon');
     expect(describeAvailability({ 'linux-deb': build })).toBe('Linux now, Windows and macOS soon');
     expect(describeAvailability({})).toBe('Windows, macOS and Linux soon');
+  });
+});
+
+describe('search engines and link previews', () => {
+  const SITE = 'https://gitedit.md';
+  /** The pages search engines index, with the address nginx serves them at (nginx.conf). */
+  const INDEXED = {
+    '../index.html': '/',
+    '../ai.html': '/ai',
+    '../release-notes.html': '/release-notes',
+    '../imprint.html': '/imprint',
+    '../privacy.html': '/privacy',
+  };
+  const publicFile = (name: string) => readFileSync(new URL(`../public/${name}`, import.meta.url));
+  const meta = (html: string, attribute: 'name' | 'property', key: string) =>
+    [...html.matchAll(new RegExp(`<meta\\s+${attribute}="${key}"\\s+content="([^"]*)"\\s*/>`, 'g'))].map(([, content]) => content);
+
+  it('lists every page except the 404 page', () => {
+    expect([...Object.keys(INDEXED), '../404.html'].sort()).toEqual([...PAGES].sort());
+  });
+
+  it('gives every indexed page its canonical address, title, description and preview image', () => {
+    for (const [file, path] of Object.entries(INDEXED)) {
+      const html = pageHtml(file);
+      const title = html.match(/<title>([^<]*)<\/title>/)?.[1];
+      const description = html.match(/<meta\s+name="description"\s+content="([^"]*)"\s*\/>/)?.[1];
+      expect({ file, canonical: [...html.matchAll(/<link rel="canonical" href="([^"]*)" \/>/g)].map(([, href]) => href) }).toEqual({
+        file,
+        canonical: [SITE + path],
+      });
+      expect({ file, robots: meta(html, 'name', 'robots') }).toEqual({ file, robots: [] });
+      expect({ file, titleLength: (title?.length ?? 0) <= 60, descriptionLength: (description?.length ?? 0) <= 160 }).toEqual({
+        file,
+        titleLength: true,
+        descriptionLength: true,
+      });
+      expect({
+        file,
+        og: {
+          type: meta(html, 'property', 'og:type'),
+          siteName: meta(html, 'property', 'og:site_name'),
+          title: meta(html, 'property', 'og:title'),
+          description: meta(html, 'property', 'og:description'),
+          url: meta(html, 'property', 'og:url'),
+          image: meta(html, 'property', 'og:image'),
+          card: meta(html, 'name', 'twitter:card'),
+        },
+      }).toEqual({
+        file,
+        og: {
+          type: ['website'],
+          siteName: ['GitEdit.md'],
+          title: [title],
+          description: [description],
+          url: [SITE + path],
+          image: [`${SITE}/og-image.png`],
+          card: ['summary_large_image'],
+        },
+      });
+    }
+  });
+
+  it('keeps the 404 page out of the index', () => {
+    const notFound = pageHtml('../404.html');
+    expect(notFound).toContain('<meta name="robots" content="noindex" />');
+    expect(notFound).not.toContain('rel="canonical"');
+  });
+
+  it('lists the indexed pages in the sitemap, which robots.txt names', () => {
+    const sitemap = publicFile('sitemap.xml').toString('utf8');
+    expect([...sitemap.matchAll(/<loc>([^<]*)<\/loc>/g)].map(([, loc]) => loc)).toEqual(Object.values(INDEXED).map((path) => SITE + path));
+    const robots = publicFile('robots.txt').toString('utf8');
+    expect(robots).toContain(`Sitemap: ${SITE}/sitemap.xml`);
+    // The download and updater redirects lead to installers in the bucket, which crawlers should not fetch.
+    expect(robots).toMatch(/^User-agent: \*\nDisallow: \/download\/\nDisallow: \/updates\/$/m);
+    expect(robots).not.toMatch(/^Disallow: \/$/m);
+  });
+
+  it('ships the preview image as a 1200 x 630 PNG', () => {
+    const png = publicFile('og-image.png');
+    expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
   });
 });
