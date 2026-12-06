@@ -611,30 +611,47 @@ describe('Unicode normalization (NFR-10)', () => {
 });
 
 describe.skipIf(!isWindows)('Windows sharing violations (antivirus, editors)', () => {
-  /** Opens `file` without sharing in another process (like a scanner or Word would) and holds it for `ms`. */
-  const lock = async (file: string, ms: number) => {
+  /**
+   * Opens `file` without sharing in another process (like a scanner or Word would) and holds it for `ms`, or with
+   * `ms: null` until `release()`. `released` resolves with the time the process exited.
+   */
+  const lock = async (file: string, ms: number | null) => {
     const { spawn } = await import('node:child_process');
     // Retry the open: a virus scanner may still be looking at the freshly written file.
     const script = [
       `$f = $null; $n = 0`,
       `while ($f -eq $null -and $n -lt 250) { try { $f = [System.IO.File]::Open('${file.replace(/'/g, "''")}', 'Open', 'ReadWrite', 'None') } catch { $n++; Start-Sleep -Milliseconds 20 } }`,
       `if ($f -eq $null) { exit 1 }`,
-      `[Console]::Out.WriteLine('locked'); [Console]::Out.Flush(); Start-Sleep -Milliseconds ${ms}; $f.Close()`,
+      `[Console]::Out.WriteLine('locked'); [Console]::Out.Flush()`,
+      ms === null ? `[void][Console]::In.ReadLine(); $f.Close()` : `Start-Sleep -Milliseconds ${ms}; $f.Close()`,
     ].join('; ');
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
     await new Promise<void>((resolve, reject) => {
       child.stdout.on('data', (d: Buffer) => d.toString().includes('locked') && resolve());
       child.once('exit', () => reject(new Error('powershell exited before locking')));
     });
     // Wrapped: an async function returning a bare promise would adopt it, and awaiting lock() would wait for the release.
-    return { released: new Promise<void>((resolve) => child.on('exit', () => resolve())) };
+    return {
+      released: new Promise<number>((resolve) => child.on('exit', () => resolve(Date.now()))),
+      release: () => child.stdin.end('\n'),
+    };
   };
 
   it('retries a folder move while a file inside is briefly locked, then succeeds', async () => {
     await fs.writeFile('dir/locked.md', enc('before'), { mkdirp: true });
-    const { released } = await lock(ws('dir', 'locked.md'), 250);
-    await fs.rename('dir', 'moved');
-    await released;
+    const held = await lock(ws('dir', 'locked.md'), null);
+    // Released 100 ms into the move's retries (the backoff lasts about 1 s) by a signal, not after a fixed time from
+    // taking the lock: on a busy Windows runner the 250 ms lock was not over within the retries. If the move still
+    // fails, the error says how long after the release it gave up (another process, such as a scanner, holding on).
+    const moving = fs.rename('dir', 'moved').then(
+      () => null,
+      (e: unknown) => e,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    held.release();
+    const releasedAt = await held.released;
+    const failed = await moving;
+    if (failed) throw new Error(`The move gave up ${Date.now() - releasedAt} ms after the lock was released.`, { cause: failed });
     expect(dec(await fs.readFile('moved/locked.md'))).toBe('before');
   }, 20_000);
 
