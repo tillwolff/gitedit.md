@@ -19,6 +19,13 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### New
+
+- **Download into repo** for an image from another website, also one the AI added: open the image's settings with a
+  double-click or Enter and press **Download into repo**. GitEdit.md saves a copy in your repository, where a pasted
+  image would go, and the page shows the copy from then on, so it keeps working offline and when the other website
+  changes.
+
 ### Security
 
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other

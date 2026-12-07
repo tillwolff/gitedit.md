@@ -892,6 +892,103 @@ describe('images from other websites (Q-28, NFR-08)', () => {
   });
 });
 
+describe('"Download into repo" (F15, FR-ASSET-01)', () => {
+  const popover = (o: Opened) => o.parent.querySelector('[role="dialog"][aria-label="Image"]:not([hidden])') as HTMLElement | null;
+  const downloadButton = (o: Opened) => popover(o)?.querySelector<HTMLButtonElement>('.ge-ed-altpop__download') ?? null;
+  /** Opens the image popover of the image at `pos` (Enter on the selected image). */
+  function openPopover(o: Opened, pos: number): HTMLElement {
+    o.view.dispatch(o.view.state.tr.setSelection(NodeSelection.create(o.view.state.doc, pos)));
+    expect(press(o.view, 'Enter')).toBe(true);
+    return popover(o)!;
+  }
+  function imagePos(o: Opened, src: string): number {
+    let at = -1;
+    o.view.state.doc.descendants((n, p) => {
+      if (at < 0 && n.type.name === 'image' && n.attrs['src'] === src) at = p;
+      return at < 0;
+    });
+    return at;
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+
+  it('offers the download for an image from another website only, and only when the host can download', () => {
+    const downloadImage = vi.fn(async () => ({ src: 'deploy.assets/logo.png' }));
+    e = open('![Logo](https://cdn.example/logo.png) ![Local](pic.png)\n', { host: { downloadImage } });
+    const pop = openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    expect(pop.querySelector('.ge-ed-altpop__remote')?.textContent).toBe('Image from cdn.exampleDownload into repo');
+    expect(downloadButton(e)!.title).toBe('Press to save a copy of this image from cdn.example in the repository and use it');
+    pop.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(popover(e)).toBeNull();
+    // A local image has nothing to download.
+    openPopover(e, imagePos(e, 'pic.png'));
+    expect(downloadButton(e)).toBeNull();
+    e.destroy();
+    e = open('![Logo](https://cdn.example/logo.png)\n');
+    openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    expect(popover(e)).not.toBeNull();
+    expect(downloadButton(e)).toBeNull();
+    expect(downloadImage).not.toHaveBeenCalled();
+  });
+
+  it('points every image that loads the address at the copy, as one undo step, keeping the alt text typed', async () => {
+    const downloadImage = vi.fn(async (_url: string, _o: { alt: string }) => ({ src: 'deploy.assets/logo.png' }));
+    const TEXT =
+      'A ![Logo](https://cdn.example/logo.png "Our logo") b ![Other](https://cdn.example/other.png)\n\n' +
+      '<img src="https:&#x2F;&#x2F;cdn.example/logo.png" alt="Tag" width="80">\n\n' +
+      'C ![Ref][logo]\n\n[logo]: https://cdn.example/logo.png\n';
+    e = open(TEXT, { host: { downloadImage } });
+    const pop = openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    pop.querySelector('input')!.value = 'Company logo';
+    downloadButton(e)!.click();
+    expect(downloadButton(e)!.disabled).toBe(true);
+    expect(downloadButton(e)!.textContent).toBe('Downloading…');
+    expect(downloadButton(e)!.getAttribute('aria-busy')).toBe('true');
+    // Pressed again while it runs: nothing more.
+    downloadButton(e)!.click();
+    await settle();
+    expect(downloadImage.mock.calls).toEqual([['https://cdn.example/logo.png', { alt: 'Company logo' }]]);
+    expect(popover(e)).toBeNull();
+    expect(e.doc.text).toBe(
+      'A ![Company logo](deploy.assets/logo.png "Our logo") b ![Other](https://cdn.example/other.png)\n\n' +
+        '<img src="deploy.assets/logo.png" alt="Tag" width="80">\n\n' +
+        'C ![Ref](deploy.assets/logo.png)\n\n[logo]: https://cdn.example/logo.png\n',
+    );
+    // The alt text is its own step; the download one undo step.
+    e.ctl.exec({ type: 'undo' });
+    expect(e.doc.text).toContain('![Logo](deploy.assets/logo.png "Our logo")');
+    e.ctl.exec({ type: 'undo' });
+    expect(e.doc.text).toBe(TEXT);
+  });
+
+  it('shows why a download failed and lets the user try again', async () => {
+    let fail = true;
+    const downloadImage = vi.fn(async () => {
+      if (fail) throw new Error('cdn.example answered with status 404.');
+      return { src: 'deploy.assets/logo.png' };
+    });
+    e = open('![Logo](https://cdn.example/logo.png)\n', { host: { downloadImage } });
+    const errors: string[] = [];
+    e.ctl.events.subscribe((ev) => {
+      if (ev.type === 'error') errors.push(ev.message);
+    });
+    const pop = openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    downloadButton(e)!.click();
+    await settle();
+    const error = pop.querySelector<HTMLElement>('.ge-ed-altpop__error')!;
+    expect(error.getAttribute('role')).toBe('alert');
+    expect(error.textContent).toBe('Could not download the image: cdn.example answered with status 404.');
+    expect(errors).toEqual([error.textContent]);
+    expect(downloadButton(e)!.disabled).toBe(false);
+    expect(downloadButton(e)!.textContent).toBe('Download into repo');
+    expect(e.doc.text).toBe('![Logo](https://cdn.example/logo.png)\n');
+    fail = false;
+    downloadButton(e)!.click();
+    expect(error.textContent).toBe('');
+    await settle();
+    expect(e.doc.text).toBe('![Logo](deploy.assets/logo.png)\n');
+  });
+});
+
 describe('task items, alerts, details, front matter', () => {
   it('a checkbox toggles the task', () => {
     e = open('- [ ] ship it\n');

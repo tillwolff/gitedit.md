@@ -123,6 +123,22 @@ export interface AppHostApi extends PingApi {
     taskId: string,
     signal?: AbortSignal,
   ): Promise<ExternalLinkResult[]>;
+
+  // --- assets (host contract v12; F15, FR-ASSET-01) -------------------------------------------------------------------
+  /**
+   * "Download into repo": the image at an `http(s)` address (public websites only, at most 25 MB; `mime` and the
+   * file name's extension come from the bytes). `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NETWORK`, `TIMEOUT`,
+   * `CANCELLED`.
+   */
+  downloadImage(url: string, signal?: AbortSignal): Promise<HostDownloadedImage>;
+}
+
+/** `DownloadedImageWire` of the host contract. */
+export interface HostDownloadedImage {
+  readonly bytes: Bytes;
+  readonly mime: string;
+  readonly fileName: string;
+  readonly url: string;
 }
 
 /** `DictionaryState` of the host contract. */

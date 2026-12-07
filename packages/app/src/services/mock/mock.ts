@@ -298,6 +298,13 @@ const DOCS = MOCK_REPO.docsRoot;
 const rel = (p: string) => (p.startsWith(`${DOCS}/`) ? p.slice(DOCS.length + 1) : p);
 const dirname = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** A 1×1 PNG: the image "Download into repo" stores in the mock (F15). */
+const MOCK_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+  0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d,
+  0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
 /** The text of a heading's content, read as `mockTitle` (./render.ts) reads it. */
 const titleText = (nodes: readonly PhrasingContent[]): string => {
   let s = '';
@@ -1428,7 +1435,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             files: [{ path, change: 'create', isAsset: true }],
             needsConfirmation: false,
             resultPath: null,
-            asset: { path, markdown, oversize },
+            asset: { path, markdown, link, oversize },
             warnings: oversize ? [{ code: 'large-file', message: 'This file is larger than 1 MB. Consider Git LFS.' }] : [],
           },
           apply: () => (
@@ -2354,6 +2361,32 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         diagrams.assetUrl(path) ??
         files.assetUrl(path, rev ?? null) ??
         `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#FAFAFA" stroke="#E8E8E8"/><text x="160" y="64" text-anchor="middle" font-family="Geist, sans-serif" font-size="13" fill="#6B6B6B">${basename(path)}</text></svg>`)}`,
+      downloadImage: (page, url, o = {}) =>
+        call('pages.downloadImage', async () => {
+          // F15: no network in the mock; an address with "missing" in it answers 404, any other one a small PNG.
+          if (o.signal?.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
+          let parsed: URL;
+          try {
+            parsed = new URL(url);
+          } catch {
+            throw new GitEditError('INVALID_ARGUMENT', 'Only images on http or https addresses can be downloaded.');
+          }
+          if (url.includes('missing')) throw new GitEditError('NETWORK', `${parsed.host} answered with status 404.`);
+          const stem = decodeURIComponent(parsed.pathname.split('/').pop() ?? '').replace(/\.[a-z0-9]{1,5}$/i, '') || 'image';
+          const plan = await services.workspace.plan({
+            kind: 'insertAsset',
+            page,
+            fileName: `${stem}.png`,
+            bytes: MOCK_PNG.slice(),
+            mime: 'image/png',
+            pasted: false,
+            ...(o.alt !== undefined ? { alt: o.alt } : {}),
+          });
+          if (!plan.asset) throw new GitEditError('INTERNAL', 'Could not add the image to the page.');
+          const asset = plan.asset;
+          await services.workspace.apply(plan.id);
+          return { path: asset.path, link: asset.link };
+        }),
       resolveLink: (fromPage, href) =>
         call('pages.resolveLink', () => {
           if (/^(https?|mailto):/.test(href)) return { kind: 'external', url: href } as const;

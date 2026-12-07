@@ -53,6 +53,7 @@ import { AI_KEY_ORIGINS_KEY, createKeyOrigins } from './ai-key-origin';
 import { withoutUrlCredentials } from './remote-url';
 import { GITHUB_HANDED_KEY, NO_HANDED, readHandedNote, tokenId, withHanded, withoutHanded, withSettled, type HandedNote } from './github-handed';
 import { createChecksHost, createFetchTransport, type ChecksHostOptions, type LinkTransport } from './checks-host';
+import { createFetchImageTransport, createImageDownloader, type ImageTransport } from './image-download';
 import { GIT_PROGRAM_KEY, readChosenGit, type ChosenGit } from './git-program';
 import { hasGitSegment, validateHostCall } from './validate';
 import { keyHint } from '../shared/constants';
@@ -121,6 +122,8 @@ export interface HostCoreOptions {
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Requests of the external link check (the utilityProcess passes `createNetTransport(net)`). Default: over `fetch`. */
   readonly linkTransport?: LinkTransport;
+  /** Requests of "Download into repo" (F15; the utilityProcess passes `createNetImageTransport(net)`). Default: over `fetch`. */
+  readonly imageTransport?: ImageTransport;
   /** Checks host tuning (tests: catalogue, spacing, timeouts). */
   readonly checks?: Partial<Omit<ChecksHostOptions, 'dir' | 'fetch' | 'links' | 'appData'>>;
   readonly log?: (message: string, err?: unknown) => void;
@@ -368,6 +371,12 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     appData,
     log: (m, e) => log(m, e),
     ...o.checks,
+  });
+  // "Download into repo" (F15): public websites only, like the link check (whose e2e test origins it may reach too).
+  const testOrigins = o.checks?.allowPrivateAddresses;
+  const downloadImage = createImageDownloader({
+    transport: o.imageTransport ?? createFetchImageTransport(httpFetch),
+    ...(Array.isArray(testOrigins) ? { allowPrivateOrigins: testOrigins } : {}),
   });
   const conns = new Map<number, Conn>();
   // AI (FR-AI-29, D-42): the keys main handed over (memory only; GitHub Copilot's is the user's GitHub token), GitHub
@@ -1360,6 +1369,9 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       dictionaryRead: (lang) => checks.dictionaryRead(lang),
       checkExternalLinks: (urls, opts, taskId, signal) =>
         runHostTask(conn, taskId, 'links', signal, (s, emit) => checks.checkExternalLinks(urls, opts, s, emit)),
+
+      // assets (F15): the bytes go back to the renderer, which stores them as an asset of the page.
+      downloadImage: (url, signal) => downloadImage(url, signal),
 
       // AI (FR-AI-08 to FR-AI-43): the key stays here; renderers get the stream of events.
       aiStream: (streamId, config, request, signal) =>

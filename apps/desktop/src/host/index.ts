@@ -13,6 +13,7 @@ import type { HostMainPortMessage, HostPortMessage, PortPurpose } from '@gitedit
 import { createHostCore } from './host-api';
 import { testFsDelayMs, type HostWritesMessage } from './host-env';
 import { createNetTransport, type NetLike } from './net-transport';
+import { createNetImageTransport, type ImageNetLike } from './image-download';
 import { APP_VERSION_ENV, TEST_LINK_ORIGINS_ENV, USER_DATA_ENV } from '../shared/constants';
 
 const parentPort = process.parentPort;
@@ -56,6 +57,11 @@ const core = createHostCore({
           request: electronNet.request.bind(electronNet) as unknown as NetLike['request'],
           isOnline: () => electronNet.isOnline(),
           // Typed against Electron's own declaration, so a changed shape fails the build instead of the lookup.
+          ...(typeof electronNet.resolveHost === 'function' ? { resolveHost: (host: string) => electronNet.resolveHost(host) } : {}),
+        }),
+        imageTransport: createNetImageTransport({
+          request: electronNet.request.bind(electronNet) as unknown as ImageNetLike['request'],
+          isOnline: () => electronNet.isOnline(),
           ...(typeof electronNet.resolveHost === 'function' ? { resolveHost: (host: string) => electronNet.resolveHost(host) } : {}),
         }),
       }

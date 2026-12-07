@@ -113,7 +113,7 @@ export function createRemoteImageBackstop(o: RemoteImageBackstopOptions = {}): R
     return key !== null && redirects.has(key);
   };
   const release = () => {
-    for (const w of [...waiting]) {
+    for (const w of waiting) {
       if (!allowedNow(w.request)) continue;
       waiting.delete(w);
       clear(w.timer);

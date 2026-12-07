@@ -24,7 +24,7 @@ import { remoteImageGate } from '../../../components/remoteImages';
  *   the page editor refreshes the image when the preview changes).
  * - Images from other websites (Q-28, NFR-08): the page's gate from `components/remoteImages.ts`, shared with Read
  *   mode, the preview and diffs (setting "Images from other websites"; `usePageEditor` refreshes the images when it
- *   changes).
+ *   changes). "Download into repo" (F15) through `pages.downloadImage`, which stores the copy as an asset of the page.
  * - Trusted renderer HTML through the `gitedit-html` Trusted Types policy; Copy through `system.copyText`.
  */
 export function createPageEditorHost(services: AppServices, path: RepoPath): EditorHost {
@@ -76,6 +76,11 @@ export function createPageEditorHost(services: AppServices, path: RepoPath): Edi
     },
     assetUrl: (p) => (isPlainDiagramPath(p) ? plainDiagramUrl(services, p) : services.pages.assetUrl(p)),
     remoteImages: () => remoteImageGate(services, path),
+    // "Download into repo" (F15): the copy is stored like a picked file; the editor points the page at it.
+    async downloadImage(url, o) {
+      const { link } = await services.pages.downloadImage(path, url, { alt: o.alt });
+      return { src: link };
+    },
     trustedHtml: (html) => trustedHtml(html),
     copyText: (text) => services.system.copyText(text),
   };

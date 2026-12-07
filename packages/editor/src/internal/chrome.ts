@@ -4,11 +4,11 @@ import type { EditorView } from 'prosemirror-view';
 import { NODE } from '@gitedit/md-bridge';
 import type { BlockType, EditorCommand, EditorMode, EditorSelectionAction, FindController, MarkType, SlashItem, TableOp } from '../types';
 import { activeMarks, blockTypeAt, linkAt, topLevelAt } from './commands';
-import type { EditorContext } from './context';
+import { remoteImageHost, remoteImageUrl, type EditorContext } from './context';
 import { MOD_LABEL, clamp, h, icon, kbd, putPreview, type IconName } from './dom';
 import { languageIndex, languageList, matchLanguages } from './cm';
 import { getSlash, slashColumns, slashMeta } from './slash';
-import { imgTagAttrs, imgTagSource, setImgAttr } from './nodeviews';
+import { imgTagAttrs, imgTagSource, pointImagesAt, setImgAttr } from './nodeviews';
 
 /**
  * The editor chrome of Edit.md (FR-EDIT-05, 09, 10, 17, 18): floating selection toolbar (roving tabindex), block
@@ -1223,10 +1223,66 @@ export class Chrome {
           'Original size',
         )
       : null;
-    this.#alt.el.replaceChildren(h('label', { class: 'ge-ed-picker__label' }, 'Alt text'), input, ...(reset ? [reset] : []));
+    // An image from another website can be downloaded into the repository (F15, FR-ASSET-01).
+    const src = attrs ? (attrs.src ?? '') : String(node.attrs['src'] ?? '');
+    const web = this.host.ctx.host.downloadImage ? remoteImageUrl(src, view.dom.ownerDocument.baseURI, attrs === null) : null;
+    const download = web !== null && web !== 'invalid' ? this.#downloadSection(view, web.url, () => input.value, commit) : null;
+    this.#alt.el.replaceChildren(h('label', { class: 'ge-ed-picker__label' }, 'Alt text'), input, ...(reset ? [reset] : []), ...(download ? [download] : []));
     const dom = view.nodeDOM(pos) as HTMLElement | null;
     this.#alt.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), { width: 300, onClose: () => view.focus() });
     input.focus();
+  }
+
+  /**
+   * "Download into repo" in the image popover (F15): the host stores a copy of the image at `url` in the repository,
+   * then every image of the page that loads `url` points at the copy (one undo step) and the popover closes, keeping
+   * alt text typed meanwhile. A failure shows under the button, which can be pressed again.
+   */
+  #downloadSection(view: EditorView, url: string, alt: () => string, commit: () => void): HTMLElement {
+    const ctx = this.host.ctx;
+    const host = remoteImageHost(url);
+    const label = 'Download into repo';
+    const error = h('div', { class: 'ge-ed-altpop__error', role: 'alert' });
+    const text = h('span', null, label);
+    const button = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ge-ed-btn ge-ed-btn--sm ge-ed-altpop__download',
+        title: `Press to save a copy of this image from ${host} in the repository and use it`,
+      },
+      icon('download', 13),
+      text,
+    );
+    button.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (button.disabled || !ctx.host.downloadImage || ctx.readOnly()) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      text.textContent = 'Downloading…';
+      error.textContent = '';
+      const done = () => {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        text.textContent = label;
+      };
+      ctx.host.downloadImage(url, { alt: alt() }).then(
+        ({ src }) => {
+          done();
+          if (view.isDestroyed || ctx.readOnly()) return;
+          const tr = pointImagesAt(view.state, url, src, view.dom.ownerDocument.baseURI);
+          if (tr) view.dispatch(tr);
+          ctx.announce(`Downloaded the image from ${host} into the repository`);
+          if (this.#alt.isOpen && this.#alt.el.contains(button)) commit();
+        },
+        (err: unknown) => {
+          done();
+          error.textContent = `Could not download the image: ${err instanceof Error ? err.message : String(err)}`;
+          ctx.emit({ type: 'error', message: error.textContent });
+        },
+      );
+    });
+    return h('div', { class: 'ge-ed-altpop__remote' }, h('span', { class: 'ge-ed-picker__label' }, `Image from ${host}`), button, error);
   }
 
   // ---------------------------------------------------------------------------------------------- find

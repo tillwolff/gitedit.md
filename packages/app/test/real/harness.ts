@@ -52,6 +52,13 @@ export interface MemoryHost {
   changeGitProgram(state: HostGitProgram): HostGitProgram;
 }
 
+/** A 1×1 PNG: what the memory host's `downloadImage` returns. */
+export const TINY_PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
+  0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d,
+  0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+]);
+
 /** The git the memory host finds automatically. */
 export const FOUND_GIT: HostGitProgram = { inUse: { path: '/usr/bin/git', version: '2.52.0', source: 'found', supported: true }, chosenPath: null };
 
@@ -238,6 +245,12 @@ export async function createMemoryHost(files: Readonly<Record<RelPath, string | 
       const kept = urls.filter((u) => !lo.ignoreDomains.some((d) => hostOf(u) === d || hostOf(u).endsWith(`.${d}`)));
       emit('task-progress', { taskId, phase: 'links', completed: kept.length, total: kept.length, fraction: 1 });
       return kept.map((url) => ({ url, status: 'ok' as const, ...externalLinks.get(url), checkedAt }));
+    },
+    async downloadImage(url) {
+      calls.push(`download-image ${url}`);
+      if (url.includes('missing')) throw new GitEditError('NETWORK', 'cdn.example answered with status 404.');
+      const name = new URL(url).pathname.split('/').pop() || 'image';
+      return { bytes: TINY_PNG.slice(), mime: 'image/png', fileName: name.replace(/\.[a-z0-9]{1,5}$/i, '') + '.png', url };
     },
   };
 

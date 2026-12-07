@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { EditorController } from '@gitedit/editor';
 import { ServicesProvider } from '../services/context';
@@ -215,5 +215,17 @@ describe('Edit (the editor’s image node view)', { timeout: 20_000 }, () => {
     expect(document.querySelectorAll('.ge-ed-img--waiting')).toHaveLength(2);
     await act(() => services.settings.update({ remoteImages: 'load' }));
     expect(editorImgs().slice(0, 2)).toEqual([LOGO, BADGE]);
+  });
+
+  it('"Download into repo" in the image popover stores a copy as an asset and points the page at it (F15)', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const ctl = await mountEdit(services);
+    const logo = document.querySelector<HTMLElement>('.ge-ed-img')!;
+    fireEvent.dblClick(logo.querySelector('img')!);
+    const dialog = await screen.findByRole('dialog', { name: 'Image' });
+    expect(within(dialog).getByText('Image from cdn.example')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download into repo' }));
+    await waitFor(() => expect(ctl.document.text).toBe(TEXT.replace(LOGO, 'deploy.assets/logo.png')));
+    expect(editorImgs()[0]).not.toBe(LOGO);
   });
 });

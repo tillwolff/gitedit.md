@@ -472,6 +472,10 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         fileInfo: fileInfoOf(rev.encoding),
       };
     },
+    async downloadImage() {
+      // Composed in index.ts: needs the workspace service's asset plan (F15).
+      throw new GitEditError('INTERNAL', 'downloadImage is wired by createRealServices.');
+    },
     async restoreRevision() {
       // Replaced in createRealServices: restore is a planned WorkspaceEdit (preview, undo) through the workspace service.
       throw new GitEditError('INTERNAL', 'restoreRevision is wired by createRealServices.');

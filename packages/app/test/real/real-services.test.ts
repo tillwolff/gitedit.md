@@ -884,6 +884,21 @@ describe('full-text search (FR-SRCH-01)', () => {
   });
 });
 
+describe('"Download into repo" (F15, FR-ASSET-01)', () => {
+  it('fetches the image in the host and stores it as an asset of the page, undoably', async () => {
+    const { h } = await openRepo();
+    const page = 'docs/guides/deploy.md';
+    const r = await h.services.pages.downloadImage(page, 'https://cdn.example/brand/logo.svg?v=2', { alt: 'Logo' });
+    expect(h.host.calls).toContain('download-image https://cdn.example/brand/logo.svg?v=2');
+    expect(r.path).toMatch(/^docs\/guides\/.*logo\.png$/);
+    expect(r.link).toMatch(/logo\.png$/);
+    expect(r.link.startsWith('docs/')).toBe(false);
+    expect(h.host.fs.readText(r.path)).not.toBeNull();
+    // A failure in the host stores nothing.
+    await expect(h.services.pages.downloadImage(page, 'https://cdn.example/missing.png')).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+});
+
 describe('shell services', () => {
   it('settings persist and drive the theme', async () => {
     const h = await harness();
