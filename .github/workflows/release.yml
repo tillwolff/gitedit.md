@@ -13,6 +13,8 @@
 #      signing (SignPath) will go between this and the next job.
 #   4. Publish: `pnpm ship --from` uploads the installers to the bucket, deploys the website and smoke-tests it.
 #   5. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
+#   Beside them, the Microsoft Store packages (D-53): built on Windows from the release commit and kept as a workflow
+#   artifact for the upload in Partner Center. No secrets; the release does not wait for them.
 #
 # The deploy key (secret RELEASE_DEPLOY_KEY) may push to stable, beta and develop and create release tags without a
 # pull request, but no ruleset lets it delete or force-push a branch or move a tag (D-50). It is only used in the
@@ -137,6 +139,27 @@ jobs:
         with:
           name: installers-production-${{ needs.commit.outputs.version }}
           path: ship-out/
+          if-no-files-found: error
+          retention-days: 30
+
+  store:
+    name: Build the Microsoft Store packages
+    needs: commit
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build:store --out store-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: microsoft-store-${{ needs.commit.outputs.version }}
+          path: store-out/
           if-no-files-found: error
           retention-days: 30
 

@@ -70,6 +70,11 @@ describe('Settings model: the Updates status line (D-35)', () => {
     expect(line({ error, available: offered, phase: 'ready' })).toEqual({ kind: 'warning', text: 'Version 0.9.0 could not be installed. No connection.' });
     expect(line({ supported: false, unsupportedReason: 'dev' }).text).toBe('This is a development build. Only the installed app updates itself.');
     expect(line({ supported: false, unsupportedReason: 'not-installed' }).kind).toBe('warning');
+    // A Microsoft Store copy is not a problem: the Store updates it (D-53).
+    expect(line({ supported: false, unsupportedReason: 'store' })).toEqual({
+      kind: 'ok',
+      text: 'Installed from the Microsoft Store, which keeps GitEdit up to date.',
+    });
     expect(line({ supported: false, unsupportedReason: 'unsigned' }).text).toBe(
       'GitEdit cannot update itself on macOS yet. Download new versions from the website.',
     );

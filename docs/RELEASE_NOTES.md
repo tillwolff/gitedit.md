@@ -19,6 +19,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Improved
+
+- **Settings › AI** has **Report an AI answer**: if the agent writes something harmful or inappropriate, write to the
+  GitEdit.md team from there.
+
 ## 0.12.0 (2026-12-06)
 
 ### Improved

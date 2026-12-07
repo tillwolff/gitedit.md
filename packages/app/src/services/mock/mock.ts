@@ -200,7 +200,8 @@ export interface MockOptions {
    * `downloading` (0.9.0 at 40 %), `ready` (0.9.0 downloaded: the status bar offers it), `error` (the last check found
    * no connection), `not-installed` (a copy that cannot update itself), `password` (`ready` on Linux, where installing
    * asks for the password), `beta` (GitEdit.md Beta 0.11.0-beta.2 with 0.11.0-beta.3 downloaded, D-41), `blocked` (the
-   * network changed the download of 0.9.0, so Settings offers its installer on the website).
+   * network changed the download of 0.9.0, so Settings offers its installer on the website), `store` (installed from
+   * the Microsoft Store, which updates it, D-53).
    */
   readonly updates?: MockUpdateSeed;
   /** Hunspell data replacing the built-in test dictionaries of the checks, by catalogue tag (`en-US`); tests only. */
@@ -280,7 +281,7 @@ export interface MockControls {
 export type MockAppServices = AppServices & { readonly mock: MockControls };
 
 /** See {@link MockOptions.updates}. */
-export type MockUpdateSeed = 'up-to-date' | 'downloading' | 'ready' | 'error' | 'not-installed' | 'password' | 'beta' | 'blocked';
+export type MockUpdateSeed = 'up-to-date' | 'downloading' | 'ready' | 'error' | 'not-installed' | 'password' | 'beta' | 'blocked' | 'store';
 
 /** See {@link MockOptions.gitProgram}. */
 export type MockGitProgramSeed = 'found' | 'chosen' | 'chosen-unusable' | 'too-old' | 'missing';
@@ -525,14 +526,14 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   const ready = updateSeed === 'ready' || updateSeed === 'password' || beta;
   const hourAgo = new Date(now().getTime() - 60 * 60_000).toISOString();
   const updates = new ValueStore<UpdateView | null>({
-    supported: updateSeed !== 'not-installed',
-    unsupportedReason: updateSeed === 'not-installed' ? 'not-installed' : null,
+    supported: updateSeed !== 'not-installed' && updateSeed !== 'store',
+    unsupportedReason: updateSeed === 'not-installed' || updateSeed === 'store' ? updateSeed : null,
     currentVersion: beta ? '0.11.0-beta.2' : '0.8.0',
     automatic: true,
     phase: updateSeed === 'downloading' ? 'downloading' : ready ? 'ready' : 'idle',
     available: updateSeed === 'downloading' || updateSeed === 'blocked' || ready ? offered : null,
     progress: updateSeed === 'downloading' ? { received: Math.ceil(offered.size * 0.4), total: offered.size } : null,
-    lastCheckedAt: updateSeed === 'not-installed' ? null : hourAgo,
+    lastCheckedAt: updateSeed === 'not-installed' || updateSeed === 'store' ? null : hourAgo,
     error:
       updateSeed === 'error'
         ? { code: 'NETWORK', message: 'Checking for updates failed. Check the connection and try again.' }

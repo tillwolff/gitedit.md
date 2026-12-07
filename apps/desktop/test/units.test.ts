@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -26,8 +27,8 @@ import { HOST_SCHEMA, validateHostCall } from '../src/host/validate';
 import { askpassInvocation, runAskpassClient } from '../src/main/askpass-client';
 import { createRepositoryFolderGrants } from '../src/main/folder-grants';
 import { createRecentRepositoryStore } from '../src/main/recent';
-import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, WEBSITE_URL } from '../src/shared/constants';
-import { builderConfig, PRODUCT_NAMES, updateInfoFiles } from '../scripts/release-channels.mjs';
+import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, STORE_APP_USER_MODEL_ID, WEBSITE_URL } from '../src/shared/constants';
+import { builderConfig, PRODUCT_NAMES, STORE_IDENTITY, storeConfig, updateInfoFiles } from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
 /** What installer.nsh adds to electron-builder's finish page for the privacy policy (the update check, D-35). */
@@ -602,6 +603,56 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
       expect([...dark.matchAll(/<path fill="(#[0-9A-F]{6})"/g)].map((m) => m[1]).slice(0, 2)).toEqual(['#0A0A0A', '#FFFFFF']);
       for (const file of ['icon.ico', 'icon.png']) await readFile(new URL(`../build/${dir}/${file}`, import.meta.url));
     }
+  });
+
+  it('builds the Microsoft Store package as GitEdit.md with the identity Partner Center reserved and no update feed (D-53)', async () => {
+    const store = storeConfig();
+    expect(store.appId).toBe(APP_ID);
+    // The Store updates the app: no app-update.yml, so electron-updater stays off in it.
+    expect(store.publish).toBeNull();
+    expect(store.appx).toMatchObject({
+      identityName: 'TillWolff.GitEdit.md',
+      publisher: 'CN=52246906-DF92-4D1E-8BD7-DC653EBBE851',
+      publisherDisplayName: 'Till Wolff',
+      displayName: PRODUCT_NAMES.production,
+      artifactName: 'GitEdit.md-Store-${arch}.${ext}',
+    });
+    expect(STORE_IDENTITY.storeId).toMatch(/^9[A-Z0-9]{11}$/);
+    // electron-builder: letters and digits, each dot-separated part starting with a letter.
+    expect(store.appx.applicationId).toMatch(/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/);
+  });
+
+  it('sets the AppUserModelID Windows gives the Store package: its family name and application ID (D-53)', () => {
+    // The publisher ID in a package family name: the first 8 bytes of SHA-256 over the UTF-16LE publisher, as 13
+    // characters of Windows' base32 alphabet.
+    const hash = createHash('sha256').update(Buffer.from(STORE_IDENTITY.publisher, 'utf16le')).digest().subarray(0, 8);
+    const bits = [...hash].map((b) => b.toString(2).padStart(8, '0')).join('') + '0';
+    const alphabet = '0123456789abcdefghjkmnpqrstvwxyz';
+    const publisherId = Array.from({ length: 13 }, (_, i) => alphabet[Number.parseInt(bits.slice(i * 5, i * 5 + 5), 2)]).join('');
+    expect(STORE_APP_USER_MODEL_ID).toBe(`${STORE_IDENTITY.identityName}_${publisherId}!${storeConfig().appx.applicationId}`);
+  });
+
+  it('gives the Store package its logos and the small icon for light and dark taskbars (build/appx/, from build/icons.mjs, D-53)', async () => {
+    const iconsModule: string = '../build/icons.mjs';
+    const { storeAssets } = (await import(iconsModule)) as { storeAssets: () => { name: string; width: number; height: number }[] };
+    const assets = storeAssets();
+    // Every logo the package's manifest names, at the scales and target sizes electron-builder hands to makepri.
+    for (const logo of ['StoreLogo', 'Square44x44Logo', 'Square150x150Logo', 'Wide310x150Logo'])
+      expect({ logo, scales: assets.filter((a) => a.name.startsWith(`${logo}.scale-`)).length }).toEqual({ logo, scales: 3 });
+    for (const size of [16, 24, 32, 48, 256])
+      for (const form of ['', '_altform-unplated', '_altform-lightunplated'])
+        expect(assets.some((a) => a.name === `Square44x44Logo.targetsize-${size}${form}.png`)).toBe(true);
+    for (const { name, width, height } of assets) {
+      const png = await readFile(new URL(`../build/appx/${name}`, import.meta.url));
+      // PNG signature, then the IHDR chunk's width and height.
+      expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
+      expect({ name, size: [png.readUInt32BE(16), png.readUInt32BE(20)] }).toEqual({ name, size: [width, height] });
+    }
+    expect(fs.readdirSync(new URL('../build/appx/', import.meta.url)).sort()).toEqual(assets.map((a) => a.name).sort());
+    // On a dark taskbar the inverted page, on a light one the black page.
+    const dark = await readFile(new URL('../build/appx/Square44x44Logo.targetsize-32_altform-unplated.png', import.meta.url));
+    const light = await readFile(new URL('../build/appx/Square44x44Logo.targetsize-32_altform-lightunplated.png', import.meta.url));
+    expect(dark.equals(light)).toBe(false);
   });
 
   it('draws the app icon in @gitedit/ui with the same paths as build/icons.mjs (D-51)', async () => {

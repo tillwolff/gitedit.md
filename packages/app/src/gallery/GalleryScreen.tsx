@@ -269,6 +269,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&updates=not-installed',
   },
   {
+    board: 'SettingsUpdatesStore',
+    title: 'Settings · Updates · from the Microsoft Store',
+    location: { route: { screen: 'settings', section: 'updates' }, overlay: null },
+    search: 'latency=0&updates=store',
+  },
+  {
     board: 'SettingsUpdatesBeta',
     title: 'Settings · Updates · GitEdit.md Beta',
     location: { route: { screen: 'settings', section: 'updates' }, overlay: null },
