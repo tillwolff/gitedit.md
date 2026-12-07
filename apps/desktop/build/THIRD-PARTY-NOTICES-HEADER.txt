@@ -10,6 +10,7 @@ Files in this folder that are not repeated below:
   dictionary-en.txt       the built-in English (US) spelling dictionary (dictionary-en 4.0.0, made from SCOWL;
                           MIT AND BSD-style terms)
   THIRD-PARTY-MCP.txt     what the MCP server SDK bundles inside its own files
+  git.txt                 git's licence, the GNU General Public License, version 2 (see "git" below)
   <package>.txt           the licences of the AI and file viewer libraries, one file each
 
 draw.io
@@ -43,3 +44,21 @@ libavoid (LGPL-2.1)
   GITEDIT_LIBAVOID to that script's path and run `pnpm build:installer` (on Linux and macOS:
   `GITEDIT_LIBAVOID=/path/to/libavoid.js pnpm build:installer`). The build puts your script in place of JGraph's in
   both files above. CONTRIBUTING.md lists what the build needs.
+
+git (GPL-2.0)
+  GitEdit.md ships git 2.56.1 in the folder `git` next to this one (resources/git), used only when the computer has no
+  git 2.39 or newer installed. It is dugite-native v2.56.1 by GitHub (https://github.com/desktop/dugite-native), shipped
+  unmodified. git is licensed under the GNU General Public License, version 2 (git.txt in this folder). On Windows it is
+  Git for Windows' minimal build, with Git LFS (MIT), Git Credential Manager (MIT) and the tools git runs (MSYS2
+  runtime, sh, OpenSSH, curl, OpenSSL and more, each under its own licence); git/etc/package-versions.txt lists every
+  package and version, and git/LICENSE.txt, git/ucrt64/share/licenses, git/usr/share/licenses and
+  git/ucrt64/doc/git-credential-manager hold their licence texts (git/clangarm64 instead of git/ucrt64 on Arm).
+
+  Where to get the source code:
+    git                               https://github.com/git/git, tag v2.56.1
+    Git for Windows (Windows build)   https://github.com/git-for-windows/git, tag v2.56.1.windows.1, and the package
+                                      sources in https://github.com/git-for-windows/MINGW-packages and
+                                      https://github.com/git-for-windows/MSYS2-packages
+    dugite-native (how it is built)   https://github.com/desktop/dugite-native/releases/tag/v2.56.1
+    Git LFS                           https://github.com/git-lfs/git-lfs
+    Git Credential Manager            https://github.com/git-ecosystem/git-credential-manager
