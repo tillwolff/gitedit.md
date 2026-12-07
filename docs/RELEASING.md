@@ -58,8 +58,9 @@ production release.
    "Ready for beta" turns green when both passed.
 2. **Merge.** Once "Ready for beta" is green, the owner merges with Merge pull request (the `beta` checks ruleset
    keeps the button disabled until then). The Beta release workflow (`beta.yml`) computes the next beta version from
-   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release
-   and tags the merge commit `v<version>`. A beta has no version commit and no release notes.
+   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, waits until the owner has signed the
+   installer (see "Signing a release"), publishes it like a production release and tags the merge commit
+   `v<version>`. A beta has no version commit and no release notes.
 
 ## How a production release runs
 
@@ -83,9 +84,38 @@ production release.
       it is a merge of the branch's tip and the release that matches git's own merge, the release notes aside (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
    3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
       artifact;
-   4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
-   5. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
-3. **Check** the run under Actions, the website and the GitHub Release.
+   4. waits until the owner has signed the installer, then checks the signature (see "Signing a release");
+   5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
+   6. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
+3. **Sign** the installer when the run waits for it (see "Signing a release").
+4. **Check** the run under Actions, the website and the GitHub Release.
+
+## Signing a release
+
+The Windows installers are signed with the owner's Certum open source code signing certificate (D-52). Its key stays
+in Certum's cloud (SimplySign) and every use needs a code from the SimplySign phone app, so a release cannot sign by
+itself: after the build, the Sign job "Wait for the signed installer" (`.github/workflows/sign.yml`) waits up to 4
+hours for the owner.
+
+**Each release:** when the run shows "Waiting for the signed installers", on the signing PC:
+
+1. Log in to SimplySign Desktop with the code from the phone app.
+2. In the repository checkout (`git pull` first, so `pnpm sign:release` is current), run `pnpm sign:release`. It
+   finds the waiting run, downloads its installers, shows channel, version and commit, and signs after you type
+   `sign`: signtool with the certificate, timestamped by Certum, then `signtool verify` and a check that nothing but
+   the signature changed. It uploads the signed installers as a draft release `signing-<run id>`.
+3. The waiting job takes them and deletes the draft. "Check the signature" (on Windows) checks again that each signed
+   installer is the built one plus a valid, timestamped signature by "Open Source Developer, Till Wolff"; only then
+   does the publish job get them.
+
+`--run <id>` picks a run when several wait, `--thumbprint <sha1>` picks the certificate by thumbprint, `--dry-run`
+does everything but signing and uploading.
+
+**Setup of the signing PC (once):** Windows, the repository cloned with `pnpm install` done, the GitHub CLI logged in
+as the owner (`gh auth login`), the Windows SDK's signing tools (Visual Studio Installer or the Windows SDK installer,
+feature "Windows SDK Signing Tools for Desktop Apps"; `pnpm sign:release` finds `signtool.exe` there), and Certum's
+SimplySign phone app and SimplySign Desktop with the certificate activated. The certificate appears in the Windows
+certificate store while SimplySign Desktop is logged in. Check with `pnpm sign:release --dry-run` while a run waits.
 
 Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
 a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
@@ -100,6 +130,7 @@ then.
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
 
 The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `build-installer.mjs`,
@@ -162,6 +193,9 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
   `stable` into `beta` and `develop`.
 
+`pnpm ship` from a machine publishes unsigned installers. Once a signed version is out, use it only in an emergency:
+installed apps still accept an unsigned update, but Windows warns before running the installer.
+
 A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
 `stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because
 the owner may bypass its pull request rule only through a pull request (D-50). Set both back to Active right after.
@@ -191,6 +225,12 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.
+- **"Wait for the signed installer" timed out** (4 hours): re-run the failed jobs and sign then. A draft
+  `signing-<run id>` left over from an earlier try is replaced by `pnpm sign:release`.
+- **"Check the signature" fails:** the signed file is not the built installer plus a signature, or Windows does not
+  accept the signature (expired certificate, no timestamp, another signer). Read the job's error and fix the cause,
+  then re-run the Wait job (its menu › Re-run job, which runs the check after it again; re-running only the check
+  takes the same files) and sign again.
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
