@@ -79,6 +79,11 @@ export function usesAppWindowFrame(os: 'win' | 'mac' | 'linux' | 'other'): boole
 }
 /** Main → host: the app version (the MCP endpoint file and server info). */
 export const APP_VERSION_ENV = 'GITEDIT_APP_VERSION';
+/**
+ * Main → host: the folder of the git that ships with the app (dugite-native, Q-02): `<resources>/git` when installed,
+ * `dist/git/<os>-<arch>` in a development build (`hostEnv`).
+ */
+export const BUNDLED_GIT_ENV = 'GITEDIT_BUNDLED_GIT';
 /** The argument AI tools start this program with to reach the running app over MCP (FR-AI-35). */
 export const ARG_MCP = '--mcp';
 

@@ -1,7 +1,7 @@
 import { GitEditError, isGitEditError, runTask, type FileSystem, type OsId, type ProcessRunner, type Task, type Watcher } from '@gitedit/platform';
 import type { GitEngine, Repo } from '../repo';
 import type { GitCapabilities, GitInstallation, RepoLocation } from '../types';
-import { cliCapabilities, gitFeatures, probeGitInstallation, type ProbedGit } from './discovery';
+import { cliCapabilities, gitEnv, gitFeatures, isBundledGit, probeGitInstallation, type BundledGit, type ProbedGit } from './discovery';
 import { gitFailure } from './errors';
 import { GitExecutor } from './exec';
 import { parseProgressLine } from './parsers';
@@ -29,8 +29,11 @@ export interface CliGitEngineOptions {
   readonly watcher?: Watcher;
   /** Path from user settings (takes precedence). */
   readonly gitPath?: string;
-  /** Bundled dugite-native git, used when no system git ≥ 2.39 is found (Q-02). Not shipped yet (deferred). */
-  readonly bundledGitPath?: string;
+  /**
+   * The git that ships with the app (dugite-native, Q-02), tried after every installed git; see `bundledGitLayout`.
+   * Pass it to every engine, also one given the bundled path as `gitPath`: its calls need its environment.
+   */
+  readonly bundledGit?: BundledGit;
   /** Extra environment (askpass bridge: `GIT_ASKPASS`, `SSH_ASKPASS`, `GITEDIT_ASKPASS_PIPE`, ...; see `askpassEnv`). */
   readonly env?: Readonly<Record<string, string>>;
   /** Called for every git invocation (debug log; args only, never env). */
@@ -79,7 +82,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     probed ??= probeGitInstallation({
       runner: options.runner,
       ...(options.gitPath ? { gitPath: options.gitPath } : {}),
-      ...(options.bundledGitPath ? { bundledGitPath: options.bundledGitPath } : {}),
+      ...(options.bundledGit ? { bundledGit: options.bundledGit } : {}),
       ...(options.os ? { os: options.os } : {}),
       ...(options.env ? { env: options.env } : {}),
       ...(options.wellKnownPaths ? { wellKnown: options.wellKnownPaths } : {}),
@@ -102,15 +105,17 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     return { git, exec: makeExec(git.path) };
   };
 
-  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>) =>
-    new GitExecutor({
+  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>) => {
+    const env = isBundledGit(gitPath, options.bundledGit) ? gitEnv(options.bundledGit, options.env) : options.env;
+    return new GitExecutor({
       runner: options.runner,
       gitPath,
-      ...(options.env ? { env: options.env } : {}),
+      ...(env ? { env } : {}),
       ...(options.trace ? { trace: options.trace } : {}),
       ...(options.lockRetryDelaysMs ? { lockRetryDelaysMs: options.lockRetryDelaysMs } : {}),
       ...(lockReleased ? { lockReleased } : {}),
     });
+  };
 
   const capabilities = (): Promise<GitCapabilities> => {
     caps ??= (async () => {

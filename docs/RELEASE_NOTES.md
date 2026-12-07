@@ -19,6 +19,12 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### New
+
+- GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
+  so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
+  one is in use.
+
 ### Improved
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they

@@ -3,7 +3,7 @@ import type { Attribution } from './types';
 
 /**
  * The credits Help / About shows (`AppInfoService.attributions`), the same for the real and the mock services: the
- * GitHub Copilot icon, the Lucide icons, the bundled diagram editor and the AI's draw.io knowledge, the built-in
+ * GitHub Copilot icon, the Lucide icons, the bundled diagram editor and the AI's draw.io knowledge, the bundled git, the built-in
  * English (US) dictionary and the file viewers. The marks' notices are also in apps/desktop/build/ATTRIBUTION.txt.
  */
 export function appAttributions(): Attribution[] {
@@ -36,6 +36,14 @@ export function appAttributions(): Attribution[] {
       text: "The AI's draw.io references, XML rules and diagram repairs come from draw.io's MCP servers (jgraph/drawio-mcp) by JGraph Ltd, modified for GitEdit.md. The licence text ships with the bundled diagram editor.",
       license: 'Apache-2.0',
       url: 'https://github.com/jgraph/drawio-mcp/blob/main/LICENSE',
+    },
+    // The git that ships with the desktop app (Q-02, F6; apps/desktop/bundled-git.json): GPL-2.0, whose notices say
+    // where its source code is. A test in apps/desktop keeps the version in step with the pin.
+    {
+      subject: 'Git',
+      text: 'Git 2.56.1 ships with the app (dugite-native by GitHub, unmodified; on Windows Git for Windows with Git LFS and Git Credential Manager) and is used when no git 2.39 or newer is installed. THIRD-PARTY-NOTICES.txt says where its source code is.',
+      license: 'GPL-2.0',
+      url: 'https://github.com/git/git/blob/v2.56.1/COPYING',
     },
     ...spellingAttributions(),
     ...viewerAttributions(),

@@ -14,12 +14,16 @@ import {
 } from '@gitedit/platform';
 import { createRpc, createPingHandler, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import {
+  bundledGitLayout,
   checkChosenGit,
   createCliGitEngine,
   GIT_SCRUBBED_ENV,
   GIT_STABLE_ENV,
+  gitEnv,
+  isBundledGit,
   parseGitHubRemote,
   type AskpassCallbacks,
+  type BundledGit,
   type CliGitEngine,
   type CliRepo,
   type GitCapabilities,
@@ -108,6 +112,12 @@ export interface HostCoreOptions {
    * the renderer's `settings.gitPath` is never used (it could name any program).
    */
   readonly gitPath?: string;
+  /**
+   * Folder of the git that ships with the app (dugite-native, Q-02): `<resources>/git` in an installed app,
+   * `dist/git/<os>-<arch>` after `stage-native.mjs` in a development build. Used only when no installed git >= 2.39
+   * is found; ignored when it holds no git for this OS and architecture.
+   */
+  readonly bundledGitDir?: string;
   /** Overrides the trash port (default: ask the main connection's `trashItem`). */
   readonly trash?: (absPath: string) => Promise<void>;
   /** Askpass bridge; `false` disables it (missing credentials then fail with `AUTH_REQUIRED`). */
@@ -344,6 +354,22 @@ class Cursors {
   }
 }
 
+/**
+ * The git that ships with the app in `dir` (Q-02), when there is one for this OS and architecture: `null` without a
+ * folder (development builds that did not stage it, tests) or when its executable is missing.
+ */
+export async function findBundledGit(dir: string | undefined, os: OsId, log: (message: string, err?: unknown) => void): Promise<BundledGit | null> {
+  if (!dir) return null;
+  const layout = bundledGitLayout(dir, os, process.arch, process.env);
+  if (!layout) return null;
+  try {
+    if ((await stat(layout.path)).isFile()) return layout;
+  } catch (err) {
+    log(`the git that ships with the app is missing (${layout.path}); only an installed git can be used`, err);
+  }
+  return null;
+}
+
 export function createHostCore(o: HostCoreOptions): HostCore {
   const log = o.log ?? ((m: string, e?: unknown) => console.error(`[host] ${m}`, e ?? ''));
   /** The GitHub account main handed over (FR-REPO-03); `null` while signed out. */
@@ -402,6 +428,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         cwd: root,
         // No global pathspec settings: `git check-ignore` refuses them (exit 128), and AI reads no file git could not check.
         env: {
+          ...bundledEnvFor(g.path),
           GIT_TERMINAL_PROMPT: '0',
           LANGUAGE: 'C',
           LC_ALL: 'C',
@@ -453,6 +480,11 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   let baseEnv: Readonly<Record<string, string>> | undefined;
   /** The git program chosen in Settings (host store); `null` = found automatically. */
   let chosen: ChosenGit | null = null;
+  /** The git that ships with the app, when this build has one (`bundledGitDir`). */
+  let bundledGit: BundledGit | null = null;
+  /** The environment the git at `path` needs: the bundled git's own (its exec path, system config, certificates), else none. */
+  const bundledEnvFor = (path: string): Readonly<Record<string, string>> | undefined =>
+    isBundledGit(path, bundledGit ?? undefined) ? gitEnv(bundledGit ?? undefined, undefined) : undefined;
   /** Bumped when the git program changes; repositories opened with an older one switch at their next call. */
   let generation = 0;
   /** Git program changes run one after the other. */
@@ -641,7 +673,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     let base: RejectPlace | null = null;
     try {
       const g = await (await engine()).probe();
-      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...baseEnv, ...GIT_STABLE_ENV } };
+      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...bundledEnvFor(g.path), ...baseEnv, ...GIT_STABLE_ENV } };
     } catch (err) {
       log('git is not available; its credential helpers cannot forget the GitHub sign-in in the user-data folder', err);
     }
@@ -692,6 +724,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       markers,
       stashConflicts,
       ...(gitPath ? { gitPath } : {}),
+      ...(bundledGit ? { bundledGit } : {}),
       ...(env ? { env } : {}),
       ...(o.catFileIdleMs !== undefined ? { catFileIdleMs: o.catFileIdleMs } : {}),
     });
@@ -711,6 +744,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       return NO_HANDED;
     });
     for (const id of handedNote.pending) handedEarlier.add(id);
+    bundledGit = await findBundledGit(o.bundledGitDir, os, log);
     if (o.askpass !== false && o.askpass) {
       try {
         askpass = await startAskpassServer({ dir: join(o.userDataDir, 'askpass'), nodePath: o.askpass.nodePath, log: (m) => log(m) });
@@ -743,7 +777,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     const { eng, chosenPath } = await current();
     try {
       const g = await eng.probe();
-      const source = g.source === 'bundled' ? 'bundled' : g.source === 'settings' && g.path === chosenPath ? 'chosen' : 'found';
+      // The one chosen in Settings stays "chosen" also when it is the bundled git (which then runs with its environment).
+      const source = chosenPath !== null && g.path === chosenPath ? 'chosen' : g.source === 'bundled' ? 'bundled' : 'found';
       return { inUse: { path: g.path, version: g.version, source, supported: g.supported }, chosenPath };
     } catch (err) {
       if (isGitEditError(err, 'GIT_NOT_FOUND')) return { inUse: null, chosenPath };
@@ -1023,7 +1058,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       const g = await eng.probe();
       const r = await runner.run(g.path, ['-C', repository.root, 'config', '--get', 'remote.origin.url'], {
         cwd: repository.root,
-        env: { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
+        env: { ...bundledEnvFor(g.path), GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
         timeoutMs: 10_000,
       });
       originUrl = r.exitCode === 0 ? new TextDecoder().decode(r.stdout).trim() || null : null;

@@ -202,6 +202,19 @@ package left outside a bundle would only fail there, e.g. at the first GitHub Co
 launches Electron with the vendored draw.io folder (`GITEDIT_DEV_DRAWIO_DIR`). `scripts/stage-native.mjs` copies `@parcel/watcher`'s prebuilt platform packages, x64 and arm64 (pnpm installs both through `supportedArchitectures`; the script fails when one is missing) (pnpm keeps them out
 of electron-builder's reach) to `dist/native/node_modules` for packaging.
 
+**The bundled git (Q-02, F6).** `scripts/stage-native.mjs` then stages the git that ships with the app:
+`scripts/bundled-git.mjs` downloads the dugite-native builds this OS's installers need (`win-x64` and `win-arm64`;
+`mac-x64` and `mac-arm64`; `linux-x64`), checks each archive against the SHA-256 in `bundled-git.json`, unpacks it into
+`vendor/git/<release>/<target>` (not committed; reused while it matches) and copies it to `dist/git/<target>`.
+`electron-builder.yml` puts each architecture's own into `resources/git` (`dist/git/${os}-${arch}`), so an x64 app or
+Store package holds no Arm64 git and the other way round. Main hands the host its folder (`GITEDIT_BUNDLED_GIT`,
+`bundledGitDir` in `src/host/host-env.ts`: `resources/git` when packaged, `dist/git/<os>-<arch>` in a development build,
+where a folder the environment already names wins); the host's `findBundledGit` uses it only when its executable is
+there, and `@gitedit/git` tries it after every installed git. `dist/licenses/git.txt` is git's GPL-2.0
+(`build/LICENSE-git.txt`); the notices header says where its source code is. To update it: take the URLs and checksums
+of the new release from the `dugite` npm package's `script/embedded-git.json`, change `bundled-git.json`, the version in
+the header, `packages/app/src/services/attributions.ts` (a test checks both) and IMPLEMENTATION 3.7.
+
 Packaging: `electron-builder.yml` (NSIS x64+arm64, dmg x64+arm64, deb, rpm; `publish` generic on the website's `/updates/`
 for electron-updater, D-35; fuses: RunAsNode off, ASAR integrity on,
 only load from asar; `npmRebuild: false` because `@parcel/watcher` is N-API with prebuilt binaries). electron-builder
@@ -349,6 +362,8 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
 - [x] GitEdit.md Beta's own app icon: the page with an orange "BETA" banner (`build/beta/`, `build/icons.mjs`, D-51)
 - [x] App icon is the bare page; the window and shortcut icons turn white while Windows' taskbar is dark (`build/installer.nsh`, `src/main/window-icon.ts`, D-51)
 - [x] Microsoft Store packages (AppX x64 + arm64, `pnpm build:store`, D-53), built by the Release workflow
+- [x] The git that ships with the app (Q-02, F6): dugite-native per architecture in `resources/git`, used when no
+      installed git >= 2.39 is found (`scripts/bundled-git.mjs`, `test/bundled-git.test.ts`)
 - [ ] Microsoft Store: try a sideloaded package on Windows (clone, push, pull, GitHub sign-in, AI runtimes), then the
       first submission; later the upload from the Release workflow (Store submission API)
 - [ ] Code signing and notarization settings; embed the icon into the Windows exe (`rcedit`, needs
