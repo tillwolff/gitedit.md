@@ -5,18 +5,34 @@
 //   node scripts/package.mjs                                         production, version from package.json
 //   node scripts/package.mjs --channel beta --version 0.11.0-beta.1  GitEdit.md Beta
 //   node scripts/package.mjs --dir                                   unpacked app only (release/<os>-unpacked)
+//   node scripts/package.mjs --store                                 the Microsoft Store packages (D-53; Windows only)
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { build } from 'electron-builder';
-import { builderConfig, PRODUCT_NAMES } from './release-channels.mjs';
+import { Arch, build, Platform } from 'electron-builder';
+import { builderConfig, PRODUCT_NAMES, storeConfig } from './release-channels.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values } = parseArgs({
-  options: { channel: { type: 'string', default: 'production' }, version: { type: 'string' }, dir: { type: 'boolean', default: false } },
+  options: {
+    channel: { type: 'string', default: 'production' },
+    version: { type: 'string' },
+    dir: { type: 'boolean', default: false },
+    store: { type: 'boolean', default: false },
+  },
 });
 const { version: packageVersion } = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
+if (values.store) {
+  // AppX packages for x64 and arm64 (makeappx from electron-builder's Windows toolset): GitEdit.md only, unsigned (the
+  // Store signs them).
+  if (values.channel !== 'production' || values.version !== undefined || values.dir)
+    throw new Error('--store builds GitEdit.md at the version in package.json, alone.');
+  if (process.platform !== 'win32') throw new Error('The Microsoft Store packages can only be built on Windows (makeappx).');
+  console.log(`[package] ${PRODUCT_NAMES.production} ${packageVersion} (Microsoft Store)`);
+  await build({ projectDir: root, config: storeConfig(), publish: 'never', targets: Platform.WINDOWS.createTarget(['appx'], Arch.x64, Arch.arm64) });
+  process.exit(0);
+}
 const config = builderConfig(values.channel, values.version, packageVersion);
 console.log(`[package] ${PRODUCT_NAMES[values.channel]} ${values.version ?? packageVersion} (${values.channel})`);
 // electron-builder loads electron-builder.yml from the project folder and merges `config` over it.

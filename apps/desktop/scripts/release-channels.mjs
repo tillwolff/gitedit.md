@@ -1,6 +1,7 @@
 // The release channels of the desktop app (D-41): what scripts/package.mjs merges over electron-builder.yml for each.
 //
 // - production: electron-builder.yml as it is, version `x.y.z` from package.json (set by the release commit).
+// - store: GitEdit.md as a Microsoft Store package (D-53, `storeConfig`), built by `pnpm build:store`.
 // - beta: a separate app, "GitEdit.md Beta", that installs next to GitEdit.md. Its own appId (the Windows
 //   AppUserModelID of its shortcuts and the NSIS uninstall entry), product name (install folder, Start menu, taskbar),
 //   package name (Electron's app name, so its own userData folder and single-instance lock, and electron-updater's own
@@ -44,6 +45,46 @@ export function builderConfig(channel, version, packageVersion) {
     dmg: { artifactName: 'GitEdit.md-Beta-${arch}.${ext}' },
     deb: { artifactName: 'gitedit-md-beta_${arch}.${ext}' },
     rpm: { artifactName: 'gitedit-md-beta.${arch}.${ext}' },
+  };
+}
+
+/**
+ * The Microsoft Store package's identity (D-53), as Partner Center assigned it when the name was reserved (Product
+ * management > Product identity). It is public: every package carries it in its manifest, and the Store replaces the
+ * package's signature with Microsoft's own, so no certificate belongs to it.
+ */
+export const STORE_IDENTITY = {
+  storeId: '9PJRSG8ZS5MB',
+  identityName: 'TillWolff.GitEdit.md',
+  publisher: 'CN=52246906-DF92-4D1E-8BD7-DC653EBBE851',
+  publisherDisplayName: 'Till Wolff',
+};
+
+/** The Store packages' file names (`${arch}`: x64, arm64): what the release workflow keeps for the upload. */
+export const STORE_ARTIFACT_NAME = 'GitEdit.md-Store-${arch}.${ext}';
+
+/**
+ * The electron-builder configuration of the Microsoft Store package (D-53), merged over electron-builder.yml for an AppX
+ * build of GitEdit.md (production only; betas stay on the website). The Store updates the app, so the package has no
+ * update feed (`publish: null`: no app-update.yml, and the app's updater stays off, `updateSupport()` in main). The
+ * small icons and logos are build/appx/ (build/icons.mjs). `runFullTrust` is added by electron-builder: GitEdit.md is a
+ * desktop app that runs the user's git and opens folders anywhere.
+ */
+export function storeConfig() {
+  return {
+    appId: APP_ID,
+    publish: null,
+    appx: {
+      identityName: STORE_IDENTITY.identityName,
+      publisher: STORE_IDENTITY.publisher,
+      publisherDisplayName: STORE_IDENTITY.publisherDisplayName,
+      applicationId: 'GitEditMd',
+      displayName: PRODUCT_NAMES.production,
+      backgroundColor: 'transparent',
+      languages: ['en-US'],
+      addAutoLaunchExtension: false,
+      artifactName: STORE_ARTIFACT_NAME,
+    },
   };
 }
 

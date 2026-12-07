@@ -242,9 +242,12 @@ export interface GitProgramService {
  * installing restarts the app after every window wrote its pending changes. The same shape as the desktop's `UpdateState`.
  */
 export interface UpdateView {
-  /** Whether this copy can update itself; else `unsupportedReason` says why (a development build, not installed by our installer, macOS without signing). */
+  /**
+   * Whether this copy can update itself; else `unsupportedReason` says why (a development build, not installed by our
+   * installer, macOS without signing, or installed from the Microsoft Store, which updates it: D-53).
+   */
   readonly supported: boolean;
-  readonly unsupportedReason: 'dev' | 'not-installed' | 'unsigned' | null;
+  readonly unsupportedReason: 'dev' | 'not-installed' | 'unsigned' | 'store' | null;
   readonly currentVersion: string;
   /** Check at start and every few hours and download what is found (default on). */
   readonly automatic: boolean;

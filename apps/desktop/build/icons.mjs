@@ -18,6 +18,8 @@
  * - dark/                 icon.svg, icon.png and icon.ico of GitEdit.md's page inverted (white page, black ".md" and fold):
  *                         the window and shortcut icon while Windows' taskbar is dark (D-51, src/main/window-icon.ts,
  *                         installer.nsh); Windows does not switch an unpackaged app's icons with the theme itself
+ * - appx/                 the Microsoft Store package's logos and small icons at several scales and target sizes (D-53,
+ *                         `storeAssets()`), the small icons also as light and dark taskbar versions
  * - beta/                 the same icons (favicon aside) for GitEdit.md Beta (D-41, D-51): an orange banner with "BETA"
  *                         across the bottom of the page, so the two installed apps tell apart (scripts/release-channels.mjs
  *                         points here); beta/dark/ is its window icon on a dark taskbar, like dark/
@@ -276,14 +278,18 @@ const BANNER = [clipBelow(flattenPath(PAGE_OUTLINE_PATH)[0], BANNER_TOP)];
  * (`box === canvas`, or 824/1024 of it on Apple's grid): the cut-out fill, the page, then the beta's banner and text.
  */
 export function renderAppIcon(canvas, box = canvas, style = ICON_STYLES.production) {
-  const off = (canvas - box) / 2;
-  const at = (polys) => transform(polys, box / 24, off, off);
+  return renderAppIconOn(canvas, canvas, box, style);
+}
+
+/** The app icon on a `width` × `height` px canvas, the page's 24-unit box drawn at `box` px centred on it. */
+export function renderAppIconOn(width, height, box, style = ICON_STYLES.production) {
+  const at = (polys) => transform(polys, box / 24, (width - box) / 2, (height - box) / 2);
   const layers = [
     { polys: at(CUT_FILL), color: rgb(style.cut) },
     { polys: at(MARK), color: rgb(style.page) },
   ];
   if (style.banner) layers.push({ polys: at(BANNER), color: rgb(style.banner) }, { polys: at(BETA_TEXT), color: rgb(style.bannerText) });
-  return paint(canvas, canvas, layers);
+  return paint(width, height, layers);
 }
 
 // ------------------------------------------------------------------------------------------------- encoders
@@ -431,6 +437,46 @@ export function faviconSvg() {
   ].join('\n');
 }
 
+// ------------------------------------------------------------------------------------------------- Microsoft Store
+
+/** The Microsoft Store package's scales (100 %, 200 %, 400 %) and the target sizes of its taskbar and Start icons. */
+const STORE_SCALES = [100, 200, 400];
+const STORE_TARGET_SIZES = [16, 24, 32, 48, 256];
+
+/**
+ * The image assets of the Microsoft Store package (D-53), for `appx/` (electron-builder's AppX target reads
+ * `build/appx/`): `{ name, width, height, box, style }`, the page's 24-unit box drawn at `box` px centred on the canvas.
+ * The Store logo and the small app icon fill their canvas like the other icons; the Start tiles (150 × 150, 310 × 150)
+ * keep the page to 60 % of their height, as Windows' tile guidelines ask. Windows picks the small icon (taskbar, Start's
+ * app list) by target size and theme by itself: the `altform-unplated` files (a dark taskbar) are the inverted page,
+ * the `altform-lightunplated` ones (a light taskbar) the black page. That is what src/main/window-icon.ts does by hand
+ * for a copy installed by the website's installer, which Windows does not switch.
+ */
+export function storeAssets() {
+  const assets = [];
+  const add = (name, width, height, box, style = ICON_STYLES.production) => assets.push({ name, width, height, box: Math.round(box), style });
+  for (const scale of STORE_SCALES) {
+    const k = scale / 100;
+    add(`StoreLogo.scale-${scale}.png`, 50 * k, 50 * k, 50 * k);
+    add(`Square44x44Logo.scale-${scale}.png`, 44 * k, 44 * k, 44 * k);
+    add(`Square150x150Logo.scale-${scale}.png`, 150 * k, 150 * k, 150 * k * 0.6);
+    add(`Wide310x150Logo.scale-${scale}.png`, 310 * k, 150 * k, 150 * k * 0.6);
+  }
+  for (const size of STORE_TARGET_SIZES) {
+    add(`Square44x44Logo.targetsize-${size}.png`, size, size, size);
+    add(`Square44x44Logo.targetsize-${size}_altform-unplated.png`, size, size, size, ICON_STYLES.dark);
+    add(`Square44x44Logo.targetsize-${size}_altform-lightunplated.png`, size, size, size);
+  }
+  return assets;
+}
+
+/** Writes the Microsoft Store package's assets ({@link storeAssets}) into `dir`. */
+function writeStoreAssets(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const { name, width, height, box, style } of storeAssets())
+    writeFileSync(join(dir, name), encodePng(renderAppIconOn(width, height, box, style), width, height));
+}
+
 // ------------------------------------------------------------------------------------------------- main
 
 /** Writes one channel's app icons (svg, png, icons/, ico, icns) into `dir`; `windowOnly`: svg, png and ico alone. */
@@ -458,6 +504,7 @@ function main() {
   writeAppIcons(join(OUT, 'beta'), ICON_STYLES.beta);
   writeAppIcons(join(OUT, 'beta', 'dark'), ICON_STYLES.betaDark, true);
   writeFileSync(join(OUT, 'favicon.svg'), faviconSvg());
+  writeStoreAssets(join(OUT, 'appx'));
   console.log(`icons written to ${OUT} in ${Date.now() - t0} ms`);
 }
 

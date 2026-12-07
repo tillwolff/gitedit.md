@@ -957,6 +957,17 @@ describe('Settings: Updates (D-35)', () => {
     expect(toggle('Check for updates automatically').disabled).toBe(true);
   });
 
+  it('leaves updates to the Microsoft Store in a copy installed from it (D-53)', () => {
+    mount({ route: updates, mock: { updates: 'store' } });
+    expect(status()).toBe('Installed from the Microsoft Store, which keeps GitEdit up to date.');
+    expect(screen.getByText('New versions of GitEdit come from the Microsoft Store. Updating keeps your settings and repositories as they are.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Check for updates automatically' })).toBeNull();
+    cleanup();
+    mount({ route: updates });
+    expect(screen.getByText('New versions of GitEdit come from its website. Updating keeps your settings and repositories as they are.')).toBeTruthy();
+  });
+
   it('is hidden in shells that do not update themselves', () => {
     const mock = createMockServices({ latencyMs: 0 });
     const { updates: _updates, ...app } = mock.app;
