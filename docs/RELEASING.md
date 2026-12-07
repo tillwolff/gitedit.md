@@ -109,13 +109,15 @@ hours for the owner.
    does the publish job get them.
 
 `--run <id>` picks a run when several wait, `--thumbprint <sha1>` picks the certificate by thumbprint, `--dry-run`
-does everything but signing and uploading.
+does everything but signing and uploading, `--try <file>` signs a copy of a local installer and uploads nothing.
 
 **Setup of the signing PC (once):** Windows, the repository cloned with `pnpm install` done, the GitHub CLI logged in
 as the owner (`gh auth login`), the Windows SDK's signing tools (Visual Studio Installer or the Windows SDK installer,
 feature "Windows SDK Signing Tools for Desktop Apps"; `pnpm sign:release` finds `signtool.exe` there), and Certum's
 SimplySign phone app and SimplySign Desktop with the certificate activated. The certificate appears in the Windows
-certificate store while SimplySign Desktop is logged in. Check with `pnpm sign:release --dry-run` while a run waits.
+certificate store while SimplySign Desktop is logged in. Test the setup without any release: build an installer
+(`pnpm build:installer`) and run `pnpm sign:release --try apps/desktop/release/GitEdit.md-Setup.exe`, which signs a
+copy (`GitEdit.md-Setup.signed.exe`) and checks it; Properties › Digital Signatures then shows the signer.
 
 Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
 a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
@@ -130,7 +132,7 @@ then.
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
-| `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`. |
+| `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
 
 The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `build-installer.mjs`,

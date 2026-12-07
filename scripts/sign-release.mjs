@@ -2,10 +2,13 @@
 // maintainer's Windows PC. docs/RELEASING.md "Signing a release" describes the setup.
 //
 //   pnpm sign:release [--run <id>] [--thumbprint <sha1>] [--dry-run]
+//   pnpm sign:release --try <installer.exe> [--thumbprint <sha1>]
 //
 //   --run <id>          the workflow run to sign (default: the one Beta release or Release run that waits for it)
 //   --thumbprint <sha1> pick the certificate by its thumbprint instead of its name (PUBLISHER)
 //   --dry-run           everything but signing and the upload: which run, which files, the signtool command
+//   --try <file>        sign a copy of a local installer (such as one from `pnpm build:installer`) as <name>.signed.exe
+//                       next to it and check it, without any workflow run: to test the setup of the signing PC
 //
 // 1. Finds the run whose "Wait for the signed installer" job is running (gh CLI, signed in as the repository owner).
 // 2. Downloads the run's build artifact (`pnpm ship --build-only`'s folder) and shows the channel, version and commit;
@@ -28,6 +31,13 @@ import { fail, git, run, runMain, stepper } from './lib/run.mjs';
 import { checkSignedCopy, INSTALLER_NAME, PUBLISHER, signingTag, TIMESTAMP_URL } from './lib/signing.mjs';
 
 const step = stepper('sign');
+
+/** Signs `path` in place with the certificate, timestamped, then checks it with `signtool verify` and checkSignedCopy. */
+async function signFile(tool, certificate, product, unsignedPath, path) {
+  await run(tool, ['sign', ...certificate, '/fd', 'sha256', '/tr', TIMESTAMP_URL, '/td', 'sha256', '/d', product, '/du', 'https://gitedit.md', path]);
+  await run(tool, ['verify', '/pa', '/tw', path]);
+  checkSignedCopy(await readFile(unsignedPath), await readFile(path));
+}
 
 /** The workflows that wait for a signature, and the job that waits. */
 const WORKFLOWS = ['.github/workflows/beta.yml', '.github/workflows/release.yml'];
@@ -86,9 +96,23 @@ async function confirm(question) {
 
 async function main() {
   if (process.platform !== 'win32') fail('Signing needs Windows: signtool and SimplySign Desktop run there.');
-  const { values } = parseArgs({ options: { run: { type: 'string' }, thumbprint: { type: 'string' }, 'dry-run': { type: 'boolean', default: false } } });
+  const { values } = parseArgs({
+    options: { run: { type: 'string' }, thumbprint: { type: 'string' }, 'dry-run': { type: 'boolean', default: false }, try: { type: 'string' } },
+  });
   const dryRun = values['dry-run'];
   if (values.thumbprint && !/^[0-9a-fA-F]{40}$/.test(values.thumbprint)) fail("--thumbprint takes the certificate's SHA-1 thumbprint (40 hex digits).");
+  const certificate = values.thumbprint ? ['/sha1', values.thumbprint] : ['/n', PUBLISHER];
+
+  if (values.try) {
+    step(`Sign a copy of ${values.try} (a try: nothing is uploaded)`);
+    if (!values.try.toLowerCase().endsWith('.exe') || !existsSync(values.try)) fail(`${values.try} is not an .exe file.`);
+    const out = values.try.replace(/\.exe$/i, '.signed.exe');
+    await copyFile(values.try, out);
+    await signFile(await signtool(), certificate, 'GitEdit.md', values.try, out);
+    console.log(`\n[sign] ${out}: signed as "${PUBLISHER}", timestamped, verified, unchanged but for the signature.`);
+    console.log('[sign] Check it in Explorer: right-click › Properties › Digital Signatures.');
+    return;
+  }
 
   step('Find the run that waits for its signature');
   const repo = await repository();
@@ -124,7 +148,6 @@ async function main() {
 
     step('Sign');
     const tool = await signtool();
-    const certificate = values.thumbprint ? ['/sha1', values.thumbprint] : ['/n', PUBLISHER];
     await mkdir(signed);
     for (const { path } of installers) {
       const out = join(signed, basename(path));
@@ -134,9 +157,7 @@ async function main() {
         console.log(`[sign] would run: "${tool}" ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}`);
         continue;
       }
-      await run(tool, args);
-      await run(tool, ['verify', '/pa', '/tw', out]);
-      checkSignedCopy(await readFile(path), await readFile(out));
+      await signFile(tool, certificate, product, path, out);
       console.log(`[sign] ${basename(out)}: signed, verified, unchanged but for the signature.`);
     }
     if (dryRun) {
