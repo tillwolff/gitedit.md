@@ -41,7 +41,7 @@ export function appAttributions(): Attribution[] {
     // where its source code is. A test in apps/desktop keeps the version in step with the pin.
     {
       subject: 'Git',
-      text: 'Git 2.56.1 ships with the app (dugite-native by GitHub, unmodified; on Windows Git for Windows with Git LFS and Git Credential Manager) and is used when this computer has no git installed. THIRD-PARTY-NOTICES.txt says where its source code is.',
+      text: 'Git 2.56.1 ships with the app (dugite-native by GitHub, unmodified; on Windows Git for Windows with Git LFS and Git Credential Manager) and is used when no git 2.39 or newer is installed. THIRD-PARTY-NOTICES.txt says where its source code is.',
       license: 'GPL-2.0',
       url: 'https://github.com/git/git/blob/v2.56.1/COPYING',
     },

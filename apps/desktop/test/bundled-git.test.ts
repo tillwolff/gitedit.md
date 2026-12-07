@@ -58,6 +58,9 @@ describe('bundled-git.json: the pinned dugite-native release', () => {
     expect(header).toContain('GNU General Public License, version 2');
     expect(header).toContain(`tag v${pin.git}.windows.1`);
     expect(await readFile(join(desktop, 'build/LICENSE-git.txt'), 'utf8')).toContain('GNU GENERAL PUBLIC LICENSE\n\t\t       Version 2, June 1991');
+    expect(await readFile(join(desktop, 'build/LICENSE-git-lfs.txt'), 'utf8')).toContain('Copyright (c) 2014- GitHub, Inc. and Git LFS contributors');
+    const build = await readFile(join(desktop, 'scripts/build.mjs'), 'utf8');
+    for (const f of ['git.txt', 'git-lfs.txt']) expect(build).toContain(`dist/licenses/${f}`);
   });
 
   it('Help > About credits the pinned git', async () => {
@@ -92,7 +95,10 @@ describe('findBundledGit: the host uses the bundled git only when it is there', 
   });
 });
 
-/** The staged build of this machine (`node apps/desktop/scripts/stage-native.mjs` or `bundled-git.mjs`); absent in a fresh checkout. */
+/**
+ * The staged build of this machine (`node apps/desktop/scripts/stage-native.mjs` or `bundled-git.mjs`); absent in a
+ * fresh checkout, where these tests are skipped. Stage it before a release check: `pnpm test:all` does not.
+ */
 const staged = bundledGitDir({ packaged: false, resourcesPath: '', distDir: join(desktop, 'dist'), platform: process.platform, arch: process.arch });
 const target = `${os}-${process.arch}`;
 const hasStaged = existsSync(join(staged, gitExecutable(target)));

@@ -428,6 +428,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         cwd: root,
         // No global pathspec settings: `git check-ignore` refuses them (exit 128), and AI reads no file git could not check.
         env: {
+          ...bundledEnvFor(g.path),
           GIT_TERMINAL_PROMPT: '0',
           LANGUAGE: 'C',
           LC_ALL: 'C',
@@ -481,6 +482,9 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   let chosen: ChosenGit | null = null;
   /** The git that ships with the app, when this build has one (`bundledGitDir`). */
   let bundledGit: BundledGit | null = null;
+  /** The environment the git at `path` needs: the bundled git's own (its exec path, system config, certificates), else none. */
+  const bundledEnvFor = (path: string): Readonly<Record<string, string>> | undefined =>
+    isBundledGit(path, bundledGit ?? undefined) ? gitEnv(bundledGit ?? undefined, undefined) : undefined;
   /** Bumped when the git program changes; repositories opened with an older one switch at their next call. */
   let generation = 0;
   /** Git program changes run one after the other. */
@@ -669,8 +673,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     let base: RejectPlace | null = null;
     try {
       const g = await (await engine()).probe();
-      const env = isBundledGit(g.path, bundledGit ?? undefined) ? gitEnv(bundledGit ?? undefined, baseEnv) : baseEnv;
-      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...env, ...GIT_STABLE_ENV } };
+      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...bundledEnvFor(g.path), ...baseEnv, ...GIT_STABLE_ENV } };
     } catch (err) {
       log('git is not available; its credential helpers cannot forget the GitHub sign-in in the user-data folder', err);
     }
@@ -774,7 +777,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     const { eng, chosenPath } = await current();
     try {
       const g = await eng.probe();
-      const source = g.source === 'bundled' ? 'bundled' : g.source === 'settings' && g.path === chosenPath ? 'chosen' : 'found';
+      // The one chosen in Settings stays "chosen" also when it is the bundled git (which then runs with its environment).
+      const source = chosenPath !== null && g.path === chosenPath ? 'chosen' : g.source === 'bundled' ? 'bundled' : 'found';
       return { inUse: { path: g.path, version: g.version, source, supported: g.supported }, chosenPath };
     } catch (err) {
       if (isGitEditError(err, 'GIT_NOT_FOUND')) return { inUse: null, chosenPath };
@@ -1054,7 +1058,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       const g = await eng.probe();
       const r = await runner.run(g.path, ['-C', repository.root, 'config', '--get', 'remote.origin.url'], {
         cwd: repository.root,
-        env: { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
+        env: { ...bundledEnvFor(g.path), GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
         timeoutMs: 10_000,
       });
       originUrl = r.exitCode === 0 ? new TextDecoder().decode(r.stdout).trim() || null : null;

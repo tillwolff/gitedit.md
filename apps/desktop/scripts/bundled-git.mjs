@@ -73,9 +73,25 @@ export async function ensureBundledGit(target, { log = console.log, fetchImpl = 
   if (!existsSync(join(partial, gitExecutable(target)))) throw new Error(`[git] the ${target} archive has no ${gitExecutable(target)}.`);
   await writeFile(join(partial, MARKER), `${entry.sha256}\n`);
   await rm(dir, { recursive: true, force: true });
-  await rename(partial, dir);
+  await renameWithRetry(partial, dir);
   log(`[git] ${target} ok (${(bytes.length / 1e6).toFixed(1)} MB archive)`);
   return dir;
+}
+
+/**
+ * `rename` that waits out a virus scanner: on Windows, Defender holds the `.exe` files it is scanning right after they
+ * were unpacked, and the rename fails with EPERM, EACCES or EBUSY for a moment.
+ */
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to);
+      return;
+    } catch (err) {
+      if (attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(err?.code)) throw err;
+      await new Promise((r) => setTimeout(r, 250 * Math.min(attempt + 1, 8)));
+    }
+  }
 }
 
 /**

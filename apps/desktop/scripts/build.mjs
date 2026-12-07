@@ -128,6 +128,8 @@ await writeFile(
 // git's licence (GPL-2.0) for the git that ships with the app (resources/git, Q-02; staged by stage-native.mjs): the
 // macOS and Linux builds carry no licence text of their own.
 await copyFile(resolve(root, 'build/LICENSE-git.txt'), resolve(root, 'dist/licenses/git.txt'));
+// Git LFS (MIT) inside it: the archives carry no licence text of its own.
+await copyFile(resolve(root, 'build/LICENSE-git-lfs.txt'), resolve(root, 'dist/licenses/git-lfs.txt'));
 // The built-in English (US) spelling dictionary (dictionary-en, from SCOWL): MIT AND BSD-style terms.
 await copyFile(resolve(root, 'build/LICENSE-dictionary-en.txt'), resolve(root, 'dist/licenses/dictionary-en.txt'));
 console.log(`[build] third-party notices ok (${notices.packages.length} packages)`);

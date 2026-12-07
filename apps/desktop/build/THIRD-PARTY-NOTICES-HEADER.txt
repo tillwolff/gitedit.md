@@ -11,6 +11,7 @@ Files in this folder that are not repeated below:
                           MIT AND BSD-style terms)
   THIRD-PARTY-MCP.txt     what the MCP server SDK bundles inside its own files
   git.txt                 git's licence, the GNU General Public License, version 2 (see "git" below)
+  git-lfs.txt             the licence of Git LFS inside it (MIT)
   <package>.txt           the licences of the AI and file viewer libraries, one file each
 
 draw.io
@@ -51,8 +52,9 @@ git (GPL-2.0)
   unmodified. git is licensed under the GNU General Public License, version 2 (git.txt in this folder). On Windows it is
   Git for Windows' minimal build, with Git LFS (MIT), Git Credential Manager (MIT) and the tools git runs (MSYS2
   runtime, sh, OpenSSH, curl, OpenSSL and more, each under its own licence); git/etc/package-versions.txt lists every
-  package and version, and git/LICENSE.txt, git/ucrt64/share/licenses, git/usr/share/licenses and
-  git/ucrt64/doc/git-credential-manager hold their licence texts (git/clangarm64 instead of git/ucrt64 on Arm).
+  package and version; git-lfs.txt in this folder, git/LICENSE.txt, git/ucrt64/share/licenses,
+  git/usr/share/licenses and git/ucrt64/doc/git-credential-manager hold their licence texts (git/clangarm64 instead of
+  git/ucrt64 on Arm).
 
   Where to get the source code:
     git                               https://github.com/git/git, tag v2.56.1
