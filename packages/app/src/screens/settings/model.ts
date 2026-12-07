@@ -113,6 +113,7 @@ export function updateStatusLine(view: UpdateView, now: Date): UpdateStatusLine 
   const offered = view.available?.version;
   if (!view.supported) {
     if (view.unsupportedReason === 'dev') return { kind: 'warning', text: 'This is a development build. Only the installed app updates itself.' };
+    if (view.unsupportedReason === 'store') return { kind: 'ok', text: 'Installed from the Microsoft Store, which keeps GitEdit up to date.' };
     if (view.unsupportedReason === 'unsigned')
       return { kind: 'warning', text: 'GitEdit cannot update itself on macOS yet. Download new versions from the website.' };
     return {

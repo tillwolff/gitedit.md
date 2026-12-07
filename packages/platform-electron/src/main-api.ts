@@ -137,10 +137,11 @@ export interface UpdateState {
   /**
    * Whether this copy can update itself. `dev`: not a packaged build; `not-installed`: packaged but not installed by
    * one of our installers (an unpacked folder); `unsigned`: macOS, where electron-updater needs a signed app (Q-03).
-   * New versions then come from the website by hand.
+   * New versions then come from the website by hand. `store`: installed from the Microsoft Store, which updates it
+   * (D-53).
    */
   readonly supported: boolean;
-  readonly unsupportedReason: 'dev' | 'not-installed' | 'unsigned' | null;
+  readonly unsupportedReason: 'dev' | 'not-installed' | 'unsigned' | 'store' | null;
   /** The running version (`app.getVersion()`). */
   readonly currentVersion: string;
   /** Check at start and every few hours, downloading what is found (default on; Settings > Updates; `userData/updates/settings.json`). */

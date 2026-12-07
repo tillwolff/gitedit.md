@@ -317,3 +317,20 @@ describe('Settings > AI: activity log (FR-AI-14)', () => {
     ]);
   });
 });
+
+describe('Settings > AI: Report an AI answer (Microsoft Store policy 11.16, D-53)', () => {
+  it('opens an email to the GitEdit.md team that carries nothing by itself', async () => {
+    const s = mount();
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
+    await userEvent.click(screen.getByRole('button', { name: 'Write an email' }));
+    expect(open).toHaveBeenCalledWith('mailto:contact@gitedit.md?subject=Report%20an%20AI%20answer');
+    expect(screen.getByText(/If the agent wrote something harmful or inappropriate, tell us by email/)).toBeTruthy();
+  });
+
+  it('names the address when no email app opens', async () => {
+    const s = mount();
+    vi.spyOn(s.system, 'openExternal').mockRejectedValue(new GitEditError('INTERNAL', 'No handler.'));
+    await userEvent.click(screen.getByRole('button', { name: 'Write an email' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Your email app could not be opened. Write to contact@gitedit.md.');
+  });
+});

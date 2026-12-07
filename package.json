@@ -20,6 +20,7 @@
     "e2e:electron": "pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e e2e:electron",
     "test:all": "node scripts/test-all.mjs",
     "build:installer": "node scripts/build-installer.mjs",
+    "build:store": "node scripts/build-store.mjs",
     "release:version": "node scripts/release-version.mjs",
     "ship": "node scripts/ship.mjs",
     "ship:beta": "node scripts/ship.mjs --channel beta",
