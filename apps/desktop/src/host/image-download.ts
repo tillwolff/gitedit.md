@@ -101,7 +101,8 @@ function isSvg(bytes: Uint8Array): boolean {
 /**
  * The asset's file name from the image's address: the last path segment, decoded, without characters no file system
  * takes and without its extension, plus the extension of the type the bytes have (`badge.svg?style=flat` → `badge.svg`,
- * `photo` → `photo.jpg`, `render.php?id=1` → `render.png`). `image` when the address has no usable name.
+ * `photo` → `photo.jpg`, `render.php?id=1` → `render.png`,
+ * `flow.drawio.svg` → `flow.svg`). `image` when the address has no usable name.
  */
 export function imageFileName(url: string, ext: string): string {
   let segment = '';
@@ -120,6 +121,8 @@ export function imageFileName(url: string, ext: string): string {
     // oxlint-disable-next-line no-control-regex -- control characters are what is removed
     .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '')
     .replace(/\.[a-z0-9]{1,5}$/i, '')
+    // `flow.drawio.svg` → `flow.svg`: a `.drawio.svg` file is one the app opens as a diagram, which a downloaded image is not.
+    .replace(/\.drawio$/i, '')
     .replace(/^[\s.]+|[\s.]+$/g, '')
     .slice(0, 80)
     .replace(/[\s.]+$/, '');
@@ -185,9 +188,9 @@ export function createImageDownloader(o: ImageDownloaderOptions): (url: string, 
       addresses = await untilAborted(resolve(u.hostname, signal), signal);
     } catch (err) {
       if (signal.aborted) throw cancelled(err);
-      // Not resolvable here (an unknown name, a proxy that resolves names itself): as the link check does, the request
-      // goes ahead and the transport reports what it finds.
-      return;
+      // Not resolvable here: refused, since the address could not be checked (a name that answers only later must not
+      // reach a private address that way). Chromium's own resolver answers, so the request would most likely fail too.
+      throw new GitEditError('NETWORK', `${u.host} could not be found.`, { details: { host: u.host }, cause: err });
     }
     if (!addresses.every(isPublicAddress)) refuse();
   };

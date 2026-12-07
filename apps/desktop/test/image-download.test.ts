@@ -67,6 +67,8 @@ describe('imageFileName', () => {
     expect(imageFileName('https://img.shields.io/badge/build-passing-green.svg?style=flat', 'svg')).toBe('build-passing-green.svg');
     expect(imageFileName('https://cdn.example/photo', 'jpg')).toBe('photo.jpg');
     expect(imageFileName('https://cdn.example/render.php?id=1', 'png')).toBe('render.png');
+    expect(imageFileName('https://cdn.example/flow.drawio.svg', 'svg')).toBe('flow.svg');
+    expect(imageFileName('https://cdn.example/flow.drawio', 'png')).toBe('flow.png');
     expect(imageFileName('https://cdn.example/Gr%C3%BC%C3%9Fe%20und%3F.jpeg', 'jpg')).toBe('Grüße und.jpg');
     expect(imageFileName('https://cdn.example/', 'gif')).toBe('image.gif');
     expect(imageFileName('https://cdn.example/..', 'gif')).toBe('image.gif');
@@ -115,6 +117,13 @@ describe('createImageDownloader', () => {
     const allowed = createImageDownloader({ transport: local.transport, allowPrivateOrigins: ['http://127.0.0.1:4100'] });
     expect((await allowed('http://127.0.0.1:4100/a.png')).fileName).toBe('a.png');
     await expect(allowed('http://127.0.0.1:4101/a.png')).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    // A name that cannot be resolved here is not requested: its address could not be checked.
+    const unknown = fakeTransport({ 'https://unknown.example/a.png': { status: 200, body: PNG } });
+    const noDns = createImageDownloader({
+      transport: { ...unknown.transport, resolve: async () => Promise.reject(new Error('ENOTFOUND')) },
+    });
+    await expect(noDns('https://unknown.example/a.png')).rejects.toMatchObject({ code: 'NETWORK', message: 'unknown.example could not be found.' });
+    expect(unknown.requested).toEqual([]);
   });
 
   it('refuses what is not an image, an HTTP error, odd redirects and addresses it cannot use', async () => {

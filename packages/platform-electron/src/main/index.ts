@@ -156,7 +156,8 @@ export function restrictNetwork(ses: Session, o: { devOrigin?: string; remoteIma
       callback({});
       return;
     }
-    o.remoteImages.decide({ id: details.id, url: details.url }, (allow) => callback(allow ? {} : { cancel: true }));
+    const request = { id: details.id, url: details.url, ...(details.webContentsId !== undefined ? { windowId: details.webContentsId } : {}) };
+    o.remoteImages.decide(request, (allow) => callback(allow ? {} : { cancel: true }));
   });
   const backstop = o.remoteImages;
   if (backstop) {

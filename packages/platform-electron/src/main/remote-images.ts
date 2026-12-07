@@ -4,7 +4,8 @@
  * The renderer holds remote images back itself (`@gitedit/render/dom` and the editor's image node view never give an
  * image its URL before the user pressed its placeholder). This is the second line: main's request filter
  * (`restrictNetwork`) lets an `https:` image request from the app's own frames through only when
- * - the setting is "Load" ({@link RemoteImageBackstop.setMode}), or
+ * - the setting of the window that asks is "Load" ({@link RemoteImageBackstop.setMode}; each window sends what it
+ *   shows, so a window that could not read the settings changes no other window), or
  * - the user loaded an image from that host (a placeholder pressed, "Load all images on this page"): the app names
  *   those images ({@link RemoteImageBackstop.allow}) before it gives them their URLs. Hosts, not single URLs, because
  *   a pressed image also loads its `<picture>` sources and `srcset` on the host its placeholder names; or
@@ -34,19 +35,23 @@ export interface RemoteImageRequest {
   /** Electron's request id (`details.id`), the same across redirects. */
   readonly id: number;
   readonly url: string;
+  /** The window's `webContents` id (`details.webContentsId`); absent: the strictest mode of the windows applies. */
+  readonly windowId?: number;
 }
 
 export interface RemoteImageBackstop {
-  /** The user's setting "Images from other websites" (every window sends it when it reads or changes the setting). */
-  setMode(mode: RemoteImageMode): void;
+  /** The setting "Images from other websites" a window shows (it sends it when it reads or changes the setting). */
+  setMode(windowId: number, mode: RemoteImageMode): void;
+  /** The window closed: its mode is forgotten. */
+  forget(windowId: number): void;
   /** Images the user loaded: their hosts may serve images from now on (for the rest of the session). */
   allow(urls: readonly string[]): void;
   /** Whether an app image request to an `https:` URL may go ahead; `done` is called once, maybe later. */
   decide(request: RemoteImageRequest, done: (allow: boolean) => void): void;
   /** `webRequest.onBeforeRedirect`: an allowed request moved to `redirectUrl`. */
   redirected(request: RemoteImageRequest & { readonly redirectUrl: string }): void;
-  /** The current mode (`null` until a window sent it), for tests and logs. */
-  readonly mode: RemoteImageMode | null;
+  /** The mode for `windowId` (absent: for a request without one); `null` until the window sent it. */
+  modeOf(windowId?: number): RemoteImageMode | null;
 }
 
 export interface RemoteImageBackstopOptions {
@@ -99,14 +104,19 @@ export function createRemoteImageBackstop(o: RemoteImageBackstopOptions = {}): R
   const waitMs = o.waitMs ?? REMOTE_IMAGE_WAIT_MS;
   const set = o.setTimeout ?? ((fn, ms) => setTimeout(fn, ms));
   const clear = o.clearTimeout ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-  let mode: RemoteImageMode | null = null;
+  const modes = new Map<number, RemoteImageMode>();
+  const modeOf = (windowId?: number): RemoteImageMode | null => {
+    if (windowId !== undefined) return modes.get(windowId) ?? null;
+    if (modes.size === 0) return null;
+    return [...modes.values()].every((m) => m === 'load') ? 'load' : 'click-to-load';
+  };
   const hosts = new BoundedSet<string>(MAX_HOSTS);
   const ids = new BoundedSet<number>(MAX_REMEMBERED);
   const redirects = new BoundedSet<string>(MAX_REMEMBERED);
   const waiting = new Set<{ readonly request: RemoteImageRequest; readonly done: (allow: boolean) => void; timer: unknown }>();
 
   const allowedNow = (r: RemoteImageRequest): boolean => {
-    if (mode === 'load' || ids.has(r.id)) return true;
+    if (modeOf(r.windowId) === 'load' || ids.has(r.id)) return true;
     const host = remoteImageHostKey(r.url);
     if (host !== null && hosts.has(host)) return true;
     const key = urlKey(r.url);
@@ -123,12 +133,13 @@ export function createRemoteImageBackstop(o: RemoteImageBackstopOptions = {}): R
   };
 
   return {
-    get mode() {
-      return mode;
-    },
-    setMode(next) {
-      mode = next;
+    modeOf,
+    setMode(windowId, next) {
+      modes.set(windowId, next);
       release();
+    },
+    forget(windowId) {
+      modes.delete(windowId);
     },
     allow(urls) {
       for (const url of urls) {

@@ -241,7 +241,7 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     },
     async setRemoteImageMode(mode) {
       if (mode !== 'load' && mode !== 'click-to-load') throw new GitEditError('INVALID_ARGUMENT', 'setRemoteImageMode takes "load" or "click-to-load".');
-      deps.remoteImages?.setMode(mode);
+      deps.remoteImages?.setMode(win.webContents.id, mode);
     },
     async allowRemoteImages(urls) {
       const valid =

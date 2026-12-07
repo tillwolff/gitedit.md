@@ -58,18 +58,20 @@ function keyOf(services: AppServices, page: RepoPath): string {
 function allowHostOf(services: AppServices, url: string): void {
   const allow = services.system.allowRemoteImages;
   if (!allow) return;
-  let host: string;
+  let origin: string;
   try {
     const u = new URL(url);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
-    host = u.host.toLowerCase();
+    // Main allows by host: the origin is all it needs (and keeps a long chart URL within its limits).
+    origin = u.origin;
   } catch {
     return;
   }
   const store = storeOf(services);
-  if (store.allowed.has(host)) return;
-  store.allowed.add(host);
-  allow.call(services.system, [url]);
+  if (store.allowed.has(origin)) return;
+  store.allowed.add(origin);
+  // Sent again next time if it did not arrive (main cancels the image meanwhile; nothing for the user to do).
+  allow.call(services.system, [origin]).catch(() => store.allowed.delete(origin));
 }
 
 /** Remembers that the user loaded `url` on `page` (`null`: every image of the page). */
@@ -104,7 +106,9 @@ export function remoteImageGate(
   const gate: RemoteImageGate = {
     mode,
     isLoaded: (url) => {
-      const loaded = entry === 'all' || (entry?.has(url) ?? false);
+      // Read now, not from `entry`: a view may still hold this gate right after "Load all" (B7: main must hear of it).
+      const now = store.loaded.get().get(key);
+      const loaded = now === 'all' || (now?.has(url) ?? false);
       // The view gives the image its URL next: main's backstop must let it through.
       if (loaded) allowHostOf(services, url);
       return loaded;

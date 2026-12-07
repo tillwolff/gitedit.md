@@ -1177,6 +1177,9 @@ export class Chrome {
 
   /** Alt text of an image (FR-EDIT-19 / NFR-11). */
   openAltText(view: EditorView, pos: number): void {
+    // A download still running for the image this popover showed before stops: nobody sees it any more.
+    this.#altAbort?.abort();
+    this.#altAbort = null;
     const node = view.state.doc.nodeAt(pos);
     // An `<img>` tag (a resized image) keeps its other attributes as written; only `alt` / `width` / `height` change.
     const tag = node ? imgTagSource(node) : null;
@@ -1226,19 +1229,48 @@ export class Chrome {
     // An image from another website can be downloaded into the repository (F15, FR-ASSET-01).
     const src = attrs ? (attrs.src ?? '') : String(node.attrs['src'] ?? '');
     const web = this.host.ctx.host.downloadImage ? remoteImageUrl(src, view.dom.ownerDocument.baseURI, attrs === null) : null;
-    const download = web !== null && web !== 'invalid' ? this.#downloadSection(view, web.url, () => input.value, commit) : null;
+    const aborter = new AbortController();
+    this.#altAbort = aborter;
+    const stillThisImage = () => {
+      const n = view.state.doc.nodeAt(pos);
+      if (!n) return false;
+      const source = imgTagSource(n);
+      if (source === null && n.type.name !== NODE.image) return false;
+      const now = source !== null ? (imgTagAttrs(source).src ?? '') : String(n.attrs['src'] ?? '');
+      const at = remoteImageUrl(now, view.dom.ownerDocument.baseURI, source === null);
+      return at !== null && at !== 'invalid' && web !== null && web !== 'invalid' && at.url === web.url;
+    };
+    const download =
+      web !== null && web !== 'invalid'
+        ? this.#downloadSection(view, web.url, { alt: () => input.value, commit, stillThisImage, signal: aborter.signal })
+        : null;
     this.#alt.el.replaceChildren(h('label', { class: 'ge-ed-picker__label' }, 'Alt text'), input, ...(reset ? [reset] : []), ...(download ? [download] : []));
     const dom = view.nodeDOM(pos) as HTMLElement | null;
-    this.#alt.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), { width: 300, onClose: () => view.focus() });
+    this.#alt.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), {
+      width: 300,
+      onClose: () => {
+        aborter.abort();
+        if (this.#altAbort === aborter) this.#altAbort = null;
+        view.focus();
+      },
+    });
     input.focus();
   }
+
+  /** Stops the download of the image popover (it closed, another image's opened, the editor went away). */
+  #altAbort: AbortController | null = null;
 
   /**
    * "Download into repo" in the image popover (F15): the host stores a copy of the image at `url` in the repository,
    * then every image of the page that loads `url` points at the copy (one undo step) and the popover closes, keeping
-   * alt text typed meanwhile. A failure shows under the button, which can be pressed again.
+   * alt text typed meanwhile (only while it still shows that image). A failure shows under the button, which can be
+   * pressed again. Closing the popover cancels the download.
    */
-  #downloadSection(view: EditorView, url: string, alt: () => string, commit: () => void): HTMLElement {
+  #downloadSection(
+    view: EditorView,
+    url: string,
+    o: { readonly alt: () => string; readonly commit: () => void; readonly stillThisImage: () => boolean; readonly signal: AbortSignal },
+  ): HTMLElement {
     const ctx = this.host.ctx;
     const host = remoteImageHost(url);
     const label = 'Download into repo';
@@ -1266,17 +1298,25 @@ export class Chrome {
         button.removeAttribute('aria-busy');
         text.textContent = label;
       };
-      ctx.host.downloadImage(url, { alt: alt() }).then(
+      ctx.host.downloadImage(url, { alt: o.alt(), signal: o.signal }).then(
         ({ src }) => {
           done();
+          // The copy is in the repository now, so the page points at it even if the popover closed meanwhile.
           if (view.isDestroyed || ctx.readOnly()) return;
+          const open = this.#alt.isOpen && this.#alt.el.contains(button);
+          const thisImage = o.stillThisImage();
           const tr = pointImagesAt(view.state, url, src, view.dom.ownerDocument.baseURI);
-          if (tr) view.dispatch(tr);
+          if (!tr) return;
+          view.dispatch(tr);
           ctx.announce(`Downloaded the image from ${host} into the repository`);
-          if (this.#alt.isOpen && this.#alt.el.contains(button)) commit();
+          if (open) {
+            if (thisImage) o.commit();
+            else this.#alt.close();
+          }
         },
         (err: unknown) => {
           done();
+          if (o.signal.aborted || (err as { code?: unknown } | null)?.code === 'CANCELLED') return;
           error.textContent = `Could not download the image: ${err instanceof Error ? err.message : String(err)}`;
           ctx.emit({ type: 'error', message: error.textContent });
         },
@@ -1320,6 +1360,8 @@ export class Chrome {
   }
 
   destroy(): void {
+    this.#altAbort?.abort();
+    this.#altAbort = null;
     if (this.#raf) cancelAnimationFrame(this.#raf);
     for (const p of [this.#menu, this.#lang, this.#link, this.#math, this.#alt]) p.destroy();
     this.#layer.replaceChildren();

@@ -239,9 +239,10 @@ export interface EditorHost {
    * resolves it) once, stores it in the repository per the asset settings and returns the `src` to write instead
    * (relative to the page). The image's popover (Enter or double-click on the image) offers it for every image from
    * another website; the editor then points each image of the page that loads `url` at the copy, as one undo step.
-   * Rejects with a message the popover shows. Absent: the popover does not offer it.
+   * Rejects with a message the popover shows. `signal` aborts when the popover closes (reject with `CANCELLED`; nothing
+   * is shown). Absent: the popover does not offer it.
    */
-  downloadImage?(url: string, o: { readonly alt: string }): Promise<{ readonly src: string }>;
+  downloadImage?(url: string, o: { readonly alt: string; readonly signal?: AbortSignal }): Promise<{ readonly src: string }>;
   /** Wraps trusted renderer HTML for `innerHTML` (the app's `gitedit-html` Trusted Types policy). */
   trustedHtml?(html: string): unknown;
   /** Copies text to the clipboard (default: `navigator.clipboard.writeText`). */

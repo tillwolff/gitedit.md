@@ -437,6 +437,7 @@ function createWindow(launchPath?: string): BrowserWindow {
     },
   });
   const id = win.id;
+  const contentsId = win.webContents.id;
   repoByWindow.set(id, null);
   if (launchPath) launchPathByWindow.set(id, launchPath);
   win.once('ready-to-show', () => (hiddenForTests ? win.showInactive() : win.show()));
@@ -453,6 +454,7 @@ function createWindow(launchPath?: string): BrowserWindow {
   });
   win.on('closed', () => {
     closeGuard.closed(id);
+    remoteImages.forget(contentsId);
     repoByWindow.delete(id);
     launchPathByWindow.delete(id);
     for (const r of mainRpcs.get(id) ?? []) r.close();

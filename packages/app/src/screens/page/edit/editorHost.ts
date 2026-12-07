@@ -78,7 +78,7 @@ export function createPageEditorHost(services: AppServices, path: RepoPath): Edi
     remoteImages: () => remoteImageGate(services, path),
     // "Download into repo" (F15): the copy is stored like a picked file; the editor points the page at it.
     async downloadImage(url, o) {
-      const { link } = await services.pages.downloadImage(path, url, { alt: o.alt });
+      const { link } = await services.pages.downloadImage(path, url, { alt: o.alt, ...(o.signal ? { signal: o.signal } : {}) });
       return { src: link };
     },
     trustedHtml: (html) => trustedHtml(html),

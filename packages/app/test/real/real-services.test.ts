@@ -914,7 +914,7 @@ describe('shell services', () => {
     await eventually(async () => expect(h.window.calls).toContain('remote-images load'));
     await h.services.settings.update({ remoteImages: 'click-to-load' });
     expect(h.window.calls.filter((c) => c.startsWith('remote-images'))).toEqual(['remote-images load', 'remote-images click-to-load']);
-    h.services.system.allowRemoteImages?.(['https://cdn.example/a.png']);
+    await h.services.system.allowRemoteImages?.(['https://cdn.example/a.png']);
     expect(h.window.calls).toContain('allow-images https://cdn.example/a.png');
     await h.services.settings.reset();
     expect(h.window.calls.filter((c) => c.startsWith('remote-images')).at(-1)).toBe('remote-images load');

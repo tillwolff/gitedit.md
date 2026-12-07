@@ -325,8 +325,8 @@ export function createSystemService(ctx: RealContext): SystemService {
     ...(deps.window?.frame ? { windowFrame: deps.window.frame } : {}),
     ...(deps.window?.allowRemoteImages
       ? {
-          allowRemoteImages: (urls: readonly string[]) => {
-            deps.window?.allowRemoteImages?.(urls).catch(ctx.onError);
+          allowRemoteImages: async (urls: readonly string[]) => {
+            await deps.window?.allowRemoteImages?.(urls);
           },
         }
       : {}),

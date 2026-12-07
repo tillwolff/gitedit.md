@@ -2927,10 +2927,10 @@ export interface SystemService {
   copyText(text: string): Promise<void>;
   /**
    * Images from other websites the user loaded (a placeholder pressed, "Load all images on this page"): the desktop's
-   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Fire and forget;
-   * call it before the image gets its URL. Absent: nothing below the app holds remote images back (web, mocks).
+   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Call it before the
+   * image gets its URL (main waits for it). Absent: nothing below the app holds remote images back (web, mocks).
    */
-  allowRemoteImages?(urls: readonly string[]): void;
+  allowRemoteImages?(urls: readonly string[]): Promise<void>;
   /**
    * The window buttons the app draws at the right end of its page header (desktop on Windows and Linux, where the
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.

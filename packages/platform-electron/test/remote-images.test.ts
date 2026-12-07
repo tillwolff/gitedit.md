@@ -20,8 +20,8 @@ function harness() {
   });
   const answers = new Map<number, boolean>();
   let next = 1;
-  const ask = (url: string, id = next++) => {
-    backstop.decide({ id, url }, (allow) => {
+  const ask = (url: string, id = next++, windowId?: number) => {
+    backstop.decide(windowId === undefined ? { id, url } : { id, url, windowId }, (allow) => {
       expect(answers.has(id)).toBe(false);
       answers.set(id, allow);
     });
@@ -36,24 +36,24 @@ function harness() {
 describe('remote image backstop (B7)', () => {
   it('lets every image through with "Load"', () => {
     const h = harness();
-    h.backstop.setMode('load');
+    h.backstop.setMode(1, 'load');
     const id = h.ask('https://cdn.example/a.png');
     expect(h.answers.get(id)).toBe(true);
   });
 
   it('holds images until the mode is known, then follows it', () => {
     const h = harness();
-    expect(h.backstop.mode).toBeNull();
+    expect(h.backstop.modeOf()).toBeNull();
     const a = h.ask('https://cdn.example/a.png');
     expect(h.answers.has(a)).toBe(false);
-    h.backstop.setMode('load');
+    h.backstop.setMode(1, 'load');
     expect(h.answers.get(a)).toBe(true);
     expect(h.timers[0]?.cleared).toBe(true);
   });
 
   it('with "Click to load" cancels an image from a host the user never loaded from, after the wait', () => {
     const h = harness();
-    h.backstop.setMode('click-to-load');
+    h.backstop.setMode(1, 'click-to-load');
     const id = h.ask('https://tracker.example/pixel.gif');
     expect(h.answers.has(id)).toBe(false);
     expect(h.timers[0]?.ms).toBe(REMOTE_IMAGE_WAIT_MS);
@@ -63,7 +63,7 @@ describe('remote image backstop (B7)', () => {
 
   it('lets a pressed image through, also when the press reaches main after the request', () => {
     const h = harness();
-    h.backstop.setMode('click-to-load');
+    h.backstop.setMode(1, 'click-to-load');
     const id = h.ask('https://cdn.example/a.png');
     const other = h.ask('https://other.example/b.png');
     h.backstop.allow(['https://cdn.example/a.png']);
@@ -80,7 +80,7 @@ describe('remote image backstop (B7)', () => {
 
   it('follows the redirects of an allowed request, and only those', () => {
     const h = harness();
-    h.backstop.setMode('click-to-load');
+    h.backstop.setMode(1, 'click-to-load');
     h.backstop.allow(['https://github.com/o/r/raw/main/a.png']);
     const id = h.ask('https://github.com/o/r/raw/main/a.png');
     expect(h.answers.get(id)).toBe(true);
@@ -99,15 +99,34 @@ describe('remote image backstop (B7)', () => {
 
   it('switching back to "Click to load" keeps what the user loaded, and holds the rest again', () => {
     const h = harness();
-    h.backstop.setMode('click-to-load');
+    h.backstop.setMode(1, 'click-to-load');
     h.backstop.allow(['https://cdn.example/a.png', 'not a url', 'ftp://cdn.example/x']);
-    h.backstop.setMode('load');
+    h.backstop.setMode(1, 'load');
     expect(h.answers.get(h.ask('https://any.example/a.png'))).toBe(true);
-    h.backstop.setMode('click-to-load');
+    h.backstop.setMode(1, 'click-to-load');
     expect(h.answers.get(h.ask('https://cdn.example/b.png'))).toBe(true);
     const any = h.ask('https://any.example/b.png');
     h.elapse();
     expect(h.answers.get(any)).toBe(false);
+  });
+
+  it('follows the mode of the window that asks; one without a window gets the strictest mode', () => {
+    const h = harness();
+    h.backstop.setMode(1, 'load');
+    h.backstop.setMode(2, 'click-to-load');
+    expect(h.answers.get(h.ask('https://any.example/a.png', undefined, 1))).toBe(true);
+    const fromTwo = h.ask('https://any.example/b.png', undefined, 2);
+    const noWindow = h.ask('https://any.example/c.png');
+    const unknown = h.ask('https://any.example/d.png', undefined, 3);
+    expect(h.backstop.modeOf()).toBe('click-to-load');
+    h.backstop.setMode(3, 'load');
+    expect(h.answers.get(unknown)).toBe(true);
+    h.elapse();
+    expect(h.answers.get(fromTwo)).toBe(false);
+    expect(h.answers.get(noWindow)).toBe(false);
+    h.backstop.forget(2);
+    expect(h.backstop.modeOf()).toBe('load');
+    expect(h.backstop.modeOf(2)).toBeNull();
   });
 
   it('decides only on https images of the app itself', () => {

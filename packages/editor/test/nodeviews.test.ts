@@ -931,7 +931,7 @@ describe('"Download into repo" (F15, FR-ASSET-01)', () => {
   });
 
   it('points every image that loads the address at the copy, as one undo step, keeping the alt text typed', async () => {
-    const downloadImage = vi.fn(async (_url: string, _o: { alt: string }) => ({ src: 'deploy.assets/logo.png' }));
+    const downloadImage = vi.fn(async (_url: string, _o: { alt: string; signal?: AbortSignal }) => ({ src: 'deploy.assets/logo.png' }));
     const TEXT =
       'A ![Logo](https://cdn.example/logo.png "Our logo") b ![Other](https://cdn.example/other.png)\n\n' +
       '<img src="https:&#x2F;&#x2F;cdn.example/logo.png" alt="Tag" width="80">\n\n' +
@@ -946,7 +946,7 @@ describe('"Download into repo" (F15, FR-ASSET-01)', () => {
     // Pressed again while it runs: nothing more.
     downloadButton(e)!.click();
     await settle();
-    expect(downloadImage.mock.calls).toEqual([['https://cdn.example/logo.png', { alt: 'Company logo' }]]);
+    expect(downloadImage.mock.calls).toEqual([['https://cdn.example/logo.png', { alt: 'Company logo', signal: expect.any(AbortSignal) }]]);
     expect(popover(e)).toBeNull();
     expect(e.doc.text).toBe(
       'A ![Company logo](deploy.assets/logo.png "Our logo") b ![Other](https://cdn.example/other.png)\n\n' +
@@ -986,6 +986,45 @@ describe('"Download into repo" (F15, FR-ASSET-01)', () => {
     expect(error.textContent).toBe('');
     await settle();
     expect(e.doc.text).toBe('![Logo](deploy.assets/logo.png)\n');
+  });
+
+  it('closing the popover cancels the download quietly', async () => {
+    let signal: AbortSignal | undefined;
+    const downloadImage = vi.fn(
+      (_url: string, o: { alt: string; signal?: AbortSignal }) =>
+        new Promise<{ src: string }>((_resolve, reject) => {
+          signal = o.signal;
+          o.signal?.addEventListener('abort', () => reject(Object.assign(new Error('The download was cancelled.'), { code: 'CANCELLED' })));
+        }),
+    );
+    e = open('![Logo](https://cdn.example/logo.png)\n', { host: { downloadImage } });
+    const errors: string[] = [];
+    e.ctl.events.subscribe((ev) => {
+      if (ev.type === 'error') errors.push(ev.message);
+    });
+    const pop = openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    downloadButton(e)!.click();
+    expect(signal?.aborted).toBe(false);
+    pop.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(signal?.aborted).toBe(true);
+    await settle();
+    expect(errors).toEqual([]);
+    expect(e.doc.text).toBe('![Logo](https://cdn.example/logo.png)\n');
+  });
+
+  it('a copy that arrives after the image moved is still used, but the alt text is not written elsewhere', async () => {
+    let finish: (v: { src: string }) => void = () => {};
+    const downloadImage = vi.fn(() => new Promise<{ src: string }>((r) => (finish = r)));
+    e = open('![Logo](https://cdn.example/logo.png)\n', { host: { downloadImage } });
+    const pop = openPopover(e, imagePos(e, 'https://cdn.example/logo.png'));
+    pop.querySelector('input')!.value = 'Typed';
+    downloadButton(e)!.click();
+    // Text typed before the image (another view, an AI edit) moves it.
+    e.view.dispatch(e.view.state.tr.insertText('Intro ', 1));
+    finish({ src: 'deploy.assets/logo.png' });
+    await settle();
+    expect(e.doc.text).toBe('Intro ![Logo](deploy.assets/logo.png)\n');
+    expect(popover(e)).toBeNull();
   });
 });
 
