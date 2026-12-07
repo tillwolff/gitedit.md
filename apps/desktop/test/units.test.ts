@@ -27,7 +27,16 @@ import { HOST_SCHEMA, validateHostCall } from '../src/host/validate';
 import { askpassInvocation, runAskpassClient } from '../src/main/askpass-client';
 import { createRepositoryFolderGrants } from '../src/main/folder-grants';
 import { createRecentRepositoryStore } from '../src/main/recent';
-import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, STORE_APP_USER_MODEL_ID, WEBSITE_URL } from '../src/shared/constants';
+import {
+  APP_ID,
+  appIdFor,
+  BETA_APP_ID,
+  installerDownloadUrl,
+  releaseChannelOf,
+  STORE_APP_USER_MODEL_ID,
+  STORE_EXECUTION_ALIAS,
+  WEBSITE_URL,
+} from '../src/shared/constants';
 import { builderConfig, PRODUCT_NAMES, STORE_IDENTITY, storeConfig, updateInfoFiles } from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
@@ -618,6 +627,14 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
       artifactName: 'GitEdit.md-Store-${arch}.${ext}',
     });
     expect(STORE_IDENTITY.storeId).toMatch(/^9[A-Z0-9]{11}$/);
+    // The manifest's user-facing description, not package.json's developer one, and a current MaxVersionTested.
+    expect(store.extraMetadata.description).toBe('A WYSIWYG Markdown editor for docs in git.');
+    expect(store.appx.maxVersionTested).toMatch(/^10\.0\.2\d{4}\.0$/);
+    // AI tools start the MCP relay through the package's app execution alias, the one main hands them.
+    const extensions = fs.readFileSync(new URL(`../${store.appx.customExtensionsPath}`, import.meta.url), 'utf8');
+    expect(extensions).toContain(`Alias="${STORE_EXECUTION_ALIAS}"`);
+    expect(extensions).toContain(`Executable="app\\${PRODUCT_NAMES.production}.exe"`);
+    expect(extensions).not.toMatch(/<!--(?:(?!-->)[\s\S])*--(?!>)/);
     // electron-builder: letters and digits, each dot-separated part starting with a letter.
     expect(store.appx.applicationId).toMatch(/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/);
   });

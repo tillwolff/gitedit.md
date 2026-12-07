@@ -60,6 +60,12 @@ export const STORE_IDENTITY = {
   publisherDisplayName: 'Till Wolff',
 };
 
+/** The Store package's description in its manifest (D-53). */
+export const STORE_DESCRIPTION = 'A WYSIWYG Markdown editor for docs in git.';
+
+/** The newest Windows version the Store package declares it was tested on (`MaxVersionTested`, D-53). */
+export const STORE_MAX_VERSION_TESTED = '10.0.26100.0';
+
 /** The Store packages' file names (`${arch}`: x64, arm64): what the release workflow keeps for the upload. */
 export const STORE_ARTIFACT_NAME = 'GitEdit.md-Store-${arch}.${ext}';
 
@@ -74,6 +80,9 @@ export function storeConfig() {
   return {
     appId: APP_ID,
     publish: null,
+    // The package manifest's description (Start and Settings > Apps show it): electron-builder takes package.json's,
+    // which describes the workspace package to developers.
+    extraMetadata: { description: STORE_DESCRIPTION },
     appx: {
       identityName: STORE_IDENTITY.identityName,
       publisher: STORE_IDENTITY.publisher,
@@ -83,6 +92,11 @@ export function storeConfig() {
       backgroundColor: 'transparent',
       languages: ['en-US'],
       addAutoLaunchExtension: false,
+      // electron-builder repeats the minimum version (10.0.14316.0 on x64, Windows 10 1607) here, and Windows keeps
+      // newer behaviour from packages that say they were tested only on that one. Windows 11 24H2.
+      maxVersionTested: STORE_MAX_VERSION_TESTED,
+      // The app execution alias AI tools start the MCP relay through (STORE_EXECUTION_ALIAS in src/shared/constants.ts).
+      customExtensionsPath: 'build/appx-extensions.xml',
       artifactName: STORE_ARTIFACT_NAME,
     },
   };
