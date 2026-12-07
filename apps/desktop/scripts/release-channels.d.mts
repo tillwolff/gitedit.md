@@ -32,11 +32,14 @@ export declare const STORE_IDENTITY: {
   readonly publisherDisplayName: string;
 };
 export declare const STORE_ARTIFACT_NAME: string;
+export declare const STORE_DESCRIPTION: string;
+export declare const STORE_MAX_VERSION_TESTED: string;
 
 /** electron-builder's configuration of the Microsoft Store package (D-53). */
 export interface StoreBuilderConfig {
   readonly appId: string;
   readonly publish: null;
+  readonly extraMetadata: { readonly description: string };
   readonly appx: {
     readonly identityName: string;
     readonly publisher: string;
@@ -46,6 +49,8 @@ export interface StoreBuilderConfig {
     readonly backgroundColor: string;
     readonly languages: readonly string[];
     readonly addAutoLaunchExtension: boolean;
+    readonly maxVersionTested: string;
+    readonly customExtensionsPath: string;
     readonly artifactName: string;
   };
 }

@@ -238,8 +238,9 @@ builds GitEdit.md as AppX packages for x64 and arm64 with `storeConfig()` from `
 identity Partner Center reserved (`STORE_IDENTITY`), `runFullTrust`, no update feed and no signature (the Store signs
 them). Their logos and small icons are `build/appx/` (`build/icons.mjs` `storeAssets()`), the small icon also in light
 and dark taskbar versions that Windows switches itself. In a Store copy (`process.windowsStore`) the updater reports
-`store`, main sets the package's AppUserModelID (`STORE_APP_USER_MODEL_ID`) and leaves the shortcut icons to the
-package.
+`store`, main sets the package's AppUserModelID (`STORE_APP_USER_MODEL_ID`), hands AI tools the package's app
+execution alias (`STORE_EXECUTION_ALIAS`, `build/appx-extensions.xml`) as the MCP command and leaves the shortcut icons
+to the package. `pnpm build:store` leaves `@parcel/watcher`'s prebuilt binaries out (unused on Windows, D-49).
 
 ## Commands
 
