@@ -19,6 +19,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Improved
+
+- The Windows installer is now signed: Windows names "Open Source Developer, Till Wolff" as its publisher instead of
+  warning about an unknown publisher.
+
 ## 0.12.0 (2026-12-06)
 
 ### Improved
