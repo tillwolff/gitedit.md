@@ -50,7 +50,7 @@ export function bundledGitLayout(dir: string, os: OsId, arch: string, inherited:
   if (os === 'win') {
     const sub = WINDOWS_GIT_SUBFOLDER[arch];
     if (!sub) return null;
-    const root = dir.replace(/[\\/]+$/, '');
+    const root = trimTrailingSeparators(dir, '\\/');
     return {
       path: `${root}\\cmd\\git.exe`,
       env: { GIT_EXEC_PATH: `${root}\\${sub}\\libexec\\git-core`, GIT_TEMPLATE_DIR: `${root}\\${sub}\\share\\git-core\\templates` },
@@ -58,7 +58,7 @@ export function bundledGitLayout(dir: string, os: OsId, arch: string, inherited:
   }
   if (os !== 'mac' && os !== 'linux') return null;
   if (arch !== 'x64' && arch !== 'arm64' && !(os === 'linux' && (arch === 'arm' || arch === 'ia32'))) return null;
-  const root = dir.replace(/\/+$/, '');
+  const root = trimTrailingSeparators(dir, '/');
   return {
     path: `${root}/bin/git`,
     env: {
@@ -69,6 +69,13 @@ export function bundledGitLayout(dir: string, os: OsId, arch: string, inherited:
       ...(os === 'linux' ? { PREFIX: root, ...(inherited['GIT_SSL_CAINFO'] ? {} : { GIT_SSL_CAINFO: `${root}/ssl/cacert.pem` }) } : {}),
     },
   };
+}
+
+/** `dir` without separators (any character of `seps`) at its end; a loop, not a regular expression (no backtracking). */
+function trimTrailingSeparators(dir: string, seps: string): string {
+  let end = dir.length;
+  while (end > 1 && seps.includes(dir[end - 1]!)) end--;
+  return dir.slice(0, end);
 }
 
 export interface ProbeOptions {

@@ -16,6 +16,9 @@ describe('bundledGitLayout: where dugite-native keeps git and what it needs (Q-0
     });
     expect(bundledGitLayout('C:\\g\\', 'win', 'arm64')?.env['GIT_EXEC_PATH']).toBe('C:\\g\\clangarm64\\libexec\\git-core');
     expect(bundledGitLayout('C:\\g', 'win', 'ppc64')).toBeNull();
+    expect(bundledGitLayout('C:\\g\\//\\', 'win', 'x64')?.path).toBe('C:\\g\\cmd\\git.exe');
+    // A long run of separators is trimmed in linear time (no regular expression backtracking).
+    expect(bundledGitLayout(`/g${'/'.repeat(100_000)}x`, 'linux', 'x64')?.path).toBe(`/g${'/'.repeat(100_000)}x/bin/git`);
   });
 
   it('macOS: bin/git with its own exec path, templates and system config (which includes /etc/gitconfig)', () => {
