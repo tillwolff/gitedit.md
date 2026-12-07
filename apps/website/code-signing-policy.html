@@ -5,18 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Code signing policy · GitEdit.md</title>
-    <meta
-      name="description"
-      content="How the GitEdit.md installers for Windows are signed through SignPath Foundation, and who approves each signed release."
-    />
+    <meta name="description" content="The state of code signing for the GitEdit.md installers for Windows." />
     <link rel="canonical" href="https://gitedit.md/code-signing-policy" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="GitEdit.md" />
     <meta property="og:title" content="Code signing policy · GitEdit.md" />
-    <meta
-      property="og:description"
-      content="How the GitEdit.md installers for Windows are signed through SignPath Foundation, and who approves each signed release."
-    />
+    <meta property="og:description" content="The state of code signing for the GitEdit.md installers for Windows." />
     <meta property="og:url" content="https://gitedit.md/code-signing-policy" />
     <meta property="og:image" content="https://gitedit.md/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -66,59 +60,15 @@
       <section class="hero hero--left hero--compact container" aria-labelledby="signing-title">
         <p class="eyebrow">Legal</p>
         <h1 id="signing-title">Code signing policy</h1>
-        <p class="lead">How the GitEdit.md installers for Windows are signed, and who decides what gets signed.</p>
+        <p class="lead">The state of code signing for the GitEdit.md installers for Windows.</p>
       </section>
 
       <div class="legal container">
-        <section class="legal__section" id="provider" aria-labelledby="provider-title">
-          <h2 id="provider-title">Who signs</h2>
+        <section class="legal__section" id="status" aria-labelledby="status-title">
+          <h2 id="status-title">Status</h2>
           <p>
-            Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by
-            <a href="https://signpath.org">SignPath Foundation</a>.
-          </p>
-          <p>
-            GitEdit.md has applied to SignPath Foundation's program for open source projects. Until the project is accepted, the installers are not signed and
-            Windows may warn before running them. This page will name the first signed version.
-          </p>
-        </section>
-
-        <section class="legal__section" id="signed" aria-labelledby="signed-title">
-          <h2 id="signed-title">What is signed</h2>
-          <ul>
-            <li>The Windows installer of GitEdit.md (<code>GitEdit.md-Setup.exe</code>), for x64 and Arm64 in one file.</li>
-            <li>The Windows installer of GitEdit.md Beta (<code>GitEdit.md-Beta-Setup.exe</code>), the test version that installs next to it.</li>
-          </ul>
-          <p>
-            Only files built from this project's own source code are signed. Programs that GitEdit.md downloads later at your request, such as the GitHub
-            Copilot and Codex helper programs or spelling dictionaries, are made by others and are not signed by this project.
-          </p>
-        </section>
-
-        <section class="legal__section" id="process" aria-labelledby="process-title">
-          <h2 id="process-title">How a release is signed</h2>
-          <ul>
-            <li>
-              Every installer is built from the public repository <a href="https://github.com/tillwolff/gitedit.md">github.com/tillwolff/gitedit.md</a> by
-              GitHub Actions on GitHub-hosted machines, from a reviewed commit on the release branch. No installer is built or signed on a personal computer.
-            </li>
-            <li>SignPath checks that the installer comes from that build before signing it.</li>
-            <li>An approver confirms every signing request by hand. Nothing is signed automatically.</li>
-            <li>
-              Signed installers name SignPath Foundation as the publisher. To check a download, right-click it, choose Properties and open the Digital
-              Signatures tab.
-            </li>
-          </ul>
-        </section>
-
-        <section class="legal__section" id="team" aria-labelledby="team-title">
-          <h2 id="team-title">Team and roles</h2>
-          <ul>
-            <li>Committers and reviewers: <a href="https://github.com/tillwolff">Till Wolff</a></li>
-            <li>Approvers: <a href="https://github.com/tillwolff">Till Wolff</a></li>
-          </ul>
-          <p>
-            Committers may change the source code directly. Changes from anyone else arrive as pull requests and are reviewed by a reviewer before they are
-            merged. Approvers decide whether a release is signed. Everyone in these roles uses multi-factor authentication for GitHub and SignPath.
+            The Windows installers of GitEdit.md and GitEdit.md Beta are not signed yet, so Windows may warn before running them. We are working on a solution.
+            This page will describe how the installers are signed once they are.
           </p>
         </section>
 
@@ -135,7 +85,7 @@
         <section class="legal__section" id="report" aria-labelledby="report-title">
           <h2 id="report-title">Reporting a problem</h2>
           <p>
-            If you find a signed file that was not built from this project, or think the certificate is being misused, write to
+            If you find a file that claims to come from GitEdit.md but was not built from this project, write to
             <a href="mailto:contact@gitedit.md">contact@gitedit.md</a>. Security problems in the app itself can be reported as described in the
             <a href="https://github.com/tillwolff/gitedit.md/blob/develop/SECURITY.md">security policy</a>.
           </p>
