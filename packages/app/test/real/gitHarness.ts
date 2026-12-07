@@ -70,6 +70,14 @@ export function git(cwd: string, args: readonly string[]): string {
   return execFileSync('git', [...args], { cwd, encoding: 'utf8', env: { ...process.env, LANGUAGE: 'C', LC_ALL: 'C' }, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
+/**
+ * The branch checked out in `repo`, from git itself. Tests read it here rather than from `services.git.state`, which
+ * loads after the repository opens and can still be `null` when a test starts (seen on the Windows runner).
+ */
+export function currentBranch(repo: string): string {
+  return git(repo, ['branch', '--show-current']).trim();
+}
+
 export async function createFixture(dest: string, state: 'changes' | 'clean' | 'merge-ready' | 'merging'): Promise<FixtureManifest> {
   const url = pathToFileURL(join(root, 'tools/fixture-repo/create.mjs')).href;
   const mod = (await import(/* @vite-ignore */ url)) as { createFixture(dest: string, o: object): Promise<FixtureManifest> };

@@ -18,7 +18,7 @@ import { switchErrorToast } from '../../src/dialogs/branch/flow';
 import { putBackErrorToast, putBackToast } from '../../src/dialogs/branch/putBack';
 import { commitLabel, commitScope } from '../../src/screens/changes/model';
 import type { ChangesView, GitStateView, PageDiffView } from '../../src/services/types';
-import { createGitHarness, git, shaOf, until, type GitHarness } from './gitHarness';
+import { createGitHarness, currentBranch, git, shaOf, until, type GitHarness } from './gitHarness';
 
 let h: GitHarness;
 beforeAll(async () => {
@@ -1896,7 +1896,7 @@ describe('Commit all with conflicts another git tool left and no operation in pr
     async () => {
       // Regression: every conflict with no operation in progress was taken to be labelled as a stash's, so git's
       // `<<<<<<< HEAD` / `>>>>>>> feature` lines counted as page text and Commit all committed them.
-      const branch = r.services.git.state.get()!.branch!;
+      const branch = currentBranch(r.repo);
       git(r.repo, ['checkout', '-q', '-b', 'feature']);
       writeFileSync(join(r.repo, PAGE), readFileSync(join(r.repo, PAGE), 'utf8').replace('fresh laptop', 'new computer'));
       git(r.repo, ['commit', '-q', '--no-verify', '-am', 'feature']);

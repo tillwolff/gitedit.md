@@ -14,7 +14,7 @@ import { gitErrorToast, gitOutcomeToast } from '../../src/dialogs/branch/flow';
 import { describeError } from '../../src/services/errors';
 import { commitLabel, commitScope } from '../../src/screens/changes/model';
 import { menuModel } from '../../src/overlays/BranchMenu';
-import { createGitHarness, git, until, type GitHarness } from './gitHarness';
+import { createGitHarness, currentBranch, git, until, type GitHarness } from './gitHarness';
 
 const T = 90_000;
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -42,7 +42,7 @@ describe('the branch was deleted on the remote, as after a merged pull request (
   it(
     'Sync and Pull say so and offer to switch to the main branch; nothing publishes the branch again',
     async () => {
-      const branch = h.services.git.state.get()!.branch!;
+      const branch = currentBranch(h.repo);
       await h.services.git.push().result;
       git(h.manifest.layout.remote, ['branch', '-D', branch]);
       // Without a Fetch first: the pull finds nothing to pull from.
@@ -71,7 +71,7 @@ describe('the branch was deleted on the remote, as after a merged pull request (
   it(
     'the status bar, the Branch menu and Commit & push say so too, and Commit & push does not publish it again',
     async () => {
-      const branch = h.services.git.state.get()!.branch!;
+      const branch = currentBranch(h.repo);
       git(h.manifest.layout.remote, ['branch', '-D', branch]);
       await h.services.git.fetch().result;
       await until(() => expect(h.services.git.state.get()?.upstream).toMatchObject({ gone: true, deleted: true }));
