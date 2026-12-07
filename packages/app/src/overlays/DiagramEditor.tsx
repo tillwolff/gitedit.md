@@ -144,11 +144,15 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
     imagePageId.current = id;
     setChosenPage(id);
   };
-  /** The version on disk was taken: its image page counts, unless the user chose another one since the last write. */
-  const takeDiskImagePage = (xml: string) => {
+  /**
+   * The version on disk was taken: its image page counts, unless the user chose another one since the last write.
+   * Resolves `true` when the user's choice differs from the file's (still to be written).
+   */
+  const takeDiskImagePage = (xml: string): boolean => {
     const was = diskImagePageId.current;
     diskImagePageId.current = diagramImagePageId(xml);
     if (imagePageId.current === was) setImagePage(diskImagePageId.current);
+    return imagePageId.current !== diskImagePageId.current;
   };
   /** The diagram's pages at the load and after each write (the image page menu; parsed per write, never per change). */
   const [pages, setPages] = useState<readonly DiagramPageInfo[]>([]);
@@ -310,8 +314,9 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         baseXml.current = kept ? disk : loaded;
         baseline.current = await canonicalDiagramXml(kept ? disk : loaded);
         diskImagePageId.current = diagramImagePageId(disk);
-        imagePageId.current = diskImagePageId.current;
-        setChosenPage(diskImagePageId.current);
+        // "Open again" keeps the page the user had chosen (written below with the kept diagram).
+        imagePageId.current = request.kind === 'edit' && request.imagePageId !== undefined ? request.imagePageId : diskImagePageId.current;
+        setChosenPage(imagePageId.current);
         setPages(pagesOf(loaded));
         if (disposed) return;
         setPhase({ kind: 'ready' });
@@ -325,6 +330,8 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
           const changed = from !== null && (await canonicalDiagramXml(from).catch(() => null)) !== baseline.current;
           if (keptCanonical === baseline.current) {
             if (kept.id !== null) void services.diagrams.discardDraft(kept.id).catch(() => {});
+            // Only the page chosen for the image was not written (F22).
+            if (imagePageId.current !== diskImagePageId.current) void q.writeNow();
           } else if (changed && file) {
             baseXml.current = from;
             if ((await handlers.current?.combine(file)) === 'combined') void q.writeNow();
@@ -529,7 +536,8 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
       } else {
         const r = await services.diagrams.save({ path: t.path, xml, expectOid: t.oid, ...extra, ...(t.format !== 'drawio' ? { imagePageId: chosen } : {}) });
         setTarget({ ...targetRef.current, oid: r.oid });
-        if (t.format !== 'drawio') diskImagePageId.current = chosen;
+        // A chosen page that is gone was dropped from the file (D-54).
+        if (t.format !== 'drawio') diskImagePageId.current = chosenPageIndex(xml, chosen) !== null ? chosen : null;
         if (mounted.current) {
           setDownscaled(r.imageDownscaled === true);
           if (t.format !== 'drawio') setPages(pagesOf(xml));
@@ -581,7 +589,12 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         oid: t.oid,
         xml,
         base: shown.base,
-        ...(t.format !== 'drawio' ? { imagePage: imagePageOf(services.diagrams.exportPage(), shown.page) } : {}),
+        ...(t.format !== 'drawio'
+          ? {
+              imagePage: chosenPageIndex(xml, imagePageId.current) ?? imagePageOf(services.diagrams.exportPage(), shown.page),
+              imagePageId: imagePageId.current,
+            }
+          : {}),
         code,
         message,
       },
@@ -646,7 +659,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
       if (pending && baseXml.current !== null) return await combineWithDisk(file, wanted);
       baseline.current = wanted;
       baseXml.current = file.xml;
-      takeDiskImagePage(file.xml);
+      const choiceUnwritten = takeDiskImagePage(file.xml);
       setPages(pagesOf(file.xml));
       // Gone meanwhile: the frame is back in the pool (maybe showing another diagram now). The version on disk counts
       // as taken (what the editor showed is kept, not written over it); draw.io is not touched.
@@ -658,6 +671,8 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         baseXml.current = shown;
       }
       queue.current?.cancel();
+      // The page the user chose for the image is not in the file yet: written although the drawing is the disk's.
+      if (choiceUnwritten) queue.current?.changed();
       aiXml.current = null;
       setAiBy(null);
       setReloaded('taken');

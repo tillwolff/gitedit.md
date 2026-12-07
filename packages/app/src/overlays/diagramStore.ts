@@ -15,7 +15,15 @@ import { structureToasts } from '../dialogs/structure/flow';
  * with `base` (the version it was made from) a file that changed since is combined with it, or the editor asks (D-38).
  */
 export type DiagramRequest =
-  | { readonly kind: 'edit'; readonly path: RepoPath; readonly draft?: string; readonly xml?: string; readonly base?: string }
+  | {
+      readonly kind: 'edit';
+      readonly path: RepoPath;
+      readonly draft?: string;
+      readonly xml?: string;
+      readonly base?: string;
+      /** "Open again": the page the user chose for the image (F22, D-54) when the editor closed; `null`: none chosen. */
+      readonly imagePageId?: string | null;
+    }
   | {
       readonly kind: 'new';
       /** The page the diagram is created for (asset strategy, relative link). */
@@ -62,6 +70,8 @@ export interface UnsavedDiagram {
   /** The version `xml` was made from (what the editor last loaded or wrote; `null`: a new diagram). */
   readonly base: string | null;
   readonly imagePage?: number;
+  /** The page chosen for the image (F22, D-54; `null`: none), written into the file with it. Image formats only. */
+  readonly imagePageId?: string | null;
   readonly code: ErrorCode;
   /** Why it is not written, in the app's words. */
   readonly message: string;
@@ -94,7 +104,7 @@ export function openDiagramViewer(path: RepoPath, rev: string | null = null): vo
  */
 export function openDiagramEditor(
   path: RepoPath,
-  o: { readonly replace?: boolean; readonly draft?: string; readonly xml?: string; readonly base?: string } = {},
+  o: { readonly replace?: boolean; readonly draft?: string; readonly xml?: string; readonly base?: string; readonly imagePageId?: string | null } = {},
 ): void {
   settlePending();
   useDiagramStore.setState({
@@ -104,6 +114,7 @@ export function openDiagramEditor(
       ...(o.draft !== undefined ? { draft: o.draft } : {}),
       ...(o.xml !== undefined ? { xml: o.xml } : {}),
       ...(o.base !== undefined ? { base: o.base } : {}),
+      ...(o.imagePageId !== undefined ? { imagePageId: o.imagePageId } : {}),
     },
   });
   setOverlay('diagram', { path }, o.replace ? { replace: true } : {});
@@ -292,7 +303,12 @@ export function openUnsavedDiagram(id: string, services: AppServices): void {
   const r = kept.request;
   if (r.kind === 'new') openNewDiagramOnPage(r.page, r.format, newToken(), { xml: kept.xml });
   else if (kept.path === null) createDiagramFile(r.path, kept.format, { xml: kept.xml });
-  else openDiagramEditor(kept.path, { xml: kept.xml, ...(kept.base !== null ? { base: kept.base } : {}) });
+  else
+    openDiagramEditor(kept.path, {
+      xml: kept.xml,
+      ...(kept.base !== null ? { base: kept.base } : {}),
+      ...(kept.imagePageId !== undefined ? { imagePageId: kept.imagePageId } : {}),
+    });
 }
 
 function dropUnsavedDiagram(id: string): void {
@@ -312,8 +328,9 @@ function dropUnsavedDiagram(id: string): void {
 async function writeUnsavedDiagram(services: AppServices, kept: UnsavedDiagram): Promise<void> {
   if (!useDiagramStore.getState().unsaved.some((u) => u.id === kept.id) || kept.repoId !== repoOf(services)) return;
   const page = kept.imagePage !== undefined ? { imagePage: kept.imagePage } : {};
+  const chosen = kept.imagePageId !== undefined ? { imagePageId: kept.imagePageId } : {};
   try {
-    if (kept.path !== null) await services.diagrams.save({ path: kept.path, xml: kept.xml, expectOid: kept.oid, ...page });
+    if (kept.path !== null) await services.diagrams.save({ path: kept.path, xml: kept.xml, expectOid: kept.oid, ...page, ...chosen });
     else if (kept.request.kind !== 'edit') await createRequestedDiagram(services, kept.request, { format: kept.format, xml: kept.xml, ...page });
   } catch (err) {
     if (isGitEditError(err) && err.code === 'CONFLICT') {
