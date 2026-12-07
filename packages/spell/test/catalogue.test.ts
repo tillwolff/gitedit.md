@@ -100,6 +100,11 @@ describe('normalizeLang / dictionaryFor', () => {
     expect(normalizeLang('sr_latn_rs')).toBe('sr-Latn-RS');
     expect(normalizeLang('de_DE.UTF-8')).toBe('de-DE');
     expect(normalizeLang('ca_ES@valencia')).toBe('ca-ES');
+    // linear time on many dots (a regular expression cut took quadratic time)
+    const dots = `de${'.\n'.repeat(50_000)}`;
+    const t = performance.now();
+    expect(normalizeLang(dots)).toBe('de');
+    expect(performance.now() - t).toBeLessThan(100);
     expect(normalizeLang('es-419')).toBe('es-419');
     expect(normalizeLang('')).toBe('');
   });
