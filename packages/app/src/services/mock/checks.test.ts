@@ -422,6 +422,39 @@ describe('mock ChecksService: ignore and words (FR-CHECK-08, FR-CHECK-15, FR-CHE
     expect(s.mock.repoFile('.gitedit/checks.json')).not.toContain('terms/glossary');
   });
 
+  it('"Ignore once" matches by the quote, not the id: the same word typed above the ignored one is reported (B1)', async () => {
+    const s = services({ seedProblems: true });
+    const pipline = () => of(s, DEPLOY, 'spelling/misspelled').filter((p) => p.quote.exact === 'pipline');
+    await s.checks.ignore(one(s, DEPLOY, 'spelling/misspelled', 'pipline').id, 'once');
+    expect(pipline()).toEqual([]);
+    // The new word comes first, so it gets the id the ignored one had.
+    const next = s.mock.pageText(DEPLOY)!.replace('Every tag', 'A pipline. Every tag');
+    s.mock.simulateExternalChange(DEPLOY, next);
+    await s.checks.run({ kind: 'page', path: DEPLOY }).result;
+    expect(pipline().map((p) => p.from)).toEqual([next.indexOf('pipline')]);
+  });
+
+  it('an undo of a fix lists its problem again where it was, a redo takes it away again (B8)', async () => {
+    const s = services({ seedProblems: true });
+    const toasts = notificationsOf(s);
+    const repeated = one(s, DEPLOY, 'spelling/repeated-word');
+    await s.checks.applyFix(repeated.id, 0);
+    const fixed = s.mock.pageText(DEPLOY)!;
+    expect(of(s, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    await s.workspace.undo(toasts[0]!.action!.targetId);
+    expect(s.mock.pageText(DEPLOY)).toBe(DEPLOY_MD_WITH_PROBLEMS);
+    expect(of(s, DEPLOY, 'spelling/repeated-word')).toMatchObject([{ id: repeated.id, from: repeated.from, to: repeated.to, status: 'open' }]);
+    // A redo (the fixed text again): gone, not outdated.
+    s.mock.simulateExternalChange(DEPLOY, fixed);
+    expect(of(s, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    expect(of(s, DEPLOY).every((p) => p.status === 'open')).toBe(true);
+    s.mock.simulateExternalChange(DEPLOY, DEPLOY_MD_WITH_PROBLEMS);
+    expect(one(s, DEPLOY, 'spelling/repeated-word')).toMatchObject({ id: repeated.id, status: 'open' });
+    // Its fix applies again.
+    await s.checks.applyFix(repeated.id, 0);
+    expect(s.mock.pageText(DEPLOY)).toBe(fixed);
+  });
+
   it('ignores a rule on one page through .gitedit/checks.json and checks that page again', async () => {
     const s = services();
     await s.checks.run({ kind: 'all' }).result;

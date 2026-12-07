@@ -8,6 +8,11 @@ import type { EditorProblem, EditorProblemAction, ProblemSeverity } from '../typ
  * Every canonical change maps the ranges (`mapRange`); a change that touches a problem's range (`touchesRange`,
  * adjacent edits included) removes it. Fix edits are mapped too, each on its own: a change that touches one makes
  * that fix stale (it is refused), while the problem stays shown.
+ *
+ * Removed problems are kept with the text they were removed from (B8, FR-CHECK-03): when a later change brings the
+ * text back exactly (an undo, a redo, or typing that ends where it started), they come back at their places. A kept
+ * state is a hash and the length of that text, never a copy of it; a problem comes back only when its quote is there
+ * again and no shown problem has its id or its rule and range.
  */
 
 /** A fix edit at its current position, with the text it replaces (verified before the fix is applied). */
@@ -41,6 +46,14 @@ export interface LiveProblem {
   hi: number;
 }
 
+/** What a change did to the shown problems. */
+export interface MapResult {
+  /** Problems the change touched (removed). */
+  readonly removed: string[];
+  /** Problems that came back because the change restored a text they were removed from. */
+  readonly restored: LiveProblem[];
+}
+
 export interface SetResult {
   /** Problems whose decoration must go (dropped, or moved / changed severity). */
   readonly removed: ReadonlySet<string>;
@@ -49,6 +62,33 @@ export interface SetResult {
 }
 
 const SEVERITIES: ReadonlySet<string> = new Set(['error', 'warning', 'info']);
+
+/** Texts whose removed problems are kept for an undo (the oldest is dropped first). */
+const MAX_REMOVED_STATES = 100;
+
+/** Problems removed from a text: its length and hash, and the problems at their offsets in it. */
+interface RemovedState {
+  readonly length: number;
+  readonly hash: string;
+  readonly problems: LiveProblem[];
+}
+
+/** A 64-bit fingerprint of `text` (two 32-bit FNV-1a lanes over its UTF-16 units); not a security hash. */
+export function textHash(text: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ text.length;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 15);
+  }
+  return `${(a >>> 0).toString(16)}:${(b >>> 0).toString(16)}`;
+}
+
+/** A problem as it is now, apart from later mapping (fix edits and flags copied). */
+function cloneProblem(p: LiveProblem): LiveProblem {
+  return { ...p, fixes: p.fixes.map((f) => ({ ...f, edits: f.edits.map((e) => ({ ...e })) })) };
+}
 
 function compare(a: LiveProblem, b: LiveProblem): number {
   return a.from - b.from || a.to - b.to || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -77,6 +117,10 @@ function hiOf(p: { to: number; fixes: readonly LiveFix[] }): number {
 export class ProblemStore {
   #list: LiveProblem[] = [];
   readonly #byId = new Map<string, LiveProblem>();
+  /** The text the offsets refer to. */
+  #text = '';
+  /** Problems removed by changes, newest last, with the texts they were removed from (B8). */
+  #removedStates: RemovedState[] = [];
   /** Bumped whenever the shown set changes (set, removal); views compare it to know they are current. */
   version = 0;
 
@@ -146,18 +190,34 @@ export class ProblemStore {
       if (!old || removed.has(n.id)) added.push(n);
     }
     this.#list = next;
+    this.#text = text;
     this.#byId.clear();
     for (const p of next) this.#byId.set(p.id, p);
     if (removed.size || added.length) this.version++;
     return { removed, added };
   }
 
-  /** Maps every problem through a canonical change (edits relative to the previous text). Returns the removed ids. */
-  map(edits: readonly TextEdit[]): string[] {
-    if (edits.length === 0 || this.#list.length === 0) return [];
+  /**
+   * Maps every problem through a canonical change (edits relative to the previous text, `text` the text after it).
+   * Problems the change touched are removed and kept with the text before it; problems kept with `text` come back.
+   */
+  map(edits: readonly TextEdit[], text: string): MapResult {
+    const before = this.#text;
+    this.#text = text;
+    if (edits.length === 0) return { removed: [], restored: [] };
+    const gone = this.#mapList(edits);
+    if (gone.length) this.#keep(before, gone);
+    const restored = this.#removedStates.length ? this.#restore(text) : [];
+    if (gone.length || restored.length) this.version++;
+    return { removed: gone.map((p) => p.id), restored };
+  }
+
+  /** Maps the list through `edits`; returns the problems it removed (as they were in the text before). */
+  #mapList(edits: readonly TextEdit[]): LiveProblem[] {
+    if (this.#list.length === 0) return [];
     let first = Number.POSITIVE_INFINITY;
     for (const e of edits) if (e.from < first) first = e.from;
-    const removed: string[] = [];
+    const removed: LiveProblem[] = [];
     const list = this.#list;
     let w = 0;
     for (const p of list) {
@@ -167,7 +227,7 @@ export class ProblemStore {
         continue;
       }
       if (touchesRange(edits, p.from, p.to)) {
-        removed.push(p.id);
+        removed.push(p);
         this.#byId.delete(p.id);
         continue;
       }
@@ -193,18 +253,66 @@ export class ProblemStore {
       list[w++] = p;
     }
     list.length = w;
-    if (removed.length) this.version++;
     return removed;
   }
 
-  /** Removes one problem (a fix that did not touch its range). */
-  remove(id: string): boolean {
+  /** Keeps `problems` (offsets in `text`) for a change that brings `text` back. */
+  #keep(text: string, problems: readonly LiveProblem[]): void {
+    const hash = textHash(text);
+    const last = this.#removedStates[this.#removedStates.length - 1];
+    if (last && last.length === text.length && last.hash === hash) {
+      last.problems.push(...problems);
+      return;
+    }
+    this.#removedStates.push({ length: text.length, hash, problems: [...problems] });
+    if (this.#removedStates.length > MAX_REMOVED_STATES) this.#removedStates.splice(0, this.#removedStates.length - MAX_REMOVED_STATES);
+  }
+
+  /** Brings back the problems kept with `text` (the newest state that matches it; the state is used up). */
+  #restore(text: string): LiveProblem[] {
+    let hash: string | null = null;
+    for (let i = this.#removedStates.length - 1; i >= 0; i--) {
+      const st = this.#removedStates[i]!;
+      if (st.length !== text.length) continue;
+      hash ??= textHash(text);
+      if (st.hash !== hash) continue;
+      this.#removedStates.splice(i, 1);
+      const taken = new Set(this.#list.map((p) => `${p.rule}\u0000${p.from}\u0000${p.to}`));
+      const back: LiveProblem[] = [];
+      for (const p of st.problems) {
+        const at = `${p.rule}\u0000${p.from}\u0000${p.to}`;
+        if (this.#byId.has(p.id) || taken.has(at) || p.to > text.length || text.slice(p.from, p.to) !== p.quote) continue;
+        taken.add(at);
+        this.#byId.set(p.id, p);
+        back.push(p);
+      }
+      if (back.length) {
+        this.#list.push(...back);
+        this.#list.sort(compare);
+      }
+      return back;
+    }
+    return [];
+  }
+
+  /**
+   * Removes one problem (a fix that did not touch its range). `kept`: the problem as it was in `before`, the text
+   * before the fix, so that an undo of the fix brings it back.
+   */
+  remove(id: string, kept?: { readonly problem: LiveProblem; readonly before: string }): boolean {
     const p = this.#byId.get(id);
     if (!p) return false;
     this.#byId.delete(id);
     this.#list.splice(this.#list.indexOf(p), 1);
+    if (kept) this.#keep(kept.before, [kept.problem]);
     this.version++;
     return true;
+  }
+
+  /** A copy of problem `id` as it is now (kept for {@link ProblemStore.remove} before a change maps it). */
+  snapshot(id: string): LiveProblem | undefined {
+    const p = this.#byId.get(id);
+    return p ? cloneProblem(p) : undefined;
   }
 
   /**
