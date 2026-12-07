@@ -7,7 +7,7 @@
     <title>Code signing policy · GitEdit.md</title>
     <meta
       name="description"
-      content="How the GitEdit.md installers for Windows are signed through SignPath Foundation, and who approves each signed release."
+      content="How the GitEdit.md installers for Windows are signed with an open source code signing certificate from Certum, and who signs each release."
     />
     <link rel="canonical" href="https://gitedit.md/code-signing-policy" />
     <meta property="og:type" content="website" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="Code signing policy · GitEdit.md" />
     <meta
       property="og:description"
-      content="How the GitEdit.md installers for Windows are signed through SignPath Foundation, and who approves each signed release."
+      content="How the GitEdit.md installers for Windows are signed with an open source code signing certificate from Certum, and who signs each release."
     />
     <meta property="og:url" content="https://gitedit.md/code-signing-policy" />
     <meta property="og:image" content="https://gitedit.md/og-image.png" />
@@ -73,12 +73,12 @@
         <section class="legal__section" id="provider" aria-labelledby="provider-title">
           <h2 id="provider-title">Who signs</h2>
           <p>
-            Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by
-            <a href="https://signpath.org">SignPath Foundation</a>.
+            The Windows installers are signed with an open source code signing certificate from <a href="https://www.certum.eu">Certum</a>, a certificate
+            authority in Poland, issued to the maintainer, Till Wolff. Windows shows the publisher as "Open Source Developer, Till Wolff".
           </p>
           <p>
-            GitEdit.md has applied to SignPath Foundation's program for open source projects. Until the project is accepted, the installers are not signed and
-            Windows may warn before running them. This page will name the first signed version.
+            The certificate has been ordered. Until Certum issues it, the installers are not signed and Windows may warn before running them. This page will
+            name the first signed version.
           </p>
         </section>
 
@@ -99,13 +99,18 @@
           <ul>
             <li>
               Every installer is built from the public repository <a href="https://github.com/tillwolff/gitedit.md">github.com/tillwolff/gitedit.md</a> by
-              GitHub Actions on GitHub-hosted machines, from a reviewed commit on the release branch. No installer is built or signed on a personal computer.
+              GitHub Actions on GitHub-hosted machines, from a reviewed commit on the release branch. No installer is built on a personal computer.
             </li>
-            <li>SignPath checks that the installer comes from that build before signing it.</li>
-            <li>An approver confirms every signing request by hand. Nothing is signed automatically.</li>
             <li>
-              Signed installers name SignPath Foundation as the publisher. To check a download, right-click it, choose Properties and open the Digital
-              Signatures tab.
+              The release waits until an approver has signed the installer of that build. The certificate's private key stays in Certum's cloud signing service,
+              and every use needs a one-time code from the approver's phone. Nothing is signed automatically.
+            </li>
+            <li>
+              Before anything is published, the release checks that the signed installer is exactly the one it built plus the signature, and that Windows
+              accepts the signature.
+            </li>
+            <li>
+              To check a download, right-click it, choose Properties and open the Digital Signatures tab: the signer is "Open Source Developer, Till Wolff".
             </li>
           </ul>
         </section>
@@ -118,7 +123,8 @@
           </ul>
           <p>
             Committers may change the source code directly. Changes from anyone else arrive as pull requests and are reviewed by a reviewer before they are
-            merged. Approvers decide whether a release is signed. Everyone in these roles uses multi-factor authentication for GitHub and SignPath.
+            merged. Approvers decide whether a release is signed and sign it. Everyone in these roles uses multi-factor authentication for GitHub and for the
+            certificate.
           </p>
         </section>
 

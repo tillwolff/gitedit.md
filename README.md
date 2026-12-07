@@ -15,10 +15,11 @@ not published yet, but you can build them yourself.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). The Windows installers will be signed this way once SignPath Foundation
-has accepted the project; until then they are unsigned. They are built only from this repository by GitHub Actions on
-GitHub-hosted runners, and every signing request is approved by hand.
+The Windows installers are signed with an open source code signing certificate from [Certum](https://www.certum.eu),
+issued to the maintainer (publisher "Open Source Developer, Till Wolff"). The certificate has been ordered; until it is
+issued, the installers are unsigned. They are built only from this repository by GitHub Actions on GitHub-hosted
+runners; an approver signs each release's installer by hand, with a one-time code for the key in Certum's cloud, and
+the release checks that the signed file is exactly the built one before publishing it.
 
 - Committers and reviewers: [Till Wolff](https://github.com/tillwolff)
 - Approvers: [Till Wolff](https://github.com/tillwolff)
