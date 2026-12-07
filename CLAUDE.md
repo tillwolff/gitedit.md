@@ -43,6 +43,7 @@ pnpm e2e                         # builds desktop, then Playwright web + electro
 pnpm e2e:web / pnpm e2e:electron
 pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, Playwright (e2e, ui, editor); --bail, --only a,b
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
+pnpm build:store                 # Microsoft Store packages (AppX x64 + arm64, unsigned; Windows only, D-53); the Release workflow builds them
 pnpm release:commit plan         # what the next production release does and its version (from ## Next); `apply` writes the release commit's changes
 pnpm release:version beta        # the next beta's version (reads the bucket); `production`: the newest published
 pnpm ship:beta / pnpm ship:production  # release a channel from this machine: the fallback, releases run on GitHub Actions (D-47); --dry-run changes nothing

@@ -233,6 +233,14 @@ window icon of beta versions from `dist/icons/beta/`, and `dist/icons/beta/dark/
 committed) and the update channel `beta`, so `resources/app-update.yml` asks the website for `beta.yml`. It installs next to GitEdit.md, and each only updates within its own channel. Betas have no
 release notes, so the updater offers no "What's new" link for them.
 
+Microsoft Store (D-53): `scripts/package.mjs --store` (run by `pnpm build:store` from the repo root, Windows only)
+builds GitEdit.md as AppX packages for x64 and arm64 with `storeConfig()` from `scripts/release-channels.mjs`: the
+identity Partner Center reserved (`STORE_IDENTITY`), `runFullTrust`, no update feed and no signature (the Store signs
+them). Their logos and small icons are `build/appx/` (`build/icons.mjs` `storeAssets()`), the small icon also in light
+and dark taskbar versions that Windows switches itself. In a Store copy (`process.windowsStore`) the updater reports
+`store`, main sets the package's AppUserModelID (`STORE_APP_USER_MODEL_ID`) and leaves the shortcut icons to the
+package.
+
 ## Commands
 
 ```sh
@@ -242,6 +250,7 @@ pnpm --filter @gitedit/desktop start            # run the last build
 pnpm --filter @gitedit/desktop package:dir      # unpacked app in release/<os>-unpacked (no installer)
 pnpm --filter @gitedit/desktop package          # installers into release/ (current OS)
 pnpm build:installer --channel beta             # from the repo root: GitEdit.md Beta's installers (D-41)
+pnpm build:store                                # from the repo root, on Windows: the Microsoft Store packages (D-53)
 pnpm ship:beta / pnpm ship:production           # from the repo root: release a channel (D-26, D-41; docs/RELEASING.md)
 pnpm e2e:electron                               # Playwright: smoke + host/protocol specs against dist/
 ```
@@ -338,6 +347,9 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
       Windows installer, `beta.yml` and `app-update.yml` with `channel: beta` verified)
 - [x] GitEdit.md Beta's own app icon: the page with an orange "BETA" banner (`build/beta/`, `build/icons.mjs`, D-51)
 - [x] App icon is the bare page; the window and shortcut icons turn white while Windows' taskbar is dark (`build/installer.nsh`, `src/main/window-icon.ts`, D-51)
+- [x] Microsoft Store packages (AppX x64 + arm64, `pnpm build:store`, D-53), built by the Release workflow
+- [ ] Microsoft Store: try a sideloaded package on Windows (clone, push, pull, GitHub sign-in, AI runtimes), then the
+      first submission; later the upload from the Release workflow (Store submission API)
 - [ ] Code signing and notarization settings; embed the icon into the Windows exe (`rcedit`, needs
       the signing toolchain download)
 - [x] Auto-update with electron-updater (D-35): generic provider on the website's `/updates/` (published by `pnpm ship`),

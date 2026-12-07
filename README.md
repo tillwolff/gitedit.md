@@ -15,18 +15,8 @@ not published yet, but you can build them yourself.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). The Windows installers will be signed this way once SignPath Foundation
-has accepted the project; until then they are unsigned. They are built only from this repository by GitHub Actions on
-GitHub-hosted runners, and every signing request is approved by hand.
-
-- Committers and reviewers: [Till Wolff](https://github.com/tillwolff)
-- Approvers: [Till Wolff](https://github.com/tillwolff)
-
-Changes from anyone else arrive as pull requests and are reviewed before they are merged. The app sends nothing to
-other systems except its update check (which can be turned off in Settings › Updates) and the services you use with
-it; the [privacy policy](https://gitedit.md/privacy) describes every connection. The full policy, with what is signed
-and how to report a problem, is on [gitedit.md/code-signing-policy](https://gitedit.md/code-signing-policy).
+The Windows installers are not signed yet, so Windows may warn before running them. We are working on a solution;
+[gitedit.md/code-signing-policy](https://gitedit.md/code-signing-policy) will describe it once it is in place.
 
 ## Building from source
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Icon, Spinner } from '@gitedit/ui';
 import { RepoNotice, noticeFromError, type RepoNoticeState } from '../../dialogs/repo/RepoNotice';
 import { useObservable, useServices } from '../../services/context';
@@ -14,17 +14,31 @@ import { SettingRow, SettingsSectionFrame, SwitchRow } from './rows';
  * failed, "Open the installer" runs the downloaded installer by hand; when downloading failed (a network that blocks or
  * changes the download), "Download version … from the website" opens its installer there to install by hand. "Check
  * for updates automatically" (default on) checks at start and every few hours. GitEdit.md Beta (D-41) says that it updates to new betas only; betas have no
- * release notes, so no "What's new". Settings lists this section only with `app.updates`.
+ * release notes, so no "What's new". A copy from the Microsoft Store (D-53) says that the Store updates it, without
+ * "Check for updates automatically". Settings lists this section only with `app.updates`.
  */
 export function UpdatesSection() {
   const updates = useServices().app.updates;
+  return updates ? <UpdatesFrame updates={updates} /> : <UpdatesFrameShell store={false} />;
+}
+
+function UpdatesFrame({ updates }: { readonly updates: UpdateService }) {
+  const view = useObservable(updates.state);
+  return (
+    <UpdatesFrameShell store={view?.unsupportedReason === 'store'}>
+      <UpdateRows updates={updates} />
+    </UpdatesFrameShell>
+  );
+}
+
+function UpdatesFrameShell({ store, children }: { readonly store: boolean; readonly children?: ReactNode }) {
   return (
     <SettingsSectionFrame
       id="updates"
       title="Updates"
-      lead="New versions of GitEdit come from its website. Updating keeps your settings and repositories as they are."
+      lead={`New versions of GitEdit come from ${store ? 'the Microsoft Store' : 'its website'}. Updating keeps your settings and repositories as they are.`}
     >
-      {updates ? <UpdateRows updates={updates} /> : null}
+      {children}
     </SettingsSectionFrame>
   );
 }
@@ -47,8 +61,9 @@ function UpdateRows({ updates }: { readonly updates: UpdateService }) {
   const notes = view.available?.releaseNotesUrl ?? null;
   // The download failed: the installer on the website is the way out (a network that blocks or changes the download).
   const byHand = view.phase === 'idle' && view.error ? (view.available?.downloadUrl ?? null) : null;
+  // A Microsoft Store copy has nothing to check: the Store updates it (D-53).
   const control =
-    view.phase === 'ready' ? (
+    view.unsupportedReason === 'store' ? undefined : view.phase === 'ready' ? (
       <Button size={32} variant="primary" aria-haspopup="dialog" hint="Press to restart GitEdit with the new version" onPress={() => setConfirm(true)}>
         Restart to update
       </Button>
@@ -121,13 +136,15 @@ function UpdateRows({ updates }: { readonly updates: UpdateService }) {
           </div>
         ) : null}
       </SettingRow>
-      <SwitchRow
-        title="Check for updates automatically"
-        description="At start and every few hours GitEdit asks its website for the newest version and downloads it in the background. The request carries nothing about you or your pages."
-        isSelected={view.automatic}
-        isDisabled={!view.supported}
-        onChange={(on) => run(() => updates.setAutomatic(on))}
-      />
+      {view.unsupportedReason === 'store' ? null : (
+        <SwitchRow
+          title="Check for updates automatically"
+          description="At start and every few hours GitEdit asks its website for the newest version and downloads it in the background. The request carries nothing about you or your pages."
+          isSelected={view.automatic}
+          isDisabled={!view.supported}
+          onChange={(on) => run(() => updates.setAutomatic(on))}
+        />
+      )}
       <RestartToUpdateDialog view={view} isOpen={confirm} onOpenChange={setConfirm} onConfirm={() => run(() => updates.install())} />
     </>
   );

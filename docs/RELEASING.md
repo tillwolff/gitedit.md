@@ -87,8 +87,12 @@ production release.
    4. waits until the owner has signed the installer, then checks the signature (see "Signing a release");
    5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
    6. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
+
+   Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`) and keeps them as the workflow
+   artifact `microsoft-store-<version>` for 30 days (see [Microsoft Store](#microsoft-store)).
 3. **Sign** the installer when the run waits for it (see "Signing a release").
 4. **Check** the run under Actions, the website and the GitHub Release.
+5. **Microsoft Store:** upload the packages in Partner Center (below).
 
 ## Signing a release
 
@@ -130,6 +134,7 @@ then.
 | `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects), `e2e` (desktop build, Playwright web and electron) and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`. Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
 | `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
+| `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
 | `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
@@ -139,6 +144,33 @@ The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `bu
 `release-version.mjs`, `railway-check.mjs`, shared parts in `scripts/lib/`), the workflows in `.github/workflows/`,
 the channel settings of the desktop build in `apps/desktop/scripts/release-channels.mjs`, the bucket keys and routes
 in `apps/website/nginx/download.js`.
+
+## Microsoft Store
+
+GitEdit.md is also in the Microsoft Store (D-53), as product `9PJRSG8ZS5MB` of the owner's individual developer
+account in [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview). The Store signs the
+packages and updates the installed copies; betas are not published there.
+
+After each production release:
+
+1. Download the artifact `microsoft-store-<version>` from the Release workflow run (Actions › the run › Artifacts)
+   and unzip it: `GitEdit.md-Store-x64.appx` and `GitEdit.md-Store-arm64.appx`.
+2. In Partner Center, open GitEdit.md › Start update (the first time: Start submission), then Packages: upload both
+   files and remove the previous version's.
+3. Store listings, Properties and Age ratings only need changes when the app changes what they describe (a new AI
+   provider, something else to install, new screenshots). Submit to the Store.
+4. Microsoft certifies the update, usually within 1 to 3 business days, and publishes it.
+
+What the first submission needs beyond the packages: the privacy policy URL (`https://gitedit.md/privacy`), the
+support contact (contact@gitedit.md), the age rating questionnaire (IARC), the declaration that the app shows live
+generative AI, a description whose first lines name what must be installed separately (Git for Windows; an AI provider
+account or key) and that GitHub Copilot and Codex download their runtime on sign-in, the reason for `runFullTrust` (a
+desktop editor that runs the user's git and opens local folders), screenshots from the fixture repository, and the
+AGPL-3.0 as the license terms. The name reservation lapses if nothing is submitted by 2027-03-07.
+
+To try a package before submitting it, build it with `pnpm build:store`, sign a copy with a self-signed test
+certificate whose subject is the package's publisher (`STORE_IDENTITY.publisher`), trust that certificate under
+Trusted People and install the package; uninstall it before installing from the Store.
 
 ## Repository setup (once, by the owner)
 

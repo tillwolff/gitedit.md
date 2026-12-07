@@ -77,6 +77,7 @@ import {
   DEV_SERVER_ENV,
   installerDownloadUrl,
   releaseChannelOf,
+  STORE_APP_USER_MODEL_ID,
   WEBSITE_URL,
   type InstallerDownload,
 } from '../shared/constants';
@@ -98,6 +99,8 @@ const devUrl = process.env[DEV_SERVER_ENV];
 const dev = devUrl !== undefined && devUrl !== '';
 /** e2e: the app opens its windows off screen and never takes the focus (`test-windows.ts`; unpackaged builds only). */
 const hiddenForTests = testWindowsHidden({ packaged: app.isPackaged, env: process.env });
+/** Whether this copy was installed from the Microsoft Store (D-53): Electron sets `process.windowsStore` inside a package. */
+const fromStore = process.platform === 'win32' && process.windowsStore === true;
 const devOrigin = dev ? originOf(devUrl) : undefined;
 const appOrigins = devOrigin ? [APP_ORIGIN, devOrigin] : [APP_ORIGIN];
 const PURPOSES = new Set<PortPurpose>(['main', 'host', 'host:workspace-worker', 'host:markdown-worker', 'host:checks-worker']);
@@ -120,8 +123,9 @@ if (mcpRelay) {
 } else {
   // The installer's shortcuts carry APP_ID (the beta's BETA_APP_ID, D-41) as their AppUserModelID; without the same ID
   // here a taskbar pin made from the Start menu and the running window are two taskbar buttons. Dev builds keep
-  // Electron's own ID.
-  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(appIdFor(releaseChannelOf(app.getVersion())));
+  // Electron's own ID. A Microsoft Store copy sets the ID Windows gives its package (D-53), so that Electron does not make
+  // up another one later (for the recent documents), which would split its pin from its window the same way.
+  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(fromStore ? STORE_APP_USER_MODEL_ID : appIdFor(releaseChannelOf(app.getVersion())));
   // e2e: windows off screen still render as visible ones (`test-windows.ts`).
   if (hiddenForTests) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   registerPrivilegedSchemes();
@@ -385,7 +389,9 @@ async function refreshWindowIcons(): Promise<void> {
   taskbarDark = dark;
   const icon = windowIcon();
   if (icon) for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.setIcon(icon);
-  if (!app.isPackaged) return;
+  // A Microsoft Store copy has no shortcuts of ours: Windows draws its Start and taskbar icons from the package, in the
+  // taskbar's theme (build/appx/, D-53).
+  if (!app.isPackaged || fromStore) return;
   const channelDir = releaseChannelOf(app.getVersion()) === 'beta' ? 'beta' : '';
   const darkIcon = join(process.resourcesPath, 'icons', channelDir, 'dark', 'icon.ico');
   try {
@@ -455,11 +461,13 @@ let updater: Updater | null = null;
 
 /**
  * Why this copy cannot update itself, or `null`: development builds, macOS (electron-updater needs a signed app there,
- * Q-03), and packaged copies our installers did not install (no NSIS uninstaller next to the executable; no deb / rpm
+ * Q-03), copies from the Microsoft Store (the Store updates them, D-53; electron-updater cannot update a package), and
+ * packaged copies our installers did not install (no NSIS uninstaller next to the executable; no deb / rpm
  * `package-type` file).
  */
 function updateSupport(): UnsupportedReason | null {
   if (!app.isPackaged) return 'dev';
+  if (fromStore) return 'store';
   if (process.platform === 'darwin') return 'unsigned';
   if (!existsSync(join(process.resourcesPath, 'app-update.yml'))) return 'not-installed';
   if (process.platform === 'win32') {

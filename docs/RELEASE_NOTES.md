@@ -21,6 +21,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- **Settings › AI** has **Report an AI answer**: if the agent writes something harmful or inappropriate, write to the
+  GitEdit.md team from there.
 - The Windows installer is now signed: Windows names "Open Source Developer, Till Wolff" as its publisher instead of
   warning about an unknown publisher.
 

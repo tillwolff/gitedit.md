@@ -214,18 +214,16 @@ describe('renderIndexHtml', () => {
     expect(pageHtml('../code-signing-policy.html')).toContain('<a href="/code-signing-policy" aria-current="page">Code signing policy</a>');
   });
 
-  // SignPath Foundation's terms (signpath.org/terms, section 5): the attribution word for word, the team roles and a privacy statement on a code
-  // signing policy page that the home and download pages link.
-  it('has the code signing policy SignPath Foundation requires', () => {
+  // The code signing policy: until a certificate is issued, it only says that the installers are not signed yet and names no
+  // signing service; the home page's download section links it.
+  it('has a code signing policy that says the installers are not signed yet', () => {
     const policy = pageHtml('../code-signing-policy.html').replace(/\s+/g, ' ');
-    expect(policy).toContain(
-      'Free code signing provided by <a href="https://about.signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>.',
-    );
-    expect(policy).toMatch(/Committers and reviewers: <a href="https:\/\/github.com\/[^"]+">/);
-    expect(policy).toMatch(/Approvers: <a href="https:\/\/github.com\/[^"]+">/);
+    expect(policy).toContain('are not signed yet');
+    expect(policy).not.toMatch(/SignPath|Certum/);
     expect(policy).toContain('<a href="/privacy">privacy policy</a>');
     const downloadSection = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0].replace(/\s+/g, ' ') ?? '';
-    expect(downloadSection).toContain('SignPath Foundation');
+    expect(downloadSection).toContain('not signed yet');
+    expect(downloadSection).not.toMatch(/SignPath|Certum/);
     expect(downloadSection).toContain('<a href="/code-signing-policy">code signing policy</a>');
   });
 
