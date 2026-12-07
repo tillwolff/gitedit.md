@@ -33,7 +33,6 @@ export interface XmlDocument {
 }
 
 const NAME = /[A-Za-z_:][\w:.-]*/y;
-const ATTR = /\s*([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
 
 /** Parses `src`; throws `PARSE_ERROR` for anything that is not well-formed enough to be a draw.io file. */
 export function parseXml(src: string): XmlDocument {
@@ -75,12 +74,24 @@ export function parseXml(src: string): XmlDocument {
     const name = m[0];
     i = NAME.lastIndex;
     const attrs: (readonly [string, string])[] = [];
+    // Attributes (`name="value"` or `name='value'`, whitespace around `=`), scanned by hand: linear on any input.
     for (;;) {
-      ATTR.lastIndex = i;
-      const a = ATTR.exec(src);
+      let j = i;
+      while (j < src.length && /\s/.test(src[j]!)) j++;
+      NAME.lastIndex = j;
+      const a = NAME.exec(src);
       if (!a) break;
-      attrs.push([a[1]!, decodeEntities(a[2] ?? a[3] ?? '')]);
-      i = ATTR.lastIndex;
+      j = NAME.lastIndex;
+      while (j < src.length && /\s/.test(src[j]!)) j++;
+      if (src[j] !== '=') break;
+      j++;
+      while (j < src.length && /\s/.test(src[j]!)) j++;
+      const quote = src[j];
+      if (quote !== '"' && quote !== "'") break;
+      const end = src.indexOf(quote, j + 1);
+      if (end < 0) break;
+      attrs.push([a[0], decodeEntities(src.slice(j + 1, end))]);
+      i = end + 1;
     }
     while (i < src.length && /\s/.test(src[i]!)) i++;
     if (src.startsWith('/>', i)) {
