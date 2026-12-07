@@ -71,8 +71,8 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  # Signing via SignPath Foundation (Q-03, D-47: between the workflow's build and publish jobs) is not set up yet: the
-  # installer is unsigned.
+  # Code signing (Q-03, D-47: between the workflow's build and publish jobs) is not set up yet: the installer is
+  # unsigned.
 nsis:
   artifactName: GitEdit.md-Setup.${ext}
   oneClick: false

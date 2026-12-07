@@ -30,7 +30,7 @@ import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, 
 import { builderConfig, PRODUCT_NAMES, updateInfoFiles } from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
-/** What installer.nsh adds to electron-builder's finish page for the privacy policy (SignPath Foundation terms section 3). */
+/** What installer.nsh adds to electron-builder's finish page for the privacy policy (the update check, D-35). */
 const PRIVACY_LINES =
   /\n\s*Function (OpenPrivacyPolicy|FinishPageShow)\n[\s\S]*?FunctionEnd|\n\s*!define (MUI_FINISHPAGE_TEXT|MUI_FINISHPAGE_TEXT_LARGE|MUI_FINISHPAGE_LINK|MUI_FINISHPAGE_LINK_LOCATION|MUI_PAGE_CUSTOMFUNCTION_SHOW)\b[^\n]*/g;
 
@@ -520,7 +520,7 @@ describe('Windows installer (electron-builder.yml)', () => {
     expect(ours).toEqual(theirs.toSpliced(theirs.indexOf('Function StartApp') + 1, 0, 'HideWindow'));
   });
 
-  it('shows the privacy policy on the finish page, opened as the signed-in user (SignPath Foundation terms section 3)', async () => {
+  it('shows the privacy policy on the finish page, opened as the signed-in user', async () => {
     // Signed software that sends data to a system the user did not choose (the update check, D-35) must show its privacy
     // policy during installation and say how to turn that off.
     const nsh = await readFile(new URL('../build/installer.nsh', import.meta.url), 'utf8');

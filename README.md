@@ -15,19 +15,8 @@ not published yet, but you can build them yourself.
 
 ## Code signing policy
 
-The Windows installers are signed with an open source code signing certificate from [Certum](https://www.certum.eu),
-issued to the maintainer (publisher "Open Source Developer, Till Wolff"). The certificate has been ordered; until it is
-issued, the installers are unsigned. They are built only from this repository by GitHub Actions on GitHub-hosted
-runners; an approver signs each release's installer by hand, with a one-time code for the key in Certum's cloud, and
-the release checks that the signed file is exactly the built one before publishing it.
-
-- Committers and reviewers: [Till Wolff](https://github.com/tillwolff)
-- Approvers: [Till Wolff](https://github.com/tillwolff)
-
-Changes from anyone else arrive as pull requests and are reviewed before they are merged. The app sends nothing to
-other systems except its update check (which can be turned off in Settings › Updates) and the services you use with
-it; the [privacy policy](https://gitedit.md/privacy) describes every connection. The full policy, with what is signed
-and how to report a problem, is on [gitedit.md/code-signing-policy](https://gitedit.md/code-signing-policy).
+The Windows installers are not signed yet, so Windows may warn before running them. We are working on a solution;
+[gitedit.md/code-signing-policy](https://gitedit.md/code-signing-policy) will describe it once it is in place.
 
 ## Building from source
 
