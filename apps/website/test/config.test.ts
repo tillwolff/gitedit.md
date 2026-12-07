@@ -264,7 +264,8 @@ describe('renderIndexHtml', () => {
     expect(privacy).toContain('Railway Corporation');
     expect(privacy).toContain('Cloudflare, Inc.');
     expect(privacy).toContain('after 90 days at the latest');
-    expect(privacy).not.toContain('30 days');
+    // No log kept for 30 days (the AI activity the app keeps on the computer for 30 days is not a log of ours).
+    expect(privacy).not.toMatch(/\blogs?\b[^.]*30 days/);
     // The app: update checks (to the Railway host, without an installation id), remote images, link checks,
     // dictionaries (jsDelivr) and the AI helper programs (npm registry).
     for (const host of ['website-production-1a7d.up.railway.app', 'cdn.jsdelivr.net', 'registry.npmjs.org']) expect(privacy).toContain(host);

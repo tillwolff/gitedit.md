@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { formatShortcut } from '@gitedit/platform';
+import { formatShortcut, type OsId } from '@gitedit/platform';
 import { Button, Chip, Icon, IconButton, Logo, SearchField, cx } from '@gitedit/ui';
 import { useObservable, useServices } from '../../services/context';
 import { recentLabel } from '../../services/format';
-import type { GitHubAccountState, RecentRepository } from '../../services/types';
+import type { GitHubAccountState, GitProgramService, RecentRepository } from '../../services/types';
 import { navigate } from '../../router';
 import { useUiStore } from '../../store';
 import { WelcomeUpdateEntry } from '../../shell/UpdateEntry';
@@ -192,6 +192,7 @@ export function WelcomeScreen() {
               <Icon name="lock" size={14} strokeWidth={1.9} />
               Local-first. Pages leave this computer only when you push or use AI.
             </p>
+            {services.app.gitProgram ? <GitMissingNotice program={services.app.gitProgram} os={info.os} /> : null}
             {opener.notice ? (
               <div className="ge-start__notice">
                 <RepoNotice notice={opener.notice} onDismiss={() => opener.showNotice(null)} />
@@ -334,4 +335,40 @@ function signInLook(state: GitHubAccountState): { readonly label: string; readon
     default:
       return { label: 'Sign in to GitHub', hint: 'for push and PRs' };
   }
+}
+
+/** Where git is downloaded: the git project's page for Windows (Git for Windows), else its page for every system. */
+const GIT_DOWNLOAD_URLS = { win: 'https://git-scm.com/download/win', other: 'https://git-scm.com/downloads' } as const;
+
+/**
+ * "GitEdit.md needs git" at start, before a folder is opened (Microsoft Store policy 10.4.1, D-53): git is installed
+ * separately, and without it no repository opens. Asks for the git program once when the start screen shows (git may
+ * have been installed since the app started); offers the download page and Settings › Git (to choose a git by hand).
+ */
+function GitMissingNotice({ program, os }: { readonly program: GitProgramService; readonly os: OsId }) {
+  const services = useServices();
+  const view = useObservable(program.state);
+  useEffect(() => {
+    program.refresh().catch(() => {});
+  }, [program]);
+  if (!view || view.inUse) return null;
+  const name = os === 'win' ? 'Git for Windows' : 'git';
+  return (
+    <div className="ge-start__notice">
+      <RepoNotice
+        notice={{
+          tone: 'warning',
+          title: `${name} is not installed`,
+          message: `GitEdit.md needs ${name}, installed separately. Install it, then open a folder.`,
+          actions: [
+            {
+              label: `Download ${name}`,
+              run: () => void services.system.openExternal(os === 'win' ? GIT_DOWNLOAD_URLS.win : GIT_DOWNLOAD_URLS.other).catch(() => {}),
+            },
+            { label: 'Choose git…', run: () => navigate({ screen: 'settings', section: 'git' }) },
+          ],
+        }}
+      />
+    </div>
+  );
 }

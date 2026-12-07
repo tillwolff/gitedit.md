@@ -20,7 +20,10 @@ read-only install folder and, for writes under AppData, a private copy that Wind
 - **Build.** `pnpm build:store` (Windows only) builds the packages with electron-builder's `appx` target and
   `storeConfig()` in `apps/desktop/scripts/release-channels.mjs`: the identity Partner Center reserved
   (`STORE_IDENTITY`; public, it is in every package's manifest), `runFullTrust`, no update feed (`publish: null`), and
-  no signature. The Release workflow (`release.yml`, job "Build the Microsoft Store packages") runs it after the
+  no signature. The manifest gets a user-facing description and `MaxVersionTested` 10.0.26100.0 (electron-builder
+  would repeat the minimum version). `@parcel/watcher`'s prebuilt binaries are left out: Windows uses Node's `fs.watch`
+  (D-49), and an x64 package with an Arm64 binary (or the other way round) fails the Store's "platform appropriate
+  files" test. The Release workflow (`release.yml`, job "Build the Microsoft Store packages") runs it after the
   release commit and keeps the packages as a workflow artifact. The owner uploads them in Partner Center; automating
   the upload with the Store's submission API needs a Microsoft Entra application and its secret and comes later.
 - **Icons.** `build/appx/` (from `build/icons.mjs`, `storeAssets()`): the Store logo, the Start tiles and the small
@@ -30,11 +33,16 @@ read-only install folder and, for writes under AppData, a private copy that Wind
 - **The app in a Store package** (`process.windowsStore`): the updater reports `store` (Settings › Updates says the
   Store keeps GitEdit up to date and offers no check or automatic checks), main sets the package's own AppUserModelID
   (`STORE_APP_USER_MODEL_ID`: otherwise Electron makes one up for the recent documents and the window leaves the
-  package's taskbar pin) and does not rewrite shortcut icons.
+  package's taskbar pin) and does not rewrite shortcut icons. AI tools start the MCP relay through the package's app
+  execution alias `gitedit-md.exe` (`build/appx-extensions.xml`, `STORE_EXECUTION_ALIAS`): the package folder changes
+  with every Store update, and a program started from there runs outside the package and would not see its data.
 - **Store policies.** The privacy policy names the Microsoft Store and what Microsoft reports to the publisher (policy
   10.5.1). Settings › AI has "Report an AI answer", an email to contact@gitedit.md (policy 11.16, live generative AI).
   The listing declares the generative AI, names what must be installed separately (Git for Windows; an AI provider
   account or key) and that GitHub Copilot and Codex download their runtime on sign-in (D-42; policies 10.2.2, 10.2.4).
+  The start screen says when git is not installed and links to Git for Windows (policy 10.4.1: a missing dependency is
+  detected at launch). The privacy policy says what goes to the AI provider, what the app keeps on the computer and how
+  to delete it (policy 10.5.1).
 
 ## Consequences
 

@@ -395,3 +395,22 @@ describe('Welcome: a folder the shell asks to open (command line, second launch)
     expect(route()).toEqual({ screen: 'welcome' });
   });
 });
+
+describe('Welcome: git is not installed (Microsoft Store policy 10.4.1, D-53)', () => {
+  it('says so at start and offers the download page and Settings › Git', async () => {
+    const services = renderWelcome(createMockServices({ latencyMs: 0, gitProgram: 'missing' }));
+    const open = vi.spyOn(services.system, 'openExternal').mockResolvedValue();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('GitEdit.md needs Git for Windows, installed separately. Install it, then open a folder.')).toBeTruthy();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Download Git for Windows' }));
+    expect(open).toHaveBeenCalledWith('https://git-scm.com/download/win');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Choose git…' }));
+    expect(route()).toEqual({ screen: 'settings', section: 'git' });
+  });
+
+  it('shows nothing about git when it is found', async () => {
+    const services = renderWelcome(createMockServices({ latencyMs: 0 }));
+    await services.app.gitProgram!.refresh();
+    expect(screen.queryByText(/is not installed/)).toBeNull();
+  });
+});

@@ -287,6 +287,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&updates=ready',
   },
   { board: 'WelcomeUpdate', title: 'Welcome · Update to 0.9.0', location: { route: { screen: 'welcome' }, overlay: null }, search: 'latency=0&updates=ready' },
+  {
+    board: 'WelcomeGitMissing',
+    title: 'Welcome · git is not installed',
+    location: { route: { screen: 'welcome' }, overlay: null },
+    search: 'latency=0&git=missing',
+  },
   // AI (D-34): dev:web `?ai=edit` turns the chat on for acme/platform with a scripted provider, `&mcp=edit` lets AI
   // tools connect, and `&ai-demo=` plays the state once the app has rendered (`dev/aiDemo.ts`).
   {

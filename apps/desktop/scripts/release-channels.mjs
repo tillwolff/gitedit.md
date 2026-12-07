@@ -95,6 +95,8 @@ export function storeConfig() {
       // electron-builder repeats the minimum version (10.0.14316.0 on x64, Windows 10 1607) here, and Windows keeps
       // newer behaviour from packages that say they were tested only on that one. Windows 11 24H2.
       maxVersionTested: STORE_MAX_VERSION_TESTED,
+      // The app execution alias AI tools start the MCP relay through (STORE_EXECUTION_ALIAS in src/shared/constants.ts).
+      customExtensionsPath: 'build/appx-extensions.xml',
       artifactName: STORE_ARTIFACT_NAME,
     },
   };

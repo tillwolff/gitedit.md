@@ -78,6 +78,7 @@ import {
   installerDownloadUrl,
   releaseChannelOf,
   STORE_APP_USER_MODEL_ID,
+  STORE_EXECUTION_ALIAS,
   WEBSITE_URL,
   type InstallerDownload,
 } from '../shared/constants';
@@ -264,10 +265,13 @@ const github = createGitHubAccountStore({
 
 /**
  * The command AI tools start (FR-AI-35, FR-AI-39): the installed program with `--mcp`. Its path stays the same across
- * updates (the AppImage file on Linux, not its temporary mount); in development, Electron with this app folder.
+ * updates (the AppImage file on Linux, not its temporary mount; a Microsoft Store copy's app execution alias, D-53); in
+ * development, Electron with this app folder.
  */
 function mcpCommand(): { path: string; args: string[] } {
   if (!app.isPackaged) return { path: process.execPath, args: [app.getAppPath(), ARG_MCP] };
+  const localAppData = process.env['LOCALAPPDATA'];
+  if (fromStore && localAppData) return { path: join(localAppData, 'Microsoft', 'WindowsApps', STORE_EXECUTION_ALIAS), args: [ARG_MCP] };
   const appImage = process.platform === 'linux' ? process.env['APPIMAGE'] : undefined;
   return { path: appImage || app.getPath('exe'), args: [ARG_MCP] };
 }

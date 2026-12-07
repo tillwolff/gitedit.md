@@ -50,6 +50,7 @@ export interface StoreBuilderConfig {
     readonly languages: readonly string[];
     readonly addAutoLaunchExtension: boolean;
     readonly maxVersionTested: string;
+    readonly customExtensionsPath: string;
     readonly artifactName: string;
   };
 }
