@@ -630,6 +630,8 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     // The manifest's user-facing description, not package.json's developer one, and a current MaxVersionTested.
     expect(store.extraMetadata.description).toBe('A WYSIWYG Markdown editor for docs in git.');
     expect(store.appx.maxVersionTested).toMatch(/^10\.0\.2\d{4}\.0$/);
+    // Neither package carries a file watcher binary for any processor: the Store's "platform appropriate files" test.
+    expect(store.files).toEqual(['!**/node_modules/@parcel/watcher-*/**']);
     // AI tools start the MCP relay through the package's app execution alias, the one main hands them.
     const extensions = fs.readFileSync(new URL(`../${store.appx.customExtensionsPath}`, import.meta.url), 'utf8');
     expect(extensions).toContain(`Alias="${STORE_EXECUTION_ALIAS}"`);
