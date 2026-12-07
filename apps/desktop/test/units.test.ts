@@ -618,6 +618,9 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
       artifactName: 'GitEdit.md-Store-${arch}.${ext}',
     });
     expect(STORE_IDENTITY.storeId).toMatch(/^9[A-Z0-9]{11}$/);
+    // The manifest's user-facing description, not package.json's developer one, and a current MaxVersionTested.
+    expect(store.extraMetadata.description).toBe('A WYSIWYG Markdown editor for docs in git.');
+    expect(store.appx.maxVersionTested).toMatch(/^10\.0\.2\d{4}\.0$/);
     // electron-builder: letters and digits, each dot-separated part starting with a letter.
     expect(store.appx.applicationId).toMatch(/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/);
   });
