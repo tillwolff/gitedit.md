@@ -22,6 +22,13 @@ export const APP_ID = 'md.gitedit.desktop';
  * GitEdit.md with its own shortcuts, taskbar button, settings folder and update feed.
  */
 export const BETA_APP_ID = 'md.gitedit.desktop.beta';
+/**
+ * The AppUserModelID Windows gives the Microsoft Store package (D-53): its package family name (identity name, `_`, the
+ * hash of its publisher) and `!` the application ID (`storeConfig()` in scripts/release-channels.mjs; a test derives it).
+ * A Store copy sets it explicitly: Electron would otherwise make up `electron.app.<name>` the first time it needs an ID
+ * (`app.addRecentDocument`), and the window would leave the package's Start and taskbar entry.
+ */
+export const STORE_APP_USER_MODEL_ID = 'TillWolff.GitEdit.md_exm0hccpp3s5p!GitEditMd';
 
 /** A release channel (D-41): production versions are `x.y.z`, the beta's `x.y.z-beta.n`. */
 export type ReleaseChannel = 'production' | 'beta';

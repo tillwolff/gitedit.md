@@ -28,8 +28,9 @@ read-only install folder and, for writes under AppData, a private copy that Wind
   and `altform-lightunplated` (the black page, light taskbar). Windows switches these with the taskbar's theme by
   itself, which D-51 does by hand for the website's installer.
 - **The app in a Store package** (`process.windowsStore`): the updater reports `store` (Settings › Updates says the
-  Store keeps GitEdit up to date and offers no check or automatic checks), and main neither sets its own
-  AppUserModelID (the package's own keeps the taskbar pin and the window together) nor rewrites shortcut icons.
+  Store keeps GitEdit up to date and offers no check or automatic checks), main sets the package's own AppUserModelID
+  (`STORE_APP_USER_MODEL_ID`: otherwise Electron makes one up for the recent documents and the window leaves the
+  package's taskbar pin) and does not rewrite shortcut icons.
 - **Store policies.** The privacy policy names the Microsoft Store and what Microsoft reports to the publisher (policy
   10.5.1). Settings › AI has "Report an AI answer", an email to contact@gitedit.md (policy 11.16, live generative AI).
   The listing declares the generative AI, names what must be installed separately (Git for Windows; an AI provider

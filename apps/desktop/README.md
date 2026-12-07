@@ -238,7 +238,8 @@ builds GitEdit.md as AppX packages for x64 and arm64 with `storeConfig()` from `
 identity Partner Center reserved (`STORE_IDENTITY`), `runFullTrust`, no update feed and no signature (the Store signs
 them). Their logos and small icons are `build/appx/` (`build/icons.mjs` `storeAssets()`), the small icon also in light
 and dark taskbar versions that Windows switches itself. In a Store copy (`process.windowsStore`) the updater reports
-`store`, and main leaves the AppUserModelID and the shortcut icons to the package.
+`store`, main sets the package's AppUserModelID (`STORE_APP_USER_MODEL_ID`) and leaves the shortcut icons to the
+package.
 
 ## Commands
 

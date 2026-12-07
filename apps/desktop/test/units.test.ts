@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -26,7 +27,7 @@ import { HOST_SCHEMA, validateHostCall } from '../src/host/validate';
 import { askpassInvocation, runAskpassClient } from '../src/main/askpass-client';
 import { createRepositoryFolderGrants } from '../src/main/folder-grants';
 import { createRecentRepositoryStore } from '../src/main/recent';
-import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, WEBSITE_URL } from '../src/shared/constants';
+import { APP_ID, appIdFor, BETA_APP_ID, installerDownloadUrl, releaseChannelOf, STORE_APP_USER_MODEL_ID, WEBSITE_URL } from '../src/shared/constants';
 import { builderConfig, PRODUCT_NAMES, STORE_IDENTITY, storeConfig, updateInfoFiles } from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
@@ -619,6 +620,16 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     expect(STORE_IDENTITY.storeId).toMatch(/^9[A-Z0-9]{11}$/);
     // electron-builder: letters and digits, each dot-separated part starting with a letter.
     expect(store.appx.applicationId).toMatch(/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/);
+  });
+
+  it('sets the AppUserModelID Windows gives the Store package: its family name and application ID (D-53)', () => {
+    // The publisher ID in a package family name: the first 8 bytes of SHA-256 over the UTF-16LE publisher, as 13
+    // characters of Windows' base32 alphabet.
+    const hash = createHash('sha256').update(Buffer.from(STORE_IDENTITY.publisher, 'utf16le')).digest().subarray(0, 8);
+    const bits = [...hash].map((b) => b.toString(2).padStart(8, '0')).join('') + '0';
+    const alphabet = '0123456789abcdefghjkmnpqrstvwxyz';
+    const publisherId = Array.from({ length: 13 }, (_, i) => alphabet[Number.parseInt(bits.slice(i * 5, i * 5 + 5), 2)]).join('');
+    expect(STORE_APP_USER_MODEL_ID).toBe(`${STORE_IDENTITY.identityName}_${publisherId}!${storeConfig().appx.applicationId}`);
   });
 
   it('gives the Store package its logos and the small icon for light and dark taskbars (build/appx/, from build/icons.mjs, D-53)', async () => {

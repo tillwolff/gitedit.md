@@ -77,6 +77,7 @@ import {
   DEV_SERVER_ENV,
   installerDownloadUrl,
   releaseChannelOf,
+  STORE_APP_USER_MODEL_ID,
   WEBSITE_URL,
   type InstallerDownload,
 } from '../shared/constants';
@@ -122,9 +123,9 @@ if (mcpRelay) {
 } else {
   // The installer's shortcuts carry APP_ID (the beta's BETA_APP_ID, D-41) as their AppUserModelID; without the same ID
   // here a taskbar pin made from the Start menu and the running window are two taskbar buttons. Dev builds keep
-  // Electron's own ID, and a Microsoft Store copy the one Windows gives its package (D-53): another ID would split its
-  // pin from its window the same way.
-  if (process.platform === 'win32' && app.isPackaged && !fromStore) app.setAppUserModelId(appIdFor(releaseChannelOf(app.getVersion())));
+  // Electron's own ID. A Microsoft Store copy sets the ID Windows gives its package (D-53), so that Electron does not make
+  // up another one later (for the recent documents), which would split its pin from its window the same way.
+  if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(fromStore ? STORE_APP_USER_MODEL_ID : appIdFor(releaseChannelOf(app.getVersion())));
   // e2e: windows off screen still render as visible ones (`test-windows.ts`).
   if (hiddenForTests) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   registerPrivilegedSchemes();
