@@ -143,6 +143,10 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
     // Settings of versions with one AI provider become this version's first (D-42); the merge keeps them then.
     return saved && typeof saved === 'object' ? mergeSettings(DEFAULT_SETTINGS, { ...saved, ai: normalizeAiSettings(saved.ai) }) : null;
   };
+  /** "Images from other websites" for main's network-level backstop (B7); it waits for this before any remote image. */
+  const sendRemoteImageMode = (mode: UserSettings['remoteImages']) => {
+    ctx.deps.window?.setRemoteImageMode?.(mode).catch(ctx.onError);
+  };
   /** Changes made in this window and not written yet (applied on top of whatever is stored). */
   const pending: Partial<UserSettings>[] = [];
   /** Shows `next` in this window; the theme goes to main when it changed. */
@@ -150,6 +154,7 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
     const before = store.get();
     if (JSON.stringify(next) === JSON.stringify(before)) return;
     store.set(next);
+    if (next.remoteImages !== before.remoteImages) sendRemoteImageMode(next.remoteImages);
     if (next.theme !== before.theme) await ctx.deps.window?.setThemeSource?.(next.theme).catch(ctx.onError);
   };
   // Reads and writes one at a time, so a write never goes out with a value read before another write of this window.
@@ -164,8 +169,11 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
       await ctx.ready();
       const saved = await readStored();
       if (saved) store.set(pending.reduce(mergeSettings, saved));
+      sendRemoteImageMode(store.get().remoteImages);
       await ctx.deps.window?.setThemeSource?.(store.get().theme);
     } catch (err) {
+      // Main's backstop holds every remote image until it hears the setting: it gets what this window shows.
+      sendRemoteImageMode(store.get().remoteImages);
       ctx.onError(err);
     }
   });
@@ -198,12 +206,15 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
       // Shown at once (a dragged width, a toggled option); written right after.
       store.set(mergeSettings(before, patch));
       pending.push(patch);
+      if (store.get().remoteImages !== before.remoteImages) sendRemoteImageMode(store.get().remoteImages);
       if (patch.theme && patch.theme !== before.theme) await ctx.deps.window?.setThemeSource?.(patch.theme).catch(ctx.onError);
       await persist();
     },
     async reset() {
       pending.length = 0;
+      const was = store.get().remoteImages;
       store.set(DEFAULT_SETTINGS);
+      if (DEFAULT_SETTINGS.remoteImages !== was) sendRemoteImageMode(DEFAULT_SETTINGS.remoteImages);
       await ctx.deps.window?.setThemeSource?.(DEFAULT_SETTINGS.theme).catch(ctx.onError);
       await serial(() => ctx.appData.set(SETTINGS_KEY, DEFAULT_SETTINGS));
       // The git program chosen in Settings is a setting of this computer too; the host keeps it.
@@ -312,6 +323,13 @@ export function createSystemService(ctx: RealContext): SystemService {
       await clip.writeText(text);
     },
     ...(deps.window?.frame ? { windowFrame: deps.window.frame } : {}),
+    ...(deps.window?.allowRemoteImages
+      ? {
+          allowRemoteImages: (urls: readonly string[]) => {
+            deps.window?.allowRemoteImages?.(urls).catch(ctx.onError);
+          },
+        }
+      : {}),
   };
 }
 

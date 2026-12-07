@@ -56,6 +56,30 @@ describe('remoteImageGate (per page, per session)', () => {
   });
 });
 
+describe('the desktop network-level backstop (B7)', () => {
+  it('hears of each host the user loaded an image from, once, before the image gets its URL', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const allowed: string[][] = [];
+    (services.system as { allowRemoteImages?: (urls: readonly string[]) => void }).allowRemoteImages = (urls) => void allowed.push([...urls]);
+    await services.settings.update({ remoteImages: 'click-to-load' });
+    const gate = remoteImageGate(services, PAGE);
+    expect(gate.isLoaded(LOGO)).toBe(false);
+    expect(allowed).toEqual([]);
+    gate.load(LOGO);
+    expect(allowed).toEqual([[LOGO]]);
+    // Asked again (every view of the page): the host is already allowed.
+    expect(remoteImageGate(services, PAGE).isLoaded(LOGO)).toBe(true);
+    loadRemoteImage(services, PAGE, 'https://cdn.example/other.png');
+    expect(allowed).toEqual([[LOGO]]);
+    // "Load all images on this page": each image's host is allowed when a view asks for it, also images added later.
+    remoteImageGate(services, PAGE).load(null);
+    expect(allowed).toEqual([[LOGO]]);
+    expect(remoteImageGate(services, PAGE).isLoaded(BADGE)).toBe(true);
+    expect(remoteImageGate(services, PAGE).isLoaded('https://later.example/x.png')).toBe(true);
+    expect(allowed).toEqual([[LOGO], [BADGE], ['https://later.example/x.png']]);
+  });
+});
+
 describe('Rendered (Read, previews, diffs)', () => {
   function mountRendered(services: MockAppServices, n = 1) {
     const result = renderMock(PAGE, TEXT);

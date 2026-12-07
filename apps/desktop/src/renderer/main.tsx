@@ -178,6 +178,9 @@ function realServices(): RealServicesComposition {
       setWindowRepository: (absRoot, title) => main.remote.setWindowRepository(absRoot, title),
       confirmRepositoryFolder: (absPath, purpose) => main.remote.confirmRepositoryFolder(absPath, purpose),
       setThemeSource: (theme) => main.remote.setThemeSource(theme),
+      // "Images from other websites: Click to load" at the network level (B7): main's request filter.
+      setRemoteImageMode: (mode) => main.remote.setRemoteImageMode(mode),
+      allowRemoteImages: (urls) => main.remote.allowRemoteImages(urls),
       ...(frame ? { frame } : {}),
     },
     // Settings > Git "Choose…": main's native file dialog; the host checks and keeps the file (never a renderer path).

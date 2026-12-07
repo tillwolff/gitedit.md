@@ -182,8 +182,10 @@ markdown worker starts. In Chromium (browser check) the Main board page renders 
 - [x] git's conflict regions shown as their lines in Read and the split preview (FR-GIT-03, FR-GIT-07; `conflicts.ts`)
 - [x] Leftover marker lines of a file git reports as conflicted (`RenderRequest.conflicted`), and the region markup for
       Edit (`./conflicts`: `conflictHast`, `regionOfText`; FR-GIT-03, FR-GIT-07)
-- [ ] A network-level backstop for "Click to load" on desktop (today the renderer CSP allows `https:` images; the DOM
-      commit is what holds them back)
+- [x] A network-level backstop for "Click to load" on desktop (B7): main's request filter lets an `https:` image of
+      the app through only from a host the user loaded an image from (`@gitedit/platform-electron/main`
+      `createRemoteImageBackstop`); the gate is asked before the DOM commit's own memory, so it hears of every image
+      that loads
 
 ## Tests
 

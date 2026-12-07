@@ -59,6 +59,7 @@ import {
 } from '@gitedit/platform-electron';
 import {
   blockSpellcheckDownloads,
+  createRemoteImageBackstop,
   denyPermissions,
   handleAppProtocol,
   handleAssetProtocol,
@@ -308,6 +309,8 @@ const closeGuard = createCloseGuard<BrowserWindow>({
   showSaving: async (win, signal) =>
     (await dialog.showMessageBox(win, { ...SAVING_CHANGES_BOX, buttons: [...SAVING_CHANGES_BOX.buttons], signal })).response === 1,
 });
+/** "Images from other websites: Click to load" at the network level (B7): every window tells it the setting and what the user loaded. */
+const remoteImages = createRemoteImageBackstop();
 const recent = createRecentRepositoryStore(join(app.getPath('userData'), 'recent-repositories.json'));
 /** Repository folders main trusts; the host opens, inits and clones only what main granted (NFR-07). */
 const folders = createRepositoryFolderGrants({ allowInHost: (paths) => ensureHostLink().remote.allowRepositoryFolders(paths), recent });
@@ -583,6 +586,7 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       github,
       mcpCommand,
       updates,
+      remoteImages,
     });
     const rpc = createRpc<Record<string, never>, typeof api, Record<string, never>, MainEvents>(fromElectronPort(port1), api, {
       name: `main<-window${win.id}`,
@@ -639,7 +643,7 @@ async function onReady(): Promise<void> {
   if (!drawio) console.warn('[main] draw.io webapp not found; gitedit-drawio:// serves a placeholder (pnpm --filter @gitedit/drawio run fetch)');
   handleDrawioProtocol(ses, { ...(drawio ? { webappDir: drawio } : {}), version: DRAWIO_VERSION, appOrigins });
   denyPermissions(ses, { appOrigins });
-  restrictNetwork(ses, devOrigin ? { devOrigin } : {});
+  restrictNetwork(ses, { ...(devOrigin ? { devOrigin } : {}), remoteImages });
   blockSpellcheckDownloads(ses);
   if (dev) {
     ses.webRequest.onHeadersReceived({ urls: [`${devOrigin}/*`] }, (details, callback) => {

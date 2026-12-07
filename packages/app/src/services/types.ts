@@ -2914,6 +2914,12 @@ export interface SystemService {
   revealInFileManager(path: RepoPath): Promise<void>;
   copyText(text: string): Promise<void>;
   /**
+   * Images from other websites the user loaded (a placeholder pressed, "Load all images on this page"): the desktop's
+   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Fire and forget;
+   * call it before the image gets its URL. Absent: nothing below the app holds remote images back (web, mocks).
+   */
+  allowRemoteImages?(urls: readonly string[]): void;
+  /**
    * The window buttons the app draws at the right end of its page header (desktop on Windows and Linux, where the
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.
    */

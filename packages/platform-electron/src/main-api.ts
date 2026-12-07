@@ -116,6 +116,19 @@ export interface MainApi extends PingApi {
    * builds that cannot be started that way.
    */
   mcpCommand(): Promise<{ path: string; args: string[] } | null>;
+  /**
+   * (v11) The user's setting "Images from other websites" for main's network-level backstop (B7, Q-28, NFR-08): with
+   * `click-to-load`, main lets an `https:` image request of the app through only from a host the user loaded an image
+   * from ({@link MainApi.allowRemoteImages}). Every window sends it when it reads or changes the setting; until one
+   * has, image requests wait for it. `INVALID_ARGUMENT` for another value.
+   */
+  setRemoteImageMode(mode: 'load' | 'click-to-load'): Promise<void>;
+  /**
+   * (v11) Images the user loaded (a placeholder pressed, "Load all images on this page"): their hosts may serve images
+   * for the rest of the session. Sent before the image gets its URL. At most 1000 `http(s)` URLs of at most 8192
+   * characters; `INVALID_ARGUMENT` otherwise.
+   */
+  allowRemoteImages(urls: readonly string[]): Promise<void>;
 }
 
 export interface AppInfo {

@@ -15,11 +15,18 @@ import type { AppServices, RepoPath, UserSettings } from '../services/types';
  *
  * Every view asks {@link remoteImageGate} for the page's gate: a snapshot that changes identity exactly when the setting
  * or the page's loaded images change, so views re-apply it only then.
+ *
+ * On desktop, main holds remote images back at the network level too (B7): with "Click to load" it lets an image
+ * request through only from a host the user loaded an image from. The gate tells it (`system.allowRemoteImages`) when
+ * an image is pressed and whenever it answers that an image was loaded (so images of a page whose "Load all images on
+ * this page" was pressed load too, also ones added later), before the view gives the image its URL.
  */
 export type LoadedRemoteImages = ReadonlySet<string> | 'all';
 
 interface Store {
   readonly loaded: ValueStore<ReadonlyMap<string, LoadedRemoteImages>>;
+  /** Hosts already handed to `system.allowRemoteImages` (each is sent once per session). */
+  readonly allowed: Set<string>;
   readonly gates: Map<
     string,
     {
@@ -36,7 +43,7 @@ const stores = new WeakMap<AppServices, Store>();
 function storeOf(services: AppServices): Store {
   let store = stores.get(services);
   if (!store) {
-    store = { loaded: new ValueStore<ReadonlyMap<string, LoadedRemoteImages>>(new Map()), gates: new Map() };
+    store = { loaded: new ValueStore<ReadonlyMap<string, LoadedRemoteImages>>(new Map()), allowed: new Set(), gates: new Map() };
     stores.set(services, store);
   }
   return store;
@@ -47,8 +54,27 @@ function keyOf(services: AppServices, page: RepoPath): string {
   return `${services.repositories.current.get()?.id ?? ''}\u0000${page}`;
 }
 
+/** Tells the desktop's network-level backstop (B7) that the user loaded `url`: its host may serve images. */
+function allowHostOf(services: AppServices, url: string): void {
+  const allow = services.system.allowRemoteImages;
+  if (!allow) return;
+  let host: string;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return;
+    host = u.host.toLowerCase();
+  } catch {
+    return;
+  }
+  const store = storeOf(services);
+  if (store.allowed.has(host)) return;
+  store.allowed.add(host);
+  allow.call(services.system, [url]);
+}
+
 /** Remembers that the user loaded `url` on `page` (`null`: every image of the page). */
 export function loadRemoteImage(services: AppServices, page: RepoPath, url: string | null): void {
+  if (url !== null) allowHostOf(services, url);
   const key = keyOf(services, page);
   storeOf(services).loaded.update((map) => {
     const entry = map.get(key);
@@ -77,7 +103,12 @@ export function remoteImageGate(
   if (cached && cached.mode === mode && cached.entry === entry && cached.added === added) return cached.gate;
   const gate: RemoteImageGate = {
     mode,
-    isLoaded: (url) => entry === 'all' || (entry?.has(url) ?? false),
+    isLoaded: (url) => {
+      const loaded = entry === 'all' || (entry?.has(url) ?? false);
+      // The view gives the image its URL next: main's backstop must let it through.
+      if (loaded) allowHostOf(services, url);
+      return loaded;
+    },
     load: (url) => loadRemoteImage(services, page, url),
     held: (url) => added.get(url) ?? null,
   };

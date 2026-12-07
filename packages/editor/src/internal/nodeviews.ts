@@ -1104,7 +1104,8 @@ export class ImageView implements NodeView {
     const gate = this.ctx.host.remoteImages?.();
     if (!gate || (gate.mode !== 'click-to-load' && !gate.held?.(url))) return false;
     const remote = this.ctx.remote;
-    return !remote.loadedAll && !remote.loaded.has(url) && !gate.isLoaded(url);
+    // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there).
+    return !gate.isLoaded(url) && !remote.loadedAll && !remote.loaded.has(url);
   }
 
   /** Whether the image waits behind its click-to-load placeholder. */

@@ -1,7 +1,17 @@
 import { app, protocol, shell, type Session } from 'electron';
 import { GitEditError, isAllowedExternalUrl } from '@gitedit/platform';
 import { SCHEMES, APP_ORIGIN, originOf } from '../bridge';
-import { createAppHandler, createAssetHandler, createDrawioHandler, createRenderHandler, isRequestAllowed, isSandboxUrl, type AssetSource } from './protocols';
+import {
+  createAppHandler,
+  createAssetHandler,
+  createDrawioHandler,
+  createRenderHandler,
+  isRemoteImageRequest,
+  isRequestAllowed,
+  isSandboxUrl,
+  type AssetSource,
+} from './protocols';
+import type { RemoteImageBackstop } from './remote-images';
 
 /**
  * Electron main-process helpers (IMPLEMENTATION 3.1 hardening, 3.11 security model). Used by apps/desktop.
@@ -18,6 +28,7 @@ export {
   createDrawioHandler,
   createRenderHandler,
   hasGitSegment,
+  isRemoteImageRequest,
   isRequestAllowed,
   isSandboxUrl,
   mimeFor,
@@ -29,6 +40,15 @@ export {
   type AssetSource,
   type ProtocolHandler,
 } from './protocols';
+export {
+  createRemoteImageBackstop,
+  REMOTE_IMAGE_WAIT_MS,
+  remoteImageHostKey,
+  type RemoteImageBackstop,
+  type RemoteImageBackstopOptions,
+  type RemoteImageMode,
+  type RemoteImageRequest,
+} from './remote-images';
 
 export function registerPrivilegedSchemes(): void {
   protocol.registerSchemesAsPrivileged([
@@ -121,12 +141,29 @@ export function denyPermissions(ses: Session, o: { appOrigins?: readonly string[
 
 /**
  * NFR-08: the renderer makes no network requests except remote images (Q-28). Requests from sandbox frames
- * (`gitedit-render:`, `gitedit-drawio:`) may only reach their own scheme, `data:` and `blob:`.
+ * (`gitedit-render:`, `gitedit-drawio:`) may only reach their own scheme, `data:` and `blob:`. With `remoteImages`
+ * (B7), an `https:` image of the app's own frames also needs the backstop's yes: with "Click to load" only images
+ * from hosts the user loaded an image from go through (`remote-images.ts`).
  */
-export function restrictNetwork(ses: Session, o: { devOrigin?: string }): void {
+export function restrictNetwork(ses: Session, o: { devOrigin?: string; remoteImages?: RemoteImageBackstop }): void {
   ses.webRequest.onBeforeRequest((details, callback) => {
-    callback({ cancel: !isRequestAllowed({ url: details.url, frameOrigin: details.frame?.origin ?? '', resourceType: details.resourceType }, o) });
+    const r = { url: details.url, frameOrigin: details.frame?.origin ?? '', resourceType: details.resourceType };
+    if (!isRequestAllowed(r, o)) {
+      callback({ cancel: true });
+      return;
+    }
+    if (!o.remoteImages || !isRemoteImageRequest(r)) {
+      callback({});
+      return;
+    }
+    o.remoteImages.decide({ id: details.id, url: details.url }, (allow) => callback(allow ? {} : { cancel: true }));
   });
+  const backstop = o.remoteImages;
+  if (backstop) {
+    ses.webRequest.onBeforeRedirect((details) => {
+      if (details.resourceType === 'image') backstop.redirected({ id: details.id, url: details.url, redirectUrl: details.redirectURL });
+    });
+  }
 }
 
 /**

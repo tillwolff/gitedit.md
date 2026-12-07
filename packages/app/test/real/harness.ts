@@ -354,6 +354,8 @@ export async function createHarness(
       openRepositoryWindow: async (root) => (window.calls.push(`open-window ${root}`), { where: 'this-window' }),
       setWindowRepository: async (root, title) => void window.calls.push(`set-window ${root ?? 'null'} ${title}`),
       setThemeSource: async (t) => void window.calls.push(`theme ${t}`),
+      setRemoteImageMode: async (mode) => void window.calls.push(`remote-images ${mode}`),
+      allowRemoteImages: async (urls) => void window.calls.push(`allow-images ${urls.join(' ')}`),
       confirmRepositoryFolder: async (abs, purpose) => (window.calls.push(`confirm ${purpose} ${abs}`), window.allowFolders),
     },
     accounts: {

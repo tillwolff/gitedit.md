@@ -99,6 +99,13 @@ export interface RealWindowApi {
    */
   confirmRepositoryFolder?(absPath: string, purpose: 'open' | 'init' | 'clone'): Promise<boolean>;
   setThemeSource?(theme: 'system' | 'light' | 'dark'): Promise<void>;
+  /**
+   * The network-level backstop of "Images from other websites: Click to load" (desktop `MainApi.setRemoteImageMode`
+   * and `allowRemoteImages`, B7): the setting, and the images the user loaded (their hosts may then serve images).
+   * Absent: nothing below the app holds remote images back.
+   */
+  setRemoteImageMode?(mode: 'load' | 'click-to-load'): Promise<void>;
+  allowRemoteImages?(urls: readonly string[]): Promise<void>;
   /** Window buttons drawn by the app (desktop on Windows and Linux); becomes `SystemService.windowFrame`. */
   readonly frame?: WindowFrameService;
 }
