@@ -354,9 +354,11 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     for (const x of results) if (x.r && x.exact) taken.add(key(x.r.rule, x.r.from, x.r.to));
     // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
     const ids = new Set(list.map((v) => v.id));
+    // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
+    const isIgnored = ignoredPredicate(back.length ? ignoredOnce() : []);
     for (const r of back) {
       const k = key(r.rule, r.from, r.to);
-      if (taken.has(k) || ids.has(r.id)) continue;
+      if (taken.has(k) || ids.has(r.id) || isIgnored(r)) continue;
       taken.add(k);
       ids.add(r.id);
       (t!.revived ??= new Set()).add(r.id);
@@ -385,7 +387,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         out.push(same ? v : { ...r, line: pos.line, column: pos.column, status: 'open', pageTitle: title });
       } else if (t?.revived?.delete(v.id)) {
         // A fixed problem listed again by an undo whose fix is redone: kept again, not outdated.
-        (t.fixed ??= []).push({ cur: mapLost(v, batch), lost: true });
+        t.fixed = [...(t.fixed ?? []), { cur: mapLost(v, batch), lost: true }].slice(-MAX_KEPT_FIXES);
       } else {
         const pos = lines.positionAt(x.m.from);
         out.push({ ...v, from: x.m.from, to: x.m.to, line: pos.line, column: pos.column, status: 'outdated', pageTitle: title });
@@ -837,6 +839,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       const t0 = tracked.get(c.path);
       const done = (byPage.get(c.path) ?? NO_PROBLEMS).filter((v) => fixed.has(v.id) && v.status === 'open' && !isPageLevel(v));
       if (t0 && done.length) t0.fixed = [...(t0.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
+      for (const v of done) t0?.revived?.delete(v.id);
       setPage(
         c.path,
         (byPage.get(c.path) ?? NO_PROBLEMS).filter((v) => !fixed.has(v.id)),
@@ -886,9 +889,16 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
   };
 
   /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
+  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  const forgetFixed = (drop: (p: ProblemView) => boolean) => {
+    for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
+  };
+
   const recheckWords = (words: readonly string[]) => {
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
+    // A fixed misspelling of a word that is correct now does not come back with an undo.
+    forgetFixed((p) => isSpelling(p) && p.data?.word !== undefined && lower.has(p.data.word.toLowerCase()));
     // A snapshot of the pages: re-checking replaces their lists.
     for (const [path, list] of Array.from(byPage)) {
       if (list.some((v) => isSpelling(v) && v.data?.word !== undefined && lower.has(v.data.word.toLowerCase()))) recheck(path, isSpelling);
@@ -931,7 +941,15 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         const p = find(problemId);
         if (how === 'once') {
           if (!p.actions.includes('ignore-once')) throw new GitEditError('INVALID_ARGUMENT', 'This problem cannot be ignored once.');
-          ignoredOnce().push(ignoredKeyOf(p));
+          const key = ignoredKeyOf(p);
+          const keys = ignoredOnce();
+          // The same key once (as the real service keeps it).
+          const same = keys.findIndex(
+            (k) =>
+              k.page === key.page && k.rule === key.rule && k.exactHash === key.exactHash && k.prefixHash === key.prefixHash && k.suffixHash === key.suffixHash,
+          );
+          if (same >= 0) keys.splice(same, 1);
+          keys.push(key);
           setPage(
             p.page,
             (byPage.get(p.page) ?? NO_PROBLEMS).filter((v) => v.id !== p.id),
@@ -945,6 +963,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         if (how === 'rule-page') recheck(p.page);
         else {
           const config = parseChecksConfig(next).config;
+          forgetFixed((v) => v.rule === p.rule);
           for (const [path, list] of Array.from(byPage)) {
             if (!list.some((v) => v.rule === p.rule)) continue;
             const text = host.pageText(path);

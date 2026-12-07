@@ -1,5 +1,5 @@
-import { QUOTE_CONTEXT, quoteHolds, reanchor, type Fix, type Problem } from '@gitedit/checks';
-import { mapRange, type TextEdit } from '@gitedit/text';
+import { quoteHolds, reanchor, type Fix, type Problem } from '@gitedit/checks';
+import { mapRange, touchesRange, type TextEdit } from '@gitedit/text';
 
 /**
  * Re-anchoring of a listed problem through one change of its page (FR-CHECK-03), shared by the real and the mock
@@ -46,62 +46,63 @@ export const MAX_KEPT_FIXES = 50;
 
 /**
  * Moves kept fixed problems through changes of their page (`steps`: each a batch from the previous text and the text
- * after it). A kept problem is there where its whole quote is (context, exact text and context, nearest to where the
- * changes put it), or where its exact text is right at that place with its word boundaries (`quoteHolds`; other fixes
- * nearby may have changed the wider context): a fix changes that text, an undo of it brings it back. Returns those
- * whose quote was gone and is back after the last step (the fix was undone, or the same text typed again at that
- * place): they leave `kept`, and the caller lists them again unless a problem of their rule is at their range
- * already. The others stay kept, lost ones only mapped. (No wider search for the exact text alone, as `reanchor`
- * does: the same word elsewhere is not the fixed problem.)
+ * after it). A change that does not touch a kept problem's range (a lost one's: as far around it as its exact text is
+ * long) only maps it. One that does (the fix, its undo, typing there) looks for its exact text over the place the change put it, where its quote holds (`quoteHolds`: the word
+ * boundaries; other fixes nearby may have changed the wider context); without it the problem is lost. Returns those
+ * that were lost and are there again after the last step (the fix was undone, or the same text typed again at that
+ * place): they leave `kept`, and the caller lists them again unless a problem of their rule is at their range already.
+ * The others stay kept. The same text elsewhere, even next to it, is not the fixed problem; and only changes that
+ * touch a kept problem cost more than mapping it.
  */
 export function moveKeptFixes<P extends Problem>(kept: KeptFix<P>[], steps: readonly { readonly batch: readonly TextEdit[]; readonly text: string }[]): P[] {
   const back: P[] = [];
   let w = 0;
   for (const k of kept) {
-    let found = false;
+    let lostOnce = k.lost;
+    let here = !k.lost;
     for (const s of steps) {
+      // A lost one may come back around its (collapsed) range: any occurrence that would cover it.
+      const reach = here ? 0 : k.cur.quote.exact.length;
+      const touched = touchesRange(s.batch, k.cur.from - reach, k.cur.to + reach);
       const mapped = mapLost(k.cur, s.batch);
-      const at = findKeptQuote(s.text, k.cur.quote, mapped.from);
+      if (!touched) {
+        k.cur = mapped;
+        continue;
+      }
+      const at = keptQuoteAt(s.text, k.cur.quote, mapped);
       if (at >= 0) {
         k.cur = moveTo(mapped, at);
-        found = true;
+        here = true;
       } else {
         k.cur = mapped;
-        k.lost = true;
-        found = false;
+        here = false;
+        lostOnce = true;
       }
     }
-    if (found && k.lost && steps.length > 0) back.push(k.cur);
+    k.lost = !here;
+    if (here && lostOnce) back.push(k.cur);
     else kept[w++] = k;
   }
   kept.length = w;
   return back;
 }
 
-/** How far from where the changes put it a kept problem's whole quote is looked for (UTF-16 units on each side). */
-const KEPT_WINDOW = 2000;
-
 /**
- * Where a kept problem's exact text starts in `text` (see {@link moveKeptFixes}): the whole quote nearest to `hint`,
- * else the exact text where its quote holds, starting within the exact text's length plus the quote context of `hint`
- * (nearest); else -1.
+ * Where a kept problem's exact text starts in `text` (see {@link moveKeptFixes}): an occurrence that covers the range
+ * the changes put the problem at (a fix collapses it to a point inside or next to the text it wrote) and where its
+ * quote holds; else -1. Looks only around that range.
  */
-function findKeptQuote(text: string, quote: Problem['quote'], hint: number): number {
+function keptQuoteAt(text: string, quote: Problem['quote'], range: { readonly from: number; readonly to: number }): number {
   const len = quote.exact.length;
-  if (len === 0) return -1;
-  const whole = quote.prefix + quote.exact + quote.suffix;
-  let best = -1;
-  const nearer = (at: number) => best < 0 || Math.abs(at - hint) < Math.abs(best - hint);
-  const lo = Math.max(0, hint - quote.prefix.length - KEPT_WINDOW);
-  for (let i = text.indexOf(whole, lo); i >= 0 && i <= hint + KEPT_WINDOW; i = text.indexOf(whole, i + 1)) {
-    const at = i + quote.prefix.length;
-    if (nearer(at)) best = at;
+  if (len === 0 || range.to - range.from > len) return -1;
+  const lo = Math.max(0, range.to - len);
+  const hi = Math.min(text.length, range.from + len);
+  const around = text.slice(lo, hi);
+  for (let i = around.indexOf(quote.exact); i >= 0; i = around.indexOf(quote.exact, i + 1)) {
+    const at = lo + i;
+    if (at <= range.from && at + len >= range.to && quoteHolds(text, at, at + len, quote)) return at;
   }
-  if (best >= 0) return best;
-  const near = len + QUOTE_CONTEXT;
-  for (let at = text.indexOf(quote.exact, Math.max(0, hint - near)); at >= 0 && at <= hint + near; at = text.indexOf(quote.exact, at + 1))
-    if (nearer(at) && quoteHolds(text, at, at + len, quote)) best = at;
-  return best;
+  return -1;
 }
 
 /** `p` (its range only mapped) at `at`: its fix edits move along (related ranges follow the changes themselves). */

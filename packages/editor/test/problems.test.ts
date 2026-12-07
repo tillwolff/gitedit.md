@@ -468,6 +468,33 @@ describe('problems inside code, Mermaid and math blocks (F34)', () => {
     expect(nested(e, 'secret')?.textContent).toBe('ghp_secret');
   });
 
+  it('an undo inside a focused code block keeps its selection when it brings a problem back (no update forwarded)', () => {
+    const run = (withProblems: boolean) => {
+      const o = open(CODE);
+      try {
+        if (withProblems) o.editor.problems.set(codeProblems());
+        const pos = o.doc.projection.doc.content.size;
+        expect(pos).toBeGreaterThan(0);
+        const dom = o.view.dom.querySelector('.ge-ed-code .cm-editor') as HTMLElement;
+        const cm = CMView.findFromDOM(dom)!;
+        cm.focus();
+        Object.defineProperty(cm, 'hasFocus', { configurable: true, get: () => true });
+        const from = cm.state.doc.toString().indexOf('"ghp');
+        cm.dispatch({ selection: { anchor: from, head: from + 12 } });
+        cm.dispatch({ changes: { from, to: from + 12 }, selection: { anchor: from }, userEvent: 'delete' });
+        o.editor.exec({ type: 'undo' });
+        return { text: o.doc.text, selection: o.doc.selection, shown: o.view.dom.querySelector('.cm-content [data-problem="secret"]')?.textContent ?? null };
+      } finally {
+        o.destroy();
+      }
+    };
+    const plain = run(false);
+    const marked = run(true);
+    expect(marked.text).toBe(CODE);
+    expect(marked.selection).toEqual(plain.selection);
+    expect(marked.shown).toBe('ghp_secret');
+  });
+
   it('reveal highlights the active problem in the nested editor; Source mode underlines the same range', () => {
     e = open(CODE);
     e.editor.problems.set(codeProblems());
@@ -1126,6 +1153,26 @@ describe('ProblemStore (mapping rules)', () => {
     edit(0, 0, 'Z');
     expect(s.remove('d', kept)).toBe(true);
     expect(edit(0, 1, '').restored.map((x) => [x.id, x.from])).toEqual([['d', d]]);
+  });
+
+  it('forgets kept problems the app no longer has (`known`), and keeps nothing for a change to the same text', () => {
+    const s = new ProblemStore();
+    s.set([p('a', 'alpha'), p('b', 'beta')], TEXT);
+    let text = TEXT;
+    const edit = (from: number, to: number, insert: string) => {
+      text = text.slice(0, from) + insert + text.slice(to);
+      return s.map([{ from, to, insert }], text);
+    };
+    expect(edit(0, 1, 'A').removed).toEqual(['a']);
+    expect(edit(6, 7, 'B').removed).toEqual(['b']);
+    // The app still has "a" (outdated), not "b".
+    s.set([], text, ['a']);
+    expect(edit(6, 7, 'b').restored).toEqual([]);
+    expect(edit(0, 1, 'a').restored.map((x) => x.id)).toEqual(['a']);
+    // Replacing text by the same text removes what it touches, and keeps nothing to restore.
+    expect(edit(0, 5, 'alpha')).toEqual({ removed: ['a'], restored: [] });
+    expect(edit(0, 0, 'Z').restored).toEqual([]);
+    expect(edit(0, 1, '').restored).toEqual([]);
   });
 
   it('reports what the views must change on set()', () => {

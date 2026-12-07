@@ -109,7 +109,13 @@ class NestedCode {
       .join(',');
     if (key === this.#marksKey) return;
     this.#marksKey = key;
-    this.cm.dispatch({ effects: setProblemMarks.of(CMDecoration.set(marks, true)) });
+    // Not a change to forward to ProseMirror (this runs inside its update).
+    this.updating = true;
+    try {
+      this.cm.dispatch({ effects: setProblemMarks.of(CMDecoration.set(marks, true)) });
+    } finally {
+      this.updating = false;
+    }
   }
 
   setLanguage(name: string): void {

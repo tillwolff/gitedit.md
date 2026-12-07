@@ -418,13 +418,17 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const batches = steps.map((s) => (s.prev === null ? ([] as readonly TextEdit[]) : (validStep(s.prev, s.edits, s.text) ?? diffTextEdits(s.prev, s.text))));
     const title = titleOf(path);
     const gone = t?.gone === true;
-    const back =
-      kept?.length && !gone
-        ? moveKeptFixes(
-            kept,
-            steps.map((s, i) => ({ batch: batches[i]!, text: s.text })),
-          )
-        : [];
+    let back = kept?.length
+      ? moveKeptFixes(
+          kept,
+          steps.map((s, i) => ({ batch: batches[i]!, text: s.text })),
+        )
+      : [];
+    // On a page that is gone nothing opens: they stay kept (moved along, so they fit if it comes back).
+    if (gone && back.length) {
+      kept!.push(...back.map((cur) => ({ cur, lost: true })));
+      back = [];
+    }
     const results: Moving[] = list.map((v) => {
       if (isPageLevel(v)) return { v, cur: v, lost: false, searched: false };
       let cur = v;
@@ -450,9 +454,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     for (const x of results) if (!x.lost && !x.searched && !isPageLevel(x.cur)) taken.add(key(x.cur.rule, x.cur.from, x.cur.to));
     // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
     const ids = back.length ? new Set(list.map((v) => v.id)) : null;
+    // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
+    const isIgnored = back.length ? ignoredPredicate(ignored) : null;
     for (const cur of back) {
       const k = key(cur.rule, cur.from, cur.to);
-      if (taken.has(k) || ids!.has(cur.id)) continue;
+      if (taken.has(k) || ids!.has(cur.id) || isIgnored!(cur)) continue;
       taken.add(k);
       ids!.add(cur.id);
       (t!.revived ??= new Set()).add(cur.id);
@@ -465,7 +471,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       const { v, cur } = x;
       // A fixed problem listed again by an undo whose fix is redone: kept again, not outdated.
       if (x.lost && !gone && t?.revived?.delete(v.id)) {
-        (t.fixed ??= []).push({ cur, lost: true });
+        t.fixed = [...(t.fixed ?? []), { cur, lost: true }].slice(-MAX_KEPT_FIXES);
         continue;
       }
       let open = !x.lost && !gone;
@@ -495,6 +501,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       out.push(same ? v : { ...cur, from, to, line: pos.line, column: pos.column, status: viewStatus, pageTitle: title });
     }
     setPage(path, out);
+  };
+
+  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  const forgetFixed = (drop: (p: ProblemView) => boolean) => {
+    for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
   };
 
   /** Re-anchors the queued open-editor changes (all pages, or one). */
@@ -1328,6 +1339,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     // Kept for an undo of the fix (B8): anchored to the text the list is, and moved through the fix below.
     const done = (byPage.get(path) ?? NO_PROBLEMS).filter((v) => ids.has(v.id) && v.status === 'open' && !isPageLevel(v));
     if (done.length) t.fixed = [...(t.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
+    for (const v of done) t.revived?.delete(v.id);
     setPage(
       path,
       (byPage.get(path) ?? NO_PROBLEMS).filter((v) => !ids.has(v.id)),
@@ -1584,6 +1596,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const recheckWords = async (words: readonly string[]) => {
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
+    // A fixed misspelling of a word that is correct now does not come back with an undo.
+    forgetFixed((p) => isSpelling(p) && p.data?.word !== undefined && lower.has(p.data.word.toLowerCase()));
     const pages = [...byPage]
       .filter(([, list]) => list.some((v) => isSpelling(v) && v.data?.word !== undefined && lower.has(v.data.word.toLowerCase())))
       .map(([path]) => path);
@@ -1729,6 +1743,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       const config = parseChecksConfig(next).config;
       // A run going on may have read the settings before: its results leave the rule out too (see `install`).
       active?.journal.rulesOff.set(p.rule, config);
+      forgetFixed((v) => v.rule === p.rule);
       const { readFrontMatter } = await import('@gitedit/markdown');
       const pages = [...byPage].filter(([, list]) => list.some((v) => v.rule === p.rule)).map(([path]) => path);
       const texts = await Promise.all(pages.map((path) => currentText(path).catch(() => null)));

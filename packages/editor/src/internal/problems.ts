@@ -65,6 +65,8 @@ const SEVERITIES: ReadonlySet<string> = new Set(['error', 'warning', 'info']);
 
 /** Texts whose removed problems are kept for an undo (the oldest is dropped first). */
 const MAX_REMOVED_STATES = 100;
+/** Removed problems kept in all (whole texts are dropped, oldest first, above this). */
+const MAX_REMOVED_PROBLEMS = 5000;
 
 /** Problems removed from a text: its length and hash, and the problems at their offsets in it. */
 interface RemovedState {
@@ -150,7 +152,7 @@ export class ProblemStore {
    * Replaces the problems (offsets in `text`). Invalid entries (no id, a duplicate id, an unknown severity, an empty
    * range after clamping to the text) are dropped. Returns what the views must change.
    */
-  set(problems: readonly EditorProblem[], text: string): SetResult {
+  set(problems: readonly EditorProblem[], text: string, known?: Iterable<string>): SetResult {
     const len = text.length;
     const next: LiveProblem[] = [];
     const seen = new Set<string>();
@@ -191,6 +193,7 @@ export class ProblemStore {
     }
     this.#list = next;
     this.#text = text;
+    if (known !== undefined && this.#removedStates.length) this.#forgetUnknown(new Set(known), nextIds);
     this.#byId.clear();
     for (const p of next) this.#byId.set(p.id, p);
     if (removed.size || added.length) this.version++;
@@ -206,8 +209,10 @@ export class ProblemStore {
     this.#text = text;
     if (edits.length === 0) return { removed: [], restored: [] };
     const gone = this.#mapList(edits);
-    if (gone.length) this.#keep(before, gone);
-    const restored = this.#removedStates.length ? this.#restore(text) : [];
+    // A change that leaves the text as it was (text replaced by the same text) keeps and restores nothing.
+    const same = (gone.length > 0 || this.#removedStates.length > 0) && before.length === text.length && before === text;
+    if (gone.length && !same) this.#keep(before, gone);
+    const restored = this.#removedStates.length && !same ? this.#restore(text) : [];
     if (gone.length || restored.length) this.version++;
     return { removed: gone.map((p) => p.id), restored };
   }
@@ -256,6 +261,16 @@ export class ProblemStore {
     return removed;
   }
 
+  /** Forgets kept problems the app no longer has (neither shown nor `known`). */
+  #forgetUnknown(known: ReadonlySet<string>, shown: ReadonlyMap<string, unknown>): void {
+    const states: RemovedState[] = [];
+    for (const st of this.#removedStates) {
+      const problems = st.problems.filter((p) => known.has(p.id) || shown.has(p.id));
+      if (problems.length) states.push({ ...st, problems });
+    }
+    this.#removedStates = states;
+  }
+
   /** Keeps `problems` (offsets in `text`) for a change that brings `text` back. */
   #keep(text: string, problems: readonly LiveProblem[]): void {
     const hash = textHash(text);
@@ -265,7 +280,11 @@ export class ProblemStore {
       return;
     }
     this.#removedStates.push({ length: text.length, hash, problems: [...problems] });
-    if (this.#removedStates.length > MAX_REMOVED_STATES) this.#removedStates.splice(0, this.#removedStates.length - MAX_REMOVED_STATES);
+    // At most so many texts, and so many problems in all (select-all deletes keep every problem shown).
+    let total = 0;
+    for (const st of this.#removedStates) total += st.problems.length;
+    while (this.#removedStates.length > MAX_REMOVED_STATES || (total > MAX_REMOVED_PROBLEMS && this.#removedStates.length > 1))
+      total -= this.#removedStates.shift()!.problems.length;
   }
 
   /** Brings back the problems kept with `text` (the newest state that matches it; the state is used up). */

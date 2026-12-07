@@ -455,6 +455,18 @@ describe('mock ChecksService: ignore and words (FR-CHECK-08, FR-CHECK-15, FR-CHE
     expect(s.mock.pageText(DEPLOY)).toBe(fixed);
   });
 
+  it('an undo of a fix does not bring back a problem whose rule was turned off meanwhile (B8)', async () => {
+    const s = services({ seedProblems: true });
+    const toasts = notificationsOf(s);
+    const [first, second] = of(s, DEPLOY, 'terms/glossary');
+    await s.checks.applyFix(first!.id, 0);
+    await s.checks.ignore(second!.id, 'rule-repo');
+    expect(of(s, DEPLOY, 'terms/glossary')).toEqual([]);
+    await s.workspace.undo(toasts[0]!.action!.targetId);
+    expect(s.mock.pageText(DEPLOY)).toContain('Github');
+    expect(of(s, DEPLOY, 'terms/glossary')).toEqual([]);
+  });
+
   it('ignores a rule on one page through .gitedit/checks.json and checks that page again', async () => {
     const s = services();
     await s.checks.run({ kind: 'all' }).result;

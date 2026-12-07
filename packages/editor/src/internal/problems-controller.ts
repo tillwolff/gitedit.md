@@ -112,11 +112,11 @@ export class ProblemsImpl implements ProblemsController {
     return this.#state;
   }
 
-  set(problems: readonly EditorProblem[]): void {
+  set(problems: readonly EditorProblem[], o: { readonly known?: Iterable<string> } = {}): void {
     if (this.#destroyed) return;
     const store = this.#h.store;
     const before = store.version;
-    const diff = store.set(problems, this.#h.doc.text);
+    const diff = store.set(problems, this.#h.doc.text, o.known);
     // Offsets of the text as it is now, even when a change of it has not reached this controller yet.
     this.#basis = this.#h.doc.state.doc;
     if (diff.removed.size || diff.added.length) this.#push(diff, before);
