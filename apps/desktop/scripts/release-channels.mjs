@@ -69,6 +69,9 @@ export const STORE_MAX_VERSION_TESTED = '10.0.26100.0';
 /** The Store packages' file names (`${arch}`: x64, arm64): what the release workflow keeps for the upload. */
 export const STORE_ARTIFACT_NAME = 'GitEdit.md-Store-${arch}.${ext}';
 
+/** The files the Store packages leave out (see storeConfig). */
+export const STORE_EXCLUDED_FILES = '!**/node_modules/@parcel/watcher-*/**';
+
 /**
  * The electron-builder configuration of the Microsoft Store package (D-53), merged over electron-builder.yml for an AppX
  * build of GitEdit.md (production only; betas stay on the website). The Store updates the app, so the package has no
@@ -83,6 +86,12 @@ export function storeConfig() {
     // The package manifest's description (Start and Settings > Apps show it): electron-builder takes package.json's,
     // which describes the workspace package to developers.
     extraMetadata: { description: STORE_DESCRIPTION },
+    // Without @parcel/watcher's prebuilt binaries: the app watches folders with Node's fs.watch on Windows (D-49) and
+    // never loads them, and an x64 package with an Arm64 binary (or the other way round) fails the Store's "platform
+    // appropriate files" test. electron-builder's pnpm collector bundles every installed @parcel/watcher-win32-* as an
+    // optional dependency of @parcel/watcher, besides the copies stage-native.mjs maps in (scripts/build-store.mjs
+    // removes those); this filter applies to the collected ones.
+    files: [STORE_EXCLUDED_FILES],
     appx: {
       identityName: STORE_IDENTITY.identityName,
       publisher: STORE_IDENTITY.publisher,
