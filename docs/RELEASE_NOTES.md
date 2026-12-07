@@ -19,6 +19,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+## 0.13.0 (2026-12-07)
+
 ### Improved
 
 - **Settings › AI** has **Report an AI answer**: if the agent writes something harmful or inappropriate, write to the
