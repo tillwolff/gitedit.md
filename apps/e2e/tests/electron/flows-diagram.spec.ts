@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
 import { expect, test, type FrameLocator, type Locator } from '@playwright/test';
 import { NOT_BUILT, built, clickCanvas, eventually, go, launch, openFolder, pageRoute, repoRoot, unexpectedErrors, type Launched } from './support';
 
@@ -323,12 +324,14 @@ test('multi-page: a write with page 2 open still writes an image of page 1, and 
       expect({ width: saved.readUInt32BE(16), height: saved.readUInt32BE(20) }).toEqual({ width: 202, height: 102 });
     }
     // Both pages are in the file: page 1 untouched (spliced back verbatim, compressed if draw.io wrote it compressed),
-    // page 2 with the edit (a duplicate of "Beta").
+    // page 2 with the edit (a duplicate of "Beta"), still compressed as draw.io wrote it (Q-37, B5).
     const xml = diagramXml(saved, format);
     const page1 = (x: string) => /<diagram id="p1"[\s\S]*?<\/diagram>/.exec(x)![0];
     expect(xml.match(/<diagram /g)).toHaveLength(2);
     expect(page1(xml)).toBe(page1(diagramXml(readFileSync(join(fixtures, `export-twopage-p2.${format}`)), format)));
-    expect(xml.match(/value="Beta"/g)).toHaveLength(2);
+    const page2 = /<diagram id="p2"[^>]*>([\s\S]*?)<\/diagram>/.exec(xml)![1]!.trim();
+    expect(page2.startsWith('<')).toBe(false);
+    expect(decompressedPage(page2).match(/value="Beta"/g)).toHaveLength(2);
     await l.shot(`diagram-07-multipage-${format}`);
     await editor().getByRole('button', { name: 'Close' }).click();
     await expect(editor()).toBeHidden();
@@ -383,6 +386,11 @@ function diagramXml(file: Buffer, format: 'svg' | 'png'): string {
   const svg = file.toString('utf8');
   const root = svg.slice(svg.indexOf('<svg'), svg.indexOf('>', svg.indexOf('<svg')) + 1);
   return decodeXmlAttr(/ content="([^"]*)"/.exec(root)![1]!);
+}
+
+/** A page draw.io stored compressed (base64 of deflate-raw of the URI-encoded `mxGraphModel`), as XML. */
+function decompressedPage(data: string): string {
+  return decodeURIComponent(inflateRawSync(Buffer.from(data, 'base64')).toString('latin1'));
 }
 
 /** The diagram XML of a `.drawio.png` (`tEXt` chunk `mxfile`, URI-encoded). */
