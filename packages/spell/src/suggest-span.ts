@@ -11,7 +11,7 @@
  * position. For `s` itself as a form, the outer append is one that `s` ends with. A misspelled 30-letter compound runs thousands of candidate checks, and almost all of them ask for strings
  * no entry starts like (`Lebensversicherungsgesellscha…` as one word); {@link PartIndex.span} rules them out with one
  * binary search instead of a store lookup per affix rule. The bound only ever rejects strings that no check accepts,
- * so suggestions are unchanged (a fast-check property in `test/suggest.test.ts`).
+ * so suggestions are unchanged (a fast-check property in `test/suggest-real.test.ts`).
  */
 import type { AffData } from './aff';
 import type { WordStore } from './dic';
@@ -102,7 +102,10 @@ export class PartIndex {
     return this.stem(s) + this.maxAppend + this.maxInner;
   }
 
-  /** `false` when no check can accept `s` as a whole (a form of a dictionary entry). */
+  /**
+   * `false` when no check can accept `s` as a whole (a form of a dictionary entry). The outer suffix's append is one
+   * that `s` ends with, except after a prefix that strips letters: its strip may have taken the start of the append.
+   */
   possible(s: string): boolean {
     let outer = 0;
     for (let k = Math.min(this.maxAppend, s.length); k > 0; k--) {
@@ -112,7 +115,14 @@ export class PartIndex {
       }
     }
     const need = s.length - outer - this.maxInner;
-    return need <= 0 || this.stem(s) >= need;
+    if (need <= 0) return true;
+    if (this.reach(s, 0, 0) >= need) return true;
+    const needStripped = s.length - this.maxAppend - this.maxInner;
+    for (const p of this.prefixes) {
+      if (!s.startsWith(p.append)) continue;
+      if (p.append.length + this.reach(s, p.append.length, p.strip) >= (p.strip > 0 ? needStripped : need)) return true;
+    }
+    return false;
   }
 
   /** The longest start of `s` that can be an optional prefix append followed by the start of an entry. */

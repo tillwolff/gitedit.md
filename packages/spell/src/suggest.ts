@@ -592,13 +592,18 @@ function suggestWord(run: Run, word: string): boolean {
     phase('doubletwo', () => doubledTwoChars(w, emit));
     // two letters forgotten at a part boundary (F35), after every one-edit phase; the ranking decides between them
     // and the one-edit candidates, so a few may come on top of a full list
-    if (cpd === 1 && run.checker.filter !== null && !run.stopped) {
+    if (cpd === 1 && run.checker.filter !== null && !run.stopped && run.list.length < oldSug + maxCpd) {
       const cap = run.cap;
-      run.cap = Math.max(cap, run.list.length) + PAIR_EXTRA;
-      const limit = run.list.length + PAIR_EXTRA;
+      // within MAXCPDSUGS when the dictionary sets it
+      const limit = Math.min(run.list.length + PAIR_EXTRA, aff.maxCpdSugs >= 0 ? oldSug + maxCpd : Infinity);
+      run.cap = Math.max(cap, limit);
       run.kind = 'pair';
-      run.checker.filter.forgottenPairs(pairLetters(run), (c) => run.test(c, cpd) && run.list.length < limit);
-      run.cap = cap;
+      try {
+        const filter = run.checker.filter;
+        filter.forgottenPairs(pairLetters(run), (c) => run.test(c, cpd) && run.list.length < limit);
+      } finally {
+        run.cap = cap;
+      }
     }
     // (not for the capitalised form of a lowercase word: `Sp each` is no suggestion for `speach`)
     if (!run.stopped && !run.keepCase && (cpd === 0 || (!aff.noSplitSugs && run.list.length < oldSug + maxCpd))) good = twoWords(run, w, cpd, good);
