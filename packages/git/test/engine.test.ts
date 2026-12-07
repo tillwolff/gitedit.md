@@ -516,7 +516,11 @@ async function authServer(): Promise<{ url: string; authHeaders: string[] }> {
   return { url: `http://127.0.0.1:${port}/acme/platform.git`, authHeaders };
 }
 
-async function waitFor(cond: () => boolean, ms = 5000): Promise<void> {
+/**
+ * Waits for a precondition, such as git having connected. Generous on purpose: on a loaded Windows runner starting git
+ * and its remote helper took over 5 s once. Timings that matter (how fast a cancel lands) are asserted separately.
+ */
+async function waitFor(cond: () => boolean, ms = 60_000): Promise<void> {
   const start = Date.now();
   while (!cond()) {
     if (Date.now() - start > ms) throw new Error('timeout waiting for condition');

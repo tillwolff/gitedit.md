@@ -202,6 +202,9 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
 
 - **Beta or Release PR checks fail:** fix it in `develop` (or the `increment/hotfix/*` branch) through a pull request and bring
   it to `beta` with the next beta pull request; the checks run again on the open pull request.
+- **The Release workflow did not start** after a merge into `stable` (GitHub lost the push event, such as in an
+  Actions outage): Actions > Release > Run workflow, branch `stable`. It releases `stable`'s head as the push would
+  have; with nothing under `## Next` it stops at the release commit.
 - **The Beta release workflow fails:** re-run the failed jobs. The version is computed again from the bucket, so a
   failed beta's number is used again.
 - **The Release workflow fails before publishing** (build, upload): re-run the failed jobs. The release commit is
