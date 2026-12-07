@@ -19,6 +19,23 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### New
+
+- The diagram editor has **Image shows** for diagrams with several pages: choose which page the diagram's picture shows
+  in pages and on GitHub. The choice is saved in the diagram file.
+- `.gitedit/config.yml` can set how diagram pictures are saved: without a background (`transparent`), with colours that
+  follow dark mode on GitHub (`svgTheme: auto`), and with space around the drawing (`border`).
+
+### Improved
+
+- The diagram editor switches between light and dark at once when the app does, instead of on the next open.
+- The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
+
+### Fixed
+
+- Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
+  rewrites the whole file.
+
 ## 0.14.0 (2026-12-07)
 
 ### Improved

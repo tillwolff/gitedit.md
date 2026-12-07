@@ -1156,6 +1156,11 @@ export interface DiagramSaveRequest {
    */
   readonly imagePage?: number;
   /**
+   * The page chosen for this file's image (F22, `gitedit-image-page`): a page id to store, `null` to remove the choice.
+   * Without it the file keeps the choice it has. With a page id and no `imagePage`, that page is rendered.
+   */
+  readonly imagePageId?: string | null;
+  /**
    * Blob oid the editor last loaded or wrote (`CONFLICT` when the disk has another one). `null`: the file must not exist
    * (it was deleted outside GitEdit.md and "Put it back" writes it again, FR-REPO-09, D-36).
    */
@@ -1225,8 +1230,10 @@ export interface DiagramService {
    * Writes through the `DrawioNormalizer` (FR-DIO-02): image regenerated, XML re-embedded, no-op writes write nothing.
    * `CONFLICT` if the file changed on disk since `expectOid`. The diagram editor calls it shortly after every change
    * (D-36), without `image`: the service renders it in the render instance; independent of the page's own writes.
+   * `imageDownscaled`: the PNG it rendered is smaller than the diagram, which is over the browser's 64 megapixel canvas
+   * limit (B6); the editor warns.
    */
-  save(request: DiagramSaveRequest): Promise<{ readonly oid: string; readonly unchanged: boolean }>;
+  save(request: DiagramSaveRequest): Promise<{ readonly oid: string; readonly unchanged: boolean; readonly imageDownscaled?: true }>;
   /**
    * Stores a new diagram next to `page` per the asset strategy (FR-DIO-03/04) and returns the Markdown to insert
    * (`![alt](path.drawio.png)`).

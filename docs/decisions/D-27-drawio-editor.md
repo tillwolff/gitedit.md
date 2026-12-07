@@ -37,7 +37,8 @@ way; they are recorded here.
   re-points `img[data-asset-path]`. Read mode also opens the editor on a click.
 - **Normalizer scope:** no-op saves, volatile `mxfile`/`mxGraphModel` attributes, verbatim splicing of unchanged
   pages, stable `ge-svg-…` id, the baseline's prolog, PNG `tEXt` rewrite with the blank-image guard, `.drawio` line
-  endings/BOM/final newline. Changed pages are always written uncompressed (Q-37 not implemented).
+  endings/BOM/final newline. Changed pages are written uncompressed, unless the page was compressed (or the file's
+  pages all were, for a new page): then compressed again (Q-37, built 2026-12-07).
 - **`.drawio.png` is the default format for new diagrams** (`diagrams.defaultFormat`, FR-DIO-03; changed from
   `.drawio.svg` on request). A PNG renders identically on GitHub, in other Markdown viewers and in tools that do not
   handle SVG fonts or `foreignObject` text; `.drawio.svg` stays fully supported and selectable in `.gitedit/config.yml`.

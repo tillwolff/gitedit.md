@@ -1,9 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Dialog as AriaDialog, Heading, Modal as AriaModal, ModalOverlay } from 'react-aria-components';
-import { canonicalDiagramXml, blankDiagramXml, mergeDiagrams, type DiagramChoices, type DiagramFormat } from '@gitedit/drawio';
+import {
+  canonicalDiagramXml,
+  blankDiagramXml,
+  diagramImagePageId,
+  diagramPages,
+  mergeDiagrams,
+  type DiagramChoices,
+  type DiagramFormat,
+  type DiagramPageInfo,
+} from '@gitedit/drawio';
 import type { DrawioClient } from '@gitedit/drawio/dom';
 import { basename, GitEditError, isAllowedExternalUrl, isGitEditError, type ErrorCode } from '@gitedit/platform';
-import { Button, Icon, IconButton, Spinner } from '@gitedit/ui';
+import { Button, Icon, IconButton, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Spinner, withHint } from '@gitedit/ui';
+import { Button as AriaButton } from 'react-aria-components';
 import { useLocation } from '../router';
 import { useCommand } from '../shell/CommandLayer';
 import { formatChord } from '../shell/commands';
@@ -123,6 +133,25 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
   const lastXml = useRef<string | null>(null);
   /** Index of the page open at draw.io's last change (the image's page with the `current` setting, FR-DIO-07). */
   const lastPage = useRef(0);
+  /**
+   * F22: the page chosen for this file's image (`gitedit-image-page`) as the user wants it now, and as the file on disk
+   * has it (a difference is a change to write). `null`: none chosen, the settings' export page.
+   */
+  const imagePageId = useRef<string | null>(null);
+  const diskImagePageId = useRef<string | null>(null);
+  const [chosenPage, setChosenPage] = useState<string | null>(null);
+  const setImagePage = (id: string | null) => {
+    imagePageId.current = id;
+    setChosenPage(id);
+  };
+  /** The version on disk was taken: its image page counts, unless the user chose another one since the last write. */
+  const takeDiskImagePage = (xml: string) => {
+    const was = diskImagePageId.current;
+    diskImagePageId.current = diagramImagePageId(xml);
+    if (imagePageId.current === was) setImagePage(diskImagePageId.current);
+  };
+  /** The diagram's pages at the load and after each write (the image page menu; parsed per write, never per change). */
+  const [pages, setPages] = useState<readonly DiagramPageInfo[]>([]);
   /** draw.io is taking the version on disk (`merge` / `load`): the change it reports is no edit of the user's. */
   const echo = useRef(false);
   const [write, setWriteState] = useState<WriteState>({ kind: 'idle' });
@@ -131,6 +160,11 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
     writeRef.current = w;
     setWriteState(w);
   };
+  /**
+   * The last write's PNG is smaller than the diagram (B6): over the browser's canvas limit (64 megapixels, 16,384 px
+   * per side), draw.io drew it at a lower scale. The header warns until a write fits again.
+   */
+  const [downscaled, setDownscaled] = useState(false);
   /** A write took longer than `slowMs`: "Saving…" until nothing is left to write (the queue is idle again). */
   const [slow, setSlow] = useState(false);
   const writing = useRef(false);
@@ -275,6 +309,10 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         lastXml.current = loaded;
         baseXml.current = kept ? disk : loaded;
         baseline.current = await canonicalDiagramXml(kept ? disk : loaded);
+        diskImagePageId.current = diagramImagePageId(disk);
+        imagePageId.current = diskImagePageId.current;
+        setChosenPage(diskImagePageId.current);
+        setPages(pagesOf(loaded));
         if (disposed) return;
         setPhase({ kind: 'ready' });
         setBooted(true);
@@ -350,6 +388,15 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
 
   // D-36: `diagrams.flushWrites` (git operations, window close, quit) writes what is pending now.
   useEffect(() => services.diagrams.registerWriter(() => handlers.current?.flushWrites() ?? Promise.resolve()), [services]);
+
+  // The app switched between light and dark while the editor is open: draw.io follows at once (Q-36, F24), keeping the
+  // diagram, its undo history and the open page. Where it cannot, the theme applies on the next open as before.
+  useEffect(() => {
+    const c = client.current;
+    const pool = diagramEditorPool(services);
+    if (!c || !pool) return;
+    void pool.setDark(c, theme === 'dark').catch(() => {});
+  }, [services, theme]);
   // The browser shell may go away without asking (pagehide, a hidden tab): write now.
   useEffect(() => {
     const now = () => void queue.current?.flush();
@@ -459,14 +506,18 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         return;
       }
       const canonical = await canonicalDiagramXml(xml);
-      if (canonical === baseline.current && !putBack) {
+      const chosen = imagePageId.current;
+      if (canonical === baseline.current && !putBack && chosen === diskImagePageId.current) {
         // As last loaded or written (undone, also after a failed write, or the version on disk could not be read):
         // nothing of the user's is left to write.
         if (writeRef.current.kind === 'failed') setWrite({ kind: 'idle' });
         return;
       }
       const t = targetRef.current;
-      const page = t.format === 'drawio' ? undefined : imagePageOf(services.diagrams.exportPage(), shown ? shown.page : lastPage.current);
+      const page =
+        t.format === 'drawio'
+          ? undefined
+          : (chosenPageIndex(xml, chosen) ?? imagePageOf(services.diagrams.exportPage(), shown ? shown.page : lastPage.current));
       const extra = page !== undefined ? { imagePage: page } : {};
       if (t.path === null) {
         if (request.kind === 'edit') return;
@@ -476,8 +527,13 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
         // From now on the overlay edits that file (a reload reopens it instead of a new diagram).
         if (mounted.current) showCreatedDiagram(request, created.path);
       } else {
-        const r = await services.diagrams.save({ path: t.path, xml, expectOid: t.oid, ...extra });
+        const r = await services.diagrams.save({ path: t.path, xml, expectOid: t.oid, ...extra, ...(t.format !== 'drawio' ? { imagePageId: chosen } : {}) });
         setTarget({ ...targetRef.current, oid: r.oid });
+        if (t.format !== 'drawio') diskImagePageId.current = chosen;
+        if (mounted.current) {
+          setDownscaled(r.imageDownscaled === true);
+          if (t.format !== 'drawio') setPages(pagesOf(xml));
+        }
       }
       baseline.current = canonical;
       baseXml.current = xml;
@@ -590,6 +646,8 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
       if (pending && baseXml.current !== null) return await combineWithDisk(file, wanted);
       baseline.current = wanted;
       baseXml.current = file.xml;
+      takeDiskImagePage(file.xml);
+      setPages(pagesOf(file.xml));
       // Gone meanwhile: the frame is back in the pool (maybe showing another diagram now). The version on disk counts
       // as taken (what the editor showed is kept, not written over it); draw.io is not touched.
       if (!mounted.current || client.current !== c) return 'reloaded';
@@ -634,6 +692,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
     }
     baseline.current = wanted;
     baseXml.current = file.xml;
+    takeDiskImagePage(file.xml);
     if (merge.conflicts.length) {
       const mineCanonical = await canonicalDiagramXml(mine).catch(() => null);
       const last = resolved.current;
@@ -899,6 +958,18 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
       {request.kind === 'new' ? 'Saved and added to the page' : 'Saved to working tree'}
     </span>
   ) : null;
+  // B6: shown next to "Saved to working tree" (the file is written; only its picture is smaller).
+  const smaller =
+    downscaled && !deleted ? (
+      <span
+        className="ge-diagram__warning"
+        data-testid="diagram-downscaled"
+        title="The diagram is larger than a PNG image can be drawn here (64 megapixels, or 16,384 pixels on a side), so its picture was made smaller. The diagram itself is complete. Save it as .drawio.svg to keep every detail."
+      >
+        <Icon name="alert-triangle" size={14} />
+        <span>Image made smaller</span>
+      </span>
+    ) : null;
   return (
     <ModalOverlay className="ge-diagram-scrim" isOpen isDismissable={false} isKeyboardDismissDisabled>
       <AriaModal className="ge-diagram-modal">
@@ -924,6 +995,18 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
                 data-testid="diagram-rename-button"
               />
             ) : null}
+            {target.path !== null && target.format !== 'drawio' && phase.kind === 'ready' && !deleted && pages.length > 1 ? (
+              <ImagePageMenu
+                pages={pages}
+                chosen={chosenPage}
+                setting={services.diagrams.exportPage()}
+                onChoose={(id) => {
+                  if (id === imagePageId.current) return;
+                  setImagePage(id);
+                  void retry();
+                }}
+              />
+            ) : null}
             <div className="ge-diagram__state" aria-live="polite">
               {aiBy !== null && !deleted ? (
                 <span
@@ -940,6 +1023,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
                   <span>{reloaded === 'combined' ? 'Combined with a change made outside GitEdit.md' : 'Reloaded: changed outside GitEdit.md'}</span>
                 </span>
               ) : null}
+              {smaller}
               {status}
             </div>
             {agent && target.path !== null ? (
@@ -1020,6 +1104,85 @@ interface Shown {
  */
 function imagePageOf(setting: number | 'current', openPage: number): number {
   return setting === 'current' ? openPage : setting;
+}
+
+/**
+ * F22 (FR-DIO-07): which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows, for this file. Choosing
+ * writes the file at once (the image of that page, the choice stored in it, `gitedit-image-page`); "Like other
+ * diagrams" goes back to the settings' export page (the repo's `diagrams.exportPage`, or the page open when saving).
+ */
+function ImagePageMenu(props: {
+  readonly pages: readonly DiagramPageInfo[];
+  readonly chosen: string | null;
+  readonly setting: number | 'current';
+  readonly onChoose: (id: string | null) => void;
+}) {
+  const { pages, chosen, setting } = props;
+  const name = (i: number) => pages[i]?.name || `Page-${i + 1}`;
+  const chosenIndex = chosen === null ? -1 : pages.findIndex((p) => p.id === chosen);
+  const settingIndex = setting === 'current' ? -1 : setting < pages.length ? setting : 0;
+  const shownIndex = chosenIndex >= 0 ? chosenIndex : settingIndex;
+  const label = shownIndex >= 0 ? name(shownIndex) : 'The page open when saving';
+  return (
+    <MenuTrigger>
+      {withHint(
+        <AriaButton className="ge-diagram__image-page" aria-label={`Image shows: ${label}`} data-testid="diagram-image-page">
+          <Icon name="image" size={14} strokeWidth={1.9} />
+          <span className="ge-diagram__image-page-label">{label}</span>
+          <Icon name="chevron-down" size={11} strokeWidth={2.2} />
+        </AriaButton>,
+        'Press to choose which page the image of this diagram shows, in pages and on GitHub',
+        'bottom',
+      )}
+      <Menu
+        aria-label="Image shows"
+        width={280}
+        placement="bottom start"
+        onAction={(key) => {
+          const k = String(key);
+          props.onChoose(k === 'default' ? null : k.slice('page:'.length));
+        }}
+      >
+        <MenuSection title="Image shows" selectionMode="single" selectedKeys={chosenIndex >= 0 ? [`page:${chosen}`] : []}>
+          {pages.map((p, i) =>
+            p.id !== null ? (
+              <MenuItem key={p.id} id={`page:${p.id}`} textValue={name(i)}>
+                {name(i)}
+              </MenuItem>
+            ) : null,
+          )}
+        </MenuSection>
+        <MenuSeparator />
+        <MenuSection aria-label="Default" selectionMode="single" selectedKeys={chosenIndex < 0 ? ['default'] : []}>
+          <MenuItem
+            id="default"
+            textValue="Like other diagrams"
+            description={settingIndex >= 0 ? `${name(settingIndex)}, as set for this repository` : 'The page open when saving, as in your settings'}
+          >
+            Like other diagrams
+          </MenuItem>
+        </MenuSection>
+      </Menu>
+    </MenuTrigger>
+  );
+}
+
+/**
+ * The index of the page chosen for the image (F22) in `xml`; `null` when none is chosen or the page is gone (the
+ * settings' export page then). Parses only when a page is chosen.
+ */
+function chosenPageIndex(xml: string, id: string | null): number | null {
+  if (id === null) return null;
+  const i = pagesOf(xml).findIndex((p) => p.id === id);
+  return i < 0 ? null : i;
+}
+
+function pagesOf(xml: string): readonly DiagramPageInfo[] {
+  try {
+    return diagramPages(xml);
+  } catch {
+    return [];
+  }
 }
 
 const SWALLOWED = ['Mod+P', 'Mod+Shift+P', 'Mod+Shift+F', 'Mod+B', 'Mod+/', 'Mod+D', 'Mod+Z', 'Mod+Shift+Z', 'Delete', 'F2'];

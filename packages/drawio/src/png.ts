@@ -128,3 +128,26 @@ export function crc32(bytes: Uint8Array): number {
   for (const b of bytes) crc = table[(crc ^ b) & 0xff]! ^ (crc >>> 8);
   return (crc ^ 0xffffffff) >>> 0;
 }
+
+/**
+ * The longest side, in pixels, of a canvas draw.io draws a PNG on (`Editor.getMaxCanvasScale`: 16,384, Firefox 8,192).
+ * A larger image is drawn at a smaller scale.
+ */
+export const MAX_CANVAS_SIDE = 16_384;
+
+/**
+ * Whether draw.io drew a PNG export smaller than asked (B6, IMPLEMENTATION 3.9 "Known bugs"): browsers cannot draw
+ * canvases over 64 megapixels or `maxSide` pixels per side, so draw.io lowers the scale on its own and says nothing.
+ * `used` is the scale draw.io reports for the export (lowered for the area limit); an image as long as `maxSide` was cut
+ * to the side limit.
+ */
+export function pngExportDownscaled(png: Uint8Array, o: { readonly asked: number; readonly used?: number; readonly maxSide?: number }): boolean {
+  if (o.used !== undefined && o.used < o.asked * (1 - 1e-9)) return true;
+  if (!isPng(png)) return false;
+  try {
+    const { width, height } = pngSize(png);
+    return Math.max(width, height) >= (o.maxSide ?? MAX_CANVAS_SIDE);
+  } catch {
+    return false; // Not readable: the write's own checks report it.
+  }
+}

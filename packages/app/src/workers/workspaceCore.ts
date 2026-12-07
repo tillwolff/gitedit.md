@@ -749,6 +749,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         xml: o.xml,
         ...(o.image !== undefined ? { image: o.image } : {}),
         ...(o.imagePage !== undefined ? { imagePage: o.imagePage } : {}),
+        ...(o.imagePageId !== undefined ? { imagePageId: o.imagePageId } : {}),
       });
       // The disk already shows this diagram (possibly written elsewhere meanwhile): nothing to write, no conflict.
       if (!out.bytes && baseline) return settleDiagram(w, path, await gitBlobOid(baseline), true);
