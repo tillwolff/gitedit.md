@@ -37,6 +37,12 @@ extraResources:
   # dark (D-51); a shortcut cannot take its icon from inside app.asar.
   - from: dist/icons
     to: icons
+  # The git that ships with the app (Q-02): each architecture's app gets its own dugite-native build, staged into
+  # dist/git/<os>-<arch> by scripts/stage-native.mjs (scripts/bundled-git.mjs). Main tells the host where it is; it is
+  # used only when no installed git >= 2.39 is found. Its licence texts are inside it (resources/git, see
+  # THIRD-PARTY-NOTICES.txt).
+  - from: dist/git/${os}-${arch}
+    to: git
 # @parcel/watcher is N-API with prebuilt binaries per platform (@parcel/watcher-<os>-<arch>): nothing to rebuild.
 npmRebuild: false
 asarUnpack:
