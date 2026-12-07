@@ -1000,9 +1000,11 @@ describe('a merge GitEdit started that ends in another tool (--state merge-ready
       // Cancelled in a terminal: GitEdit puts the set-aside work back.
       git(h.repo, ['merge', '--abort']);
       await noSession(h.services);
+      // Noticing the abort, applying the set-aside work and reloading the open page each wait on git and the watcher: a
+      // few seconds alone, but more than until()'s 20 s twice on a loaded Windows machine running the whole suite.
       await until(() => {
         if (!s.text.includes(u.replace)) throw new Error('the set-aside edit is not back in the open page');
-      });
+      }, 60_000);
       expect(readFileSync(join(h.repo, u.path), 'utf8')).toContain(u.replace);
       expect(git(h.repo, ['stash', 'list'])).not.toMatch(/GitEdit:/);
       // The user's own work, put back by GitEdit: not marked as changed outside GitEdit.md.
