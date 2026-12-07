@@ -19,6 +19,14 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Improved
+
+- Spelling checks a paragraph in another language with that language too: on a German page, an English section is
+  spelled as English when English is one of your spelling languages in Settings.
+- Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
+  "Geburtag" (Geburtstag) or "Autobahnrastätte" (Autobahnraststätte).
+- Spelling suggestions for long misspelled German compound words appear faster.
+
 ## 0.14.0 (2026-12-07)
 
 ### Improved

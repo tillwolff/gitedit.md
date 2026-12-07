@@ -293,8 +293,9 @@ Screen-level ownership (IDs from each board):
       quoted text: inserting the same misspelling above an ignored one hides the new one. Match by the quote hashes only
       (same exact text, same prefix or suffix) and add the regression test to `test/real/checks-worker.test.ts`;
       `ignore(id, 'once')` could also refuse problems that do not offer `ignore-once`
-- [ ] A `lang: de-LI` page without the Swiss dictionary: "Install dictionary" and `languagesMissing` resolve the tag
-      with `dictionaryFor` (de-DE), while the spelling engine uses de-CH, so the offered download does not help
+- [x] A `lang: de-LI` page without the Swiss dictionary: "Install dictionary" and `languagesMissing` resolve the tag
+      through `dictionaryFor` like the spelling engine (de-CH); regression test in `test/real/checks-service.test.ts`
+      (B2)
 - [x] Checks on the page (FR-CHECK-06..08, FR-CHECK-20; Edit, Problems, PageTree, PageMenu boards): underlines and
       the problem card in Edit and Source (fixes through the Checks service, one undo step each, also from Read),
       "go to problem" (select and card; Read highlight; outdated problems open the page top with a note whose "Run

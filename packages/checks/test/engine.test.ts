@@ -105,6 +105,17 @@ describe('createSpellingEngine', () => {
     expect(engine.forLanguage('')).toBeNull();
   });
 
+  it('looks up the languages a paragraph may be in without listing missing ones (F33)', () => {
+    const { engine } = setup();
+    expect(engine.installed('nl')).toBeNull();
+    expect(engine.missing).toEqual([]);
+    expect(engine.installed('de')).toBe(engine.forLanguage('de-DE'));
+    // a language that was already missing stays listed
+    expect(engine.forLanguage('nl')).toBeNull();
+    expect(engine.installed('nl')).toBeNull();
+    expect(engine.missing).toEqual(['nl']);
+  });
+
   it('builds a speller set for a list of languages (Problem.data.lang), skipping missing ones', () => {
     const { engine } = setup();
     const both = engine.forLanguage('en-US,de-DE')!;

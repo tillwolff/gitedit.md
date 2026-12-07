@@ -446,6 +446,14 @@ describe('compound filter', () => {
     expect(accepted.length).toBeGreaterThan(10);
     expect(accepted.filter((w) => !filter.possible(w))).toEqual([]);
   });
+
+  it('suggests compounds with two letters forgotten at a part boundary (F35)', () => {
+    const sp = mini('TRY estrangl\nCOMPOUNDBEGIN B\nCOMPOUNDEND E\nCOMPOUNDMIN 2', ['geburts/B', 'rast/B', 'tag/E', 'stätte/E', 'lager/E']);
+    // the linking s and the shared t (the boundary after the first forgotten letter)
+    expect(sp.suggest('geburtag')).toContain('geburtstag');
+    // a part that starts with what the previous one ends with (the boundary before the letters)
+    expect(sp.suggest('rastätte')).toContain('raststätte');
+  });
 });
 
 describe('several dictionaries', () => {

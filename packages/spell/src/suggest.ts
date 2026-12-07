@@ -51,6 +51,7 @@ import {
 } from './suggest-edits';
 import { buildNgramIndex, DEFAULT_MAX_NGRAM_SUGS, ngramSuggest, type NgramIndex } from './suggest-ngram';
 import { phoneticKeyFor } from './suggest-phonetic';
+import { PartIndex } from './suggest-span';
 import { buildRankModel, QWERTY_KEY, QWERTZ_KEY, suggestionCost, type RankModel } from './suggest-rank';
 
 export interface SuggestOptions {
@@ -137,6 +138,7 @@ export function isGermanLang(lang: string | undefined): boolean {
 /** Per-speller data of the suggestion phases, built on first use. */
 export class SuggestData {
   private index: NgramIndex | null = null;
+  private parts: PartIndex | null = null;
   private repTable: readonly RepEntry[] | null = null;
   private model: RankModel | null = null;
   private keyCps: readonly string[] | null = null;
@@ -152,9 +154,10 @@ export class SuggestData {
     return (this.isGerman ??= isGermanLang(this.ctx.lang) || isGermanLang(this.ctx.aff.lang));
   }
 
-  /** Runtime words were added or removed: the n-gram index is rebuilt on next use. */
+  /** Runtime words were added or removed: the n-gram and part indexes are rebuilt on next use. */
   wordsChanged(): void {
     this.index = null;
+    this.parts = null;
   }
 
   /** KEY rows: the `.aff` KEY, else QWERTZ for German and Hunspell's QWERTY default otherwise. */
@@ -184,6 +187,11 @@ export class SuggestData {
 
   ngramIndex(): NgramIndex {
     return (this.index ??= buildNgramIndex(this.ctx));
+  }
+
+  /** The length bound of the candidate checks ({@link PartIndex}). */
+  partIndex(): PartIndex {
+    return (this.parts ??= new PartIndex(this.ctx.aff, this.ctx.store));
   }
 
   /** Phonetic key of the language (English Metaphone, German Kölner Phonetik), `null` for other languages. */
@@ -344,6 +352,7 @@ type Source =
   | 'move'
   | 'wrong'
   | 'doubletwo'
+  | 'pair'
   | 'twowords';
 
 /** Upper bounds of the cost of an edit kind that the weighted distance would overrate (a move is not two edits). */
@@ -376,7 +385,8 @@ class Run {
 
   constructor(
     readonly ctx: SuggestContext,
-    readonly cap: number,
+    /** How many candidates the phases collect (the forgotten-pair phase may add {@link PAIR_EXTRA} more). */
+    public cap: number,
     /** The input as the phases see it (`prepare`): what {@link stray} compares candidates with. */
     readonly base: string,
     /** When the edit phases stop (shared with the enclosing run of a dashed word). */
@@ -580,11 +590,39 @@ function suggestWord(run: Run, word: string): boolean {
     phase('move', () => movedChar(w, emit));
     phase('wrong', () => wrongChar(w, data.tryChars(), emit));
     phase('doubletwo', () => doubledTwoChars(w, emit));
+    // two letters forgotten at a part boundary (F35), after every one-edit phase; the ranking decides between them
+    // and the one-edit candidates, so a few may come on top of a full list
+    if (cpd === 1 && run.checker.filter !== null && !run.stopped) {
+      const cap = run.cap;
+      run.cap = Math.max(cap, run.list.length) + PAIR_EXTRA;
+      const limit = run.list.length + PAIR_EXTRA;
+      run.kind = 'pair';
+      run.checker.filter.forgottenPairs(pairLetters(run), (c) => run.test(c, cpd) && run.list.length < limit);
+      run.cap = cap;
+    }
     // (not for the capitalised form of a lowercase word: `Sp each` is no suggestion for `speach`)
     if (!run.stopped && !run.keepCase && (cpd === 0 || (!aff.noSplitSugs && run.list.length < oldSug + maxCpd))) good = twoWords(run, w, cpd, good);
   }
   run.compoundPass = false;
   return good;
+}
+
+/** Candidates the forgotten-pair phase may add to a list that is already full. */
+const PAIR_EXTRA = 4;
+
+/** How many of the dictionary's most common letters (the start of TRY) the forgotten-pair phase combines. */
+const PAIR_LETTERS = 12;
+
+/** The letters the forgotten-pair phase combines (F35): the most common lowercase letters of TRY. */
+function pairLetters(run: Run): readonly string[] {
+  const out: string[] = [];
+  const casing = run.ctx.checker.casing;
+  for (const ch of run.ctx.suggestData.tryChars()) {
+    if (out.length >= PAIR_LETTERS) break;
+    if (!/\p{L}/u.test(ch) || casing.lower(ch) !== ch || out.includes(ch)) continue;
+    out.push(ch);
+  }
+  return out;
 }
 
 /** `-` (Hunspell's dash rule) and the dictionary's other one-character BREAK patterns without anchors. */

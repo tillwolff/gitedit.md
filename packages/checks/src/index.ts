@@ -57,7 +57,7 @@ export {
 } from './run';
 export { QUOTE_CONTEXT, REANCHOR_WINDOW, quoteAt, quoteHolds, reanchor } from './anchor';
 export { planAutofix, planFix } from './autofix';
-export { isCheckableWord, resolvePageLanguages, MAX_SUGGESTED_WORDS } from './rules/spelling';
+export { alternatePageLanguages, isCheckableWord, resolvePageLanguages, MAX_SUGGESTED_WORDS } from './rules/spelling';
 export { createSpellingEngine, type EngineDictionary, type EngineSuggestOptions, type ManagedSpellingEngine, type SpellingEngineOptions } from './engine';
 export { maskSecret, scanConflicts, type Conflict, type ScanOptions } from './rules/safety';
 export { externalKey } from './rules/links';

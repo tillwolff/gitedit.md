@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { IN_CPD_NOT } from '../src/affix';
 import { ALLCAP, INITCAP } from '../src/casing';
 import { hasFlag } from '../src/flags';
 import { createSpellerSet, DEFAULT_NGRAM_BUDGET_MS, QUICK_SUGGEST_OPTIONS } from '../src/index';
@@ -49,6 +50,15 @@ describe('golden suggestions (CONTRACTS 2.3): the expected word first, in full a
     ['de-DE', 'Addresse', 'Adresse'],
     ['de-DE', 'Strasse', 'Straße'],
     ['de-DE', 'Wohnungschlüssel', 'Wohnungsschlüssel'],
+    // two letters dropped at a compound joint (F35)
+    ['de-DE', 'Geburtag', 'Geburtstag'],
+    ['de-DE', 'geburtag', 'Geburtstag'],
+    ['de-DE', 'Hochzeitag', 'Hochzeitstag'],
+    ['de-DE', 'Autobahnrastätte', 'Autobahnraststätte'],
+    ['de-DE', 'Kunstoff', 'Kunststoff'],
+    ['de-DE', 'Gastätte', 'Gaststätte'],
+    ['de-DE', 'Arbeiteilung', 'Arbeitsteilung'],
+    ['de-DE', 'Abfahrtermin', 'Abfahrtstermin'],
   ];
 
   it.each(golden)('%s %s -> %s', (lang, wrong, right) => {
@@ -254,12 +264,21 @@ describe('compound candidates (de-DE)', () => {
       fc.property(
         fc.array(fc.constantFrom(...parts), { minLength: 2, maxLength: 4 }),
         fc.nat(),
-        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 5 }),
         fc.constantFrom(...letters),
-        (pieces, at, op, ch) => {
+        fc.constantFrom(...letters),
+        (pieces, at, op, ch, ch2) => {
           const base = pieces.join('');
           const i = at % (base.length + 1);
-          const cand = [base.slice(0, i) + ch + base.slice(i), base.slice(0, i) + base.slice(i + 1), base.slice(0, i) + ch + base.slice(i + 1), base][op]!;
+          const cand = [
+            base.slice(0, i) + ch + base.slice(i),
+            base.slice(0, i) + base.slice(i + 1),
+            base.slice(0, i) + ch + base.slice(i + 1),
+            base,
+            // two letters (the forgotten-pair phase, F35) and a two-letter deletion
+            base.slice(0, i) + ch + ch2 + base.slice(i),
+            base.slice(0, i) + base.slice(i + 2),
+          ][op]!;
           const checker = new CandidateChecker(de);
           checker.filter!.setBase(base);
           const full = de.checker.compounder.check(cand, { v: 0 }, true) !== null;
@@ -268,7 +287,42 @@ describe('compound candidates (de-DE)', () => {
           expect({ base, cand, verdict: checker.compound(cand) }).toEqual({ base, cand, verdict: expected });
         },
       ),
-      { numRuns: 1500, seed: 31 },
+      { numRuns: 2500, seed: 31 },
     );
+  });
+
+  it('the length bound of the candidate checks never rejects a dictionary form (property, en-US and de-DE, B11)', () => {
+    const words = {
+      'en-US': ['house', 'houses', 'unhappiness', 'reorganized', 'running', 'children', 'quickly', 'GitHub', 'misspelled', 'colours'],
+      'de-DE': ['Häuser', 'Versicherungen', 'gesellschaft', 'Arbeits', 'unverständlich', 'Schlüsseln', 'gegangen', 'schönsten', '-laken', 'Bundes'],
+    } as const;
+    const wrong: string[] = [];
+    let forms = 0;
+    for (const lang of ['en-US', 'de-DE'] as const) {
+      const s = sp(lang);
+      const a = s.checker.affixes;
+      const parts = s.suggestData.partIndex();
+      fc.assert(
+        fc.property(fc.constantFrom(...words[lang]), fc.nat(), fc.integer({ min: 0, max: 3 }), fc.constantFrom(...letters), (word, at, op, ch) => {
+          const i = at % (word.length + 1);
+          const c = [word, word.slice(0, i), word.slice(0, i) + ch + word.slice(i), word.slice(0, i) + word.slice(i + 1)][op]!;
+          if (c === '') return;
+          const form =
+            s.store.lookup(c) !== null ||
+            a.prefixCheck(c, IN_CPD_NOT, undefined) !== null ||
+            a.suffixCheck(c, 0, null, undefined, undefined, IN_CPD_NOT) !== null ||
+            a.suffixCheckTwoSfx(c, 0, null, undefined) !== null ||
+            a.prefixCheckTwoSfx(c, IN_CPD_NOT, undefined) !== null;
+          if (form) forms++;
+          if (form && !parts.possible(c)) wrong.push(`${lang} ${c}: rejected`);
+          // every entry that is a prefix of c fits in the span
+          const span = parts.span(c);
+          for (let k = span + 1; k <= c.length; k++) if (s.store.lookup(c.slice(0, k))) wrong.push(`${lang} ${c}: ${c.slice(0, k)} longer than ${span}`);
+        }),
+        { numRuns: 1500, seed: 47 },
+      );
+    }
+    expect(forms).toBeGreaterThan(500);
+    expect(wrong).toEqual([]);
   });
 });

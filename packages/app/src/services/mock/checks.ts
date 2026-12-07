@@ -446,6 +446,10 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         const info = dictionaryFor(lang);
         return info && installed.get().has(info.lang) ? dictionaryOf(info.lang) : null;
       },
+      // the languages a paragraph may be in (F33): the same lookup, nothing is reported here
+      installed(lang) {
+        return this.forLanguage(lang);
+      },
     };
   };
 
