@@ -8,8 +8,9 @@
  * `?frame=1` draws the desktop window buttons (Windows / Linux frame) in the page header; `?problems=1` starts with
  * the Problems board (D-33): its problem pages, a finished all-pages run and the Problems panel open;
  * `?git=chosen|chosen-unusable|too-old|missing` starts Settings > Git in that state (default: found automatically);
- * `?updates=downloading|ready|error|not-installed|password|beta` starts Settings > Updates (and the status bar) in that
- * state (default: up to date; `beta`: GitEdit.md Beta with a newer beta downloaded, D-41);
+ * `?updates=downloading|ready|error|not-installed|password|beta|store` starts Settings > Updates (and the status bar) in
+ * that state (default: up to date; `beta`: GitEdit.md Beta with a newer beta downloaded, D-41; `store`: a Microsoft Store
+ * copy, D-53);
  * `?checks-files=1` starts with the repository's `.gitedit/checks.json` and project dictionary (`=broken`: a
  * `checks.json` with problems) for Settings > Checks; `?write-delay=<ms>` sets how long after the last change an open
  * page is written (D-36; default 300 ms); `?write-latency=<ms>` makes each of those writes take that long, a slow disk
@@ -33,7 +34,7 @@ import '../src/styles/app.css';
 
 const params = new URLSearchParams(location.search);
 const GIT_SEEDS: readonly MockGitProgramSeed[] = ['found', 'chosen', 'chosen-unusable', 'too-old', 'missing'];
-const UPDATE_SEEDS: readonly MockUpdateSeed[] = ['up-to-date', 'downloading', 'ready', 'error', 'not-installed', 'password', 'beta', 'blocked'];
+const UPDATE_SEEDS: readonly MockUpdateSeed[] = ['up-to-date', 'downloading', 'ready', 'error', 'not-installed', 'password', 'beta', 'blocked', 'store'];
 const CHECKS_FILE_SEEDS: ReadonlyMap<string | null, 'valid' | 'broken'> = new Map([
   ['1', 'valid'],
   ['broken', 'broken'],

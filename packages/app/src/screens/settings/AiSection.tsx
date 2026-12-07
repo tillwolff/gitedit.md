@@ -92,9 +92,47 @@ export function AiSection({ tab = 'chat' }: { readonly tab?: SettingsAiTab }) {
           {tab === 'chat' ? <ChatTab repoName={repo?.displayName ?? null} repoSettings={repoSettings} /> : null}
           {tab === 'mcp' ? <McpTab repoName={repo?.displayName ?? null} repoSettings={repoSettings} /> : null}
           {repo && repoSettings ? <RepositoryRows repoName={repo.displayName} repoSettings={repoSettings} tab={tab} /> : null}
+          <ReportAnswerRow />
         </>
       )}
     </SettingsSectionFrame>
+  );
+}
+
+/** Where to report an inappropriate AI answer (`mailto:` the project's address; Microsoft Store policy 11.16, D-53). */
+const AI_REPORT_MAILTO = 'mailto:contact@gitedit.md?subject=Report%20an%20AI%20answer';
+
+/**
+ * "Report an AI answer": opens an email to GitEdit.md's contact address. The answers come from the provider the user
+ * chose, so the email reaches the people who can pass it on or change GitEdit's instructions to the model; it carries
+ * nothing by itself (the user adds what they want to show).
+ */
+function ReportAnswerRow() {
+  const services = useServices();
+  const [failure, setFailure] = useState<string | null>(null);
+  return (
+    <SettingRow
+      title="Report an AI answer"
+      description="If the agent wrote something harmful or inappropriate, tell us by email. Answers come from the AI provider you chose; add what you want us to see."
+      control={
+        <Button
+          size={32}
+          hint="Press to write an email to the GitEdit.md team"
+          onPress={() => {
+            setFailure(null);
+            services.system.openExternal(AI_REPORT_MAILTO).catch(() => setFailure('Your email app could not be opened. Write to contact@gitedit.md.'));
+          }}
+        >
+          Write an email
+        </Button>
+      }
+    >
+      {failure ? (
+        <p className="ge-settings-row__description" role="alert">
+          {failure}
+        </p>
+      ) : null}
+    </SettingRow>
   );
 }
 

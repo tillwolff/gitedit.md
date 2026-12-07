@@ -1,0 +1,47 @@
+# D-53: GitEdit.md in the Microsoft Store
+
+Status: Accepted · Date: 2026-12-07 · Refines: D-35, D-47, D-51
+
+## Context
+
+The Windows installer on the website is not code signed yet, so Windows SmartScreen warns before it runs. The Microsoft
+Store signs every MSIX package it accepts with Microsoft's own certificate, at no cost, and Windows installs Store
+packages without a SmartScreen warning. Individual developer accounts are free; the account is the product owner's
+(publisher "Till Wolff"). An EXE or MSI installer submitted to the Store would have to be signed already, so only an
+MSIX (AppX) package gets the free signature.
+
+electron-updater cannot update an MSIX package: the Store updates it. A packaged app has its own AppUserModelID, a
+read-only install folder and, for writes under AppData, a private copy that Windows keeps per package.
+
+## Decision
+
+- **A second Windows channel.** GitEdit.md (production only) is also published as an AppX package for x64 and arm64.
+  Betas stay on the website. The website's installer stays as it is, and keeps updating itself (D-35).
+- **Build.** `pnpm build:store` (Windows only) builds the packages with electron-builder's `appx` target and
+  `storeConfig()` in `apps/desktop/scripts/release-channels.mjs`: the identity Partner Center reserved
+  (`STORE_IDENTITY`; public, it is in every package's manifest), `runFullTrust`, no update feed (`publish: null`), and
+  no signature. The Release workflow (`release.yml`, job "Build the Microsoft Store packages") runs it after the
+  release commit and keeps the packages as a workflow artifact. The owner uploads them in Partner Center; automating
+  the upload with the Store's submission API needs a Microsoft Entra application and its secret and comes later.
+- **Icons.** `build/appx/` (from `build/icons.mjs`, `storeAssets()`): the Store logo, the Start tiles and the small
+  icon at several scales and target sizes, the small icon also as `altform-unplated` (the inverted page, dark taskbar)
+  and `altform-lightunplated` (the black page, light taskbar). Windows switches these with the taskbar's theme by
+  itself, which D-51 does by hand for the website's installer.
+- **The app in a Store package** (`process.windowsStore`): the updater reports `store` (Settings › Updates says the
+  Store keeps GitEdit up to date and offers no check or automatic checks), and main neither sets its own
+  AppUserModelID (the package's own keeps the taskbar pin and the window together) nor rewrites shortcut icons.
+- **Store policies.** The privacy policy names the Microsoft Store and what Microsoft reports to the publisher (policy
+  10.5.1). Settings › AI has "Report an AI answer", an email to contact@gitedit.md (policy 11.16, live generative AI).
+  The listing declares the generative AI, names what must be installed separately (Git for Windows; an AI provider
+  account or key) and that GitHub Copilot and Codex download their runtime on sign-in (D-42; policies 10.2.2, 10.2.4).
+
+## Consequences
+
+- A user can have both copies installed; each keeps its own settings (the package's AppData copy) and both are called
+  GitEdit.md in Start. The website's download page should offer both and say to pick one.
+- git and Git Credential Manager started by the app run inside the package too. Clone, push, pull and GitHub sign-in
+  must be tried on a sideloaded package before the first submission; if the AppData redirect breaks them, the package
+  needs the restricted `unvirtualizedResources` capability, which the Store reviews.
+- Every production release needs a manual upload in Partner Center until the upload is automated; Microsoft reviews
+  each version (usually 1 to 3 business days), so Store users get it later than website users.
+- The reserved name lapses if no package is submitted within three months of the reservation (2026-12-07).

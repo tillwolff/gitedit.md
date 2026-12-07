@@ -37,5 +37,5 @@ taskbar alike. The app itself can change its window icon and the icon its shortc
 
 - After the mode changes, the shortcuts follow only once the app runs again, and Explorer may show the new icon only
   after it refreshes (a pinned button often only after the next sign-in). Packaging as MSIX would allow light and dark
-  icons that Windows switches itself; not planned.
+  icons that Windows switches itself; the Microsoft Store package does that (D-53).
 - Changing the icon means changing `build/icons.mjs` (and `AppIcon`) and running `node apps/desktop/build/icons.mjs`.
