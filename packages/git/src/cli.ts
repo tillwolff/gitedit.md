@@ -64,13 +64,17 @@ export { branchNameProblem } from './cli/refname';
 export { CatFileReader, type CatFileObject } from './cli/catfile';
 export {
   MIN_GIT_VERSION,
+  bundledGitLayout,
   checkChosenGit,
   cliCapabilities,
   gitFeatures,
   gitVersion,
+  gitEnv,
+  isBundledGit,
   isGitProgramName,
   probeGitInstallation,
   wellKnownGitPaths,
+  type BundledGit,
   type ChosenGitOptions,
   type GitFeatures,
   type ProbeOptions,

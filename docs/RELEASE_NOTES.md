@@ -21,6 +21,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
+  so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
+  one is in use.
 - **Download into repo** for an image from another website, also one the AI added: open the image's settings with a
   double-click or Enter and press **Download into repo**. GitEdit.md saves a copy in your repository, where a pasted
   image would go, and the page shows the copy from then on, so it keeps working offline and when the other website

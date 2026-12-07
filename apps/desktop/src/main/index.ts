@@ -83,7 +83,7 @@ import {
   WEBSITE_URL,
   type InstallerDownload,
 } from '../shared/constants';
-import { hostEnv, isHostWritesMessage } from '../host/host-env';
+import { bundledGitDir, hostEnv, isHostWritesMessage } from '../host/host-env';
 import { createAiKeyStore, settingsFileIn } from './ai-key';
 import { createGitHubAccountStore } from './github-account';
 import { askpassInvocation, runAskpassClient } from './askpass-client';
@@ -200,7 +200,19 @@ let stopWaitingForWrites: (() => void) | null = null;
 
 function startHost(): UtilityProcess {
   // The e2e hooks (the link check's local test server, the slow-disk delay) never reach an installed app.
-  const env: NodeJS.ProcessEnv = hostEnv({ env: process.env, packaged: app.isPackaged, userDataDir: app.getPath('userData'), appVersion: app.getVersion() });
+  const env: NodeJS.ProcessEnv = hostEnv({
+    env: process.env,
+    packaged: app.isPackaged,
+    userDataDir: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    bundledGitDir: bundledGitDir({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      distDir: join(here, '..'),
+      platform: process.platform,
+      arch: process.arch,
+    }),
+  });
   const child = utilityProcess.fork(join(here, '../host/index.mjs'), [], {
     serviceName: 'GitEdit.md host',
     stdio: 'pipe',
