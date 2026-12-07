@@ -1,0 +1,8 @@
+        <!-- Inserted into the Microsoft Store package's <Extensions> (D-53, storeConfig() in scripts/release-channels.mjs). -->
+        <!-- An app execution alias: AI tools start gitedit-md.exe with the MCP flag (STORE_EXECUTION_ALIAS), a path that stays the same -->
+        <!-- across Store updates and runs inside the package, so it sees the app's own data folder. -->
+        <uap5:Extension xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5" Category="windows.appExecutionAlias" Executable="app\GitEdit.md.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias>
+            <uap5:ExecutionAlias Alias="gitedit-md.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>

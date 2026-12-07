@@ -19,6 +19,10 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Improved
+
+- The start screen says when Git is not installed and links to its download, before you open a folder.
+
 ## 0.13.0 (2026-12-07)
 
 ### Improved
