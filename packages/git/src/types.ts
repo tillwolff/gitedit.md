@@ -65,7 +65,7 @@ export interface GitInstallation {
   readonly supported: boolean;
   /** Settings display string, e.g. `"git 2.52.0 (system)"` (same as `GitCapabilities.version`). */
   readonly display?: string;
-  /** The bundled dugite-native fallback (Q-02): `'deferred'` while it is not shipped with the app. */
+  /** Whether the engine has the git that ships with the app (dugite-native, Q-02) to fall back on: `'deferred'` = none (development builds, tests). */
   readonly bundledFallback?: 'available' | 'deferred';
 }
 

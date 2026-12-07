@@ -130,9 +130,9 @@ After each production release:
 
 What the first submission needs beyond the packages: the privacy policy URL (`https://gitedit.md/privacy`), the
 support contact (contact@gitedit.md), the age rating questionnaire (IARC), the declaration that the app shows live
-generative AI, a description whose first lines name what must be installed separately (Git for Windows; an AI provider
-account or key) and that GitHub Copilot and Codex download their runtime on sign-in, the reason for `runFullTrust` (a
-desktop editor that runs the user's git and opens local folders), screenshots from the fixture repository, and the
+generative AI, a description whose first lines name what must be installed separately (an AI provider account or key;
+not git, which the app ships since F6) and that GitHub Copilot and Codex download their runtime on sign-in, the reason
+for `runFullTrust` (a desktop editor that runs the user's git and opens local folders), screenshots from the fixture repository, and the
 AGPL-3.0 as the license terms. The name reservation lapses if nothing is submitted by 2027-03-07.
 
 To try a package before submitting it, build it with `pnpm build:store`, sign a copy with a self-signed test

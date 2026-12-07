@@ -673,7 +673,7 @@ A TypeScript driver in the host process runs git and parses its NUL-separated (`
 2. The PATH from the user's login shell. GUI apps on macOS and Linux do not inherit it, which also breaks hooks such as husky.
 3. Well-known install locations.
 4. `/usr/bin/git`, only if `xcode-select -p` succeeds; otherwise the macOS stub opens an install dialog.
-5. The bundled dugite-native: git 2.53, Git LFS and GCM, licensed GPL-2.0 (Q-02; not shipped yet).
+5. The git that ships with the app (Q-02, F6): dugite-native, GitHub's relocatable git builds (git 2.56.1; on Windows Git for Windows' minimal build with sh, OpenSSH, Git LFS and Git Credential Manager, and Git for Windows' own system config, so `core.autocrlf=true` and `credential.helper=manager` as with an installed Git for Windows), licensed GPL-2.0. `apps/desktop/bundled-git.json` pins the release and each archive's SHA-256; `stage-native.mjs` fetches and checks the builds of the OS's installers before packaging, and each architecture's app gets its own in `resources/git`. Main tells the host where it is (`GITEDIT_BUNDLED_GIT`); every call of that git gets its environment (`bundledGitLayout`: exec path and templates, on macOS and Linux also its own system config, which includes `/etc/gitconfig`). Settings > Git shows it as "Built into GitEdit". THIRD-PARTY-NOTICES.txt and Help > About name its licence and where its source code is. Development builds have it only after `node apps/desktop/scripts/stage-native.mjs`.
 
 The first git of at least `MIN_GIT_VERSION` (2.39) wins. Settings > Git shows which git is in use and where it comes from ("Found automatically · git 2.47.1", "Chosen by you"), with "Choose…" and "Use the git found automatically" (HostApi v4: `gitProgram()`, `useAutomaticGit()`, event `git-program` to every window). A new choice applies without a restart: the host rebuilds its base engine at once, and each open repository is reopened with the new git at its first call once its running calls have finished (two repository objects would not share the write queue); a paged listing finishes on the git it started with, and no repository change seen in between is lost.
 
@@ -1405,7 +1405,7 @@ require-trusted-types-for 'script'
 - A committed lockfile. pnpm's `minimumReleaseAge`, with lifecycle scripts blocked except for allow-listed packages.
 - Renovate with a delay, a dependency-review action and OpenSSF Scorecard.
 - Actions pinned by SHA. Artifact attestations, and signed and notarized releases.
-- GPL notices for the bundled git.
+- GPL notices for the bundled git: its licence (`resources/licenses/git.txt`), where its source code is (THIRD-PARTY-NOTICES.txt) and a credit in Help > About. Its archives are pinned by SHA-256 (`apps/desktop/bundled-git.json`, the checksums dugite publishes on npm).
 - **The GitHub Copilot and Codex runtimes are downloaded, never shipped (D-42, section 3.14).** Only "Sign in" downloads one, or the update of a runtime the user had set up after a GitEdit.md update moved its pin. The npm tarball is pinned per runtime, version and platform in `apps/desktop/src/host/ai-runtimes.json` (written by `node apps/desktop/scripts/ai-runtimes.mjs`, which also checks that the package has no links or unsafe paths); the host fetches it from registry.npmjs.org and checks its size and npm's `sha512` integrity before anything is unpacked. The tar reader (`tar.ts`) writes only regular files and folders into the runtime's version folder: links are skipped, and a path that could leave the folder fails the install. The host runs each runtime as one child process with an isolated home under `<userData>/ai/`, an empty working folder, telemetry off where the runtime allows, an environment scrubbed of GitHub tokens and AI API keys (`GH_TOKEN`, `GITHUB_TOKEN`, `COPILOT_GITHUB_TOKEN`, `OPENAI_API_KEY`, `CODEX_API_KEY` and the like), and every built-in tool switched off, so it acts only through GitEdit's own tools and their scope policy. A pin moves only with a reviewed change of `ai-runtimes.json` together with the GitHub Copilot SDK version in `apps/desktop/package.json` or the script's `CODEX_VERSION`.
 - Dictionary licences differ per language (appendix A). Only en-US (SCOWL, `MIT AND BSD`) is bundled, with its licence notice in the About dialog (`services/attributions.ts`). The German dictionaries are `GPL-2.0 OR GPL-3.0`, so they are downloaded on demand from the upstream packages rather than shipped in the installer (Q-44). Settings shows each dictionary's licence before the download.
 
@@ -1812,7 +1812,7 @@ Each question has a recommended default, so none of them blocks the spikes. "Nee
 | ID | Question | Recommended default | Needed by |
 | --- | --- | --- | --- |
 | Q-01 | Accept Electron's ~120 MB installer and higher memory for rendering consistency? | Yes | Phase 1 start |
-| Q-02 | Bundle git as a fallback (tens of MB, GPL-2.0 notices), or require an installed git? | Bundle as fallback | Phase 1 |
+| Q-02 | Bundle git as a fallback (tens of MB, GPL-2.0 notices), or require an installed git? | Bundle as fallback (decided and built: dugite-native in `resources/git`, section 3.7 "Finding git") | Phase 1 |
 | Q-03 | Code-signing entity and budget: Apple Developer ID; Azure Artifact Signing or SignPath OSS; Linux repos | Project organization; SignPath OSS if eligible | First release |
 | Q-04 | Check for updates by default (the only default network call)? | Yes, with an opt-out | First release |
 | Q-05 | Support horizon for macOS 13 and Intel Macs | Follow Chromium | Yearly review |
@@ -1886,7 +1886,7 @@ Each question has a recommended default, so none of them blocks the spikes. "Nee
 | shiki | 4.4.3 | ✓ | mermaid (pin to GitHub's) | 11.17.x (latest 12.0.0 ✓) | |
 | dompurify | 3.4.16 | ✓ | @panzoom/panzoom | 4.6.2 | |
 | diff | 9.0.0 | | @sanity/diff-match-patch | 3.2.1 | |
-| isomorphic-git | 1.42.3 | ✓ | dugite / dugite-native | 3.2.3 ✓ / v2.53.0-4 | |
+| isomorphic-git | 1.42.3 | ✓ | dugite / dugite-native | 3.3.3 ✓ / v2.56.1 ✓ (shipped, `apps/desktop/bundled-git.json`) | |
 | @parcel/watcher | 2.6.0 | ✓ | @octokit/core | 7.0.8 | |
 | @octokit/graphql | 9.0.5 | | hono | 4.13.11 | ✓ |
 | yaml | 2.9.1 | ✓ | ignore | 7.0.10 | |
