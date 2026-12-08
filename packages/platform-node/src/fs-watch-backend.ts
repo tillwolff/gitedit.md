@@ -4,7 +4,7 @@ import * as nodePath from 'node:path';
 import picomatch from 'picomatch';
 import type { WatchBackend } from './watcher';
 
-type BackendEvent = { path: string; type: 'create' | 'update' | 'delete' };
+type BackendEvent = { path: string; type: 'create' | 'update' | 'delete'; isDir?: boolean };
 
 /**
  * A {@link WatchBackend} over Node's recursive `fs.watch`, used on Windows instead of `@parcel/watcher` (D-49).
@@ -49,7 +49,7 @@ export function createFsWatchBackend(): WatchBackend {
           const st = await fsp.lstat(path).catch(() => null);
           // A folder's own "change" only says that its entries changed, and those arrive as events of their own.
           if (eventType === 'change' && st?.isDirectory()) return;
-          deliver(null, [{ path, type: eventType === 'change' ? 'update' : st ? 'create' : 'delete' }]);
+          deliver(null, [{ path, type: eventType === 'change' ? 'update' : st ? 'create' : 'delete', ...(st ? { isDir: st.isDirectory() } : {}) }]);
         });
       });
       watcher.on('error', (e) => deliver(e instanceof Error ? e : new Error(String(e)), []));

@@ -69,6 +69,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- A folder of pages that appears in your repository while GitEdit.md is open, for example one you move in, copy in or
+  that an AI tool writes, now shows its pages in the page tree, search and links right away. Before, the pages stayed
+  missing until something else changed, and on Linux later changes in its subfolders could go unnoticed.
 - Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
   rewrites the whole file.
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.

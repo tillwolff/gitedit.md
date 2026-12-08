@@ -13,7 +13,7 @@ import {
   type NodeWatcherOptions,
   type WatchBackend,
 } from '../src/index';
-import { enc, tempDir, waitFor } from './helpers';
+import { enc, linkDir, tempDir, waitFor } from './helpers';
 
 let dir: string;
 let cleanup: () => Promise<void>;
@@ -53,7 +53,9 @@ const git = (cwd: string, ...args: string[]) =>
  */
 const BACKENDS: [string, NodeWatcherOptions][] = [
   ['platform default', {}],
-  ...(process.platform === 'darwin' ? [['fs.watch', { backend: createFsWatchBackend(), readyProbe: true }] as [string, NodeWatcherOptions]] : []),
+  ...(process.platform === 'darwin'
+    ? [['fs.watch', { backend: createFsWatchBackend(), readyProbe: true, scanNewFolders: 'list' }] as [string, NodeWatcherOptions]]
+    : []),
 ];
 
 describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
@@ -221,6 +223,26 @@ describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
     await waitFor(() => reported('docs/guide/images/logo.svg') && c.has('update', 'docs/guide/README.md'), 3000);
     expect(c.has('overflow')).toBe(false);
   });
+
+  it('keeps reporting a folder that is deleted and created again at once (review: inotify merged it into one update)', async () => {
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(root);
+    const staging = nodePath.join(dir, 'staging', 'api');
+    await fsp.mkdir(nodePath.join(staging, 'v1'), { recursive: true });
+    const c = collector();
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
+    await fsp.rename(staging, nodePath.join(root, 'api'));
+    await waitFor(() => c.has('create', 'api/v1'), 3000);
+    // Long enough for a Linux cover on `api` to take over from the tree subscription.
+    await new Promise((r) => setTimeout(r, 1200));
+    await fsp.rm(nodePath.join(root, 'api'), { recursive: true });
+    await fsp.mkdir(nodePath.join(root, 'api', 'v2'), { recursive: true });
+    await fsp.writeFile(nodePath.join(root, 'api', 'README.md'), '# API');
+    const reported = (p: string) => c.has('create', p) || c.has('update', p);
+    await waitFor(() => reported('api/README.md'), 3000);
+    await fsp.writeFile(nodePath.join(root, 'api', 'v2', 'later.md'), 'later');
+    await waitFor(() => reported('api/v2/later.md'), 3000);
+  });
 });
 
 describe('createNodeWatcher (fake backend)', () => {
@@ -317,8 +339,8 @@ describe('createNodeWatcher (fake backend)', () => {
     tree.fn(null, [{ path: at('docs', 'README.md'), type: 'update' }]);
     await waitFor(() => c.has('create', 'docs/guide/images/logo.svg') && c.has('update', 'docs/README.md'));
     // Once the cover took over, the tree's events below `docs` are dropped: no change arrives twice.
-    const later = Date.now() + 2000;
-    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    const later = performance.now() + 2000;
+    const now = vi.spyOn(performance, 'now').mockReturnValue(later);
     try {
       const before = c.events().length;
       tree.fn(null, [
@@ -379,6 +401,101 @@ describe('createNodeWatcher (fake backend)', () => {
       { type: 'create', path: 'docs/guide/README.md' },
     ]);
     expect(subscribed).toEqual([real]);
+  });
+
+  /** A fake backend that keeps every subscription, for the cover tests. */
+  function coverBackend() {
+    type Fn = Parameters<WatchBackend['subscribe']>[1];
+    const subs: { dir: string; fn: Fn; closed: boolean }[] = [];
+    const backend: WatchBackend = {
+      subscribe: async (d, fn) => {
+        const sub = { dir: d, fn, closed: false };
+        subs.push(sub);
+        return { unsubscribe: async () => void (sub.closed = true) };
+      },
+    };
+    return { backend, subs, open: (d: string) => subs.filter((x) => x.dir === d && !x.closed) };
+  }
+
+  it('a new folder (inotify): a folder deleted and created again (one update) gets a new cover', async () => {
+    const { backend, subs, open } = coverBackend();
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(nodePath.join(root, 'api', 'v1'), { recursive: true });
+    const real = await fsp.realpath(root);
+    const at = (...p: string[]) => nodePath.join(real, ...p);
+    const c = collector();
+    handles.push(await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore: [], gitDir: false }, c.cb));
+    const tree = subs[0]!;
+    tree.fn(null, [{ path: at('api'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'api/v1'));
+    const first = open(at('api'))[0]!;
+    // Deleted and created again within one debounce window: `@parcel/watcher` reports an update of the folder.
+    await fsp.rm(at('api'), { recursive: true });
+    await fsp.mkdir(at('api', 'v2'), { recursive: true });
+    await fsp.writeFile(at('api', 'README.md'), '# API');
+    tree.fn(null, [{ path: at('api'), type: 'update' }]);
+    await waitFor(() => c.has('create', 'api/README.md') && c.has('create', 'api/v2'));
+    expect(first.closed).toBe(true);
+    expect(open(at('api'))).toHaveLength(1);
+    // The old cover's own delete ends nothing new and reports nothing (the tree reports the folder itself).
+    first.fn(null, [
+      { path: at('api'), type: 'delete' },
+      { path: at('api', 'v1'), type: 'delete' },
+    ]);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(c.has('delete', 'api')).toBe(false);
+    expect(c.has('delete', 'api/v1')).toBe(false);
+    expect(open(at('api'))).toHaveLength(1);
+  });
+
+  it('a new folder (inotify): a cover whose own folder is deleted ends, also when only the cover saw it', async () => {
+    const { backend, subs, open } = coverBackend();
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(nodePath.join(root, 'api', 'v1'), { recursive: true });
+    const real = await fsp.realpath(root);
+    const c = collector();
+    handles.push(await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore: [], gitDir: false }, c.cb));
+    subs[0]!.fn(null, [{ path: nodePath.join(real, 'api'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'api/v1'));
+    const cover = open(nodePath.join(real, 'api'))[0]!;
+    cover.fn(null, [{ path: nodePath.join(real, 'api'), type: 'delete' }]);
+    await waitFor(() => cover.closed);
+  });
+
+  it('a new folder: a link to a folder is not listed or covered', async () => {
+    const { backend, subs } = coverBackend();
+    const root = nodePath.join(dir, 'ws');
+    const outside = nodePath.join(dir, 'outside');
+    await fsp.mkdir(nodePath.join(outside, 'sub'), { recursive: true });
+    await fsp.writeFile(nodePath.join(outside, 'a.md'), 'a');
+    await fsp.mkdir(root);
+    await linkDir(outside, nodePath.join(root, 'link'));
+    const real = await fsp.realpath(root);
+    const c = collector();
+    handles.push(await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore: [], gitDir: false }, c.cb));
+    subs[0]!.fn(null, [{ path: nodePath.join(real, 'link'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'link'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(c.events()).toEqual([{ type: 'create', path: 'link' }]);
+    expect(subs).toHaveLength(1);
+  });
+
+  it('a new folder (inotify): past the cover limit the tree is subscribed again and rescanned', async () => {
+    const { backend, subs, open } = coverBackend();
+    const root = nodePath.join(dir, 'ws');
+    for (let i = 0; i < 33; i++) await fsp.mkdir(nodePath.join(root, `s${i}`, 'sub'), { recursive: true });
+    const real = await fsp.realpath(root);
+    const c = collector();
+    handles.push(await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore: [], gitDir: false }, c.cb));
+    const tree = subs[0]!;
+    for (let i = 0; i < 32; i++) tree.fn(null, [{ path: nodePath.join(real, `s${i}`), type: 'create' }]);
+    await waitFor(() => c.has('create', 's31/sub'));
+    expect(subs).toHaveLength(33);
+    tree.fn(null, [{ path: nodePath.join(real, 's32'), type: 'create' }]);
+    await waitFor(() => c.has('overflow') && open(real).length === 1 && open(real)[0] !== tree);
+    expect(tree.closed).toBe(true);
+    // Every cover ended; the new tree subscription watches all folders.
+    expect(subs.filter((x) => !x.closed).map((x) => x.dir)).toEqual([real]);
   });
 
   it('a new folder (inotify): a cover ends with the watch', async () => {
