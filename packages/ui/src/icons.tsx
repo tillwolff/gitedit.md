@@ -172,6 +172,11 @@ const BASE_ICONS = {
   undo: { body: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', stroke: 2 },
   redo: { body: '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>', stroke: 2 },
   download: { body: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>', stroke: 1.8 },
+  // Lucide `printer` (ISC): the page menu's "Print…" (FR-MD-13).
+  printer: {
+    body: '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/>',
+    stroke: 1.8,
+  },
   upload: { body: '<path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>', stroke: 1.8 },
   // AI providers in the model picker (D-42): marks for the providers that offer the same model, filled like the Git mark.
   // Anthropic: simple-icons (CC0 data); GitHub Copilot: Primer Octicons `copilot-24` in the version simple-icons

@@ -43,6 +43,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | `src/diagrams/`, `src/screens/diagram/`, `src/services/diagramRendering.ts` | Diagrams outside the editor (FR-DIO-03, FR-DIO-06): "New diagram" naming, plain `.drawio` references and previews (`plainDiagrams.ts`), the page notice with "Convert to .drawio.png" (the default format; `PlainDiagramsBanner`, `actions.ts`), the diagram viewer screen (`#/diagram?path=…`), the picture of a diagram file (`useDiagramPicture`, shared with the viewer overlay), and the services' shared `DrawioRenderer` (previews, conversion images); the warm draw.io editor (`editorPool.ts`, one `DrawioEditorPool` per services) and its preload (user setting `diagramEditorPreload`, D-30): on idle after start-up where the editor's frame has a process of its own (`DiagramEditorPreload`, `diagrams.editorIsolated`: desktop), otherwise on the first hover or focus of an "Edit diagram" action (`useWarmDiagramEditor`) | app-shell |
 | `src/overlays/UnusedFiles.tsx` | "Unused files" (`overlay=unused-files`, `o.folder` = only that folder; FR-ASSET-09, not designed): the images, diagrams and other files no page links to or shows (`workspace.unusedFiles`) with size, all ticked but diagrams (documents of their own) and files that appear while it is open; a delete that would break a link a page added meanwhile goes through the preview; "Delete N files" deletes the ticked ones as one undoable change. Opened from the repository menu, a folder's, folder page's or home's context menu (that folder) and the command `app.findUnusedFiles` | app-shell |
 | `src/overlays/recovery/` | "Recover unsaved changes" (`overlay=recovery&o.item=page:<path>`, NFR-05, D-28, D-36): drafts that earlier versions kept (nothing writes drafts any more); `RecoveryDialog` (every kept draft vs the disk, Restore writes it into the file / Discard / Discard all / Decide later), `RecoveryPrompt` (opens it once after a repository opened with such drafts), `items.ts` (`RecoveryItem`, `RecoverySource`, `registerRecoverySource`: pluggable kinds), `pageItems.tsx` (pages), `diagramItems.tsx` + `DiagramDraftCompare.tsx` (diagram drafts as pictures, `o.item=diagram:<id>`), `sources.ts` (registers both), `store.ts` (the pending prompt, `openRecovery`) | app-shell |
+| `src/export/` | Print and export (FR-MD-13): `actions.ts` (`exportPages`: the Save dialog first, then the document, then a message naming the file; `printPages`; while one runs a message with Cancel, and a second run only asks to wait; `exportFileName`), `document.ts` (`pagesOfNode`: a node and every page below it in tree order; `buildPagesDocument`: each page's current text rendered like Read mode, pictures through `pages.assetBytes`, plain `.drawio` files as their rendered picture, Mermaid in the light theme, images from other websites as Read mode shows them, then `@gitedit/render/dom` `buildExportDocument`; a page of a folder that cannot be read is left out and named, repository pictures over 200 MB together are `TOO_LARGE`), `styles.ts` (the inlined stylesheets, its own chunk) | app-shell |
 | `src/components/` | `Rendered` (Trusted Types commit of rendered HTML), `remoteImages` (the per-page gate for images from other websites, Q-28: setting plus what the user loaded this session, shared by Read, previews, diffs and the editor), `Breadcrumb`, `DiffView`, `compare/` (`CompareDialog`, `ComparePanes`, `PageDiffCompare`, `DiagramCompare` (pictures of the disk version and of diagram XML): the compare-and-decide dialog frame of D-28, shared by recovery and the diagram side) | app-shell / diff-ui |
 | `src/gallery/GalleryScreen.tsx` | `#/gallery`: links to every designed state (`DESIGNED_STATES`: the boards, Problems and ProblemsFooter, each Settings section and dialog and the Git and Checks variants, plus the recovery dialogs; an entry's `search` adds the dev:web options it needs) and every status bar checks state | app-shell |
 | `src/lib/trusted.ts` | Trusted Types policies `gitedit-html`, `gitedit-worker` | app-shell (security review required) |
@@ -109,8 +110,13 @@ Screen-level ownership (IDs from each board):
 - Page (Main/Edit/Source): FR-EDIT-01, FR-EDIT-15, FR-MD-03, FR-MD-07, FR-MD-10, FR-TREE-02, FR-TREE-13, FR-REPO-09, FR-AI-01 (properties), FR-CHECK-06..08 (problems in the editor, go to problem, Read highlight)
 - PageTree: FR-TREE-01 to FR-TREE-15, NFR-11, FR-CHECK-20 (problem badges, `src/tree/problems.ts`)
 - Folder: FR-TREE-02, FR-TREE-05 to FR-TREE-09, FR-UX-02
+<<<<<<< HEAD
 - Unused files (not designed): FR-ASSET-09
 - PageMenu: FR-TREE-05, FR-TREE-06, FR-TREE-09, FR-DIFF-02, FR-GIT-08, FR-CHECK-01 (Check this page)
+=======
+- PageMenu: FR-TREE-05, FR-TREE-06, FR-TREE-09, FR-DIFF-02, FR-GIT-08, FR-CHECK-01 (Check this page), FR-MD-13 (Print…,
+  Export as PDF…, Export as HTML…; the tree's context menu exports a page or folder with every page below it)
+>>>>>>> origin/develop
 - QuickOpen: FR-LINK-01, FR-EDIT-10
 - StatusBar, Branch, BranchPicker: FR-GIT-03, FR-GIT-04, FR-GIT-05, FR-GIT-13, FR-GIT-14, FR-GIT-16 (Git graph entry), FR-EDIT-16 (EOL/encoding labels)
 - ProblemsFooter, Problems: FR-CHECK-01 (run on request: footer menu, panel split button), FR-CHECK-03 (may be out of date, outdated rows), FR-CHECK-04 (footer states), FR-CHECK-05 (panel), FR-CHECK-06 (go to a problem, list keyboard), FR-CHECK-09 (Autofix)
@@ -127,6 +133,9 @@ Screen-level ownership (IDs from each board):
 
 - [x] `AppServices` contract, mock with board data, router with every designed state, shell, gallery
 - [x] Worker entries with ping; Trusted Types policies
+- [x] Print and export (FR-MD-13): page menu Print… / Export as PDF… / Export as HTML…, the tree's export of a page or
+      folder with the pages below it (`src/export/`; `system.documents`, desktop `MainApi` v11; tests in
+      `src/export/export.test.ts`, `PageMenu.test.tsx`, `PageTree.test.tsx`, `apps/e2e/tests/electron/export.spec.ts`)
 - [x] Replace each placeholder screen with the designed screen (pixel-match the board, all states in section 8); Settings
       was the last one, and the undesigned About placeholder screen is gone (Help opens the About dialog)
 - [ ] Split `Overlays.tsx` into one file per overlay as they are built

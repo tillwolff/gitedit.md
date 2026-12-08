@@ -1116,6 +1116,11 @@ export interface PageService {
    * whose URL changed; compare snapshots with `assetToken` (`services/assetVersions.ts`).
    */
   readonly assetVersions: Observable<AssetVersions>;
+  /**
+   * The bytes of a repository file in the working tree, for a picture an export carries inside it (FR-MD-13). `null`
+   * when the file does not exist.
+   */
+  assetBytes(path: RepoPath, o?: { readonly signal?: AbortSignal }): Promise<Uint8Array | null>;
   /** FR-MD-07: classify a clicked link. */
   resolveLink(fromPage: RepoPath, href: string): Promise<LinkTargetView>;
   /**
@@ -2997,6 +3002,44 @@ export interface SystemService {
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.
    */
   readonly windowFrame?: WindowFrameService;
+  /**
+   * Print and export (FR-MD-13): the page menu's "Print…", "Export as PDF…" and "Export as HTML…", and the tree's export
+   * of a folder. Absent: the shell cannot save or print documents, and the menus leave those items out.
+   */
+  readonly documents?: DocumentOutputService;
+}
+
+/** What an export writes: a PDF (rendered from the HTML) or the HTML itself. */
+export type ExportFormat = 'pdf' | 'html';
+
+/** A file the user chose in the Save dialog ({@link DocumentOutputService.chooseExportFile}); written once. */
+export interface ExportFileTarget {
+  /** Opaque: the shell keeps the path; the app never sees it. */
+  readonly id: string;
+  /** The file name, for the message that it was saved (`deploy-guide.pdf`). */
+  readonly name: string;
+  readonly format: ExportFormat;
+}
+
+/** A self-contained HTML document to save or print (`@gitedit/render/dom` `buildExportDocument`). */
+export interface ExportDocumentView {
+  readonly html: string;
+  readonly title: string;
+  /** Some image from another website stays in it (the PDF renderer may load it; nothing else is loaded). */
+  readonly remoteImages: boolean;
+}
+
+/** {@link SystemService.documents} (desktop `MainApi` v11). */
+export interface DocumentOutputService {
+  /** The Save dialog, opened at `suggestedName` (`Deploy guide.pdf`). `null`: cancelled. */
+  chooseExportFile(o: { readonly format: ExportFormat; readonly suggestedName: string }): Promise<ExportFileTarget | null>;
+  /**
+   * Writes `doc` as the target's format (a PDF is rendered from it). `NOT_FOUND`: the target was already written or is
+   * unknown; `CANCELLED` when `signal` aborts (nothing is written).
+   */
+  writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
+  /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
+  print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
 }
 
 export interface WindowFrameState {

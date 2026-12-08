@@ -312,6 +312,7 @@ export function createSystemService(ctx: RealContext): SystemService {
       await clip.writeText(text);
     },
     ...(deps.window?.frame ? { windowFrame: deps.window.frame } : {}),
+    ...(deps.documents ? { documents: deps.documents } : {}),
   };
 }
 
