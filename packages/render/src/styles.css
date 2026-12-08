@@ -540,6 +540,34 @@
 .ge-markdown .katex {
   font-size: 1.08em;
 }
+/*
+ * MathJax (F26: formulas KaTeX rejects): an SVG in the text colour, its MathML read by screen readers only. Sized like
+ * KaTeX: 1.21em as in katex.css (the editor), 1.08em in rendered pages (`.ge-markdown .katex` above).
+ */
+.ge-mathjax {
+  font-size: 1.21em;
+}
+.ge-markdown .ge-mathjax {
+  font-size: 1.08em;
+}
+.ge-mathjax svg {
+  overflow: visible;
+}
+.ge-mathjax--display {
+  display: block;
+  text-align: center;
+}
+.ge-mathjax__mathml {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
 .ge-markdown .ge-math-error {
   color: var(--ge-danger);
   text-decoration: underline wavy var(--ge-danger);

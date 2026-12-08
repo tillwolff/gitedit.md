@@ -243,6 +243,8 @@ export class Chrome {
   readonly #lang: Popover;
   readonly #link: Popover;
   readonly #math: Popover;
+  /** The open math popover's preview in the editor's math registry (`refreshMath` renders it again too). */
+  #mathPreview: { refresh(): void } | null = null;
   readonly #alt: Popover;
   // Table toolbar
   readonly #table: HTMLElement;
@@ -1170,7 +1172,19 @@ export class Chrome {
     );
     this.#math.el.replaceChildren(area, preview, error, done);
     const dom = view.nodeDOM(pos) as HTMLElement | null;
-    this.#math.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), { width: 320, onClose: () => view.focus() });
+    // The host may finish a formula later (MathJax for one KaTeX rejects, F26) and ask for `refreshMath`.
+    if (this.#mathPreview) this.#ctx.maths.delete(this.#mathPreview);
+    const entry = { refresh: render };
+    this.#mathPreview = entry;
+    this.#ctx.maths.add(entry);
+    this.#math.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), {
+      width: 320,
+      onClose: () => {
+        this.#ctx.maths.delete(entry);
+        if (this.#mathPreview === entry) this.#mathPreview = null;
+        view.focus();
+      },
+    });
     render();
     area.focus();
   }
