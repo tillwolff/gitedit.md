@@ -1,5 +1,7 @@
 import { Emitter, GitEditError, isInside, type ErrorCode, type RelPath } from '@gitedit/platform';
 import {
+  CLAUDE_CODE_NOT_INSTALLED,
+  CLAUDE_CODE_NOT_SIGNED_IN,
   messageText,
   modelDisplayName,
   SUMMARY_PROMPT,
@@ -51,7 +53,15 @@ export interface MockAiOptions {
   readonly signedIn?: readonly AccountProviderKind[];
   /** Start with a GitHub token for GitHub Copilot instead of its sign-in (D-42). */
   readonly copilotToken?: boolean;
+  /**
+   * Claude Code on this computer for the Claude plan provider (D-58): not installed, installed but not signed in
+   * (default), or signed in (also when {@link signedIn} names `claude`).
+   */
+  readonly claude?: MockClaudeState;
 }
+
+/** Claude Code as the mock host finds it (D-58). */
+export type MockClaudeState = 'missing' | 'signed-out' | 'signed-in';
 
 export type MockAiFailure = 'auth' | 'key-elsewhere' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
 
@@ -75,6 +85,8 @@ export interface MockAiControls {
   updateRuntime(provider: AccountProviderKind, running: boolean): void;
   /** GitHub no longer accepts (or again accepts) the stored GitHub Copilot token: revoked or expired (D-42). */
   rejectCopilotToken(rejected: boolean): void;
+  /** The user installs Claude Code or signs in to it outside GitEdit.md; "Check again" then finds it (D-58). */
+  setClaude(state: MockClaudeState): void;
   /** Makes the next sign-out of the provider fail with `err`: the login stays, or goes anyway with `signedOut`. */
   failNextSignOut(provider: AccountProviderKind, err: GitEditError, o?: { readonly signedOut?: boolean }): void;
   /** The providers whose account was asked for, oldest first (asking starts a runtime on desktop). */
@@ -131,6 +143,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
   const MOCK_ACCOUNTS: Readonly<Record<AccountProviderKind, AiAccountView>> = {
     copilot: { status: 'signed-in', name: 'maria-dev', plan: 'Copilot Pro', verification: null, message: null },
     codex: { status: 'signed-in', name: 'maria@example.com', plan: 'ChatGPT Plus', verification: null, message: null },
+    claude: { status: 'signed-in', name: 'maria@example.com', plan: 'Max', verification: null, message: null },
   };
   const SIGNED_OUT: AiAccountView = { status: 'signed-out', name: null, plan: null, verification: null, message: null };
   const TOKEN_REJECTED =
@@ -147,7 +160,15 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     if (token === undefined) return null;
     return token.includes('rejected') || tokenRevoked ? { ...SIGNED_OUT, message: TOKEN_REJECTED } : MOCK_ACCOUNTS.copilot;
   };
-  const accountView = (k: AccountProviderKind) => tokenAccount(k) ?? accountsNow.get(k) ?? SIGNED_OUT;
+  /** Claude Code as the user set it up outside GitEdit.md (D-58); GitEdit only looks. */
+  let claude: MockClaudeState = options.claude ?? (options.signedIn?.includes('claude') ? 'signed-in' : 'signed-out');
+  const claudeView = (): AiAccountView =>
+    claude === 'signed-in'
+      ? MOCK_ACCOUNTS.claude
+      : claude === 'missing'
+        ? { ...SIGNED_OUT, status: 'unavailable', message: CLAUDE_CODE_NOT_INSTALLED }
+        : { ...SIGNED_OUT, message: CLAUDE_CODE_NOT_SIGNED_IN };
+  const accountView = (k: AccountProviderKind) => (k === 'claude' ? claudeView() : (tokenAccount(k) ?? accountsNow.get(k) ?? SIGNED_OUT));
   const accountReads: AccountProviderKind[] = [];
   const keySaves: { provider: string; endpoint: string | undefined }[] = [];
   /** Account reads wait for this while {@link MockAiControls.holdAccounts} holds them. */
@@ -175,6 +196,11 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
       return now;
     },
     signIn(k, o) {
+      if (k === 'claude') {
+        // "Check again": nothing to sign in to from GitEdit, only Claude Code looked at again.
+        const now = claudeView();
+        return now.status === 'signed-in' ? Promise.resolve(now) : Promise.reject(new GitEditError('AUTH_FAILED', now.message ?? CLAUDE_CODE_NOT_SIGNED_IN));
+      }
       const withToken = tokenAccount(k);
       if (withToken) {
         // No browser: the runtime starts with the token, and GitHub takes it or not.
@@ -207,6 +233,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
       });
     },
     async signOut(k) {
+      if (k === 'claude') throw new GitEditError('UNSUPPORTED', 'GitEdit.md doesn’t sign out of Claude Code.');
       const fail = signOutFailures.get(k);
       if (fail) {
         signOutFailures.delete(k);
@@ -295,7 +322,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
         failure = null;
         return streamTurn(request, signal, host.latencyMs, () => {
           if (config.kind === 'anthropic' && !keys.has('anthropic')) throw new GitEditError('AUTH_REQUIRED', 'Add your Anthropic API key in Settings > AI.');
-          if ((config.kind === 'copilot' || config.kind === 'codex') && !signedIn(config.kind))
+          if ((config.kind === 'copilot' || config.kind === 'codex' || config.kind === 'claude') && !signedIn(config.kind))
             throw new GitEditError('AUTH_REQUIRED', 'Sign in again in Settings > AI.');
           return fail;
         });
@@ -314,8 +341,9 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
             return ANTHROPIC_MODELS;
           case 'copilot':
           case 'codex':
+          case 'claude':
             if (!signedIn(config.kind)) throw new GitEditError('AUTH_REQUIRED', 'Sign in first.');
-            return config.kind === 'copilot' ? COPILOT_MODELS : CODEX_MODELS;
+            return config.kind === 'copilot' ? COPILOT_MODELS : config.kind === 'codex' ? CODEX_MODELS : CLAUDE_PLAN_MODELS;
           default:
             return [
               { id: 'llama3.1:8b', name: 'llama3.1:8b', efforts: [], images: false, contextWindow: 131_072, maxOutput: null },
@@ -329,7 +357,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
       async test(config): Promise<ConnectionTest> {
         await delay(host.latencyMs * 4);
         if (config.kind === 'anthropic' && !keys.has('anthropic')) return { ok: false, tools: null, images: null, message: 'Add your API key first.' };
-        if ((config.kind === 'copilot' || config.kind === 'codex') && !signedIn(config.kind))
+        if ((config.kind === 'copilot' || config.kind === 'codex' || config.kind === 'claude') && !signedIn(config.kind))
           return { ok: false, tools: null, images: null, message: 'Sign in first.' };
         const images = config.kind !== 'openai' || /vl|vision|llava/i.test(config.model);
         return { ok: true, tools: true, images, message: images ? 'Connected · uses tools · reads images' : 'Connected · uses tools · no images' };
@@ -482,6 +510,9 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     rejectCopilotToken(rejected) {
       tokenRevoked = rejected;
     },
+    setClaude(state) {
+      claude = state;
+    },
     failNextSignOut(provider, err, o = {}) {
       signOutFailures.set(provider, { err, signedOut: o.signedOut === true });
     },
@@ -524,6 +555,16 @@ const ANTHROPIC_MODELS: readonly ModelInfo[] = ['claude-sonnet-5-5', 'claude-opu
     maxOutput: 128_000,
   }),
 );
+
+/** The Claude plan's models as Claude Code lists them (D-58): the same models as Anthropic's API, by their full ids. */
+const CLAUDE_PLAN_MODELS: readonly ModelInfo[] = ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5'].map((id) => ({
+  id,
+  name: modelDisplayName(id),
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  images: true,
+  contextWindow: null,
+  maxOutput: null,
+}));
 
 /**
  * GitHub Copilot's models (D-42): Claude Sonnet 5.5 is Anthropic's too, GPT-6 and GPT-6 mini are Codex's too; Claude

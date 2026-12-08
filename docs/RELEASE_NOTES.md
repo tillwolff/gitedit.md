@@ -21,6 +21,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
+  on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
   repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
   checks first. Links, grammar and the other checks still wait until you run checks.

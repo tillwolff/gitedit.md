@@ -19,7 +19,7 @@ import type { AiRepoSettings, AiUserSettings } from './types';
  */
 export const DEFAULT_AI_SETTINGS: AiUserSettings = Object.freeze({
   enabled: true,
-  providers: Object.freeze({ anthropic: true, openai: false, copilot: false, codex: false }),
+  providers: Object.freeze({ anthropic: true, openai: false, copilot: false, codex: false, claude: false }),
   endpoint: DEFAULT_OPENAI_ENDPOINT,
   model: DEFAULT_MODEL,
   efforts: Object.freeze({}),
