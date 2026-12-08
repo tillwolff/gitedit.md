@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { createFullTextIndex, foldKey, parseFullTextQuery, tokenize, type FullTextDocument, type SearchHit } from '../src/index';
+import { maxTypos, typoDistance } from '../src/fuzzy';
 
 /** FR-SRCH-01 / D-32: full-text index, query syntax, ranking, snippets, filters. */
 
@@ -173,6 +174,67 @@ describe('full-text query', () => {
   });
 });
 
+describe('word forms and typos (F36)', () => {
+  it('finds other forms of a word, ranked below the word itself', () => {
+    // "deployed" occurs nowhere; "deploy", "deploys" and "Deployment" are its forms.
+    const r = corpus().query('deployed');
+    expect(paths(r.hits)).toEqual([DEPLOY.path, GLOSSARY.path]);
+    expect(marked(r.hits[0]!)).toContain('[deploys]');
+    expect(marked(r.hits[1]!)).toContain('[Deployment]');
+    // "builds" finds "build" and "building"; the page with the word itself ranks first.
+    const index = createFullTextIndex();
+    index.upsert({ path: 'a.md', title: 'A', text: 'We are building the site.' });
+    index.upsert({ path: 'b.md', title: 'B', text: 'Every merge builds a release.' });
+    expect(paths(index.query('builds').hits)).toEqual(['b.md', 'a.md']);
+    expect(paths(index.query('build').hits)).toEqual(['b.md', 'a.md']);
+  });
+
+  it('groups German forms on pages in German, by front matter or the query languages', () => {
+    const index = createFullTextIndex();
+    index.upsert({ path: 'de.md', title: 'Häuser', text: 'Alle Häuser der Straße.', lang: 'de-DE' });
+    index.upsert({ path: 'en.md', title: 'Notes', text: 'The tester ran the tests.' });
+    expect(paths(index.query('Haus').hits)).toEqual(['de.md']);
+    expect(paths(index.query('Strassen').hits)).toEqual(['de.md']);
+    // English page: the German stemmer would group "tester" with "test"; the English one does not.
+    expect(index.query('testers').hits.map((h) => marked(h))).toEqual([expect.stringContaining('[tester]')]);
+    expect(marked(index.query('testers').hits[0]!)).not.toContain('[tests]');
+    expect(marked(index.query('testers', {}, { languages: ['de'] }).hits[0]!)).toContain('[tests]');
+    // A page in a language without a stemmer groups nothing, whatever the query's languages are.
+    index.upsert({ path: 'fr.md', title: 'Fr', text: 'Les deploys.', lang: 'fr' });
+    expect(paths(index.query('deployed', {}, { languages: ['en', 'de'] }).hits)).toEqual([]);
+  });
+
+  it('matches words a typo away when the word occurs nowhere', () => {
+    const r = corpus().query('pipelien');
+    expect(paths(r.hits)).toEqual([DEPLOY.path]);
+    expect(r.hits[0]!.heading?.marks).toEqual([{ from: 0, to: 8 }]);
+    expect(paths(corpus().query('replcia').hits)).toEqual([FAILOVER.path]);
+    // A word start, while the word is still typed.
+    expect(paths(corpus().query('registr').hits)).toEqual([DEPLOY.path]);
+    expect(paths(corpus().query('regstr').hits)).toEqual([DEPLOY.path]);
+    // Short words and numbers get no typos; a word that occurs is never widened.
+    expect(corpus().query('tst').total).toBe(0);
+    expect(corpus().query('3000').total).toBe(0);
+    expect(paths(corpus().query('primary').hits)).toEqual([FAILOVER.path]);
+    // A form only German groups does not count on an English page: the typo does.
+    const index = createFullTextIndex();
+    index.upsert({ path: 'a.md', title: 'A', text: 'Die Häuser am See.' });
+    expect(marked(index.query('Häusern').hits[0]!)).toContain('[Häuser]');
+  });
+
+  it('does not widen quoted phrases or exclusions', () => {
+    expect(corpus().query('"deployed"').total).toBe(0);
+    expect(corpus().query('"pipelien"').total).toBe(0);
+    expect(paths(corpus().query('redeploy -replicas').hits).sort()).toEqual([DEPLOY.path, FAILOVER.path].sort());
+  });
+
+  it('keeps the documents it was given', () => {
+    const index = corpus();
+    expect(index.get(FAILOVER.path)).toEqual({ ...FAILOVER, headings: [], lang: null });
+    expect(index.get('nope.md')).toBeUndefined();
+  });
+});
+
 describe('snippets', () => {
   it('marks matched tokens and names the heading the snippet sits under', () => {
     const h = corpus().query('previous image').hits[0]!;
@@ -330,7 +392,10 @@ describe('updates', () => {
           }
         }
         const qs = q.split(' ');
-        const expected = [...model].filter(([, text]) => qs.every((w) => text.split(' ').some((t) => t.startsWith(w)))).map(([p]) => p);
+        // A word matches by prefix; a word that starts no word anywhere matches words (and word starts) a typo away.
+        const all = [...model.values()].flatMap((text) => text.split(' '));
+        const matches = (w: string, t: string) => (all.some((x) => x.startsWith(w)) ? t.startsWith(w) : typoDistance(w, t, maxTypos(w.length)).start >= 0);
+        const expected = [...model].filter(([, text]) => qs.every((w) => text.split(' ').some((t) => matches(w, t)))).map(([p]) => p);
         expect(paths(index.query(q).hits).sort()).toEqual(expected.sort());
       }),
     );

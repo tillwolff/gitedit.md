@@ -13,6 +13,7 @@ import {
   type TreeSnapshot,
   type UserRepoOverrides,
 } from '@gitedit/workspace';
+import { fullTextSnapshotKey } from '../../workers/fullTextSnapshot';
 import type { AppHostClient, HostFolderInspection } from '../../workers/host';
 import type { CloneUrlCheck, CurrentRepository, OpenResult, RecentRepository, RepositoryService, SetupContext } from '../types';
 import type { OpenRepositoryState, RealContext } from './context';
@@ -48,6 +49,11 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
   const ws = ctx.workspaceWorker;
   const recentStore = createRecentRepositories(ctx.appData, { now: ctx.now });
   void recentStore.load().catch(ctx.onError);
+  /** Takes a repository off the list, with its search index (F36: the largest thing kept per repository). */
+  const forget = async (id: string) => {
+    await recentStore.remove(id);
+    await ctx.appData.delete(fullTextSnapshotKey(id)).catch(ctx.onError);
+  };
   // A repository another window opened (or removed from the list) shows on this window's Welcome at once (HostApi v9).
   host.on('app-data-changed', ({ key }) => {
     if (key === RECENT_REPOSITORIES_KEY) void recentStore.reload().catch(ctx.onError);
@@ -297,7 +303,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
           continue;
         }
         const result = await openPath(r.absPath);
-        for (const g of gone) await recentStore.remove(g).catch(ctx.onError);
+        for (const g of gone) await forget(g).catch(ctx.onError);
         return result;
       }
       throw new GitEditError('NOT_FOUND', 'This repository is no longer there.', { details: { path: rec.absPath } });
@@ -305,7 +311,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
     async removeRecent(id) {
       await recentStore.load();
       const rec = recentStore.get().find((r) => r.id === id);
-      for (const r of rec ? sameRepository(recentStore.get(), rec) : []) await recentStore.remove(r.id);
+      for (const r of rec ? sameRepository(recentStore.get(), rec) : []) await forget(r.id);
     },
     async init(absPath) {
       await ctx.ready();

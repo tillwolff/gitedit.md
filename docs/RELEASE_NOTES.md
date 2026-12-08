@@ -33,7 +33,14 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 ### Improved
+
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
