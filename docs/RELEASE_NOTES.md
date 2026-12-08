@@ -38,6 +38,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
 
+- Changes that were set aside during a merge or a branch switch no longer come back as staged when another app was
+  looking at the repository at that moment.
+
 ## 0.14.0 (2026-12-07)
 
 ### Improved
