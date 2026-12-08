@@ -200,6 +200,12 @@ function realServices(): RealServicesComposition {
       // A sign-in or sign-out in any window (FR-REPO-03): the account is one for the whole app.
       onChange: (listener) => main.on('account-changed', (s) => listener(s as AccountStatus)),
     },
+    // Print and export (FR-MD-13): main's Save dialog, PDF rendering and print dialog (never a renderer path).
+    documents: {
+      chooseExportFile: (o) => main.remote.chooseExportFile(o),
+      writeExportFile: (target, doc) => main.remote.writeExportFile(target.id, doc),
+      print: (doc) => main.remote.printDocument(doc),
+    },
     pathForFile: (file) => bridge?.getPathForFile(file) || null,
     // AI (FR-AI-29, FR-AI-35): provider requests and the MCP hub in the host, the API key in main.
     ai: { backend: createDesktopAiBackend(host, main) },

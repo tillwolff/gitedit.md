@@ -53,12 +53,15 @@ describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01,
       'Copy relative link',
       'Copy page as Markdown',
       'Reveal in file manager',
+      'Print…',
+      'Export as PDF…',
+      'Export as HTML…',
       'Rename…F2',
       'DuplicateCtrl D',
       'Move to…',
       'Delete page…Del',
     ]);
-    expect(within(m).getAllByRole('separator')).toHaveLength(2);
+    expect(within(m).getAllByRole('separator')).toHaveLength(3);
     expect((await item(/Delete page/)).className).toMatch(/destructive/);
   });
 
@@ -176,5 +179,57 @@ describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01,
     expect(names.some((n) => n.startsWith('Delete'))).toBe(false);
     expect(names.some((n) => n.startsWith('Move'))).toBe(false);
     expect(names.some((n) => n.startsWith('Duplicate'))).toBe(false);
+  });
+
+  it('Export as PDF… asks where to save, writes this page as one self-contained document and says so (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    await user.click(await item('Export as PDF…'));
+    await waitFor(() => expect(services.mock.documents()).toHaveLength(1));
+    const saved = services.mock.documents()[0]!;
+    expect(saved.kind).toBe('saved');
+    if (saved.kind !== 'saved') return;
+    expect(saved.format).toBe('pdf');
+    expect(saved.name).toMatch(/\.pdf$/);
+    expect(saved.document.html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(saved.document.html).not.toMatch(/<script/i);
+    expect(saved.document.html).toContain('<section class="ge-export-page ge-markdown"');
+    // One page: no table of contents.
+    expect(saved.document.html).not.toContain('ge-export-toc');
+    await waitFor(() => expect(structureToasts.visibleToasts.map((t) => t.content.title)).toContain(`Exported “${saved.document.title}” as PDF`));
+  });
+
+  it('Export as HTML… writes nothing when the Save dialog is cancelled', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    services.mock.nextExportFile(null);
+    await user.click(await item('Export as HTML…'));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(services.mock.documents()).toEqual([]);
+    expect(structureToasts.visibleToasts).toHaveLength(0);
+  });
+
+  it('Print… hands this page to the print dialog (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    await user.click(await item('Print…'));
+    await waitFor(() => expect(services.mock.documents().map((d) => d.kind)).toEqual(['printed']));
+  });
+
+  it('leaves Print and Export out where the shell cannot save or print documents', async () => {
+    const base = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const { documents: _, ...system } = base.system;
+    const services = { ...base, system };
+    location.hash = `#/page?path=${encodeURIComponent(DEPLOY)}&mode=read&overlay=page-menu`;
+    render(
+      <ServicesProvider services={services}>
+        <Host path={DEPLOY} />
+      </ServicesProvider>,
+    );
+    const names = within(await menu())
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent ?? '');
+    expect(names.some((n) => /Print|Export/.test(n))).toBe(false);
   });
 });
