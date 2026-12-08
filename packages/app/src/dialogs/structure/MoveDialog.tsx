@@ -56,7 +56,7 @@ export function MoveDialog({ target, onClose }: { readonly target: StructureTarg
   const node = tree.nodes.get(target.nodeId);
   // The page or folder left the tree while the dialog was open (moved, renamed or deleted, also in another program, or an
   // undo just taken in): say so rather than leave Move here doing nothing.
-  const gone = node ? null : `“${target.title}” was moved, renamed or deleted meanwhile. Close this and pick it again in the page tree.`;
+  const gone = node ? null : `“${target.title}” was moved, renamed or deleted in the meantime. Press Cancel and pick it again in the page tree.`;
 
   const submit = async () => {
     if (!choice || choice.current || !node || busy) return;

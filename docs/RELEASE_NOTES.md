@@ -69,8 +69,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
-- **Move to…** no longer does nothing when the page was renamed or moved while the window was open, for example by an
-  Undo just before. It now says so, and you can pick the page again in the page tree.
+- **Move to…** no longer does nothing when the page or folder was moved, renamed or deleted while it was open, for
+  example by an Undo just before. It now says so, and you can pick it again in the page tree.
 - A folder of pages that appears in your repository while GitEdit.md is open, for example one you move in, copy in or
   that an AI tool writes, now shows its pages in the page tree, search and links right away. Before, the pages stayed
   missing until something else changed, and on Linux later changes in its subfolders could go unnoticed.
