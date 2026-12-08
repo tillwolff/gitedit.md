@@ -2446,17 +2446,33 @@ export class CliRepo implements Repo {
     // before it restored the stash's new files. Without it the changes come back unstaged, the staging now kept.
     const index = staged.length === 0;
     // A lock git meets after its merge (when it puts the staging back) leaves the changes applied but all staged: run
-    // again, git would take that staging as the user's and keep it, so such a failure is finished here instead (FR-GIT-12).
-    const unchanged = async () => (await this.#statusText()) === before;
-    const entries = await this.#indexEntries();
-    const r = await this.#raw(['stash', 'apply', ...(index ? ['--index'] : []), oid], { lockHeld, briefLock, unchanged });
-    if (r.exitCode === 0 || (await restoredAnyway(r))) return this.#respell(alsoTracked);
-    if (await this.#stashApplyLockedAfterMerge(r, unchanged)) return this.#finishStashApply(oid, entries, index, alsoTracked);
+    // again, git would take that staging as the user's and keep it. So a lock failure runs again only when git has not
+    // merged yet (the index steps before the merge undone first); after the merge it is finished here (FR-GIT-12).
+    const saved = await this.#d.gitFs.readFile('index').catch(() => null);
+    const apply = async (withIndex: boolean): Promise<GitExecResult | null> => {
+      const unchanged = async () => {
+        if (saved === null) return (await this.#statusText()) === before;
+        if (await this.#stashMerged(oid, saved)) return false;
+        await this.#stashIndexBack(oid, saved, false, false);
+        return true;
+      };
+      const res = await this.#raw(['stash', 'apply', ...(withIndex ? ['--index'] : []), oid], { lockHeld, briefLock, unchanged });
+      if (res.exitCode === 0 || (await restoredAnyway(res))) return null;
+      if (saved === null || !(await this.#stashLockFailure(res)) || !(await this.#stashMerged(oid, saved))) return res;
+      await this.#stashIndexBack(oid, saved, withIndex, true);
+      // The entry's new files git restores last: write those it had not yet, without touching the index.
+      const stats = await this.#d.worktreeFs.statMany(untracked.map(nfc));
+      const missing = untracked.filter((_, i) => !stats[i]);
+      if (missing.length > 0) await this.#checkoutFrom(`${oid}^3`, missing);
+      return null;
+    };
+    const r = await apply(index);
+    if (r === null) return this.#respell(alsoTracked);
     let res = r;
     if (index && /Conflicts in index|--index/i.test(r.stderr) && !/CONFLICT \(/.test(utf8(r.stdout) + r.stderr)) {
-      res = await this.#raw(['stash', 'apply', oid], { lockHeld, briefLock, unchanged });
-      if (res.exitCode === 0 || (await restoredAnyway(res))) return this.#respell(alsoTracked);
-      if (await this.#stashApplyLockedAfterMerge(res, unchanged)) return this.#finishStashApply(oid, entries, false, alsoTracked);
+      const again = await apply(false);
+      if (again === null) return this.#respell(alsoTracked);
+      res = again;
     }
     const text = utf8(res.stdout) + res.stderr;
     if (/CONFLICT \(/.test(text)) {
@@ -2471,54 +2487,109 @@ export class CliRepo implements Repo {
     throw gitFailure(['stash'], res.exitCode, res.stderr, { stdout: utf8(res.stdout) });
   }
 
-  /** The index entries (`<mode> <oid> <stage>`) by path, read without taking `index.lock`. */
-  async #indexEntries(): Promise<Map<string, string>> {
+  /** The stage-0 index entries (`<mode> <oid>`) of `paths`, from `GIT_INDEX_FILE` `file` or the repository's index; takes no lock. */
+  async #indexEntries(paths: readonly string[], file?: string): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    for (const line of splitNul(utf8((await this.#git(['ls-files', '--stage', '-z'])).stdout))) {
-      const tab = line.indexOf('\t');
-      if (tab > 0) out.set(line.slice(tab + 1), line.slice(0, tab));
+    if (paths.length === 0) return out;
+    const env = file ? { GIT_INDEX_FILE: `${this.location.gitDir}/${file}` } : undefined;
+    const want = new Set(paths);
+    // ls-files has no --pathspec-from-file; this runs only after a lock failure, so the whole listing is fine.
+    const r = await this.#git(['ls-files', '--stage', '-z'], env ? { env } : {});
+    for (const line of splitNul(utf8(r.stdout))) {
+      const m = /^(\d+) ([0-9a-f]+) 0\t(.*)$/s.exec(line);
+      if (m && want.has(m[3]!)) out.set(m[3]!, `${m[1]} ${m[2]}`);
     }
     return out;
   }
 
-  /**
-   * Whether `stash apply` failed on `index.lock` after its merge had written the working tree and the index: git
-   * takes the lock before it merges and dies there with nothing changed (run again), so a lock failure that changed
-   * something is the step after the merge that puts the staging back (`unstage_changes_unless_new` / `reset_tree`).
-   */
-  async #stashApplyLockedAfterMerge(r: GitExecResult, unchanged: () => Promise<boolean>): Promise<boolean> {
-    if (r.exitCode === 0 || /CONFLICT \(/.test(utf8(r.stdout) + r.stderr)) return false;
-    // "could not write index" alone also means a full disk: a lock only while index.lock is there to be seen.
-    if (!isLockHeld(r.stderr) && !isLockReleasing(r.stderr) && !(await this.#indexLockHeld(r))) return false;
-    return !(await unchanged());
+  /** Runs `fn` with the index bytes `saved` in a temporary index file of the git dir (its name relative to it). */
+  async #withSavedIndex<T>(saved: Uint8Array, fn: (file: string) => Promise<T>): Promise<T> {
+    const file = `gitedit-stash-${randomTag()}.index`;
+    await this.#d.gitFs.writeFile(file, saved);
+    try {
+      return await fn(file);
+    } finally {
+      await this.#d.gitFs.remove(file).catch(() => {});
+    }
+  }
+
+  /** The tracked files the stash entry `oid` changes, in its working tree or its staging (no renames: both names). */
+  async #stashPaths(oid: Oid): Promise<string[]> {
+    const names = async (a: string, b: string) =>
+      splitNul(utf8((await this.#git(['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--end-of-options', a, b])).stdout));
+    return [...new Set([...(await names(`${oid}^1`, oid)), ...(await names(`${oid}^1`, `${oid}^2`))])];
+  }
+
+  /** Whether a failed `stash apply` failed on `index.lock` (git's message, or "could not write index" while it is there). */
+  async #stashLockFailure(r: GitExecResult): Promise<boolean> {
+    if (/CONFLICT \(/.test(utf8(r.stdout) + r.stderr)) return false;
+    return isLockHeld(r.stderr) || isLockReleasing(r.stderr) || (await this.#indexLockHeld(r));
   }
 
   /**
-   * Finishes a `stash apply` that a lock stopped after its merge ({@link #stashApplyLockedAfterMerge}): the staging
-   * goes back to what it was before (files the changes add stay added, as git leaves them), then, with `withIndex`,
-   * the staging the entry saved is applied on top as `--index` does, and the entry's new files git had not restored
-   * yet are written without touching the index (FR-GIT-04, FR-GIT-12).
+   * Whether `stash apply` of `oid` has merged, from the files the entry changes: git writes the working tree only in
+   * its merge, together with the index, so the merge happened when such a file differs from the index `saved` before
+   * and every one of them matches the index now. (Before the merge git changes only the index; a file another app
+   * wrote meanwhile does not match the index.)
    */
-  async #finishStashApply(oid: Oid, before: ReadonlyMap<string, string>, withIndex: boolean, alsoTracked: readonly SavedTwice[]): Promise<void> {
-    const now = await this.#indexEntries();
+  async #stashMerged(oid: Oid, saved: Uint8Array): Promise<boolean> {
+    const paths = await this.#stashPaths(oid);
+    const before = await this.#withSavedIndex(saved, (file) => this.#indexEntries(paths, file));
+    const now = await this.#indexEntries(paths);
+    const regular = paths.filter((p) => [before.get(p), now.get(p)].every((e) => e === undefined || /^100(?:644|755) /.test(e)));
+    const stats = await this.#d.worktreeFs.statMany(regular.map(nfc));
+    const files = regular.filter((_, i) => stats[i]?.kind === 'file');
+    const hashes = new Map(files.map((p, i) => [p, i]));
+    const got = await this.#hashObjects(files);
+    const disk = (p: string) => {
+      const i = hashes.get(p);
+      return i === undefined ? null : (got[i] ?? null);
+    };
+    const oidOf = (e: string | undefined) => (e === undefined ? null : e.slice(e.indexOf(' ') + 1));
+    return regular.some((p) => disk(p) !== oidOf(before.get(p))) && regular.every((p) => disk(p) === oidOf(now.get(p)));
+  }
+
+  /**
+   * Puts the index entries of the files the stash entry `oid` changes back to the index `saved` before `stash apply`,
+   * in one index write: before git's merge (`merged` false) that undoes its index steps; after it, it is the step git could not do
+   * (files the changes add stay added, as git leaves them, and with `withIndex` the entry's staging goes on top, as
+   * `--index` does). The other entries, and other tools' staging, stay as they are (FR-GIT-04, FR-GIT-12).
+   */
+  async #stashIndexBack(oid: Oid, saved: Uint8Array, withIndex: boolean, merged: boolean): Promise<void> {
+    const paths = await this.#stashPaths(oid);
+    const target = await this.#withSavedIndex(saved, async (file) => {
+      const env = { GIT_INDEX_FILE: `${this.location.gitDir}/${file}` };
+      // As git: the staging goes back only when it differs from both the entry's base and the index it started from.
+      const [savedTree, base, staged] = splitLines(
+        await this.#text(['rev-parse', '--end-of-options', (await this.#text(['write-tree'], { env })).trim(), `${oid}^1^{tree}`, `${oid}^2^{tree}`]),
+      );
+      if (withIndex && staged !== base && staged !== savedTree) {
+        const patch = (await this.#git(['diff-tree', '-p', '--binary', '--no-renames', '--end-of-options', `${oid}^1`, `${oid}^2`])).stdout;
+        if (patch.length > 0) await this.#git(['apply', '--cached'], { stdin: patch, env });
+        return this.#indexEntries(paths, file);
+      }
+      return this.#indexEntries(paths, file);
+    });
+    const now = await this.#indexEntries(paths);
+    const keepNew = !withIndex;
     const lines: string[] = [];
-    for (const [path, entry] of now) {
-      const was = before.get(path);
-      if (was !== undefined && was !== entry) lines.push(`${was.replace(/ \d+$/, '')}\t${path}\0`);
+    for (const p of paths) {
+      const want = target.get(p) ?? (keepNew ? now.get(p) : undefined);
+      if (want === now.get(p)) continue;
+      lines.push(`${want ?? `0 ${'0'.repeat(40)}`}\t${p}\0`);
     }
-    for (const [path, was] of before) if (!now.has(path)) lines.push(`${was.replace(/ \d+$/, '')}\t${path}\0`);
-    if (lines.length > 0) await this.#git(['update-index', '-z', '--index-info'], { stdin: lines.join('') });
-    if (withIndex) {
-      const patch = (await this.#git(['diff-tree', '--binary', '--no-renames', '--end-of-options', `${oid}^1`, `${oid}^2`])).stdout;
-      if (patch.length > 0) await this.#git(['apply', '--cached'], { stdin: patch });
+    if (lines.length === 0) return;
+    try {
+      await this.#git(['update-index', '-z', '--index-info'], { stdin: lines.join('') });
+    } catch (e) {
+      if (!merged || !isGitEditError(e, 'LOCKED')) throw e;
+      // Running `stash apply` again now would keep git's staging: say what happened instead of "try again".
+      throw new GitEditError(
+        'GIT_FAILED',
+        'Another program kept the repository busy, so the set-aside changes may show as staged. They are kept as set aside too.',
+        { cause: e, details: { oid } },
+      );
     }
-    const untracked = await this.#stashedUntracked(oid);
-    if (untracked.length > 0) {
-      const stats = await this.#d.worktreeFs.statMany(untracked.map(nfc));
-      const missing = untracked.filter((_, i) => !stats[i]);
-      if (missing.length > 0) await this.#checkoutFrom(`${oid}^3`, missing);
-    }
-    return this.#respell(alsoTracked);
   }
 
   /**

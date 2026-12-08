@@ -546,53 +546,115 @@ describe('locks on every write (FR-GIT-12)', () => {
     rmSync(lock);
   });
 
+  /**
+   * A stash entry of `a.md` (edited), `new.md` (new, untracked) and `staged` (staged changes) put back with
+   * `stashApply` on top of a commit that changed `a.md` too, while index.lock is taken once from git's
+   * `post-index-change` hook when `when` (a shell test run in the repository) holds. `release` says when the other tool
+   * lets go: after that `stash apply` process, or never during the call ("held"). `meanwhile` runs in the hook too (an
+   * app writing a file then).
+   */
+  async function stashApplyLocked(o: {
+    staged?: (dir: string) => void;
+    when: string;
+    meanwhile?: string;
+    release?: 'after-apply' | 'held';
+  }): Promise<{ dir: string; oid: string; applies: number; result: unknown }> {
+    const dir = initRepo({ 'a.md': 'one\ntwo\nthree\nfour\nfive\n', 's.md': 's\n' });
+    writeFiles(dir, { 'a.md': 'one\ntwo\nthree\nfour\nFIVE\n' });
+    git(dir, ['commit', '-qam', 'later']);
+    git(dir, ['checkout', '-q', 'HEAD~1']);
+    writeFiles(dir, { 'a.md': 'ONE STASHED\ntwo\nthree\nfour\nfive\n', 'new.md': 'new page\n' });
+    o.staged?.(dir);
+    git(dir, ['stash', 'push', '-q', '--include-untracked', '-m', 'aside']);
+    const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
+    git(dir, ['checkout', '-q', 'main']);
+    const gitDir = nodePath.join(dir, '.git');
+    const [arm, lock] = [nodePath.join(gitDir, 'lock-armed'), nodePath.join(gitDir, 'index.lock')];
+    const sh = (p: string) => p.replace(/\\/g, '/');
+    mkdirSync(nodePath.join(gitDir, 'hooks'), { recursive: true });
+    writeFileSync(
+      nodePath.join(gitDir, 'hooks', 'post-index-change'),
+      `#!/bin/sh\nif [ -f "${sh(arm)}" ] && ${o.when}; then rm -f "${sh(arm)}"; : > "${sh(lock)}"; ${o.meanwhile ?? ':'}; fi\nexit 0\n`,
+      { mode: 0o755 },
+    );
+    let applies = 0;
+    const inner = createTestRunner();
+    const runner: ProcessRunner = {
+      ...inner,
+      run: async (c, a, opts) => {
+        if (!(a.includes('stash') && a.includes('apply'))) return inner.run(c, a, opts);
+        if (applies++ === 0) writeFileSync(arm, '');
+        const res = await inner.run(c, a, opts);
+        if (o.release !== 'held') rmSync(lock, { force: true }); // the other tool is done
+        return res;
+      },
+    };
+    const { repo } = await open(dir, { runner, lockRetryDelaysMs: [5, 10] });
+    const result = await repo.stashApply!(oid).catch((e: unknown) => e);
+    rmSync(lock, { force: true });
+    expect(existsSync(arm)).toBe(false); // the lock was taken
+    return { dir, oid, applies, result };
+  }
+  const status = (dir: string) => git(dir, ['status', '--porcelain', '--untracked-files=all']);
+  const afterMerge = 'grep -q STASHED a.md';
+  const stageS = (dir: string) => {
+    writeFiles(dir, { 's.md': 's staged\n' });
+    git(dir, ['add', 's.md']);
+  };
+
   for (const staged of [false, true]) {
     it(`puts set-aside changes back as they were when a lock stops stash apply after its merge${staged ? ' (with staged changes)' : ''}`, async () => {
       // Regression (flows-merge e2e on a loaded Windows PC): another tool's `git status` held index.lock right after
       // git's merge, when `stash apply` puts the staging back. git died with the changes applied but all staged; run
       // again, it took that staging as the user's and kept it, so an unstaged edit came back staged.
-      const dir = initRepo({ 'a.md': 'one\ntwo\nthree\nfour\nfive\n', 's.md': 's\n' });
-      writeFiles(dir, { 'a.md': 'one\ntwo\nthree\nfour\nFIVE\n' });
-      git(dir, ['commit', '-qam', 'later']);
-      git(dir, ['checkout', '-q', 'HEAD~1']);
-      writeFiles(dir, { 'a.md': 'ONE STASHED\ntwo\nthree\nfour\nfive\n', 'new.md': 'new page\n', ...(staged ? { 's.md': 's staged\n' } : {}) });
-      if (staged) git(dir, ['add', 's.md']);
-      git(dir, ['stash', 'push', '-q', '--include-untracked', '-m', 'aside']);
-      const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
-      git(dir, ['checkout', '-q', 'main']); // the stash goes back on top of a commit that changed a.md too
-      const gitDir = nodePath.join(dir, '.git');
-      const [arm, lock] = [nodePath.join(gitDir, 'lock-armed'), nodePath.join(gitDir, 'index.lock')];
-      const sh = (p: string) => p.replace(/\\/g, '/');
-      mkdirSync(nodePath.join(gitDir, 'hooks'), { recursive: true });
-      // Once the merge has written a.md, the next index write finds index.lock taken.
-      writeFileSync(
-        nodePath.join(gitDir, 'hooks', 'post-index-change'),
-        `#!/bin/sh\nif [ -f "${sh(arm)}" ] && grep -q STASHED a.md; then rm -f "${sh(arm)}"; : > "${sh(lock)}"; fi\nexit 0\n`,
-        { mode: 0o755 },
-      );
-      let applies = 0;
-      const inner = createTestRunner();
-      const runner: ProcessRunner = {
-        ...inner,
-        run: async (c, a, o) => {
-          if (!(a.includes('stash') && a.includes('apply'))) return inner.run(c, a, o);
-          if (applies++ === 0) writeFileSync(arm, '');
-          const res = await inner.run(c, a, o);
-          rmSync(lock, { force: true }); // the other tool is done
-          return res;
-        },
-      };
-      const { repo } = await open(dir, { runner, lockRetryDelaysMs: [5, 10] });
-      await repo.stashApply!(oid);
-      expect(git(dir, ['status', '--porcelain', '--untracked-files=all'])).toBe(` M a.md\n${staged ? 'M  s.md\n' : ''}?? new.md`);
+      const { dir, applies, result } = await stashApplyLocked({ when: afterMerge, ...(staged ? { staged: stageS } : {}) });
+      expect(result).toBeUndefined();
+      expect(status(dir)).toBe(` M a.md\n${staged ? 'M  s.md\n' : ''}?? new.md`);
       expect([read(dir, 'a.md'), read(dir, 'new.md'), read(dir, 's.md')]).toEqual([
         'ONE STASHED\ntwo\nthree\nfour\nFIVE\n',
         'new page\n',
         staged ? 's staged\n' : 's\n',
       ]);
-      expect([applies, existsSync(arm)]).toEqual([1, false]); // finished, not run again
+      expect(applies).toBe(1); // finished, not run again
     });
   }
+
+  it('puts a staged new file and a staged rename back as staged when a lock stops stash apply after its merge', async () => {
+    const { dir, result } = await stashApplyLocked({
+      when: afterMerge,
+      staged: (d) => {
+        writeFiles(d, { 'n2.md': 'staged new\n' });
+        git(d, ['add', 'n2.md']);
+        git(d, ['mv', 's.md', 'r.md']);
+      },
+    });
+    expect(result).toBeUndefined();
+    expect(status(dir)).toBe(' M a.md\nA  n2.md\nR  s.md -> r.md\n?? new.md');
+  });
+
+  it('runs stash apply again when a lock stopped it before its merge, its staging steps undone (with staged changes)', async () => {
+    // With --index git stages the entry's staged changes before it merges: a lock then must not count as "merged".
+    const { dir, applies, result } = await stashApplyLocked({ when: `! ${afterMerge} && ! git diff --cached --quiet -- s.md`, staged: stageS });
+    expect(result).toBeUndefined();
+    expect(status(dir)).toBe(' M a.md\nM  s.md\n?? new.md');
+    expect(read(dir, 'a.md')).toBe('ONE STASHED\ntwo\nthree\nfour\nFIVE\n');
+    expect(applies).toBe(2);
+  });
+
+  it('runs stash apply again when a lock stopped it before its merge while another app wrote a file', async () => {
+    const { dir, applies, result } = await stashApplyLocked({ when: `! ${afterMerge}`, meanwhile: ': > ".~lock.a.md#"' });
+    expect(result).toBeUndefined();
+    expect(status(dir)).toBe(' M a.md\n?? .~lock.a.md#\n?? new.md');
+    expect(applies).toBe(2);
+  });
+
+  it('says the changes may show as staged, keeping the entry, when the lock after the merge outlasts the retries', async () => {
+    const { dir, oid, applies, result } = await stashApplyLocked({ when: afterMerge, release: 'held' });
+    expect(result).toMatchObject({ code: 'GIT_FAILED', message: expect.stringContaining('may show as staged') });
+    expect(applies).toBe(1); // never run again: that would keep git's staging
+    expect(read(dir, 'a.md')).toBe('ONE STASHED\ntwo\nthree\nfour\nFIVE\n');
+    expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(oid);
+  });
 
   it('recognizes a held index.lock in the forms git before 2.44 and 2.46 report it for stash and merge', async () => {
     // Regression (git 2.43, which GitEdit supports): `stash push` / `stash apply` exited 1 printing nothing when
