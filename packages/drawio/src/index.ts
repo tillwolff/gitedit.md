@@ -13,8 +13,10 @@ export {
   canonicalDiagramXml,
   diagramFormatOf,
   diagramMime,
+  diagramImagePageId,
   diagramPages,
   extractDiagramXml,
+  IMAGE_PAGE_ATTR,
   isDiagramPath,
   normalizeDiagramSave,
   svgRootTag,
@@ -25,7 +27,7 @@ export {
   type DiagramSaveOutput,
 } from './diagram';
 export { base64ToBytes, bytesToBase64, compressDiagram, decompressDiagram } from './bytes';
-export { crc32, isPng, pngSize, readPngChunks, readPngDiagram, writePngDiagram, type PngChunk } from './png';
+export { crc32, isPng, MAX_CANVAS_SIDE, pngExportDownscaled, pngSize, readPngChunks, readPngDiagram, writePngDiagram, type PngChunk } from './png';
 export {
   DRAWIO_ENTRY,
   DRAWIO_PNG_SCALE,

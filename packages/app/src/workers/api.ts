@@ -98,7 +98,14 @@ export interface WorkspaceWorkerApi extends PingApi {
    */
   diagramSave(
     path: RelPath,
-    o: { readonly xml: string; readonly image?: string | Uint8Array; readonly imagePage?: number; readonly expectOid: string | null },
+    o: {
+      readonly xml: string;
+      readonly image?: string | Uint8Array;
+      readonly imagePage?: number;
+      /** F22: the page chosen for the image (`null` removes the choice; absent keeps it). */
+      readonly imagePageId?: string | null;
+      readonly expectOid: string | null;
+    },
   ): Promise<{ readonly oid: string; readonly unchanged: boolean }>;
   /** The bytes of a new diagram file (normalized like a save without a baseline); `seed` makes SVG ids stable. */
   diagramEncode(o: {

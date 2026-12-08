@@ -1111,6 +1111,9 @@ process on the desktop), byte for byte what the editor's export at 100 % gave.
   - Esc, undo/redo, arrows, Tab and Enter stay with draw.io. Diagram undo is separate from Markdown undo.
 - **Focus.** Focus moves into the iframe on open and returns to the invoking element on close (React Aria `FocusScope restoreFocus`). The shim reports focus and blur.
 - **Theme.** The setting "Diagram editor appearance: Follow app / Light / Dark" is switched live through the shim (Q-36).
+  As built: the editor follows the app's theme at once (`DrawioEditorPool.setDark`, the shim's `theme` request, draw.io's
+  `EditorUi.setDarkMode`), keeping the diagram, its undo history and the open page; where draw.io cannot switch, the
+  theme applies on the next open.
   - `dark=auto` is not enough, because `prefers-color-scheme` inside a cross-origin iframe follows the OS, not our app.
   - **Exports never depend on the UI theme.** The SVG export theme comes from repo config.
 - **Writing (D-36, Q-39).** A change is pending while the canonical XML differs from the file; draw.io's `modified` flag is not used. It is written 1 s after draw.io's last `autosave` event, from that event's XML, and at once on Ctrl/Cmd+S, before git operations and before the window closes (`diagrams.registerWriter`); Close, Escape and Mod+W close at once and the write finishes after; nothing asks.
@@ -1156,7 +1159,10 @@ Diagram files are reviewed in git, so saves must be stable and minimal, in the s
    - Export `xmlpng` with `pageId`.
    - **Validate before writing:**
      - reject draw.io's 1×1 blank image;
-     - check the image dimensions against the expected bounds × scale, because images above 64 MP are silently downscaled;
+     - check the image dimensions against the expected bounds × scale, because images above 64 MP are silently downscaled.
+       As built (B6): draw.io lowers the scale itself (`maxCanvasExportArea`, 64 MP, and 16,384 px per side) and
+       reports the scale it used in the export's answer; a lower scale, or an image as long as the side limit, makes
+       the editor warn "Image made smaller" (`pngExportDownscaled`);
      - check that the `tEXt` payload decodes to our XML.
    - Rewrite the `tEXt` payload with the normalized XML and fix the CRC. The image data is not recompressed.
    - Pixel data varies with machine and fonts, so PNG diffs are for visual review only (FR-DIFF-09).
@@ -1168,6 +1174,12 @@ Diagram files are reviewed in git, so saves must be stable and minimal, in the s
      `currentPage` fields with the same temporary-graph technique (the plan's render instance with `nextPage` k times
      is not needed).
    - If the editor is already on page k, it exports directly.
+   - A file can choose its own page (F22, [D-54](../decisions/D-54-diagram-image-page.md)): the editor's "Image shows"
+     menu stores `gitedit-image-page="<page id>"` on `mxfile`, which wins over both settings. draw.io drops the
+     attribute; the normalizer keeps it from the baseline, outside the canonical form.
+   - Export options from the repo config (FR-DIO-09): `diagrams.transparent` (no background), `diagrams.svgTheme`
+     (`light`, `dark`, or `auto` for draw.io's adaptive colours; PNGs stay light) and `diagrams.border` (px), applied
+     to every image GitEdit.md stores (writes, conversions, the agent's edits), never to previews in the app.
 7. **Pin draw.io per GitEdit release,** and never re-export files that were not edited.
 8. **Git helper.** `gitedit drawio textconv` prints the canonical, decompressed XML, so the `content` attribute becomes diffable in plain git. The suggested `.gitattributes` is:
 
@@ -1857,8 +1869,8 @@ Each question has a recommended default, so none of them blocks the spikes. "Nee
 | Q-33 | Crash reporting: "copy diagnostics" only, or opt-in reports to a self-hosted GlitchTip or Sentry? | Copy diagnostics in v1 | First release |
 | Q-34 | Plugins: built-in only in v1? | Yes | Phase 1 |
 | Q-35 | Default draw.io UI: `simple` (discoverable) or `min` (minimal)? | `simple`, with `min` as a setting | S-7 |
-| Q-36 | Should the diagram editor follow the app theme? And which export theme do `.drawio.svg` files get: `auto` (adaptive colours, draw.io's default) or `light`? | Editor follows the app; exports use `light` unless the repo config says `auto` | S-7 |
-| Q-37 | New diagrams with uncompressed XML? Keep existing compressed files compressed, or decompress them on first edit? | Uncompressed for new files; keep what exists | S-7 |
+| Q-36 | Should the diagram editor follow the app theme? And which export theme do `.drawio.svg` files get: `auto` (adaptive colours, draw.io's default) or `light`? | Editor follows the app; exports use `light` unless the repo config says `auto` (built: live switch, `diagrams.svgTheme`) | S-7 |
+| Q-37 | New diagrams with uncompressed XML? Keep existing compressed files compressed, or decompress them on first edit? | Uncompressed for new files; keep what exists (built: changed pages of a compressed page or file are compressed again) | S-7 |
 | Q-38 | Allow remote images and web fonts inside diagrams (a privacy setting, like Q-28)? | Blocked by default; images are embedded instead | Phase 2 |
 | Q-39 | Diagrams: save only on explicit Save, or autosave to the working tree? | Write to the working tree as the user edits; no Save, no drafts (D-36, superseding "explicit Save plus recovery drafts") | Phase 2 |
 | Q-40 | Accept about 23 MB extra installer size, including all 58 draw.io languages and all templates (CC BY attribution)? | Yes | Phase 2 |
