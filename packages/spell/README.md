@@ -149,7 +149,7 @@ use it, "More suggestions" uses the full mode. A smaller `max` (up to 8) returns
   `PartIndex` bounds every lookup: a form is at most a prefix's append, a stretch of an entry (its longest common
   prefix with the sorted entries) and two suffix appends, so `Lebensversicherungsgesellscha…` as one word or one part
   is rejected by one binary search (another property asserts that no dictionary form is rejected). The bound only
-  applies to strings of 10 or more letters in dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN):
+  applies to strings of 10 or more UTF-16 code units in dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN):
   shorter strings almost always pass, and elsewhere (English has COMPOUNDRULE ordinals only) it costs more than it
   saves.
 - Two letters forgotten at a compound joint (`Geburtag` -> `Geburtstag`, `Hochzeitag` -> `Hochzeitstag`,
@@ -157,8 +157,7 @@ use it, "More suggestions" uses the full mode. A smaller `max` (up to 8) returns
   pass, pairs of the 12 most common TRY letters are inserted where a part can end, keeping only candidates whose parts
   around the joint pass the filter (a boundary before the pair, after its first letter: the linking `s`, or after
   both). They may add up to 4 candidates to a full list; the German ranking treats `t` -> `tst` and `st` -> `stst` as
-  specific confusions (0.25), so the joint fix beats one-letter edits that make other compounds (`Gebertag`). Only in
-  dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN).
+  specific confusions (0.25), so the joint fix beats one-letter edits that make other compounds (`Gebertag`).
 - Additional candidates: two REP replacements when one finds nothing (`Groesse` -> `Größe`); the capitalised form of a
   lowercase word with the dictionary's capitalisation kept (`strasse` -> `Straße`, `amercia` -> `America`); roots are
   also n-gram-scored with a prefix the misspelling starts with (`dissapear` -> `dis` + `appear`); n-gram guesses that

@@ -26,7 +26,7 @@ import type { PartIndex } from './suggest-span';
  * of long misspelled compounds come up, which is what the {@link PartIndex} bound is for. Elsewhere (no compounds, or
  * COMPOUNDRULE alone, such as English ordinals) it costs more than it saves.
  */
-export function joinsFreely(ctx: SuggestContext): boolean {
+function joinsFreely(ctx: SuggestContext): boolean {
   const f = ctx.aff.flags;
   return ctx.checker.compounder.enabled && (f.compoundFlag !== undefined || f.compoundBegin !== undefined);
 }

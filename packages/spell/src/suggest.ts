@@ -36,7 +36,7 @@ import type { Checker } from './checker';
 import { SPELL_COMPOUND, SPELL_ORIGCAP } from './compound';
 import type { PhoneticField, WordStore } from './dic';
 import { EMPTY_FLAGS, hasFlag } from './flags';
-import { CandidateChecker, joinsFreely } from './suggest-check';
+import { CandidateChecker } from './suggest-check';
 import {
   doubledTwoChars,
   extraChar,
@@ -591,9 +591,8 @@ function suggestWord(run: Run, word: string): boolean {
     phase('wrong', () => wrongChar(w, data.tryChars(), emit));
     phase('doubletwo', () => doubledTwoChars(w, emit));
     // two letters forgotten at a part boundary (F35), after every one-edit phase; the ranking decides between them
-    // and the one-edit candidates, so a few may come on top of a full list. Only where words join freely
-    // (COMPOUNDFLAG, COMPOUNDBEGIN): COMPOUNDRULE alone, such as English ordinals (`22nd`), has no joints to forget.
-    if (cpd === 1 && joinsFreely(ctx) && run.checker.filter !== null && !run.stopped && run.list.length < oldSug + maxCpd) {
+    // and the one-edit candidates, so a few may come on top of a full list
+    if (cpd === 1 && run.checker.filter !== null && !run.stopped && run.list.length < oldSug + maxCpd) {
       const cap = run.cap;
       // within MAXCPDSUGS when the dictionary sets it
       const limit = Math.min(run.list.length + PAIR_EXTRA, aff.maxCpdSugs >= 0 ? oldSug + maxCpd : Infinity);

@@ -17,7 +17,7 @@ import type { AffData } from './aff';
 import type { WordStore } from './dic';
 
 /**
- * Strings shorter than this are not bounded ({@link PartIndex.possible} is `true`, {@link PartIndex.span} their
+ * Strings shorter than this (UTF-16 code units) are not bounded ({@link PartIndex.possible} is `true`, {@link PartIndex.span} their
  * length): nearly every short string starts like some dictionary form, so the binary search would cost more than the
  * lookups it saves (measured on the suggestion corpora, en-US and de-DE).
  */

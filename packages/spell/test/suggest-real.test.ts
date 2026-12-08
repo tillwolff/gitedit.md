@@ -292,9 +292,32 @@ describe('compound candidates (de-DE)', () => {
   });
 
   it('the length bound of the candidate checks never rejects a dictionary form (property, en-US and de-DE, B11)', () => {
+    // (at least 10 code units: shorter strings are not bounded)
     const words = {
-      'en-US': ['house', 'houses', 'unhappiness', 'reorganized', 'running', 'children', 'quickly', 'GitHub', 'misspelled', 'colours'],
-      'de-DE': ['Häuser', 'Versicherungen', 'gesellschaft', 'Arbeits', 'unverständlich', 'Schlüsseln', 'gegangen', 'schönsten', '-laken', 'Bundes'],
+      'en-US': [
+        'unhappiness',
+        'reorganized',
+        'misspelled',
+        'understanding',
+        'international',
+        'responsibilities',
+        'unbelievably',
+        'reconsidering',
+        'overwhelmingly',
+        'acknowledgments',
+      ],
+      'de-DE': [
+        'Versicherungen',
+        'unverständlich',
+        'Gesellschaften',
+        'Arbeitslosigkeit',
+        'Verantwortung',
+        'Entwicklungen',
+        'Möglichkeiten',
+        'Zusammenarbeit',
+        'Unterstützung',
+        '-landwirtschaft',
+      ],
     } as const;
     const wrong: string[] = [];
     let forms = 0;

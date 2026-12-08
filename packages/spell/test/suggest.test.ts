@@ -460,11 +460,12 @@ describe('compound filter', () => {
   });
 
   it('the length bound accepts a form whose prefix strips the start of the suffix append (B11)', () => {
-    // root c + suffix 𝔞ac = c𝔞ac; the prefix strips c𝔞 and adds bb: bbac
-    const sp = mini('SFX u Y 1\nSFX u 0 𝔞ac .\nPFX q Y 1\nPFX q c𝔞 bb/u .', ['c/q']);
-    expect(sp.checker.affixes.prefixCheck('bbac', 0, undefined)).not.toBeNull();
-    expect(sp.suggestData.partIndex().possible('bbac')).toBe(true);
-    expect(sp.check('bbac')).toBe(true);
+    // root c + suffix 𝔞acdefghij = c𝔞acdefghij; the prefix strips c𝔞 and adds bb: bbacdefghij (long enough to be
+    // bounded, and it ends with no suffix append)
+    const sp = mini('SFX u Y 1\nSFX u 0 𝔞acdefghij .\nPFX q Y 1\nPFX q c𝔞 bb/u .', ['c/q']);
+    expect(sp.checker.affixes.prefixCheck('bbacdefghij', 0, undefined)).not.toBeNull();
+    expect(sp.suggestData.partIndex().possible('bbacdefghij')).toBe(true);
+    expect(sp.check('bbacdefghij')).toBe(true);
   });
 });
 
