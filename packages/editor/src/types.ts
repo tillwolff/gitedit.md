@@ -377,8 +377,14 @@ export interface ProblemsState {
  * `Mod-.` opens the card of the problem at the cursor (focus on its first button), `Escape` closes the card.
  */
 export interface ProblemsController {
-  /** Replaces the problems (offsets in the current canonical text). Unchanged problems keep their decorations. */
-  set(problems: readonly EditorProblem[]): void;
+  /**
+   * Replaces the problems (offsets in the current canonical text). Unchanged problems keep their decorations.
+   * `known`: ids of further problems the app still has for the page but does not show (outdated ones). A problem an
+   * edit removed comes back when an undo or redo restores the text it was removed from (B8), but with `known` only
+   * while it is among `problems` or `known`: one the app dropped since (ignored, rule turned off, checked again) does
+   * not. Without `known` every removed problem may come back.
+   */
+  set(problems: readonly EditorProblem[], o?: { readonly known?: Iterable<string> }): void;
   readonly state: Observable<ProblemsState>;
   /** Selects the next problem after the active one or the cursor (wrapping) and opens its card; `false` when there is none. */
   next(): boolean;

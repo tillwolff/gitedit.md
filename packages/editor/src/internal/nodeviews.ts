@@ -1,6 +1,13 @@
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { Compartment, EditorState as CMState, type Extension } from '@codemirror/state';
-import { EditorView as CMView, keymap as cmKeymap, type KeyBinding, type ViewUpdate } from '@codemirror/view';
+import { Compartment, EditorState as CMState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import {
+  Decoration as CMDecoration,
+  EditorView as CMView,
+  keymap as cmKeymap,
+  type DecorationSet as CMDecorationSet,
+  type KeyBinding,
+  type ViewUpdate,
+} from '@codemirror/view';
 import { BLOCK_ID_ATTR, NODE } from '@gitedit/md-bridge';
 import { fromHtml } from 'hast-util-from-html';
 import type { Element as HastElement } from 'hast';
@@ -8,12 +15,13 @@ import { conflictHast, regionOfText } from '@gitedit/render/conflicts';
 import type { RelPath } from '@gitedit/platform';
 import type { Node as PMNode } from 'prosemirror-model';
 import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
-import type { Decoration, EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
+import type { Decoration, DecorationSource, EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import type { MermaidTemplate } from '../types';
 import { MERMAID_TEMPLATES } from './commands';
 import { codeHighlighting, loadLanguage, nestedTheme } from './cm';
 import { isDiagramPath, remoteImageHost, remoteImageUrl, resolveRelative, type EditorContext, type ImageRegistration } from './context';
 import { MOD_LABEL, h, icon, putPreview } from './dom';
+import { codeProblemMarks } from './problem-decorations';
 
 /**
  * Node views (FR-EDIT-07/08/09/14/19, FR-MD-06): code blocks, Mermaid and display math as nested CodeMirror editors,
@@ -38,6 +46,18 @@ function langOf(node: PMNode): string {
   );
 }
 
+/** The problem marks of a nested editor (F34): replaced from the node view's inner decorations, mapped through typing. */
+const setProblemMarks = StateEffect.define<CMDecorationSet>();
+const problemMarks = StateField.define<CMDecorationSet>({
+  create: () => CMDecoration.none,
+  update(value, tr) {
+    let v = tr.docChanged ? value.map(tr.changes) : value;
+    for (const e of tr.effects) if (e.is(setProblemMarks)) v = e.value;
+    return v;
+  },
+  provide: (f) => CMView.decorations.from(f),
+});
+
 /** A nested CodeMirror editor bound to the text of a code-like ProseMirror node. */
 class NestedCode {
   readonly cm: CMView;
@@ -45,6 +65,8 @@ class NestedCode {
   readonly #lang = new Compartment();
   readonly #editable = new Compartment();
   #langName: string | null = null;
+  /** The problem marks shown (a key of their ranges and classes), so unchanged ones are not dispatched again. */
+  #marksKey = '';
 
   constructor(
     private node: PMNode,
@@ -68,11 +90,32 @@ class NestedCode {
           nestedTheme,
           CMView.contentAttributes.of({ 'aria-label': label, spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' }),
           CMView.updateListener.of((u) => this.#forward(u)),
+          problemMarks,
         ] as Extension[],
       }),
     });
     readOnlyCompartment.set(this.cm, this.#editable);
     this.setLanguage(langOf(node));
+  }
+
+  /** Shows the problems ProseMirror decorates inside the node (F34): its inner decorations, in the node's text. */
+  setProblems(inner: DecorationSource | undefined): void {
+    const marks = codeProblemMarks(inner, this.cm.state.doc.length);
+    const key = marks
+      .map(
+        (m) =>
+          `${m.from}:${m.to}:${(m.value.spec as { class?: string }).class}:${(m.value.spec as { attributes?: Record<string, string> }).attributes?.['data-problem'] ?? ''}`,
+      )
+      .join(',');
+    if (key === this.#marksKey) return;
+    this.#marksKey = key;
+    // Not a change to forward to ProseMirror (this runs inside its update).
+    this.updating = true;
+    try {
+      this.cm.dispatch({ effects: setProblemMarks.of(CMDecoration.set(marks, true)) });
+    } finally {
+      this.updating = false;
+    }
   }
 
   setLanguage(name: string): void {
@@ -258,6 +301,7 @@ export class CodeBlockView implements NodeView {
     private readonly view: EditorView,
     private readonly getPos: GetPos,
     private readonly ctx: EditorContext,
+    inner?: DecorationSource,
   ) {
     this.#node = node;
     const kind = node.type.name;
@@ -328,6 +372,7 @@ export class CodeBlockView implements NodeView {
       this.dom.append(bar, body);
       this.#code = new NestedCode(node, view, getPos, ctx, body, () => {}, `Code${lang ? ` (${lang})` : ''}`);
     }
+    this.#code.setProblems(inner);
     if (this.#preview) this.#renderPreview();
   }
 
@@ -397,11 +442,12 @@ export class CodeBlockView implements NodeView {
       });
   }
 
-  update(node: PMNode): boolean {
+  update(node: PMNode, _outer?: readonly Decoration[], inner?: DecorationSource): boolean {
     if (node.type !== this.#node.type) return false;
     const prevLang = langOf(this.#node);
     this.#node = node;
     this.#code.update(node);
+    this.#code.setProblems(inner);
     const lang = langOf(node);
     if (this.#langButton && lang !== prevLang) {
       this.#langButton.setAttribute('aria-label', `Code language: ${lang || 'none'}`);
@@ -1380,7 +1426,7 @@ export class MathInlineView implements NodeView {
 
 /** All node views of the WYSIWYG view. */
 export function nodeViews(ctx: EditorContext): Record<string, NodeViewConstructor> {
-  const code: NodeViewConstructor = (node, view, getPos) => new CodeBlockView(node, view, getPos, ctx);
+  const code: NodeViewConstructor = (node, view, getPos, _decos, inner) => new CodeBlockView(node, view, getPos, ctx, inner);
   return {
     [NODE.codeBlock]: code,
     [NODE.mermaid]: code,
