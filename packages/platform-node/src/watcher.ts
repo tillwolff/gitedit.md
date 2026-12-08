@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import * as fsp from 'node:fs/promises';
 import * as nodePath from 'node:path';
+import picomatch from 'picomatch';
 import { GitEditError, type Disposable, type RelPath, type WatchEvent, type WatchOptions, type Watcher } from '@gitedit/platform';
 import { ATOMIC_TEMP_GLOB, isAtomicTempName } from './atomic';
-import { createFsWatchBackend } from './fs-watch-backend';
+import { createFsWatchBackend, ignoreMatcher } from './fs-watch-backend';
 import { HOST_CASE_INSENSITIVE, hostKey, stripLongPrefix, toWorkspaceRelPath } from './paths';
 
 /** The subset of `@parcel/watcher` we use (a test seam: tests inject a fake backend to simulate overflow). */
@@ -40,10 +41,18 @@ export interface NodeWatcherOptions {
    * event, so `watch()` resolves only once the OS watch is armed. Default: on for the real backend.
    */
   readonly readyProbe?: boolean;
+  /**
+   * New working-tree folders (see {@link createNodeWatcher}, "new folders"): `'list'` reports what is in them as
+   * created, `'cover'` also watches the folders already inside them (Linux inotify), `false` neither. Default: `'cover'`
+   * for the real backend on Linux, `'list'` for the real backend elsewhere, `false` for an injected backend.
+   */
+  readonly scanNewFolders?: 'list' | 'cover' | false;
 }
 
 const PROBE_PREFIX = '.gitedit-watch-';
 const PROBE_TIMEOUT_MS = 1000;
+/** How long the subscription above a new-folder cover keeps reporting the paths in it (`@parcel/watcher` debounces up to 500 ms). */
+const COVER_HANDOVER_MS = 1000;
 
 async function armProbe(dir: string, probes: Map<string, () => void>): Promise<void> {
   const name = `${PROBE_PREFIX}${randomBytes(6).toString('hex')}`;
@@ -92,11 +101,21 @@ const GIT_DIR_IGNORES = ['objects', 'logs', 'lfs', 'hooks', 'modules', 'fsmonito
  * - `overflow`: when the OS reports dropped events (Windows buffer overflow, FSEvents "must scan subdirs") or a batch
  *   exceeds `maxBatchPaths`. Linux inotify queue overflows are swallowed by `@parcel/watcher` and cannot be seen.
  * - `watch()` resolves once the OS watches are armed (`readyProbe`), so a scan started afterwards misses nothing.
+ * - New folders (`scanNewFolders`): a folder moved in from outside arrives as one event on every OS, without the
+ *   files in it, and the workspace reacts to files only. So each new folder is listed and what is in it reported as
+ *   created (FR-REPO-09). On Linux it is worse: `@parcel/watcher`'s inotify backend watches a new folder only once it
+ *   handles the folder's create, and only that folder (parcel-bundler/watcher `InotifyBackend::handleSubscription`,
+ *   unfixed in 2.6.0). Files written into it before then are never reported, and the folders inside it (`mkdir -p a/b`,
+ *   a copy, an AI tool writing a new section) are never watched. So there (`'cover'`) a new folder that holds folders
+ *   gets a subscription of its own (a "cover", which watches all of it) before it is listed. Each path is reported by
+ *   the deepest cover above it that took over (else the tree subscription), so no change arrives twice; a deleted or
+ *   moved folder ends the covers in it.
  */
 export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): NodeWatcher {
   const batchMs = o.batchMs ?? 30;
   const maxBatchPaths = o.maxBatchPaths ?? 10_000;
   const readyProbe = o.readyProbe ?? o.backend === undefined;
+  const scanNewFolders = o.scanNewFolders ?? (o.backend !== undefined ? false : NATIVE_BACKEND === 'inotify' ? 'cover' : 'list');
   return {
     async watch(opts: WatchOptions, cb: (batch: WatchEvent[]) => void): Promise<NodeWatchHandle> {
       const backend = o.backend ?? (process.platform === 'win32' ? createFsWatchBackend() : await loadParcel());
@@ -136,22 +155,120 @@ export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): Nod
         schedule();
       };
 
-      const subs: { unsubscribe(): Promise<void> }[] = [];
+      type Sub = { unsubscribe(): Promise<void> };
+      const subs: Sub[] = [];
       const probes = new Map<string, () => void>();
       const gitKey = hostKey(nodePath.join(realRoot, '.git'), HOST_CASE_INSENSITIVE);
-      /** One subscription; `prefix` maps its paths (`''` for the tree, `.git/` for git dirs). */
-      const subscribe = async (dir: string, prefix: string, ignore: string[], skipGit: boolean) => {
+      const treeIgnore = [...opts.ignore, ATOMIC_TEMP_GLOB, '.git'];
+      const treeIgnored = ignoreMatcher(treeIgnore);
+
+      /** New-folder covers by folder (see the "new folders" note above); `armedAt` once its subscription is in place. */
+      const covers = new Map<RelPath, { armedAt?: number; sub: Promise<Sub | null> }>();
+      /**
+       * Whether the subscription on `owner` (`''`: the tree) reports `rel`: no cover between them took over. A cover takes
+       * over {@link COVER_HANDOVER_MS} after it was armed; until then both report (repeats of a path collapse in a batch),
+       * so an event that happened before the cover was armed but arrives after it is not lost.
+       */
+      const reports = (rel: RelPath, owner: RelPath): boolean => {
+        if (covers.size === 0) return owner === '';
+        const now = Date.now();
+        for (let at = parentRel(rel); ; at = parentRel(at)) {
+          if (at === owner) return true;
+          if (at === '') return false;
+          const armedAt = covers.get(at)?.armedAt;
+          if (armedAt !== undefined && now - armedAt >= COVER_HANDOVER_MS) return false;
+        }
+      };
+      /** A folder at or above `rel` was deleted or moved away: its covers report under a name that no longer exists. */
+      const uncover = (rel: RelPath) => {
+        for (const [at, cover] of covers) {
+          if (rel !== '' && at !== rel && !at.startsWith(`${rel}/`)) continue;
+          covers.delete(at);
+          void cover.sub.then((sub) => sub?.unsubscribe()).catch(() => {});
+        }
+      };
+      /** Native `ignore` for a cover on `rel`: the tree's entries that also hold below it (JS filtering does the rest). */
+      const coverIgnore = (rel: RelPath): string[] =>
+        treeIgnore.flatMap((entry) => {
+          const p = entry.split('\\').join('/').replace(/^\.\//, '').replace(/\/+$/, '');
+          if (picomatch.scan(p).isGlob) return p.startsWith('**/') ? [p] : [];
+          return p.startsWith(`${rel}/`) ? [p.slice(rel.length + 1)] : [];
+        });
+
+      /** The entries of folder `abs` that the tree reports (not ignored, no temp or probe files); `null` if unreadable. */
+      const list = async (abs: string) => {
+        const entries = await fsp.readdir(abs, { withFileTypes: true }).catch(() => null);
+        return entries?.flatMap((d) => {
+          const childAbs = nodePath.join(abs, d.name);
+          const rel = safeRel(realRoot, childAbs);
+          return rel !== null && !skipName(d.name) && !treeIgnored(rel) ? [{ abs: childAbs, rel, isFolder: d.isDirectory() }] : [];
+        });
+      };
+      /** A tree subscription reported `abs` (`rel`) as created: if it is a folder, report what is in it (see above). */
+      const onCreated = async (abs: string, rel: RelPath) => {
+        const inside = await list(abs);
+        if (disposed || !inside) return;
+        if (!inside.some((c) => c.isFolder)) {
+          // Its own watch is armed (inotify arms it before reporting the create): later changes arrive as events.
+          for (const c of inside) push(c.rel, 'create');
+          return;
+        }
+        // `'list'`: recursive OS watches see the folders inside it already.
+        let cover = scanNewFolders === 'cover' ? covers.get(rel) : undefined;
+        if (scanNewFolders === 'cover' && !cover) {
+          const c: { armedAt?: number; sub: Promise<Sub | null> } = { sub: Promise.resolve(null) };
+          covers.set(rel, (cover = c));
+          c.sub = subscribe(abs, '', coverIgnore(rel), { owner: rel }).then(
+            (sub) => {
+              if (disposed || covers.get(rel) !== c) {
+                void sub.unsubscribe().catch(() => {});
+                return null;
+              }
+              c.armedAt = Date.now();
+              return sub;
+            },
+            () => {
+              if (covers.get(rel) === c) covers.delete(rel);
+              onError();
+              return null;
+            },
+          );
+        }
+        if (cover && (await cover.sub) === null) return;
+        // Watched from here on: report everything written before, up to the overflow limit.
+        let budget = maxBatchPaths;
+        const walk = async (entries: NonNullable<Awaited<ReturnType<typeof list>>>): Promise<boolean> => {
+          for (const c of entries) {
+            if (disposed) return false;
+            if (--budget < 0) {
+              onError();
+              return false;
+            }
+            push(c.rel, 'create');
+            if (c.isFolder && !(await walk((await list(c.abs)) ?? []))) return false;
+          }
+          return true;
+        };
+        await walk(inside);
+      };
+
+      /**
+       * One subscription; `prefix` maps its paths (`''` for the tree, `.git/` for git dirs). `tree` marks a working-tree
+       * subscription: the tree itself (`owner: ''`) or a new-folder cover (`owner`: its folder).
+       */
+      const subscribe = async (dir: string, prefix: string, ignore: string[], tree: { owner: RelPath } | null): Promise<Sub> => {
+        const base = tree ? realRoot : dir;
         const sub = await backend.subscribe(
           dir,
           (err, events) => {
             if (disposed) return;
             if (err) return onError();
             for (const e of events) {
-              if (skipGit) {
+              if (tree) {
                 const k = hostKey(e.path, HOST_CASE_INSENSITIVE);
                 if (k === gitKey || k.startsWith(gitKey + nodePath.sep)) continue;
               }
-              const rel = safeRel(dir, e.path);
+              const rel = safeRel(base, e.path);
               if (rel === null || (prefix && rel === '')) continue;
               const name = rel.slice(rel.lastIndexOf('/') + 1);
               if (name.startsWith(PROBE_PREFIX)) {
@@ -159,19 +276,28 @@ export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): Nod
                 continue;
               }
               if (isAtomicTempName(name)) continue;
+              if (tree && scanNewFolders) {
+                if (!reports(rel, tree.owner)) continue;
+                // A cover's native ignore holds only part of the tree's (globs are relative to the watched folder).
+                if (tree.owner !== '' && treeIgnored(rel)) continue;
+                if (e.type === 'create') void onCreated(e.path, rel).catch(onError);
+                else if (e.type === 'delete') uncover(rel);
+              }
               push(prefix + rel, e.type);
             }
           },
           { ignore, ...(NATIVE_BACKEND ? { backend: NATIVE_BACKEND } : {}) },
         );
+        if (tree?.owner) return sub;
         subs.push(sub);
         // The Windows backend arms ReadDirectoryChangesW asynchronously after subscribe() resolves: wait until a probe
         // file shows up, so no change made right after watch() resolves is lost.
         if (readyProbe) await armProbe(dir, probes);
+        return sub;
       };
       try {
-        await subscribe(realRoot, '', [...opts.ignore, ATOMIC_TEMP_GLOB, '.git'], true);
-        for (const g of gitDirs ?? []) await subscribe(g.dir, '.git/', g.ignore, false);
+        await subscribe(realRoot, '', treeIgnore, { owner: '' });
+        for (const g of gitDirs ?? []) await subscribe(g.dir, '.git/', g.ignore, null);
       } catch (e) {
         disposed = true;
         await Promise.allSettled(subs.map((s) => s.unsubscribe()));
@@ -184,7 +310,9 @@ export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): Nod
         if (timer !== null) clearTimeout(timer);
         timer = null;
         pending = new Map();
-        closing ??= Promise.allSettled(subs.map((s) => s.unsubscribe())).then(() => undefined);
+        const coverSubs = [...covers.values()].map((c) => c.sub.then((sub) => sub?.unsubscribe()));
+        covers.clear();
+        closing ??= Promise.allSettled([...subs.map((s) => s.unsubscribe()), ...coverSubs]).then(() => undefined);
         return closing;
       };
       return {
@@ -202,6 +330,16 @@ async function loadParcel(): Promise<WatchBackend> {
   } catch (e) {
     throw new GitEditError('UNSUPPORTED', 'File watching is not available (the native watcher could not be loaded).', { cause: e });
   }
+}
+
+/** The folder of a RelPath (`''` for a top-level entry). */
+function parentRel(rel: RelPath): RelPath {
+  return rel.slice(0, Math.max(0, rel.lastIndexOf('/')));
+}
+
+/** Names the watcher never reports: its own probe files and atomic-write temp files. */
+function skipName(name: string): boolean {
+  return name.startsWith(PROBE_PREFIX) || isAtomicTempName(name);
 }
 
 function safeRel(root: string, abs: string): RelPath | null {

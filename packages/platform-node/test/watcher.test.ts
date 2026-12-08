@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import type { WatchEvent } from '@gitedit/platform';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ignoreMatcher } from '../src/fs-watch-backend';
 import {
   createFsWatchBackend,
@@ -199,6 +199,28 @@ describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
     await waitFor(() => c.has('delete', 'old') && c.has('create', 'new') && c.has('delete', 'gone'));
     expect(c.has('overflow')).toBe(false);
   });
+
+  it('reports what is in a folder moved in, and later changes in the folders inside it (inotify watched none)', async () => {
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(root);
+    // Written outside, then moved in: to the watcher this is a folder that holds files and folders the moment it
+    // appears, as when an AI tool or a copy writes a new section faster than the watcher arms each new folder.
+    const staging = nodePath.join(dir, 'staging', 'docs');
+    await fsp.mkdir(nodePath.join(staging, 'guide', 'images'), { recursive: true });
+    await fsp.writeFile(nodePath.join(staging, 'README.md'), '# Docs');
+    await fsp.writeFile(nodePath.join(staging, 'guide', 'README.md'), '# Guide');
+    const c = collector();
+    handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
+    await fsp.rename(staging, nodePath.join(root, 'docs'));
+    const reported = (p: string) => c.has('create', p) || c.has('update', p);
+    // Regression: only `docs` was reported, so the new pages never reached the tree, search or links.
+    await waitFor(() => reported('docs/README.md') && reported('docs/guide/README.md'), 3000);
+    // Regression: `docs/guide` and `docs/guide/images` were never watched, so nothing in them was reported later.
+    await fsp.writeFile(nodePath.join(root, 'docs', 'guide', 'images', 'logo.svg'), '<svg/>');
+    await fsp.writeFile(nodePath.join(root, 'docs', 'guide', 'README.md'), '# Guide, changed');
+    await waitFor(() => reported('docs/guide/images/logo.svg') && c.has('update', 'docs/guide/README.md'), 3000);
+    expect(c.has('overflow')).toBe(false);
+  });
 });
 
 describe('createNodeWatcher (fake backend)', () => {
@@ -239,6 +261,144 @@ describe('createNodeWatcher (fake backend)', () => {
     );
     await waitFor(() => c.batches.length === 3);
     expect(c.batches[2]).toEqual([{ type: 'overflow' }]);
+  });
+
+  it('a new folder (inotify): reports what was written into it and watches the folders in it with a cover subscription', async () => {
+    type Fn = Parameters<WatchBackend['subscribe']>[1];
+    const subs: { dir: string; fn: Fn; ignore: string[]; closed: boolean }[] = [];
+    const backend: WatchBackend = {
+      subscribe: async (d, fn, opts) => {
+        const sub = { dir: d, fn, ignore: opts?.ignore ?? [], closed: false };
+        subs.push(sub);
+        return { unsubscribe: async () => void (sub.closed = true) };
+      },
+    };
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(root);
+    const real = await fsp.realpath(root);
+    const at = (...p: string[]) => nodePath.join(real, ...p);
+    const c = collector();
+    const ignore = ['**/node_modules/**', 'drafts/**', 'docs/private'];
+    handles.push(await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore, gitDir: false }, c.cb));
+    const tree = subs[0]!;
+    const paths = () => c.events().flatMap((e) => ('path' in e ? [`${e.type} ${e.path}`] : []));
+
+    // A folder without folders in it: its files are reported, no extra subscription (its own watch is armed).
+    await fsp.mkdir(at('notes'));
+    await fsp.writeFile(at('notes', 'a.md'), 'a');
+    await fsp.writeFile(at('notes', '.~gitedit-1234.tmp'), 'temp');
+    tree.fn(null, [{ path: at('notes'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'notes/a.md'));
+    expect(subs).toHaveLength(1);
+
+    // What inotify reports for `mkdir -p docs/guide/images` plus files written at once: only `docs`.
+    await fsp.mkdir(at('docs', 'guide', 'images'), { recursive: true });
+    await fsp.mkdir(at('docs', 'node_modules', 'pkg'), { recursive: true });
+    await fsp.mkdir(at('docs', 'private'));
+    await fsp.writeFile(at('docs', 'README.md'), '# Docs');
+    await fsp.writeFile(at('docs', 'guide', 'README.md'), '# Guide');
+    await fsp.writeFile(at('docs', 'node_modules', 'pkg', 'index.js'), 'x');
+    await fsp.writeFile(at('docs', 'private', 'secret.md'), 'x');
+    tree.fn(null, [{ path: at('docs'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'docs/guide/README.md'));
+    expect(
+      paths()
+        .filter((p) => p.startsWith('create docs'))
+        .sort(),
+    ).toEqual(['create docs', 'create docs/README.md', 'create docs/guide', 'create docs/guide/README.md', 'create docs/guide/images']);
+    // The cover watches all of `docs`, with the ignore entries that also hold below it.
+    expect(subs).toHaveLength(2);
+    const cover = subs[1]!;
+    expect(cover.dir).toBe(at('docs'));
+    expect(cover.ignore).toEqual(['**/node_modules/**', 'private', '**/.~gitedit-*.tmp']);
+
+    // The cover reports what happens in `docs`; for a while the tree's own report of it is taken too (both collapse).
+    cover.fn(null, [{ path: at('docs', 'guide', 'images', 'logo.svg'), type: 'create' }]);
+    tree.fn(null, [{ path: at('docs', 'README.md'), type: 'update' }]);
+    await waitFor(() => c.has('create', 'docs/guide/images/logo.svg') && c.has('update', 'docs/README.md'));
+    // Once the cover took over, the tree's events below `docs` are dropped: no change arrives twice.
+    const later = Date.now() + 2000;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      const before = c.events().length;
+      tree.fn(null, [
+        { path: at('docs', 'guide', 'README.md'), type: 'update' },
+        { path: at('top.md'), type: 'create' },
+      ]);
+      cover.fn(null, [{ path: at('docs', 'guide', 'README.md'), type: 'update' }]);
+      // Ignored below the cover although its native ignore does not hold `drafts/**` (relative to the root).
+      cover.fn(null, [{ path: at('docs', 'node_modules', 'pkg', 'b.js'), type: 'create' }]);
+      await waitFor(() => c.has('create', 'top.md'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(c.events().slice(before)).toEqual([
+        { type: 'create', path: 'top.md' },
+        { type: 'update', path: 'docs/guide/README.md' },
+      ]);
+
+      // Renamed away: the cover ends, and what it still reports under the old name is dropped.
+      tree.fn(null, [
+        { path: at('docs'), type: 'delete' },
+        { path: at('manual'), type: 'create' },
+      ]);
+      await waitFor(() => cover.closed);
+      cover.fn(null, [{ path: at('docs', 'guide', 'README.md'), type: 'delete' }]);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(c.has('delete', 'docs/guide/README.md')).toBe(false);
+      expect(c.has('delete', 'docs')).toBe(true);
+    } finally {
+      now.mockRestore();
+    }
+    expect(c.has('overflow')).toBe(false);
+  });
+
+  it('a new folder (recursive OS watch): reports what is in it, without a cover', async () => {
+    const subscribed: string[] = [];
+    let treeFn: Parameters<WatchBackend['subscribe']>[1] | null = null;
+    const backend: WatchBackend = {
+      subscribe: async (d, fn) => {
+        subscribed.push(d);
+        treeFn ??= fn;
+        return { unsubscribe: async () => {} };
+      },
+    };
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(nodePath.join(root, 'docs', 'guide', 'drafts'), { recursive: true });
+    await fsp.writeFile(nodePath.join(root, 'docs', 'guide', 'README.md'), '# Guide');
+    await fsp.writeFile(nodePath.join(root, 'docs', 'guide', 'drafts', 'x.md'), 'x');
+    const real = await fsp.realpath(root);
+    const c = collector();
+    const watcher = createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'list' });
+    handles.push(await watcher.watch({ ignore: ['docs/guide/drafts'], gitDir: false }, c.cb));
+    // A folder moved in arrives as one event (Windows, macOS).
+    treeFn!(null, [{ path: nodePath.join(real, 'docs'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'docs/guide/README.md'));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(c.events()).toEqual([
+      { type: 'create', path: 'docs' },
+      { type: 'create', path: 'docs/guide' },
+      { type: 'create', path: 'docs/guide/README.md' },
+    ]);
+    expect(subscribed).toEqual([real]);
+  });
+
+  it('a new folder (inotify): a cover ends with the watch', async () => {
+    const closed: string[] = [];
+    let treeFn: Parameters<WatchBackend['subscribe']>[1] | null = null;
+    const backend: WatchBackend = {
+      subscribe: async (d, fn) => {
+        treeFn ??= fn;
+        return { unsubscribe: async () => void closed.push(d) };
+      },
+    };
+    const root = nodePath.join(dir, 'ws');
+    await fsp.mkdir(nodePath.join(root, 'a', 'b'), { recursive: true });
+    const real = await fsp.realpath(root);
+    const c = collector();
+    const h = await createNodeWatcher(root, { backend, batchMs: 5, scanNewFolders: 'cover' }).watch({ ignore: [], gitDir: false }, c.cb);
+    treeFn!(null, [{ path: nodePath.join(real, 'a'), type: 'create' }]);
+    await waitFor(() => c.has('create', 'a/b'));
+    await h.close();
+    expect(closed.sort()).toEqual([real, nodePath.join(real, 'a')].sort());
   });
 
   it('names the OS backend, so @parcel/watcher never probes for Watchman (a console window on Windows)', async () => {
