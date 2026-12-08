@@ -66,10 +66,12 @@ lives in the workspace worker, next to the link index, which parses every page a
   Only then, so a word that occurs is never widened.
 - **Kept between sessions.** The workspace worker writes every indexed page (the `FullTextDocument` and the blob oid
   its text came from) to app data `repo/<RepoId>/search-index` after the cold index, 30 s after a change that came
-  with an oid (a checkout or pull; typing does not rewrite it) and on close. The next open loads it before the first
-  search and reads again only the pages whose oid differs from the listing or that are dirty. The pages are stored,
-  not the postings: loading re-tokenizes them but needs no file reads and no Markdown parsing, and the format does
-  not depend on the index's internals. A version number drops older snapshots when
-  `searchDocument` changes; above 64 MB of text nothing is kept. Removing the repository from Recent deletes it.
+  with an oid (a checkout or pull; typing does not rewrite it; never while a sync runs, it saves when it ends) and when
+  the repository closes. A page gets the listing's oid only when the bytes read hash to it. The next open loads it
+  before the first search and reads again only the pages whose oid differs from the listing or that are dirty. The
+  pages are stored, not the postings: loading re-tokenizes them but needs no file reads and no Markdown parsing, and
+  the format does not depend on the index's internals. Each snapshot carries the worker's `searchDocument` of a fixed page: when that
+  output changes, older snapshots are dropped. Above 32 M characters of text nothing is kept (the host reads it as one
+  JSON file). Removing the repository from Recent deletes it.
 - FTS5 stays the way out if the index ever has to outgrow memory.
 

@@ -10,7 +10,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
-import { createWorkspaceWorkerApi } from '../../src/workers/workspaceCore';
+import { createWorkspaceWorkerApi, defaultPorts } from '../../src/workers/workspaceCore';
 import { FULL_TEXT_SNAPSHOT_VERSION, fullTextSnapshotKey, readSnapshot, snapshotPage, type FullTextSnapshot } from '../../src/workers/fullTextSnapshot';
 import { createMemoryHost, eventually, REPO_ID, ROOT, type MemoryHost } from './harness';
 
@@ -50,8 +50,11 @@ afterEach(() => {
   disposers = [];
 });
 
-/** One session of the worker over `host` (counting `upserts` from zero). */
-async function session(host: MemoryHost) {
+/**
+ * One session of the worker over `host` (counting `upserts` from zero). `onReadMany` may change what the sync's reads
+ * return (a page edited between the listing and the read).
+ */
+async function session(host: MemoryHost, onReadMany?: (paths: readonly RelPath[], bytes: Map<RelPath, Uint8Array>) => void) {
   upserts.length = 0;
   const errors: unknown[] = [];
   const api = createWorkspaceWorkerApi({
@@ -59,6 +62,19 @@ async function session(host: MemoryHost) {
     host: host.connect(),
     watch: { debounceMs: 10, maxWaitMs: 40 },
     onError: (err) => void errors.push(err),
+    ...(onReadMany
+      ? {
+          createPorts: (h, info) => {
+            const ports = defaultPorts(h, info);
+            const readMany: typeof ports.fs.readMany = async (paths, o) => {
+              const bytes = new Map(await ports.fs.readMany(paths, o));
+              onReadMany(paths, bytes);
+              return bytes;
+            };
+            return { ...ports, fs: { ...ports.fs, readMany } };
+          },
+        }
+      : {}),
   });
   disposers.push(() => api.dispose());
   await api.registerRepository({ repoId: REPO_ID, rootPath: ROOT, fsCaps: host.fs.caps, gitCaps: host.git.caps });
@@ -77,7 +93,7 @@ describe('full-text index kept between sessions (F36)', () => {
     await eventually(() => expect(stored(host)?.pages.length).toBe(4));
     const snap = stored(host)!;
     expect(snap.v).toBe(FULL_TEXT_SNAPSHOT_VERSION);
-    const pages = readSnapshot(snap, snap.key)!;
+    const pages = readSnapshot(snap, snap.key, snap.probe)!;
     const guide = pages.find((p) => p.doc.path === 'docs/guide.md')!;
     expect(guide.oid).toMatch(/^[0-9a-f]{40}$/);
     expect(guide.doc.text).toContain('quuxinstaller');
@@ -111,31 +127,60 @@ describe('full-text index kept between sessions (F36)', () => {
     expect(await next.search('Haus')).toEqual([]);
     // The committed change is in the new snapshot; the dirty page keeps no oid there.
     await eventually(() => {
-      const pages = readSnapshot(stored(host), stored(host)!.key)!;
+      const pages = readSnapshot(stored(host), stored(host)!.key, stored(host)!.probe)!;
       expect(pages.find((p) => p.doc.path === 'docs/notes/today.md')!.doc.text).toContain('Straßen');
     });
     expect(next.errors).toEqual([]);
   });
 
-  it('ignores a snapshot of another docs root or format version', async () => {
+  it('ignores a snapshot of another docs root, format version or page extraction', async () => {
     const host = await createMemoryHost(FILES);
-    const page = snapshotPage({ path: 'docs/ghost.md', title: 'Ghost', text: 'Ghostword' }, null);
-    host.appData.values.set(KEY, { v: FULL_TEXT_SNAPSHOT_VERSION, key: 'elsewhere', pages: [page] });
+    const first = await session(host);
+    await first.api.idle();
+    await eventually(() => expect(stored(host)?.pages.length).toBe(4));
+    await first.api.close();
+    const good = stored(host)!;
+    const ghost = snapshotPage({ path: 'docs/ghost.md', title: 'Ghost', text: 'Ghostword' }, null);
+    for (const bad of [
+      { ...good, key: 'elsewhere', pages: [ghost] },
+      { ...good, v: FULL_TEXT_SNAPSHOT_VERSION + 1, pages: [ghost] },
+      { ...good, probe: 'older searchDocument', pages: [ghost] },
+    ]) {
+      host.appData.values.set(KEY, bad);
+      const s = await session(host);
+      await s.api.idle();
+      expect(await s.search('ghostword')).toEqual([]);
+      expect(counted()).toEqual({ 'docs/README.md': 1, 'docs/guide.md': 1, 'docs/notes/today.md': 1, 'docs/setup.md': 1 });
+      await s.api.close();
+    }
+    // The same snapshot with a ghost page is taken as it is (the sync then drops the page, which is not in the repository).
+    host.appData.values.set(KEY, { ...good, pages: [...good.pages, ghost] });
     const s = await session(host);
+    expect(await s.search('ghostword')).toEqual(['docs/ghost.md']);
     await s.api.idle();
     expect(await s.search('ghostword')).toEqual([]);
-    expect(counted()).toEqual({ 'docs/README.md': 1, 'docs/guide.md': 1, 'docs/notes/today.md': 1, 'docs/setup.md': 1 });
+  });
 
-    const old = await createMemoryHost(FILES);
-    old.appData.values.set(KEY, { ...stored(host)!, v: FULL_TEXT_SNAPSHOT_VERSION + 1, pages: [page] });
-    const t = await session(old);
-    await t.api.idle();
-    expect(await t.search('ghostword')).toEqual([]);
+  it('keeps no oid for a page whose text changed after the listing was taken', async () => {
+    const host = await createMemoryHost(FILES);
+    const s = await session(host, (paths, bytes) => {
+      // The guide is edited between the listing and the sync's read.
+      if (paths.includes('docs/guide.md')) bytes.set('docs/guide.md', new TextEncoder().encode('# Guide\n\nEdited meanwhile.\n'));
+    });
+    await s.api.idle();
+    expect(await s.search('meanwhile')).toEqual(['docs/guide.md']);
+    await eventually(() => expect(stored(host)?.pages.length).toBe(4));
+    const pages = readSnapshot(stored(host), stored(host)!.key, stored(host)!.probe)!;
+    expect(pages.find((p) => p.doc.path === 'docs/guide.md')!.oid).toBeNull();
+    expect(pages.find((p) => p.doc.path === 'docs/setup.md')!.oid).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it('reads damaged snapshots as missing', () => {
-    expect(readSnapshot(undefined, 'k')).toBeNull();
-    expect(readSnapshot({ v: FULL_TEXT_SNAPSHOT_VERSION, key: 'k', pages: [['a.md', null, 'A']] }, 'k')).toBeNull();
-    expect(readSnapshot({ v: FULL_TEXT_SNAPSHOT_VERSION, key: 'k', pages: [] }, 'k')).toEqual([]);
+    const v = FULL_TEXT_SNAPSHOT_VERSION;
+    expect(readSnapshot(undefined, 'k', 'p')).toBeNull();
+    expect(readSnapshot({ v, probe: 'p', key: 'k', pages: [['a.md', null, 'A']] }, 'k', 'p')).toBeNull();
+    expect(readSnapshot({ v, probe: 'p', key: 'k', pages: [['a.md', null, 'A', 'x', [[5, 'H', 'h']], [], null, null]] }, 'k', 'p')).toBeNull();
+    expect(readSnapshot({ v, probe: 'p', key: 'k', pages: [] }, 'k', 'p')).toEqual([]);
+    expect(readSnapshot({ v, probe: 'old', key: 'k', pages: [] }, 'k', 'p')).toBeNull();
   });
 });

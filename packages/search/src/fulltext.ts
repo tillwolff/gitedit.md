@@ -122,7 +122,7 @@ export interface FullTextFacets {
 export interface FullTextQueryOptions {
   /** Hits to return (default 50). */
   readonly limit?: number;
-  /** Languages of pages without a `lang` (BCP 47 tags; default English): their stemmers group word forms. */
+  /** Languages of pages without a `lang` (BCP 47 tags; absent or empty: English): their stemmers group word forms. */
   readonly languages?: readonly string[];
   readonly signal?: AbortSignal;
 }
@@ -661,7 +661,7 @@ export function createFullTextIndex(): FullTextIndex {
 
   const query = (raw: string, filters: SearchFilters = {}, o: FullTextQueryOptions = {}): FullTextResults => {
     const limit = Math.max(0, o.limit ?? FULL_TEXT_DEFAULTS.limit);
-    defaultMask = languageMask(o.languages ?? FULL_TEXT_DEFAULTS.languages);
+    defaultMask = languageMask(o.languages?.length ? o.languages : FULL_TEXT_DEFAULTS.languages);
     const f = normalizeFilters(filters);
     const parsed = parseFullTextQuery(raw);
     const hasFilters = f.path !== '' || f.tags.size > 0 || f.status.size > 0;

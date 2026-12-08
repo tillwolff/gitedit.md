@@ -8,10 +8,16 @@ import type { FullTextDocument, FullTextHeading } from '@gitedit/search';
  * had none (changed in the working tree), so the first search after a start answers at once.
  */
 
-/** Bump when `searchDocument`'s output changes: older snapshots are then dropped and the index is built anew. */
+/**
+ * Bump when the snapshot's format changes. A change of `searchDocument`'s output drops older snapshots by itself: each
+ * carries `probe`, the worker's `searchDocument` of a fixed page, which has to match.
+ */
 export const FULL_TEXT_SNAPSHOT_VERSION = 1;
-/** Pages larger in total are not kept (the index is rebuilt each time, as before): about 64 MB of text. */
-export const FULL_TEXT_SNAPSHOT_MAX_CHARS = 64 * 1024 * 1024;
+/**
+ * Pages larger in total are not kept (the index is rebuilt each time, as before): 32 M characters of text. The host
+ * reads and writes the snapshot as one JSON file, so a much larger one would hold up its other calls.
+ */
+export const FULL_TEXT_SNAPSHOT_MAX_CHARS = 32 * 1024 * 1024;
 
 export const fullTextSnapshotKey = (repoId: RepoId | string) => `repo/${repoId}/search-index`;
 
@@ -29,6 +35,8 @@ export type SnapshotPage = readonly [
 
 export interface FullTextSnapshot {
   readonly v: number;
+  /** `searchDocument` of a fixed page, as JSON (see {@link FULL_TEXT_SNAPSHOT_VERSION}). */
+  readonly probe: string;
   /** The tree filter and title source the pages were indexed with (`fullTextKeyOf` in the worker). */
   readonly key: string;
   readonly pages: readonly SnapshotPage[];
@@ -47,11 +55,11 @@ export function snapshotPage(doc: FullTextDocument, oid: string | null): Snapsho
   ];
 }
 
-/** The pages of a stored snapshot, or `null` when it is missing, of another version or key, or damaged. */
-export function readSnapshot(value: unknown, key: string): { readonly doc: FullTextDocument; readonly oid: string | null }[] | null {
+/** The pages of a stored snapshot, or `null` when it is missing, of another version, probe or key, or damaged. */
+export function readSnapshot(value: unknown, key: string, probe: string): { readonly doc: FullTextDocument; readonly oid: string | null }[] | null {
   if (typeof value !== 'object' || value === null) return null;
   const s = value as Partial<FullTextSnapshot>;
-  if (s.v !== FULL_TEXT_SNAPSHOT_VERSION || s.key !== key || !Array.isArray(s.pages)) return null;
+  if (s.v !== FULL_TEXT_SNAPSHOT_VERSION || s.probe !== probe || s.key !== key || !Array.isArray(s.pages)) return null;
   const out: { doc: FullTextDocument; oid: string | null }[] = [];
   for (const p of s.pages as unknown[]) {
     if (!Array.isArray(p) || p.length !== 8) return null;
@@ -63,6 +71,7 @@ export function readSnapshot(value: unknown, key: string): { readonly doc: FullT
     const hs: FullTextHeading[] = [];
     for (const h of headings as unknown[]) {
       if (!Array.isArray(h) || typeof h[0] !== 'number' || typeof h[1] !== 'string' || typeof h[2] !== 'string') return null;
+      if (!Number.isInteger(h[0]) || h[0] < 0 || h[0] > text.length) return null;
       hs.push({ offset: h[0], text: h[1], anchor: h[2] });
     }
     out.push({ doc: { path, title, text, headings: hs, tags: tags as string[], status, lang: lang as string | string[] | null }, oid });

@@ -66,7 +66,7 @@ export function searchDocument(
     headings,
     tags: tagsOf(data?.['tags']),
     status: typeof data?.['status'] === 'string' ? data['status'] : null,
-    lang: langOf(data?.['lang'] ?? data?.['language']),
+    lang: langOf(data?.['lang']) ?? langOf(data?.['language']),
   };
 }
 
