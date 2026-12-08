@@ -50,6 +50,63 @@ test('a link to a PDF opens the File screen, and pdf.js draws its pages', async 
   expect(errors).toEqual([]);
 });
 
+test('the text of a PDF can be selected and found (F37)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`/${SEARCH}#/file?path=${encodeURIComponent(`${ASSETS}/q3-report.pdf`)}`);
+  await expect(page.getByRole('toolbar', { name: 'PDF' })).toContainText('2 pages', FIRST_LOAD);
+  // pdf.js's text layer lies over the canvas: the words are there, transparent, and can be selected.
+  const text = page.getByTestId('file-pdf-text').first();
+  const line = text.getByText('Revenue grew 11% over Q2.');
+  await expect(line).toHaveCount(1);
+  await expect(line).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
+  await line.dblclick({ position: { x: 8, y: 4 } });
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('Revenue');
+  // Mod+F goes to the find field; typing finds every match on every page and highlights them.
+  await page.keyboard.press('ControlOrMeta+f');
+  const find = page.getByRole('searchbox', { name: 'Find in PDF' });
+  await expect(find).toBeFocused();
+  await find.fill('ON');
+  const count = page.getByTestId('file-pdf-find-count');
+  await expect(count).toHaveText('1 of 3');
+  const sizes = () =>
+    page.evaluate(() => {
+      const h = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights;
+      return [h.get('ge-pdf-match')?.size ?? 0, h.get('ge-pdf-match-current')?.size ?? 0, h.get('ge-pdf-match-current')?.values().next().value?.toString()];
+    });
+  await expect.poll(sizes).toEqual([2, 1, 'on']);
+  await find.press('Enter');
+  await expect(count).toHaveText('2 of 3');
+  await find.press('Enter');
+  await expect(count).toHaveText('3 of 3');
+  // The third match is on the second page ("region").
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('ge-pdf-match-current')?.values().next().value?.startContainer
+            .parentElement?.textContent,
+      ),
+    )
+    .toBe('Numbers by team and region.');
+  await find.press('Shift+Enter');
+  await expect(count).toHaveText('2 of 3');
+  await page.getByRole('button', { name: 'Next match' }).click();
+  await page.getByRole('button', { name: 'Next match' }).click();
+  await expect(count).toHaveText('1 of 3');
+  await find.fill('revenue grew 11%   over');
+  await expect(count).toHaveText('1 of 1');
+  await find.fill('nowhere in this file');
+  await expect(count).toHaveText('No results');
+  await expect(page.getByRole('button', { name: 'Next match' })).toBeDisabled();
+  // A zoom lays the text out again over the bigger page.
+  await find.fill('');
+  const before = await line.boundingBox();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(async () => (await line.boundingBox())!.width).toBeGreaterThan(before!.width);
+  expect(errors).toEqual([]);
+});
+
 test('Word and PowerPoint files show in the viewer frame, and an unchanged file shows again without rendering', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

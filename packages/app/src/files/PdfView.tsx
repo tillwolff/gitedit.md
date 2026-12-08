@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { IconButton, Spinner } from '@gitedit/ui';
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { IconButton, SearchField, Spinner } from '@gitedit/ui';
 import { isAbortError } from '@gitedit/platform';
-import { openPdf, PDF_WORKER_URL, type PdfDocument, type PdfPage } from '@gitedit/preview/dom';
+import { findInText, type PdfTextMatch } from '@gitedit/preview';
+import { openPdf, PDF_WORKER_URL, type PdfDocument, type PdfPage, type PdfTextLayer } from '@gitedit/preview/dom';
+import { useCommand } from '../shell/CommandLayer';
 import { trustedWorkerUrl } from '../lib/trusted';
 import { describeError } from '../services/errors';
 import { plural } from '../services/format';
@@ -14,17 +16,47 @@ type Zoom = 'fit' | (typeof ZOOMS)[number];
 /** Gap around and between the pages. */
 const PAD = 24;
 
+/** How long typing pauses before the PDF is searched. */
+const SEARCH_DELAY_MS = 150;
+
+/** More matches than this are not counted on (search stops, the count says "10000+"). */
+export const PDF_MATCH_LIMIT = 10_000;
+
+/** Highlight names of the matches (`::highlight(...)` in files.css). */
+const HIGHLIGHT_MATCH = 'ge-pdf-match';
+const HIGHLIGHT_CURRENT = 'ge-pdf-match-current';
+
+/** A finished search of one document's pages. */
+interface SearchResult {
+  readonly pages: readonly PdfPage[];
+  readonly query: string;
+  readonly matches: readonly PdfTextMatch[];
+  /** More than {@link PDF_MATCH_LIMIT} matches: only that many are kept. */
+  readonly capped: boolean;
+}
+
 /**
  * A PDF drawn with pdf.js (FR-ASSET-12, D-40): every page as a canvas, drawn when it scrolls into view and again
- * after a zoom, in pdf.js's own worker (its URL through the `gitedit-worker` Trusted Types policy). The bytes come from
- * the FileService: a PDF file, or a Word document or presentation it typeset. `page` (the File screen) has a toolbar
- * with the page count and the zoom; `pane` (a side of a diff or a merge) always fits its width.
+ * after a zoom, in pdf.js's own worker (its URL through the `gitedit-worker` Trusted Types policy), with pdf.js's text
+ * layer over it so the text can be selected and copied (F37). The bytes come from the FileService: a PDF file, or a
+ * Word document or presentation it typeset. `page` (the File screen) has a toolbar with the page count, find (Mod+F:
+ * every match highlighted with the CSS Custom Highlight API, Enter / Shift+Enter go through them) and the zoom; `pane`
+ * (a side of a diff or a merge) always fits its width.
  */
 export function PdfView({ data, variant, label }: { readonly data: Uint8Array; readonly variant: 'page' | 'pane'; readonly label: string }) {
   const [state, setState] = useState<{ readonly doc: PdfDocument; readonly pages: readonly PdfPage[] } | { readonly error: unknown } | null>(null);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [width, setWidth] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [current, setCurrent] = useState(0);
+  /** The text layers laid out so far, by page index. */
+  const [layers, setLayers] = useState<ReadonlyMap<number, PdfTextLayer>>(() => new Map());
+  const pageEls = useRef(new Map<number, HTMLElement>());
+  /** The current match should be scrolled into view (once its page has its text layer). */
+  const reveal = useRef(false);
+  const findBox = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -59,6 +91,105 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
   }, []);
 
   const pages = state && 'pages' in state ? state.pages : null;
+
+  const q = query.trim();
+  /** `null`: nothing to find; `matches: null`: still searching. */
+  const search = q === '' || !pages ? null : result?.pages === pages && result.query === q ? result : { query: q, matches: null, capped: false };
+
+  // Search every page's text (fetched from pdf.js's worker once per page) a moment after typing stops.
+  useEffect(() => {
+    if (!pages || q === '') return;
+    const ac = new AbortController();
+    const timer = setTimeout(() => {
+      void (async () => {
+        const found: PdfTextMatch[] = [];
+        for (const [i, p] of pages.entries()) {
+          // A page whose text cannot be read is searched as empty; the rest still counts.
+          const text = await p.text().catch(() => null);
+          if (ac.signal.aborted) return;
+          if (!text) continue;
+          for (const m of findInText(text.text, q, PDF_MATCH_LIMIT + 1 - found.length)) found.push({ page: i, ...m });
+          if (found.length > PDF_MATCH_LIMIT) break;
+        }
+        const capped = found.length > PDF_MATCH_LIMIT;
+        setResult({ pages, query: q, matches: capped ? found.slice(0, PDF_MATCH_LIMIT) : found, capped });
+        setCurrent(0);
+        reveal.current = true;
+      })();
+    }, SEARCH_DELAY_MS);
+    return () => {
+      ac.abort();
+      clearTimeout(timer);
+    };
+  }, [q, pages]);
+
+  const matches = search?.matches ?? null;
+
+  // Every match on a page with a text layer highlighted, the current one stronger (no change to the DOM).
+  useEffect(() => {
+    const registry = highlights();
+    if (!registry || !matches || matches.length === 0) return;
+    const all = new Highlight();
+    const now = new Highlight();
+    for (const [i, m] of matches.entries()) {
+      const range = layers.get(m.page)?.range(m.from, m.to);
+      if (range) (i === current ? now : all).add(range);
+    }
+    registry.set(HIGHLIGHT_MATCH, all);
+    registry.set(HIGHLIGHT_CURRENT, now);
+    return () => {
+      registry.delete(HIGHLIGHT_MATCH);
+      registry.delete(HIGHLIGHT_CURRENT);
+    };
+  }, [matches, current, layers]);
+
+  // Bring the current match into view: its page first, then (once the page's text is laid out) its line.
+  useEffect(() => {
+    const m = matches?.[current];
+    if (!reveal.current || !m) return;
+    const el = layers.get(m.page)?.elementAt(m.from);
+    if (el) {
+      reveal.current = false;
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    } else pageEls.current.get(m.page)?.scrollIntoView({ block: 'center', inline: 'nearest' });
+  }, [matches, current, layers]);
+
+  const go = (dir: 1 | -1) => {
+    if (!matches || matches.length === 0) return;
+    setCurrent((c) => (c + dir + matches.length) % matches.length);
+    reveal.current = true;
+  };
+  const onFindKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    go(e.shiftKey ? -1 : 1);
+  };
+  const focusFind = () => {
+    const input = findBox.current?.querySelector('input');
+    input?.focus();
+    input?.select();
+  };
+  useCommand({ id: 'file.findInPdf', title: 'Find in PDF', keys: ['Mod+F'], enabled: () => variant === 'page' && pages !== null, run: focusFind });
+  const onTextLayer = (index: number, layer: PdfTextLayer | null) =>
+    setLayers((now) => {
+      const next = new Map(now);
+      if (layer) next.set(index, layer);
+      else next.delete(index);
+      return next;
+    });
+  const onPageEl = (index: number, el: HTMLElement | null) => {
+    if (el) pageEls.current.set(index, el);
+    else pageEls.current.delete(index);
+  };
+  const count =
+    search === null
+      ? ''
+      : matches === null
+        ? 'Searching…'
+        : matches.length === 0
+          ? 'No results'
+          : `${current + 1} of ${matches.length}${search.capped ? '+' : ''}`;
+
   const widest = pages ? Math.max(...pages.map((p) => p.width)) : 0;
   const fitScale = widest > 0 && width > 0 ? Math.max(0.2, (width - 2 * PAD) / widest) : 1;
   const scale = zoom === 'fit' ? Math.min(fitScale, variant === 'pane' ? 2 : 3) : zoom;
@@ -74,6 +205,31 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
         <div className="ge-fp-toolbar" role="toolbar" aria-label="PDF">
           <span className="ge-fp-toolbar__info">{plural(pages.length, 'page')}</span>
           <span className="ge-grow" />
+          <span ref={findBox} className="ge-fp-find" role="search" aria-label="Find in PDF">
+            <SearchField variant="compact" label="Find in PDF" placeholder="Find in PDF" width={220} value={query} onChange={setQuery} onKeyDown={onFindKey} />
+            <span className="ge-fp-find__count" aria-live="polite" data-testid="file-pdf-find-count">
+              {count}
+            </span>
+            <IconButton
+              icon="arrow-up"
+              size={28}
+              iconSize={14}
+              label="Previous match"
+              hint="Press to go to the previous match (Shift Enter)"
+              isDisabled={!matches || matches.length === 0}
+              onPress={() => go(-1)}
+            />
+            <IconButton
+              icon="arrow-down"
+              size={28}
+              iconSize={14}
+              label="Next match"
+              hint="Press to go to the next match (Enter)"
+              isDisabled={!matches || matches.length === 0}
+              onPress={() => go(1)}
+            />
+          </span>
+          <span className="ge-fp-toolbar__sep" aria-hidden="true" />
           <IconButton icon="minus" size={28} iconSize={14} appearance="bordered" label="Zoom out" hint="Press to zoom out" onPress={() => step(-1)} />
           <span className="ge-fp-toolbar__zoom" aria-live="polite">
             {zoom === 'fit' ? 'Fit width' : `${Math.round(zoom * 100)}%`}
@@ -102,28 +258,54 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
             {describeError(state.error).message}
           </p>
         ) : (
-          state.pages.map((p, i) => <PdfPageCanvas key={i} page={p} number={i + 1} scale={scale} root={box} />)
+          state.pages.map((p, i) => (
+            <PdfPageCanvas
+              key={i}
+              page={p}
+              number={i + 1}
+              scale={scale}
+              root={box}
+              onTextLayer={(layer) => onTextLayer(i, layer)}
+              onElement={(el) => onPageEl(i, el)}
+            />
+          ))
         )}
       </div>
     </div>
   );
 }
 
-/** One page: its size right away, drawn once it comes near the view (and again when the scale changes). */
+/**
+ * One page: its size right away, drawn once it comes near the view (and again when the scale changes), its text laid
+ * out over the canvas once (and again for another scale).
+ */
 function PdfPageCanvas({
   page,
   number,
   scale,
   root,
+  onTextLayer,
+  onElement,
 }: {
   readonly page: PdfPage;
   readonly number: number;
   readonly scale: number;
   readonly root: RefObject<HTMLDivElement | null>;
+  readonly onTextLayer: (layer: PdfTextLayer | null) => void;
+  readonly onElement: (el: HTMLElement | null) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const textBox = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [failed, setFailed] = useState(false);
+  const layer = useRef<PdfTextLayer | null>(null);
+  /** The scale the text layer should have (read when it is created). */
+  const latestScale = useRef(scale);
+  const notify = useRef(onTextLayer);
+  useEffect(() => {
+    latestScale.current = scale;
+    notify.current = onTextLayer;
+  });
 
   useEffect(() => {
     const el = canvas.current;
@@ -150,12 +332,56 @@ function PdfPageCanvas({
     return () => ac.abort();
   }, [page, scale, visible]);
 
+  // The text layer: laid out once the page is near the view, kept while the page lives.
+  useEffect(() => {
+    const el = textBox.current;
+    if (!el || !visible) return;
+    const ac = new AbortController();
+    let made: PdfTextLayer | null = null;
+    const at = latestScale.current;
+    page.renderText(el, at, ac.signal).then(
+      (l) => {
+        made = l;
+        if (latestScale.current !== at) l.update(latestScale.current);
+        layer.current = l;
+        notify.current(l);
+      },
+      () => {
+        // Without its text the page still shows; it just cannot be selected or searched visibly.
+      },
+    );
+    return () => {
+      ac.abort();
+      if (made) {
+        made.destroy();
+        layer.current = null;
+        notify.current(null);
+      }
+    };
+  }, [page, visible]);
+
+  useEffect(() => {
+    layer.current?.update(scale);
+  }, [scale]);
+
   const w = Math.floor(page.width * scale);
   const h = Math.floor(page.height * scale);
   return (
-    <div className="ge-fp-pdf__page" style={{ width: w, height: h }} data-testid="file-pdf-page">
+    <div ref={onElement} className="ge-fp-pdf__page" style={{ width: w, height: h }} data-testid="file-pdf-page">
       <canvas ref={canvas} aria-label={`Page ${number}`} role="img" style={{ width: w, height: h }} />
+      <div ref={textBox} className="ge-fp-pdf__text" data-testid="file-pdf-text" />
       {failed ? <span className="ge-fp-pdf__failed">This page could not be drawn.</span> : null}
     </div>
   );
+}
+
+interface HighlightRegistry {
+  set(name: string, highlight: Highlight): unknown;
+  delete(name: string): boolean;
+}
+
+/** The CSS Custom Highlight API's registry (Chromium/Electron), or `null` (happy-dom): then nothing is highlighted. */
+function highlights(): HighlightRegistry | null {
+  const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
+  return css?.highlights && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? css.highlights : null;
 }

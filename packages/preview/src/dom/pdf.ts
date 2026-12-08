@@ -1,11 +1,13 @@
 import { GitEditError, throwIfAborted } from '@gitedit/platform';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { pdfPageText, runAt, type PdfPageText } from '../pdfText';
 
 /**
  * PDF pages on a canvas with pdf.js (FR-ASSET-12, D-40). The renderer draws the pages itself instead of Chromium's
  * PDF viewer: the app's CSP allows no plugins and no frames for repository files (`object-src 'none'`), and pdf.js
- * needs no `eval` and writes no HTML (Trusted Types stay enforced). Only the canvas layer is drawn: no text layer,
- * annotations, forms or scripts of the PDF.
+ * needs no `eval` and writes no HTML (Trusted Types stay enforced). The canvas layer is drawn, and over it pdf.js's
+ * text layer (F37): the page's text as invisible, selectable elements, built with `createElement` and `textContent`
+ * only. No annotations, forms or scripts of the PDF.
  *
  * pdf.js parses in a worker of its own; the app creates it ({@link PdfOptions.createWorker}) so its URL goes through
  * the app's `gitedit-worker` Trusted Types policy. pdf.js itself is loaded on first use (its own chunk).
@@ -29,6 +31,25 @@ export interface PdfPage {
    * render, the view closing) rejects with `CANCELLED`.
    */
   render(canvas: HTMLCanvasElement, scale: number, signal?: AbortSignal): Promise<void>;
+  /** The page's text for search (fetched from the worker once, shared with {@link renderText}). */
+  text(): Promise<PdfPageText>;
+  /**
+   * Lays the page's text into `container` (placed over the canvas, class `ge-pdf-text`), invisible but selectable,
+   * at `scale`. Cancelling rejects with `CANCELLED`.
+   */
+  renderText(container: HTMLElement, scale: number, signal?: AbortSignal): Promise<PdfTextLayer>;
+}
+
+/** A page's text layer ({@link PdfPage.renderText}). */
+export interface PdfTextLayer {
+  /** Lays the text out again for another scale (after a zoom). */
+  update(scale: number): void;
+  /** A DOM range over `[from, to)` of the page's {@link PdfPage.text}, or `null` when the layer does not hold it. */
+  range(from: number, to: number): Range | null;
+  /** The element of the run that holds `offset` (to scroll a match into view). */
+  elementAt(offset: number): HTMLElement | null;
+  /** Stops the layout and empties the container. */
+  destroy(): void;
 }
 
 export interface PdfDocument {
@@ -39,6 +60,8 @@ export interface PdfDocument {
 }
 
 type PdfJs = typeof import('pdfjs-dist');
+type TextContent = import('pdfjs-dist/types/src/display/api').TextContent;
+type TextItem = import('pdfjs-dist/types/src/display/api').TextItem;
 let pdfjs: Promise<PdfJs> | undefined;
 const loadPdfJs = () => (pdfjs ??= import('pdfjs-dist'));
 
@@ -72,9 +95,75 @@ export async function openPdf(data: Uint8Array, o: PdfOptions): Promise<PdfDocum
     async page(number) {
       const p = await doc.getPage(number);
       const base = p.getViewport({ scale: 1 });
+      // One fetch of the text content serves search and the text layer. Runs only: no marked content.
+      let content: Promise<{ runs: TextContent; text: PdfPageText }> | undefined;
+      const contentOf = () =>
+        (content ??= p.getTextContent().then((c) => {
+          const items = c.items.filter((i): i is TextItem => 'str' in i);
+          return { runs: { ...c, items }, text: pdfPageText(items) };
+        }));
       return {
         width: base.width,
         height: base.height,
+        text: async () => (await contentOf()).text,
+        async renderText(container, scale, signal) {
+          throwIfAborted(signal);
+          const { runs, text } = await contentOf();
+          throwIfAborted(signal);
+          container.replaceChildren();
+          container.classList.add('ge-pdf-text');
+          const setScale = (s: number) => {
+            // pdf.js sizes the layer and its fonts from this variable (its viewer sets it on the page).
+            container.style.setProperty('--total-scale-factor', String(s * base.userUnit));
+            container.style.setProperty('--scale-round-x', '1px');
+            container.style.setProperty('--scale-round-y', '1px');
+          };
+          setScale(scale);
+          const layer = new lib.TextLayer({ textContentSource: runs, container, viewport: p.getViewport({ scale }) });
+          const cancel = () => layer.cancel();
+          signal?.addEventListener('abort', cancel, { once: true });
+          try {
+            await layer.render();
+          } catch (err) {
+            throwIfAborted(signal);
+            throw new GitEditError('PARSE_ERROR', 'The text of this page of the PDF could not be laid out.', { cause: err });
+          } finally {
+            signal?.removeEventListener('abort', cancel);
+          }
+          throwIfAborted(signal);
+          const listeners = new AbortController();
+          bindSelection(container, listeners.signal);
+          const divs = layer.textDivs;
+          const point = (offset: number, side: 'start' | 'end'): [Node, number] | null => {
+            const at = runAt(text, offset, side);
+            const node = at ? divs[at.run]?.firstChild : null;
+            return node && at && node.nodeType === Node.TEXT_NODE && at.offset <= (node.textContent ?? '').length ? [node, at.offset] : null;
+          };
+          return {
+            update(s) {
+              setScale(s);
+              layer.update({ viewport: p.getViewport({ scale: s }) });
+            },
+            range(from, to) {
+              const a = point(from, 'start');
+              const b = point(to, 'end');
+              if (!a || !b) return null;
+              const r = document.createRange();
+              r.setStart(a[0], a[1]);
+              r.setEnd(b[0], b[1]);
+              return r;
+            },
+            elementAt(offset) {
+              const at = runAt(text, offset, 'start');
+              return (at && divs[at.run]) || null;
+            },
+            destroy() {
+              layer.cancel();
+              listeners.abort();
+              container.replaceChildren();
+            },
+          };
+        },
         async render(canvas, scale, signal) {
           throwIfAborted(signal);
           const ratio = typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1;
@@ -109,4 +198,18 @@ export async function openPdf(data: Uint8Array, o: PdfOptions): Promise<PdfDocum
       port.terminate();
     },
   };
+}
+
+/**
+ * Selecting across the gaps between runs (pdf.js's viewer does the same): an element after the text fills the layer
+ * while the pointer is down, so dragging over empty paper extends the selection instead of selecting the whole page.
+ */
+function bindSelection(container: HTMLElement, signal: AbortSignal): void {
+  const end = document.createElement('div');
+  end.className = 'endOfContent';
+  container.append(end);
+  const reset = () => container.classList.remove('selecting');
+  container.addEventListener('mousedown', () => container.classList.add('selecting'), { signal });
+  document.addEventListener('pointerup', reset, { signal });
+  globalThis.addEventListener('blur', reset, { signal });
 }
