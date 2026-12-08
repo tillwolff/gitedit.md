@@ -35,6 +35,9 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 ### Improved
 
 - The diagram editor switches between light and dark at once when the app does, instead of on the next open.
