@@ -426,18 +426,34 @@ export interface RepositoryService {
 }
 
 // =====================================================================================================================
-// Accounts (FR-REPO-03). GitHub OAuth / device flow is deferred; the desktop MVP rejects `UNSUPPORTED`.
+// Accounts (FR-REPO-03). Desktop: GitHub in the browser (device flow, F3) or a personal access token.
 // =====================================================================================================================
 
 export type GitHubAccountState =
   | { readonly status: 'signed-out' }
   | { readonly status: 'signing-in'; readonly userCode?: string; readonly verificationUri?: string }
-  | { readonly status: 'signed-in'; readonly login: string; readonly avatarUrl?: string }
+  | {
+      readonly status: 'signed-in';
+      readonly login: string;
+      readonly avatarUrl?: string;
+      /** How the user signed in: in the browser, or with a personal access token. */
+      readonly method?: 'browser' | 'token';
+      /**
+       * Browser sign-in through the GitEdit.md GitHub App: the GitHub page where the user chooses the repositories the
+       * app may reach (its sign-in works only there).
+       */
+      readonly accessUrl?: string;
+    }
   | { readonly status: 'unavailable'; readonly reason: string };
 
 export interface AccountsService {
   readonly github: Observable<GitHubAccountState>;
-  /** Device flow (desktop) / OAuth (web). `UNSUPPORTED` in the MVP. */
+  /**
+   * Signs in in the browser: GitHub's device flow on desktop (F3), OAuth on the web (G1). While it runs, `github` is
+   * `signing-in` with the code to enter on GitHub; the task ends once the user did. `UNSUPPORTED` when the shell has no
+   * browser sign-in (the dialog then asks for a token); `AUTH_FAILED` when the user declined on GitHub or the code
+   * expired.
+   */
   signIn(): Task<GitHubAccountState>;
   signInWithToken(token: string): Promise<GitHubAccountState>;
   signOut(): Promise<void>;
@@ -487,6 +503,12 @@ export interface UserSettings {
    * when checks run. Off by default.
    */
   readonly grammar: { readonly enabled: boolean };
+  /**
+   * Settings > Spelling "Check while typing" (F31, FR-CHECK-23, D-57): the page open in the editor is checked with the cheap rules
+   * (`LIVE_RULES`: spelling, repeated words, the glossary, conflict markers, possible secrets) when it opens and after
+   * each pause in typing; other rules still wait for a run. Off by default.
+   */
+  readonly checksWhileTyping: boolean;
   readonly remoteImages: 'load' | 'click-to-load';
   /**
    * Which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows (FR-DIO-07): `first` = the repo's export

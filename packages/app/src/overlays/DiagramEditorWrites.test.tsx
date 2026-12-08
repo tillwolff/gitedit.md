@@ -12,7 +12,7 @@ import type { DiagramRendererLike } from '../services/diagramRendering';
 import type { DiagramDraft } from '../services/types';
 import { parseLocation, useLocation } from '../router';
 import { CommandLayer } from '../shell/CommandLayer';
-import { OverlayHost } from './Overlays';
+import { OverlayHost } from './OverlayHost';
 import { RecoveryPrompt } from './recovery/RecoveryPrompt';
 import { useRecoveryStore } from './recovery/store';
 import { createDiagramFile, createDiagramInEditor, openDiagramEditor, useDiagramStore } from './diagramStore';

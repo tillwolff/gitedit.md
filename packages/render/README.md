@@ -226,7 +226,8 @@ markdown worker starts. In Chromium (browser check) the Main board page renders 
       by `handleRenderProtocol`
 - [x] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5, F26): `mathjax.ts`, Read, the preview,
       rendered diffs and the editor's formulas (the app's editor host renders them in the background)
-- [ ] Plain `.drawio` viewer
+- [x] Plain `.drawio` viewer: in the app (the diagram viewer screen and the page previews over `@gitedit/drawio`'s
+      `DrawioRenderer`), not in this package
 - [x] Print and export (FR-MD-13): `buildExportDocument` (one self-contained HTML file of one page or a folder), the
       app's menu items and the desktop's Save dialog, PDF and print in main
 - [x] Remote-image privacy setting (Q-28): `data-remote-src` in the pipeline, `RemoteImageGate` in the DOM commit

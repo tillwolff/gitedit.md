@@ -288,16 +288,23 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
                 Copy output
               </Button>
             ) : null}
-            {run.guide.actions.some((a) => a.id === 'copy-identity-commands') ? (
-              <Button
-                variant="link"
-                size={24}
-                hint="Press to copy the commands that set your name and email in git"
-                onPress={() => void services.system.copyText(IDENTITY_COMMANDS)}
-              >
-                Copy the commands
-              </Button>
-            ) : null}
+            {run.guide.actions.map(({ id, label, commands }) =>
+              id === 'copy-commands' && commands !== undefined ? (
+                <Button
+                  key={commands}
+                  variant="link"
+                  size={24}
+                  hint={
+                    commands === IDENTITY_COMMANDS
+                      ? 'Press to copy the commands that set your name and email in git'
+                      : 'Press to copy the command for a terminal'
+                  }
+                  onPress={() => void services.system.copyText(commands)}
+                >
+                  {label}
+                </Button>
+              ) : null,
+            )}
             <Button variant="link" size={24} hint="Press to dismiss this message" onPress={() => setRun({ kind: 'idle' })}>
               Dismiss
             </Button>

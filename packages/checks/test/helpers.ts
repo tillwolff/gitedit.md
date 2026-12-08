@@ -352,6 +352,7 @@ export interface CtxOptions {
   readonly external?: ReadonlyMap<string, ExternalLinkResult>;
   readonly inbound?: (page: RelPath) => number;
   readonly pageTitle?: (page: RelPath) => string | undefined;
+  readonly rules?: ReadonlySet<RuleId>;
 }
 
 export function ctxOf(o: CtxOptions = {}): CheckContext {
@@ -368,6 +369,7 @@ export function ctxOf(o: CtxOptions = {}): CheckContext {
     ...(o.external ? { external: o.external } : {}),
     ...(o.inbound ? { inbound: o.inbound } : {}),
     ...(o.pageTitle ? { pageTitle: o.pageTitle } : {}),
+    ...(o.rules ? { rules: o.rules } : {}),
   };
 }
 

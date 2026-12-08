@@ -310,7 +310,7 @@ Checks find problems in the docs on request, explain each one in plain words, of
 
 | ID | Requirement | Priority |
 | --- | --- | --- |
-| FR-CHECK-01 | Checks run only on request: "Run checks" in the status bar (This page, All pages), "Check this page" in the page menu, and "Run checks" in the Problems panel (All pages, This page, Pages changed on this branch). A run shows progress, can be cancelled and never freezes the editor. | Must |
+| FR-CHECK-01 | Checks run on request: "Run checks" in the status bar (This page, All pages), "Check this page" in the page menu, and "Run checks" in the Problems panel (All pages, This page, Pages changed on this branch). A run shows progress, can be cancelled and never freezes the editor. Only the cheap checks of FR-CHECK-23 also run while typing, when turned on. | Must |
 | FR-CHECK-02 | Problem model: rule, category (links, spelling, structure, accessibility, leftovers, safety), severity (error, warning, info), page, range plus text quote, message, fixes and actions. Problem ids are deterministic. | Must |
 | FR-CHECK-03 | Problems follow edits after a run. A problem whose text was edited away becomes outdated, and the status bar says the results "may be out of date". | Must |
 | FR-CHECK-04 | Status bar entry with the states "Run checks", "Checking…" (with Cancel), "x problems" in red, "may be out of date" with "Run again", and "No problems". | Must |
@@ -332,6 +332,7 @@ Checks find problems in the docs on request, explain each one in plain words, of
 | FR-CHECK-20 | Page-tree badges for pages with problems. | Should |
 | FR-CHECK-21 | Before a commit, the commit form checks the pages it is about to commit and names what it found ("2 broken links and 1 possible secret"), with a way to show the problems. It only warns, unless the repository's checks settings list rules whose problems stop the commit (Settings > Checks "Stop commits with a possible secret"). (D-55) | Should |
 | FR-CHECK-22 | Grammar and style checks for English pages, offline, off until turned on in Settings: findings such as "a error" or "their" for "they're" in a Grammar category of four rules, with suggestions as fixes. Pages in other languages, and paragraphs of mixed pages that are not English, are not checked. (D-56) | Could |
+| FR-CHECK-23 | Checks while typing, off until turned on in Settings: the page open in the editor is checked for misspelled and repeated words, glossary terms, conflict markers and possible secrets when it opens and a moment after each pause in typing; the other checks still run on request. (D-57) | Could |
 
 **AI-readiness**
 

@@ -2,7 +2,7 @@ import type { RelPath } from '@gitedit/platform';
 import type { ParsedDocument } from '@gitedit/markdown';
 import type { ChecksConfig } from './config';
 import type { GrammarResults } from './grammar';
-import type { Problem } from './types';
+import type { Problem, RuleId } from './types';
 
 /**
  * Inputs of a checks run (CONTRACTS 3.5, 3.6). Re-exported from `run.ts`; kept here so the rule modules can use
@@ -98,4 +98,10 @@ export interface CheckContext {
   readonly inbound?: (page: RelPath) => number;
   /** Page titles (tree titles), used in messages ("Deploy to production has no heading …"); else the path is shown. */
   readonly pageTitle?: (page: RelPath) => string | undefined;
+  /**
+   * Only these rules are checked (the others count as off and cost nothing): `LIVE_RULES` for the checks while typing
+   * (F31, D-57). Undefined: every rule. The result is the full check's problems of these rules, ids included, as long as
+   * the set holds `terms/glossary` whenever it holds `spelling/misspelled` (spelling skips the glossary's words).
+   */
+  readonly rules?: ReadonlySet<RuleId>;
 }

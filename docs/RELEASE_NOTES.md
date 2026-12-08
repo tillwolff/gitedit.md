@@ -21,6 +21,12 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
+  and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
+  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
+- **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
+  repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
+  checks first. Links, grammar and the other checks still wait until you run checks.
 - The diagram editor has **Image shows** for diagrams with several pages: choose which page the diagram's picture shows
   in pages and on GitHub. The choice is saved in the diagram file.
 - `.gitedit/config.yml` can set how diagram pictures are saved: without a background (`transparent`), with colours that
@@ -66,9 +72,13 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
   `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
+- More error messages say in plain words what happened and what you can do. When Git needs a setting changed,
+  such as trusting a folder another user account owns, Git LFS or long file paths on Windows, the message explains it
+  and **Copy the command** puts the command for a terminal on your clipboard.
 
 ### Fixed
 
+- Signing in to GitHub with a personal access token works: it always said GitHub can’t be reached.
 - **Move to…** no longer does nothing when the page or folder was moved, renamed or deleted while it was open, for
   example by an Undo just before. It now says so, and you can pick it again in the page tree.
 - A folder of pages that appears in your repository while GitEdit.md is open, for example one you move in, copy in or

@@ -15,7 +15,8 @@ binary in the tests); the worker, host calls and UI live in other packages.**
 | --- | --- |
 | `Problem`, `Fix`, `TextQuote`, `ProblemAction`, `Severity`, `Category`, `RuleId`, `RuleInfo` (`types.ts`) | The problem model (FR-CHECK-02): rule, category, severity, page, UTF-16 range + text quote, line/column, message (one plain sentence in the app's words), fixes (at most one `autofix`), actions, `data`, `related`. Page-level problems use `0, 0`. |
 | `RULES` (`rules/catalogue.ts`) | The 32 rules: id, category, default severity, autofix capability, Settings title and description, `needs` (`all-pages`, `network`). |
-| `checkPage(page, ctx, signal?)` (`run.ts`) | All problems of one page, sorted by (from, rule), ids = hash(rule, page, quote, occurrence). `ctx`: config, repository file list, `isPage`, heading slugs of other pages, spelling engine, project words, the "ignore once" store, pre-fetched external link results, inbound link counts (orphans). Honours `ignore` globs, front matter `checks: false` / `checks: { spelling: false, rules }`, `lang`, and `<!-- gitedit-ignore [rules] -->` … `<!-- gitedit-ignore-end -->` regions. `page.doc` may pass an existing parse, `page.markerSize` the page's `conflict-marker-size` (from git). Throws `CANCELLED`. |
+| `LIVE_RULES` (`rules/catalogue.ts`) | The rules checked while typing (FR-CHECK-23, D-57): `spelling/misspelled`, `spelling/repeated-word`, `spelling/dictionary-missing`, `terms/glossary`, `safety/conflict-marker`, `safety/secret`. Each reads only the page's own text and costs little; pass them as `CheckContext.rules`. |
+| `checkPage(page, ctx, signal?)` (`run.ts`) | All problems of one page, sorted by (from, rule), ids = hash(rule, page, quote, occurrence). `ctx`: config, repository file list, `isPage`, heading slugs of other pages, spelling engine, project words, the "ignore once" store, pre-fetched external link results, inbound link counts (orphans). Honours `ignore` globs, front matter `checks: false` / `checks: { spelling: false, rules }`, `lang`, and `<!-- gitedit-ignore [rules] -->` … `<!-- gitedit-ignore-end -->` regions. `page.doc` may pass an existing parse, `page.markerSize` the page's `conflict-marker-size` (from git). `ctx.rules` limits the check to a set of rules (the others count as off and cost nothing): the result is the full check's problems of those rules, ids included, as long as `terms/glossary` comes with `spelling/misspelled`. Throws `CANCELLED`. |
 | `externalUrlsOf(page, config)` | The http(s) URLs the opt-in external link check fetches (no fragments, deduplicated, ignored domains and regions removed); `CheckContext.external` is keyed by exactly these strings. |
 | `extractProse(doc, o?)` (`prose.ts`) | Prose blocks and runs with `map` (source offset per character, `map.length = text.length + 1`) and `ends`. Excludes code, math, HTML, URLs, link destinations, front matter keys, definitions, raw syntax, emoji shortcodes, alert markers and spelling ignore regions; joins text across emphasis; soft breaks become spaces. `runSourceRange`, `isVerbatim`, `alignValue` map back to the source. |
 | `parseChecksConfig(text)` (`config.ts`) | `.gitedit/checks.json` → `ChecksConfig` + diagnostics (`CONFIG_INVALID` with JSON pointers and lines, unknown keys as info). Accepts comments and trailing commas. Never throws. |
@@ -134,7 +135,7 @@ mock can pass any implementation. DOM-free, Node-free; runs in the checks worker
 ## Requirements
 
 FR-CHECK-02, FR-CHECK-03, FR-CHECK-08..19 (rules, config, anchoring, autofix), FR-CHECK-21 (`commit.block`), FR-CHECK-22
-(grammar), FR-LINK-03, FR-LINK-04, FR-AI-05, NFR-08. Decisions D-33, D-56. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spelling).
+(grammar), FR-CHECK-23 (`LIVE_RULES`), FR-LINK-03, FR-LINK-04, FR-AI-05, NFR-08. Decisions D-33, D-56, D-57. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spelling).
 
 ## Performance
 
@@ -143,6 +144,12 @@ and a 2,000-file repository): 8 KB about 15-25 ms, 80 KB about 90-120 ms (244 / 
 most of it; the rules alone take about 25 ms for 80 KB (spelling 13 ms, links 3 ms, everything else 1-3 ms each).
 Pass `PageInput.doc` to reuse a parse. Quick suggestions are computed for at most 100 distinct words per page (more
 on demand in the app).
+
+Checks while typing (`LIVE_RULES`, the real en-US dictionary, the start of `docs/specs/IMPLEMENTATION.md` as the
+page, a cloud container): the first check of a page fills the engine's caches (about 250 ms for 8 KB); after that each
+check with one changed word takes about 20 ms for 8 KB and 170 ms for 80 KB, about as long as parsing the page: the
+other rules add little, so leaving them out saves little, and checking only the current paragraph would save the
+parse at the cost of getting its context right. It runs in the checks worker, off the typing path.
 
 Grammar is Harper's time: about 25 to 55 ms per 1,000 characters of prose after a warm-up (a cloud container; the
 repository's 500,000 characters of documentation in about 40 s), plus about a second to build a linter.
@@ -164,6 +171,7 @@ repository's 500,000 characters of documentation in about 40 s), plus about a se
 - [x] Conflict markers in the page's `conflict-marker-size` when known (`PageInput.markerSize`, `scanConflicts(text, markerLength)`)
 - [x] `scanConflicts(..., { conflicted: true })`: in a file git reports as conflicted, a middle or base marker line left
       without its opening marker counts as git's (Read, the preview and Edit show it as a leftover marker line; FR-GIT-03)
+- [x] Checks while typing (FR-CHECK-23, D-57): `LIVE_RULES` and `CheckContext.rules`; benchmark
 - [ ] Per-paragraph language detection (`ProseBlock.lang` is reserved)
 - [ ] Read words from existing `cspell` / `.vale.ini` / markdownlint configs (plan, later)
 

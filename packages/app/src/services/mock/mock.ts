@@ -338,6 +338,8 @@ const DOCS = MOCK_REPO.docsRoot;
 const rel = (p: string) => (p.startsWith(`${DOCS}/`) ? p.slice(DOCS.length + 1) : p);
 const dirname = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+/** How long "GitHub" takes to confirm the mock's browser sign-in code (F3). */
+const MOCK_BROWSER_SIGN_IN_MS = 4000;
 /** A 1×1 PNG: the image "Download into repo" stores in the mock (F15). */
 const MOCK_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
@@ -500,6 +502,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     fontScale: 100,
     spellcheck: { enabled: true, languages: ['en-US'] },
     grammar: { enabled: false },
+    checksWhileTyping: false,
     remoteImages: 'load',
     diagramImagePage: 'first',
     diagramEditorPreload: true,
@@ -1925,9 +1928,18 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     applyFixEdits,
     spellcheck: () => settings.get().spellcheck,
     grammar: () => settings.get().grammar.enabled,
+    checksWhileTyping: () => settings.get().checksWhileTyping,
+    openPages: () => [...sessions.keys()],
     ...(options.dictionaries ? { dictionaries: options.dictionaries } : {}),
   });
   checks = mockChecks;
+  // "Check while typing" (F31, D-57) turned on or off.
+  let checksWhileTyping = settings.get().checksWhileTyping;
+  settings.subscribe((st) => {
+    if (st.checksWhileTyping === checksWhileTyping) return;
+    checksWhileTyping = st.checksWhileTyping;
+    mockChecks.sync();
+  });
 
   // --- AI (FR-AI-08 to FR-AI-43): the shared service over the scripted mock environment -------------------------------
   const encodeText = (t: string) => new TextEncoder().encode(t);
@@ -2148,16 +2160,38 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
 
     accounts: {
       github,
+      // Browser sign-in (F3): shows a code, and "GitHub" confirms it after a few seconds (dev:web); cancelling ends it.
       signIn: () =>
         track(
-          runTask('Sign in to GitHub', async () => {
-            throw new GitEditError('UNSUPPORTED', 'GitHub sign-in is not available yet. Use a personal access token or your git credential helper.');
+          runTask('Sign in to GitHub', async ({ signal }) => {
+            await call('accounts.signIn', () => {});
+            if (signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
+            github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
+            try {
+              await new Promise<void>((resolve, reject) => {
+                const t = setTimeout(resolve, MOCK_BROWSER_SIGN_IN_MS);
+                signal.addEventListener('abort', () => (clearTimeout(t), reject(new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.'))), {
+                  once: true,
+                });
+              });
+            } catch (err) {
+              github.set({ status: 'signed-out' });
+              throw err;
+            }
+            const s: GitHubAccountState = {
+              status: 'signed-in',
+              login: 'maria-keller',
+              method: 'browser',
+              accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+            };
+            github.set(s);
+            return s;
           }),
         ),
       signInWithToken: (token) =>
         call('accounts.signInWithToken', (): GitHubAccountState => {
           if (!token.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter a token.');
-          const s: GitHubAccountState = { status: 'signed-in', login: 'maria-keller' };
+          const s: GitHubAccountState = { status: 'signed-in', login: 'maria-keller', method: 'token' };
           github.set(s);
           return s;
         }),
@@ -2837,6 +2871,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             enumerable: true,
           });
           sessions.set(path, ms);
+          // Checks while typing (F31, D-57) start with the page.
+          checks?.sync([path]);
           return ms.session;
         }),
       flushAll: () => call('pages.flushAll', () => flushSessions()),

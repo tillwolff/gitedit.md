@@ -385,4 +385,4 @@ Minimal SEO, kept static so the site loads nothing from other servers:
 - [ ] First beta release (`pnpm ship:beta`), then the Beta box checked on the live site
 - [x] Social preview image (`og:image`)
 - [x] Minimal SEO: canonical addresses, Open Graph tags and preview image, sitemap and robots.txt (see "Search engines")
-- [ ] Submit the sitemap in Google Search Console once the website deploy with it is live
+- [x] Submit the sitemap in Google Search Console once the website deploy with it is live
