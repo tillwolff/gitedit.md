@@ -162,7 +162,16 @@ export interface WorkspaceWorkerApi extends PingApi {
    * Full-text search over the docs root (FR-SRCH-01, D-32): ranked hits with snippets, filtered by folder, tag and
    * status. Rejects with `CANCELLED` when `signal` aborts.
    */
-  fullTextSearch(query: string, o: { readonly filters?: SearchFilters; readonly limit?: number; readonly signal?: AbortSignal }): Promise<FullTextSearchData>;
+  fullTextSearch(
+    query: string,
+    o: {
+      readonly filters?: SearchFilters;
+      readonly limit?: number;
+      /** The user's languages (Settings): their stemmers group word forms on pages without a `lang` (F36). */
+      readonly languages?: readonly string[];
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<FullTextSearchData>;
 
   /**
    * Newest commit touching `path` (following renames), for "Last change" (FR-GIT-08). With `head` (the HEAD commit

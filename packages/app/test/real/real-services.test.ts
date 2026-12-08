@@ -882,6 +882,22 @@ describe('full-text search (FR-SRCH-01)', () => {
     ac.abort();
     await expect(h.services.search.fullText('deploy', { signal: ac.signal })).rejects.toMatchObject({ code: 'CANCELLED' });
   });
+
+  it('finds word forms in the user’s languages and keeps the index until the repository leaves the list (F36)', async () => {
+    const GERMAN = '# Notizen\n\nDas Haus am See.\n';
+    const { h } = await openRepo({ ...FILES, 'docs/notizen.md': GERMAN });
+    await h.workspace.remote.idle();
+    // English stems for every page by default; German ones once German is one of the user's languages.
+    expect((await search(h, 'deploying')).paths).toContain('docs/guides/deploy.md');
+    expect((await search(h, 'Häusern')).total).toBe(0);
+    await h.services.settings.update({ spellcheck: { enabled: true, languages: ['en-US', 'de-DE'] } });
+    expect((await search(h, 'Häusern')).paths).toEqual(['docs/notizen.md']);
+    await eventually(() => expect(h.host.appData.values.has(`repo/${REPO_ID}/search-index`)).toBe(true));
+    const id = h.services.repositories.recent.get()[0]!.id;
+    await h.services.repositories.close();
+    await h.services.repositories.removeRecent(id);
+    expect(h.host.appData.values.has(`repo/${REPO_ID}/search-index`)).toBe(false);
+  });
 });
 
 describe('shell services', () => {

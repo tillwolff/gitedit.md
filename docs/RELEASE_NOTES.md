@@ -42,6 +42,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - The diagram editor switches between light and dark at once when the app does, instead of on the next open.
 - The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
 
