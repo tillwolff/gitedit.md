@@ -18,7 +18,7 @@ import { liveProviders, newChat, openChat, sendChat, setUpProvider, type LivePro
  *   editor writes; the user's shapes stay;
  * - a closed diagram: `edit_diagram` renames one shape of a file and leaves the rest of it.
  * Every diagram tool call must succeed (a model that recovers from a failed conversion with hand-written XML would hide
- * the breakage). Run after every draw.io pin update and before releases (the live AI checks; G11), after
+ * the breakage). Run after every draw.io pin update; meant for the live AI checks before releases too (G11). After
  * `pnpm --filter @gitedit/desktop build`:
  *   GITEDIT_LIVE_ANTHROPIC_API_KEY=… pnpm --filter @gitedit/e2e exec playwright test --project=live-ai
  * Each provider configured in the `GITEDIT_LIVE_*` environment (`liveProviders` in `ai-ui.ts`) runs the flows once.
@@ -233,6 +233,8 @@ for (const provider of PROVIDERS) {
     });
 
     test('the open diagram: edit_diagram changes it in the editor as one undo step, and the editor writes it', async () => {
+      // Opening the editor, a model answer (up to 5 minutes) and two writes.
+      test.setTimeout(9 * 60_000);
       const { win } = l;
       const before = (await pagesOf(DIAGRAM))[0]!.cells;
       const gateway = vertexLabelled(before, /api gateway/i);
@@ -244,7 +246,7 @@ for (const provider of PROVIDERS) {
       await img.click();
       const editor = win.getByTestId('diagram-editor');
       await expect(editor.locator('.ge-diagram__frame:not(.is-hidden) iframe')).toBeVisible({ timeout: 45_000 });
-      const canvas: FrameLocator = editor.frameLocator('iframe');
+      const canvas: FrameLocator = editor.frameLocator('.ge-diagram__frame iframe');
       await expect(canvas.locator('.geDiagramContainer')).toBeVisible({ timeout: 20_000 });
       // The chat stays open from the page; the editor shows it beside the diagram (its Agent button toggles it).
       const agent = editor.getByTestId('diagram-agent-button');

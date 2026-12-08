@@ -44,8 +44,8 @@ walks the diagram AI flows (icons from `search_shapes` in XML, Mermaid, CSV, edi
 in the editor as one undo step), each diagram tool call must succeed. It is skipped unless a provider is configured:
 `GITEDIT_LIVE_ANTHROPIC_API_KEY` (model id `GITEDIT_LIVE_ANTHROPIC_MODEL`, default the app's default model) and/or
 `GITEDIT_LIVE_OPENAI_API_KEY` / `GITEDIT_LIVE_OPENAI_ENDPOINT` (`GITEDIT_LIVE_OPENAI_MODEL`), so `pnpm e2e` and the
-release checks' Playwright runs never call a model. Run it after every draw.io pin update; the live AI checks before a
-release run it too.
+release checks' Playwright runs never call a model. Run it after every draw.io pin update; it is meant for the live AI
+checks before a release too (G11).
 
 The website (`apps/website`) has its own config, `website.config.ts` (`pnpm e2e:website`, T20): `tests/website/smoke.spec.ts`
 checks the built site under nginx.conf's CSP, with axe (`@axe-core/playwright`, WCAG 2.2 AA) in light, dark and at

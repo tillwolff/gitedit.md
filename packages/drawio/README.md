@@ -23,8 +23,8 @@ in `packages/app`), the `gitedit-drawio://` protocol handler and CSP (`packages/
   `vendor/<version>/` (git-ignored, ~57 MB, 2,714 files). It needs `git` and network on the first run only.
 - After a pin update: `pnpm --filter @gitedit/e2e exec playwright test --project=web drawio` (the contract tests; a new
   entry in their `UPSTREAM_GAPS` is a file the pruning lost or a library draw.io broke) and, with a key, `--project=live-ai`
-  (the diagram AI flows against a real model). The pinned draw.io's own libraries name five icons with another letter
-  case than their files (`azure2`, one `mscae` style without its `;`): they show only where file names ignore case.
+  (the diagram AI flows against a real model). The pinned draw.io's own libraries name four `azure2` icons with another
+  letter case than their files (they show only where file names ignore case), and one `mscae` style misses its `;`.
 - Pruned per IMPLEMENTATION 3.9 (`PRUNE` in `scripts/webapp.mjs`). A manifest mismatch or a result over the size
   budget fails the build; after a deliberate bump run `pnpm --filter @gitedit/drawio run fetch --update-manifest` (`run`
   is required: `pnpm fetch` is a built-in pnpm command).
@@ -144,8 +144,8 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
       `test/mermaid.test.ts`, `test/ai-references.test.ts`, and the shim against the bundled draw.io in
       `apps/e2e/tests/web/drawio-ai-shim.spec.ts`
 - [x] Re-run the diagram AI flows against a real model after each draw.io pin update (T14):
-      `apps/e2e/tests/live-ai/diagram-ai.spec.ts` (Playwright project `live-ai`, a key in `GITEDIT_LIVE_*`; the live AI
-      checks run it before releases). It covers the internals the shim uses (`diffCells`, `patchPage`,
+      `apps/e2e/tests/live-ai/diagram-ai.spec.ts` (Playwright project `live-ai`, a key in `GITEDIT_LIVE_*`; meant for the
+      live AI checks before releases too). It covers the internals the shim uses (`diffCells`, `patchPage`,
       `parseMermaidDiagram`, `importCsv`, `Sidebar` palettes, `createTemporaryGraph`, `Graph.normalizeModel`,
       `Graph.isLabelOutsideOnSide`, `updateEdgeParent`, `getBoundingBoxFromGeometry`, `isTransparentBounds`,
       `getCurrentCellStyle`, `layoutManager.setEnabled`; the Mermaid converter's config reading, which `mermaid.ts`
