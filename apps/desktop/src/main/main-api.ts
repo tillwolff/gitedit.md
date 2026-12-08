@@ -4,7 +4,7 @@ import { app, dialog, nativeTheme, shell, type BrowserWindow } from 'electron';
 import { GitEditError } from '@gitedit/platform';
 import { createPingHandler } from '@gitedit/rpc';
 import type { AiKeyProviderWire, GitProgramState, MainApi, RepositoryFolderPurpose, UpdateState } from '@gitedit/platform-electron';
-import { openExternalSafely } from '@gitedit/platform-electron/main';
+import { openExternalSafely, type RemoteImageBackstop } from '@gitedit/platform-electron/main';
 import type { RepositoryFolderGrants } from './folder-grants';
 import type { RecentRepositoryStore } from './recent';
 import { endpointOrigin } from '@gitedit/ai';
@@ -53,7 +53,13 @@ export interface MainApiDeps {
   readonly mcpCommand: () => { path: string; args: string[] } | null;
   /** The updater (`updater.ts`, D-35), shared by every window. */
   readonly updates: MainUpdates;
+  /** The network-level backstop of "Images from other websites: Click to load" (B7), shared by every window. */
+  readonly remoteImages?: RemoteImageBackstop;
 }
+
+/** {@link MainApi.allowRemoteImages}: at most this many URLs per call, each at most this long. */
+export const MAX_REMOTE_IMAGE_URLS = 1000;
+export const MAX_REMOTE_IMAGE_URL_LENGTH = 8192;
 
 /** What the windows may ask of the updater (MainApi v7). */
 export interface MainUpdates {
@@ -235,6 +241,18 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     },
     async setThemeSource(theme) {
       nativeTheme.themeSource = theme;
+    },
+    async setRemoteImageMode(mode) {
+      if (mode !== 'load' && mode !== 'click-to-load') throw new GitEditError('INVALID_ARGUMENT', 'setRemoteImageMode takes "load" or "click-to-load".');
+      deps.remoteImages?.setMode(win.webContents.id, mode);
+    },
+    async allowRemoteImages(urls) {
+      const valid =
+        Array.isArray(urls) &&
+        urls.length <= MAX_REMOTE_IMAGE_URLS &&
+        urls.every((u: unknown) => typeof u === 'string' && u.length <= MAX_REMOTE_IMAGE_URL_LENGTH && /^https?:/i.test(u));
+      if (!valid) throw new GitEditError('INVALID_ARGUMENT', `allowRemoteImages takes at most ${MAX_REMOTE_IMAGE_URLS} http(s) URLs.`);
+      deps.remoteImages?.allow(urls);
     },
     async newWindow() {
       windows.create();

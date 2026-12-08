@@ -76,6 +76,7 @@ export const ICONS = {
   format: { parts: [p('M4 6h16'), p('M4 10h16'), p('M4 14h16'), p('M4 18h16')], stroke: 1.8, join: false },
   'circle-x': { parts: [c(12, 12, 9), p('m15 9-6 6'), p('m9 9 6 6')], stroke: 2.2 },
   'circle-info': { parts: [c(12, 12, 9), p('M12 11v5'), p('M12 8h.01')], stroke: 2.2 },
+  download: { parts: [p('M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4'), p('m7 10 5 5 5-5'), p('M12 15V3')], stroke: 2 },
 } as const satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof ICONS;

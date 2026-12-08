@@ -650,8 +650,8 @@ export interface EditPlanView {
   readonly needsConfirmation: boolean;
   /** Page to open after applying (new page, moved page, new README). */
   readonly resultPath: RepoPath | null;
-  /** For `insertAsset`: the Markdown to insert and the stored path. */
-  readonly asset?: { readonly path: RepoPath; readonly markdown: string; readonly oversize: boolean };
+  /** For `insertAsset`: the Markdown to insert, the stored path and the link to it from the page (encoded like a Markdown link). */
+  readonly asset?: { readonly path: RepoPath; readonly markdown: string; readonly link: string; readonly oversize: boolean };
 }
 
 export interface AppliedEditView {
@@ -1097,6 +1097,18 @@ export interface PageService {
    * when the file does not exist.
    */
   assetBytes(path: RepoPath, o?: { readonly signal?: AbortSignal }): Promise<Uint8Array | null>;
+  /**
+   * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an `http(s)` address the page shows) once and
+   * stores it as an asset of `page` per the repository's asset settings (one undoable edit, like a pasted image). The
+   * caller points the page at `link` (relative to the page, encoded like a Markdown link). Public websites only
+   * (`PERMISSION_DENIED`); not an image or larger than 25 MB `INVALID_ARGUMENT`; `NETWORK`, `TIMEOUT`, `CANCELLED`;
+   * `UNSUPPORTED` where the app cannot download.
+   */
+  downloadImage(
+    page: RepoPath,
+    url: string,
+    o?: { readonly alt?: string; readonly signal?: AbortSignal },
+  ): Promise<{ readonly path: RepoPath; readonly link: string }>;
   /** FR-MD-07: classify a clicked link. */
   resolveLink(fromPage: RepoPath, href: string): Promise<LinkTargetView>;
   /**
@@ -2973,6 +2985,12 @@ export interface SystemService {
   /** `UNSUPPORTED` without the capability. */
   revealInFileManager(path: RepoPath): Promise<void>;
   copyText(text: string): Promise<void>;
+  /**
+   * Images from other websites the user loaded (a placeholder pressed, "Load all images on this page"): the desktop's
+   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Call it before the
+   * image gets its URL (main waits for it). Absent: nothing below the app holds remote images back (web, mocks).
+   */
+  allowRemoteImages?(urls: readonly string[]): Promise<void>;
   /**
    * The window buttons the app draws at the right end of its page header (desktop on Windows and Linux, where the
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.

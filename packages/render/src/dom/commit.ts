@@ -323,7 +323,8 @@ function setGate(state: State, gate: RemoteImageGate | null): boolean {
 /** Whether the image with key `key` (`remoteImageKey`, the same key as the editor's) may load. */
 function remoteAllowed(state: State): (key: string) => boolean {
   const gate = state.gate;
-  return (key) => !gate || state.loadedAll || state.loaded.has(key) || gate.isLoaded(key) || (gate.mode === 'load' && !gate.held?.(key));
+  // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there, B7).
+  return (key) => !gate || gate.isLoaded(key) || state.loadedAll || state.loaded.has(key) || (gate.mode === 'load' && !gate.held?.(key));
 }
 
 /** Who added the image with key `key` when an AI edit did (FR-AI-13: its placeholder says so). */

@@ -341,7 +341,12 @@ Screen-level ownership (IDs from each board):
       Source preview, rendered diffs, merge panes and the editor show a placeholder per `http(s)` image ("Image from
       <host>. Press to load", plus "Load all images on this page") and make no request until it is pressed;
       `components/remoteImages.ts` keeps what was loaded per repository and page for the session, so every view of
-      the page agrees; a changed setting applies to open pages at once
+      the page agrees; a changed setting applies to open pages at once. On desktop the gate also tells main's
+      network-level backstop (`system.allowRemoteImages`, B7) the host of every image that loads, and the settings
+      service sends the setting (`setRemoteImageMode`)
+- [x] "Download into repo" (F15, FR-ASSET-01): `pages.downloadImage(page, url, { alt })` has the host fetch the image
+      (`downloadImage`, public websites only) and stores it with an `insertAsset` plan; the page editor's host hands it
+      to the editor's image popover, which points the page at the copy
 - [x] Text size (`fontScale`) in Edit and Source too: `--ge-content-zoom` zooms Read's article and the Source preview,
       and becomes the editor's `--ge-ed-text-scale` (font sizes, so ProseMirror/CodeMirror carets, clicks and the
       problem card stay exact); menus, panels, tree, status bar and the editor chrome keep their size
