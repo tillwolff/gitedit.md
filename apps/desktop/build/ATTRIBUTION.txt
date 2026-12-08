@@ -35,7 +35,7 @@ SOFTWARE.
 Lucide icons (UI icons in packages/ui/src/icons.tsx)
 
 These icons are copied from Lucide or based on its paths: arrow-down, arrow-up, check, chevron-down, chevrons-up-down,
-code, git-compare, git-graph, git-merge, log-out, maximize, minus, plus, wand and x (copied unchanged), and
+code, git-compare, git-graph, git-merge, log-out, maximize, minus, plus, printer, wand and x (copied unchanged), and
 alert-triangle, git-branch, git-commit, list-checks, plug, text-cursor and x-circle (based on Lucide's icons of the
 same or a similar name).
   Original: https://github.com/lucide-icons/lucide
