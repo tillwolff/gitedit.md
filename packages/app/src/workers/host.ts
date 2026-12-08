@@ -182,4 +182,9 @@ export interface AppHostEvents extends Record<string, unknown> {
 export interface AppHostClient {
   readonly remote: AppHostApi;
   on<K extends keyof AppHostEvents & string>(event: K, listener: (payload: AppHostEvents[K]) => void): Unsubscribe;
+  /**
+   * After the connection reached a restarted host (desktop, B3: `@gitedit/rpc`'s `SwitchableRpc`), which has none of the
+   * watches of the one before. Absent where the host is never restarted.
+   */
+  onReconnect?(listener: () => void): Unsubscribe;
 }

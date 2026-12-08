@@ -86,6 +86,7 @@ import { bundledGitDir, hostEnv, isHostWritesMessage } from '../host/host-env';
 import { createAiKeyStore, settingsFileIn } from './ai-key';
 import { createGitHubAccountStore } from './github-account';
 import { askpassInvocation, runAskpassClient } from './askpass-client';
+import { createRestartBudget } from './host-restart';
 import { CLOSE_FLUSH_MS, SAVING_CHANGES_BOX, UNSAVED_CHANGES_BOX, createCloseGuard, createWriteActivity, stopHostForQuit } from './close-guard';
 import { HIDDEN_WINDOW_OPTIONS, testWindowsHidden } from './test-windows';
 import { createRepositoryFolderGrants } from './folder-grants';
@@ -159,16 +160,17 @@ if (mcpRelay) {
   // Let the host finish the file writes that reached it (a page's last edits on a slow disk: it reports them, and waits
   // for them itself for up to 30 s), then stop its git children (long-lived cat-file, running commands) before it goes;
   // kill it 2 s after its writes ended. The windows are hidden while it does (`stopHostForQuit` in `close-guard.ts`).
-  let hostStopped = false;
   app.on('before-quit', (event) => {
     if (closeGuard.beforeQuit(BrowserWindow.getAllWindows(), () => app.quit())) {
       event.preventDefault();
       return;
     }
     const child = host;
-    if (hostStopped || !child) return;
-    event.preventDefault();
+    if (hostStopped) return;
+    // From here on no host starts again (B3 restarts only a host that ended while the app runs).
     hostStopped = true;
+    if (!child) return;
+    event.preventDefault();
     stopWaitingForWrites = stopHostForQuit({
       host: {
         shutdown: () => child.postMessage({ type: 'gitedit:shutdown' }),
@@ -192,6 +194,16 @@ if (mcpRelay) {
 // --- host utilityProcess ---------------------------------------------------------------------------------------------
 let host: UtilityProcess | null = null;
 let hostLink: Rpc<HostMainApi> | null = null;
+/** Set when quitting stops the host: no host starts after that, and its end is no crash. */
+let hostStopped = false;
+/**
+ * Resolves once the host started last has the grants main handed the one before (B3: after a crash); renderer ports
+ * wait for it, so no window reaches a restarted host before its folders are granted there.
+ */
+let hostPrepared: Promise<void> = Promise.resolve();
+/** Files the user picked (`MainApi.pickFiles`), granted again in a restarted host (B3). */
+const pickedFiles = new Set<string>();
+const hostRestarts = createRestartBudget();
 /** The host's file writes per window (`gitedit:writes`): the close guard and the quit wait for them (NFR-05, D-36). */
 const hostWrites = createWriteActivity();
 /** While the quit waits for the host: re-arms its kill timer when the host's writes change. */
@@ -231,6 +243,7 @@ function startHost(): UtilityProcess {
       hostWrites.clear();
       hostLink?.close();
       hostLink = null;
+      if (!hostStopped) restartHost();
     }
   });
   // Main's own connection: asset reads and picked-file grants; the host calls back for the trash.
@@ -243,12 +256,33 @@ function startHost(): UtilityProcess {
     },
   };
   hostLink = createRpc<HostMainApi, MainForHostApi>(fromElectronPort(port2), forHost, { name: 'main->host' });
-  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in.
+  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in; B3: and the folders
+  // and files main granted the host before (after `host` is set: the grants go through `ensureHostLink`).
+  let prepared: () => void = () => {};
+  hostPrepared = new Promise<void>((done) => (prepared = done));
   queueMicrotask(() => {
     void aiKey.load();
     void github.load().catch((err: unknown) => console.error('[main] the GitHub sign-in could not be handed to the host', err));
+    void Promise.all([folders.regrant(), pickedFiles.size > 0 ? ensureHostLink().remote.allowPickedFiles([...pickedFiles]) : undefined])
+      .catch((err: unknown) => console.error('[main] the grants could not be handed to the host', err))
+      .finally(prepared);
   });
   return child;
+}
+
+/**
+ * B3 (NFR-05): the host ended while the app runs (a crash). Main starts a new one and tells every window, which then
+ * reconnects to it (`host-restart.ts`). A host that keeps crashing is left stopped: the windows then offer Reload.
+ */
+function restartHost(): void {
+  if (!hostRestarts.take()) {
+    console.error('[main] the host stopped too often; it starts again when a window is reloaded');
+    return;
+  }
+  ensureHost();
+  void hostPrepared.then(() => {
+    for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('host-restarted', {});
+  });
 }
 
 /** The AI providers' keys, encrypted with the OS keychain; only the host gets them (FR-AI-29, D-42). */
@@ -586,7 +620,10 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       recent,
       folders,
       documentEdited: (w, edited) => closeGuard.answer(w, edited),
-      allowPickedFiles: (paths) => ensureHostLink().remote.allowPickedFiles(paths),
+      allowPickedFiles: (paths) => {
+        for (const p of paths) pickedFiles.add(p);
+        return ensureHostLink().remote.allowPickedFiles(paths);
+      },
       gitProgram: {
         state: () => ensureHostLink().remote.gitProgram(),
         choose: (absPath) => ensureHostLink().remote.setGitProgram(absPath),
@@ -607,8 +644,16 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       ),
     );
   } else {
+    // Quitting stopped the host: none starts again for a window that still asks.
+    if (hostStopped) return;
     const message: HostPortMessage = { type: 'gitedit:connect', purpose: purpose as PortPurpose, windowId: event.sender.id };
     ensureHost().postMessage(message, [port1]);
+    // A restarted host first gets the grants of the one before (B3).
+    const sender = event.sender;
+    void hostPrepared.then(() => {
+      if (!sender.isDestroyed()) sendPort(sender, purpose, nonce, port2);
+    });
+    return;
   }
   sendPort(event.sender, purpose, nonce, port2);
 }

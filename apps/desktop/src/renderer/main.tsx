@@ -9,6 +9,12 @@
  *
  * `?services=mock` keeps the mock AppServices (demos, design reviews).
  *
+ * After a host crash main starts a new host and emits `host-restarted` (B3, NFR-05): the window then reconnects. Its host
+ * connection is one `SwitchableRpc` for good (`@gitedit/rpc`), so the services, listeners and PAL proxies built over it
+ * keep working: `reconnectHost` gets a new port, the app opens its repositories on it, then the main thread and the
+ * workers switch to new ports (their watchers watch again and rescan), the git state is read again and page writes that
+ * failed are written. Calls made meanwhile wait for the new host; the ones that ran when it ended fail (`RPC_CLOSED`).
+ *
  * Boot diagnostics for the Electron smoke test land in `document.documentElement.dataset` (`mainPing`, `hostPing`,
  * `workspaceWorkerPing`, `markdownWorkerPing`, `checksWorkerPing`, `workerHostPing`, `checksWorkerHostPing`, `boot`) and
  * in `window.__gitedit`.
@@ -27,8 +33,8 @@ import type {
   WorkspaceWorkerEvents,
 } from '@gitedit/app/workers/core';
 import { DRAWIO_VERSION } from '@gitedit/drawio';
-import { ValueStore, type AccountStatus } from '@gitedit/platform';
-import { drawioSandboxBase, type UpdateState } from '@gitedit/platform-electron';
+import { GitEditError, ValueStore, toGitEditError, type AccountStatus } from '@gitedit/platform';
+import { drawioSandboxBase, type HostApi, type HostEvents, type UpdateState } from '@gitedit/platform-electron';
 import {
   connectHost,
   connectMain,
@@ -40,7 +46,7 @@ import {
   type HostClient,
   type MainClient,
 } from '@gitedit/platform-electron/renderer';
-import { createRpc, fromWorker, transfer, type DomPortLike, type Rpc } from '@gitedit/rpc';
+import { createRpc, createSwitchableRpc, fromWorker, transfer, type DomPortLike, type Rpc } from '@gitedit/rpc';
 import workspaceWorkerUrl from './workspace.worker.ts?worker&url';
 import markdownWorkerUrl from './markdown.worker.ts?worker&url';
 import checksWorkerUrl from './checks.worker.ts?worker&url';
@@ -61,7 +67,12 @@ const bridge = getBridge();
 const mainP: Promise<MainClient> = bridge ? connectMain() : Promise.reject(new Error('window.gitedit bridge missing (preload not loaded)'));
 const hostP: Promise<HostClient> = bridge ? connectHost() : Promise.reject(new Error('window.gitedit bridge missing (preload not loaded)'));
 mainP.catch(() => {});
-hostP.catch(() => {});
+/** The window's host connection across host restarts (B3): calls wait for the first port, and for a new one after a crash. */
+const host = createSwitchableRpc<HostApi, HostEvents>({ name: 'renderer->host' });
+hostP.then(
+  (rpc) => host.attach(rpc),
+  (err: unknown) => host.fail(toGitEditError(err)),
+);
 
 const wsWorker = new Worker(trustedWorkerUrl(workspaceWorkerUrl), { type: 'module', name: 'workspace' });
 const mdWorker = new Worker(trustedWorkerUrl(markdownWorkerUrl), { type: 'module', name: 'markdown' });
@@ -82,21 +93,22 @@ const checks: Rpc<ChecksWorkerApi, ChecksWorkerEvents> = createRpc<ChecksWorkerA
   { name: 'renderer->checks-worker' },
 );
 
-/** The workspace and checks workers get their own host ports (file bytes never cross this thread). */
-const workersReady = (async () => {
+/** The workspace and checks workers get their own host ports (file bytes never cross this thread); again after a host restart. */
+async function attachWorkers(): Promise<void> {
   const [wsPort, ckPort] = await Promise.all([requestPort('host:workspace-worker'), requestPort('host:checks-worker')]);
   await Promise.all([
     workspace.remote.attachHost(transfer(wsPort as unknown as MessagePort, [wsPort])),
     checks.remote.attachHost(transfer(ckPort as unknown as MessagePort, [ckPort])),
   ]);
-})();
+}
+const workersReady = attachWorkers();
 workersReady.catch(() => {});
 
 /**
  * A client whose calls wait for the connection (the app renders before the ports arrive). Only `remote` and `on` are
  * usable; that is all the services and PAL proxies touch.
  */
-function lazyClient<C extends MainClient | HostClient>(p: Promise<C>): C {
+function lazyClient<C extends MainClient>(p: Promise<C>): C {
   type Conn = { remote: Record<string, (...a: unknown[]) => unknown>; on(event: string, l: (payload: unknown) => void): () => void };
   const conn = p as unknown as Promise<Conn>;
   const remote = new Proxy(
@@ -122,7 +134,6 @@ function lazyClient<C extends MainClient | HostClient>(p: Promise<C>): C {
   return { remote, on } as unknown as C;
 }
 
-const host = lazyClient(hostP);
 const main = lazyClient(mainP);
 
 /**
@@ -236,6 +247,37 @@ if (real) {
   // Welcome opens it, so not-a-repository, another window and failures are shown as for Open folder… (FR-REPO-01).
   const openPath = (absPath: string) => requestOpenRepository(absPath);
   main.on('open-path', (e) => openPath((e as { absPath: string }).absPath));
+  // B3: main restarted the host after a crash. Another restart while this one runs reconnects once more after it.
+  let reconnecting: Promise<void> | null = null;
+  let again = false;
+  const reconnectHost = (): void => {
+    if (reconnecting) {
+      again = true;
+      return;
+    }
+    reconnecting = (async () => {
+      const next = await connectHost();
+      await real.reconnectHost({
+        host: next,
+        attach: async () => {
+          host.attach(next);
+          await attachWorkers();
+        },
+      });
+    })()
+      .catch((err: unknown) => {
+        console.error('[gitedit] could not reconnect to the restarted host', err);
+        host.fail(new GitEditError('RPC_CLOSED', 'The window could not reconnect to the restarted host process.', { cause: err }));
+      })
+      .finally(() => {
+        reconnecting = null;
+        if (again) {
+          again = false;
+          reconnectHost();
+        }
+      });
+  };
+  main.on('host-restarted', () => reconnectHost());
   void mainP
     .then((m) => m.remote.consumeLaunchPath())
     .then(
@@ -262,7 +304,7 @@ async function boot(): Promise<Record<string, unknown>> {
   diag['checksWorkerHostPing'] = viaChecks.from === 'host' ? 'ok' : 'fail';
   diag['services'] = real ? 'real' : 'mock';
   diag['boot'] = 'ok';
-  return { bridge, main: m, host: h, workers: { workspace, markdown, checks }, pings: { mainPing, hostPing, ws, md, ck, viaWorker, viaChecks } };
+  return { bridge, main: m, host, workers: { workspace, markdown, checks }, pings: { mainPing, hostPing, ws, md, ck, viaWorker, viaChecks } };
 }
 
 (globalThis as { __gitedit?: unknown }).__gitedit = { services, ...(real ? { real } : {}) };

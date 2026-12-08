@@ -7,6 +7,7 @@
  */
 export * from './endpoints';
 export * from './rpc';
+export * from './switchable';
 
 /** Every RPC surface in GitEdit includes this for health checks and the Electron smoke test. */
 export interface PingApi {

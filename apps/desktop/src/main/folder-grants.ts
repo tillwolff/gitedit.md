@@ -38,6 +38,11 @@ export interface RepositoryFolderGrants {
    * returns `true`. Resolves `false` when the user declined.
    */
   confirm(absPath: string, purpose: RepositoryFolderPurpose, ask: (absPath: string, purpose: RepositoryFolderPurpose) => Promise<boolean>): Promise<boolean>;
+  /**
+   * B3 (NFR-05): grants every folder granted so far again, in a host process started after the one before crashed (a new
+   * host knows no grants, and the open windows open their repositories in it again).
+   */
+  regrant(): Promise<void>;
 }
 
 export interface RepositoryFolderGrantsOptions {
@@ -84,9 +89,13 @@ export function createRepositoryFolderGrants(o: RepositoryFolderGrantsOptions): 
     }
   };
   const isTrusted = (absPath: string) => mayLookUp(absPath, trustedText) && trusted.has(folderKey(absPath));
+  /** Every folder handed to the host, by its key (for {@link RepositoryFolderGrants.regrant}). */
+  const granted = new Map<string, string>();
   const grant = async (absPaths: readonly string[]) => {
     trust(absPaths);
-    const roots = await o.allowInHost(absPaths.map((p) => resolve(p)));
+    const paths = absPaths.map((p) => resolve(p));
+    for (const p of paths) granted.set(textKey(p), p);
+    const roots = await o.allowInHost(paths);
     trust(roots);
     return roots;
   };
@@ -124,6 +133,9 @@ export function createRepositoryFolderGrants(o: RepositoryFolderGrantsOptions): 
       if (!ok) return false;
       await grant([absPath]);
       return true;
+    },
+    async regrant() {
+      if (granted.size > 0) trust(await o.allowInHost([...granted.values()]));
     },
   };
 }
