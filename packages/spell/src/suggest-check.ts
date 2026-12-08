@@ -21,6 +21,16 @@ import { hasFlag, ONLYUPCASE } from './flags';
 import type { SuggestContext } from './suggest';
 import type { PartIndex } from './suggest-span';
 
+/**
+ * Whether the dictionary joins words freely (COMPOUNDFLAG or COMPOUNDBEGIN, such as German): only there do candidates
+ * of long misspelled compounds come up, which is what the {@link PartIndex} bound is for. Elsewhere (no compounds, or
+ * COMPOUNDRULE alone, such as English ordinals) it costs more than it saves.
+ */
+export function joinsFreely(ctx: SuggestContext): boolean {
+  const f = ctx.aff.flags;
+  return ctx.checker.compounder.enabled && (f.compoundFlag !== undefined || f.compoundBegin !== undefined);
+}
+
 /** UTF-16 offsets of the code point boundaries of `s` (`[0, …, s.length]`). */
 function boundaries(s: string): number[] {
   const out: number[] = [0];
@@ -51,10 +61,11 @@ export class CompoundFilter {
   /** {@link baseStarts} of the base word, once computed. */
   private starts: number[] | null = null;
 
-  private readonly parts: PartIndex;
+  /** The length bound ({@link joinsFreely} dictionaries only). */
+  private readonly parts: PartIndex | null;
 
   constructor(private readonly ctx: SuggestContext) {
-    this.parts = ctx.suggestData.partIndex();
+    this.parts = joinsFreely(ctx) ? ctx.suggestData.partIndex() : null;
     const rf = new Set<number>();
     for (const r of ctx.aff.compoundRules) for (const it of r) rf.add(it.flag);
     this.ruleFlags = rf;
@@ -66,6 +77,11 @@ export class CompoundFilter {
     this.base = word;
     this.baseTail = new Uint8Array(word.length + 1);
     this.starts = null;
+  }
+
+  /** {@link PartIndex.span}, or the length of `s` without the bound. */
+  private span(s: string): number {
+    return this.parts === null ? s.length : this.parts.span(s);
   }
 
   private hasRuleFlag(e: Entry): boolean {
@@ -86,7 +102,7 @@ export class CompoundFilter {
   }
 
   private computeBegin(st: string, mid: boolean): boolean {
-    if (!this.parts.possible(st)) return false;
+    if (this.parts !== null && !this.parts.possible(st)) return false;
     const f = this.ctx.aff.flags;
     for (let e = this.ctx.store.lookup(st); e; e = e.next) {
       if (hasFlag(e.flags, f.needAffix)) continue;
@@ -110,7 +126,7 @@ export class CompoundFilter {
 
   /** Could `s` be the last part of a compound? */
   private end(s: string): boolean {
-    if (!this.parts.possible(s)) return false;
+    if (this.parts !== null && !this.parts.possible(s)) return false;
     const f = this.ctx.aff.flags;
     for (let e = this.ctx.store.lookup(s); e; e = e.next) {
       if (hasFlag(e.flags, f.needAffix)) continue;
@@ -143,7 +159,7 @@ export class CompoundFilter {
     const min = this.ctx.aff.compoundMin;
     const triple = this.ctx.aff.simplifiedTriple;
     // no first part is longer than the span of `s`
-    const span = this.parts.span(s);
+    const span = this.span(s);
     for (let k = min; k <= n - min; k++) {
       const i = b[k]!;
       if (i > span) break;
@@ -183,7 +199,7 @@ export class CompoundFilter {
     for (let q = 0; q < queue.length; q++) {
       const y = queue[q]!;
       const ky = at[y]!;
-      const limit = y + this.parts.span(w.slice(y));
+      const limit = y + this.span(w.slice(y));
       for (let k = ky + min; k < b.length; k++) {
         const x = b[k]!;
         if (x > limit) break;
@@ -272,7 +288,7 @@ export class CompoundFilter {
     const min = this.ctx.aff.compoundMin;
     const triple = this.ctx.aff.simplifiedTriple;
     const ky = at[y]!;
-    const limit = y + this.parts.span(y === 0 ? c : c.slice(y));
+    const limit = y + this.span(y === 0 ? c : c.slice(y));
     for (let k = ky + min; k <= n; k++) {
       const x = b[k]!;
       if (x > limit) break;
@@ -374,13 +390,14 @@ export class CandidateChecker {
   private readonly plainMemo = new Map<string, boolean>();
   private readonly compoundMemo = new Map<string, boolean>();
   readonly filter: CompoundFilter | null;
-  private readonly parts: PartIndex;
+  /** The length bound ({@link joinsFreely} dictionaries only). */
+  private readonly parts: PartIndex | null;
   /** Number of candidates that ran the full compound check (diagnostics and tests). */
   compoundChecks = 0;
 
   constructor(private readonly ctx: SuggestContext) {
-    this.parts = ctx.suggestData.partIndex();
     this.filter = ctx.checker.compounder.enabled ? new CompoundFilter(ctx) : null;
+    this.parts = joinsFreely(ctx) ? ctx.suggestData.partIndex() : null;
   }
 
   /** `checkword(word, 0)`: a dictionary word or an affixed form, not a compound. */
@@ -394,7 +411,7 @@ export class CandidateChecker {
   }
 
   private computePlain(word: string): boolean {
-    if (word === '' || !this.parts.possible(word)) return false;
+    if (word === '' || (this.parts !== null && !this.parts.possible(word))) return false;
     const f = this.ctx.aff.flags;
     const a = this.ctx.checker.affixes;
     let rv: Hit | null = null;

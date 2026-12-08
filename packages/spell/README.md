@@ -148,13 +148,17 @@ use it, "More suggestions" uses the full mode. A smaller `max` (up to 8) returns
   only a handful of candidates run the real check (a fast-check property asserts that it never changes a verdict).
   `PartIndex` bounds every lookup: a form is at most a prefix's append, a stretch of an entry (its longest common
   prefix with the sorted entries) and two suffix appends, so `Lebensversicherungsgesellscha…` as one word or one part
-  is rejected by one binary search (another property asserts that no dictionary form is rejected).
+  is rejected by one binary search (another property asserts that no dictionary form is rejected). The bound only
+  applies to strings of 10 or more letters in dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN):
+  shorter strings almost always pass, and elsewhere (English has COMPOUNDRULE ordinals only) it costs more than it
+  saves.
 - Two letters forgotten at a compound joint (`Geburtag` -> `Geburtstag`, `Hochzeitag` -> `Hochzeitstag`,
   `Autobahnrastätte` -> `Autobahnraststätte`, `Kunstoff` -> `Kunststoff`): after the one-edit phases of the compound
   pass, pairs of the 12 most common TRY letters are inserted where a part can end, keeping only candidates whose parts
   around the joint pass the filter (a boundary before the pair, after its first letter: the linking `s`, or after
   both). They may add up to 4 candidates to a full list; the German ranking treats `t` -> `tst` and `st` -> `stst` as
-  specific confusions (0.25), so the joint fix beats one-letter edits that make other compounds (`Gebertag`).
+  specific confusions (0.25), so the joint fix beats one-letter edits that make other compounds (`Gebertag`). Only in
+  dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN).
 - Additional candidates: two REP replacements when one finds nothing (`Groesse` -> `Größe`); the capitalised form of a
   lowercase word with the dictionary's capitalisation kept (`strasse` -> `Straße`, `amercia` -> `America`); roots are
   also n-gram-scored with a prefix the misspelling starts with (`dissapear` -> `dis` + `appear`); n-gram guesses that
@@ -222,7 +226,8 @@ index (de-DE with the case index: about 60 ms) and its `PartIndex` (the entries 
 compounds of 20+ letters took up to about 90 ms on that laptop; the length bound and the base-aware compound filter
 (B11) halved them: on a Linux cloud container about 2x slower than the laptop, quick suggestions for six 23-31 letter
 compounds went from 130-195 ms to 60-95 ms, the de-DE quick max of the corpus from 133 to 65 ms and the full p95 from
-123 to 68 ms (`test/bench.test.ts` asserts < 50 ms for the six, with the usual slack).
+123 to 68 ms (`test/bench.test.ts` asserts < 50 ms for the six, with the usual slack). Typical words pay a little for
+it: the de-DE quick median of the corpus rose by about 1.5 ms (16 -> 17.5 ms in the container), en-US by about 0.5 ms.
 
 ## TODO
 
