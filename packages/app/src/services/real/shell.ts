@@ -330,6 +330,7 @@ export function createSystemService(ctx: RealContext): SystemService {
           },
         }
       : {}),
+    ...(deps.documents ? { documents: deps.documents } : {}),
   };
 }
 

@@ -9,6 +9,7 @@ import type { RepositoryFolderGrants } from './folder-grants';
 import type { RecentRepositoryStore } from './recent';
 import { endpointOrigin } from '@gitedit/ai';
 import { openRepositoryFile } from './repo-files';
+import { createWindowDocuments } from './documents';
 import { windowStateOf } from './window-frame';
 import type { AiKeyStore } from './ai-key';
 import type { GitHubAccountStore } from './github-account';
@@ -85,7 +86,8 @@ const CONFIRM_TEXT: Record<RepositoryFolderPurpose, { readonly message: string; 
 
 /**
  * The MainApi for one window (owner: desktop). Dialogs, shell, windows, theme, recent repositories, the git program's
- * file dialog, opening the repository's checks files (`repo-files.ts`), updates (D-35). Accounts are deferred.
+ * file dialog, opening the repository's checks files (`repo-files.ts`), updates (D-35), print and export
+ * (`documents.ts`, FR-MD-13). Accounts are deferred.
  */
 export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
   const { windows, dev, recent, folders } = deps;
@@ -104,6 +106,7 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     });
     return r.response === 0;
   };
+  const documents = createWindowDocuments(win);
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux';
   return {
     ...createPingHandler('main'),
@@ -306,6 +309,10 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     },
     removeAiKey: async (provider) => deps.aiKey.remove(keyProvider(provider)),
     mcpCommand: async () => deps.mcpCommand(),
+    // Print and export (FR-MD-13): main's Save dialog and the files it writes; the renderer never names a path.
+    chooseExportFile: (o) => documents.chooseExportFile(o),
+    writeExportFile: (id, doc, signal) => documents.writeExportFile(id, doc, signal),
+    printDocument: (doc, signal) => documents.printDocument(doc, signal),
     async accountSignOut(provider) {
       if (provider === 'github') await deps.github.signOut();
     },

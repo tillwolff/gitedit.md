@@ -1,4 +1,4 @@
-import { GitEditError, ValueStore, runTask, type Observable, type Task } from '@gitedit/platform';
+import { GitEditError, ValueStore, runTask, throwIfAborted, type Observable, type Task } from '@gitedit/platform';
 import { LineIndex, applyEdits, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
 import { buildSourceMap, parse } from '@gitedit/markdown';
 import { diffTextEdits, hrefOfRaw, isExternalHref, resolveHref } from '@gitedit/workspace';
@@ -13,6 +13,7 @@ import {
   effectiveSeverity,
   externalUrlsOf,
   parseChecksConfig,
+  setCommitBlock,
   parseWordList,
   planAutofix,
   planFix,
@@ -30,6 +31,7 @@ import type { CheckScope, ChecksFilesView, ChecksRunInfo, ChecksService, ChecksS
 import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
 import type { IgnoredKey } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
+import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
 import { dictionaryWords, mockDictionaryData, suggestWords } from './data/spelling';
@@ -1085,6 +1087,28 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         requireRepo();
         externalByRepo.set(repo!, on);
         externalLinks.set(on);
+      }),
+    checkCommit: (request, signal) =>
+      host.call('checks.checkCommit', () => {
+        requireRepo();
+        throwIfAborted(signal);
+        const known = new Set(host.pagePaths());
+        // The mock has no index of its own: the staged version is the working tree's.
+        const paths = [...new Set(request.paths)].filter((p) => known.has(p) && host.pageText(p) !== undefined).sort();
+        if (paths.length === 0) return NO_COMMIT_CHECKS;
+        refreshFilesKey();
+        const { external: _external, ...context } = contextFor(paths, false);
+        const sizes = markerSizes(paths);
+        const problems: Problem[] = [];
+        for (const path of paths) problems.push(...checkPage(pageInput(path, host.pageText(path)!, sizes), context, signal));
+        return commitChecksView(paths.length, problems, context.config.commit.block);
+      }),
+    setCommitBlock: (on) =>
+      host.call('checks.setCommitBlock', () => {
+        requireRepo();
+        const before = host.readRepoFile(CHECKS_CONFIG_PATH);
+        const next = setCommitBlock(before, withSafetyBlock(parseChecksConfig(before).config.commit.block, on));
+        if (next !== null && next !== before) writeChecksFile(CHECKS_CONFIG_PATH, next);
       }),
     files: checksFiles,
     openFile: (kind) =>

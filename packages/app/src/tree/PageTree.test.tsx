@@ -225,9 +225,37 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
       'Copy relative link',
       'Page history',
       'Reveal in file manager',
+      'Export as PDF…',
+      'Export as HTML…',
       'Delete…',
     ]);
     expect(row('Testing').className).toContain('context');
+  });
+
+  it('exports a folder with every page in it, in tree order, as one document (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount() as ReturnType<typeof createMockServices>;
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 400 });
+    const menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    const exportHtml = within(menu).getByRole('menuitem', { name: /Export as HTML/ });
+    expect(exportHtml.textContent).toBe('Export as HTML…The 3 pages in this folder');
+    await user.click(exportHtml);
+    await waitFor(() => expect(services.mock.documents()).toHaveLength(1));
+    const saved = services.mock.documents()[0]!;
+    if (saved.kind !== 'saved') throw new Error('not saved');
+    expect(saved.name).toBe('guides.html');
+    const doc = new DOMParser().parseFromString(saved.document.html, 'text/html');
+    expect(Array.from(doc.querySelectorAll('.ge-export-toc a')).map((a) => a.textContent)).toEqual(['Deploy to production', 'Local development', 'Testing']);
+    expect(doc.querySelectorAll('section.ge-export-page')).toHaveLength(3);
+  });
+
+  it('says how many pages below a folder page come along in its export', async () => {
+    mount();
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('Architecture'), { clientX: 150, clientY: 120 });
+    const menu = await screen.findByRole('menu', { name: 'Page actions for Architecture' });
+    expect(within(menu).getByRole('menuitem', { name: /Export as PDF/ }).textContent).toBe('Export as PDF…This page and the 3 pages below it');
   });
 
   it('opens the row menu with Shift+F10 and starts an inline rename with F2 (FR-TREE-06)', async () => {

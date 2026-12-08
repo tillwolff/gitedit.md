@@ -3,7 +3,7 @@ import type { Rpc } from '@gitedit/rpc';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '../../workers/api';
 import type { AppHostClient } from '../../workers/host';
 import type { ChecksFilePath } from '../checksFiles';
-import type { CompareService, GitProgramView, GitService, MergeService, UpdateView, WindowFrameService } from '../types';
+import type { CompareService, DocumentOutputService, GitProgramView, GitService, MergeService, UpdateView, WindowFrameService } from '../types';
 import type { RealContext } from './context';
 import type { AiBackend } from '../ai/env';
 
@@ -55,6 +55,12 @@ export interface RealServicesDeps {
    * files; the renderer never names an absolute path. Absent: `checks.openFile` is absent too.
    */
   readonly openRepositoryFile?: (path: ChecksFilePath) => Promise<void>;
+  /**
+   * Print and export (FR-MD-13; desktop `MainApi` v11): main's Save dialog, the file written by main (a PDF rendered in
+   * a hidden window without script), the system's print dialog. The renderer never names a path. Becomes
+   * `system.documents`; absent: no Print or Export items.
+   */
+  readonly documents?: DocumentOutputService;
   /** Absolute path of a dropped folder (`webUtils.getPathForFile` through the bridge). */
   readonly pathForFile?: (file: File) => string | null;
   /** The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`). */

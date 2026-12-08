@@ -522,8 +522,33 @@ describe('Settings: Checks', () => {
     await user.click(sw);
     expect(s.checks.externalLinks.get()).toBe(true);
     await waitFor(() => expect(toggle('Check links to other websites').checked).toBe(true));
-    expect(screen.getAllByText('Shared in the repository')).toHaveLength(2);
+    expect(screen.getAllByText('Shared in the repository')).toHaveLength(3);
     expect(screen.getByText('This computer')).toBeTruthy();
+  });
+
+  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (F32, D-55)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: { screen: 'settings', section: 'checks' }, mock: { startWithRepository: true } });
+    const name = 'Stop commits with a possible secret';
+    await waitFor(() => expect(toggle(name).disabled).toBe(false));
+    expect(toggle(name).checked).toBe(false);
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(true));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: ['safety'] } });
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(false));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: [] } });
+
+    // A list of the repository's own: the switch follows secrets only and leaves the other rules in it.
+    s.mock.writeRepoFile('.gitedit/checks.json', '{ "commit": { "block": ["link/broken-internal"] } }\n');
+    await waitFor(() => expect(s.checks.files.get()?.config.commitBlock).toEqual(['link/broken-internal']));
+    expect(toggle(name).checked).toBe(false);
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(true));
+    expect(s.mock.repoFile('.gitedit/checks.json')).toBe('{ "commit": { "block": ["link/broken-internal", "safety"] } }\n');
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(false));
+    expect(s.mock.repoFile('.gitedit/checks.json')).toBe('{ "commit": { "block": ["link/broken-internal"] } }\n');
   });
 
   const checksRoute: Route = { screen: 'settings', section: 'checks' };

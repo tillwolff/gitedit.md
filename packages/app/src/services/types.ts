@@ -1086,6 +1086,11 @@ export interface PageService {
    */
   readonly assetVersions: Observable<AssetVersions>;
   /**
+   * The bytes of a repository file in the working tree, for a picture an export carries inside it (FR-MD-13). `null`
+   * when the file does not exist.
+   */
+  assetBytes(path: RepoPath, o?: { readonly signal?: AbortSignal }): Promise<Uint8Array | null>;
+  /**
    * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an `http(s)` address the page shows) once and
    * stores it as an asset of `page` per the repository's asset settings (one undoable edit, like a pasted image). The
    * caller points the page at `link` (relative to the page, encoded like a Markdown link). Public websites only
@@ -2221,9 +2226,44 @@ export interface ChecksFileView {
 
 /** The repository's checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19). */
 export interface ChecksFilesView {
-  readonly config: ChecksFileView;
+  /**
+   * `commitBlock`: `commit.block` of `checks.json` (F32, D-55), the rules whose problems stop a commit (empty: the
+   * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it covers
+   * `safety/secret`).
+   */
+  readonly config: ChecksFileView & { readonly commitBlock: readonly string[] };
   /** `words`: the words of the project dictionary (every language section; a word once per section). */
   readonly dictionary: ChecksFileView & { readonly words: number };
+}
+
+/** What the summary before a commit checks (F32, D-55): the files a commit takes. */
+export interface CommitCheckRequest {
+  /**
+   * The changed files the commit takes (Changes rows); only pages are checked (staged: also Markdown files under the
+   * docs root deleted since they were staged, whose staged version the commit takes).
+   */
+  readonly paths: readonly RepoPath[];
+  /**
+   * `true`: their staged versions (what the commit takes when files are staged); `false`: the pages as they are now,
+   * open editors included ("Commit all N files" stages them first).
+   */
+  readonly staged: boolean;
+}
+
+/** The summary before a commit (F32, Q-49, D-55): problems in the pages a commit takes. */
+export interface CommitChecksView {
+  /** Pages checked. */
+  readonly pages: number;
+  /**
+   * Their errors and warnings (no info problems), sorted by page, then position, without problems ignored once. Ranges
+   * refer to the text that was checked (the staged version when `staged`).
+   */
+  readonly problems: readonly Problem[];
+  /**
+   * The problems that stop the commit (rules listed in `commit.block` of `.gitedit/checks.json`, any severity); empty
+   * while the repository only warns.
+   */
+  readonly blocking: readonly Problem[];
 }
 
 /**
@@ -2324,6 +2364,19 @@ export interface ChecksService {
    * observable per path, and the same array until the page's problems change.
    */
   forPage(path: RepoPath): Observable<readonly ProblemView[]>;
+  /**
+   * The summary before a commit (F32, D-55): checks the pages of `request` in the background, like a run but offline
+   * (no links to other websites) and without touching {@link state}: the Problems panel keeps its list. Rejects
+   * `NO_REPOSITORY`, `CANCELLED` (signal).
+   */
+  checkCommit(request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView>;
+  /**
+   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` adds `safety` (possible secrets and
+   * conflict markers) to `commit.block` of `.gitedit/checks.json` unless secrets are covered already; off removes the
+   * keys that cover either rule. Other keys of the list stay. A working-tree change of the repository like the other
+   * writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
+   */
+  setCommitBlock(on: boolean): Promise<void>;
 }
 
 // =====================================================================================================================
@@ -2936,6 +2989,44 @@ export interface SystemService {
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.
    */
   readonly windowFrame?: WindowFrameService;
+  /**
+   * Print and export (FR-MD-13): the page menu's "Print…", "Export as PDF…" and "Export as HTML…", and the tree's export
+   * of a folder. Absent: the shell cannot save or print documents, and the menus leave those items out.
+   */
+  readonly documents?: DocumentOutputService;
+}
+
+/** What an export writes: a PDF (rendered from the HTML) or the HTML itself. */
+export type ExportFormat = 'pdf' | 'html';
+
+/** A file the user chose in the Save dialog ({@link DocumentOutputService.chooseExportFile}); written once. */
+export interface ExportFileTarget {
+  /** Opaque: the shell keeps the path; the app never sees it. */
+  readonly id: string;
+  /** The file name, for the message that it was saved (`deploy-guide.pdf`). */
+  readonly name: string;
+  readonly format: ExportFormat;
+}
+
+/** A self-contained HTML document to save or print (`@gitedit/render/dom` `buildExportDocument`). */
+export interface ExportDocumentView {
+  readonly html: string;
+  readonly title: string;
+  /** Some image from another website stays in it (the PDF renderer may load it; nothing else is loaded). */
+  readonly remoteImages: boolean;
+}
+
+/** {@link SystemService.documents} (desktop `MainApi` v11). */
+export interface DocumentOutputService {
+  /** The Save dialog, opened at `suggestedName` (`Deploy guide.pdf`). `null`: cancelled. */
+  chooseExportFile(o: { readonly format: ExportFormat; readonly suggestedName: string }): Promise<ExportFileTarget | null>;
+  /**
+   * Writes `doc` as the target's format (a PDF is rendered from it). `NOT_FOUND`: the target was already written or is
+   * unknown; `CANCELLED` when `signal` aborts (nothing is written).
+   */
+  writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
+  /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
+  print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
 }
 
 export interface WindowFrameState {

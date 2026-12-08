@@ -556,6 +556,11 @@ export interface ChecksRunResult {
    * offline; the pages were still checked, without external results). `null` when the run did not ask for it.
    */
   readonly external: { readonly urls: number; readonly error: string | null } | null;
+  /**
+   * `commit.block` of `.gitedit/checks.json` (F32, D-55): the rule keys whose problems stop a commit of their page
+   * (empty: the summary before a commit only warns).
+   */
+  readonly commitBlock: readonly string[];
 }
 
 /** Events the checks worker pushes to the renderer main thread. */
