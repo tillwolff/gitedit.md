@@ -10,9 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGitHarness, currentBranch, git, until, type GitHarness } from './gitHarness';
-import { T, paths, useSharedHarness } from './gitServices';
-
-useSharedHarness();
+import { T, paths } from './gitServices';
 
 describe('Stage all during a merge (FR-GIT-07)', () => {
   let m: GitHarness;

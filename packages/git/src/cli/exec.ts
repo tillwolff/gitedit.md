@@ -136,7 +136,7 @@ export interface GitExecutorOptions {
   readonly lockReleased?: () => Promise<void>;
   /**
    * How many times a watched lock file disappeared so far: a release seen while git still ran (after it found the lock,
-   * before {@link lockReleased} was asked) retries at once instead of waiting out the backoff (FR-GIT-12).
+   * before {@link lockReleased} was asked) retries at once, once per call, instead of waiting out the backoff (FR-GIT-12).
    */
   readonly lockReleases?: () => number;
 }
@@ -186,6 +186,9 @@ export class GitExecutor {
   async raw(args: readonly string[], o: GitExecOptions): Promise<GitExecResult> {
     const delays = this.#o.lockRetryDelaysMs ?? LOCK_RETRY_DELAYS_MS;
     let unseen = 0;
+    // A release seen while git ran retries at once, but only once per call: the count also moves for other locks (git's
+    // own index.lock on rollback, a fetch's ref locks), which must not use up the backoff.
+    let earlyRetried = false;
     for (let attempt = 0; ; attempt++) {
       const releasesBefore = this.#o.lockReleases?.();
       const r = await this.#once(args, o);
@@ -196,8 +199,9 @@ export class GitExecutor {
       }
       if (o.unchanged && !(await o.unchanged(r))) return r;
       if (attempt < delays.length) {
-        const releasedMeanwhile = releasesBefore !== undefined && this.#o.lockReleases?.() !== releasesBefore;
-        if (!releasedMeanwhile) await sleep(delays[attempt]!, o.signal, this.#o.lockReleased?.());
+        const releasedMeanwhile = !earlyRetried && releasesBefore !== undefined && this.#o.lockReleases?.() !== releasesBefore;
+        if (releasedMeanwhile) earlyRetried = true;
+        else await sleep(delays[attempt]!, o.signal, this.#o.lockReleased?.());
         o.onRetry?.();
         continue;
       }

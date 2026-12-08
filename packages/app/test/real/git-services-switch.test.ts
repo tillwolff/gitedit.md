@@ -17,9 +17,7 @@ import { putBackErrorToast, putBackToast } from '../../src/dialogs/branch/putBac
 import { commitLabel, commitScope } from '../../src/screens/changes/model';
 import type { PageDiffView } from '../../src/services/types';
 import { createGitHarness, git, until, type GitHarness } from './gitHarness';
-import { T, useSharedHarness } from './gitServices';
-
-useSharedHarness();
+import { T } from './gitServices';
 
 describe('switching back and forth with "Stash them here" (FR-GIT-04, D-36)', () => {
   let r: GitHarness;

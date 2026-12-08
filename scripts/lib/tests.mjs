@@ -1,6 +1,6 @@
 // Every check and test suite of the repository (D-41), for `pnpm test:all` and `pnpm ship`.
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -151,34 +151,44 @@ function canListen(port) {
 }
 
 /**
- * A free port for a dev server, not in `taken`: a random one from 20000 to 39999 (below the ephemeral ports Windows
- * hands out from 49152), so runs from two checkouts on one machine do not pick the same one, whose `port + 20000` is free
- * too (dev:web's Office viewer listens there, packages/app/vite.web.config.ts). The Playwright configs reuse a server
+ * A free port for a dev server, not in `taken`: a random one from 20000 to 29151, so runs from two checkouts on one
+ * machine do not pick the same one, whose `port + 20000` is free too (dev:web's Office viewer listens there,
+ * packages/app/vite.web.config.ts); both stay below the ephemeral ports Windows hands out from 49152. The Playwright configs reuse a server
  * already listening on their port, so a fixed default port can make a run test another checkout's code.
  */
 export async function freePort(taken = new Set(), random = Math.random, free = canListen) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    const port = 20_000 + Math.floor(random() * 20_000);
+    const port = 20_000 + Math.floor(random() * 9_152);
     if (taken.has(port) || taken.has(port + 20_000)) continue;
     if ((await free(port)) && (await free(port + 20_000))) {
       taken.add(port).add(port + 20_000);
       return port;
     }
   }
-  throw new Error('Found no free port for a dev server between 20000 and 39999.');
+  throw new Error('Found no free port for a dev server between 20000 and 29151.');
 }
 
-/** Ends a process and every process it started (pnpm, Vitest's forks, Playwright's browsers, dev servers). */
-function killTree(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => {});
-  else {
-    try {
-      process.kill(-child.pid, 'SIGTERM');
-    } catch {
-      // Already gone.
-    }
+/**
+ * Ends a process and every process it started (pnpm, Vitest's forks, Playwright's browsers, dev servers): taskkill /T on
+ * Windows (synchronous, so it also works while this process exits); on POSIX the step's process group, which may outlive
+ * its leader: SIGINT, as Ctrl+C in a terminal would send it (Playwright then stops the dev servers it started, which run
+ * in groups of their own), and after `graceMs` SIGKILL.
+ */
+function killTree(child, graceMs = 10_000) {
+  if (child.pid === undefined) return;
+  if (process.platform === 'win32') {
+    if (child.exitCode === null && child.signalCode === null) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    return;
   }
+  const signal = (name) => {
+    try {
+      process.kill(-child.pid, name);
+      return true;
+    } catch {
+      return false; // The whole group is gone.
+    }
+  };
+  if (signal('SIGINT') && graceMs > 0) setTimeout(() => signal('SIGKILL'), graceMs).unref();
 }
 
 /**
@@ -187,6 +197,8 @@ function killTree(child) {
  * {@link killTree} reaches all of it. Resolves to whether it exited with 0.
  */
 function startStep(args, { env, prefix, log, running }) {
+  // A bail while this step waited for its ports: start nothing more.
+  if (running.stopping) return Promise.resolve(false);
   const [command, commandArgs] = pnpmCommand(args);
   const piped = prefix !== undefined;
   const child = spawn(command, commandArgs, {
@@ -197,7 +209,7 @@ function startStep(args, { env, prefix, log, running }) {
   });
   running.add(child);
   if (piped) {
-    const file = createWriteStream(log);
+    const file = createWriteStream(log).on('error', (error) => console.error(`[${prefix}] cannot write ${log}: ${error.message}`));
     for (const stream of [child.stdout, child.stderr]) {
       let rest = '';
       stream.setEncoding('utf8');
@@ -233,17 +245,26 @@ export async function testAll({ bail = false, only = null, serial = false, tag =
   const plan = planPhases(stepsOf(only), { serial });
   const counts = workerCounts();
   const taken = new Set();
-  const running = new Set();
-  const stopAll = () => {
-    for (const child of running) killTree(child);
+  const running = Object.assign(new Set(), { stopping: false });
+  const stopAll = (graceMs) => {
+    running.stopping = true;
+    for (const child of running) killTree(child, graceMs);
   };
-  const onSignal = (signal) => {
+  // The steps lead process groups of their own (POSIX), so Ctrl+C, a closed terminal or a crash of this process would not
+  // reach them: stop them whenever this process ends, on a signal after they had up to 10 s to clean up.
+  let interrupted = false;
+  const onSignal = async (signal) => {
+    interrupted = true;
     stopAll();
-    process.exit(signal === 'SIGINT' ? 130 : 143);
+    for (let waited = 0; running.size > 0 && waited < 10_000; waited += 100) await new Promise((done) => setTimeout(done, 100));
+    process.exit({ SIGINT: 130, SIGHUP: 129 }[signal] ?? 143);
   };
+  const onExit = () => stopAll(0);
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   if (!serial) {
     await mkdir(LOG_DIR, { recursive: true });
-    process.once('SIGINT', onSignal).once('SIGTERM', onSignal);
+    for (const name of signals) process.once(name, onSignal);
+    process.once('exit', onExit);
     console.log(`[${tag}] ${availableParallelism()} cores; workers: Vitest ${counts.vitest}, app ${counts.app}, pages ${counts.pages} (GITEDIT_TEST_WORKERS)`);
     for (const [i, lanes] of plan.entries()) {
       console.log(`[${tag}] phase ${i + 1}: ${lanes.map((lane) => lane.map((s) => s.label).join(' > ')).join('  |  ')}`);
@@ -263,9 +284,10 @@ export async function testAll({ bail = false, only = null, serial = false, tag =
       const log = join(LOG_DIR, `${s.label.replace(/[^a-z0-9-]+/gi, '-')}.log`);
       return startStep(args, { env, running, ...(serial ? {} : { prefix: s.label, log }) });
     },
-    { bail, onBail: stopAll },
+    { bail, onBail: () => stopAll() },
   );
-  process.off('SIGINT', onSignal).off('SIGTERM', onSignal);
+  for (const name of signals) process.off(name, onSignal);
+  process.off('exit', onExit);
   step('Summary');
   for (const { label, status, ms } of results) {
     const log = !serial && status === 'failed' ? `  log: ${join(LOG_DIR, `${label.replace(/[^a-z0-9-]+/gi, '-')}.log`)}` : '';
@@ -274,7 +296,8 @@ export async function testAll({ bail = false, only = null, serial = false, tag =
   console.log(`[${tag}] wall time ${seconds(Date.now() - started)}`);
   const failed = [...new Set(results.filter((result) => result.status === 'failed').map((result) => result.suite))];
   const after = await gitState();
-  if (results.every((result) => result.status === 'passed') && !only && !before.dirty && !after.dirty && before.commit === after.commit) {
+  // An interrupted step can still exit with 0 (pnpm after Ctrl+C): never record a run that was stopped.
+  if (results.every((result) => result.status === 'passed') && !interrupted && !only && !before.dirty && !after.dirty && before.commit === after.commit) {
     await writeTestStamp(after.commit);
     console.log(`[${tag}] every suite passed on ${after.short}; pnpm ship of this commit will not run them again.`);
   }

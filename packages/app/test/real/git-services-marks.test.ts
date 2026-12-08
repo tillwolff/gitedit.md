@@ -11,9 +11,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ChangesView } from '../../src/services/types';
 import { createGitHarness, git, shaOf, until, type GitHarness } from './gitHarness';
-import { T, useSharedHarness } from './gitServices';
-
-useSharedHarness();
+import { T } from './gitServices';
 
 describe('change marks follow the status: "Marked until you commit" (D-36)', () => {
   let m: GitHarness;

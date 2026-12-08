@@ -149,8 +149,8 @@ describe('workerCounts', () => {
 
 describe('freePort', () => {
   it('skips ports taken in this run and ports in use, with their Office viewer twin (+20000)', async () => {
-    const inUse = new Set([31_000, 52_000]);
-    const sequence = [25_000, 31_000, 32_000, 34_000].map((port) => (port - 20_000) / 20_000);
+    const inUse = new Set([21_000, 42_000]);
+    const sequence = [25_000, 21_000, 22_000, 24_000].map((port) => (port - 20_000) / 9_152);
     let i = 0;
     const taken = new Set([25_000]);
     const port = await freePort(
@@ -158,17 +158,19 @@ describe('freePort', () => {
       () => sequence[i++]!,
       async (p: number) => !inUse.has(p),
     );
-    expect(port).toBe(34_000);
-    expect([...taken]).toEqual([25_000, 34_000, 54_000]);
+    expect(port).toBe(24_000);
+    expect([...taken]).toEqual([25_000, 24_000, 44_000]);
   });
 
-  it('finds a port a server can listen on', async () => {
-    const port = await freePort();
+  it('finds a port a server can listen on, below the ports Windows hands out (49152) with its twin', async () => {
+    const tries = [0.25, 0.5, 0.75, 0.999];
+    let i = 0;
+    const port = await freePort(new Set(), () => tries[i++ % tries.length]!);
     const server = createServer();
     await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
     await new Promise((done) => server.close(done));
     expect(port).toBeGreaterThanOrEqual(20_000);
-    expect(port).toBeLessThan(40_000);
+    expect(port + 20_000).toBeLessThan(49_152);
   });
 
   it('gives up after a hundred tries', async () => {
