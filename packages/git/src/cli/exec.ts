@@ -134,6 +134,11 @@ export interface GitExecutorOptions {
   readonly lockRetryDelaysMs?: readonly number[];
   /** Resolves when a watched lock file disappears (early retry). */
   readonly lockReleased?: () => Promise<void>;
+  /**
+   * How many times a watched lock file disappeared so far: a release seen while git still ran (after it found the lock,
+   * before {@link lockReleased} was asked) retries at once instead of waiting out the backoff (FR-GIT-12).
+   */
+  readonly lockReleases?: () => number;
 }
 
 /**
@@ -182,6 +187,7 @@ export class GitExecutor {
     const delays = this.#o.lockRetryDelaysMs ?? LOCK_RETRY_DELAYS_MS;
     let unseen = 0;
     for (let attempt = 0; ; attempt++) {
+      const releasesBefore = this.#o.lockReleases?.();
       const r = await this.#once(args, o);
       if (r.exitCode === 0 || o.retryLocks === false) return r;
       if (!isLockHeld(r.stderr) && !(await o.lockHeld?.(r))) {
@@ -190,7 +196,8 @@ export class GitExecutor {
       }
       if (o.unchanged && !(await o.unchanged(r))) return r;
       if (attempt < delays.length) {
-        await sleep(delays[attempt]!, o.signal, this.#o.lockReleased?.());
+        const releasedMeanwhile = releasesBefore !== undefined && this.#o.lockReleases?.() !== releasesBefore;
+        if (!releasedMeanwhile) await sleep(delays[attempt]!, o.signal, this.#o.lockReleased?.());
         o.onRetry?.();
         continue;
       }

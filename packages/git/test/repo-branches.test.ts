@@ -2,7 +2,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { type RepoChange } from '../src/index';
-import { git, gitTry, initRepo, isWindows, tempDir, writeFiles } from './helpers/node';
+import type { ProcessRunner } from '@gitedit/platform';
+import { createTestRunner, git, gitTry, initRepo, isWindows, tempDir, writeFiles } from './helpers/node';
 import { open, waitFor, useRepoCleanup } from './helpers/repo';
 
 useRepoCleanup();
@@ -355,6 +356,35 @@ describe('locks (FR-GIT-12)', () => {
     const started = Date.now();
     await repo.stage(['a.md']);
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+
+  it('retries at once when the lock was released while git still ran, before the retry began to wait', async () => {
+    // On a slow machine git can take longer than the other tool holds the lock: the release is reported while the failed
+    // attempt still runs, before the retry waits for one (seen on Windows: the retry waited out its 5 s backoff).
+    const dir = initRepo({ 'a.md': 'a\n' });
+    const lock = nodePath.join(dir, '.git', 'index.lock');
+    const inner = createTestRunner();
+    let repo: Awaited<ReturnType<typeof open>>['repo'] | null = null;
+    let adds = 0;
+    const runner = {
+      ...inner,
+      async run(command: string, args: readonly string[], o: Parameters<ProcessRunner['run']>[2]) {
+        const r = await inner.run(command, args, o);
+        if (args.includes('add') && adds++ === 0) {
+          rmSync(lock);
+          repo!.ingestGitDirEvents!([{ type: 'delete', path: lock }]);
+        }
+        return r;
+      },
+    };
+    ({ repo } = await open(dir, { lockRetryDelaysMs: [5000, 5000], runner }));
+    writeFiles(dir, { 'a.md': 'b\n' });
+    writeFileSync(lock, '');
+    const started = Date.now();
+    await repo.stage(['a.md']);
+    expect(adds).toBe(2);
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(git(dir, ['diff', '--cached', '--name-only'])).toBe('a.md');
   });
 });
 
