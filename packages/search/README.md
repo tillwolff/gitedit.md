@@ -55,7 +55,7 @@ vocabulary of 20,000 words, 24.6 M characters):
 - Build: about 1.7 s.
 - Queries, including the snippets of the top 50 hits: median 5 ms, p90 about 10 ms. With filters: median 0.5 ms.
 - One page update: about 0.5 ms.
-- Asserted: median < 10 ms, p90 < 30 ms.
+- Asserted: median < 10 ms with `GITEDIT_BENCH_STRICT=1` (< 20 ms otherwise, for loaded CI machines), p90 < 30 ms.
 
 ## Layering
 
