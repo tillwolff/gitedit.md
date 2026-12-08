@@ -370,6 +370,37 @@ describe('Mermaid and math (FR-EDIT-07, FR-EDIT-08)', () => {
     area.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
     expect(e.doc.text).toBe('Energy $E=mc^3$ here.\n');
   });
+
+  it('refreshMath renders the open formula popover again (a formula the host finishes later, F26)', () => {
+    // The app renders a formula KaTeX rejects with MathJax in the background and then calls refreshMath.
+    const done = new Set<string>();
+    const renderMathPreview = (tex: string) => {
+      if (!done.has(tex)) throw new Error(`Undefined control sequence: ${tex}`);
+      return `<b>${tex}</b>`;
+    };
+    e = open('Boxed $\\bbox{x}$ here.\n', { host: { renderMathPreview } });
+    let pos = -1;
+    e.view.state.doc.descendants((n, p) => {
+      if (n.type.name === 'math_inline') pos = p;
+      return true;
+    });
+    e.view.dispatch(e.view.state.tr.setSelection(NodeSelection.create(e.view.state.doc, pos)));
+    expect(press(e.view, 'Enter')).toBe(true);
+    const pop = e.parent.querySelector('[role="dialog"][aria-label="Edit formula"]') as HTMLElement;
+    const preview = pop.querySelector('.ge-ed-mathpop__preview')!;
+    const error = pop.querySelector('.ge-ed-preview-error')!;
+    const inline = e.parent.querySelector<HTMLElement>('.ge-ed-math-inline')!;
+    expect([error.textContent, inline.classList.contains('is-error')]).toEqual(['Undefined control sequence: \\bbox{x}', true]);
+    done.add('\\bbox{x}');
+    e.editor.refreshMath();
+    expect([preview.innerHTML, error.textContent, inline.innerHTML]).toEqual(['<b>\\bbox{x}</b>', '', '<b>\\bbox{x}</b>']);
+    // Closed, the popover's preview leaves the registry: a later refresh does not touch it.
+    pop.querySelector<HTMLButtonElement>('button')!.click();
+    expect(pop.hidden).toBe(true);
+    preview.innerHTML = '';
+    e.editor.refreshMath();
+    expect(preview.innerHTML).toBe('');
+  });
 });
 
 describe('raw blocks (FR-EDIT-14)', () => {

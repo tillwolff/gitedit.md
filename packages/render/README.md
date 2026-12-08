@@ -1,9 +1,10 @@
 # @gitedit/render
 
 The rendering pipeline: mdast -> hast -> sanitized per-block HTML with a block cache, GitHub sanitize schema,
-syntax highlighting (Shiki), math (KaTeX) and Mermaid in a cross-origin sandbox iframe (D-09, D-16). Read mode,
-the Source split preview, rendered diffs and time travel all use it. **Status: implemented** (pipeline, DOM commit,
-Mermaid host + sandbox page, diagram zoom, styles, print and export (FR-MD-13)).
+syntax highlighting (Shiki), math (KaTeX, MathJax for what KaTeX rejects) and Mermaid in a cross-origin sandbox
+iframe (D-09, D-16). Read mode, the Source split preview, rendered diffs and time travel all use it. **Status:
+implemented** (pipeline, DOM commit, Mermaid host + sandbox page, diagram zoom, styles, print and export (FR-MD-13),
+MathJax fallback).
 
 ## Entry points
 
@@ -46,8 +47,20 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   on the page. `mono` (the board's monochrome highlighting; colour only for `diff` blocks) and `github` (Shiki's
   `github-light` / `github-dark` as literal colours, `color: light-dark(...)` + `--shiki-light/dark`) via
   `createShikiHighlighter({ palette })`.
-- **Math**: KaTeX 0.18, `trust: false`, `maxExpand: 1000`, HTML + MathML; invalid TeX renders inline in the error
-  colour and adds a `math-syntax` diagnostic with the page line. GitHub's delimiter rules come from
+- **Math**: KaTeX 0.19, `trust: false`, `maxExpand: 1000`, HTML + MathML. A formula KaTeX rejects is tried with
+  **MathJax 4** (`mathjax.ts`, F26; GitHub renders math with MathJax), loaded on first use only
+  (`MathRenderer.renderFallback`, memoized): SVG with the glyph paths inline (`fontCache: 'none'`, sized in em like
+  KaTeX) plus MathML with the TeX as annotation for screen readers (`.ge-mathjax__mathml`), on MathJax's lite DOM
+  adaptor (no DOM in the worker). The font's extra glyph ranges are static dynamic imports, so they are chunks of the
+  bundle and nothing else can be loaded. Safety like `trust: false`: no `html`, `action`, `require`, `autoload`,
+  `setoptions` or `texhtml` package (no `\href`, `\class`, `\style`, `\require`, raw HTML), `maxMacros: 1000`, a size
+  limit, and the markup is written from allow lists (known SVG/MathML elements and presentation attributes only; no
+  `id`, `class`, link or event handler; styles cut to layout properties; no value with `url(`), and the picture is
+  clipped half an em around its box with no pointer events, so a formula cannot draw over the page. Each formula gets
+  its own TeX input (labels and `\newcommand`s do not carry over); rules are drawn in the text colour like KaTeX's;
+  only MathJax's verdicts are memoized (a chunk that failed to load is tried again). Invalid TeX (both
+  rejected) renders inline in the error colour with KaTeX's message and adds a `math-syntax` diagnostic with the page
+  line. GitHub's delimiter rules come from
   `@gitedit/markdown`. Every formula, inline ones too, carries the `data-src` offsets of its `$...$` / `$$...$$`
   source (Read places a selection in a formula by them).
 - **Links**: `RenderHooks.classifyLink(fromPage, href)` gets the rendered (`normalizeUri`) href; `#x` is always
@@ -170,7 +183,8 @@ app saves as HTML, and what the desktop prints and turns into a PDF (`apps/deskt
 ## Layering
 
 - Root entry: DOM-free (markdown worker). Depends on `@gitedit/markdown`, `@gitedit/text`, `@gitedit/platform`,
-  unified/hast packages, `shiki`, `katex`, `gemoji`, `github-slugger`.
+  unified/hast packages, `shiki`, `katex`, `@mathjax/src` and `@mathjax/mathjax-newcm-font` (lazy chunk), `gemoji`,
+  `github-slugger`.
 - `./dom` uses the DOM, `dompurify` and `@panzoom/panzoom` (imported from its ES build path and typed by a cast: its `main` is UMD under
   `"type": "module"`); no `react`.
 - Mermaid (pinned 11.17.2, GitHub's version, Q-30) only runs inside the sandbox page.
@@ -210,7 +224,9 @@ markdown worker starts. In Chromium (browser check) the Main board page renders 
 - [x] `Rendered.tsx` (app owner): `commitBlocks` + one `createMermaidHost` per window (`services/real/pages.ts`)
 - [x] Desktop (desktop owner): the sandbox built with `sandboxViteConfig` (`apps/desktop/scripts/build.mjs`) and served
       by `handleRenderProtocol`
-- [ ] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5), plain `.drawio` viewer
+- [x] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5, F26): `mathjax.ts`, Read, the preview,
+      rendered diffs and the editor's formulas (the app's editor host renders them in the background)
+- [ ] Plain `.drawio` viewer
 - [x] Print and export (FR-MD-13): `buildExportDocument` (one self-contained HTML file of one page or a folder), the
       app's menu items and the desktop's Save dialog, PDF and print in main
 - [x] Remote-image privacy setting (Q-28): `data-remote-src` in the pipeline, `RemoteImageGate` in the DOM commit
@@ -226,7 +242,9 @@ markdown worker starts. In Chromium (browser check) the Main board page renders 
 GitHub parity on the prototype fixtures (`test/fixtures/github*.html` are GitHub's real output), git's conflict regions
 (`conflicts.test.ts`: lines and offsets, the page around them as without them, lists, fences and raw HTML a region
 cuts, examples in code, front matter, diff3, empty versions, lone markers, escaping, cache), math and errors,
-Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
+the MathJax fallback (`mathjax.test.ts`: what KaTeX rejects renders, both rejecting keeps KaTeX's error, font
+ranges from the bundle only, no links/classes/styles/remote URLs in the output, macro and size limits, no state between
+formulas, the allow-list writer; `math-fallback.test.ts`: what is memoized), Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
 error normalization and the sandbox protocol, DOM commit, zoom, Trusted Types policy, images from other websites (no
 remote `src`/`srcset` in pipeline output for Markdown, raw HTML, pictures and linked images; the DOM commit holds
 back remote URLs in any HTML, placeholders, pressing one / "Load all", gates switching both ways, URL classification,
