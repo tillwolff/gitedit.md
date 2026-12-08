@@ -151,15 +151,16 @@ interface TreeChange {
 const STASH_MARKER_LABELS = { ours: 'Updated upstream', theirs: 'Stashed changes' } as const;
 /** The message git stores the changes a merge or rebase set aside with when they do not go back cleanly (not translated). */
 const AUTOSTASH_MESSAGE = 'autostash';
+/** `details.reason` of a `stash apply` whose changes are back in the files but not recorded in the index (B13). */
+const STAGING_NOT_RECORDED = 'staging-not-recorded';
 const conflictKey = (c: Pick<ConflictEntry, 'path' | 'ours' | 'theirs'>): string => `${nfc(c.path)}\0${c.ours?.oid ?? ''}\0${c.theirs?.oid ?? ''}`;
 
 /**
  * What git prints when `index.lock` is held at the moment it refreshes the index at its start, before it has changed
- * anything (git 2.49 on Windows prints nothing else then): `stash push` and `stash apply` "error: could not write
- * index", `merge` (try_merge_strategy) "fatal: Unable to write index.". The lock is usually another tool's `git
- * status` (it holds `index.lock` while it looks at the working tree) and gone before GitEdit can look, so these run
- * again ({@link GitExecOptions.briefLock}; FR-GIT-12). "fatal: could not write index" from `stash apply` is a failed
- * write after its merge and is not matched; its "error:" one after the merge is told apart by `#stashApplyCore`. Older
+ * anything (git 2.49 on Windows prints nothing else then): `stash push` "error: could not write index", `merge`
+ * (try_merge_strategy) "fatal: Unable to write index.". The lock is usually another tool's `git status` (it holds
+ * `index.lock` while it looks at the working tree) and gone before GitEdit can look, so these run again
+ * ({@link GitExecOptions.briefLock}; FR-GIT-12). (`stash apply` runs on a copy of the index, see `#onIndexCopy`.) Older
  * gits (git >= 2.40 is supported) say less: see {@link stashIndexRefreshFailed} and `LEGACY_MERGE_INDEX_REFRESH_FAILED`.
  */
 const STASH_INDEX_REFRESH_FAILED = /^error: could not write index\r?$/m;
@@ -172,7 +173,7 @@ const MERGE_INDEX_REFRESH_FAILED = /^(?:fatal|error): Unable to write index\.\r?
 const LEGACY_MERGE_INDEX_REFRESH_FAILED = /^error: Unable to write index\.\r?$/m;
 
 /**
- * Whether `stash push` or `stash apply` failed in the index refresh it starts with: "error: could not write index", or,
+ * Whether `stash push` failed in the index refresh it starts with: "error: could not write index", or,
  * before git 2.44, exit code 1 with nothing printed at all (git 2.43 says nothing else when `index.lock` is held then).
  */
 function stashIndexRefreshFailed(r: GitExecResult): boolean {
@@ -350,14 +351,14 @@ export class CliRepo implements Repo {
 
   /**
    * Some commands report a held `index.lock` without git's usual "Unable to create '…lock': File exists" (git 2.49 on
-   * Windows: `stash apply` prints only "could not write index", `merge` "Unable to write index."; FR-GIT-12). Those
+   * Windows: `stash push` prints only "could not write index", `merge` "Unable to write index."; FR-GIT-12). Those
    * messages also mean a full disk or missing permissions, so they count as a lock only while `<gitdir>/index.lock`
    * exists. A lock already released when git exits is the `briefLock` case (see `STASH_INDEX_REFRESH_FAILED`).
    */
   #indexLockHeld = async (r: GitExecResult): Promise<boolean> =>
     /could not write index|Unable to write (?:new )?index/i.test(r.stderr) && (await this.#indexLockExists());
 
-  /** {@link #indexLockHeld} for `stash push` and `stash apply`, which before git 2.44 print nothing then ({@link stashIndexRefreshFailed}). */
+  /** {@link #indexLockHeld} for `stash push`, which before git 2.44 prints nothing then ({@link stashIndexRefreshFailed}). */
   #stashIndexLockHeld = async (r: GitExecResult): Promise<boolean> =>
     (await this.#indexLockHeld(r)) || (stashIndexRefreshFailed(r) && (await this.#indexLockExists()));
 
@@ -2362,9 +2363,67 @@ export class CliRepo implements Repo {
     }
   }
 
-  /** Raw `status` of the working tree and index (untracked files included; takes no lock), to compare two moments. */
-  async #statusText(): Promise<string> {
-    return utf8((await this.#git(['status', '--porcelain=v2', '-z', '--untracked-files=all'])).stdout);
+  /**
+   * Runs `stash apply` (`args`) on a private copy of the index, then writes the index entries it changed into the
+   * repository's index in one `update-index --index-info` (B13, FR-GIT-12). git's own `stash apply` takes `index.lock`
+   * several times (its refresh, its merge, putting the staging back); when another tool's `git status` held it after
+   * the merge, git stopped with every change staged, and running it again took that staging as the user's. On the copy
+   * no other tool can hold git's lock, and the one write at the end either happens whole (retried while a lock is
+   * held, like every write) or not at all. The entries are written back after a failure too (conflicts, a file git
+   * could not restore), so the index always matches what git did to the working tree. When that write fails, the
+   * changes are back in the files but the index does not know them yet: the error says so (`details.reason`
+   * `staging-not-recorded`) and the entry is kept.
+   */
+  async #onIndexCopy(args: readonly string[]): Promise<GitExecResult> {
+    const name = `gitedit-apply-${randomTag()}.index`;
+    const env = { GIT_INDEX_FILE: `${this.location.gitDir}/${name}` };
+    try {
+      const original = await this.#d.gitFs.readFile('index').catch((e: unknown) => {
+        if (isGitEditError(e, 'NOT_FOUND')) return null; // no index yet: git starts from an empty one, as on the real one
+        throw e;
+      });
+      if (original) await this.#d.gitFs.writeFile(name, original);
+      const before = await this.#indexEntries(env);
+      // No lock of the repository's index is involved, so nothing here is a held lock to wait for: never run again.
+      const r = await this.#raw(args, { env, retryLocks: false });
+      const after = await this.#indexEntries(env);
+      const changes: string[] = [];
+      for (const path of new Set([...before.keys(), ...after.keys()])) {
+        const [was, now] = [before.get(path) ?? [], after.get(path) ?? []];
+        if (was.join('\0') === now.join('\0')) continue;
+        // A path that is gone, or that gets conflict stages, is removed first (mode 0); a stage 0 entry replaces every stage.
+        const nullOid = '0'.repeat([...now, ...was][0]!.split(' ')[1]!.length);
+        if (now.length === 0 || now.some((e) => !e.endsWith(' 0'))) changes.push(`0 ${nullOid}\t${path}`);
+        for (const e of now) changes.push(`${e}\t${path}`);
+      }
+      if (changes.length > 0) {
+        try {
+          await this.#git(['update-index', '-z', '--index-info'], { stdin: changes.map((c) => `${c}\0`).join('') });
+        } catch (e) {
+          const err = isGitEditError(e) ? e : gitFailure(['update-index'], -1, String(e));
+          throw new GitEditError(
+            err.code,
+            `The set-aside changes are back in your files, but git could not record which of them are staged or in conflict: ${err.message}`,
+            { retryable: false, details: { ...err.details, reason: STAGING_NOT_RECORDED }, cause: e },
+          );
+        }
+      }
+      return r;
+    } finally {
+      await this.#d.gitFs.remove(name).catch(() => {});
+    }
+  }
+
+  /** The entries of the index `env` names, as `mode oid stage` per path in git's spelling (`ls-files -s` order). */
+  async #indexEntries(env: Readonly<Record<string, string>>): Promise<Map<string, string[]>> {
+    const out = new Map<string, string[]>();
+    for (const rec of splitNul(await this.#text(['ls-files', '--stage', '-z'], { env }))) {
+      const tab = rec.indexOf('\t');
+      if (tab < 0) continue;
+      const path = rec.slice(tab + 1);
+      out.set(path, [...(out.get(path) ?? []), rec.slice(0, tab)]);
+    }
+    return out;
   }
 
   async stashes(): Promise<StashEntry[]> {
@@ -2435,21 +2494,15 @@ export class CliRepo implements Repo {
       const got = await this.#hashObjects(alsoTracked.map((t) => t.as));
       return alsoTracked.every((t, i) => got[i] === want.get(t.path));
     };
-    // "error: could not write index" is the index refresh git starts with (a lock another tool held for a moment) or,
-    // after its merge, a failed index write (a full disk): it runs again only while the working tree and index are as
-    // they were before the first attempt.
-    const before = await this.#statusText();
-    const briefLock = async (res: GitExecResult) => stashIndexRefreshFailed(res) && (await this.#statusText()) === before;
-    const lockHeld = this.#stashIndexLockHeld;
     // The staging goes back (`--index`) only when no file the stash changes is staged now: git resets the index to HEAD
     // before its merge then, which refuses such a file ("would be overwritten") after the reset unstaged everything and
     // before it restored the stash's new files. Without it the changes come back unstaged, the staging now kept.
     const index = staged.length === 0;
-    const r = await this.#raw(['stash', 'apply', ...(index ? ['--index'] : []), oid], { lockHeld, briefLock });
+    const r = await this.#onIndexCopy(['stash', 'apply', ...(index ? ['--index'] : []), oid]);
     if (r.exitCode === 0 || (await restoredAnyway(r))) return this.#respell(alsoTracked);
     let res = r;
     if (index && /Conflicts in index|--index/i.test(r.stderr) && !/CONFLICT \(/.test(utf8(r.stdout) + r.stderr)) {
-      res = await this.#raw(['stash', 'apply', oid], { lockHeld, briefLock });
+      res = await this.#onIndexCopy(['stash', 'apply', oid]);
       if (res.exitCode === 0 || (await restoredAnyway(res))) return this.#respell(alsoTracked);
     }
     const text = utf8(res.stdout) + res.stderr;

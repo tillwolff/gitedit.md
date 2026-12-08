@@ -77,6 +77,8 @@ How to keep it (CLAUDE.md "Release notes"):
   could keep showing the file without them although they were back on disk.
 - If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
   themselves: what you type is still saved and changes to your files show up, without reloading the window.
+- Changes that were set aside during a merge or a branch switch no longer come back as staged when another app was
+  looking at the repository at that moment.
 
 ### Security
 

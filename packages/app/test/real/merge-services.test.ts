@@ -9,7 +9,7 @@
  * - a merge started in another tool (`--state merging`): detected, resolved view, cancelled, its own stash untouched;
  * - assets (hidden in the page tree by default) in the preview, among the clean files and as whole-file conflicts.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isGitEditError } from '@gitedit/platform';
@@ -1076,6 +1076,53 @@ describe('a merge into another branch that ends in another tool (--state merge-r
       expect(branch()).toBe('main');
       expect(porcelain(h)).toEqual([]);
       expect(git(h.repo, ['stash', 'list'])).toMatch(/GitEdit: merge docs\/deploy-guide into docs\/adr-template/);
+    },
+    T,
+  );
+});
+
+describe('set-aside work put back while another app keeps git busy (--state merge-ready, B13, FR-GIT-12)', () => {
+  let h: GitHarness;
+  beforeAll(async () => {
+    h = await createGitHarness('merge-ready');
+  }, 120_000);
+  afterAll(async () => {
+    await h?.dispose();
+  }, 60_000);
+
+  it(
+    'says the work is back and keeps its stash when the index stays locked after putting it back',
+    async () => {
+      const notes: string[] = [];
+      h.services.notifications.subscribe((n) => notes.push(n.message));
+      // A staged change, so putting the work back has an index entry to write.
+      git(h.repo, ['add', '--', BACKEND]);
+      const before = porcelain(h);
+      expect(before).toEqual(['?? docs/architecture/data-model.md', 'M  docs/architecture/backend.md']);
+      const backendBefore = readFileSync(join(h.repo, BACKEND), 'utf8');
+      expect(await h.services.merge.start({ from: 'main', into: 'docs/deploy-guide' }).result).toEqual({ conflicts: 3 });
+      // Another app takes index.lock while the work is put back (stash apply on its copy of the index) and keeps it.
+      const lock = join(h.repo, '.git', 'index.lock').replace(/\\/g, '/');
+      writeFileSync(
+        join(h.repo, '.git', 'hooks', 'post-index-change'),
+        `#!/bin/sh\ncase "$GIT_INDEX_FILE" in *gitedit-apply-*) : > "${lock}" ;; esac\nexit 0\n`,
+        { mode: 0o755 },
+      );
+      try {
+        await h.services.merge.abort().result;
+      } finally {
+        rmSync(lock, { force: true });
+        rmSync(join(h.repo, '.git', 'hooks', 'post-index-change'), { force: true });
+      }
+      await noSession(h.services);
+      expect(notes.find((m) => m.startsWith('Your set-aside changes are back, but another app kept git busy'))).toMatch(
+        /They are also kept in the stash "GitEdit: merge main into docs\/deploy-guide/,
+      );
+      // Nothing is lost and nothing came back staged that was not: the files have the work, the index is as before the
+      // put back (the staged change shows unstaged), and the entry, staging included, stays as a copy.
+      expect(porcelain(h)).toEqual([' M docs/architecture/backend.md', '?? docs/architecture/data-model.md']);
+      expect(readFileSync(join(h.repo, BACKEND), 'utf8')).toBe(backendBefore);
+      expect(git(h.repo, ['stash', 'list'])).toMatch(/GitEdit: merge main into docs\/deploy-guide/);
     },
     T,
   );

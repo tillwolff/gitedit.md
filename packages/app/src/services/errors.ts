@@ -90,9 +90,20 @@ export const IDENTITY_COMMANDS = 'git config --global user.name "Your Name"\ngit
  * Guides for one cause of a code, chosen by the error's `details.reason`: the same code can have causes that need
  * different help (git without the user's name and email is `CONFIG_INVALID`, like a broken settings file).
  */
+const STAGING_NOT_RECORDED: GuideSpec = {
+  title: 'Your changes are back',
+  message:
+    'Another app kept git busy, so git may not show which of your set-aside changes were staged or in conflict. Your files have all of them, and they are also kept in the stash.',
+  severity: 'warning',
+  actions: [A.changes, A.dismiss],
+};
+
 const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec>>>> = {
   // Print and export (FR-MD-13): the thrower's sentence says what is too large.
   TOO_LARGE: { export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] } },
+  // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
+  LOCKED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
+  GIT_FAILED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
   CONFIG_INVALID: {
     identity: {
       title: 'Tell git your name and email',
