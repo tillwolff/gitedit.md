@@ -17,6 +17,7 @@ import {
   previewDocsRoot,
   readConfigText,
   setSpacesInConfigText,
+  unusedAssets as findUnusedAssets,
   type AppliedEdit,
   type EditApplier,
   type EditRequest,
@@ -898,6 +899,24 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       const w = open();
       await flushIndex(w);
       return [...new Set(w.links.backlinks(path).map((b) => b.from))];
+    },
+    async unusedAssets(scope) {
+      const w = open();
+      await w.ws.idle();
+      // The cold index pass (open, rescan) decides what is used: wait for it, then for pages written moments ago.
+      while (w.indexing && !w.closed) await sleep(20);
+      await flushIndex(w);
+      if (!w.links.complete) return { complete: false, files: [] };
+      const tree = w.ws.tree.get();
+      const paths = findUnusedAssets(tree, w.links, scope ?? tree.docsRoot);
+      // The listing has no sizes (git's index does not keep them): the report shows what deleting frees.
+      const files = await Promise.all(
+        paths.map(async (path) => {
+          const st = await w.ports.fs.stat(path).catch(() => null);
+          return { path, sizeBytes: st?.kind === 'file' ? st.size : null };
+        }),
+      );
+      return { complete: true, files };
     },
     async fileList() {
       const w = open();

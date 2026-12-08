@@ -21,6 +21,7 @@
  * provider and MCP client (`connectClient('Claude Code')`, `failNext('offline')`); `&ai-demo=<state>` plays one AI
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
+ * `?unused=1` adds four images and files no page links to (FR-ASSET-09, the Unused files report);
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
@@ -57,6 +58,8 @@ const services = createMockServices({
   seedDiagramDrafts: params.get('drafts') === '1',
   // FR-CHECK-*: the Problems board's pages and a finished run of every check.
   seedProblems: params.get('problems') === '1',
+  // FR-ASSET-09: more files no page links to, for the Unused files report.
+  seedUnusedFiles: params.get('unused') === '1',
   // Settings > Git: the git program the mock host reports.
   ...(GIT_SEEDS.includes(params.get('git') as MockGitProgramSeed) ? { gitProgram: params.get('git') as MockGitProgramSeed } : {}),
   // Settings > Updates and the status bar's "Update to …" (D-35).

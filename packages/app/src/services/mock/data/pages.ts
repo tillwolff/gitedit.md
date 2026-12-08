@@ -364,6 +364,17 @@ export const MOCK_ASSETS: readonly MockAsset[] = [
   { path: 'docs/guides/deploy.assets/pipeline.png', sizeBytes: 86_016, status: 'A', ownerPage: 'docs/guides/deploy.md' },
 ];
 
+/**
+ * Images and files no page links to (FR-ASSET-09, the Unused files report; mock option `seedUnusedFiles`, dev:web
+ * `?unused=1`). The deploy page's `pipeline.png` is not shown by any page either.
+ */
+export const MOCK_UNUSED_ASSETS: readonly MockAsset[] = [
+  { path: 'docs/architecture/diagrams/overview-2024.png', sizeBytes: 412_877 },
+  { path: 'docs/guides/deploy.assets/pipeline-old.png', sizeBytes: 142_336, ownerPage: 'docs/guides/deploy.md' },
+  { path: 'docs/guides/screenshot-2026-03-14.png', sizeBytes: 1_203_456 },
+  { path: 'docs/runbooks/incident-timeline.pdf', sizeBytes: 96_420 },
+];
+
 /** Initially collapsed tree nodes (PageTree.md §4). */
 export const INITIALLY_COLLAPSED = ['docs/runbooks/', 'docs/adr/'];
 

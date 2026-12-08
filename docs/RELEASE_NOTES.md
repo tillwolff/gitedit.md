@@ -24,6 +24,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
+- **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
+  in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
 
 ### Improved
 

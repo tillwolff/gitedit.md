@@ -660,6 +660,31 @@ export interface AppliedEditView {
   readonly appliedAt: IsoDate;
 }
 
+/** One file of the "Unused files" report ({@link WorkspaceService.unusedFiles}). */
+export interface UnusedFile {
+  readonly path: RepoPath;
+  /** File name (`pipeline-old.png`). */
+  readonly name: string;
+  /** Its folder relative to the docs root, with a trailing `/` (`guides/deploy.assets/`; `''` for the docs root). */
+  readonly folder: string;
+  /** `null` when the size is not known. */
+  readonly sizeBytes: number | null;
+}
+
+/** FR-ASSET-09: the files of a folder that no page links to. */
+export interface UnusedFilesView {
+  /** The folder searched (the docs root when none was given). */
+  readonly folder: RepoPath;
+  /** The folder for display (`docs/`, `guides/`). */
+  readonly displayFolder: string;
+  /** Sorted by path. */
+  readonly files: readonly UnusedFile[];
+  /** Sum of the known sizes. */
+  readonly totalBytes: number;
+  /** `false` while pages are still being read: `files` is empty then, try again in a moment. */
+  readonly complete: boolean;
+}
+
 export interface WorkspaceService {
   /** `null` while no repository is open or the first build runs. On a cold cache titles patch in (`titlesComplete`). */
   readonly tree: Observable<TreeSnapshot | null>;
@@ -689,6 +714,12 @@ export interface WorkspaceService {
   relativeLink(fromPage: RepoPath | null, target: RepoPath): Promise<string>;
   /** Absolute host path for "Reveal in file manager" (`null` without host paths). */
   absolutePath(path: RepoPath): Promise<string | null>;
+  /**
+   * "Find unused files" (FR-ASSET-09): images, diagrams and other files at or below `folder` (default: the docs root)
+   * that no page links to or embeds. Open pages write what is pending first, so a link typed moments ago counts. Delete
+   * them with `plan({ kind: 'delete', targets })`.
+   */
+  unusedFiles(folder?: RepoPath | null): Promise<UnusedFilesView>;
 }
 
 // =====================================================================================================================

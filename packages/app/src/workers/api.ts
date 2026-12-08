@@ -145,6 +145,14 @@ export interface WorkspaceWorkerApi extends PingApi {
   }>;
   /** Pages that link to or embed a file (asset users, FR-AI-17, FR-AI-25). */
   aiFileUsers(path: RelPath): Promise<readonly RelPath[]>;
+  /**
+   * FR-ASSET-09 "Find unused files": asset files at or below `scope` (`null`: the docs root) that no page links to,
+   * sorted, with their size on disk (`null` when it cannot be read). Waits for the cold link index and indexes pages
+   * written moments ago first; `complete: false` when the index still misses pages (then `files` is empty).
+   */
+  unusedAssets(
+    scope: RelPath | null,
+  ): Promise<{ readonly complete: boolean; readonly files: readonly { readonly path: RelPath; readonly sizeBytes: number | null }[] }>;
   /** Every file of the repository (pages, assets, other files) for the markdown worker's link classifier. */
   fileList(): Promise<{ readonly version: number; readonly paths: readonly RelPath[] }>;
 

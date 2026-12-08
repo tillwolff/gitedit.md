@@ -40,6 +40,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | `src/overlays/DiagramViewer.tsx` | The read-only diagram viewer overlay (`overlay=diagram-view&o.path=…`, `o.rev` for old versions): what a click on a diagram in Read mode or time travel opens; the picture with zoom and pan (`attachDiagramZoom`), "Edit diagram" switches to the editor (working tree only) (FR-DIO-05) | app-shell |
 | `src/overlays/DiagramEditor.tsx`, `diagramStore.ts`, `diagramWrites.ts` | The draw.io editor overlay (`overlay=diagram&o.path=…`): near-full-window dialog over `@gitedit/drawio/dom`; every change written to the file 1 s after draw.io's last change (`DiagramWriteQueue`), from draw.io's autosave XML, the image rendered in the hidden render instance (its own host and process on the desktop), Ctrl/Cmd+S at once; Close, Escape and Mod+W close at once and the write finishes after (a failure keeps the diagram for "Open again", `keepUnsavedDiagram`; D-36); new diagrams from the slash menu (`o.page`+`o.new`) and from the tree (`o.create=<path>`), created by their first write (`.drawio.png` by default); the image shows the export page (`diagrams.exportPage()`, user setting `diagramImagePage`) without switching the open page (FR-DIO-01..05, 07, D-27); changes on disk loaded at once with a note, a file deleted on disk offers Put it back (FR-REPO-09, D-36); "Rename file" renames the open file and its links (`DiagramRenameDialog.tsx`); draw.io comes from the warm editor pool (`src/diagrams/editorPool.ts`, D-30) | app-shell |
 | `src/diagrams/`, `src/screens/diagram/`, `src/services/diagramRendering.ts` | Diagrams outside the editor (FR-DIO-03, FR-DIO-06): "New diagram" naming, plain `.drawio` references and previews (`plainDiagrams.ts`), the page notice with "Convert to .drawio.png" (the default format; `PlainDiagramsBanner`, `actions.ts`), the diagram viewer screen (`#/diagram?path=…`), the picture of a diagram file (`useDiagramPicture`, shared with the viewer overlay), and the services' shared `DrawioRenderer` (previews, conversion images); the warm draw.io editor (`editorPool.ts`, one `DrawioEditorPool` per services) and its preload (user setting `diagramEditorPreload`, D-30): on idle after start-up where the editor's frame has a process of its own (`DiagramEditorPreload`, `diagrams.editorIsolated`: desktop), otherwise on the first hover or focus of an "Edit diagram" action (`useWarmDiagramEditor`) | app-shell |
+| `src/overlays/UnusedFiles.tsx` | "Unused files" (`overlay=unused-files`, `o.folder` = only that folder; FR-ASSET-09, not designed): the images, diagrams and other files no page links to or shows (`workspace.unusedFiles`), all ticked, with size; "Delete N files" deletes the ticked ones as one undoable change. Opened from the repository menu, a folder's, folder page's or home's context menu (that folder) and the command `app.findUnusedFiles` | app-shell |
 | `src/overlays/recovery/` | "Recover unsaved changes" (`overlay=recovery&o.item=page:<path>`, NFR-05, D-28, D-36): drafts that earlier versions kept (nothing writes drafts any more); `RecoveryDialog` (every kept draft vs the disk, Restore writes it into the file / Discard / Discard all / Decide later), `RecoveryPrompt` (opens it once after a repository opened with such drafts), `items.ts` (`RecoveryItem`, `RecoverySource`, `registerRecoverySource`: pluggable kinds), `pageItems.tsx` (pages), `diagramItems.tsx` + `DiagramDraftCompare.tsx` (diagram drafts as pictures, `o.item=diagram:<id>`), `sources.ts` (registers both), `store.ts` (the pending prompt, `openRecovery`) | app-shell |
 | `src/components/` | `Rendered` (Trusted Types commit of rendered HTML), `remoteImages` (the per-page gate for images from other websites, Q-28: setting plus what the user loaded this session, shared by Read, previews, diffs and the editor), `Breadcrumb`, `DiffView`, `compare/` (`CompareDialog`, `ComparePanes`, `PageDiffCompare`, `DiagramCompare` (pictures of the disk version and of diagram XML): the compare-and-decide dialog frame of D-28, shared by recovery and the diagram side) | app-shell / diff-ui |
 | `src/gallery/GalleryScreen.tsx` | `#/gallery`: links to every designed state (`DESIGNED_STATES`: the boards, Problems and ProblemsFooter, each Settings section and dialog and the Git and Checks variants, plus the recovery dialogs; an entry's `search` adds the dev:web options it needs) and every status bar checks state | app-shell |
@@ -58,6 +59,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | Recover unsaved changes (not designed, D-28; only drafts of earlier versions since D-36) | `#/page?...&overlay=recovery` (`o.item=page%3Adocs%2F...` or `diagram%3Adocs%2F...` preselects; dev:web `?drafts=1` seeds page drafts and a diagram draft) |
 | Diagram editor (not designed) | `#/page?...&overlay=diagram&o.path=docs%2Farchitecture%2Fdiagrams%2Foverview.drawio.svg` |
 | Diagram viewer overlay, read-only (not designed) | `#/page?path=docs%2Farchitecture%2FREADME.md&mode=read&overlay=diagram-view&o.path=docs%2Farchitecture%2Fdiagrams%2Foverview.drawio.svg` |
+| Unused files (not designed, FR-ASSET-09) | `#/page?...&overlay=unused-files` (`o.folder=docs%2Fguides`: that folder only); dev:web `?unused=1` adds four unused files to the deploy page's `pipeline.png` |
 | Folder (+ tree context menu) | `#/folder?path=docs%2Fguides` (`overlay=tree-menu`) |
 | Diagram viewer screen (not designed) | `#/diagram?path=docs%2Farchitecture%2Fdiagrams%2Foverview.drawio.svg` |
 | File screen, read-only (not designed, D-40) | `#/file?path=docs%2Freports%2Fq3-review.assets%2Fq3-report.pdf` (`rev=<sha>`: that version); dev:web `?files=1` adds the Q3 review page and sample files of every kind; Word and PowerPoint show in the viewer frame served under `/__office/` (`?office-viewer=0`: their simple views) |
@@ -76,7 +78,8 @@ Open `#/gallery` for the full list. dev:web URL options: `?repo=1` (start with a
 `?latency=0` (no artificial delay), `?write-delay=<ms>` (how long the mock waits after the last change before it writes, default 300), `?write-latency=<ms>` (how long each mock write takes, a slow disk; default `?latency`), `?drafts=1` (drafts kept by an "earlier version"), `?files=1` (the Q3 review page with a PDF, Word, Excel, PowerPoint, CSV, SVG, JSON and ZIP file, most of them changed; with `?merge-assets=1` the workbook also needs a merge choice), `?office-viewer=0` (Word and PowerPoint without the viewer frame: their simple views), `?frame=1` (the
 desktop window buttons of Windows and Linux in the page header), `?problems=1` (a finished checks run over the
 Problems board's pages, panel open), `?checks-files=1|broken` (the repository's `.gitedit/checks.json` and project
-dictionary; `broken`: a `checks.json` with problems). The desktop renderer uses the real services; `?services=mock` switches it to the
+dictionary; `broken`: a `checks.json` with problems), `?unused=1` (four more files no page links to, for Unused
+files). The desktop renderer uses the real services; `?services=mock` switches it to the
 mock.
 
 ## Rules
@@ -105,6 +108,7 @@ Screen-level ownership (IDs from each board):
 - Page (Main/Edit/Source): FR-EDIT-01, FR-EDIT-15, FR-MD-03, FR-MD-07, FR-MD-10, FR-TREE-02, FR-TREE-13, FR-REPO-09, FR-AI-01 (properties), FR-CHECK-06..08 (problems in the editor, go to problem, Read highlight)
 - PageTree: FR-TREE-01 to FR-TREE-15, NFR-11, FR-CHECK-20 (problem badges, `src/tree/problems.ts`)
 - Folder: FR-TREE-02, FR-TREE-05 to FR-TREE-09, FR-UX-02
+- Unused files (not designed): FR-ASSET-09
 - PageMenu: FR-TREE-05, FR-TREE-06, FR-TREE-09, FR-DIFF-02, FR-GIT-08, FR-CHECK-01 (Check this page)
 - QuickOpen: FR-LINK-01, FR-EDIT-10
 - StatusBar, Branch, BranchPicker: FR-GIT-03, FR-GIT-04, FR-GIT-05, FR-GIT-13, FR-GIT-14, FR-GIT-16 (Git graph entry), FR-EDIT-16 (EOL/encoding labels)
@@ -384,6 +388,10 @@ Screen-level ownership (IDs from each board):
 - [ ] AI: the AiChatBranch board (a request cancelled by a branch switch) has no gallery state; AiAskSelection and
       AiChatWorking are transient (no gallery link)
 - [ ] AI: Agent on a selection in Source mode (the toolbar is WYSIWYG only; Ctrl L and the chat work in Source)
+- [x] "Find unused files" (FR-ASSET-09): `workspace.unusedFiles` (real: the workspace worker's complete link index
+      after the open pages wrote, sizes from the disk; mock: the real link index over the mock pages), the
+      `UnusedFiles` overlay with bulk delete, entries in the repository menu, the tree context menu of folders and the
+      command registry; tests in `src/overlays/UnusedFiles.test.tsx`, `test/real/unused-files.test.ts`
 
 ## Tests
 
