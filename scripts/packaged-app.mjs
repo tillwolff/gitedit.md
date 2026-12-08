@@ -32,7 +32,7 @@ function install({ installer, scope, machine }) {
   if (process.platform !== 'win32') throw new Error('install runs on Windows only.');
   if (!installer || !existsSync(installer)) throw new Error(`No installer at ${installer}.`);
   if (scope !== 'currentuser' && scope !== 'allusers') throw new Error('--scope is currentuser or allusers.');
-  const r = spawnSync(installer, ['/S', `/${scope}`], { stdio: 'inherit' });
+  const r = spawnSync(installer, ['/S', `/${scope}`], { stdio: ['ignore', 2, 2] });
   if (r.status !== 0) throw new Error(`The installer exited with ${r.status ?? r.error}.`);
   const base = scope === 'allusers' ? process.env.ProgramFiles : join(process.env.LOCALAPPDATA ?? '', 'Programs');
   const exe = join(base ?? '', 'GitEdit.md', 'GitEdit.md.exe');
@@ -73,10 +73,8 @@ function find() {
   const unpacked = dirs.find((d) => d === 'linux-unpacked') ?? dirs.find((d) => d.endsWith('-unpacked'));
   if (!unpacked) throw new Error(`No *-unpacked folder in ${release}.`);
   const dir = join(release, unpacked);
-  // The app's own executable: not Chromium's helpers or libraries.
-  const exe = readdirSync(dir).find(
-    (f) => statSync(join(dir, f)).isFile() && statSync(join(dir, f)).mode & 0o111 && !/^(chrome-sandbox|chrome_crashpad_handler)$|\.so(\.|$)/.test(f),
-  );
-  if (!exe) throw new Error(`No executable in ${dir}.`);
+  // electron-builder.yml's linux.executableName (the beta's in scripts/release-channels.mjs).
+  const exe = ['gitedit-md', 'gitedit-md-beta'].find((f) => existsSync(join(dir, f)));
+  if (!exe) throw new Error(`No gitedit-md in ${dir}.`);
   return join(dir, exe);
 }

@@ -118,10 +118,7 @@ jobs:
         if: matrix.proxy
         shell: pwsh
         run: |
-          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
-          Set-ItemProperty -Path $key -Name ProxyEnable -Value 1 -Type DWord
-          Set-ItemProperty -Path $key -Name ProxyServer -Value '127.0.0.1:8899'
-          Set-ItemProperty -Path $key -Name ProxyOverride -Value '<local>'
+          ./scripts/set-windows-proxy.ps1 -Server 127.0.0.1:8899
           'GITEDIT_LIVE_PROXY_PORT=8899' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: The chat in the installed app (FR-AI-29)
         shell: bash
@@ -197,7 +194,8 @@ jobs:
           digest="$(gh api "repos/ollama/ollama/releases/tags/$OLLAMA_RELEASE" --jq ".assets[] | select(.name == \"$asset\") | .digest")"
           case "$digest" in sha256:*) ;; *) echo "::error::GitHub lists no SHA-256 digest for $asset."; exit 1 ;; esac
           echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
-          tar --zstd -xf "$RUNNER_TEMP/$asset" -C "$dir"
+          # The CPU build only: not the GPU libraries (most of the 1.7 GB).
+          tar --zstd -xf "$RUNNER_TEMP/$asset" -C "$dir" --wildcards --exclude='lib/ollama/cuda_*' --exclude='lib/ollama/rocm*' --exclude='lib/ollama/vulkan*'
           OLLAMA_CONTEXT_LENGTH=16384 nohup "$dir/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
           for _ in $(seq 60); do curl -fs http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
           "$dir/bin/ollama" pull "$OLLAMA_MODEL"

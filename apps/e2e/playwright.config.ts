@@ -30,10 +30,13 @@ export default defineConfig({
     // Real models answer slowly and cost money: one app at a time.
     { name: 'live-ai', testDir: 'tests/live-ai', workers: 1 },
   ],
-  webServer: {
-    command: 'pnpm --filter @gitedit/app dev:web',
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  // Not for an installed or packaged app (`installed.spec.ts`), which needs no dev server.
+  webServer: process.env['GITEDIT_PACKAGED_APP']
+    ? []
+    : {
+        command: 'pnpm --filter @gitedit/app dev:web',
+        url: `http://127.0.0.1:${PORT}`,
+        reuseExistingServer: true,
+        timeout: 120_000,
+      },
 });

@@ -58,6 +58,9 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
   grantFileProtocolExtraPrivileges: false
+  # Flipping fuses breaks the Electron binary's signature; an unsigned arm64 Mac build would be killed at start (a real
+  # signing identity signs over this ad-hoc signature).
+  resetAdHocDarwinSignature: true
 # No `protocols:` entry: main does not handle `gitedit://` links yet. Register the scheme only together with a main-side
 # handler that validates the URL and asks before opening or cloning anything (deep links, FR-DIFF-13).
 # Updates (D-35): electron-updater reads latest.yml (Windows) / latest-linux.yml from the website's /updates/. With this
