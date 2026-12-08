@@ -126,6 +126,26 @@ built app (the diagram AI flows). The job summary lists each scenario with its r
 a scenario passes when one of two attempts passes. One run uses the app's default Anthropic model and costs about a
 dollar.
 
+The same workflow also checks the app as users get it (T15, T16), with `scripts/packaged-app.mjs` and
+`apps/e2e/tests/live-ai/installed.spec.ts`:
+
+- **Installed on Windows:** the installer a release ships, installed silently (`/S`) for the current user and for all
+  users (Program Files), on Windows x64 and on Windows on ARM; the right architecture's `GitEdit.md.exe` must be where
+  the install puts it. Each install runs the MCP relay test (as AI tools start it) and a chat with Anthropic in the
+  installed app. One of them runs with the system proxy set (as on a company network) and checks that the chat's
+  requests went through it.
+- **Packaged for macOS and Linux** (not shipped yet): the unpacked app starts and opens a repository, and its MCP relay
+  works; on Linux also a chat with a local model (Ollama, pinned in the workflow, no key).
+
+Not automated, so checked by hand before a release that changes these areas:
+
+- **Usage limits of the plans:** GitHub Copilot and ChatGPT (Codex) at their limit show the plan's reason and when it
+  resets (an API key's limit is covered by the Anthropic Console's workspace limits).
+- **Smart App Control on:** only on a freshly installed Windows 11 (it cannot be turned on again once off): install
+  GitEdit.md, sign in to Codex and let it search the repository (its `rg.exe` is unsigned).
+- **A company proxy that inspects TLS or asks for a sign-in:** the chat works once the company's root certificate is in
+  Windows' certificate store, and a proxy sign-in shows a plain error.
+
 - **When it fails:** read the job summary. A scenario that fails twice usually means the model now reacts differently
   to a prompt or a tool's error text: fix the prompt or the text on `develop` (and re-run by hand, below). A provider
   outage or an empty balance shows as `auth`, `offline` or `busy` notices: re-run the job later, or top up the key.

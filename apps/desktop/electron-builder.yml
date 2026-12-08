@@ -97,6 +97,8 @@ mac:
   hardenedRuntime: true
   notarize: false
 linux:
+  # Not the package name (`@giteditdesktop`): the command people and AI tools' MCP settings run (T16).
+  executableName: gitedit-md
   icon: build/icons
   category: Development
   target:

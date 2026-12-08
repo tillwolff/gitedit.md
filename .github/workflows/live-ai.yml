@@ -55,3 +55,170 @@ jobs:
             apps/e2e/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The Windows installer the install checks below install: the one a release ships (x64 and arm64 in one file).
+  installer:
+    name: Windows installer for the install checks
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build:installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-ai-installer
+          path: apps/desktop/release/GitEdit.md-Setup.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  # T15: the installed app on Windows x64 and on Windows on ARM, installed for the current user and for all users
+  # (Program Files, which the user cannot write to). The installer runs silently, as with /S from a software
+  # distribution tool; the checks then run against the installed GitEdit.md.exe.
+  installed:
+    name: Installed (${{ matrix.name }})
+    needs: installer
+    runs-on: ${{ matrix.runner }}
+    environment: live-ai
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 'x64, current user', runner: windows-2025, scope: currentuser, machine: '8664' }
+          # As on a company PC: installed for all users, and the internet only through the system proxy.
+          - { name: 'x64, all users, proxy', runner: windows-2025, scope: allusers, machine: '8664', proxy: true }
+          - { name: 'arm64, current user', runner: windows-11-arm, scope: currentuser, machine: 'AA64' }
+          - { name: 'arm64, all users', runner: windows-11-arm, scope: allusers, machine: 'AA64' }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: live-ai-installer
+          path: installer
+      - name: Install
+        shell: bash
+        env:
+          SCOPE: ${{ matrix.scope }}
+          MACHINE: ${{ matrix.machine }}
+        run: node scripts/packaged-app.mjs install --installer installer/GitEdit.md-Setup.exe --scope "$SCOPE" --machine "$MACHINE" >> "$GITHUB_ENV"
+      - name: The MCP relay of the installed app (FR-AI-35)
+        shell: bash
+        run: pnpm vitest run --project desktop mcp-relay
+      # The system proxy, as a company network sets it (Settings > Network & internet > Proxy). Chromium reads it, so the
+      # app's requests go through it; the chat check runs the proxy on this port and checks that they did.
+      - name: The system proxy
+        if: matrix.proxy
+        shell: pwsh
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          Set-ItemProperty -Path $key -Name ProxyEnable -Value 1 -Type DWord
+          Set-ItemProperty -Path $key -Name ProxyServer -Value '127.0.0.1:8899'
+          Set-ItemProperty -Path $key -Name ProxyOverride -Value '<local>'
+          'GITEDIT_LIVE_PROXY_PORT=8899' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: The chat in the installed app (FR-AI-29)
+        shell: bash
+        env:
+          GITEDIT_LIVE_ANTHROPIC_API_KEY: ${{ secrets.GITEDIT_LIVE_ANTHROPIC_API_KEY }}
+          GITEDIT_LIVE_ANTHROPIC_MODEL: ${{ vars.GITEDIT_LIVE_ANTHROPIC_MODEL }}
+        run: |
+          if [ -z "$GITEDIT_LIVE_ANTHROPIC_API_KEY" ]; then
+            echo "::error::GITEDIT_LIVE_ANTHROPIC_API_KEY is not set in the live-ai environment (docs/RELEASING.md \"Live AI checks\")."
+            exit 1
+          fi
+          pnpm --filter @gitedit/e2e exec playwright test --project=live-ai installed --trace off
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-ai-installed-${{ matrix.machine }}-${{ matrix.scope }}
+          path: apps/e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # T16: the packaged macOS and Linux builds (not shipped yet): their MCP relay, as AI tools start it, and that they start
+  # and open a repository. On Linux also the chat with a local model (Ollama, FR-AI-31), which needs no key: this job
+  # gets no secrets.
+  packaged:
+    name: Packaged (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x64, runner: ubuntu-24.04 }
+          - { name: macOS arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Package (unpacked app)
+        run: pnpm --filter @gitedit/desktop package:dir
+      - name: Find the app
+        shell: bash
+        run: node scripts/packaged-app.mjs find >> "$GITHUB_ENV"
+      # As the .deb's install script does: Chromium's sandbox helper runs as root (Ubuntu 24.04 restricts the user
+      # namespaces Chromium would use otherwise).
+      - name: The sandbox helper (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          helper="$(dirname "$GITEDIT_PACKAGED_APP")/chrome-sandbox"
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+      - name: The MCP relay of the packaged app (FR-AI-35)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a pnpm vitest run --project desktop mcp-relay; else pnpm vitest run --project desktop mcp-relay; fi
+      # Ollama from its GitHub release, pinned, checked against the digest GitHub lists for the file. A small model that
+      # can call tools; the server's context is longer than its default (4096 tokens), which the app's instructions
+      # and tools alone would fill.
+      - name: Ollama (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          OLLAMA_RELEASE: v0.40.21
+          OLLAMA_MODEL: qwen2.5:1.5b
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset=ollama-linux-amd64.tar.zst
+          dir="$RUNNER_TEMP/ollama"
+          mkdir -p "$dir"
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/ollama/ollama/releases/download/$OLLAMA_RELEASE/$asset"
+          digest="$(gh api "repos/ollama/ollama/releases/tags/$OLLAMA_RELEASE" --jq ".assets[] | select(.name == \"$asset\") | .digest")"
+          case "$digest" in sha256:*) ;; *) echo "::error::GitHub lists no SHA-256 digest for $asset."; exit 1 ;; esac
+          echo "${digest#sha256:}  $RUNNER_TEMP/$asset" | sha256sum -c -
+          tar --zstd -xf "$RUNNER_TEMP/$asset" -C "$dir"
+          OLLAMA_CONTEXT_LENGTH=16384 nohup "$dir/bin/ollama" serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
+          "$dir/bin/ollama" pull "$OLLAMA_MODEL"
+          {
+            echo "GITEDIT_LIVE_OPENAI_ENDPOINT=http://127.0.0.1:11434/v1"
+            echo "GITEDIT_LIVE_OPENAI_MODEL=$OLLAMA_MODEL"
+          } >> "$GITHUB_ENV"
+      - name: The packaged app starts (and on Linux, the chat with Ollama)
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a pnpm --filter @gitedit/e2e exec playwright test --project=live-ai installed --trace off
+          else
+            pnpm --filter @gitedit/e2e exec playwright test --project=live-ai installed --trace off
+          fi
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-ai-packaged-${{ runner.os }}
+          path: |
+            apps/e2e/test-results/
+            ${{ runner.temp }}/ollama.log
+          retention-days: 7
+          if-no-files-found: ignore
