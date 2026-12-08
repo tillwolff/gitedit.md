@@ -69,6 +69,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- When a pull could not put all your changes back and you sort out the overlap after restarting GitEdit.md, example
+  conflict lines that belong in a page (such as a code block about Git conflicts) no longer count as unsorted.
 - Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
   rewrites the whole file.
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
