@@ -79,9 +79,12 @@ function officeViewer(): Plugin {
     name: 'gitedit-office-viewer',
     async configureServer(server) {
       const config = viewerViteConfig({ mode: 'development', base: DEV_OFFICE_BASE });
-      // no WebSocket server: in middleware mode Vite would still open one on its fixed default port (24678), shared
-      // with every other dev:web on the machine, and the page then logs "WebSocket closed without opened."
-      viewer = await createServer({ ...config, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'mpa' });
+      // the viewer's WebSocket on the app's own server (Vite routes upgrades by base path, so /__office/ and / do not
+      // clash): in middleware mode Vite would otherwise use its fixed default port 24678, shared with every other
+      // dev:web on the machine, and the page then logs "WebSocket closed without opened." (`ws: false` only turns the
+      // server off; the injected client still connects to 24678)
+      const ws = server.httpServer ? { server: server.httpServer } : false;
+      viewer = await createServer({ ...config, server: { middlewareMode: true, hmr: false, ws }, appType: 'mpa' });
       server.middlewares.use((req, res, next) => {
         if (!(req.url ?? '').startsWith(DEV_OFFICE_BASE) || !viewer) return next();
         viewer.middlewares(req, res, next);
