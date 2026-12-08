@@ -10,6 +10,7 @@
     "./dom": "./src/dom/index.ts",
     "./sandbox": "./src/sandbox/index.ts",
     "./styles.css": "./src/styles.css",
+    "./export.css": "./src/export.css",
     "./vite.sandbox.config": "./vite.sandbox.config.mjs"
   },
   "scripts": {
