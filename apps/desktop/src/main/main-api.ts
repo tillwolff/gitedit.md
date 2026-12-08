@@ -293,8 +293,8 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     mcpCommand: async () => deps.mcpCommand(),
     // Print and export (FR-MD-13): main's Save dialog and the files it writes; the renderer never names a path.
     chooseExportFile: (o) => documents.chooseExportFile(o),
-    writeExportFile: (id, doc) => documents.writeExportFile(id, doc),
-    printDocument: (doc) => documents.printDocument(doc),
+    writeExportFile: (id, doc, signal) => documents.writeExportFile(id, doc, signal),
+    printDocument: (doc, signal) => documents.printDocument(doc, signal),
     async accountSignOut(provider) {
       if (provider === 'github') await deps.github.signOut();
     },

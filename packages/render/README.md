@@ -131,7 +131,7 @@ app saves as HTML, and what the desktop prints and turns into a PDF (`apps/deskt
 - App chrome goes: heading permalinks, Copy buttons, the diagram toolbar and caption, source offsets.
 - Repository pictures become `data:` URLs (`hooks.image`; unreadable ones show their alt text). A picture from another
   website stays one only where `hooks.remoteImage` says so (the app: as Read mode shows the page with the "Images from
-  other websites" setting), else it becomes a link to it ("Logo (image from cdn.example)").
+  other websites" setting) and only over `https:`; else it becomes a link to it ("Logo (image from cdn.example)").
 - Mermaid: the SVG from `hooks.mermaid` (light theme), sanitized again by `purifySvg`, in a declarative shadow root
   (`<template shadowrootmode="open">`) so its `<style>` stays inside; a diagram that fails shows its source and the
   error.
@@ -139,10 +139,13 @@ app saves as HTML, and what the desktop prints and turns into a PDF (`apps/deskt
   their real ids; links to pages, files and anchors outside the export keep their text without a link
   (`.ge-export-unlinked`). With more than one page, a table of contents comes first and every id is prefixed per
   page (`p2-…`).
-- `<meta>` CSP: `default-src 'none'`, inline styles, `data:` images and fonts (plus `https:` images when one stayed).
+- `<meta>` CSP: `default-src 'none'`, inline styles, `data:` images and fonts (plus the origins of the `https:`
+  images that stayed, `exportCsp(origins)`).
 - `exportCss(css, fonts)`: `light-dark()` resolved to the light value, `@import`s and other `url()`s dropped, the
   `@font-face` rules whose WOFF2 fonts are given embedded (KaTeX's, fetched by the app only when a page has a formula)
-  and the others left out. Body text uses Geist where it is installed, else the system font.
+  and the others left out. It reads the stylesheet in one pass, without regular expressions that could backtrack.
+  Geist is not embedded (it would add about 100 KB to every file): body text uses Geist where it is installed, else
+  the system font.
 
 ## Mermaid sandbox: what the desktop main process must serve
 

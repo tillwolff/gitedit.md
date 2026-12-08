@@ -125,12 +125,13 @@ export interface MainApi extends PingApi {
   /**
    * (v11) Writes an export to the file {@link MainApi.chooseExportFile} returned (once; `NOT_FOUND` afterwards or for an
    * unknown id): the HTML as it is, or a PDF that main renders from it in a hidden window without script, with no
-   * network but `data:` (and `https:` pictures when `remoteImages`). `INVALID_ARGUMENT` for a document that is not text,
-   * `TOO_LARGE` over 512 MB.
+   * network but `data:` (and `https:` pictures when `remoteImages`, for at most 20 seconds). The file is written next to
+   * the target and renamed into place. `INVALID_ARGUMENT` for a document that is not text, `TOO_LARGE` over 400 Mi
+   * characters, `CANCELLED` when `signal` aborts.
    */
-  writeExportFile(id: string, doc: ExportDocumentWire): Promise<void>;
+  writeExportFile(id: string, doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
   /** (v11) The system's print dialog for the document, rendered as for a PDF. Resolves when the dialog closes. */
-  printDocument(doc: ExportDocumentWire): Promise<void>;
+  printDocument(doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
 }
 
 /** (v11) {@link MainApi.chooseExportFile}. */

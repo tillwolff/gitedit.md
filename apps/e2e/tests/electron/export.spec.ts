@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, expect, test } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, pageRoute, toasts, unexpectedErrors, type Launched } from './support';
 
@@ -80,7 +81,7 @@ test('the exported file shows the diagram and the formula in a browser without t
   const browser = await chromium.launch();
   const page = await browser.newPage();
   try {
-    await page.goto(`file://${join(l.tmp, 'deploy.html').replace(/\\/g, '/')}`);
+    await page.goto(pathToFileURL(join(l.tmp, 'deploy.html')).href);
     const diagram = page.locator('.ge-export-diagram div');
     await expect.poll(() => diagram.evaluate((el) => el.shadowRoot?.querySelector('svg') !== null)).toBe(true);
     await expect(page.locator('.katex').first()).toBeVisible();

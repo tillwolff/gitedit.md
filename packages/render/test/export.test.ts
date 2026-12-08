@@ -74,7 +74,7 @@ describe('buildExportDocument (FR-MD-13)', () => {
     expect(out.remoteImages).toBe(false);
     const doc = parse(out.html);
     expect(doc.title).toBe('Deploy guide');
-    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toBe(exportCsp(false));
+    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toBe(exportCsp());
     expect(doc.querySelector('style')?.textContent).toBe('.x{}');
     // Permalinks and Copy buttons are app chrome; the code block keeps its language label.
     expect(doc.querySelector('.ge-anchor')).toBeNull();
@@ -99,7 +99,21 @@ describe('buildExportDocument (FR-MD-13)', () => {
     expect(loaded.remoteImages).toBe(true);
     const doc = parse(loaded.html);
     expect(doc.querySelector('img[alt="Remote"]')?.getAttribute('src')).toBe('https://cdn.example/logo.png');
-    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toContain('img-src data: https:');
+    // Only that website's pictures may load.
+    expect(doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toContain('img-src data: https://cdn.example;');
+  });
+
+  it('never keeps a picture over plain http (the app does not show those either)', async () => {
+    const out = await buildExportDocument({
+      title: 'G',
+      pages: [await page('docs/a.md', '![Old](http://old.example/x.png)\n', 'G')],
+      css: '',
+      hooks: hooks({ remoteImage: () => true }),
+    });
+    expect(out.remoteImages).toBe(false);
+    const doc = parse(out.html);
+    expect(doc.querySelector('img')).toBeNull();
+    expect(doc.querySelector('a.ge-export-image-link')?.getAttribute('href')).toBe('http://old.example/x.png');
   });
 
   it('shows the alt text for a picture it cannot read', async () => {
@@ -156,6 +170,17 @@ describe('buildExportDocument (FR-MD-13)', () => {
     const target = ref?.getAttribute('href')?.slice(1) ?? '';
     expect(doc.getElementById(target)).not.toBeNull();
     expect(doc.querySelector('[data-link-kind]')).toBeNull();
+  });
+
+  it('finds anchors as Read mode does: encoded footnote labels and headings in another case', async () => {
+    const text = '# Über\n\nNote[^über] and [up](#ÜBER) and [down](#Export-Check).\n\n## Export check\n\n[^über]: Unten.\n';
+    for (const pages of [[await page('docs/a.md', text, 'A')], [await page('docs/a.md', text, 'A'), await page('docs/b.md', SETUP, 'B')]]) {
+      const doc = parse((await buildExportDocument({ title: 'G', pages, css: '', hooks: hooks() })).html);
+      const links = Array.from(doc.querySelectorAll<HTMLAnchorElement>('section#page-1 a'));
+      expect(links.filter((a) => !a.hasAttribute('href')).map((a) => a.textContent)).toEqual([]);
+      // Every link lands on an element of the file.
+      expect(links.filter((a) => !doc.getElementById(a.getAttribute('href')!.slice(1))).map((a) => a.textContent)).toEqual([]);
+    }
   });
 
   it('exports a folder: contents first, ids per page, links between the pages point inside the file', async () => {
@@ -218,5 +243,16 @@ describe('exportCss (FR-MD-13)', () => {
     expect(out).not.toContain('KaTeX_AMS');
     expect(out).not.toContain('https://x.example');
     expect(out).toContain('.b{mask:url(#m)}');
+  });
+
+  it('reads long or broken stylesheets in one pass (no backtracking regular expressions)', () => {
+    const broken = ['@font-face{{'.repeat(20_000), `url(${'\t'.repeat(100_000)}`, '@import\t'.repeat(20_000), `@font-face{src:${'url(a),'.repeat(20_000)}`];
+    const started = performance.now();
+    for (const css of broken) {
+      expect(typeof exportCss(css)).toBe('string');
+      expect(Array.isArray(exportCssFonts(css))).toBe(true);
+    }
+    // Quadratic scanning of these takes minutes; one pass takes milliseconds.
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });

@@ -1,7 +1,7 @@
 import { describeMermaid } from '../mermaid';
 import { REMOTE_SRC_ATTR, REMOTE_SRCSET_ATTR } from '../links';
 import type { MermaidRenderResult, RenderedBlock } from '../types';
-import { ID_PREFIX } from './anchors';
+import { findAnchorTarget } from './anchors';
 import { htmlPolicy } from './policy';
 import { purifySvg, purifyToFragment } from './purify';
 import { holdRemoteImages, remoteImageHost } from './remote-images';
@@ -59,7 +59,7 @@ export interface ExportedDocument {
   /** The whole file, starting with `<!DOCTYPE html>`. */
   readonly html: string;
   readonly title: string;
-  /** Some image from another website stayed an image (the PDF renderer may then load it). */
+  /** Some image from another website stayed an image (the PDF renderer may then load it, `https:` only). */
   readonly remoteImages: boolean;
 }
 
@@ -74,9 +74,13 @@ function aborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw signal.reason ?? new DOMException('The export was cancelled.', 'AbortError');
 }
 
-/** CSP of the exported file: no scripts, no requests except pictures from other websites the user lets load. */
-export function exportCsp(remoteImages: boolean): string {
-  return `default-src 'none'; style-src 'unsafe-inline'; img-src data:${remoteImages ? ' https: http:' : ''}; font-src data:; base-uri 'none'; form-action 'none'`;
+/**
+ * CSP of the exported file: no scripts, no requests except the pictures from other websites that stayed in it
+ * (`remoteOrigins`: their `https:` origins, nothing else on those sites).
+ */
+export function exportCsp(remoteOrigins: readonly string[] = []): string {
+  const img = ['data:', ...remoteOrigins].join(' ');
+  return `default-src 'none'; style-src 'unsafe-inline'; img-src ${img}; font-src data:; base-uri 'none'; form-action 'none'`;
 }
 
 /** Builds the self-contained HTML of {@link ExportOptions.pages}. */
@@ -86,7 +90,7 @@ export async function buildExportDocument(o: ExportOptions): Promise<ExportedDoc
   const multi = o.pages.length > 1;
   const main = out.createElement('main');
   main.className = 'ge-export';
-  let remoteKept = false;
+  const remoteOrigins = new Set<string>();
 
   const pageIndex = new Map<string, number>();
   o.pages.forEach((p, i) => pageIndex.set(p.path, i));
@@ -133,8 +137,37 @@ export async function buildExportDocument(o: ExportOptions): Promise<ExportedDoc
     }
     for (const el of section.querySelectorAll(CHROME_SELECTOR)) el.remove();
     for (const el of section.querySelectorAll(OFFSET_ATTRS.map((a) => `[${a}]`).join(','))) for (const a of OFFSET_ATTRS) el.removeAttribute(a);
-    if (await images(section, page.path, o.hooks, out, o.signal)) remoteKept = true;
+    for (const origin of await images(section, page.path, o.hooks, out, o.signal)) remoteOrigins.add(origin);
     await diagrams(section, o.hooks, out, o.signal);
+    sections.push(section);
+    main.append(section);
+  }
+
+  // Links, once every page is in place (a link may point at a heading of a later page). Targets are found as Read
+  // mode finds them (`findAnchorTarget`: encoded footnote labels, GitHub's case-insensitive headings) before ids are
+  // prefixed, and the link gets the target's final id.
+  const targetOf = (j: number, hash: string): Element | null => {
+    const section = sections[j];
+    return section && hash ? findAnchorTarget(section, hash) : null;
+  };
+  const rewrites: { readonly a: HTMLAnchorElement; readonly target: Element | 'page' | null; readonly page: number }[] = [];
+  sections.forEach((section, i) => {
+    for (const a of section.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      const kind = a.getAttribute('data-link-kind');
+      const href = a.getAttribute('href') ?? '';
+      const hash = href.includes('#') ? href.slice(href.indexOf('#') + 1) : '';
+      const linkTarget = a.getAttribute('data-link-target') ?? '';
+      a.removeAttribute('data-link-kind');
+      a.removeAttribute('data-link-target');
+      if (kind === 'anchor' || (kind === null && href.startsWith('#'))) rewrites.push({ a, target: targetOf(i, hash), page: i });
+      else if (kind === 'internal-page') {
+        const j = pageIndex.get(linkTarget);
+        rewrites.push({ a, target: j === undefined ? null : (targetOf(j, hash) ?? 'page'), page: j ?? -1 });
+      } else if (kind === 'internal-asset' || kind === 'broken') rewrites.push({ a, target: null, page: -1 });
+    }
+  });
+
+  sections.forEach((section, i) => {
     // Ids (and what refers to them) are prefixed per page, so two pages may share a heading.
     const prefix = prefixOf(i);
     if (prefix) {
@@ -151,55 +184,22 @@ export async function buildExportDocument(o: ExportOptions): Promise<ExportedDoc
               .join(' '),
           );
     }
-    sections.push(section);
-    main.append(section);
-  }
-
-  // Links, once every page is in place (a link may point at a heading of a later page).
-  const idIn = (i: number, anchor: string): string | null => {
-    const section = sections[i];
-    if (!section) return null;
-    let id = anchor;
-    try {
-      id = decodeURIComponent(anchor);
-    } catch {
-      /* as written */
-    }
-    for (const candidate of id.startsWith(ID_PREFIX) ? [id] : [ID_PREFIX + id, id]) {
-      const full = prefixOf(i) + candidate;
-      if (section.querySelector(`[id="${cssString(full)}"], a[name="${cssString(full)}"]`)) return full;
-    }
-    return null;
-  };
-  sections.forEach((section, i) => {
-    for (const a of section.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-      const kind = a.getAttribute('data-link-kind');
-      const href = a.getAttribute('href') ?? '';
-      const hash = href.includes('#') ? href.slice(href.indexOf('#') + 1) : '';
-      let next: string | null = href;
-      if (kind === 'anchor' || (kind === null && href.startsWith('#'))) {
-        const id = hash ? idIn(i, hash) : null;
-        next = id ? `#${id}` : null;
-      } else if (kind === 'internal-page') {
-        const j = pageIndex.get(a.getAttribute('data-link-target') ?? '');
-        if (j === undefined) next = null;
-        else next = `#${(hash && idIn(j, hash)) || sectionId(j)}`;
-      } else if (kind === 'internal-asset' || kind === 'broken') next = null;
-      if (next === null) {
-        a.removeAttribute('href');
-        a.classList.add(EXPORT_UNLINKED_CLASS);
-      } else a.setAttribute('href', next);
-      a.removeAttribute('data-link-kind');
-      a.removeAttribute('data-link-target');
-    }
   });
+  for (const r of rewrites) {
+    const id = r.target === 'page' ? sectionId(r.page) : r.target ? r.target.id || r.target.getAttribute('name') : null;
+    if (id) r.a.setAttribute('href', `#${id}`);
+    else {
+      r.a.removeAttribute('href');
+      r.a.classList.add(EXPORT_UNLINKED_CLASS);
+    }
+  }
 
   const head = out.head;
   const charset = out.createElement('meta');
   charset.setAttribute('charset', 'utf-8');
   const csp = out.createElement('meta');
   csp.httpEquiv = 'Content-Security-Policy';
-  csp.content = exportCsp(remoteKept);
+  csp.content = exportCsp([...remoteOrigins]);
   const viewport = out.createElement('meta');
   viewport.name = 'viewport';
   viewport.content = 'width=device-width, initial-scale=1';
@@ -213,16 +213,15 @@ export async function buildExportDocument(o: ExportOptions): Promise<ExportedDoc
   title.textContent = o.title;
   head.replaceChildren(charset, csp, viewport, generator, title, style);
   out.body.replaceChildren(main);
-  return { html: `<!DOCTYPE html>\n${out.documentElement.outerHTML}\n`, title: o.title, remoteImages: remoteKept };
+  return { html: `<!DOCTYPE html>\n${out.documentElement.outerHTML}\n`, title: o.title, remoteImages: remoteOrigins.size > 0 };
 }
 
-function cssString(s: string): string {
-  return s.replace(/["\\]/g, (c) => `\\${c}`).replace(/\n/g, '\\a ');
-}
-
-/** Repository images inline as `data:` URLs; images from other websites per the hook. `true`: one stayed remote. */
-async function images(section: HTMLElement, page: string, hooks: ExportHooks, out: Document, signal: AbortSignal | undefined): Promise<boolean> {
-  let remote = false;
+/**
+ * Repository images inline as `data:` URLs; images from other websites per the hook, and only over `https:` (as the
+ * app shows them). Returns the origins of the ones that stayed images.
+ */
+async function images(section: HTMLElement, page: string, hooks: ExportHooks, out: Document, signal: AbortSignal | undefined): Promise<string[]> {
+  const origins: string[] = [];
   // Pictures: the `<img>` inside is what the export keeps (its `<source>`s would need every candidate inlined).
   for (const source of section.querySelectorAll('picture > source')) source.remove();
   const cache = new Map<string, Promise<string | null>>();
@@ -234,9 +233,10 @@ async function images(section: HTMLElement, page: string, hooks: ExportHooks, ou
     const remoteUrl = img.getAttribute(REMOTE_SRC_ATTR);
     if (remoteUrl !== null) {
       img.removeAttribute(REMOTE_SRC_ATTR);
-      if (hooks.remoteImage(remoteUrl, page)) {
+      const origin = httpsOrigin(remoteUrl);
+      if (origin && hooks.remoteImage(remoteUrl, page)) {
         img.setAttribute('src', remoteUrl);
-        remote = true;
+        origins.push(origin);
       } else {
         const link = out.createElement('a');
         link.href = remoteUrl;
@@ -268,7 +268,16 @@ async function images(section: HTMLElement, page: string, hooks: ExportHooks, ou
       img.replaceWith(missing);
     }
   }
-  return remote;
+  return origins;
+}
+
+function httpsOrigin(url: string): string | null {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' ? u.origin : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Mermaid figures as their SVG (or their source and the error, as Read mode shows a diagram that fails). */
@@ -331,30 +340,159 @@ async function diagrams(section: HTMLElement, hooks: ExportHooks, out: Document,
  * are dropped first, so each face embeds once.
  */
 export function exportCss(css: string, fonts: ReadonlyMap<string, string> = new Map()): string {
-  let out = css.replace(/@import\s[^;]*;/g, '');
+  let out = removeImports(css);
   out = resolveLightDark(out);
-  out = out.replace(/@font-face\s*\{[^}]*\}/g, (rule) => {
-    const woff2 = rule.replace(/,\s*url\([^)]*\)\s*format\(\s*["']?(?:woff|truetype|opentype|embedded-opentype|svg)["']?\s*\)/g, '');
+  out = replaceFontFaces(out, (body) => {
     let missing = false;
-    const embedded = woff2.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (m, _q: string, url: string) => {
-      if (url.startsWith('data:')) return m;
+    const embedded = replaceUrls(woff2Only(body), (url, whole) => {
+      if (url.startsWith('data:')) return whole;
       const data = fonts.get(url);
       if (!data) missing = true;
-      return data ? `url(${data})` : m;
+      return data ? `url(${data})` : whole;
     });
-    return missing ? '' : embedded;
+    return missing ? null : embedded;
   });
   // Any other URL (a background picture) would be a request: none of the page styles need one on paper.
-  out = out.replace(/url\(\s*(["']?)(?!data:|#)[^"')]+\1\s*\)/g, 'none');
-  return out;
+  return replaceUrls(out, (url, whole) => (url.startsWith('data:') || url.startsWith('#') ? whole : 'none'));
 }
 
 /** Font URLs the `@font-face` rules of `css` use (WOFF2 sources only), to fetch and pass to {@link exportCss}. */
 export function exportCssFonts(css: string): string[] {
   const urls = new Set<string>();
-  for (const rule of css.match(/@font-face\s*\{[^}]*\}/g) ?? [])
-    for (const m of rule.matchAll(/url\(\s*(["']?)([^"')]+)\1\s*\)\s*format\(\s*["']?woff2["']?\s*\)/g)) if (m[2] && !m[2].startsWith('data:')) urls.add(m[2]);
+  replaceFontFaces(css, (body) => {
+    for (const source of srcOf(body)) {
+      if (formatOf(source) !== 'woff2') continue;
+      replaceUrls(source, (url, whole) => {
+        if (!url.startsWith('data:')) urls.add(url);
+        return whole;
+      });
+    }
+    return body;
+  });
   return [...urls];
+}
+
+// The scanners below read the stylesheet once, left to right, without regular expressions that could backtrack on
+// long input (CodeQL js/polynomial-redos); the input is the app's own bundled CSS.
+
+/** `css` without its `@import …;` rules. */
+function removeImports(css: string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const at = css.indexOf('@import', i);
+    if (at < 0) return out + css.slice(i);
+    out += css.slice(i, at);
+    const end = css.indexOf(';', at);
+    if (end < 0) return out;
+    i = end + 1;
+  }
+}
+
+/** Every `@font-face { body }` rule given to `replace`: its new body, or `null` to drop the rule. */
+function replaceFontFaces(css: string, replace: (body: string) => string | null): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const at = css.indexOf('@font-face', i);
+    const open = at < 0 ? -1 : css.indexOf('{', at);
+    const close = open < 0 ? -1 : css.indexOf('}', open);
+    if (close < 0) return out + css.slice(i);
+    const body = replace(css.slice(open + 1, close));
+    out += css.slice(i, at) + (body === null ? '' : `${css.slice(at, open)}{${body}}`);
+    i = close + 1;
+  }
+}
+
+/**
+ * Every `url(…)` of `css` given to `replace` with its URL (quotes and spaces trimmed) and the whole `url(…)`; its
+ * answer stands in for it.
+ */
+function replaceUrls(css: string, replace: (url: string, whole: string) => string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const at = css.indexOf('url(', i);
+    if (at < 0) return out + css.slice(i);
+    let j = at + 4;
+    while (j < css.length && isSpace(css[j]!)) j++;
+    const quote = css[j];
+    let url: string;
+    let end: number;
+    if (quote === '"' || quote === "'") {
+      const closeQuote = css.indexOf(quote, j + 1);
+      url = closeQuote < 0 ? '' : css.slice(j + 1, closeQuote);
+      end = closeQuote < 0 ? -1 : css.indexOf(')', closeQuote + 1);
+    } else {
+      end = css.indexOf(')', j);
+      url = end < 0 ? '' : css.slice(j, end).trim();
+    }
+    if (end < 0) return out + css.slice(i);
+    out += css.slice(i, at) + replace(url, css.slice(at, end + 1));
+    i = end + 1;
+  }
+}
+
+function isSpace(c: string): boolean {
+  return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
+}
+
+/** `s` split at `sep` where it is outside parentheses and quotes (a `data:` URL holds `;` and `,`). */
+function splitTopLevel(s: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]!;
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === sep && depth === 0) {
+      parts.push(s.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(s.slice(start));
+  return parts;
+}
+
+/** The `src` declaration of a `@font-face` body: its value split into sources, `[]` without one. */
+function srcOf(body: string): string[] {
+  for (const decl of splitTopLevel(body, ';')) {
+    const colon = decl.indexOf(':');
+    if (colon > 0 && decl.slice(0, colon).trim().toLowerCase() === 'src') return splitTopLevel(decl.slice(colon + 1), ',');
+  }
+  return [];
+}
+
+/** The `format(…)` a font source names, lower case (`woff2`), or `''`. */
+function formatOf(source: string): string {
+  const at = source.indexOf('format(');
+  if (at < 0) return '';
+  const end = source.indexOf(')', at);
+  return source
+    .slice(at + 7, end < 0 ? undefined : end)
+    .replace(/["']/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+const OTHER_FONT_FORMATS = new Set(['woff', 'truetype', 'opentype', 'embedded-opentype', 'svg']);
+
+/** A `@font-face` body whose `src` keeps only sources that are not another format than WOFF2. */
+function woff2Only(body: string): string {
+  const decls = splitTopLevel(body, ';');
+  return decls
+    .map((decl) => {
+      const colon = decl.indexOf(':');
+      if (colon <= 0 || decl.slice(0, colon).trim().toLowerCase() !== 'src') return decl;
+      const kept = splitTopLevel(decl.slice(colon + 1), ',').filter((source) => !OTHER_FONT_FORMATS.has(formatOf(source)));
+      return `${decl.slice(0, colon + 1)}${kept.join(',')}`;
+    })
+    .join(';');
 }
 
 /** Replaces every `light-dark(a, b)` with `a` (nested parentheses and commas inside `a` are kept). */

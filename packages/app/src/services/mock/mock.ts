@@ -3386,12 +3386,17 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             exportTargets.set(target.id, target);
             return target;
           }),
-        writeExportFile: (target, document) =>
+        writeExportFile: (target, document, o) =>
           call('system.documents.writeExportFile', () => {
+            if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'The export was cancelled.');
             if (!exportTargets.delete(target.id)) throw new GitEditError('NOT_FOUND', 'Choose where to save the file again.');
             documentOutputs.push({ kind: 'saved', name: target.name, format: target.format, document });
           }),
-        print: (document) => call('system.documents.print', () => void documentOutputs.push({ kind: 'printed', document })),
+        print: (document, o) =>
+          call('system.documents.print', () => {
+            if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'Printing was cancelled.');
+            documentOutputs.push({ kind: 'printed', document });
+          }),
       },
     },
 

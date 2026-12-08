@@ -203,8 +203,8 @@ function realServices(): RealServicesComposition {
     // Print and export (FR-MD-13): main's Save dialog, PDF rendering and print dialog (never a renderer path).
     documents: {
       chooseExportFile: (o) => main.remote.chooseExportFile(o),
-      writeExportFile: (target, doc) => main.remote.writeExportFile(target.id, doc),
-      print: (doc) => main.remote.printDocument(doc),
+      writeExportFile: (target, doc, o) => main.remote.writeExportFile(target.id, doc, o?.signal),
+      print: (doc, o) => main.remote.printDocument(doc, o?.signal),
     },
     pathForFile: (file) => bridge?.getPathForFile(file) || null,
     // AI (FR-AI-29, FR-AI-35): provider requests and the MCP hub in the host, the API key in main.

@@ -91,6 +91,8 @@ export const IDENTITY_COMMANDS = 'git config --global user.name "Your Name"\ngit
  * different help (git without the user's name and email is `CONFIG_INVALID`, like a broken settings file).
  */
 const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec>>>> = {
+  // Print and export (FR-MD-13): the thrower's sentence says what is too large.
+  TOO_LARGE: { export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] } },
   CONFIG_INVALID: {
     identity: {
       title: 'Tell git your name and email',

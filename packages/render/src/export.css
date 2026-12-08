@@ -8,7 +8,7 @@
   color-scheme: light;
 }
 html {
-  background: #fff;
+  background: var(--ge-paper);
 }
 body {
   margin: 0;

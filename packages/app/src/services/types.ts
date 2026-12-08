@@ -3002,10 +3002,13 @@ export interface ExportDocumentView {
 export interface DocumentOutputService {
   /** The Save dialog, opened at `suggestedName` (`Deploy guide.pdf`). `null`: cancelled. */
   chooseExportFile(o: { readonly format: ExportFormat; readonly suggestedName: string }): Promise<ExportFileTarget | null>;
-  /** Writes `doc` as the target's format (a PDF is rendered from it). `NOT_FOUND`: the target was already written or is unknown. */
-  writeExportFile(target: ExportFileTarget, doc: ExportDocumentView): Promise<void>;
+  /**
+   * Writes `doc` as the target's format (a PDF is rendered from it). `NOT_FOUND`: the target was already written or is
+   * unknown; `CANCELLED` when `signal` aborts (nothing is written).
+   */
+  writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
   /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
-  print(doc: ExportDocumentView): Promise<void>;
+  print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
 }
 
 export interface WindowFrameState {
