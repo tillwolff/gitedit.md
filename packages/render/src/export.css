@@ -1,0 +1,123 @@
+/*
+ * Print and export (FR-MD-13): what the exported HTML file and the PDF add to the rendered-page styles (styles.css,
+ * with the @gitedit/ui tokens resolved to their light values by `exportCss`). Paper is always light. A screen shows the
+ * pages in a reading column; on paper each page of a folder starts on a new sheet, and code, tables, diagrams and
+ * pictures are kept whole where they fit. Markup from `buildExportDocument` (dom/export.ts).
+ */
+:root {
+  color-scheme: light;
+}
+html {
+  background: var(--ge-paper);
+}
+body {
+  margin: 0;
+}
+.ge-export {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 56px 32px 80px;
+}
+
+/* ---------------------------------------------------------------- contents (folders) */
+.ge-export-toc ol {
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.ge-export-toc li {
+  margin: 0;
+  padding: 4px 0 4px calc(var(--ge-export-depth, 0) * 20px);
+}
+.ge-export-toc a {
+  color: var(--ge-ink);
+  text-decoration: none;
+}
+
+/* ---------------------------------------------------------------- pages */
+.ge-export-page + .ge-export-page,
+.ge-export-toc + .ge-export-page {
+  margin-top: 72px;
+  padding-top: 56px;
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-export .ge-export-unlinked {
+  color: inherit;
+  text-decoration: none;
+}
+.ge-export-missing-image {
+  color: var(--ge-text-secondary);
+}
+
+/* Code blocks keep their language label; the Copy button is gone. */
+.ge-export .ge-code__header {
+  height: 30px;
+}
+
+/* ---------------------------------------------------------------- diagrams */
+.ge-export .ge-export-diagram {
+  margin: 16px 0 0;
+  padding: 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 10px;
+}
+.ge-export .ge-export-diagram--source pre {
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------- formulas */
+.ge-export .katex-display {
+  overflow: visible;
+}
+
+/* ---------------------------------------------------------------- paper */
+@page {
+  margin: 18mm 16mm;
+}
+@media print {
+  .ge-export {
+    max-width: none;
+    padding: 0;
+  }
+  .ge-markdown {
+    font-size: 11pt;
+    line-height: 1.55;
+  }
+  .ge-export-toc + .ge-export-page,
+  .ge-export-page + .ge-export-page {
+    break-before: page;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .ge-markdown h1,
+  .ge-markdown h2,
+  .ge-markdown h3,
+  .ge-markdown h4,
+  .ge-markdown h5,
+  .ge-markdown h6 {
+    break-after: avoid;
+  }
+  .ge-markdown .ge-code,
+  .ge-markdown .ge-alert,
+  .ge-markdown blockquote,
+  .ge-markdown img,
+  .ge-markdown tr,
+  .ge-export .ge-export-diagram,
+  .ge-export .katex-display {
+    break-inside: avoid;
+  }
+  /* Nothing scrolls on paper: long lines wrap, wide tables shrink to the sheet. */
+  .ge-markdown pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ge-markdown table {
+    display: table;
+    width: auto;
+    max-width: 100%;
+  }
+  .ge-markdown a {
+    color: inherit;
+  }
+}

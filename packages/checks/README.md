@@ -18,6 +18,8 @@ de-CH dictionaries in the tests); the worker, host calls and UI live in other pa
 | `externalUrlsOf(page, config)` | The http(s) URLs the opt-in external link check fetches (no fragments, deduplicated, ignored domains and regions removed); `CheckContext.external` is keyed by exactly these strings. |
 | `extractProse(doc, o?)` (`prose.ts`) | Prose blocks and runs with `map` (source offset per character, `map.length = text.length + 1`) and `ends`. Excludes code, math, HTML, URLs, link destinations, front matter keys, definitions, raw syntax, emoji shortcodes, alert markers and spelling ignore regions; joins text across emphasis; soft breaks become spaces. `runSourceRange`, `isVerbatim`, `alignValue` map back to the source. |
 | `parseChecksConfig(text)` (`config.ts`) | `.gitedit/checks.json` → `ChecksConfig` + diagnostics (`CONFIG_INVALID` with JSON pointers and lines, unknown keys as info). Accepts comments and trailing commas. Never throws. |
+| `ruleMatchesKey(rule, key)`, `blocksCommit(config, rule)` | Whether a `rules`-style key (id, id prefix, category) covers a rule; whether a problem of the rule stops a commit (`commit.block`, the summary before a commit: FR-CHECK-21, D-55). |
+| `setCommitBlock(text, keys)` | Settings → Checks "Stop commits with a possible secret": sets `commit.block` to `keys` in place (`["safety"]` or `[]`), adding `commit` or `block` when missing; clearing a list the file does not have changes nothing (a missing file stays `null`). `INVALID_ARGUMENT` for unknown rule keys, `CONFIG_INVALID` for files it cannot edit. |
 | `effectiveSeverity(config, rule, page, frontMatter?)` | `'off'` or a severity: `ignore` globs, front matter, the last matching `overrides` entry, `rules` (exact id > id prefix > category), the default. |
 | `disableRule(text, rule)`, `addRuleOverride(text, page, rule)` | "Turn rule off for the repository" / "Ignore rule on this page": byte-minimal splices of `checks.json` (comments, order and indentation kept, also comments inside an empty `{}` / `[]`; new JSON like `JSON.stringify(v, null, 2)`; new files end with `\n`). The rule ends up off (only front matter can turn it on again), although `overrides` win over `rules`: `disableRule` also adds a last `{ "files": ["**"], "rules": { rule: "off" } }` entry when an override sets the rule, its prefix or its category; `addRuleOverride` extends the last entry for exactly the page, or adds a new last entry when a later entry would still turn the rule on there. Throw `CONFIG_INVALID` for files they cannot edit. |
 | `CHECKS_CONFIG_STARTER`, `PROJECT_DICTIONARY_STARTER` | What Settings > Checks "Create file" writes: `checks.json` with only `"version": 1` (formatted like the writers' new files), `dictionary.txt` with one comment line. `CHECKS_CONFIG_PATH` / `PROJECT_DICTIONARY_PATH` have literal types, so shells can allow exactly these files. |
@@ -121,7 +123,7 @@ implementation. DOM-free, Node-free; runs in the checks worker and in-thread in 
 
 ## Requirements
 
-FR-CHECK-02, FR-CHECK-03, FR-CHECK-08..19 (rules, config, anchoring, autofix), FR-LINK-03, FR-LINK-04, FR-AI-05,
+FR-CHECK-02, FR-CHECK-03, FR-CHECK-08..19 (rules, config, anchoring, autofix), FR-CHECK-21 (`commit.block`), FR-LINK-03, FR-LINK-04, FR-AI-05,
 NFR-08. Decision D-33. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spelling).
 
 ## Performance

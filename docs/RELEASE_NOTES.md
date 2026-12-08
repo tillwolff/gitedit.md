@@ -21,9 +21,20 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- Print a page, or export it as a PDF or as one HTML file that opens anywhere, from the page's **⋯** menu. Right-click a
+  folder in the page tree to export it with every page in it, with a table of contents. Formulas, diagrams and pictures
+  come along inside the file.
+
+- Before you commit, GitEdit.md checks the pages you are committing and tells you what it found, such as "2 broken
+  links and 1 possible secret", with **Show problems** to see them. Turn on **Stop commits with a possible secret** in
+  **Settings › Checks** to stop such commits for everyone working in the repository.
+
 - GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
+
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
 
 ### Improved
 
@@ -32,6 +43,9 @@ How to keep it (CLAUDE.md "Release notes"):
 - Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
   "Geburtag" (Geburtstag) or "Autobahnrastätte" (Autobahnraststätte).
 - Spelling suggestions for long misspelled German compound words appear faster.
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
 

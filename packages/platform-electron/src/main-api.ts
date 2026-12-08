@@ -116,6 +116,40 @@ export interface MainApi extends PingApi {
    * builds that cannot be started that way.
    */
   mcpCommand(): Promise<{ path: string; args: string[] } | null>;
+  /**
+   * (v11) Print and export (FR-MD-13): the native Save dialog for an export, opened in the user's Documents folder at
+   * `suggestedName` (made a safe file name, with the format's extension). Main keeps the chosen path and returns only an
+   * id and the file name; `null` when the dialog was cancelled. Rejects `INVALID_ARGUMENT` for another format.
+   */
+  chooseExportFile(o: { readonly format: ExportFormatWire; readonly suggestedName: string }): Promise<ExportFileTargetWire | null>;
+  /**
+   * (v11) Writes an export to the file {@link MainApi.chooseExportFile} returned (once; `NOT_FOUND` afterwards or for an
+   * unknown id): the HTML as it is, or a PDF that main renders from it in a hidden window without script, with no
+   * network but `data:` (and `https:` pictures when `remoteImages`, for at most 20 seconds). The file is written next to
+   * the target and renamed into place. `INVALID_ARGUMENT` for a document that is not text, `TOO_LARGE` over 400 Mi
+   * characters, `CANCELLED` when `signal` aborts.
+   */
+  writeExportFile(id: string, doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
+  /** (v11) The system's print dialog for the document, rendered as for a PDF. Resolves when the dialog closes. */
+  printDocument(doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
+}
+
+/** (v11) {@link MainApi.chooseExportFile}. */
+export type ExportFormatWire = 'pdf' | 'html';
+
+/** (v11) A file chosen in the Save dialog: an id for {@link MainApi.writeExportFile}, and its file name to show. */
+export interface ExportFileTargetWire {
+  readonly id: string;
+  readonly name: string;
+  readonly format: ExportFormatWire;
+}
+
+/** (v11) A self-contained HTML document (`@gitedit/render/dom` `buildExportDocument`). */
+export interface ExportDocumentWire {
+  readonly html: string;
+  readonly title: string;
+  /** It keeps pictures from other websites (the user lets them load): the PDF renderer may fetch `https:` images. */
+  readonly remoteImages: boolean;
 }
 
 export interface AppInfo {

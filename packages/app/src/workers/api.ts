@@ -155,7 +155,16 @@ export interface WorkspaceWorkerApi extends PingApi {
    * Full-text search over the docs root (FR-SRCH-01, D-32): ranked hits with snippets, filtered by folder, tag and
    * status. Rejects with `CANCELLED` when `signal` aborts.
    */
-  fullTextSearch(query: string, o: { readonly filters?: SearchFilters; readonly limit?: number; readonly signal?: AbortSignal }): Promise<FullTextSearchData>;
+  fullTextSearch(
+    query: string,
+    o: {
+      readonly filters?: SearchFilters;
+      readonly limit?: number;
+      /** The user's languages (Settings): their stemmers group word forms on pages without a `lang` (F36). */
+      readonly languages?: readonly string[];
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<FullTextSearchData>;
 
   /**
    * Newest commit touching `path` (following renames), for "Last change" (FR-GIT-08). With `head` (the HEAD commit
@@ -556,6 +565,11 @@ export interface ChecksRunResult {
    * offline; the pages were still checked, without external results). `null` when the run did not ask for it.
    */
   readonly external: { readonly urls: number; readonly error: string | null } | null;
+  /**
+   * `commit.block` of `.gitedit/checks.json` (F32, D-55): the rule keys whose problems stop a commit of their page
+   * (empty: the summary before a commit only warns).
+   */
+  readonly commitBlock: readonly string[];
 }
 
 /** Events the checks worker pushes to the renderer main thread. */

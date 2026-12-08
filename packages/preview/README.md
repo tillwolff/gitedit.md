@@ -1,7 +1,7 @@
 # @gitedit/preview
 
 Read-only previews of the files of a repository that are not pages (FR-ASSET-12..14, D-40): what a file is shown as,
-the converted previews of tables, code and text, PDF pages through pdf.js, Word and PowerPoint files through a
+the converted previews of tables, code and text, PDF pages through pdf.js (with their text, to select and find), Word and PowerPoint files through a
 sandboxed viewer frame, the text a file is compared by, and two versions of a table lined up row by row. The File
 screen, the diff's Preview view and the merge choice of `@gitedit/app` use it. **Status: implemented** (every kind in
 D-40's table, the viewer frame, the table compare).
@@ -10,8 +10,8 @@ D-40's table, the viewer frame, the table compare).
 
 | Entry | Realm | What it holds |
 | --- | --- | --- |
-| `.` | markdown worker (DOM-free) | `fileTypeOf` / `sniffKind` (what a name is shown as), `buildFilePreview` (tables, code, text, the simple views of Word and PowerPoint), `fileText` / `sheetsText` / `slidesText` (the Text diff), `compareTables`, the readers (`parseDelimited`, `readXlsx`, `readPptx`, `docxToHtml`, `docxToText`), `checkPackageSize`, `PREVIEW_LIMITS`, the types |
-| `./dom` | renderer main thread | `openPdf` (pdf.js document, pages drawn on a canvas in pdf.js's own worker, `PDF_WORKER_URL` for the `gitedit-worker` policy) |
+| `.` | markdown worker (DOM-free) | `fileTypeOf` / `sniffKind` (what a name is shown as), `buildFilePreview` (tables, code, text, the simple views of Word and PowerPoint), `fileText` / `sheetsText` / `slidesText` (the Text diff), `compareTables`, the readers (`parseDelimited`, `readXlsx`, `readPptx`, `docxToHtml`, `docxToText`), `checkPackageSize`, `PREVIEW_LIMITS`, PDF text search (`pdfPageText`, `findInText`, `findInPage`, `runAt`), the types |
+| `./dom` | renderer main thread | `openPdf` (pdf.js document, pages drawn on a canvas in pdf.js's own worker, `PDF_WORKER_URL` for the `gitedit-worker` policy; each page's text for search and pdf.js's text layer over the canvas, `PdfTextLayer`) |
 | `./viewer` | renderer and the frame | the viewer frame's protocol: `ViewerRequest`, `ViewerEvent`, `isViewerRequest` / `isViewerEvent`, `OFFICE_VIEWER_CONNECT`, `OFFICE_VIEWER_VERSION` |
 | `src/viewer/` | `gitedit-render://office/` iframe | the frame's page: `startOfficeViewer` (docx-preview, pptx-renderer, the kept documents, zoom, scroll, links) |
 | `./vite.viewer.config` | build (Node) | `viewerViteConfig({ outDir, appOrigins, mode })` for the frame's page (desktop `dist/office-viewer`; dev:web serves it under `/__office/`) |
@@ -63,7 +63,8 @@ versions side by side, tables row by row, the Text diff of files with text). Dec
 - [x] The Word and PowerPoint viewer frame (docx-preview, pptx-renderer), kept documents, progress, links, zoom, scroll
 - [x] The table compare (rows aligned with jsdiff, changed cells, added and removed sheets)
 - [ ] Bundle pdf.js's CMaps, standard fonts and wasm decoders (non-embedded CJK fonts, JPEG 2000 images)
-- [ ] A text layer for PDFs (selection, search)
+- [x] A text layer for PDFs (selection, copy) and find in the File screen's PDF view (F37): case-insensitive, any
+      whitespace matches any other, soft hyphens skipped; matches highlighted with the CSS Custom Highlight API
 - [ ] Metric-compatible fonts for Word and PowerPoint (Carlito, Caladea, Liberation) so line and page breaks match
 - [ ] Old binary Office formats (`.doc`, `.xls`, `.ppt`) and OpenDocument files
 - [ ] Changed slides paired one by one; a rendered diff of Word documents; a text compare of PDFs
@@ -72,6 +73,7 @@ versions side by side, tables row by row, the Text diff of files with text). Dec
 ## Tests
 
 `test/readers.test.ts` (kinds, CSV, Excel, PowerPoint, Word, previews, the table compare), `test/viewer.test.ts` (the
-frame's messages). The frame itself is tested in `@gitedit/app` (`src/files/office/OfficeView.test.tsx`, with a fake
+frame's messages), `test/pdfText.test.ts` (a PDF page's text, matches and their runs). The PDF text layer and find run in
+Chromium in `apps/e2e/tests/web/files.spec.ts` and under the production CSP in `apps/e2e/tests/electron/flows-files.spec.ts`. The frame itself is tested in `@gitedit/app` (`src/files/office/OfficeView.test.tsx`, with a fake
 pool), `apps/e2e/tests/web/files.spec.ts` (docx-preview and pptx-renderer in Chromium, a kept document shown again)
 and `apps/e2e/tests/electron/flows-files.spec.ts` (the built frame on `gitedit-render://office/`, no network).
