@@ -132,6 +132,8 @@ interface OpenWorkspace {
 type RepoListing = Awaited<ReturnType<typeof listRepository>>;
 
 const RECENT_PAGES_LIMIT = 50;
+/** File sizes the Unused files report asks the host for at once. */
+const UNUSED_STAT_BATCH = 16;
 /**
  * Quiet time after the last page write before the worker indexes what was written (slow-disk audit; D-36 writes every
  * 0.5-2 s while the user types). Longer than the 2 s maximum wait between writes, so typing never waits for a parse.
@@ -909,13 +911,22 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       if (!w.links.complete) return { complete: false, files: [] };
       const tree = w.ws.tree.get();
       const paths = findUnusedAssets(tree, w.links, scope ?? tree.docsRoot);
-      // The listing has no sizes (git's index does not keep them): the report shows what deleting frees.
-      const files = await Promise.all(
-        paths.map(async (path) => {
-          const st = await w.ports.fs.stat(path).catch(() => null);
-          return { path, sizeBytes: st?.kind === 'file' ? st.size : null };
-        }),
-      );
+      // The listing has no sizes (git's index does not keep them): the report shows what deleting frees. A few stats at a
+      // time, so thousands of old screenshots do not flood the host.
+      const files: { path: RelPath; sizeBytes: number | null }[] = [];
+      for (let i = 0; i < paths.length && !w.closed; i += UNUSED_STAT_BATCH) {
+        const batch = paths.slice(i, i + UNUSED_STAT_BATCH);
+        files.push(
+          ...(await Promise.all(
+            batch.map(async (path) => {
+              const known = tree.nodes.get(path)?.sizeBytes;
+              if (known !== undefined) return { path, sizeBytes: known };
+              const st = await w.ports.fs.stat(path).catch(() => null);
+              return { path, sizeBytes: st?.kind === 'file' ? st.size : null };
+            }),
+          )),
+        );
+      }
       return { complete: true, files };
     },
     async fileList() {

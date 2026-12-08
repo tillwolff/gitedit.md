@@ -21,7 +21,7 @@
  * provider and MCP client (`connectClient('Claude Code')`, `failNext('offline')`); `&ai-demo=<state>` plays one AI
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
- * `?unused=1` adds four images and files no page links to (FR-ASSET-09, the Unused files report);
+ * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';

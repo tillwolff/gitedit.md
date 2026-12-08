@@ -143,7 +143,7 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&files=1&merge-assets=1',
   },
   // Not on a board (FR-ASSET-09): the files no page links to, from the repository menu or a folder's context menu.
-  // dev:web `?unused=1` adds four of them to the deploy page's unused `pipeline.png`.
+  // dev:web `?unused=1` adds five of them to the deploy page's unused `pipeline.png`.
   {
     board: 'UnusedFiles',
     title: 'Unused files · report with bulk delete (repository menu)',

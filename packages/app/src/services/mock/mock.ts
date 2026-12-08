@@ -210,8 +210,8 @@ export interface MockOptions {
    */
   readonly seedProblems?: boolean;
   /**
-   * Four more images and files that no page links to (FR-ASSET-09; dev:web `?unused=1`), for the Unused files report:
-   * with the deploy page's `pipeline.png`, which no page shows either, it lists five.
+   * Five more images, diagrams and files that no page links to (FR-ASSET-09; dev:web `?unused=1`), for the Unused files report:
+   * with the deploy page's `pipeline.png`, which no page shows either, it lists six.
    */
   readonly seedUnusedFiles?: boolean;
   /**

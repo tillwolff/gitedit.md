@@ -6,7 +6,7 @@ import type { RepoPath, UnusedFile, UnusedFilesView } from '../services/types';
 import { describeError } from '../services/errors';
 import { plural, sizeLabel } from '../services/format';
 import { navigate, setOverlay } from '../router';
-import { applyPlan } from '../dialogs/structure/flow';
+import { applyPlan, continueWithPlan } from '../dialogs/structure/flow';
 import './UnusedFiles.css';
 
 /**
@@ -15,8 +15,9 @@ import './UnusedFiles.css';
  * dialogs. Opened from the repository menu, the tree's context menu of a folder (that folder only) and the command
  * `app.findUnusedFiles` (overlay `unused-files`, `o.folder`).
  *
- * Every file starts selected: the report exists to clean up. Unticked files stay unticked while the report updates
- * (the tree changed, a page now links to a file, a file was added). "Delete N files" deletes them as one change through
+ * Every file but diagrams starts ticked: the report exists to clean up. Ticks stay while the report updates (the tree
+ * changed, a page now links to a file); files that appear later start unticked. A delete whose plan warns about links
+ * (a page linked a file since the list was made) goes through the structural preview instead. "Delete N files" deletes them as one change through
  * the workspace (`plan({ kind: 'delete' })`), so the toast offers Undo and on desktop the files go to the trash. Only
  * links in pages count, so a file another tool uses (a site's logo in its config) shows too: the note says so.
  */
@@ -26,8 +27,16 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
   const [view, setView] = useState<UnusedFilesView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  /** Files the user unticked (new files start ticked). */
-  const [unticked, setUnticked] = useState<ReadonlySet<RepoPath>>(new Set());
+  /**
+   * The ticked files. The first list ticks every file but diagrams (a diagram may be a document of its own that no page
+   * shows, made with New diagram); files that appear later start unticked (an image written just before the page link
+   * that will use it). `seen`: every file listed so far.
+   */
+  const [pick, setPick] = useState<{ readonly loaded: boolean; readonly seen: ReadonlySet<RepoPath>; readonly ticked: ReadonlySet<RepoPath> }>({
+    loaded: false,
+    seen: new Set(),
+    ticked: new Set(),
+  });
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const treeVersion = tree?.version ?? null;
@@ -41,6 +50,13 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
         if (!alive) return;
         setView(v);
         setLoadError(null);
+        setPick((p) => {
+          const fresh = v.files.filter((f) => !p.seen.has(f.path));
+          if (!v.complete || fresh.length === 0) return p.loaded || !v.complete ? p : { ...p, loaded: true };
+          const ticked = new Set(p.ticked);
+          if (!p.loaded) for (const f of fresh) if (!isDiagramFileName(f.name)) ticked.add(f.path);
+          return { loaded: true, seen: new Set([...p.seen, ...fresh.map((f) => f.path)]), ticked };
+        });
       },
       (e: unknown) => alive && setLoadError(describeError(e).message),
     );
@@ -50,18 +66,18 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
   }, [services, folder, treeVersion, attempt]);
 
   const files = view?.files ?? [];
-  const selected = files.filter((f) => !unticked.has(f.path));
+  const selected = files.filter((f) => pick.ticked.has(f.path));
   const selectedBytes = selected.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0);
   const where = view?.displayFolder ?? '';
 
   const toggle = (path: RepoPath, on: boolean) =>
-    setUnticked((prev) => {
-      const next = new Set(prev);
-      if (on) next.delete(path);
-      else next.add(path);
-      return next;
+    setPick((p) => {
+      const ticked = new Set(p.ticked);
+      if (on) ticked.add(path);
+      else ticked.delete(path);
+      return { ...p, ticked };
     });
-  const toggleAll = (on: boolean) => setUnticked(on ? new Set() : new Set(files.map((f) => f.path)));
+  const toggleAll = (on: boolean) => setPick((p) => ({ ...p, ticked: on ? new Set(files.map((f) => f.path)) : new Set() }));
 
   const open = (f: UnusedFile) => {
     onClose();
@@ -73,10 +89,14 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
     setBusy(true);
     setError(null);
     try {
-      const plan = await services.workspace.plan({ kind: 'delete', targets: selected.map((f) => f.path) });
+      const targets = selected.map((f) => f.path);
+      const plan = await services.workspace.plan({ kind: 'delete', targets });
       onClose();
+      // A page linked one of them since the list was made (the plan reads the pages as they are now): the usual
+      // preview names the links that would break, and nothing goes without a second press.
+      if (plan.warnings.length > 0) await continueWithPlan(services, plan, { affects: targets, forcePreview: true, destructive: true, confirmLabel: 'Delete' });
       // The toast says what went and offers Undo (StructureHost).
-      await applyPlan(services, plan, { affects: selected.map((f) => f.path) });
+      else await applyPlan(services, plan, { affects: targets });
     } catch (e) {
       setBusy(false);
       setError(describeError(e).message);
@@ -115,7 +135,6 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
               isSelected={selected.length === files.length}
               isIndeterminate={selected.length > 0 && selected.length < files.length}
               onChange={toggleAll}
-              aria-label="Select all files"
             >
               {`${plural(files.length, 'file')} · ${sizeLabel(view.totalBytes)}`}
             </Checkbox>
@@ -126,9 +145,9 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
                 {/* The whole row but the open button ticks and unticks the file. */}
                 <Checkbox
                   className="ge-unused__check"
-                  isSelected={!unticked.has(f.path)}
+                  isSelected={pick.ticked.has(f.path)}
                   onChange={(on) => toggle(f.path, on)}
-                  aria-label={`${f.folder}${f.name}`}
+                  aria-label={f.folder ? `${f.name}, ${f.folder}` : f.name}
                 >
                   <Icon name={iconFor(f.name)} size={16} strokeWidth={1.8} className="ge-unused__icon" />
                   <span className="ge-unused__name">
@@ -144,7 +163,10 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
         </div>
         <p className="ge-unused__note">
           <Icon name="info" size={14} strokeWidth={2} />
-          <span>Only links in pages count. Before you delete a file, check that nothing else uses it, such as your site&apos;s logo.</span>
+          <span>
+            Only links in pages count, not front matter, full web addresses or other tools. Before you delete a file, check that nothing else uses it, such as
+            your site&apos;s logo. Diagrams start unticked: they may be documents of their own.
+          </span>
         </p>
       </>
     );
@@ -159,6 +181,7 @@ export function UnusedFiles({ folder, onClose }: { readonly folder: RepoPath | n
         </p>
         {body}
         {error !== null ? <p className="ge-unused__error">{error}</p> : null}
+        {loadError !== null && view !== null ? <p className="ge-unused__error">{`The list may be out of date: ${loadError}`}</p> : null}
       </DialogBody>
       <DialogFooter
         start={
