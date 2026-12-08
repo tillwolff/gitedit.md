@@ -380,6 +380,18 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
         return false;
       }
       const e = toAppErrorView(err);
+      // Back in the files, but another app kept git busy, so the index may not show what was staged (B13): putting them
+      // back again would fail. git's entry stays as a copy under another name; the message says which.
+      if (e.details?.['reason'] === 'staging-not-recorded') {
+        ctx.notifications.emit({
+          id: ctx.nextId('n'),
+          kind: 'warning',
+          message: e.message,
+          action: { label: 'Review changes', kind: 'open-changes', targetId: '' },
+          error: e,
+        });
+        return false;
+      }
       ctx.notifications.emit({
         id: ctx.nextId('n'),
         kind: 'warning',

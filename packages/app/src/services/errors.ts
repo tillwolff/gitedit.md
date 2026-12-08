@@ -86,6 +86,9 @@ type GuideSpec = Omit<ErrorGuide, 'code' | 'message'> & { message?: string };
 /** The commands that give git the user's name and email (GitEdit.md does not change git settings by itself, Q-19). */
 export const IDENTITY_COMMANDS = 'git config --global user.name "Your Name"\ngit config --global user.email "you@example.com"';
 
+/** Set-aside changes back in the files, the index not updated (B13): the error's own text says where the copy is. */
+const STAGING_NOT_RECORDED: GuideSpec = { title: 'Your changes are back', severity: 'warning', actions: [A.changes, A.dismiss] };
+
 /**
  * Guides for one cause of a code, chosen by the error's `details.reason`: the same code can have causes that need
  * different help (git without the user's name and email is `CONFIG_INVALID`, like a broken settings file).
@@ -93,6 +96,9 @@ export const IDENTITY_COMMANDS = 'git config --global user.name "Your Name"\ngit
 const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec>>>> = {
   // Print and export (FR-MD-13): the thrower's sentence says what is too large.
   TOO_LARGE: { export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] } },
+  // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
+  LOCKED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
+  GIT_FAILED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
   CONFIG_INVALID: {
     identity: {
       title: 'Tell git your name and email',

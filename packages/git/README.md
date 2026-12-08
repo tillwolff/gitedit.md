@@ -101,14 +101,21 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
 - **Locks (FR-GIT-12):** a lock another process holds ("Unable to create '…lock': File exists") is retried after
   100/250/500/1000/2000 ms (early when the watcher reports the lock was deleted), then `LOCKED` (retryable,
   `details.lockPath`, `details.attempts`). This happens in `GitExecutor.raw`, so every write is covered, including the
-  ones that inspect the exit code themselves (commit, merge, stash apply, mv, pull, push). Some commands report a held
-  `index.lock` only as "could not write index" (`stash apply`) or "Unable to write index." (`merge`) (git 2.49 on
+  ones that inspect the exit code themselves (commit, merge, mv, pull, push). Some commands report a held
+  `index.lock` only as "could not write index" (`stash push`) or "Unable to write index." (`merge`) (git 2.49 on
   Windows); `CliRepo` passes a `lockHeld` predicate that counts those as a lock only while `<gitdir>/index.lock` exists,
   since they also mean a full disk or missing permissions. Another tool's `git status` holds the lock for a few
   milliseconds, so it is usually gone by then: when git printed the message of the index refresh it starts with (`stash
-  push` / `stash apply` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again
-  up to twice more (`briefLock`; for `stash apply` only while the working tree and index are unchanged), then fails with
-  git's own message, not `LOCKED`. `stash push` stores its entry before it resets the working tree (which takes the lock
+  push` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again up to twice
+  more (`briefLock`), then fails with git's own message, not `LOCKED`. `stash apply` takes the lock several times (its
+  refresh, its merge, putting the staging back); a lock held after its merge left every change staged, and running it
+  again kept that staging (B13). So it runs once, on a copy of the index (`GIT_INDEX_FILE`), and the entries it changed
+  are written into the index in one `update-index --index-info` afterwards (also after conflicts), which waits for a
+  held lock like every write; when that lock outlasts the retries the changes are back in the files, the index as it
+  was, and the error (`details.reason` `staging-not-recorded`, `details.conflicts`) says so; the entry stays as a copy
+  under a name no flow puts back again. On the copy, the entries of the files the entry changes lose their file
+  times, so git compares them by content (the copy is newer than the real index, so git would trust the file times of
+  an edit saved at the same moment) and refuses one it would overwrite. `stash push` stores its entry before it resets the working tree (which takes the lock
   again), so it never runs again once that entry exists (`unchanged`); GitEdit then finishes the `clean` and the `reset
   --hard` it left. Its `clean` removes only the new files the entry saved and does not run when it saved none (one
   created since is in no entry; a folder git could not remove, such as a terminal's working directory, stays empty).
