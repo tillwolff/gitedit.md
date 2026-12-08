@@ -289,10 +289,13 @@ Screen-level ownership (IDs from each board):
       scope widened to the pages that may be out of date, and its hint says what it checks
 - [ ] Problems panel: no gallery state for the panel's transient states (running, cleared, filtered to nothing); they
       need a run and live only in `?problems=1` and the tests
-- [ ] "Ignore once" (`workers/checksIgnore.ts`) also matches by problem id alone, and the id counts occurrences of the
-      quoted text: inserting the same misspelling above an ignored one hides the new one. Match by the quote hashes only
-      (same exact text, same prefix or suffix) and add the regression test to `test/real/checks-worker.test.ts`;
-      `ignore(id, 'once')` could also refuse problems that do not offer `ignore-once`
+- [x] "Ignore once" (`workers/checksIgnore.ts`) matches by the quote hashes only (same exact text, same prefix or
+      suffix), never by the id, which counts occurrences: the same misspelling inserted above an ignored one is reported
+      (B1; regression tests in `test/real/checks-worker.test.ts` and the mock's `checks.test.ts`, which matches the
+      same way); `ignore(id, 'once')` refuses problems that do not offer `ignore-once`
+- [x] An undo of a fix lists the fixed problem again (B8): both services keep fixed problems per page
+      (`moveKeptFixes` in `services/checksAnchor.ts`) and list one again when its quote is back at its place; a redo
+      keeps it again instead of making it outdated
 - [ ] A `lang: de-LI` page without the Swiss dictionary: "Install dictionary" and `languagesMissing` resolve the tag
       with `dictionaryFor` (de-DE), while the spelling engine uses de-CH, so the offered download does not help
 - [x] Checks on the page (FR-CHECK-06..08, FR-CHECK-20; Edit, Problems, PageTree, PageMenu boards): underlines and
