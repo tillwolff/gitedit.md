@@ -596,6 +596,7 @@ class Controller implements EditorController {
       }
     }
     this.#problems.onShow();
+    this.#chrome?.onModeChange();
     this.#chrome?.layoutNow();
   }
 

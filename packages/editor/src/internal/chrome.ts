@@ -673,14 +673,17 @@ export class Chrome {
     const w = this.#toolbar.offsetWidth || 96;
     const hgt = this.#toolbar.offsetHeight || 36;
     const rootW = this.#root.clientWidth;
+    const pane = this.#rel(box);
     let top = s.top - hgt - 8;
-    if (top < this.#rel(box).top + 4) top = this.#rel(end).bottom + 8;
+    if (top < pane.top + 4) top = this.#rel(end).bottom + 8;
+    // A selection taller than the pane: keep the toolbar inside it (Alt-F10 must focus something visible).
+    top = clamp(top, pane.top + 4, Math.max(pane.top + 4, pane.bottom - hgt - 4));
     this.#toolbar.style.left = `${clamp(s.left - 22, 4, Math.max(4, rootW - w - 4))}px`;
     this.#toolbar.style.top = `${top}px`;
   }
 
   readonly #onScroll = (): void => {
-    if (this.host.mode() === 'source' && !this.#toolbar.hidden) this.update();
+    if (this.host.mode() === 'source' && !this.#tbExtra.hidden) this.update();
   };
 
   #layoutHandle(view: EditorView, state: EditorState): void {
@@ -853,6 +856,12 @@ export class Chrome {
     this.#toolbarSuppressed = false;
   }
 
+  /** A mode switch: Esc's hiding was for the other view's selection. */
+  onModeChange(): void {
+    this.#toolbarSuppressed = false;
+    this.#sourceSel = '';
+  }
+
   /** Esc hides the toolbar until the selection changes. */
   suppressToolbar(): void {
     this.#toolbarSuppressed = true;
@@ -861,6 +870,7 @@ export class Chrome {
 
   /** Source mode's Esc: hides the toolbar if it shows (`true`), else leaves Esc to others. */
   escapeSourceToolbar(): boolean {
+    this.layoutNow();
     if (this.#toolbar.hidden) return false;
     this.suppressToolbar();
     return true;

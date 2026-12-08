@@ -245,6 +245,33 @@ test("Source mode: the selection toolbar holds the app's Agent button alone (FR-
   await expect(formatting.getByRole('button', { name: 'Agent' })).toBeVisible();
 });
 
+test('Source mode: the Agent toolbar follows the scroll, hides while its selection is out of view and comes back (F12)', async ({ page }) => {
+  await load(page, '/?mode=source&agent=1&page=big');
+  await page
+    .locator('.cm-line')
+    .filter({ hasText: /[a-z]{4} [a-z]{4}/ })
+    .nth(3)
+    .click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  const toolbar = page.getByRole('toolbar', { name: 'Selection' });
+  await expect(toolbar).toBeVisible();
+  const scroller = page.locator('.cm-scroller');
+  const y0 = (await toolbar.boundingBox())!.y;
+  await scroller.evaluate((el) => (el.scrollTop += 100));
+  await expect.poll(async () => Math.round((await toolbar.boundingBox())?.y ?? 0)).toBe(Math.round(y0 - 100));
+  await scroller.evaluate((el) => (el.scrollTop += 3000));
+  await expect(toolbar).toBeHidden();
+  await scroller.evaluate((el) => (el.scrollTop = 0));
+  await expect(toolbar).toBeVisible();
+  // Esc hides it in Source; WYSIWYG's formatting toolbar does not inherit that.
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toBeHidden();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.getByRole('toolbar', { name: 'Text formatting' })).toBeVisible();
+});
+
 test('block handle: "+" opens the slash menu below, the grip opens the block menu and drags blocks (FR-EDIT-05)', async ({ page }) => {
   const before = await text(page);
   const para = page.locator('.ge-ed-prose > p', { hasText: 'Every tag runs through' });

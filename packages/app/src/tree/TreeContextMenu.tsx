@@ -210,15 +210,17 @@ export function TreeContextMenu({
         key="markdown"
         id="markdown"
         icon="file"
-        textValue="Copy pages as Markdown"
+        textValue={pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
         description={
           node.pagePath
             ? `This page and the ${below === 1 ? 'page' : `${below} pages`} below it, with their paths, for AI tools`
-            : `The ${below === 1 ? 'page' : `${below} pages`} in this folder, with their paths, for AI tools`
+            : below === 1
+              ? 'The page in this folder, with its path, for AI tools'
+              : `The ${below} pages in this folder, with their paths, for AI tools`
         }
         onAction={() => void copyContextBundle(services, { title: node.title, pages, kind: node.pagePath ? 'page' : 'folder' })}
       >
-        Copy pages as Markdown
+        {pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
       </MenuItem>,
     );
   sep('b');

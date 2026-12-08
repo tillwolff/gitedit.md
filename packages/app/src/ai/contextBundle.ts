@@ -9,6 +9,8 @@ import { showError, showInfo, structureToasts } from '../dialogs/structure/flow'
  * Each page is its Markdown source (`pages.markdown`: the open editor's text, so a change not written yet is in it too)
  * inside a `<page>` tag that names its path in the repository, so the AI can tell the pages apart and follow their
  * relative links. A short line above them says where they come from. "Copy page as Markdown" copies one page as it is.
+ * The text stays exactly the file's, so a page that itself contains `</page>` is not escaped: AI tools read the tags as
+ * a hint, not as a format that must parse.
  */
 export interface ContextBundleRequest {
   /** The node's title: the page's, or the folder's. */
@@ -106,6 +108,7 @@ export async function copyContextBundle(services: AppServices, request: ContextB
   }, SLOW_MS);
   try {
     const bundle = await buildContextBundle(services, request, controller.signal);
+    if (controller.signal.aborted) return;
     await services.system.copyText(bundle.text);
     const about = `About ${bundle.words.toLocaleString('en-US')} ${plural(bundle.words, 'word')}, with their paths. Paste them into an AI tool such as ChatGPT or Claude.`;
     const title = `Copied ${bundle.pages} ${plural(bundle.pages, 'page')} as Markdown`;
