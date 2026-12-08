@@ -17,7 +17,7 @@ import {
   revealInFileManager,
 } from '../dialogs/structure/actions';
 import { runEdit } from '../dialogs/structure/flow';
-import { navigate } from '../router';
+import { navigate, setOverlay } from '../router';
 import { openDiagramEditor } from '../overlays/diagramStore';
 import { convertPlainDiagram } from '../diagrams/actions';
 import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
@@ -36,7 +36,8 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * Create README, Rename, Move, Copy link, Reveal, Delete; the docs-root page cannot be moved, duplicated or deleted;
  * assets only offer Copy relative link and Reveal. "New diagram" (FR-DIO-03) follows "New page" wherever the diagram
  * editor exists; diagram files add "Edit diagram" (its hover or focus warms the editor up, {@link useWarmDiagramEditor})
- * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …". Pages and folders
+ * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …". Home, folders,
+ * folder pages and asset folders offer "Find unused files" for what is below them (FR-ASSET-09). Pages and folders
  * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
  * tree order; the item says how many pages come along.
  */
@@ -201,6 +202,13 @@ export function TreeContextMenu({
     items.push(
       <MenuItem key="reveal" id="reveal" icon="folder" onAction={() => void revealInFileManager(services, node)}>
         Reveal in file manager
+      </MenuItem>,
+    );
+  // FR-ASSET-09: the files of this folder no page links to (the docs root's: all of them).
+  if (isHome || isFolder || node.kind === 'folderPage' || node.kind === 'assetFolder')
+    items.push(
+      <MenuItem key="unused-files" id="unused-files" icon="image" onAction={() => setOverlay('unused-files', isHome ? {} : { folder: node.path })}>
+        Find unused files
       </MenuItem>,
     );
   // Print and export (FR-MD-13): the page, or the folder, with every page below it.

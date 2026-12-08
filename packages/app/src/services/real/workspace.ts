@@ -23,6 +23,7 @@ import type {
   WorkspaceService,
 } from '../types';
 import type { RealContext } from './context';
+import { unusedFilesView } from '../unusedFiles';
 
 /**
  * Workspace (FR-TREE-*, FR-LINK-02, FR-ASSET-*): the tree snapshot patched from the workspace worker, per-repository
@@ -212,6 +213,14 @@ export function createWorkspaceService(ctx: RealContext): WorkspaceService {
     },
     async absolutePath(path) {
       return ctx.absolutePath(path);
+    },
+    async unusedFiles(folder) {
+      ctx.requireRepo();
+      // A link typed moments ago counts: open pages write what is pending, the worker indexes it (D-36).
+      await ctx.flushPages();
+      const r = await ws.unusedAssets(folder ?? null);
+      const tree = await ctx.whenTree();
+      return unusedFilesView(tree.docsRoot, folder ?? tree.docsRoot, r.files, r.complete);
     },
   };
   return service;

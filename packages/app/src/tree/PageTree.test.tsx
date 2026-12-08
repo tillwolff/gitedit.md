@@ -232,6 +232,25 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
     expect(row('Testing').className).toContain('context');
   });
 
+  it('folders, folder pages and home offer "Find unused files" for what is below them (FR-ASSET-09)', async () => {
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 200 });
+    let menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Find unused files' }));
+    expect(parseLocation(location.hash).overlay).toBe('unused-files');
+    expect(parseLocation(location.hash).overlayParams).toEqual({ folder: 'docs/guides' });
+    fireEvent.contextMenu(row('Architecture'), { clientX: 150, clientY: 200 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for Architecture' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Find unused files' }));
+    expect(parseLocation(location.hash).overlayParams).toEqual({ folder: 'docs/architecture' });
+    // A page row has none.
+    fireEvent.contextMenu(row('Testing'), { clientX: 150, clientY: 200 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for Testing' });
+    expect(within(menu).queryByRole('menuitem', { name: 'Find unused files' })).toBeNull();
+  });
+
   it('exports a folder with every page in it, in tree order, as one document (FR-MD-13)', async () => {
     const user = userEvent.setup();
     const services = mount() as ReturnType<typeof createMockServices>;

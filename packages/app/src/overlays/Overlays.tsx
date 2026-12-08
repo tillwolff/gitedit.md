@@ -9,6 +9,7 @@ import { CommitPicker } from './CommitPicker';
 import { MergeStart } from './MergeStart';
 import { DiagramEditorOverlay } from './DiagramEditor';
 import { DiagramViewerOverlay } from './DiagramViewer';
+import { UnusedFiles } from './UnusedFiles';
 
 /** D-28: the recovery dialog pulls in the diff views; it loads when it opens. */
 const RecoveryDialog = lazy(() => import('./recovery/RecoveryDialog').then((m) => ({ default: m.RecoveryDialog })));
@@ -69,6 +70,8 @@ export function OverlayHost() {
       return <DiagramEditorOverlay />;
     case 'diagram-view':
       return <DiagramViewerOverlay />;
+    case 'unused-files':
+      return <UnusedFiles key={overlayParams['folder'] ?? ''} folder={overlayParams['folder'] ?? null} onClose={() => setOverlay(null)} />;
     case 'recovery':
       return (
         <Suspense fallback={null}>

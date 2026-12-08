@@ -46,6 +46,9 @@ How to keep it (CLAUDE.md "Release notes"):
 - In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
   match is highlighted, and Enter and Shift+Enter go to the next and previous one.
 
+- **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
+  in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
+
 ### Improved
 
 - The diagram editor switches between light and dark at once when the app does, instead of on the next open.

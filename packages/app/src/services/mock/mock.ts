@@ -16,13 +16,22 @@
  */
 import { basename, Emitter, GitEditError, ValueStore, mapObservable, runTask, toRelPath, type ErrorCode, type Task } from '@gitedit/platform';
 import { DEFAULT_ENCODING, applyEdits, describeEncoding, type TextEdit } from '@gitedit/text';
-import { buildTreeSnapshotFromSpec, diffTextEdits, type TreeNode, type TreeSnapshot, type TreeSpecNode, type EditRequest } from '@gitedit/workspace';
+import {
+  buildTreeSnapshotFromSpec,
+  createLinkIndex,
+  diffTextEdits,
+  unusedAssets,
+  type TreeNode,
+  type TreeSnapshot,
+  type TreeSpecNode,
+  type EditRequest,
+} from '@gitedit/workspace';
 import { MIN_GIT_VERSION, compareVersions, githubCompareUrl, isGitProgramName, parseGitHubRemote } from '@gitedit/git';
 import { UndoStack, applyResolutions, mergeTexts, type MergeDocument, type MergeSegment, type Resolution } from '@gitedit/diff';
 import { diagramFormatOf } from '@gitedit/drawio';
 import { takeDiskText } from '../../workers/api';
 import { createFullTextIndex } from '@gitedit/search';
-import { parse } from '@gitedit/markdown';
+import { buildSourceMap, parse } from '@gitedit/markdown';
 import type { PhrasingContent } from 'mdast';
 import type {
   AppErrorView,
@@ -83,7 +92,17 @@ import type {
 import { appAttributions } from '../attributions';
 import { toAppErrorView } from '../errors';
 import { ChangeMarks, type FileMarks } from '../changeMarks';
-import { MOCK_ASSETS, MOCK_PAGES, INITIALLY_COLLAPSED, RECENT_PAGES, DEPLOY_MD_AT_7D3A1F2, sha, type MockAsset, type MockPage } from './data/pages';
+import {
+  MOCK_ASSETS,
+  MOCK_UNUSED_ASSETS,
+  MOCK_PAGES,
+  INITIALLY_COLLAPSED,
+  RECENT_PAGES,
+  DEPLOY_MD_AT_7D3A1F2,
+  sha,
+  type MockAsset,
+  type MockPage,
+} from './data/pages';
 import {
   MOCK_DOCS_ROOT_CANDIDATES,
   MOCK_NOT_A_REPO,
@@ -113,6 +132,7 @@ import { generateRenderedBlocks, generateSourceRows } from './diffgen';
 import { createMockDiagrams, seedDiagramDraft } from './diagrams';
 import { createMockFiles } from './files';
 import { previewTypeOf } from '../fileTypes';
+import { unusedFilesView } from '../unusedFiles';
 import { mockSampleFiles, SAMPLE_MERGE_FILE_CONFLICTS, SAMPLE_PAGE } from './data/files';
 import { createMockChecks, type MockChecks } from './checks';
 import { DEPLOY_MD_WITH_PROBLEMS, MOCK_CHECKS_JSON, MOCK_CHECKS_JSON_BROKEN, MOCK_PROBLEM_PAGES, MOCK_PROJECT_DICTIONARY } from './data/problems';
@@ -192,6 +212,11 @@ export interface MockOptions {
    * run from two minutes ago (once a repository is open).
    */
   readonly seedProblems?: boolean;
+  /**
+   * Five more images, diagrams and files that no page links to (FR-ASSET-09; dev:web `?unused=1`), for the Unused files report:
+   * with the deploy page's `pipeline.png`, which no page shows either, it lists six.
+   */
+  readonly seedUnusedFiles?: boolean;
   /**
    * The git program Settings > Git starts with (dev:web `?git=`): `found` (default; the board's "Found automatically ·
    * git 2.47.1"), `chosen` (one chosen in Settings), `chosen-unusable` (the chosen one cannot be used, so the found one
@@ -382,7 +407,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   let nextExportName: string | null | undefined;
   /** The checks (created below, before the services): told about every change of pages and files. */
   let checks: MockChecks | undefined;
-  const assets = new Map<string, MockAsset>(MOCK_ASSETS.map((a) => [a.path, a]));
+  const assets = new Map<string, MockAsset>([...MOCK_ASSETS, ...(options.seedUnusedFiles ? MOCK_UNUSED_ASSETS : [])].map((a) => [a.path, a]));
   const diagrams = createMockDiagrams({
     editorBase: options.drawioBase ?? null,
     ...(options.drawioIsolated ? { editorIsolated: true } : {}),
@@ -1403,14 +1428,28 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         };
       }
       case 'delete': {
-        const targets = req.targets.flatMap((t) => [...pages.keys()].filter((k) => k === t || k.startsWith(`${t}/`)));
+        const under = (keys: readonly string[]) => req.targets.flatMap((t) => keys.filter((k) => k === t || k.startsWith(`${t}/`)));
+        const targets = under([...pages.keys()]);
+        // Images and files (the Unused files report, FR-ASSET-09): no page links to them, so no link breaks.
+        const assetTargets = [...new Set(under([...assets.keys()]))];
+        const label =
+          targets.length === 0
+            ? assetTargets.length === 1
+              ? `Delete "${basename(assetTargets[0]!)}"`
+              : `Delete ${assetTargets.length} files`
+            : targets.length === 1
+              ? `Delete "${mockTitle(targets[0]!, pages.get(targets[0]!)!.text)}"`
+              : `Delete ${targets.length} pages`;
         return {
           view: {
             ...base,
-            label: targets.length === 1 ? `Delete "${mockTitle(targets[0]!, pages.get(targets[0]!)!.text)}"` : `Delete ${targets.length} pages`,
-            files: targets.map((path) => ({ path, change: 'delete', isAsset: false })),
-            summary: { files: targets.length, linksRewritten: 0, assetsMoved: 0 },
-            warnings: [{ code: 'links-outside-scope', message: '2 pages link here; those links will break.' }],
+            label,
+            files: [
+              ...targets.map((path) => ({ path, change: 'delete' as const, isAsset: false })),
+              ...assetTargets.map((path) => ({ path, change: 'delete' as const, isAsset: true })),
+            ],
+            summary: { files: targets.length + assetTargets.length, linksRewritten: 0, assetsMoved: 0 },
+            warnings: targets.length ? [{ code: 'links-outside-scope', message: '2 pages link here; those links will break.' }] : [],
             needsConfirmation: true,
             resultPath: null,
           },
@@ -1418,6 +1457,24 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             for (const t of targets) {
               pages.delete(t);
               unstaged.set(t, { path: t, displayPath: rel(t), title: basename(t), isAsset: false, pagePath: t, status: 'D', removed: 1 });
+            }
+            for (const t of assetTargets) {
+              const a = assets.get(t);
+              assets.delete(t);
+              // A file never committed leaves no change behind; a committed one shows as deleted.
+              if (a?.status === 'A') {
+                unstaged.delete(t);
+                staged.delete(t);
+              } else
+                unstaged.set(t, {
+                  path: t,
+                  displayPath: `${rel(dirname(t))}/`,
+                  title: basename(t),
+                  isAsset: true,
+                  pagePath: a?.ownerPage ?? null,
+                  status: 'D',
+                  ...(a ? { sizeBytes: a.sizeBytes } : {}),
+                });
             }
             return null;
           },
@@ -2267,6 +2324,19 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           return '../'.repeat(from.length - i) + to.slice(i).join('/');
         }),
       absolutePath: (path) => call('workspace.absolutePath', () => `${MOCK_REPO.absPath}/${path}`),
+      unusedFiles: (within) =>
+        call('workspace.unusedFiles', () => {
+          requireRepo();
+          const t = tree.get() ?? buildTree();
+          // The real link index over the mock pages, as the workspace worker builds it.
+          const ix = createLinkIndex();
+          for (const p of pages.values()) ix.update(p.path, buildSourceMap(parse(p.text, { rawSyntax: 'none' })));
+          ix.setFiles([...pages.keys(), ...assets.keys()]);
+          ix.setComplete(true);
+          const scope = within ?? t.docsRoot;
+          const found = unusedAssets(t, ix, scope).map((path) => ({ path, sizeBytes: assets.get(path)?.sizeBytes ?? null }));
+          return unusedFilesView(t.docsRoot, scope, found, true);
+        }),
     },
 
     search: {

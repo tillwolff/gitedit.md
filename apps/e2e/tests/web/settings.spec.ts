@@ -58,7 +58,7 @@ test('opens from the repository menu with the keyboard and Back returns to the p
   await page.keyboard.press('ArrowDown');
   const menu = page.getByRole('menu');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitem')).toHaveText(['Switch repository…', 'Settings', 'Close repository']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Switch repository…', 'Settings', 'Find unused files', 'Close repository']);
   await expect(menu.getByRole('menuitem', { name: 'Switch repository…' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Settings' })).toBeFocused();
