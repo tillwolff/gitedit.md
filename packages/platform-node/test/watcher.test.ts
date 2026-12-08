@@ -242,6 +242,7 @@ describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
     await waitFor(() => reported('api/README.md'), 3000);
     await fsp.writeFile(nodePath.join(root, 'api', 'v2', 'later.md'), 'later');
     await waitFor(() => reported('api/v2/later.md'), 3000);
+    expect(c.has('overflow')).toBe(false);
   });
 });
 
@@ -460,6 +461,8 @@ describe('createNodeWatcher (fake backend)', () => {
     const cover = open(nodePath.join(real, 'api'))[0]!;
     cover.fn(null, [{ path: nodePath.join(real, 'api'), type: 'delete' }]);
     await waitFor(() => cover.closed);
+    // The tree reports the folder itself, the cover does not.
+    expect(c.has('delete', 'api')).toBe(false);
   });
 
   it('a new folder: a link to a folder is not listed or covered', async () => {

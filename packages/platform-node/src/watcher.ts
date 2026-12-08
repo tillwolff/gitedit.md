@@ -4,7 +4,7 @@ import * as nodePath from 'node:path';
 import picomatch from 'picomatch';
 import { GitEditError, type Disposable, type RelPath, type WatchEvent, type WatchOptions, type Watcher } from '@gitedit/platform';
 import { ATOMIC_TEMP_GLOB, isAtomicTempName } from './atomic';
-import { createFsWatchBackend, ignoreMatcher } from './fs-watch-backend';
+import { createFsWatchBackend, ignoreMatcher, normalizeIgnoreEntry } from './fs-watch-backend';
 import { HOST_CASE_INSENSITIVE, hostKey, stripLongPrefix, toWorkspaceRelPath } from './paths';
 
 /** The subset of `@parcel/watcher` we use (a test seam: tests inject a fake backend to simulate overflow). */
@@ -215,7 +215,7 @@ export function createNodeWatcher(root: string, o: NodeWatcherOptions = {}): Nod
       /** Native `ignore` for a cover on `rel`: the tree's entries that also hold below it (JS filtering does the rest). */
       const coverIgnore = (rel: RelPath): string[] =>
         treeIgnore.flatMap((entry) => {
-          const p = entry.split('\\').join('/').replace(/^\.\//, '').replace(/\/+$/, '');
+          const p = normalizeIgnoreEntry(entry);
           if (picomatch.scan(p).isGlob) return p.startsWith('**/') ? [p] : [];
           return p.startsWith(`${rel}/`) ? [p.slice(rel.length + 1)] : [];
         });
