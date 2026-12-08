@@ -46,7 +46,8 @@ phone width, its fonts, links, download buttons and the pages without JavaScript
 The Playwright config (`playwright.config.ts`) starts dev:web automatically for the `web` project
 (`reuseExistingServer: true`, so a running `pnpm dev:web` is reused; `GITEDIT_WEB_PORT` picks another port than 5317,
 for example to run beside another session's server). The `electron` project needs a build and runs at
-most two apps at once. `tests/electron/support.ts` creates the fixture, an isolated git config and user-data folder,
+most two apps at once (`GITEDIT_E2E_ELECTRON_WORKERS` allows more). `pnpm test:all` gives each Playwright suite a dev server
+on a free port of its own, so it never reuses another checkout's. `tests/electron/support.ts` creates the fixture, an isolated git config and user-data folder,
 launches the app at 1440 × 1024 (`launch(state, { env })` adds environment, e.g. the slow-disk hook) and replaces the
 native folder dialog in main. Each flow suite saves screenshots of its screens to `out/screens/` (git-ignored;
 `GITEDIT_E2E_SHOTS` overrides) for comparison with the design specs. The tests never touch the system clipboard (the
