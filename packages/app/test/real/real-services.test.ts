@@ -942,10 +942,13 @@ describe('shell services', () => {
       versions: [{ name: 'Electron', version: '44.5.1' }],
       git: { version: 'git 2.52.0 (system)', path: '/usr/bin/git', source: 'found', supported: true },
     });
-    await expect(h.services.accounts.signIn().result).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    // F3: in the browser (main's device flow), with where to choose the repositories the GitHub App may reach.
+    const browser = { status: 'signed-in', login: 'maria-keller', method: 'browser', accessUrl: 'https://github.com/apps/gitedit-md/installations/new' };
+    expect(await h.services.accounts.signIn().result).toEqual(browser);
+    expect(h.services.accounts.github.get()).toEqual(browser);
     await expect(h.services.accounts.signInWithToken('bad')).rejects.toMatchObject({ code: 'AUTH_FAILED' });
-    expect(await h.services.accounts.signInWithToken('ghp_valid')).toEqual({ status: 'signed-in', login: 'maria-keller' });
-    expect(h.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller' });
+    expect(await h.services.accounts.signInWithToken('ghp_valid')).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
+    expect(h.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
     await expect(h.services.system.openExternal('javascript:alert(1)')).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     await h.services.system.openExternal('https://example.com');
     await h.services.system.copyText('hello');
