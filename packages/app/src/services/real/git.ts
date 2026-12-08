@@ -187,7 +187,7 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         ctx.notifications.emit({
           id: ctx.nextId('n'),
           kind: 'warning',
-          message: `Your changes on ${branch} are back, but another app kept git busy, so git may not show which of them were staged. They are also kept in the stash "${entry.message}".`,
+          message: err.message,
           action: { label: 'Review changes', kind: 'open-changes', targetId: '' },
           error: toAppErrorView(err),
         });

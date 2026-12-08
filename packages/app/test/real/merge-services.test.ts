@@ -1091,7 +1091,7 @@ describe('set-aside work put back while another app keeps git busy (--state merg
   }, 60_000);
 
   it(
-    'says the work is back and keeps its stash when the index stays locked after putting it back',
+    'says the work is back and keeps a copy of its stash when the index stays locked after putting it back',
     async () => {
       const notes: string[] = [];
       h.services.notifications.subscribe((n) => notes.push(n.message));
@@ -1115,14 +1115,17 @@ describe('set-aside work put back while another app keeps git busy (--state merg
         rmSync(join(h.repo, '.git', 'hooks', 'post-index-change'), { force: true });
       }
       await noSession(h.services);
-      expect(notes.find((m) => m.startsWith('Your set-aside changes are back, but another app kept git busy'))).toMatch(
-        /They are also kept in the stash "GitEdit: merge main into docs\/deploy-guide/,
+      expect(notes).toContainEqual(
+        expect.stringMatching(
+          /^The set-aside changes are back in your files, but another app kept git busy, so git could not record which of them were staged\. A copy stays in the stash "GitEdit: Copy of changes that are back in your files \[[0-9a-f]+\]"\.$/,
+        ),
       );
       // Nothing is lost and nothing came back staged that was not: the files have the work, the index is as before the
       // put back (the staged change shows unstaged), and the entry, staging included, stays as a copy.
       expect(porcelain(h)).toEqual([' M docs/architecture/backend.md', '?? docs/architecture/data-model.md']);
       expect(readFileSync(join(h.repo, BACKEND), 'utf8')).toBe(backendBefore);
-      expect(git(h.repo, ['stash', 'list'])).toMatch(/GitEdit: merge main into docs\/deploy-guide/);
+      // Under a name no flow puts back again.
+      expect(git(h.repo, ['stash', 'list', '--format=%gs']).trim()).toMatch(/^GitEdit: Copy of changes that are back in your files \[[0-9a-f]+\]$/);
     },
     T,
   );

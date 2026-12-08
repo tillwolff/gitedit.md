@@ -112,7 +112,9 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
   again kept that staging (B13). So it runs once, on a copy of the index (`GIT_INDEX_FILE`), and the entries it changed
   are written into the index in one `update-index --index-info` afterwards (also after conflicts), which waits for a
   held lock like every write; when that lock outlasts the retries the changes are back in the files, the index as it
-  was, and the error (`details.applied`) says so. `stash push` stores its entry before it resets the working tree (which takes the lock
+  was, and the error (`details.reason` `staging-not-recorded`, `details.conflicts`) says so; the entry stays as a copy
+  under a name no flow puts back again. Before git runs, the tracked files the entry changes are compared with the index
+  by content (the copy is newer than the real index, so git would not see an edit saved at the same moment). `stash push` stores its entry before it resets the working tree (which takes the lock
   again), so it never runs again once that entry exists (`unchanged`); GitEdit then finishes the `clean` and the `reset
   --hard` it left. Its `clean` removes only the new files the entry saved and does not run when it saved none (one
   created since is in no entry; a folder git could not remove, such as a terminal's working directory, stays empty).

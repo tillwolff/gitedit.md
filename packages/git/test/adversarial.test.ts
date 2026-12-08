@@ -3,7 +3,7 @@
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { GitEditError, ProcessRunner, RelPath } from '@gitedit/platform';
@@ -685,14 +685,96 @@ describe('locks on every write (FR-GIT-12)', () => {
     expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(oid);
   });
 
-  it('says the changes are back but the staging is not, keeping the entry, when a lock outlasts the retries after stash apply', async () => {
+  const copyName = /^GitEdit: Copy of changes that are back in your files \[[0-9a-f]+\]$/;
+
+  it('says the changes are back but the staging is not, keeping the entry as a copy, when a lock outlasts the retries after stash apply', async () => {
     const { dir, oid, applies, result } = await stashApplyLocked({ when: afterMerge, release: 'held', staged: stageS });
-    expect(result).toMatchObject({ code: 'LOCKED', retryable: false, message: expect.stringContaining('back in your files'), details: { applied: true } });
+    expect(result).toMatchObject({
+      code: 'LOCKED',
+      retryable: false,
+      message: expect.stringMatching(
+        /^The set-aside changes are back in your files, but another app kept git busy, so git could not record which of them were staged\. A copy stays in the stash "GitEdit: Copy of changes that are back in your files \[[0-9a-f]+\]"\.$/,
+      ),
+      details: { reason: 'staging-not-recorded', conflicts: [], oid },
+    });
     expect(applies).toBe(1);
     // Nothing is staged that was not: the index is as before, the files hold every change.
     expect(porcelain(dir)).toBe(' M a.md\n M s.md\n?? new.md');
     expect([read(dir, 'a.md'), read(dir, 'new.md'), read(dir, 's.md')]).toEqual(['ONE STASHED\ntwo\nthree\nfour\nFIVE\n', 'new page\n', 's staged\n']);
-    expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(oid);
+    // One entry, renamed: a branch's set-aside changes are found by name, and these must not be put back again. The
+    // copy has the same trees and parents.
+    const copy = (result as GitEditError).details!['copy'] as { oid: string; message: string };
+    expect(git(dir, ['stash', 'list', '--format=%H %gs'])).toBe(`${copy.oid} ${copy.message}`);
+    expect(copy.message).toMatch(copyName);
+    expect(git(dir, ['rev-parse', `${copy.oid}^{tree}`, `${copy.oid}^1`, `${copy.oid}^2`, `${copy.oid}^3`])).toBe(
+      git(dir, ['rev-parse', `${oid}^{tree}`, `${oid}^1`, `${oid}^2`, `${oid}^3`]),
+    );
+  });
+
+  it('names the files with both versions when a lock outlasts the retries after stash apply left conflicts', async () => {
+    const dir = initRepo({ 'a.md': 'one\n', 'b.md': 'b\n' });
+    writeFiles(dir, { 'a.md': 'committed\n' });
+    git(dir, ['commit', '-qam', 'later']);
+    git(dir, ['checkout', '-q', 'HEAD~1']);
+    writeFiles(dir, { 'a.md': 'mine\n', 'b.md': 'b staged\n' });
+    git(dir, ['add', 'b.md']);
+    git(dir, ['stash', 'push', '-q', '-m', 'aside']);
+    const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
+    git(dir, ['checkout', '-q', 'main']);
+    const lock = nodePath.join(dir, '.git', 'index.lock');
+    const inner = createTestRunner();
+    const runner: ProcessRunner = {
+      ...inner,
+      run: async (c, a, o) => {
+        const res = await inner.run(c, a, o);
+        if (a.includes('stash') && a.includes('apply')) writeFileSync(lock, ''); // taken as git exits, kept
+        return res;
+      },
+    };
+    const { repo } = await open(dir, { runner, lockRetryDelaysMs: [5, 10] });
+    const e = await repo.stashApply!(oid).catch((x: unknown) => x);
+    rmSync(lock, { force: true });
+    expect(e).toMatchObject({
+      code: 'LOCKED',
+      message: expect.stringContaining('a.md has both versions in it, marked with <<<<<<<: keep what you want.'),
+      details: { reason: 'staging-not-recorded', conflicts: ['a.md'] },
+    });
+    expect(read(dir, 'a.md')).toMatch(/^<<<<<<< Updated upstream\ncommitted\n=======\nmine\n>>>>>>> Stashed changes\n$/);
+    expect(git(dir, ['stash', 'list', '--format=%gs'])).toMatch(copyName);
+  });
+
+  it('refuses to put set-aside changes back over an edit git takes for unchanged by its file time', async () => {
+    // B13 review: `stash apply` runs on a copy of the index, which is newer than the real one, so git no longer reads a
+    // file saved in the same moment as the last index write; the merge would overwrite that edit. Simulated with
+    // core.checkStat=minimal and the old file time.
+    const dir = initRepo({ 'a.md': 'one\ntwo\n' });
+    writeFiles(dir, { 'a.md': 'one\nTWO\n' });
+    git(dir, ['stash', 'push', '-q', '-m', 'aside']);
+    const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
+    git(dir, ['config', 'core.checkStat', 'minimal']);
+    const file = nodePath.join(dir, 'a.md');
+    const past = new Date(statSync(file).mtimeMs - 60_000);
+    utimesSync(file, past, past);
+    git(dir, ['update-index', '--refresh']);
+    writeFileSync(file, 'ONE\ntwo\n'); // the same size, and the time the index has
+    utimesSync(file, past, past);
+    expect(git(dir, ['status', '--porcelain'])).toBe(''); // git takes it for unchanged
+    const { repo } = await open(dir);
+    await expect(repo.stashApply!(oid)).rejects.toMatchObject({ code: 'DIRTY_WORKTREE', details: { paths: ['a.md'] } });
+    expect([read(dir, 'a.md'), git(dir, ['stash', 'list', '--format=%H'])]).toEqual(['ONE\ntwo\n', oid]);
+  });
+
+  it.skipIf(isWindows || process.platform === 'darwin')('puts back a staged new file whose name is not UTF-8 under its own name', async () => {
+    // B13 review: the entries written back were read as UTF-8, so such a name became one with U+FFFD in the index.
+    const dir = initRepo({ 'a.md': 'a\n' });
+    const name = Buffer.from('caf\xe9.md', 'latin1');
+    writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), name]), 'latin 1 name\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['stash', 'push', '-q', '-m', 'aside']);
+    const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
+    const { repo } = await open(dir);
+    await repo.stashApply!(oid);
+    expect(git(dir, ['-c', 'core.quotePath=true', 'status', '--porcelain'])).toBe('A  "caf\\351.md"');
   });
 
   it('recognizes a held index.lock in the forms git before 2.44 and 2.46 report it for stash and merge', async () => {
