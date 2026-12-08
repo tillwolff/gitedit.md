@@ -46,6 +46,10 @@ export class LruCache<K, V> {
     return this.#map.has(key);
   }
 
+  delete(key: K): void {
+    this.#map.delete(key);
+  }
+
   get size(): number {
     return this.#map.size;
   }

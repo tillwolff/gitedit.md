@@ -73,8 +73,9 @@ PageMenu.md, QuickOpen.md.
 - [x] Asset planning for all strategies, page-local asset travel, `unusedAssets` (FR-ASSET-09; the app's "Find unused
       files" report, whose bulk delete is `{ kind: 'delete', targets }`, labelled "Delete N files" for files only);
       FR-ASSET-05 (image processing on paste) and FR-ASSET-11 (strategy migration) not done
-- [ ] FR-ASSET-01 "Download into repo": keep a copy of a remote image (one the AI added, too) as an asset and point the
-      page at it; remote images stay remote until then
+- [x] FR-ASSET-01 "Download into repo" (F15): the image popover of the editor offers it for an image from another
+      website (one the AI added, too); the desktop host fetches the image (public websites only), the copy is stored
+      with an `insertAsset` plan and every image of the page that loads that address points at it
 - [x] `createWatchPipeline` (debounce, echo suppression, git dir changes, overflow -> rescan); only `node_modules` is
       ignored: changes to pages excluded by `exclude:` are reported (`Workspace.changes`) so the link index stays
       current for renames and moves (FR-LINK-02), while the tree leaves them out and no refresh runs for them

@@ -87,13 +87,16 @@ export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSyst
     }
     const headChanged = gitPaths.includes(`${gitDir}/HEAD`);
     if (count > stormThreshold || batch.size > stormThreshold) {
+      await dropPassedEchoes(work);
       return emit([...(gitPaths.length ? [{ kind: 'git' as const, paths: gitPaths }] : []), { kind: 'rescan', reason: 'storm' }]);
     }
-    if (headChanged)
+    if (headChanged) {
+      await dropPassedEchoes(work);
       return emit([
         { kind: 'git', paths: gitPaths },
         { kind: 'rescan', reason: 'head-change' },
       ]);
+    }
 
     // Echo suppression: our own writes registered {path, hash, expiresAt} are dropped (IMPLEMENTATION 3.8).
     const content: RelPath[] = [];
@@ -122,6 +125,21 @@ export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSyst
     if (added.length || removed.length) out.push({ kind: 'structure', added, removed });
     if (gitPaths.length) out.push({ kind: 'git', paths: gitPaths });
     if (out.length) emit(out);
+  };
+
+  /**
+   * A window that becomes a rescan reports no single change, but the echo registry still learns where the disk is for
+   * the paths in it that expect an own write: an own write the file no longer holds is dropped, so its bytes coming
+   * back later (a stash put back within the entry's 5 s) are reported as a change, not taken for that write's echo.
+   * Only paths with live entries are hashed, so a storm of build output costs nothing here.
+   */
+  const dropPassedEchoes = async (work: readonly { path: RelPath; type: 'create' | 'update' | 'delete' }[]) => {
+    for (const w of work) {
+      // Without `has` nothing tells which paths expect a write: hashing a whole storm is not worth it here.
+      if (options.echoes.has?.(w.path) !== true) continue;
+      const hash = w.type === 'delete' ? null : await safeHash(options.hashOf, w.path);
+      if (hash !== undefined) options.echoes.consume(w.path, hash ?? ECHO_DELETED);
+    }
   };
 
   const emit = (out: WorkspaceChange[]) => {

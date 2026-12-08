@@ -4,7 +4,7 @@ import type { Attribution } from './types';
 /**
  * The credits Help / About shows (`AppInfoService.attributions`), the same for the real and the mock services: the
  * GitHub Copilot icon, the Lucide icons, the bundled diagram editor and the AI's draw.io knowledge, the bundled git, the built-in
- * English (US) dictionary and the file viewers. The marks' notices are also in apps/desktop/build/ATTRIBUTION.txt.
+ * English (US) dictionary, the grammar checker and the file viewers. The marks' notices are also in apps/desktop/build/ATTRIBUTION.txt.
  */
 export function appAttributions(): Attribution[] {
   return [
@@ -46,6 +46,13 @@ export function appAttributions(): Attribution[] {
       url: 'https://github.com/git/git/blob/v2.56.1/COPYING',
     },
     ...spellingAttributions(),
+    // The grammar checker of Checks (FR-CHECK-22, D-56): harper.js with its WebAssembly binary, Apache-2.0.
+    {
+      subject: 'Grammar checker',
+      text: 'Grammar and style are checked with Harper 3.2.0 (harper.js) by Automattic Inc., bundled unmodified. It runs on this computer; nothing is sent anywhere.',
+      license: 'Apache-2.0',
+      url: 'https://github.com/Automattic/harper/blob/master/LICENSE',
+    },
     ...viewerAttributions(),
   ];
 }

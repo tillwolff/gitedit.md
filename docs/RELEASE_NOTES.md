@@ -32,17 +32,46 @@ How to keep it (CLAUDE.md "Release notes"):
 - GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
+- **Download into repo** for an image from another website, also one the AI added: open the image's settings with a
+  double-click or Enter and press **Download into repo**. GitEdit.md saves a copy in your repository, where a pasted
+  image would go, and the page shows the copy from then on, so it keeps working offline and when the other website
+  changes.
+
+- Grammar and style checks for English pages. Turn on **Check grammar and style** in **Settings › Spelling**, and
+  checks also find mistakes such as "a error" or "their" for "they're", with suggestions to fix them. It runs on your
+  computer, and nothing is sent anywhere.
+
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 - **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
   in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
 
 ### Improved
 
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
+
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
+
+- Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
+  `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
 
 ### Fixed
 
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
+- An open page now always shows your set-aside changes when they come back soon after they were set aside, for
+  example when a merge you started in GitEdit.md is cancelled in another tool. Before, mostly on Windows, the page
+  could keep showing the file without them although they were back on disk.
+- If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
+  themselves: what you type is still saved and changes to your files show up, without reloading the window.
+
+### Security
+
+- With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
+  website even by mistake: the desktop app also blocks it at the network level.
 
 ## 0.14.0 (2026-12-07)
 

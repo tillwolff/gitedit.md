@@ -4,7 +4,10 @@ import { hrefOfRaw, isExternalHref } from '@gitedit/workspace';
 import { quoteAt } from './anchor';
 import { effectiveSeverity, isIgnoredPage, ruleInfo, type ChecksConfig } from './config';
 import type { CheckContext, PageInput } from './context';
+import type { GrammarInput } from './grammar';
 import { findIgnoreRegions, regionCovers, type IgnoreRegion } from './ignore';
+import { extractProse } from './prose';
+import { pageGrammar } from './rules/grammar';
 import { PageContext, runRules, type Finding } from './rules/index';
 import { domainIgnored, externalKey, literalUrl } from './rules/links';
 import { conflictRegions } from './rules/safety';
@@ -151,5 +154,40 @@ export function externalUrlsOf(page: PageInput, config: ChecksConfig): string[] 
   }
   items.sort((a, b) => a.at - b.at);
   for (const i of items) add(i.url, i.at);
+  return out;
+}
+
+/**
+ * The texts of a page the grammar checker should lint before `checkPage` (FR-CHECK-22): one per prose block, deduplicated,
+ * in document order; `[]` when the page is ignored, opts out of checks, has no English language or turns every
+ * `grammar/*` rule off. `defaultLanguages` are the user's Settings languages (`GrammarResults.defaultLanguages`).
+ */
+export function grammarInputsOf(page: PageInput, config: ChecksConfig, defaultLanguages: readonly string[]): GrammarInput[] {
+  if (isIgnoredPage(config, page.path)) return [];
+  const doc = page.doc?.text === page.text ? page.doc : parse(page.text);
+  if (optedOut(doc)) return [];
+  const fm = doc.frontMatter?.data ?? null;
+  let prose: ReturnType<typeof extractProse> | undefined;
+  const g = pageGrammar(
+    {
+      frontMatter: fm,
+      config,
+      text: page.text,
+      get allProse() {
+        prose ??= extractProse(doc, { frontMatterKeys: config.spelling.frontMatterKeys, ignoreRegions: false });
+        return prose;
+      },
+      enabled: (rule) => effectiveSeverity(config, rule, page.path, fm ?? undefined) !== 'off',
+    },
+    defaultLanguages,
+  );
+  if (!g) return [];
+  const out: GrammarInput[] = [];
+  const seen = new Set<string>();
+  for (const t of g.texts) {
+    if (!t || seen.has(t.text)) continue;
+    seen.add(t.text);
+    out.push(g.input(t));
+  }
   return out;
 }

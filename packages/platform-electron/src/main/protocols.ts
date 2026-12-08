@@ -352,6 +352,14 @@ export function isSandboxUrl(url: string): boolean {
   return /^gitedit-(render|drawio):/.test(url);
 }
 
+/**
+ * An image request from the app's own frames to another website (`https:`): what the "Click to load" backstop decides
+ * on (B7, `remote-images.ts`). Sandbox frames never reach other websites at all ({@link isRequestAllowed}).
+ */
+export function isRemoteImageRequest(r: { url: string; frameOrigin: string; resourceType: string }): boolean {
+  return !isSandboxUrl(r.frameOrigin) && r.resourceType === 'image' && r.url.startsWith('https:');
+}
+
 /** The decision of `restrictNetwork` (pure, for tests). */
 export function isRequestAllowed(r: { url: string; frameOrigin: string; resourceType: string }, o: { devOrigin?: string } = {}): boolean {
   if (isSandboxUrl(r.frameOrigin)) {

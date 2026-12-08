@@ -79,7 +79,9 @@ function officeViewer(): Plugin {
     name: 'gitedit-office-viewer',
     async configureServer(server) {
       const config = viewerViteConfig({ mode: 'development', base: DEV_OFFICE_BASE });
-      viewer = await createServer({ ...config, server: { middlewareMode: true, hmr: false }, appType: 'mpa' });
+      // Its WebSocket gets a port of its own: Vite's default (24678) is shared by every dev:web on the machine, and the
+      // viewer page's client fails on another checkout's server ("WebSocket closed without opened", parallel e2e runs).
+      viewer = await createServer({ ...config, server: { middlewareMode: true, hmr: { port: DEV_WEB_PORT + 20_000 } }, appType: 'mpa' });
       server.middlewares.use((req, res, next) => {
         if (!(req.url ?? '').startsWith(DEV_OFFICE_BASE) || !viewer) return next();
         viewer.middlewares(req, res, next);

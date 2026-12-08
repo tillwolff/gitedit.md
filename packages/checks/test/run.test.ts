@@ -148,7 +148,7 @@ describe('checkPage', () => {
     for (const r of RULES) {
       expect(r.title.length).toBeGreaterThan(3);
       expect(r.description).toMatch(/\.$/);
-      expect(r.id).toMatch(/^(link|spelling|terms|structure|a11y|safety|leftovers)\/[a-z0-9-]+$/);
+      expect(r.id).toMatch(/^(link|spelling|terms|grammar|structure|a11y|safety|leftovers)\/[a-z0-9-]+$/);
     }
   });
 });

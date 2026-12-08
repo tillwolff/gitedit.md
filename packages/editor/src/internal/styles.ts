@@ -208,6 +208,11 @@ img.ProseMirror-separator{display:inline !important;border:none !important;margi
 .ge-ed-picker__input:focus{border-color:var(--ge-ink,#0a0a0a)}
 textarea.ge-ed-picker__input{height:auto;padding:8px 10px;font-family:var(--ge-font-mono);resize:vertical}
 .ge-ed-picker__label{font-size:11.5px;font-weight:600;color:var(--ge-text-secondary,#595959)}
+.ge-ed-altpop__remote{display:flex;flex-direction:column;gap:6px;margin-top:4px;padding-top:8px;border-top:1px solid var(--ge-border,#e8e8e8)}
+.ge-ed-altpop__download{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.ge-ed-altpop__download[aria-busy="true"]{cursor:progress;color:var(--ge-text-secondary,#595959)}
+.ge-ed-altpop__error{font-size:12px;color:var(--ge-danger,#cf222e)}
+.ge-ed-altpop__error:empty{display:none}
 .ge-ed-picker__list{max-height:260px;overflow:auto;display:flex;flex-direction:column}
 .ge-ed-picker__list:empty{display:none}
 .ge-ed-picker__opt{display:flex;align-items:center;gap:10px;min-height:32px;padding:0 8px;border-radius:7px;cursor:pointer;font-size:13px}

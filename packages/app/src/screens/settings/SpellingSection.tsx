@@ -8,8 +8,9 @@ import { Code, SettingRow, SettingsSectionFrame, SwitchRow, useUserSettings } fr
 
 /**
  * Spelling (Settings board; FR-CHECK-12..15): the "Check spelling" switch (`settings.spellcheck.enabled`), the default
- * languages as chips (`settings.spellcheck.languages`, names from the dictionary catalogue) with "Add language…", and
- * "My dictionary" (the personal words, `checks.personalWords`) with "Edit words…". The two dialogs have addresses
+ * languages as chips (`settings.spellcheck.languages`, names from the dictionary catalogue) with "Add language…",
+ * "My dictionary" (the personal words, `checks.personalWords`) with "Edit words…", and the "Check grammar and style"
+ * switch (`settings.grammar.enabled`, FR-CHECK-22, off by default). The two dialogs have addresses
  * (`#/settings?section=spelling&dialog=add-language|words`); the screen renders them.
  */
 export function SpellingSection() {
@@ -38,7 +39,7 @@ export function SpellingSection() {
   const openDialog = (dialog: 'add-language' | 'words') => navigate({ screen: 'settings', section: 'spelling', dialog }, { replace: true });
 
   return (
-    <SettingsSectionFrame id="spelling" title="Spelling" lead="Spelling is checked when you run checks. On this computer, for every repository.">
+    <SettingsSectionFrame id="spelling" title="Spelling" lead="Spelling and grammar are checked when you run checks. On this computer, for every repository.">
       <SwitchRow
         title="Check spelling"
         description={
@@ -108,6 +109,17 @@ export function SpellingSection() {
             Edit words…
           </Button>
         }
+      />
+      <SwitchRow
+        title="Check grammar and style"
+        description={
+          <>
+            Finds mistakes such as “a apple” or “their” for “they’re”, on English pages only. Checked on this computer, nothing is sent anywhere. The first
+            check after starting the app takes a few seconds longer.
+          </>
+        }
+        isSelected={settings.grammar.enabled}
+        onChange={(enabled) => update({ grammar: { enabled } })}
       />
     </SettingsSectionFrame>
   );

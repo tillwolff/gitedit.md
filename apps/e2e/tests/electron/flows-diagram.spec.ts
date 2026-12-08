@@ -211,8 +211,17 @@ test('closing keeps the editor warm: the next open reuses the same frame and sho
 test('slash menu: a new diagram is stored as .drawio.png per the asset strategy by its first write and inserted into the page', async () => {
   const { win } = l;
   const pm = win.locator('.ProseMirror');
-  await pm.locator('p', { hasText: 'The platform is a set of services' }).click();
-  await win.keyboard.press('End');
+  const paragraph = pm.locator('p', { hasText: 'The platform is a set of services' });
+  await paragraph.click();
+  // The caret at the end of the paragraph, not of its first line: End stops where the line wraps, which depends on the
+  // window's width, and Enter there would leave text after "/draw", which opens no slash menu.
+  await paragraph.evaluate((p) => {
+    const range = document.createRange();
+    range.selectNodeContents(p);
+    range.collapse(false);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+  });
   await win.keyboard.press('Enter');
   await win.keyboard.type('/draw');
   await win.getByRole('option', { name: /draw\.io diagram/ }).click();

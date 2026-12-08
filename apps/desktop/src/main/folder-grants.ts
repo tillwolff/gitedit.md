@@ -2,6 +2,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { GitEditError } from '@gitedit/platform';
 import type { RepositoryFolderPurpose } from '@gitedit/platform-electron';
 import { canonicalHostKey, stripLongPrefix } from '@gitedit/platform-node';
+import { FOLDERS_PER_CALL, inChunks } from './host-restart';
 import type { RecentRepositoryStore } from './recent';
 
 /**
@@ -38,6 +39,11 @@ export interface RepositoryFolderGrants {
    * returns `true`. Resolves `false` when the user declined.
    */
   confirm(absPath: string, purpose: RepositoryFolderPurpose, ask: (absPath: string, purpose: RepositoryFolderPurpose) => Promise<boolean>): Promise<boolean>;
+  /**
+   * B3 (NFR-05): grants every folder granted so far again, in a host process started after the one before crashed (a new
+   * host knows no grants, and the open windows open their repositories in it again).
+   */
+  regrant(): Promise<void>;
 }
 
 export interface RepositoryFolderGrantsOptions {
@@ -84,9 +90,13 @@ export function createRepositoryFolderGrants(o: RepositoryFolderGrantsOptions): 
     }
   };
   const isTrusted = (absPath: string) => mayLookUp(absPath, trustedText) && trusted.has(folderKey(absPath));
+  /** Every folder handed to the host, by its key (for {@link RepositoryFolderGrants.regrant}). */
+  const granted = new Map<string, string>();
   const grant = async (absPaths: readonly string[]) => {
     trust(absPaths);
-    const roots = await o.allowInHost(absPaths.map((p) => resolve(p)));
+    const paths = absPaths.map((p) => resolve(p));
+    for (const p of paths) granted.set(textKey(p), p);
+    const roots = await o.allowInHost(paths);
     trust(roots);
     return roots;
   };
@@ -124,6 +134,10 @@ export function createRepositoryFolderGrants(o: RepositoryFolderGrantsOptions): 
       if (!ok) return false;
       await grant([absPath]);
       return true;
+    },
+    async regrant() {
+      // In parts the host takes (`allowRepositoryFolders` takes at most 100 paths a call).
+      for (const part of inChunks([...granted.values()], FOLDERS_PER_CALL)) trust(await o.allowInHost(part));
     },
   };
 }
