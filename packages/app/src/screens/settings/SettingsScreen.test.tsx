@@ -268,6 +268,17 @@ describe('Settings: Spelling', () => {
     expect(screen.getByRole('button', { name: 'Edit words…' })).toBeTruthy();
   });
 
+  it('turns grammar on and off (off by default)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: spelling });
+    expect(settingsOf(s).grammar).toEqual({ enabled: false });
+    expect(screen.getByText(/English pages only/)).toBeTruthy();
+    await user.click(toggle('Check grammar and style'));
+    expect(settingsOf(s).grammar).toEqual({ enabled: true });
+    await user.click(toggle('Check grammar and style'));
+    expect(settingsOf(s).grammar).toEqual({ enabled: false });
+  });
+
   it('shows the languages as chips by name and removes one', async () => {
     const user = userEvent.setup();
     const s = mount({ route: spelling });

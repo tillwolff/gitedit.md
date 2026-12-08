@@ -482,6 +482,11 @@ export interface UserSettings {
   /** Percent, 100 = design size (FR-UX-03). */
   readonly fontScale: number;
   readonly spellcheck: { readonly enabled: boolean; readonly languages: readonly string[] };
+  /**
+   * Settings > Spelling "Check grammar and style" (FR-CHECK-22, D-56): English pages get grammar findings from Harper
+   * when checks run. Off by default.
+   */
+  readonly grammar: { readonly enabled: boolean };
   readonly remoteImages: 'load' | 'click-to-load';
   /**
    * Which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows (FR-DIO-07): `first` = the repo's export

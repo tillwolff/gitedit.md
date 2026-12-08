@@ -239,5 +239,6 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)
-- Checks beyond the first version (D-33): a grammar layer, live checks while typing (Q-47, Q-48), and reading
-  existing markdownlint or cspell configs (the summary before committing, Q-49, is D-55)
+- Checks beyond the first version (D-33): grammar for other languages than English (English is D-56), live checks
+  while typing (Q-48), and reading existing markdownlint or cspell configs (the summary before committing, Q-49, is
+  D-55)

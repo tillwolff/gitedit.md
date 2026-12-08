@@ -33,6 +33,10 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+- Grammar and style checks for English pages. Turn on **Check grammar and style** in **Settings › Spelling**, and
+  checks also find mistakes such as "a error" or "their" for "they're", with suggestions to fix them. It runs on your
+  computer, and nothing is sent anywhere.
+
 - In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
   match is highlighted, and Enter and Shift+Enter go to the next and previous one.
 
