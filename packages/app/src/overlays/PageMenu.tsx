@@ -16,6 +16,7 @@ import {
   renameNode,
   revealInFileManager,
 } from '../dialogs/structure/actions';
+import { exportPages, printPages } from '../export/actions';
 
 /**
  * Page menu (design-specs/PageMenu.md "Source lives here"): the "More page actions" (⋯) menu of the page header.
@@ -23,7 +24,7 @@ import {
  * FR-CHECK-01 (Check this page: a checks run of this page; progress and results in the status bar, the Problems panel
  * and the editor), FR-LINK-02 (Copy relative link), FR-AI-04 (Copy page as Markdown), FR-TREE-06/05/09 (Rename…,
  * Duplicate, Move to…, Delete page… with confirmation, NFR-05), FR-TREE-08 (Convert to page for a childless folder
- * page).
+ * page), FR-MD-13 (Print…, Export as PDF…, Export as HTML… of this page, where the shell can save and print documents).
  *
  * Header density (34 px items, icon stroke 1.9), 280 wide, anchored bottom-end 6 px under the ⋯ button; focus starts
  * on the first item, Esc / outside click close and return focus to the button. "Compare with previous version" is
@@ -45,6 +46,9 @@ export function PageMenu({ path }: { readonly path: string }) {
   const hasPrevious = page.status === 'ready' ? page.value.hasPreviousVersion : false;
   const agent = agentShown(useObservable(services.ai.availability));
   const close = () => setOverlay(null);
+  // This page only (the tree's context menu exports a folder with the pages below it).
+  const docs = !!services.system.documents;
+  const exportOf = () => ({ title, pages: [{ path, title, depth: 0 }] });
   const later = (fn: () => void) => () => {
     close();
     fn();
@@ -90,6 +94,22 @@ export function PageMenu({ path }: { readonly path: string }) {
         {services.app.info.capabilities.revealInFileManager ? (
           <MenuItem id="reveal" icon="folder" onAction={later(() => node && void revealInFileManager(services, node))}>
             Reveal in file manager
+          </MenuItem>
+        ) : null}
+        {docs ? <MenuSeparator /> : null}
+        {docs ? (
+          <MenuItem id="print" icon="printer" onAction={later(() => void printPages(services, exportOf()))}>
+            Print…
+          </MenuItem>
+        ) : null}
+        {docs ? (
+          <MenuItem id="export-pdf" icon="download" onAction={later(() => void exportPages(services, exportOf(), 'pdf'))}>
+            Export as PDF…
+          </MenuItem>
+        ) : null}
+        {docs ? (
+          <MenuItem id="export-html" icon="download" onAction={later(() => void exportPages(services, exportOf(), 'html'))}>
+            Export as HTML…
           </MenuItem>
         ) : null}
         <MenuSeparator />

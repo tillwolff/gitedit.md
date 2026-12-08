@@ -396,6 +396,16 @@ export function createPagesModule(ctx: RealContext): PagesModule {
       return r ? versionedAssetUrl(assetUrlOf(r.repoId, rev ?? null, path), assetToken(ctx.assetVersions.get(), path, rev ?? null)) : '';
     },
     assetVersions: ctx.assetVersions.value,
+    async assetBytes(path, o) {
+      await ctx.ready();
+      const { repoId } = ctx.requireRepo();
+      try {
+        return await ctx.host.remote.fsReadFile(repoId, path, o?.signal ? { signal: o.signal } : undefined);
+      } catch (err) {
+        if (isGitEditError(err, 'NOT_FOUND')) return null;
+        throw err;
+      }
+    },
     async resolveLink(fromPage, href) {
       await ctx.ready();
       if (href.startsWith('#')) return { kind: 'anchor', anchor: decodeAnchor(href.slice(1)) };
