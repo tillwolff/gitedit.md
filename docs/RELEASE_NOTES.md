@@ -51,6 +51,8 @@ How to keep it (CLAUDE.md "Release notes"):
 ### Fixed
 
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
+- If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
+  themselves: what you type is still saved and changes to your files show up, without reloading the window.
 
 ## 0.14.0 (2026-12-07)
 
