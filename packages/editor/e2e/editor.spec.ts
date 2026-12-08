@@ -196,6 +196,55 @@ test('Source mode: Enter and the text typed after it are one undo step, as in WY
   expect(await text(page)).toBe(before);
 });
 
+test("Source mode: the selection toolbar holds the app's Agent button alone (FR-AI-32, FR-EDIT-18)", async ({ page }) => {
+  await load(page, '/?mode=source&agent=1');
+  const line = page.locator('.cm-content').getByText('Keep the previous image tag', { exact: false }).first();
+  await line.click();
+  const toolbar = page.getByRole('toolbar', { name: 'Selection' });
+  await expect(toolbar).toBeHidden();
+  // Select the line's text.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await expect(toolbar).toBeVisible();
+  await expect(toolbar.getByRole('button')).toHaveCount(1);
+  const agent = toolbar.getByRole('button', { name: 'Agent' });
+  await expect(agent).toHaveAttribute('aria-haspopup', 'dialog');
+  // Above the selection, inside the source pane.
+  const tb = (await toolbar.boundingBox())!;
+  const ln = (await page.locator('.cm-activeLine').boundingBox())!;
+  expect(tb.y + tb.height).toBeLessThanOrEqual(ln.y + 1);
+  // Alt-F10 focuses it, Esc goes back to the text with the selection kept; Esc there hides it until the selection changes.
+  await page.keyboard.press('Alt+F10');
+  await expect(agent).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.cm-content')).toBeFocused();
+  await expect(toolbar).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(toolbar).toBeHidden();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(toolbar).toBeVisible();
+  // Pressing it reports the canonical selection (the app opens its popover there) and keeps the selection.
+  const selected = await page.evaluate(() => {
+    const s = window.gitEditHarness.doc.selection;
+    return { from: Math.min(s.anchor, s.head), to: Math.max(s.anchor, s.head) };
+  });
+  await agent.click();
+  const ev = await page.evaluate(() => window.gitEditHarness.events.find((e) => e.type === 'selection-action'));
+  expect(ev).toMatchObject({ type: 'selection-action', id: 'agent', selection: selected });
+  const t = await text(page);
+  expect(t.slice(selected.from, selected.to)).toContain('Keep the previous image tag in the release notes.');
+  // No toolbar without a selection, nor in WYSIWYG's place: the formatting buttons stay WYSIWYG's.
+  await page.keyboard.press('End');
+  await expect(toolbar).toBeHidden();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await caretAtEndOf(page, 'Run the smoke tests');
+  await page.keyboard.press(process.platform === 'darwin' ? 'Alt+Shift+ArrowLeft' : 'Control+Shift+ArrowLeft');
+  const formatting = page.getByRole('toolbar', { name: 'Text formatting' });
+  await expect(formatting).toBeVisible();
+  await expect(formatting.getByRole('button', { name: 'Bold' })).toBeVisible();
+  await expect(formatting.getByRole('button', { name: 'Agent' })).toBeVisible();
+});
+
 test('block handle: "+" opens the slash menu below, the grip opens the block menu and drags blocks (FR-EDIT-05)', async ({ page }) => {
   const before = await text(page);
   const para = page.locator('.ge-ed-prose > p', { hasText: 'Every tag runs through' });
