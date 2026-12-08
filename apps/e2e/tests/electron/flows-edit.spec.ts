@@ -258,6 +258,10 @@ test('rename a page file: preview, links rewritten on disk, undo restores everyt
   expect(readFileSync(join(l.repo, 'docs/guides/local-development.md'), 'utf8')).toContain('[Testing](testing-guide.md)');
   await undo.click();
   await eventually(() => expect(l.git('status', '--porcelain')).toBe(''));
+  // The app has taken the undo in too: the tree shows the page at its old name, no longer renamed. Regression: the next
+  // test opened Move for the renamed node, which the tree dropped right then (the disk was already back).
+  await expect(win.getByRole('treeitem', { name: 'testing-guide.md' })).toHaveCount(0, { timeout: 15_000 });
+  await expect(win.getByRole('treeitem', { name: 'testing.md' })).not.toHaveAttribute('aria-description', /Renamed/, { timeout: 15_000 });
   await win.getByRole('button', { name: 'Show page titles' }).click();
 });
 

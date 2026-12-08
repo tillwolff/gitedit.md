@@ -201,6 +201,25 @@ describe('Structural dialogs and the WorkspaceEdit flow (FR-TREE-05..09, IMPLEME
     expect(plan.mock.calls[0]![0]).toStrictEqual({ kind: 'move', source: 'docs/guides/testing.md', targetFolder: 'docs/runbooks' });
   });
 
+  it('Move to… says so when the page left the tree while the dialog was open, instead of a Move here that does nothing', async () => {
+    // Regression: the dialog opened for a page whose rename was just undone; the tree then dropped that node, and Move
+    // here stayed enabled but returned without a word (flows-edit e2e on a loaded PC).
+    const user = userEvent.setup();
+    const services = mount();
+    const plan = vi.spyOn(services.workspace, 'plan');
+    const { tree, node } = nodeOf(services, 'docs/guides/testing.md');
+    const renamed = { ...targetFromNode(node, tree), nodeId: 'docs/guides/testing-guide.md', path: 'docs/guides/testing-guide.md', name: 'testing-guide.md' };
+    act(() => useStructureStore.setState({ dialog: { kind: 'move', target: renamed } }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('“Testing” was moved, renamed or deleted meanwhile. Close this and pick it again in the page tree.');
+    await user.click(within(dialog).getByRole('option', { name: /Runbooks/ }));
+    const moveHere = within(dialog).getByRole('button', { name: 'Move here' });
+    expect((moveHere as HTMLButtonElement).disabled).toBe(true);
+    await user.click(moveHere);
+    expect(plan).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+  });
+
   it('maps the current page through moved files and folders', () => {
     const plan = {
       files: [
