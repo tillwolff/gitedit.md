@@ -152,8 +152,8 @@ with its card: 4.1–4.3 ms; mode switches 10–15 ms (the same range as without
 
 ## Known limitations
 
-- **Empty task items** have no GFM encoding: md-bridge writes `- [ ] ` and keeps that trailing space after text is
-  typed into the item (`- [ ] todo `); semantics are right, the space is cosmetic (md-bridge printer, reported).
+- **Empty task items** have no GFM encoding: md-bridge writes `- [ ]`, a list item that shows "[ ]" in other
+  renderers until text is typed (then `- [ ] text`, without a trailing space; md-bridge README, "Empty task items").
 - History grouping follows md-bridge: a space typed next to an existing space can start a new undo step.
 - A `<details>` group needs body content to have an encoding, so "Details" inserts a selected placeholder paragraph.
 - Paste: Word lists are rebuilt from `mso-list` levels (numbering style from the marker text); Google Docs/Word

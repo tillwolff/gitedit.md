@@ -7,7 +7,7 @@ import { renderMock } from '../services/mock/render';
 import { useLocation } from '../router';
 import { useUiStore } from '../store';
 import { CommandLayer } from '../shell/CommandLayer';
-import { OverlayHost } from '../overlays/Overlays';
+import { OverlayHost } from '../overlays/OverlayHost';
 import { PageScreen } from '../screens/page/PageScreen';
 import { activePageEditor } from '../screens/page/edit/sharedEditor';
 import { Rendered } from './Rendered';

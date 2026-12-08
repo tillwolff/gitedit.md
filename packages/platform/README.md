@@ -33,8 +33,11 @@ NFR-12 (capabilities instead of platform checks), FR-GIT-12 / FR-GIT-14 (error c
 
 - [x] Error model, events, tasks, paths, PAL interfaces
 - [x] Tests (`test/platform.test.ts`)
-- [ ] Add new error codes only together with a guided action in `packages/app/src/services/errors.ts`
-- [ ] `FsCaps` probing helpers once `platform-node` lands (case-sensitivity probe, long-path support)
+- [x] New error codes come with a guide in `packages/app/src/services/errors.ts`: its `GUIDES` is a full
+      `Record<ErrorCode, …>`, so a code without one does not compile (T23)
+- [x] `FsCaps` probing: `probeFsCaps` in `platform-node` (`src/caps.ts`: case sensitivity, Unicode normalization,
+      symlinks, exec bit) and `probeLocalVolume`; long paths need no probe, `platform-node` uses `\\?\` paths on Windows
+      (`longPath()`)
 
 ## Tests
 

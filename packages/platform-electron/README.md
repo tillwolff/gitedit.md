@@ -136,7 +136,8 @@ NFR-07 (sandbox, CSP, hardening, validated IPC), NFR-08 (no network from the ren
 - [x] `app://`, `gitedit-asset://` (working tree + revisions, containment, MIME, SVG as image, ranges), `gitedit-render://` (built Mermaid sandbox; the Word and PowerPoint viewer on `office/`, D-40)
 - [x] Hardening, permission denial, network restriction (sandbox frames have none)
 - [x] `createHostFileSystem`, `createHostWatcher`, `createHostAppDataStore`, `createHostRepo`
-- [ ] Credential storage via `safeStorage` (deferred with OAuth; FR-REPO-03 PAT only in MVP)
+- [x] Credential storage via `safeStorage` (the OS keychain): the GitHub token and the AI keys, kept by the desktop
+      main process (`apps/desktop/src/main/github-account.ts`, `ai-key.ts`), not in this package
 - [x] draw.io scheme handler (`gitedit-drawio://app/<version>/`, the pinned webapp, sandbox CSP; FR-DIO-08, D-27)
 
 ## Tests

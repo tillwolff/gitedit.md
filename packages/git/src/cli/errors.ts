@@ -154,6 +154,7 @@ export function gitFailure(
   const code = o.code ?? classifyGitFailure(text, exitCode, args);
   const lock = /Unable to create '([^']*\.lock)'/.exec(text)?.[1];
   const worktree = code === 'BRANCH_IN_WORKTREE' ? /'([^']+)' (?:is already )?(?:used by worktree|checked out) at '([^']+)'/i.exec(text) : null;
+  const safeDirectory = code === 'DUBIOUS_OWNERSHIP' ? safeDirectoryOf(text) : null;
   const firstLine = firstErrorLine(text);
   const reason = reasonOf(code, text);
   const base = (reason ? REASON_MESSAGES[reason] : undefined) ?? MESSAGES[code] ?? 'git reported an error.';
@@ -165,6 +166,7 @@ export function gitFailure(
       stderr: trimText(text.trim()),
       ...(lock ? { lockPath: lock } : {}),
       ...(worktree ? { branch: worktree[1], worktreePath: worktree[2] } : {}),
+      ...(safeDirectory ? { safeDirectory } : {}),
       ...(reason ? { reason } : {}),
       ...o.details,
     },
@@ -189,6 +191,16 @@ function reasonOf(code: ErrorCode, text: string): string | null {
   // pull.ff=only (or --ff-only) and both sides have new commits: pulling again cannot help, a one-off rebase or merge can.
   if (code === 'NON_FAST_FORWARD' && /Not possible to fast-forward|Diverging branches can't be fast-forwarded/i.test(text)) return 'ff-only';
   return null;
+}
+
+/**
+ * The folder git does not trust (`DUBIOUS_OWNERSHIP`), as git spells it for `safe.directory`: from the command git
+ * suggests (`git config --global --add safe.directory '<folder>'`, which has the `%(prefix)/` form for network
+ * shares), else from "dubious ownership in repository at '<folder>'". The app offers to copy that command (T23).
+ */
+function safeDirectoryOf(text: string): string | null {
+  const suggested = /safe\.directory\s+'([^'\r\n]+)'/.exec(text)?.[1] ?? /safe\.directory\s+("?)([^\s"]+)\1\s*$/m.exec(text)?.[2];
+  return suggested ?? /dubious ownership in repository at '([^'\r\n]+)'/i.exec(text)?.[1] ?? null;
 }
 
 function firstErrorLine(text: string): string {
