@@ -114,8 +114,8 @@ export function SpellingSection() {
         title="Check grammar and style"
         description={
           <>
-            English pages only, such as “a apple” or “their” for “they’re”. Checked on this computer, nothing is sent anywhere. The first check after starting
-            the app takes a few seconds longer.
+            Finds mistakes such as “a apple” or “their” for “they’re”, on English pages only. Checked on this computer, nothing is sent anywhere. The first
+            check after starting the app takes a few seconds longer.
           </>
         }
         isSelected={settings.grammar.enabled}

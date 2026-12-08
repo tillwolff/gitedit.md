@@ -414,14 +414,16 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
         if (inputs.length === 0) return;
         const pending = (grammarChecker ??= loadChecker!());
         try {
-          const checker = await pending.catch((err: unknown) => {
-            // A checker that did not load is tried again on the next run.
-            if (grammarChecker === pending) grammarChecker = null;
-            throw err;
-          });
+          const checker = await pending;
           for (const [key, list] of await checker.lint(inputs, signal)) lints.set(key, list);
         } catch (err) {
           if (isCancel(err, signal)) throw cancelled(err);
+          // A checker that did not load or failed is dropped and loaded again on the next run (a WebAssembly module
+          // that trapped is usually unusable).
+          if (grammarChecker === pending) {
+            grammarChecker = null;
+            void pending.then((c) => c.dispose()).catch(() => {});
+          }
           onError(err);
           error = messageOf(err);
         }

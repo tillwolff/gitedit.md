@@ -1,3 +1,4 @@
+import type { LintKind } from 'harper.js';
 import type { ProseBlock, ProseRun } from './prose';
 
 /**
@@ -113,8 +114,22 @@ export interface GrammarText {
   readonly holes: readonly (readonly [number, number])[];
 }
 
-/** Only whitespace and hard-break backslashes between two runs: they read as one space. */
-const SPACE_GAP = /^[ \t\n\\]*$/;
+/**
+ * Markup between two runs that a reader does not see: emphasis markers, link and footnote brackets with a link's
+ * destination, `<br>` tags. What is left after removing it decides how the gap reads.
+ */
+const INVISIBLE_MARKUP = /<br\s*\/?>|\]\([^)\n]*\)|\]\[[^\]\n]*\]|\[\^[^\]\s]+\]|[*_~[\]]/gi;
+/** A gap that reads as one space: whitespace, hard-break backslashes, block quote markers and `<br>` tags. */
+const SPACE_GAP = /^[ \t\n\\>]*$/;
+const BREAK = /[ \t\n\\]|<br/i;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/** How the gap between two runs reads: as a space, as nothing (a footnote reference) or as a placeholder (code, an image). */
+function gapKind(gap: string): 'space' | 'none' | 'hole' {
+  if (gap === '') return 'none';
+  if (!SPACE_GAP.test(gap.replace(INVISIBLE_MARKUP, ''))) return 'hole';
+  return BREAK.test(gap) ? 'space' : 'none';
+}
 
 /** The grammar text of one prose block, or `null` when the block is not linted. */
 export function grammarText(source: string, block: ProseBlock): GrammarText | null {
@@ -125,12 +140,15 @@ export function grammarText(source: string, block: ProseBlock): GrammarText | nu
   let prevEnd = -1;
   for (const run of block.runs) {
     if (prevEnd >= 0) {
-      const gap = source.slice(prevEnd, run.map[0]!);
-      if (SPACE_GAP.test(gap)) {
-        if (gap.length > 0 && !/\s$/.test(text) && !/^\s/.test(run.text)) text += ' ';
-      } else {
+      const kind = gapKind(source.slice(prevEnd, run.map[0]!));
+      if (kind === 'space') {
+        if (!/\s$/.test(text) && !/^\s/.test(run.text)) text += ' ';
+      } else if (kind === 'hole') {
+        // A placeholder never glues onto a word: `one<img>and` reads `one x and`, not `onexand`.
+        if (WORD_CHAR.test(text.at(-1) ?? '')) text += ' ';
         holes.push([text.length, text.length + GRAMMAR_PLACEHOLDER.length]);
         text += GRAMMAR_PLACEHOLDER;
+        if (WORD_CHAR.test(run.text[0] ?? '')) text += ' ';
       }
     }
     pieces.push({ run, at: text.length });
@@ -173,10 +191,12 @@ export type GrammarRuleId = (typeof GRAMMAR_RULE_IDS)[number];
 
 /**
  * The `grammar/*` rule of a checker finding's kind (Harper's `LintKind`); `null` for kinds that are not reported
- * (`Spelling`: the app's own spelling engine checks words).
+ * (`Spelling`: the app's own spelling engine checks words). Exhaustive over Harper's kinds, so a kind a Harper update
+ * adds fails the typecheck; at run time an unknown kind is not reported.
  */
 export function grammarRuleOf(kind: string): GrammarRuleId | null {
-  switch (kind) {
+  const k = kind as LintKind;
+  switch (k) {
     case 'Agreement':
     case 'BoundaryError':
     case 'Grammar':
@@ -201,7 +221,12 @@ export function grammarRuleOf(kind: string): GrammarRuleId | null {
     case 'Repetition':
     case 'Style':
       return 'grammar/style';
-    default:
+    case 'Spelling':
       return null;
+    default: {
+      const unknown: never = k;
+      void unknown;
+      return null;
+    }
   }
 }

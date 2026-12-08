@@ -457,17 +457,21 @@ describe('checks worker: grammar (FR-CHECK-22)', () => {
   function fakeChecker(o: { fail?: 'load' | 'lint' } = {}) {
     const seen: GrammarInput[] = [];
     let loads = 0;
+    let disposes = 0;
     const checker: GrammarChecker = {
       async lint(inputs) {
         if (o.fail === 'lint') throw new GitEditError('INTERNAL', 'The checker broke.');
         seen.push(...inputs);
         return new Map(inputs.map((i): [string, readonly GrammarLint[]] => [grammarKey(i), mockGrammarLints(i.text)]));
       },
-      async dispose() {},
+      async dispose() {
+        disposes++;
+      },
     };
     return {
       seen,
       loads: () => loads,
+      disposes: () => disposes,
       loadGrammar: async () => {
         loads++;
         if (o.fail === 'load') throw new GitEditError('INTERNAL', 'The grammar checker could not be loaded.');
@@ -512,7 +516,7 @@ describe('checks worker: grammar (FR-CHECK-22)', () => {
     expect(fake.loads()).toBe(0);
   });
 
-  it('checks the pages without grammar when the checker fails, and loads it again on the next run', async () => {
+  it('checks the pages without grammar when the checker fails to load or lint, and loads it again on the next run', async () => {
     const fake = fakeChecker({ fail: 'load' });
     const s = await setup(GRAMMAR_DOCS, { options: { loadGrammar: fake.loadGrammar } });
     await s.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
@@ -528,8 +532,11 @@ describe('checks worker: grammar (FR-CHECK-22)', () => {
     const t = await setup(GRAMMAR_DOCS, { options: { loadGrammar: broken.loadGrammar } });
     await t.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
     expect((await t.run(pages('docs/en.md'))).grammar).toEqual({ error: 'The checker broke.' });
-    await t.run(pages('docs/en.md'));
     expect(broken.loads()).toBe(1);
+    // The broken checker is disposed and a new one loaded.
+    expect(broken.disposes()).toBe(1);
+    await t.run(pages('docs/en.md'));
+    expect(broken.loads()).toBe(2);
   });
 });
 

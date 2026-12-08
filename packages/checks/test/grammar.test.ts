@@ -112,6 +112,25 @@ describe('grammarText', () => {
     expect(t?.holes).toEqual([[4, 4 + GRAMMAR_PLACEHOLDER.length]]);
   });
 
+  it('reads hard breaks in quotes, after links and as <br> as a space, and a footnote reference as nothing', () => {
+    const text = (md: string) =>
+      texts(`${md}\n`)
+        .filter((t) => t !== null)
+        .map((t) => t.text);
+    expect(text('> one  \n> and more')).toEqual(['one and more']);
+    expect(text('[docs](u)  \nthis')).toEqual(['docs this']);
+    expect(text('**[docs](u)**  \nthis')).toEqual(['docs this']);
+    expect(text('Line one<br>this')).toEqual(['Line one this']);
+    expect(text('An example[^1].\n\n[^1]: Note.')).toEqual(['An example.', 'Note.']);
+  });
+
+  it('never glues a placeholder onto a word', () => {
+    const [t] = texts('see ![logo](x.png)here and `foo`s value\n');
+    expect(t?.text).toBe(`see ${GRAMMAR_PLACEHOLDER} here and ${GRAMMAR_PLACEHOLDER} s value`);
+    const here = t!.text.indexOf('here');
+    expect(grammarSourceRange(t!, here, here + 4)).toBeNull();
+  });
+
   it('lints headings, table cells and front matter values, but not code, image alt text or HTML', () => {
     const md = [
       '---',

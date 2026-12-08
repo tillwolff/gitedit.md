@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError } from '@gitedit/platform';
 import { checkPage, grammarInputsOf, grammarKey, grammarResults, parseChecksConfig, type GrammarChecker, type GrammarInput, type Problem } from '../src/index';
-import { createHarperGrammar, harperMessage, harperRuleOff } from '../src/harper';
+import { LocalLinter, type BinaryModule } from 'harper.js';
+import { slimBinary } from 'harper.js/slimBinary';
+import { createHarperGrammar, HARPER_RULES_OFF, harperMessage, harperRuleOff } from '../src/harper';
 import { applyFix, covered, ctxOf } from './helpers';
 
 /**
@@ -89,6 +91,44 @@ describe('Harper', () => {
     const ac = new AbortController();
     ac.abort();
     await expect(harper.lint([input('Another text.')], ac.signal)).rejects.toSatisfy((e) => GitEditError.is(e, 'CANCELLED'));
+  });
+
+  it('turns off only rules that Harper has (a rule Harper renames would come back on)', async () => {
+    const linter = new LocalLinter({ binary: slimBinary });
+    try {
+      const names = Object.keys(await linter.getLintConfig());
+      expect(HARPER_RULES_OFF.filter((r) => !names.includes(r))).toEqual([]);
+      expect(names.some((n) => n.startsWith('Expand'))).toBe(true);
+    } finally {
+      await linter.dispose();
+    }
+  });
+
+  it('rejects INTERNAL when Harper cannot be loaded, and builds a failed linter again on the next call', async () => {
+    const broken = { setup: () => Promise.reject(new Error('no WebAssembly')) } as unknown as BinaryModule;
+    await expect(createHarperGrammar({ binary: broken })).rejects.toSatisfy(
+      (e) => GitEditError.is(e, 'INTERNAL') && (e as Error).message === 'The grammar checker could not be loaded.',
+    );
+
+    // Loads, but every linter fails to build: each call tries again and says so in the app's words.
+    let builds = 0;
+    const half = new Proxy(slimBinary, {
+      get(target, key, receiver) {
+        if (key === 'setup') return () => Promise.resolve();
+        if (key === 'createLinter') {
+          builds++;
+          return () => Promise.reject(new Error('unreachable'));
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const checker = await createHarperGrammar({ binary: half });
+    for (let i = 0; i < 2; i++)
+      await expect(checker.lint([input('This is an test.')])).rejects.toSatisfy(
+        (e) => GitEditError.is(e, 'INTERNAL') && (e as Error).message === 'The grammar checker could not be loaded.',
+      );
+    expect(builds).toBe(2);
+    await checker.dispose();
   });
 
   it('turns inline code in messages into quotes', () => {

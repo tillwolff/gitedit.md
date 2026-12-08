@@ -28,7 +28,7 @@ Measured with Harper 3.2.0 (`harper.js`, Apache-2.0, by Automattic) in Node:
   LanguageTool is not used.
 - **Off by default, a user setting.** Settings › Spelling "Check grammar and style" (`UserSettings.grammar.enabled`).
   When it is on, every run and "Check this page" also check grammar; the summary before a commit (D-55) does not (it
-  names what breaks, and grammar is slow).
+  names what breaks, and grammar is slow), so `grammar` in `checks.json` `commit.block` has no effect.
 - **English pages only.** A page whose languages (front matter, `checks.json` `language`, the Settings languages)
   include English is checked in the dialect of its first English tag (`en-GB`, `en-AU`, `en-CA`, `en-IN`, otherwise
   American). When the page also lists other languages (for example the Settings languages `en-US, de-DE`), a paragraph
@@ -40,7 +40,8 @@ Measured with Harper 3.2.0 (`harper.js`, Apache-2.0, by Automattic) in Node:
   are dropped: the app's own spelling engine checks words.
 - **Prose as the spelling rules see it.** Harper gets plain text, one prose block at a time (paragraph, heading,
   table cell, front matter value; not image alt text), from the same Markdown-aware extraction as spelling: emphasis
-  joins, a soft or hard line break becomes a space, inline code, math, HTML and images become a placeholder word, and
+  joins, a soft or hard line break becomes a space (also `<br>`), a footnote reference disappears, inline code, math,
+  HTML and images become a placeholder word that never touches a word next to it, and
   a finding that touches a placeholder (or only spaces away from one, as in "a `npm` command") is dropped. Findings
   map back to the source; a suggestion becomes a fix only where the source is written exactly like the text.
 - **Asynchronous checker, synchronous rules.** `checkPage` stays synchronous: the worker lists a page's texts with

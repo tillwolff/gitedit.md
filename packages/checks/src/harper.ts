@@ -118,28 +118,47 @@ const CACHE_CHARS = 4_000_000;
 /** Yields to the event loop (other worker calls, cancellation) between texts. */
 const yieldNow = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
+/** `err` as a {@link GitEditError}: one the checker threw itself (such as `CANCELLED`) as it is, anything else as `INTERNAL`. */
+function grammarError(err: unknown, message: string): GitEditError {
+  return err instanceof GitEditError ? err : new GitEditError('INTERNAL', message, { cause: err });
+}
+
+const LOAD_FAILED = 'The grammar checker could not be loaded.';
+const LINT_FAILED = 'The grammar checker stopped working.';
+
 /**
- * Loads Harper and returns the grammar checker: one linter per dialect, built on first use; yields between texts. Rejects `INTERNAL` when the binary cannot be loaded (a broken
- * build or an engine without WebAssembly).
+ * Loads Harper and returns the grammar checker: one linter per dialect, built on first use; yields between texts.
+ * Rejects `INTERNAL` when the binary or a linter cannot be loaded (a broken build or an engine without WebAssembly),
+ * and `lint` rejects `INTERNAL` when Harper fails on a text; after that the caller drops this checker and loads a new
+ * one (a WebAssembly module that trapped is usually unusable).
  */
 export async function createHarperGrammar(o: HarperGrammarOptions = {}): Promise<GrammarChecker> {
-  const binary = typeof o.binary === 'string' ? createBinaryModuleFromUrl(o.binary, 'slim') : (o.binary ?? (await defaultBinary()));
+  let binary: BinaryModule;
   try {
+    binary = typeof o.binary === 'string' ? createBinaryModuleFromUrl(o.binary, 'slim') : (o.binary ?? (await defaultBinary()));
     await binary.setup();
   } catch (err) {
-    throw new GitEditError('INTERNAL', 'The grammar checker could not be loaded.', { cause: err });
+    throw grammarError(err, LOAD_FAILED);
   }
   const linters = new Map<GrammarDialect, Promise<LocalLinter>>();
   const linter = (dialect: GrammarDialect): Promise<LocalLinter> => {
     let l = linters.get(dialect);
     if (!l) {
       l = (async () => {
-        const created = new LocalLinter({ binary, dialect: DIALECTS[dialect] });
-        const config: LintConfig = await created.getLintConfig();
-        for (const rule of Object.keys(config)) if (harperRuleOff(rule)) config[rule] = false;
-        await created.setLintConfig(config);
-        return created;
+        try {
+          const created = new LocalLinter({ binary, dialect: DIALECTS[dialect] });
+          const config: LintConfig = await created.getLintConfig();
+          for (const rule of Object.keys(config)) if (harperRuleOff(rule)) config[rule] = false;
+          await created.setLintConfig(config);
+          return created;
+        } catch (err) {
+          throw grammarError(err, LOAD_FAILED);
+        }
       })();
+      // A linter that failed to build is not kept: the next run tries again.
+      l.catch(() => {
+        if (linters.get(dialect) === l) linters.delete(dialect);
+      });
       linters.set(dialect, l);
     }
     return l;
@@ -174,14 +193,18 @@ export async function createHarperGrammar(o: HarperGrammarOptions = {}): Promise
           continue;
         }
         const l = await linter(input.dialect);
-        if (input.onlyIfEnglish && !(await l.isLikelyEnglish(input.text))) {
-          out.set(key, []);
-          remember(key, []);
-          continue;
-        }
-        const organized = await l.organizedLints(input.text, { language: 'plaintext' });
         const lints: GrammarLint[] = [];
-        for (const [name, list] of Object.entries(organized)) for (const x of list) lints.push(lintOf(name, x));
+        try {
+          if (input.onlyIfEnglish && !(await l.isLikelyEnglish(input.text))) {
+            out.set(key, []);
+            remember(key, []);
+            continue;
+          }
+          const organized = await l.organizedLints(input.text, { language: 'plaintext' });
+          for (const [name, list] of Object.entries(organized)) for (const x of list) lints.push(lintOf(name, x));
+        } catch (err) {
+          throw grammarError(err, LINT_FAILED);
+        }
         lints.sort((a, b) => a.from - b.from || a.to - b.to || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
         out.set(key, lints);
         remember(key, lints);
@@ -198,7 +221,8 @@ export async function createHarperGrammar(o: HarperGrammarOptions = {}): Promise
       cachedChars = 0;
       const all = [...linters.values()];
       linters.clear();
-      for (const l of all) await (await l).dispose();
+      // Every linter is disposed, also after one failed to build or to dispose.
+      await Promise.allSettled(all.map(async (l) => (await l).dispose()));
     },
   };
 }
