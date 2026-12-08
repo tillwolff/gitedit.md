@@ -12,6 +12,9 @@
  * - Images from other websites (Q-28, NFR-08): {@link RemoteImageGate} decides whether they load; otherwise
  *   {@link applyRemoteImages} puts a placeholder button in front ("Image from <host>. Press to load").
  *
+ * - Print and export (FR-MD-13): {@link buildExportDocument} turns rendered pages into one self-contained HTML file
+ *   (no script, images as `data:` URLs, diagrams as SVG); {@link exportCss} prepares the inlined stylesheet.
+ *
  * Requirement IDs: FR-MD-04, FR-MD-06 (copy), FR-MD-07 (link clicks, anchors), FR-MD-10 (anchor scrolling), NFR-03,
  * NFR-07, NFR-08 (remote images).
  */
@@ -22,6 +25,18 @@ export { attachDiagramZoom, formatZoom, type DiagramZoom, type DiagramZoomOption
 export { mountMermaidFigure, type MermaidFigure, type MountOptions } from './figure';
 export { anchorId, findAnchorTarget, ID_PREFIX } from './anchors';
 export { purifySvg, purifyToFragment, ALLOWED_URI } from './purify';
+export {
+  buildExportDocument,
+  exportCss,
+  exportCssFonts,
+  exportCsp,
+  resolveLightDark,
+  EXPORT_UNLINKED_CLASS,
+  type ExportedDocument,
+  type ExportHooks,
+  type ExportOptions,
+  type ExportPage,
+} from './export';
 export { icon, ICONS, type IconName } from './icons';
 export {
   applyRemoteImages,

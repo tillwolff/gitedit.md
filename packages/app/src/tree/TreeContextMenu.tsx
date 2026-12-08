@@ -22,6 +22,8 @@ import { openDiagramEditor } from '../overlays/diagramStore';
 import { convertPlainDiagram } from '../diagrams/actions';
 import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
 import { isPlainDiagramPath } from '../services/diagramRendering';
+import { exportPages } from '../export/actions';
+import { pagesOfNode } from '../export/document';
 import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVersion } from './model';
 
 /**
@@ -34,7 +36,9 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * Create README, Rename, Move, Copy link, Reveal, Delete; the docs-root page cannot be moved, duplicated or deleted;
  * assets only offer Copy relative link and Reveal. "New diagram" (FR-DIO-03) follows "New page" wherever the diagram
  * editor exists; diagram files add "Edit diagram" (its hover or focus warms the editor up, {@link useWarmDiagramEditor})
- * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …".
+ * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …". Pages and folders
+ * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
+ * tree order; the item says how many pages come along.
  */
 export function TreeContextMenu({
   node,
@@ -199,6 +203,41 @@ export function TreeContextMenu({
         Reveal in file manager
       </MenuItem>,
     );
+  // Print and export (FR-MD-13): the page, or the folder, with every page below it.
+  const exported = !isAsset && services.system.documents ? pagesOfNode(tree, node, services.workspace.treeState.get().labels) : [];
+  if (exported.length) {
+    const request = { title: node.title, pages: exported };
+    const below = node.pagePath ? exported.length - 1 : exported.length;
+    const description =
+      below === 0
+        ? undefined
+        : node.pagePath
+          ? `This page and the ${below === 1 ? 'page' : `${below} pages`} below it`
+          : `The ${below === 1 ? 'page' : `${below} pages`} in this folder`;
+    sep('export');
+    items.push(
+      <MenuItem
+        key="export-pdf"
+        id="export-pdf"
+        icon="download"
+        textValue="Export as PDF…"
+        {...(description ? { description } : {})}
+        onAction={() => void exportPages(services, request, 'pdf')}
+      >
+        Export as PDF…
+      </MenuItem>,
+      <MenuItem
+        key="export-html"
+        id="export-html"
+        icon="download"
+        textValue="Export as HTML…"
+        {...(description ? { description } : {})}
+        onAction={() => void exportPages(services, request, 'html')}
+      >
+        Export as HTML…
+      </MenuItem>,
+    );
+  }
   if (fixes.length) {
     sep('c');
     for (const w of fixes)

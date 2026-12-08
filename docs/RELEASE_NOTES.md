@@ -21,6 +21,10 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- Print a page, or export it as a PDF or as one HTML file that opens anywhere, from the page's **⋯** menu. Right-click a
+  folder in the page tree to export it with every page in it, with a table of contents. Formulas, diagrams and pictures
+  come along inside the file.
+
 - Before you commit, GitEdit.md checks the pages you are committing and tells you what it found, such as "2 broken
   links and 1 possible secret", with **Show problems** to see them. Turn on **Stop commits with a possible secret** in
   **Settings › Checks** to stop such commits for everyone working in the repository.

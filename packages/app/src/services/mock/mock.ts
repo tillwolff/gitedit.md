@@ -73,6 +73,9 @@ import type {
   TreeUiState,
   UserSettings,
   WindowFrameService,
+  ExportDocumentView,
+  ExportFileTarget,
+  ExportFormat,
   WindowFrameState,
   WorkspaceConfigView,
   AiAccess,
@@ -270,6 +273,13 @@ export interface MockControls {
   /** Repository files handed to the app the OS uses for them (Settings → Checks "Open file"), oldest first. */
   openedFiles(): readonly string[];
   /**
+   * What print and export did (FR-MD-13), oldest first: each written export file (`saved`) and each print (`printed`).
+   * {@link MockControls.nextExportFile} decides what the next Save dialog answers.
+   */
+  documents(): readonly MockDocumentOutput[];
+  /** What the next export's Save dialog picks (once): a file name, or `null` for a cancelled dialog. Default: the suggested name. */
+  nextExportFile(name: string | null): void;
+  /**
    * What the next Settings > Git "Choose…" picks (once): a file and the version it reports (`version: null`: it does
    * not run as git), or `null` for a cancelled dialog. Default: a newer git than the one found automatically.
    */
@@ -277,6 +287,11 @@ export interface MockControls {
   /** The scripted AI provider and the stand-in MCP server (AI-A11). */
   readonly ai: MockAiControls;
 }
+
+/** {@link MockControls.documents}. */
+export type MockDocumentOutput =
+  | { readonly kind: 'saved'; readonly name: string; readonly format: ExportFormat; readonly document: ExportDocumentView }
+  | { readonly kind: 'printed'; readonly document: ExportDocumentView };
 
 export type MockAppServices = AppServices & { readonly mock: MockControls };
 
@@ -355,6 +370,9 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   }
   /** Repository files handed to the OS ("Open file"), for tests and the e2e suites. */
   const openedFiles: string[] = [];
+  const documentOutputs: MockDocumentOutput[] = [];
+  const exportTargets = new Map<string, ExportFileTarget>();
+  let nextExportName: string | null | undefined;
   /** The checks (created below, before the services): told about every change of pages and files. */
   let checks: MockChecks | undefined;
   const assets = new Map<string, MockAsset>(MOCK_ASSETS.map((a) => [a.path, a]));
@@ -2354,6 +2372,12 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         diagrams.assetUrl(path) ??
         files.assetUrl(path, rev ?? null) ??
         `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#FAFAFA" stroke="#E8E8E8"/><text x="160" y="64" text-anchor="middle" font-family="Geist, sans-serif" font-size="13" fill="#6B6B6B">${basename(path)}</text></svg>`)}`,
+      assetBytes: (path) =>
+        call('pages.assetBytes', async () => {
+          // The mock's pictures are URLs (mostly `data:`); their bytes are what they load.
+          const res = await fetch(services.pages.assetUrl(path)).catch(() => null);
+          return res?.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+        }),
       resolveLink: (fromPage, href) =>
         call('pages.resolveLink', () => {
           if (/^(https?|mailto):/.test(href)) return { kind: 'external', url: href } as const;
@@ -3352,6 +3376,28 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
       revealInFileManager: (path) => call('system.revealInFileManager', () => void path),
       copyText: (text) => call('system.copyText', async () => void (await globalThis.navigator?.clipboard?.writeText(text).catch(() => {}))),
       ...(options.windowFrame ? { windowFrame: options.windowFrame === true ? createMockWindowFrame() : options.windowFrame } : {}),
+      documents: {
+        chooseExportFile: (o) =>
+          call('system.documents.chooseExportFile', () => {
+            const picked = nextExportName === undefined ? o.suggestedName : nextExportName;
+            nextExportName = undefined;
+            if (picked === null) return null;
+            const target: ExportFileTarget = { id: nextId('export'), name: picked, format: o.format };
+            exportTargets.set(target.id, target);
+            return target;
+          }),
+        writeExportFile: (target, document, o) =>
+          call('system.documents.writeExportFile', () => {
+            if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'The export was cancelled.');
+            if (!exportTargets.delete(target.id)) throw new GitEditError('NOT_FOUND', 'Choose where to save the file again.');
+            documentOutputs.push({ kind: 'saved', name: target.name, format: target.format, document });
+          }),
+        print: (document, o) =>
+          call('system.documents.print', () => {
+            if (o?.signal?.aborted) throw new GitEditError('CANCELLED', 'Printing was cancelled.');
+            documentOutputs.push({ kind: 'printed', document });
+          }),
+      },
     },
 
     ai,
@@ -3398,6 +3444,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         refreshAll();
       },
       openedFiles: () => [...openedFiles],
+      documents: () => [...documentOutputs],
+      nextExportFile: (name) => void (nextExportName = name),
       failNext(method, code, message) {
         failures.set(method, { code, message: message ?? `Mock failure: ${code}` });
       },

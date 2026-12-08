@@ -39,7 +39,7 @@ describe('icons', () => {
       unmount();
     }
     // The README's glyph count (icons.tsx row): update both together.
-    expect(ICON_NAMES).toHaveLength(87);
+    expect(ICON_NAMES).toHaveLength(88);
     // The Checks (Problems panel, status bar) and Settings glyphs.
     expect(ICON_NAMES).toEqual(expect.arrayContaining(['x-circle', 'check-circle', 'list-checks', 'wand', 'files', 'settings', 'log-out']));
     // The AI glyphs (D-34: chat, MCP, context chips, Agent on a selection, activity).
