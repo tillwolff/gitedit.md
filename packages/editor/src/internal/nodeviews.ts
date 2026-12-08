@@ -14,7 +14,7 @@ import type { Element as HastElement } from 'hast';
 import { conflictHast, regionOfText } from '@gitedit/render/conflicts';
 import type { RelPath } from '@gitedit/platform';
 import type { Node as PMNode } from 'prosemirror-model';
-import { NodeSelection, Selection, TextSelection } from 'prosemirror-state';
+import { NodeSelection, Selection, TextSelection, type EditorState, type Transaction } from 'prosemirror-state';
 import type { Decoration, DecorationSource, EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import type { MermaidTemplate } from '../types';
 import { MERMAID_TEMPLATES } from './commands';
@@ -969,7 +969,7 @@ export function setImgWidth(source: string, width: number): string {
  * attribute's value; setting changes the first one of that name (the one an HTML parser reads), removing removes every
  * one.
  */
-export function setImgAttr(source: string, name: 'alt' | 'width' | 'height', value: string | null): string {
+export function setImgAttr(source: string, name: 'src' | 'alt' | 'width' | 'height', value: string | null): string {
   const attrs = startTag(source).attrs;
   if (value === null) {
     let out = source;
@@ -994,6 +994,41 @@ export function setImgAttr(source: string, name: 'alt' | 'width' | 'height', val
   if (!a) return source.replace(/^<img\b/i, (tag) => `${tag} ${name}=${quoted}`);
   if (a.value === null) return `${source.slice(0, a.nameEnd)}=${quoted}${source.slice(a.nameEnd)}`;
   return source.slice(0, a.valueFrom) + quoted + source.slice(a.to);
+}
+
+/**
+ * "Download into repo" (F15, FR-ASSET-01): a transaction that points every image of the page that loads `url` at `src`
+ * (the downloaded copy, relative to the page), `null` when no image does. Markdown images and `<img>` tags count when
+ * they load `url` as the browser resolves them (the click-to-load gate's key, {@link remoteImageUrl}), so every
+ * spelling of the address changes; a reference image becomes an inline one (its definition stays). Only `src`
+ * changes: alt text, title and size stay as written.
+ */
+export function pointImagesAt(state: EditorState, url: string, src: string, baseURI: string): Transaction | null {
+  const tr = state.tr;
+  let changed = false;
+  const loads = (value: string | null, markdown: boolean) => {
+    const web = value === null ? null : remoteImageUrl(value, baseURI, markdown);
+    return web !== null && web !== 'invalid' && web.url === url;
+  };
+  state.doc.descendants((node, pos) => {
+    if (node.type.name === NODE.image) {
+      if (loads(String(node.attrs['src'] ?? ''), true)) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src, ref: null });
+        changed = true;
+      }
+      return false;
+    }
+    const tag = imgTagSource(node);
+    if (tag !== null) {
+      if (loads(imgTagAttrs(tag).src, false)) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, source: setImgAttr(tag, 'src', src) });
+        changed = true;
+      }
+      return false;
+    }
+    return true;
+  });
+  return changed ? tr : null;
 }
 
 /**
@@ -1150,7 +1185,8 @@ export class ImageView implements NodeView {
     const gate = this.ctx.host.remoteImages?.();
     if (!gate || (gate.mode !== 'click-to-load' && !gate.held?.(url))) return false;
     const remote = this.ctx.remote;
-    return !remote.loadedAll && !remote.loaded.has(url) && !gate.isLoaded(url);
+    // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there).
+    return !gate.isLoaded(url) && !remote.loadedAll && !remote.loaded.has(url);
   }
 
   /** Whether the image waits behind its click-to-load placeholder. */

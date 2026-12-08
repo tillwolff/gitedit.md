@@ -331,6 +331,7 @@ Checks find problems in the docs on request, explain each one in plain words, of
 | FR-CHECK-19 | Repo config `.gitedit/checks.json` and per-page overrides (section 12); repo content is never executed. Settings shows the repository's checks files (whether they exist, the project dictionary's word count, what in `checks.json` is invalid and skipped) and opens or creates them. | Must |
 | FR-CHECK-20 | Page-tree badges for pages with problems. | Should |
 | FR-CHECK-21 | Before a commit, the commit form checks the pages it is about to commit and names what it found ("2 broken links and 1 possible secret"), with a way to show the problems. It only warns, unless the repository's checks settings list rules whose problems stop the commit (Settings > Checks "Stop commits with a possible secret"). (D-55) | Should |
+| FR-CHECK-22 | Grammar and style checks for English pages, offline, off until turned on in Settings: findings such as "a error" or "their" for "they're" in a Grammar category of four rules, with suggestions as fixes. Pages in other languages, and paragraphs of mixed pages that are not English, are not checked. (D-56) | Could |
 
 **AI-readiness**
 

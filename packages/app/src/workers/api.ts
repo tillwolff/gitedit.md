@@ -475,9 +475,15 @@ export interface ChecksWorkerApi extends PingApi {
   setFiles(version: number, paths: readonly RelPath[]): Promise<void>;
   /**
    * Spelling (FR-CHECK-12..15): the user's languages (used when neither the page nor `checks.json` sets one; several
-   * are checked together), the personal dictionary, and the "Check spelling" switch (`enabled`, default `true`).
+   * are checked together), the personal dictionary, the "Check spelling" switch (`enabled`, default `true`) and the
+   * "Check grammar" switch (`grammar`, FR-CHECK-22, default `false`).
    */
-  setLanguages(o: { readonly defaultLanguages: readonly string[]; readonly personalWords: readonly string[]; readonly enabled?: boolean }): Promise<void>;
+  setLanguages(o: {
+    readonly defaultLanguages: readonly string[];
+    readonly personalWords: readonly string[];
+    readonly enabled?: boolean;
+    readonly grammar?: boolean;
+  }): Promise<void>;
   /**
    * One run. Pages are read through the host except `buffers` (open editor text), which win. Emits `checks-progress`
    * (at most every 100 ms) and yields between pages, so cancelling (`signal` → `CANCELLED`) and other calls stay
@@ -540,6 +546,11 @@ export interface ChecksRunRequest {
   readonly external: boolean;
   /** Page titles (tree titles) for messages ("Deploy to production has no heading …"); else the path is shown. */
   readonly titles?: Readonly<Record<RelPath, string>>;
+  /**
+   * Check grammar when "Check grammar" is on (FR-CHECK-22; default `true`). The summary before a commit passes `false`:
+   * it names what breaks (links, secrets, spelling), and grammar is slow.
+   */
+  readonly grammar?: boolean;
 }
 
 export interface ChecksTextRequest {
@@ -572,6 +583,11 @@ export interface ChecksRunResult {
    * offline; the pages were still checked, without external results). `null` when the run did not ask for it.
    */
   readonly external: { readonly urls: number; readonly error: string | null } | null;
+  /**
+   * Grammar (FR-CHECK-22): why the grammar checker failed (`error`, e.g. it could not be loaded; the pages were still
+   * checked, without grammar), `null` inside when it worked. `null` when the run did not check grammar.
+   */
+  readonly grammar: { readonly error: string | null } | null;
   /**
    * `commit.block` of `.gitedit/checks.json` (F32, D-55): the rule keys whose problems stop a commit of their page
    * (empty: the summary before a commit only warns).

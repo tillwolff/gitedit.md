@@ -14,7 +14,7 @@ import {
   type UserRepoOverrides,
 } from '@gitedit/workspace';
 import { fullTextSnapshotKey } from '../../workers/fullTextSnapshot';
-import type { HostFolderInspection } from '../../workers/host';
+import type { AppHostClient, HostFolderInspection } from '../../workers/host';
 import type { CloneUrlCheck, CurrentRepository, OpenResult, RecentRepository, RepositoryService, SetupContext } from '../types';
 import type { OpenRepositoryState, RealContext } from './context';
 
@@ -36,6 +36,12 @@ export interface RepositoryModule {
   overrides(): UserRepoOverrides;
   /** Re-reads config with new overrides (tree labels, spaces). */
   reload(patch: { readonly [K in keyof UserRepoOverrides]?: UserRepoOverrides[K] | null }): Promise<void>;
+  /**
+   * B3 (NFR-05): opens the repositories this window has open again on a restarted host, over its new connection before
+   * anything else uses it (their ids stay: they are derived from the folder). Failures go to `onError`; that
+   * repository's calls then fail with `NO_REPOSITORY`.
+   */
+  reopenOnHost(host: Pick<AppHostClient, 'remote'>): Promise<void>;
 }
 
 export function createRepositoryModule(ctx: RealContext): RepositoryModule {
@@ -423,6 +429,16 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
   const module: RepositoryModule = {
     service,
     overrides: () => overrides,
+    async reopenOnHost(next) {
+      for (const [root, hr] of Array.from(hostRepos)) {
+        try {
+          const opened = await next.remote.openRepository(root);
+          if (opened.repoId !== hr.repoId) throw new GitEditError('INTERNAL', 'The repository came back with another id.', { details: { path: root } });
+        } catch (err) {
+          ctx.onError(err);
+        }
+      }
+    },
     async reload(patch) {
       const r = ctx.requireRepo();
       overrides = await saveUserOverrides(ctx.appData, r.repoId, patch);

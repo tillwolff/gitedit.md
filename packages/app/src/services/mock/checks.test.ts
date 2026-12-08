@@ -280,6 +280,30 @@ describe('mock ChecksService: runs and the state machine (FR-CHECK-01, FR-CHECK-
   });
 });
 
+describe('mock ChecksService: grammar (FR-CHECK-22)', () => {
+  const TEXT = '# CLI reference\n\nThis is a example. Their is a cat.\n';
+
+  it('is off by default; on, English pages get grammar problems with fixes, and the summary before a commit leaves them out', async () => {
+    const s = services({ seedProblems: true });
+    s.mock.simulateExternalChange(CLI, TEXT);
+    await s.checks.run({ kind: 'page', path: CLI }).result;
+    expect(of(s, CLI).filter((p) => p.category === 'grammar')).toEqual([]);
+
+    await s.settings.update({ grammar: { enabled: true } });
+    await s.checks.run({ kind: 'page', path: CLI }).result;
+    const grammar = of(s, CLI).filter((p) => p.category === 'grammar');
+    expect(grammar.map((p) => [p.rule, p.severity, p.quote.exact, p.fixes.map((f) => f.label)])).toEqual([
+      ['grammar/grammar', 'warning', 'a', ['an']],
+      ['grammar/word-choice', 'warning', 'Their', ['There']],
+    ]);
+    await s.checks.applyFix(grammar[0]!.id, 0);
+    expect(s.mock.pageText(CLI)).toContain('This is an example.');
+
+    const commit = await s.checks.checkCommit({ paths: [CLI], staged: false });
+    expect(commit.problems.filter((p) => p.category === 'grammar')).toEqual([]);
+  });
+});
+
 describe('mock ChecksService: fixes (FR-CHECK-08, FR-CHECK-09)', () => {
   it('applies a fix to a closed page as one undoable workspace edit', async () => {
     const s = services({ seedProblems: true });

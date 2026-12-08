@@ -1,5 +1,5 @@
 import { DisposableStore, GitEditError, isGitEditError, type Disposable, type RelPath, type RepoId } from '@gitedit/platform';
-import { createPingHandler, createRpc, fromMessagePort, type DomPortLike, type PingResult } from '@gitedit/rpc';
+import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
 import { DEFAULT_ENCODING, diffToEdit, encode, gitBlobOid, tryDecode } from '@gitedit/text';
 import { diagramFormatOf, extractDiagramXml, normalizeDiagramSave, type DiagramFormat } from '@gitedit/drawio';
 import { buildSourceMap, parse as parseMarkdown, reparse, type HeadingRef, type ParsedDocument } from '@gitedit/markdown';
@@ -187,7 +187,8 @@ const fullTextProbe = () =>
 export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWorkerApi & { dispose(): void } {
   const onError = o.onError ?? ((err: unknown) => console.error('[gitedit] workspace worker', err));
   let host: AppHostClient | null = o.host ?? null;
-  let hostRpcClose: (() => void) | null = null;
+  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   const repos = new Map<RepoId, Registered>();
   let cur: OpenWorkspace | null = null;
 
@@ -636,14 +637,17 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     ...createPingHandler('workspace-worker'),
 
     async attachHost(port) {
-      hostRpcClose?.();
       const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(
         fromMessagePort(port as unknown as DomPortLike),
         {},
         { name: 'workspace-worker->host' },
       );
-      host = rpc as unknown as AppHostClient;
-      hostRpcClose = () => rpc.close();
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      if (!hostConn) {
+        hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'workspace-worker->host' });
+        host = hostConn as unknown as AppHostClient;
+      }
+      hostConn.attach(rpc);
     },
     async pingHost(payload): Promise<PingResult> {
       return requireHost().remote.ping(payload);
@@ -1109,7 +1113,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
 
     dispose() {
       void closeCurrent();
-      hostRpcClose?.();
+      hostConn?.close();
+      hostConn = null;
     },
   };
   return api;
