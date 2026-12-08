@@ -147,14 +147,17 @@ describe('locks on every write (FR-GIT-12)', () => {
     for (const kind of isWindows ? (['held', 'delete-pending'] as const) : (['held'] as const)) {
       const dir = initRepo({ 'a.md': 'a\n' });
       git(dir, ['branch', 'other']);
-      lockAfterStashStored(dir, kind, 300);
+      const release = lockAfterStashStored(dir, kind);
       const inner = createTestRunner();
       const pushes: number[] = [];
       const runner: ProcessRunner = {
         ...inner,
         run: async (c, a, o) => {
           const res = await inner.run(c, a, o);
-          if (a.includes('stash') && a.includes('push')) pushes.push(res.exitCode);
+          if (a.includes('stash') && a.includes('push')) {
+            pushes.push(res.exitCode);
+            await release(); // the lock goes once `stash push` gave up on it: GitEdit's own reset finds none
+          }
           return res;
         },
       };
@@ -180,13 +183,16 @@ describe('locks on every write (FR-GIT-12)', () => {
     // moment) was deleted for good: it is in no entry.
     const dir = initRepo({ 'a.md': 'a\n' });
     git(dir, ['branch', 'other']);
-    lockAfterStashStored(dir, 'held', 300);
+    const release = lockAfterStashStored(dir, 'held');
     const inner = createTestRunner();
     const runner: ProcessRunner = {
       ...inner,
       run: async (c, a, o) => {
         const res = await inner.run(c, a, o);
-        if (a.includes('stash') && a.includes('push')) writeFiles(dir, { 'late.md': 'late\n' });
+        if (a.includes('stash') && a.includes('push')) {
+          await release();
+          writeFiles(dir, { 'late.md': 'late\n' });
+        }
         return res;
       },
     };
@@ -204,7 +210,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     // is in the entry.
     const dir = initRepo({ 'a.md': 'a\n', 'docs/guide.md': 'g\n' });
     git(dir, ['branch', 'other']);
-    lockAfterStashStored(dir, 'held', 300);
+    const release = lockAfterStashStored(dir, 'held');
     const inner = createTestRunner();
     const cleans: string[][] = [];
     const runner: ProcessRunner = {
@@ -212,7 +218,10 @@ describe('locks on every write (FR-GIT-12)', () => {
       run: async (c, a, o) => {
         if (a.includes('clean')) cleans.push([...a]);
         const res = await inner.run(c, a, o);
-        if (a.includes('stash') && a.includes('push')) writeFiles(dir, { 'late.md': 'late\n', 'docs/~$late.docx': 'owner\n' });
+        if (a.includes('stash') && a.includes('push')) {
+          await release();
+          writeFiles(dir, { 'late.md': 'late\n', 'docs/~$late.docx': 'owner\n' });
+        }
         return res;
       },
     };
@@ -225,8 +234,8 @@ describe('locks on every write (FR-GIT-12)', () => {
 
     // The package API's default sets only tracked changes aside: the new files it never saved stay.
     const second = initRepo({ 'a.md': 'a\n' });
-    lockAfterStashStored(second, 'held', 300);
-    const { repo: other } = await open(second);
+    const releaseSecond = lockAfterStashStored(second, 'held');
+    const { repo: other } = await open(second, { runner: releasingAfterPush(createTestRunner(), releaseSecond) });
     writeFiles(second, { 'a.md': 'edited\n', 'notes.md': 'my notes, never committed\n' });
     const st = await other.stashPush('aside');
     expect([read(second, 'notes.md'), git(second, ['ls-tree', '-r', '--name-only', st!.oid]), git(second, ['status', '--porcelain'])]).toEqual([
@@ -243,7 +252,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     for (const kind of isWindows ? (['held', 'delete-pending'] as const) : (['held'] as const)) {
       const dir = initRepo({ 'a.md': 'a\n' });
       git(dir, ['branch', 'other']);
-      const release = lockAfterStashStored(dir, kind, 'until-released');
+      const release = lockAfterStashStored(dir, kind);
       try {
         const { repo } = await open(dir, { lockRetryDelaysMs: [20, 40] });
         writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
@@ -278,7 +287,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     const dir = initRepo({ 'a.md': 'a\n' });
     addDirtySubmodule(dir);
     git(dir, ['branch', 'other']);
-    const release = lockAfterStashStored(dir, 'held', 'until-released');
+    const release = lockAfterStashStored(dir, 'held');
     const { repo } = await open(dir, { lockRetryDelaysMs: [20, 40] });
     writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
     const e = (await repo.checkout('other', { localChanges: 'stash' }).catch((x: unknown) => x)) as GitEditError;
@@ -307,7 +316,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   it('says where the changes are when a stash push that could not finish cannot be undone either', async () => {
     const dir = initRepo({ 'a.md': 'a\n' });
     git(dir, ['branch', 'other']);
-    const release = lockAfterStashStored(dir, 'held', 'until-released');
+    const release = lockAfterStashStored(dir, 'held');
     const inner = createTestRunner();
     const runner: ProcessRunner = {
       ...inner,
@@ -459,7 +468,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     // kept and the error said the changes were "kept there" although every one was back.
     const { dir, repo, state } = await renamedWithNewPageUnderOldName({ lockRetryDelaysMs: [20, 40] });
     const before = state();
-    const release = lockAfterStashStored(dir, 'held', 'until-released');
+    const release = lockAfterStashStored(dir, 'held');
     const e = (await repo.checkout('other', { localChanges: 'stash' }).catch((x: unknown) => x)) as GitEditError;
     await release();
     expect(state()).toEqual(before);
@@ -471,7 +480,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     // entry's working-tree commit; the undo compared the two by exact path and kept the entry.
     const { dir, repo, state } = await renamedWithNewPageUnderOldName({ lockRetryDelaysMs: [20, 40], oldName: 'Guide.md' });
     const before = state();
-    const release = lockAfterStashStored(dir, 'held', 'until-released');
+    const release = lockAfterStashStored(dir, 'held');
     const e = (await repo.checkout('other', { localChanges: 'stash' }).catch((x: unknown) => x)) as GitEditError;
     await release();
     expect(state()).toEqual(before);
@@ -721,16 +730,17 @@ function addDirtySubmodule(dir: string): void {
  * Makes `<dir>/.git/index.lock` unavailable right after the first `stash push` stored its entry (a
  * reference-transaction hook on the `refs/stash` update), so its working-tree reset fails: `held` creates the lock like
  * another tool's git ("File exists"); `delete-pending` (Windows) leaves a released lock that a scanner's open handle
- * keeps from being deleted ("Permission denied"). For `ms`, or with `'until-released'` until the returned function is
- * called (a lock that must outlast every retry: on a loaded machine the next git step can start later than any fixed
- * time, so a timed lock may already be gone). The returned function lets go and waits until the lock is gone.
+ * keeps from being deleted ("Permission denied"). It stays until the returned function is called, never for a fixed
+ * time: on a loaded machine git's own reset can start later than any fixed time, so a timed lock may already be gone,
+ * and a lock that must outlast GitEdit's retries may be gone too early. The returned function lets go and waits until
+ * the lock is gone; a test that wants only `stash push` to fail calls it once that returned ({@link releasingAfterPush}).
  */
-function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: number | 'until-released'): () => Promise<void> {
+function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending'): () => Promise<void> {
   const gitDir = nodePath.join(dir, '.git');
   const sh = (...p: string[]) => nodePath.join(gitDir, ...p).replace(/\\/g, '/');
   const [lock, fired, ready, released, gone] = [sh('index.lock'), sh('lock-fired'), sh('lock-ready'), sh('lock-released'), sh('lock-gone')];
   // At most two minutes either way, so a test that fails before it lets go leaves no process behind.
-  const hold = ms === 'until-released' ? `i=0; while [ ! -f "${released}" ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done` : `sleep ${ms / 1000}`;
+  const hold = `i=0; while [ ! -f "${released}" ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done`;
   let body = `: > "${lock}"\n(${hold}; rm -f "${lock}"; : > "${gone}") </dev/null >/dev/null 2>&1 &\n`;
   if (kind === 'delete-pending') {
     writeFileSync(
@@ -741,9 +751,7 @@ function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: 
         `$b = New-Object System.IO.FileStream('${lock}', [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)`,
         `$a.Dispose()`,
         `[System.IO.File]::WriteAllText('${ready}', '')`,
-        ms === 'until-released'
-          ? `$i = 0; while (-not (Test-Path -LiteralPath '${released}') -and $i -lt 2400) { Start-Sleep -Milliseconds 50; $i++ }`
-          : `Start-Sleep -Milliseconds ${ms}`,
+        `$i = 0; while (-not (Test-Path -LiteralPath '${released}') -and $i -lt 2400) { Start-Sleep -Milliseconds 50; $i++ }`,
         `$b.Dispose()`,
         `[System.IO.File]::WriteAllText('${gone}', '')`,
         '',
@@ -763,6 +771,18 @@ function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: 
     writeFileSync(released, '');
     if (!existsSync(fired)) return;
     for (let i = 0; i < 200 && !existsSync(gone); i++) await new Promise((r) => setTimeout(r, 50));
+  };
+}
+
+/** A runner that lets go of {@link lockAfterStashStored}'s lock once a `stash push` returned. */
+function releasingAfterPush(inner: ProcessRunner, release: () => Promise<void>): ProcessRunner {
+  return {
+    ...inner,
+    run: async (c, a, o) => {
+      const res = await inner.run(c, a, o);
+      if (a.includes('stash') && a.includes('push')) await release();
+      return res;
+    },
   };
 }
 
