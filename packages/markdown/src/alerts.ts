@@ -44,7 +44,8 @@ export function detectAlert(node: Blockquote, text?: string, options: DetectAler
   if (!m) return null;
   const from = head.position?.start.offset;
   if (text !== undefined && from !== undefined && !text.startsWith('[!', from)) return null;
-  const markerLen = m[0].replace(/[ \t]+$/, '').length;
+  // `[!` + type + `]`, without the spaces after it (no trailing-space regex: CodeQL js/polynomial-redos).
+  const markerLen = m[1]!.length + 3;
   // The marker must be alone on its line: `> [!NOTE][x](u) text` (a link, emphasis, code... right after the marker)
   // is a plain blockquote on GitHub. Without a newline in the text node, the next inline must be a hard break.
   const nextInline = (first as Paragraph).children[1];
