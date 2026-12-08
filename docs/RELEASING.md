@@ -66,7 +66,8 @@ production release.
 
 1. **Release pull request.** The owner opens a pull request from `beta` into `stable` (title: "Release"). Release
    PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once, run the live
-   AI checks ([Live AI checks](#live-ai-checks)) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
+   AI checks ([Live AI checks](#live-ai-checks); not for an `increment/hotfix/*` branch, so a provider outage cannot
+   hold up a hotfix) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
    `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
    (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
@@ -181,10 +182,10 @@ Trusted People and install the package; uninstall it before installing from the 
 - **Environment `live-ai`** (for the [Live AI checks](#live-ai-checks)): no deployment branch restriction (the checks
   run on pull requests, whose ref is not a branch) and no reviewers. Secrets: `GITEDIT_LIVE_ANTHROPIC_API_KEY`
   (required), an Anthropic API key used only for these checks, ideally in its own Console workspace with a monthly
-  spend limit (about $20); optionally `GITEDIT_LIVE_OPENAI_API_KEY`, which runs the same scenarios against OpenAI's
-  newest model too. Optional variables: `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model) and
-  `GITEDIT_LIVE_OPENAI_MODEL`. Without the Anthropic key the job fails, and with it "Ready for beta" and "Ready to
-  release".
+  spend limit (about $20); optionally `GITEDIT_LIVE_OPENAI_API_KEY` with the variable `GITEDIT_LIVE_OPENAI_MODEL`
+  (an OpenAI model ID), which runs the same scenarios against that model too. Optional variable:
+  `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model). Without the Anthropic key the job fails, and with
+  it "Ready for beta" and "Ready to release".
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
     Release workflow can push its commit and merges, and the owner (for pull requests only).

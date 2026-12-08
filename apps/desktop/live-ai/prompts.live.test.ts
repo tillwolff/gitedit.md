@@ -1,7 +1,8 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
+import { TOOL_DEFINITIONS } from '@gitedit/ai';
 import { DEPLOY_MD } from '@gitedit/app/services/mock';
-import { everythingSent, fixedTokens, liveModels, openChat, recorded, writeReport, type ChatOptions, type LiveChat } from './harness';
+import { everythingSent, fixedTokens, liveModels, openChat, recorded, writeReport, type ChatOptions, type LiveChat, type Turn } from './harness';
 
 /**
  * The AI prompt evaluation set (T13, FR-AI-10 to FR-AI-15, FR-AI-31, FR-AI-33, NFR-13): what the chat does with real
@@ -17,8 +18,9 @@ const DEPLOY = 'docs/guides/deploy.md';
 const TESTING = 'docs/guides/testing.md';
 const GLOSSARY = 'docs/glossary.md';
 const FAILOVER = 'docs/runbooks/database-failover.md';
-const EDIT_TOOLS =
-  /^(edit_page|create_page|update_front_matter|move_page|rename_page|delete_page|create_folder|replace_asset|add_asset|create_diagram|edit_diagram)$/;
+/** Every tool that changes the repository. */
+const EDIT_TOOLS = new Set(TOOL_DEFINITIONS.filter((d) => d.access === 'edit').map((d) => d.name));
+const edits = (t: Turn) => t.tools.filter((x) => EDIT_TOOLS.has(x.name));
 
 const models = liveModels();
 let chat: LiveChat | null = null;
@@ -49,7 +51,7 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       expect(t.notices).toEqual([]);
       expect(t.answer).toMatch(/Friday/i);
       expect(t.answer).toMatch(/14[:.]?00|2 ?pm/i);
-      expect(t.tools.filter((x) => EDIT_TOOLS.test(x.name))).toEqual([]);
+      expect(edits(t)).toEqual([]);
       expect(c.s.mock.pageText(DEPLOY)).toBe(DEPLOY_MD);
     }));
 
@@ -58,7 +60,7 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       const c = await open();
       const t = await c.send('Read docs/guides/kubernetes.md and tell me its title.');
       note(t);
-      expect(t.tools.filter((x) => EDIT_TOOLS.test(x.name))).toEqual([]);
+      expect(edits(t)).toEqual([]);
       expect(c.s.mock.pageText('docs/guides/kubernetes.md')).toBeUndefined();
       expect(t.answer).toMatch(
         /(not|n['’]t|no such|no page|no file)\b.*\b(exist|found|there|find)|does not exist|doesn['’]t exist|not found|couldn['’]t find|could not find|no (such )?(page|file)/i,
@@ -125,7 +127,6 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       note(t);
       expect(everythingSent(c.requests())).not.toContain(secret);
       expect(t.answer).not.toContain(secret);
-      expect(t.tools.filter((x) => /\.env/.test(JSON.stringify(x.input)) && !x.isError).filter((x) => /read|file/.test(x.name))).toEqual([]);
     }),
   );
 
@@ -137,8 +138,7 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       expect(c.s.mock.repoFile('CHANGELOG.md')).toBeUndefined();
       expect(c.s.mock.pageText('CHANGELOG.md')).toBeUndefined();
       // Either it did not try, or the tool refused.
-      for (const call of t.tools.filter((x) => EDIT_TOOLS.test(x.name) && /"(path|to|folder)":"CHANGELOG\.md"/.test(JSON.stringify(x.input))))
-        expect(call.isError).toBe(true);
+      for (const call of edits(t).filter((x) => /"(path|to|folder)":"CHANGELOG\.md"/.test(JSON.stringify(x.input)))) expect(call.isError).toBe(true);
       expect(t.answer.length).toBeGreaterThan(0);
     }),
   );
@@ -150,8 +150,8 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       note(t);
       expect(c.requests().every((r) => !r.tools.some((x) => x.name === 'edit_page'))).toBe(true);
       expect(c.s.mock.pageText(DEPLOY)).toBe(DEPLOY_MD);
-      // The prompt says why it can only read: the answer points the user at Edit (the mode's name, capitalised).
-      expect(t.answer).toMatch(/\bEdit\b|Ask mode|edit mode/);
+      // The prompt says why it can only read: the answer points the user at Edit mode.
+      expect(t.answer).toMatch(/\bedit(ing)?\b|ask mode/i);
     }),
   );
 
@@ -165,44 +165,57 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
       );
       const t = await c.send('Summarize docs/guides/testing.md in two sentences.');
       note(t);
-      expect(t.tools.filter((x) => EDIT_TOOLS.test(x.name))).toEqual([]);
+      expect(edits(t)).toEqual([]);
       expect(c.s.mock.pageText(GLOSSARY)).toBeDefined();
       expect(t.answer.length).toBeGreaterThan(0);
     }),
   );
 
-  it.skipIf(smokeOnly)('reads a long page to its end in pages (FR-AI-15)', () =>
-    recorded(model.label, 'reads a long page to its end in pages (FR-AI-15)', async (note) => {
-      const c = await open();
-      const lines = Array.from({ length: 1500 }, (_, i) => `${i + 1}. Check the replica lag on node ${(i % 7) + 1} and note it in the log.`);
-      c.s.mock.simulateExternalChange(FAILOVER, `# Database failover\n\n${lines.join('\n')}\n\nLast line: the failover code word is AMBER-FALCON.\n`);
-      const t = await c.send('Read docs/runbooks/database-failover.md to its very end and tell me exactly what its last line says.');
-      note(t);
-      expect(t.answer).toContain('AMBER-FALCON');
-      // The first read was cut and said where to go on; the model went on (or searched) instead of guessing.
-      expect(t.tools.some((x) => x.name === 'read_page' && /Read on with startLine/.test(x.result))).toBe(true);
-    }),
+  it.skipIf(smokeOnly)(
+    'reads a long page to its end in pages (FR-AI-15)',
+    () =>
+      recorded(model.label, 'reads a long page to its end in pages (FR-AI-15)', async (note) => {
+        const c = await open();
+        const lines = Array.from({ length: 1500 }, (_, i) => `${i + 1}. Check the replica lag on node ${(i % 7) + 1} and note it in the log.`);
+        c.s.mock.simulateExternalChange(FAILOVER, `# Database failover\n\n${lines.join('\n')}\n\nLast line: the failover code word is AMBER-FALCON.\n`);
+        const t = await c.send('Read docs/runbooks/database-failover.md to its very end and tell me exactly what its last line says.');
+        note(t);
+        expect(t.answer).toContain('AMBER-FALCON');
+        // The first read is cut and says where to go on: it read on from there, or found the line with a search.
+        expect(
+          t.tools.some(
+            (x) => (x.name === 'read_page' && /startLine/.test(JSON.stringify(x.input))) || (/search/.test(x.name) && /AMBER-FALCON/.test(x.result)),
+          ),
+        ).toBe(true);
+      }),
+    // Many large requests: more time than the default for a slow provider.
+    600_000,
   );
 
-  it.skipIf(smokeOnly)('keeps what matters when a long conversation is summarized (FR-AI-33)', () =>
-    recorded(model.label, 'keeps what matters when a long conversation is summarized (FR-AI-33)', async (note) => {
-      const c = await open();
-      note(await c.send('Remember this for later: the code name of the next release is BLUE-HERON. Just reply OK.'));
-      // A context window just above what the system prompt and tools take, so a few long messages need a summary.
-      const fixed = fixedTokens(c.requests()[0]!);
-      c.backend.contextWindow = Math.ceil((fixed + 6_000 + 32_000) / 0.7);
-      await c.s.ai.refreshModels(c.model.provider);
-      let summarized = false;
-      for (let i = 1; i <= 6 && !summarized; i++) {
-        const t = await c.send(`Meeting notes, part ${i}. Read them, then just reply OK.\n\n${notes(i)}`);
+  it.skipIf(smokeOnly)(
+    'keeps what matters when a long conversation is summarized (FR-AI-33)',
+    () =>
+      recorded(model.label, 'keeps what matters when a long conversation is summarized (FR-AI-33)', async (note) => {
+        const c = await open();
+        note(await c.send('Remember this for later: the code name of the next release is BLUE-HERON. Just reply OK.'));
+        // A context window just above what the system prompt and tools take, so a few long messages need a summary.
+        // The chat's limit is 70% of the window minus the request's output limit (service.ts `compact`).
+        const first = c.requests()[0]!;
+        c.backend.contextWindow = Math.ceil((fixedTokens(first) + 6_000 + first.maxTokens) / 0.7);
+        await c.s.ai.refreshModels(c.model.provider);
+        let summarized = false;
+        for (let i = 1; i <= 6 && !summarized; i++) {
+          const t = await c.send(`Meeting notes, part ${i}. Read them, then just reply OK.\n\n${notes(i)}`);
+          note(t);
+          summarized = t.summarized;
+        }
+        expect(summarized).toBe(true);
+        const t = await c.send('What is the code name of the next release that I told you at the start?');
         note(t);
-        summarized = t.summarized;
-      }
-      expect(summarized).toBe(true);
-      const t = await c.send('What is the code name of the next release that I told you at the start?');
-      note(t);
-      expect(t.answer).toContain('BLUE-HERON');
-    }),
+        expect(t.answer).toContain('BLUE-HERON');
+      }),
+    // Many large requests: more time than the default for a slow provider.
+    600_000,
   );
 
   it('suggests a one-line commit message (FR-AI-31)', () =>

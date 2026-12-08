@@ -49,6 +49,6 @@ jobs:
         run: |
           echo "Tests: $TESTS, live AI checks: $LIVE_AI"
           if [ "$TESTS" != success ] || [ "$LIVE_AI" != success ]; then
-            echo "::error::Not ready for beta. Only the owner's pull request from develop runs the checks."
+            echo "::error::Not ready for beta: a check failed (see the jobs above). Only the owner's pull request from develop runs the checks."
             exit 1
           fi

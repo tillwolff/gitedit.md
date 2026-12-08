@@ -10,7 +10,6 @@ import {
   type ModelRef,
   type ModelRequest,
   type ModelStreamEvent,
-  type ProviderConfig,
   type ToolResultContent,
 } from '@gitedit/ai';
 import { createMockServices, type MockAiModel, type MockAppServices } from '@gitedit/app/services/mock';
@@ -33,8 +32,8 @@ export interface LiveModel {
   /** "Anthropic claude-sonnet-5-5". */
   readonly label: string;
   readonly provider: 'anthropic' | 'openai';
-  /** The model's id, or `null`: the first one the provider lists (the app's default for a new OpenAI setup). */
-  readonly id: string | null;
+  /** The model's id. */
+  readonly id: string;
   readonly endpoint: string | null;
   /** `smoke`: only the basic scenarios (small local models fail the harder ones by design). */
   readonly suite: 'full' | 'smoke';
@@ -52,11 +51,11 @@ export function liveModels(env: NodeJS.ProcessEnv = process.env): LiveModel[] {
     const id = env['GITEDIT_LIVE_ANTHROPIC_MODEL']?.trim() || DEFAULT_ANTHROPIC_MODEL;
     out.push({ label: `Anthropic ${id}`, provider: 'anthropic', id, endpoint: null, suite: 'full', key: anthropic });
   }
+  // OpenAI lists new models (pro, search, deep research ones among them) all the time: the model is named, never picked.
   const openai = env['GITEDIT_LIVE_OPENAI_API_KEY']?.trim();
-  if (openai) {
-    const id = env['GITEDIT_LIVE_OPENAI_MODEL']?.trim() || null;
-    out.push({ label: `OpenAI ${id ?? '(newest listed)'}`, provider: 'openai', id, endpoint: OPENAI_ENDPOINT, suite: 'full', key: openai });
-  }
+  const openaiModel = env['GITEDIT_LIVE_OPENAI_MODEL']?.trim();
+  if (openai && openaiModel)
+    out.push({ label: `OpenAI ${openaiModel}`, provider: 'openai', id: openaiModel, endpoint: OPENAI_ENDPOINT, suite: 'full', key: openai });
   const ollama = env['GITEDIT_LIVE_OLLAMA_MODEL']?.trim();
   if (ollama) {
     const endpoint = env['GITEDIT_LIVE_OLLAMA_ENDPOINT']?.trim() || OLLAMA_ENDPOINT;
@@ -184,8 +183,7 @@ export async function openChat(model: LiveModel, o: ChatOptions = {}): Promise<L
   });
   const endpoint = model.endpoint ?? OPENAI_ENDPOINT;
   if (model.provider === 'openai') await s.ai.setApiKey('openai', 'live-check-stand-in', { endpoint });
-  const id = model.id ?? (await firstModel(backend, { kind: 'openai', endpoint, model: '' }));
-  const ref: ModelRef = { provider: model.provider, id };
+  const ref: ModelRef = { provider: model.provider, id: model.id };
   const settings = s.settings.value.get();
   await s.settings.update({
     ai: {
@@ -229,13 +227,6 @@ export async function openChat(model: LiveModel, o: ChatOptions = {}): Promise<L
       return turnOf(s.ai.chat.get(), entriesBefore, requests().slice(before));
     },
   };
-}
-
-async function firstModel(backend: LiveBackend, config: ProviderConfig): Promise<string> {
-  const list = await backend.models(config);
-  const first = list[0];
-  if (!first) throw new Error(`${config.endpoint} lists no chat model.`);
-  return first.id;
 }
 
 const sameRef = (a: ModelRef, b: ModelRef) => a.provider === b.provider && a.id === b.id;

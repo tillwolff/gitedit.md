@@ -15,15 +15,16 @@ GITEDIT_LIVE_ANTHROPIC_API_KEY=sk-ant-... pnpm exec vitest run --config apps/des
 | --- | --- |
 | `GITEDIT_LIVE_ANTHROPIC_API_KEY` | Runs every scenario against Anthropic. |
 | `GITEDIT_LIVE_ANTHROPIC_MODEL` | Another model than the app's default (`DEFAULT_ANTHROPIC_MODEL`). |
-| `GITEDIT_LIVE_OPENAI_API_KEY` | Runs every scenario against OpenAI's API (Responses API, as the app does). |
-| `GITEDIT_LIVE_OPENAI_MODEL` | Another model than the newest one OpenAI lists (the app's default for a new setup). |
+| `GITEDIT_LIVE_OPENAI_API_KEY` | With `GITEDIT_LIVE_OPENAI_MODEL`: runs every scenario against that OpenAI model (Responses API, as the app does). |
+| `GITEDIT_LIVE_OPENAI_MODEL` | The OpenAI model to check (required for OpenAI: the newest one OpenAI lists changes all the time). |
 | `GITEDIT_LIVE_OLLAMA_MODEL` | Runs the `smoke` scenarios against a local OpenAI-compatible server. |
 | `GITEDIT_LIVE_OLLAMA_ENDPOINT` | That server's base URL (default `http://localhost:11434/v1`). |
-| `GITEDIT_LIVE_REQUIRED=1` | Fails instead of skipping when no key is set (the workflow). |
+| `GITEDIT_LIVE_REQUIRED=1` | Fails without the Anthropic key instead of skipping (the workflow). |
 
 Only these variables are read, never `ANTHROPIC_API_KEY` or `OPENAI_API_KEY`, so a key in your shell for other tools is
-not used by accident. The keys go to the provider only: the mock's key store holds a stand-in, and the report has no
-keys and no page contents.
+not used by accident. The keys go to the provider only: the mock's key store holds a stand-in, and the report never
+has them. A failed scenario's line quotes the start of the assertion message, which can hold sample page text or the
+model's answer.
 
 ## Scenarios
 
@@ -54,5 +55,5 @@ then run the checks again.
 Use `openChat(model, options)` from `harness.ts`, send messages with `chat.send(text)` (it waits for the answer and
 returns the turn's answer, tool calls with their results, notices and tokens) and check the mock repository through
 `chat.s.mock` (`pageText`, `repoFile`, `simulateExternalChange`, `writeRepoFile`). `chat.backend.beforeRequest` runs
-before each request goes out, to change the repository between two tool calls. Wrap the body in the `scenario` helper so
-the report records it; mark it `smoke` only if small local models can pass it.
+before each request goes out, to change the repository between two tool calls. Wrap the body in `recorded(model.label, name, …)` so
+the report records it, and use `it.skipIf(smokeOnly)` unless small local models can pass it.

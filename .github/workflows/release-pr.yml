@@ -28,12 +28,13 @@ jobs:
       (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'increment/hotfix/'))
     uses: ./.github/workflows/tests.yml
 
+  # Not for a hotfix: a provider outage or an empty balance must not hold one up (the beta it came from had them).
   live-ai:
     name: Live AI
     if: >-
       github.event.pull_request.user.login == github.repository_owner &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'increment/hotfix/'))
+      github.event.pull_request.head.ref == 'beta'
     uses: ./.github/workflows/live-ai.yml
 
   release-check:
@@ -68,9 +69,11 @@ jobs:
           TESTS: ${{ needs.tests.result }}
           LIVE_AI: ${{ needs.live-ai.result }}
           RELEASE_CHECK: ${{ needs.release-check.result }}
+          HOTFIX: ${{ startsWith(github.event.pull_request.head.ref, 'increment/hotfix/') }}
         run: |
           echo "Tests: $TESTS, live AI checks: $LIVE_AI, release check: $RELEASE_CHECK"
+          if [ "$HOTFIX" = true ] && [ "$LIVE_AI" = skipped ]; then LIVE_AI=success; fi
           if [ "$TESTS" != success ] || [ "$LIVE_AI" != success ] || [ "$RELEASE_CHECK" != success ]; then
-            echo "::error::Not ready to release. Only the owner's pull requests from beta or increment/hotfix/* run the checks."
+            echo "::error::Not ready to release: a check failed (see the jobs above). Only the owner's pull requests from beta or increment/hotfix/* run the checks."
             exit 1
           fi

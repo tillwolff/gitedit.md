@@ -3,8 +3,8 @@
 # descriptions. On Windows, the platform GitEdit.md ships for, with the desktop app built for the Playwright part.
 #
 # The API keys are secrets of the `live-ai` environment (docs/RELEASING.md "Repository setup"); they go only to the step
-# that runs the checks, never to the install or the build. The checks write no page contents and no keys to the job
-# summary, only scenario names, results, tool names and token counts.
+# that runs the checks, never to the install or the build. The job summary has no keys: scenario names, results,
+# attempts, tool names and token counts (a failure quotes the start of its assertion message).
 name: Live AI checks
 
 on:
@@ -39,8 +39,8 @@ jobs:
           GITEDIT_LIVE_REQUIRED: '1'
           GITEDIT_LIVE_ANTHROPIC_API_KEY: ${{ secrets.GITEDIT_LIVE_ANTHROPIC_API_KEY }}
           GITEDIT_LIVE_OPENAI_API_KEY: ${{ secrets.GITEDIT_LIVE_OPENAI_API_KEY }}
-          # Optional variables of the environment: another model than the app's default (Anthropic) or the newest one
-          # OpenAI lists.
+          # Variables of the environment: another Anthropic model than the app's default (optional), the OpenAI model to
+          # check (needed with the OpenAI key).
           GITEDIT_LIVE_ANTHROPIC_MODEL: ${{ vars.GITEDIT_LIVE_ANTHROPIC_MODEL }}
           GITEDIT_LIVE_OPENAI_MODEL: ${{ vars.GITEDIT_LIVE_OPENAI_MODEL }}
         run: pnpm test:live-ai
