@@ -95,9 +95,15 @@ export interface MainApi extends PingApi {
   installUpdate(): Promise<void>;
   /** (v7) Opens the downloaded installer with the OS (the fallback when installing failed). `NOT_FOUND` without one. */
   openUpdateInstaller(): Promise<void>;
-  /** GitHub device flow lives in main (IMPLEMENTATION 3.10). Deferred: rejects `UNSUPPORTED` in the MVP. */
+  /** The GitHub account (FR-REPO-03): its state only, never a token. */
   accountStatus(provider: string): Promise<AccountStatus>;
-  accountSignIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }): Promise<AccountStatus>;
+  /**
+   * Signs in to GitHub with a personal access token (`pat`), or (v14) in the browser (`device`: GitHub's device flow
+   * in main, IMPLEMENTATION 3.10, F3). The device flow reports `signing-in` with the user code through
+   * `account-changed`, and resolves once the user entered it on GitHub; the signal cancels it. `UNSUPPORTED` when the
+   * build has no GitHub App.
+   */
+  accountSignIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }, signal?: AbortSignal): Promise<AccountStatus>;
   accountSignOut(provider: string): Promise<void>;
   /**
    * (v6) The AI provider's API key (FR-AI-29): main keeps it encrypted with the OS keychain (`safeStorage`) under

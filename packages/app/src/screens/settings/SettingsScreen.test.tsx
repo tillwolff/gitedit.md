@@ -1034,12 +1034,14 @@ describe('Settings: Accounts', () => {
     expect(screen.getByText('Not signed in. Sign in to push and open pull requests without typing a password.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Sign in to GitHub' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
-    // The mock has no browser sign-in: the dialog offers a token.
+    // The browser sign-in shows its code (F3); the user takes a token instead.
+    expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');
     await user.type(token, 'ghp_test');
     await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(s.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller' });
+    expect(s.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
     expect(screen.getByText('Signed in as maria-keller. GitEdit uses this account to push and to open pull requests.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign out…' })).toBeTruthy();
   });
