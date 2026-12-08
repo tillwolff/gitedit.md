@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { findInText, foldQuery, pdfPageText, runAt } from '../src';
+import { findInPage, findInText, foldQuery, pdfPageText, runAt } from '../src';
 
 describe('pdfPageText (F37)', () => {
   it('joins the runs, a line break after each run that ends a line', () => {
@@ -54,6 +54,21 @@ describe('findInText (F37)', () => {
     const text = 'xİstanbul İstanbul';
     const found = findInText(text, 'i̇stanbul');
     expect(found.map((m) => text.slice(m.from, m.to))).toEqual(['İstanbul', 'İstanbul']);
+  });
+
+  it('folds the Greek final sigma like the other sigma', () => {
+    expect(findInText('ΟΔΟΣ οδος', 'οδος')).toEqual([
+      { from: 0, to: 4 },
+      { from: 5, to: 9 },
+    ]);
+  });
+
+  it('findInPage finds the same as findInText, query after query on the same page', () => {
+    const page = pdfPageText([
+      { str: 'Revenue grew', hasEOL: true },
+      { str: 'over Q2.', hasEOL: false },
+    ]);
+    for (const q of ['grew over', 'q2', 'nothing', 'e']) expect(findInPage(page, q)).toEqual(findInText(page.text, q));
   });
 
   it('finds nothing for an empty query, and at most `limit` matches', () => {

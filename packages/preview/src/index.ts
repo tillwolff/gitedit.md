@@ -14,4 +14,4 @@ export { formatExcelDate, formatExcelNumber, parseCellRef, readXlsx } from './xl
 export { readPptx } from './pptx';
 export { docxToHtml, docxToText, sanitizeDocumentHtml } from './docx';
 export { checkPackageSize } from './ooxml';
-export { findInText, foldQuery, pdfPageText, runAt, type PdfPageText, type PdfTextMatch, type PdfTextRun } from './pdfText';
+export { findInPage, findInText, foldQuery, pdfPageText, runAt, type PdfPageText, type PdfTextMatch, type PdfTextRun } from './pdfText';

@@ -34,8 +34,8 @@ export interface PdfPage {
   /** The page's text for search (fetched from the worker once, shared with {@link renderText}). */
   text(): Promise<PdfPageText>;
   /**
-   * Lays the page's text into `container` (placed over the canvas, class `ge-pdf-text`), invisible but selectable,
-   * at `scale`. Cancelling rejects with `CANCELLED`.
+   * Lays the page's text into `container` (placed over the canvas; the app styles it after pdf.js's `.textLayer`
+   * rules), invisible but selectable, at `scale`. Cancelling rejects with `CANCELLED`.
    */
   renderText(container: HTMLElement, scale: number, signal?: AbortSignal): Promise<PdfTextLayer>;
 }
@@ -111,7 +111,6 @@ export async function openPdf(data: Uint8Array, o: PdfOptions): Promise<PdfDocum
           const { runs, text } = await contentOf();
           throwIfAborted(signal);
           container.replaceChildren();
-          container.classList.add('ge-pdf-text');
           const setScale = (s: number) => {
             // pdf.js sizes the layer and its fonts from this variable (its viewer sets it on the page).
             container.style.setProperty('--total-scale-factor', String(s * base.userUnit));
@@ -193,6 +192,8 @@ export async function openPdf(data: Uint8Array, o: PdfOptions): Promise<PdfDocum
       };
     },
     destroy() {
+      // pdf.js keeps measuring canvases in the document while text layers live; drop them with the last document.
+      lib.TextLayer.cleanup();
       void task.destroy();
       worker.destroy();
       port.terminate();

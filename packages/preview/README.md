@@ -10,7 +10,7 @@ D-40's table, the viewer frame, the table compare).
 
 | Entry | Realm | What it holds |
 | --- | --- | --- |
-| `.` | markdown worker (DOM-free) | `fileTypeOf` / `sniffKind` (what a name is shown as), `buildFilePreview` (tables, code, text, the simple views of Word and PowerPoint), `fileText` / `sheetsText` / `slidesText` (the Text diff), `compareTables`, the readers (`parseDelimited`, `readXlsx`, `readPptx`, `docxToHtml`, `docxToText`), `checkPackageSize`, `PREVIEW_LIMITS`, PDF text search (`pdfPageText`, `findInText`, `runAt`), the types |
+| `.` | markdown worker (DOM-free) | `fileTypeOf` / `sniffKind` (what a name is shown as), `buildFilePreview` (tables, code, text, the simple views of Word and PowerPoint), `fileText` / `sheetsText` / `slidesText` (the Text diff), `compareTables`, the readers (`parseDelimited`, `readXlsx`, `readPptx`, `docxToHtml`, `docxToText`), `checkPackageSize`, `PREVIEW_LIMITS`, PDF text search (`pdfPageText`, `findInText`, `findInPage`, `runAt`), the types |
 | `./dom` | renderer main thread | `openPdf` (pdf.js document, pages drawn on a canvas in pdf.js's own worker, `PDF_WORKER_URL` for the `gitedit-worker` policy; each page's text for search and pdf.js's text layer over the canvas, `PdfTextLayer`) |
 | `./viewer` | renderer and the frame | the viewer frame's protocol: `ViewerRequest`, `ViewerEvent`, `isViewerRequest` / `isViewerEvent`, `OFFICE_VIEWER_CONNECT`, `OFFICE_VIEWER_VERSION` |
 | `src/viewer/` | `gitedit-render://office/` iframe | the frame's page: `startOfficeViewer` (docx-preview, pptx-renderer, the kept documents, zoom, scroll, links) |

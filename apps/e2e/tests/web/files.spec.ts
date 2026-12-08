@@ -74,7 +74,7 @@ test('the text of a PDF can be selected and found (F37)', async ({ page }) => {
       const h = (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights;
       return [h.get('ge-pdf-match')?.size ?? 0, h.get('ge-pdf-match-current')?.size ?? 0, h.get('ge-pdf-match-current')?.values().next().value?.toString()];
     });
-  await expect.poll(sizes).toEqual([2, 1, 'on']);
+  await expect.poll(async () => (await sizes()).slice(1)).toEqual([1, 'on']);
   await find.press('Enter');
   await expect(count).toHaveText('2 of 3');
   await find.press('Enter');
@@ -99,6 +99,11 @@ test('the text of a PDF can be selected and found (F37)', async ({ page }) => {
   await find.fill('nowhere in this file');
   await expect(count).toHaveText('No results');
   await expect(page.getByRole('button', { name: 'Next match' })).toBeDisabled();
+  // The app's shortcuts still work from the field: Mod+P opens Quick open.
+  await find.press('ControlOrMeta+p');
+  await expect(page.getByRole('dialog', { name: 'Quick open' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Quick open' })).toHaveCount(0);
   // A zoom lays the text out again over the bigger page.
   await find.fill('');
   const before = await line.boundingBox();

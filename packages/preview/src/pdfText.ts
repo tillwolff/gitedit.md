@@ -95,7 +95,8 @@ function fold(source: string): Folded {
       }
       continue;
     }
-    const lower = ch.toLowerCase();
+    // Greek final sigma folds like the other sigma (upper case "ΟΔΟΣ" lowers to "οδοσ").
+    const lower = ch === 'ς' ? 'σ' : ch.toLowerCase();
     text += lower;
     for (let k = 0; k < lower.length; k++) {
       from.push(at);
@@ -116,9 +117,22 @@ export function foldQuery(query: string): string {
  * At most `limit` matches.
  */
 export function findInText(text: string, query: string, limit = Number.POSITIVE_INFINITY): { from: number; to: number }[] {
+  return findFolded(fold(text), query, limit);
+}
+
+/** The folded text of each page, made on its first search and kept with the page. */
+const foldedPages = new WeakMap<PdfPageText, Folded>();
+
+/** {@link findInText} in a page's text; the page's folded text is kept, so the next query only searches. */
+export function findInPage(page: PdfPageText, query: string, limit = Number.POSITIVE_INFINITY): { from: number; to: number }[] {
+  let f = foldedPages.get(page);
+  if (!f) foldedPages.set(page, (f = fold(page.text)));
+  return findFolded(f, query, limit);
+}
+
+function findFolded(f: Folded, query: string, limit: number): { from: number; to: number }[] {
   const q = foldQuery(query);
   if (q === '' || limit <= 0) return [];
-  const f = fold(text);
   const out: { from: number; to: number }[] = [];
   let at = f.text.indexOf(q);
   while (at >= 0 && out.length < limit) {

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import { IconButton, SearchField, Spinner } from '@gitedit/ui';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { IconButton, SearchField, Spinner, type SearchFieldProps } from '@gitedit/ui';
 import { isAbortError } from '@gitedit/platform';
-import { findInText, type PdfTextMatch } from '@gitedit/preview';
+import { findInPage, type PdfTextMatch } from '@gitedit/preview';
 import { openPdf, PDF_WORKER_URL, type PdfDocument, type PdfPage, type PdfTextLayer } from '@gitedit/preview/dom';
-import { useCommand } from '../shell/CommandLayer';
+import { MODAL_OVERLAYS, useCommand } from '../shell/CommandLayer';
+import { useLocation } from '../router';
 import { trustedWorkerUrl } from '../lib/trusted';
 import { describeError } from '../services/errors';
 import { plural } from '../services/format';
@@ -18,6 +19,11 @@ const PAD = 24;
 
 /** How long typing pauses before the PDF is searched. */
 const SEARCH_DELAY_MS = 150;
+
+/** Search gives the main thread back after this much work (long PDFs stay responsive while they are searched). */
+const SEARCH_SLICE_MS = 12;
+
+type FindKeyEvent = Parameters<NonNullable<SearchFieldProps['onKeyDown']>>[0];
 
 /** More matches than this are not counted on (search stops, the count says "10000+"). */
 export const PDF_MATCH_LIMIT = 10_000;
@@ -54,8 +60,14 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
   /** The text layers laid out so far, by page index. */
   const [layers, setLayers] = useState<ReadonlyMap<number, PdfTextLayer>>(() => new Map());
   const pageEls = useRef(new Map<number, HTMLElement>());
-  /** The current match should be scrolled into view (once its page has its text layer). */
-  const reveal = useRef(false);
+  /**
+   * A match to scroll into view: its page first (`pageShown`), then its line once the page's text is laid out. Set by
+   * a finished search and by going to a match; cleared once the line is shown.
+   */
+  const reveal = useRef<{ readonly page: number; pageShown: boolean } | null>(null);
+  /** Changes on every "go to match" (Enter with one match keeps `current` but still scrolls back to it). */
+  const [revealTick, setRevealTick] = useState(0);
+  const { overlay } = useLocation();
   const findBox = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -103,18 +115,32 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
     const timer = setTimeout(() => {
       void (async () => {
         const found: PdfTextMatch[] = [];
+        let slice = performance.now();
         for (const [i, p] of pages.entries()) {
           // A page whose text cannot be read is searched as empty; the rest still counts.
           const text = await p.text().catch(() => null);
           if (ac.signal.aborted) return;
-          if (!text) continue;
-          for (const m of findInText(text.text, q, PDF_MATCH_LIMIT + 1 - found.length)) found.push({ page: i, ...m });
+          if (text) for (const m of findInPage(text, q, PDF_MATCH_LIMIT + 1 - found.length)) found.push({ page: i, ...m });
           if (found.length > PDF_MATCH_LIMIT) break;
+          if (performance.now() - slice > SEARCH_SLICE_MS) {
+            await new Promise((r) => setTimeout(r, 0));
+            if (ac.signal.aborted) return;
+            slice = performance.now();
+          }
         }
         const capped = found.length > PDF_MATCH_LIMIT;
-        setResult({ pages, query: q, matches: capped ? found.slice(0, PDF_MATCH_LIMIT) : found, capped });
-        setCurrent(0);
-        reveal.current = true;
+        const kept = capped ? found.slice(0, PDF_MATCH_LIMIT) : found;
+        // Start at the first match from the page in view on, as a browser's find does (not back on page 1).
+        const top = firstPageInView(pageEls.current, pages.length);
+        const start = Math.max(
+          0,
+          kept.findIndex((m) => m.page >= top),
+        );
+        setResult({ pages, query: q, matches: kept, capped });
+        setCurrent(start);
+        const m = kept[start];
+        reveal.current = m ? { page: m.page, pageShown: false } : null;
+        setRevealTick((t) => t + 1);
       })();
     }, SEARCH_DELAY_MS);
     return () => {
@@ -143,24 +169,35 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
     };
   }, [matches, current, layers]);
 
-  // Bring the current match into view: its page first, then (once the page's text is laid out) its line.
+  // Bring the current match into view: its page first (once), then its line when the page's text is laid out. A page
+  // whose text never comes (it could not be read) is not scrolled to again when other pages come and go.
   useEffect(() => {
     const m = matches?.[current];
-    if (!reveal.current || !m) return;
+    const want = reveal.current;
+    if (!want || !m || want.page !== m.page) return;
     const el = layers.get(m.page)?.elementAt(m.from);
     if (el) {
-      reveal.current = false;
+      reveal.current = null;
       el.scrollIntoView({ block: 'center', inline: 'nearest' });
-    } else pageEls.current.get(m.page)?.scrollIntoView({ block: 'center', inline: 'nearest' });
-  }, [matches, current, layers]);
+    } else if (!want.pageShown) {
+      want.pageShown = true;
+      pageEls.current.get(m.page)?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }, [matches, current, layers, revealTick]);
 
   const go = (dir: 1 | -1) => {
     if (!matches || matches.length === 0) return;
-    setCurrent((c) => (c + dir + matches.length) % matches.length);
-    reveal.current = true;
+    const next = (current + dir + matches.length) % matches.length;
+    setCurrent(next);
+    reveal.current = { page: matches[next]!.page, pageShown: false };
+    setRevealTick((t) => t + 1);
   };
-  const onFindKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Enter') return;
+  const onFindKey = (e: FindKeyEvent) => {
+    // react-aria stops every key it hands to this handler: let the others reach the app's shortcuts (Mod+P, Mod+F).
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) {
+      e.continuePropagation();
+      return;
+    }
     e.preventDefault();
     go(e.shiftKey ? -1 : 1);
   };
@@ -169,7 +206,13 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
     input?.focus();
     input?.select();
   };
-  useCommand({ id: 'file.findInPdf', title: 'Find in PDF', keys: ['Mod+F'], enabled: () => variant === 'page' && pages !== null, run: focusFind });
+  useCommand({
+    id: 'file.findInPdf',
+    title: 'Find in PDF',
+    keys: ['Mod+F'],
+    enabled: () => variant === 'page' && pages !== null && !(overlay !== null && MODAL_OVERLAYS.has(overlay)),
+    run: focusFind,
+  });
   const onTextLayer = (index: number, layer: PdfTextLayer | null) =>
     setLayers((now) => {
       const next = new Map(now);
@@ -182,13 +225,7 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
     else pageEls.current.delete(index);
   };
   const count =
-    search === null
-      ? ''
-      : matches === null
-        ? 'Searching…'
-        : matches.length === 0
-          ? 'No results'
-          : `${current + 1} of ${matches.length}${search.capped ? '+' : ''}`;
+    search === null ? '' : matches === null ? null : matches.length === 0 ? 'No results' : `${current + 1} of ${matches.length}${search.capped ? '+' : ''}`;
 
   const widest = pages ? Math.max(...pages.map((p) => p.width)) : 0;
   const fitScale = widest > 0 && width > 0 ? Math.max(0.2, (width - 2 * PAD) / widest) : 1;
@@ -205,10 +242,10 @@ export function PdfView({ data, variant, label }: { readonly data: Uint8Array; r
         <div className="ge-fp-toolbar" role="toolbar" aria-label="PDF">
           <span className="ge-fp-toolbar__info">{plural(pages.length, 'page')}</span>
           <span className="ge-grow" />
-          <span ref={findBox} className="ge-fp-find" role="search" aria-label="Find in PDF">
+          <span ref={findBox} className="ge-fp-find">
             <SearchField variant="compact" label="Find in PDF" placeholder="Find in PDF" width={220} value={query} onChange={setQuery} onKeyDown={onFindKey} />
             <span className="ge-fp-find__count" aria-live="polite" data-testid="file-pdf-find-count">
-              {count}
+              {count ?? <span aria-hidden="true">Searching…</span>}
             </span>
             <IconButton
               icon="arrow-up"
@@ -297,6 +334,8 @@ function PdfPageCanvas({
   const canvas = useRef<HTMLCanvasElement>(null);
   const textBox = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
+  /** The page came near the view once: its text layer is laid out then and kept (a selection may run across it). */
+  const [seen, setSeen] = useState(false);
   const [failed, setFailed] = useState(false);
   const layer = useRef<PdfTextLayer | null>(null);
   /** The scale the text layer should have (read when it is created). */
@@ -312,9 +351,17 @@ function PdfPageCanvas({
     if (!el) return;
     if (typeof IntersectionObserver === 'undefined') {
       setVisible(true);
+      setSeen(true);
       return;
     }
-    const io = new IntersectionObserver((entries) => setVisible(entries.some((e) => e.isIntersecting)), { root: root.current, rootMargin: '600px 0px' });
+    const io = new IntersectionObserver(
+      (entries) => {
+        const near = entries.some((e) => e.isIntersecting);
+        setVisible(near);
+        if (near) setSeen(true);
+      },
+      { root: root.current, rootMargin: '600px 0px' },
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [root]);
@@ -332,10 +379,10 @@ function PdfPageCanvas({
     return () => ac.abort();
   }, [page, scale, visible]);
 
-  // The text layer: laid out once the page is near the view, kept while the page lives.
+  // The text layer: laid out once the page has been near the view, kept while the page lives.
   useEffect(() => {
     const el = textBox.current;
-    if (!el || !visible) return;
+    if (!el || !seen) return;
     const ac = new AbortController();
     let made: PdfTextLayer | null = null;
     const at = latestScale.current;
@@ -358,7 +405,7 @@ function PdfPageCanvas({
         notify.current(null);
       }
     };
-  }, [page, visible]);
+  }, [page, seen]);
 
   useEffect(() => {
     layer.current?.update(scale);
@@ -384,4 +431,13 @@ interface HighlightRegistry {
 function highlights(): HighlightRegistry | null {
   const css = (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
   return css?.highlights && typeof (globalThis as { Highlight?: unknown }).Highlight === 'function' ? css.highlights : null;
+}
+
+/** The index of the first page whose bottom is below the top of the window (the page being read), else 0. */
+function firstPageInView(els: ReadonlyMap<number, HTMLElement>, count: number): number {
+  for (let i = 0; i < count; i++) {
+    const el = els.get(i);
+    if (el && el.getBoundingClientRect().bottom > 0) return i;
+  }
+  return 0;
 }
