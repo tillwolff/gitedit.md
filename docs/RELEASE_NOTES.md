@@ -33,6 +33,9 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 ### Improved
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
