@@ -39,6 +39,8 @@ interface FakeClientLike {
   aiCalls: [string, unknown, number | undefined][];
   change(xml: string, currentPage?: number): void;
   command(command: string): void;
+  /** Themes the editor was switched to while open (F24). */
+  themes: boolean[];
 }
 
 // Counts the main thread's canonical forms (slow-disk audit, finding 25: one per write, none per change).
@@ -62,6 +64,7 @@ vi.mock('@gitedit/drawio/dom', async (importOriginal) => {
     exports = 0;
     xmlReads = 0;
     aiCalls: [string, unknown, number | undefined][] = [];
+    themes: boolean[] = [];
     readonly #events = new Emitter<{ type: 'change'; xml: string; currentPage?: number } | { type: 'command'; command: string }>();
     readonly iframe = document.createElement('iframe');
     constructor() {
@@ -102,6 +105,9 @@ vi.mock('@gitedit/drawio/dom', async (importOriginal) => {
         return { inserted: 1, updated: 0, removed: 0, selected: 1 };
       }
       return { xml: this.xml, currentPage: null, selection: [], editing: false };
+    }
+    async setDark(dark: boolean) {
+      this.themes.push(dark);
     }
     focus() {}
     dispose() {}
@@ -160,6 +166,8 @@ const TINY_PNG = ((): Uint8Array => {
  */
 const renders: { readonly kind: 'svg' | 'png'; readonly write: boolean; readonly page: number | undefined; readonly xml: string }[] = [];
 const previewDelay = { ms: 0 };
+/** The next PNG write renders smaller than the diagram (draw.io's canvas limit, B6). */
+const pngDownscaled = { next: false };
 function renderer(): DiagramRendererLike {
   return {
     renderSvg: async (xml, o) => {
@@ -169,7 +177,7 @@ function renderer(): DiagramRendererLike {
     },
     renderPng: async (xml, o) => {
       renders.push({ kind: 'png', write: o?.cache === false, page: o?.page, xml });
-      return { png: TINY_PNG, xml };
+      return { png: TINY_PNG, xml, ...(pngDownscaled.next ? { downscaled: true as const } : {}) };
     },
     dispose: () => {},
   };
@@ -262,6 +270,7 @@ afterEach(() => {
   diagramWriteTiming.idleMs = 1000;
   diagramWriteTiming.slowMs = 400;
   previewDelay.ms = 0;
+  pngDownscaled.next = false;
   history.replaceState(null, '', '#/welcome');
 });
 
@@ -639,6 +648,160 @@ describe('the open editor stays responsive on a slow disk (slow-disk audit, D-36
     expect(save.mock.calls[0]![0].imagePage).toBe(1);
     await waitFor(() => expect(renders.filter((r) => r.write)).toHaveLength(1));
     expect(renders.find((r) => r.write)?.page).toBe(1);
+  });
+
+  it('follows a change between light and dark at once, without loading the diagram again (F24, Q-36)', async () => {
+    const s = services();
+    await s.settings.update({ theme: 'light' });
+    await openOverview(s);
+    const c = client();
+    expect(c.themes).toEqual([]);
+    await act(() => s.settings.update({ theme: 'dark' }));
+    await waitFor(() => expect(c.themes).toEqual([true]));
+    await act(() => s.settings.update({ theme: 'light' }));
+    await waitFor(() => expect(c.themes).toEqual([true, false]));
+    expect(c.loads).toHaveLength(1);
+    expect(fake.clients).toHaveLength(1);
+  });
+
+  it('warns when the image of a .drawio.png write is smaller than the diagram, until a write fits again (B6)', async () => {
+    const s = services();
+    const png = 'docs/architecture/diagrams/big.drawio.png';
+    await s.diagrams.createAt({ path: png, xml: SAMPLE_XML, image: TINY_PNG });
+    mount(s);
+    act(() => openDiagramEditor(png));
+    const e = await editor();
+    await waitFor(() => expect(client().loads).toHaveLength(1));
+    pngDownscaled.next = true;
+    act(() => client().change(edited('A')));
+    const warning = await within(e).findByTestId('diagram-downscaled');
+    expect(warning.textContent).toBe('Image made smaller');
+    expect(warning.getAttribute('title')).toContain('.drawio.svg');
+    expect(within(e).getByText('Saved to working tree')).toBeTruthy();
+    pngDownscaled.next = false;
+    act(() => client().change(edited('B')));
+    await waitFor(() => expect(within(e).queryByTestId('diagram-downscaled')).toBeNull());
+  });
+
+  it('"Image shows" picks the page the image of a multi-page diagram shows, stored in the file, and back (F22)', async () => {
+    const s = services();
+    const TWO = twoPages(SAMPLE_XML);
+    const png = 'docs/architecture/diagrams/two.drawio.png';
+    await s.diagrams.createAt({ path: png, xml: TWO, image: TINY_PNG });
+    const save = vi.spyOn(s.diagrams, 'save');
+    mount(s);
+    act(() => openDiagramEditor(png));
+    const e = await editor();
+    await waitFor(() => expect(client().loads).toHaveLength(1));
+    const button = await within(e).findByTestId('diagram-image-page');
+    expect(button.getAttribute('aria-label')).toBe('Image shows: Overview');
+    const user = userEvent.setup();
+    await user.click(button);
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Deployment' }));
+    // Written at once, without a change in draw.io: the image of that page, the choice in the file.
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0]![0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    expect(renders.filter((r) => r.write).map((r) => r.page)).toEqual([1]);
+    const stored = async () => (await s.diagrams.open(png)).xml;
+    expect(await stored()).toContain('gitedit-image-page="deploy"');
+    expect(within(e).getByTestId('diagram-image-page').getAttribute('aria-label')).toBe('Image shows: Deployment');
+    // Later changes keep showing that page, and keep the choice.
+    act(() => client().change(TWO.replace('value="API"', 'value="Gateway"')));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    expect(await stored()).toContain('gitedit-image-page="deploy"');
+    // "Like other diagrams": the export page of the settings again, the choice removed.
+    await user.click(within(e).getByTestId('diagram-image-page'));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Like other diagrams/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(save.mock.calls[2]![0]).toMatchObject({ imagePage: 0, imagePageId: null });
+    expect(await stored()).not.toContain('gitedit-image-page');
+  });
+
+  it('a page chosen for the image while another program wrote the file is written after the reload takes that version (F22)', async () => {
+    const s = services();
+    const png = 'docs/architecture/diagrams/two.drawio.png';
+    await s.diagrams.createAt({ path: png, xml: twoPages(SAMPLE_XML), image: TINY_PNG });
+    mount(s);
+    act(() => openDiagramEditor(png));
+    const e = await editor();
+    await waitFor(() => expect(client().loads).toHaveLength(1));
+    // Another app saved without the watcher noticing (the mock's save does not report to open editors).
+    const file = await s.diagrams.open(png);
+    const theirs = twoPages(SAMPLE_XML.replace('value="Database"', 'value="Postgres"'));
+    await s.diagrams.save({ path: png, xml: theirs, image: TINY_PNG, expectOid: file.oid });
+    const save = vi.spyOn(s.diagrams, 'save');
+    const user = userEvent.setup();
+    await user.click(await within(e).findByTestId('diagram-image-page'));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Deployment' }));
+    // The write finds the newer version (CONFLICT), the reload takes it, and the choice is written over it.
+    await within(e).findByText('Reloaded: changed outside GitEdit.md');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1]![0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    const stored = (await s.diagrams.open(png)).xml;
+    expect(stored).toContain('gitedit-image-page="deploy"');
+    expect(stored).toContain('value="Postgres"');
+    expect(within(e).getByTestId('diagram-image-page').getAttribute('aria-label')).toBe('Image shows: Deployment');
+  });
+
+  it('a diagram kept after a failed write keeps the page chosen for its image: written with it, and Open again shows it (F22)', async () => {
+    diagramWriteTiming.idleMs = 60_000;
+    const s = services();
+    const png = 'docs/architecture/diagrams/two.drawio.png';
+    await s.diagrams.createAt({ path: png, xml: twoPages(SAMPLE_XML), image: TINY_PNG });
+    const save = vi.spyOn(s.diagrams, 'save').mockRejectedValue(new GitEditError('LOCKED', 'Another program has the file open.'));
+    mount(s);
+    act(() => openDiagramEditor(png));
+    const e = await editor();
+    await waitFor(() => expect(client().loads).toHaveLength(1));
+    const user = userEvent.setup();
+    await user.click(await within(e).findByTestId('diagram-image-page'));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Deployment' }));
+    await within(e).findByTestId('diagram-write-error');
+    await keyboard('{Escape}');
+    await waitFor(() => expect(useDiagramStore.getState().unsaved).toHaveLength(1));
+    expect(useDiagramStore.getState().unsaved[0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    // Open again: the menu shows the choice, and the write stores it.
+    save.mockRestore();
+    const save2 = vi.spyOn(s.diagrams, 'save');
+    act(() => structureToasts.visibleToasts[0]!.content.action!.onAction());
+    const again = await editor();
+    await waitFor(() => expect(save2).toHaveBeenCalledTimes(1));
+    expect(save2.mock.calls[0]![0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    expect((await s.diagrams.open(png)).xml).toContain('gitedit-image-page="deploy"');
+    expect((await within(again).findByTestId('diagram-image-page')).getAttribute('aria-label')).toBe('Image shows: Deployment');
+    await act(() => s.diagrams.flushWrites());
+  });
+
+  it('a kept diagram written by diagrams.flushWrites keeps the page chosen for its image (F22)', async () => {
+    diagramWriteTiming.idleMs = 60_000;
+    const s = services();
+    const png = 'docs/architecture/diagrams/two.drawio.png';
+    await s.diagrams.createAt({ path: png, xml: twoPages(SAMPLE_XML), image: TINY_PNG });
+    const save = vi.spyOn(s.diagrams, 'save').mockRejectedValue(new GitEditError('LOCKED', 'Another program has the file open.'));
+    mount(s);
+    act(() => openDiagramEditor(png));
+    const e = await editor();
+    await waitFor(() => expect(client().loads).toHaveLength(1));
+    const user = userEvent.setup();
+    await user.click(await within(e).findByTestId('diagram-image-page'));
+    await user.click(await screen.findByRole('menuitemradio', { name: 'Deployment' }));
+    await within(e).findByTestId('diagram-write-error');
+    await keyboard('{Escape}');
+    await waitFor(() => expect(useDiagramStore.getState().unsaved).toHaveLength(1));
+    save.mockRestore();
+    const save2 = vi.spyOn(s.diagrams, 'save');
+    await act(() => s.diagrams.flushWrites());
+    expect(save2.mock.calls.at(-1)![0]).toMatchObject({ imagePage: 1, imagePageId: 'deploy' });
+    expect((await s.diagrams.open(png)).xml).toContain('gitedit-image-page="deploy"');
+    expect(useDiagramStore.getState().unsaved).toEqual([]);
+  });
+
+  it('shows no "Image shows" menu for a one-page diagram (F22)', async () => {
+    const s = services();
+    const e = await openOverview(s);
+    await within(e).findByTestId('diagram-rename-button');
+    expect(within(e).queryByTestId('diagram-image-page')).toBeNull();
   });
 
   it('a change costs no canonical form of the diagram on the main thread; the write compares once (finding 25)', async () => {
@@ -1606,3 +1769,11 @@ describe('restored slash-menu diagrams reach their page (D-28)', () => {
     expect(useDiagramStore.getState().inserts).toEqual([]);
   });
 });
+
+/** `xml` with a second, empty page "Deployment" (id `deploy`), for the image page menu (F22). */
+function twoPages(xml: string): string {
+  return xml.replace(
+    '</mxfile>',
+    '  <diagram id="deploy" name="Deployment">\n    <mxGraphModel>\n      <root>\n        <mxCell id="0" />\n      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>',
+  );
+}

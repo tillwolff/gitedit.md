@@ -205,12 +205,28 @@ export class DrawioClient {
   /**
    * PNG with the diagram embedded (`xmlpng`, scale {@link DRAWIO_PNG_SCALE}), plus the XML it embeds (all pages). The
    * image shows `page` (default the first page; `pageId` still works) without switching the visible page (FR-DIO-07).
+   * `scale` is the scale draw.io drew it at: smaller than the one asked for when the image would have been over its
+   * 64 megapixel canvas limit (B6).
    */
-  async exportPng(o: DrawioPngExportOptions = {}): Promise<{ png: Uint8Array; xml: string; currentPage?: number }> {
+  async exportPng(o: DrawioPngExportOptions = {}): Promise<{ png: Uint8Array; xml: string; currentPage?: number; scale?: number }> {
     const msg = drawioPngExportRequest(o);
     const e = await this.#export(msg);
     if (e.data === undefined || e.xml === undefined) throw new GitEditError('INTERNAL', 'The diagram editor returned no image.');
-    return { png: pngFromDataUri(e.data), xml: e.xml, ...(e.currentPage !== undefined ? { currentPage: e.currentPage } : {}) };
+    return {
+      png: pngFromDataUri(e.data),
+      xml: e.xml,
+      ...(e.currentPage !== undefined ? { currentPage: e.currentPage } : {}),
+      ...(e.message?.scale !== undefined ? { scale: e.message.scale } : {}),
+    };
+  }
+
+  /**
+   * Switches the editor between light and dark at once (Q-36, F24), through our shim (`webapp/gitedit/ai.js`,
+   * draw.io's `EditorUi.setDarkMode`): the diagram, its undo history and the open page stay as they are. Rejects with
+   * `UNSUPPORTED` when this draw.io cannot (the caller boots an instance with the other theme instead).
+   */
+  async setDark(dark: boolean): Promise<void> {
+    await this.ai('theme', { dark });
   }
 
   /**

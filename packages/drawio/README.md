@@ -151,9 +151,17 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
 - [x] libavoid (LGPL-2.1): `replaceLibavoid` and `WEBAPP_LICENCE_FILES` for the desktop build's `GITEDIT_LIBAVOID`
       and resources/licenses/drawio; check that `js/extensions.min.js` still holds `libavoid.min.js` after a pin update
 - [ ] The visual diagram diff (FR-DIO-10) on `DrawioRenderer`
-- [ ] Keep compressed files compressed (Q-37; today changed pages are written uncompressed, unchanged pages keep their encoding)
-- [ ] PNG size check against the expected bounds (64 MP downscale guard)
-- [ ] Live dark-mode switch through the shim (today the theme applies when the editor opens)
+- [x] Keep compressed files compressed (Q-37, B5): a changed page that was compressed, and a new page of a file whose
+      pages all are, is compressed again (`compressDiagram` of the one-line model); `compressed="true"` stays only
+      while every page is compressed
+- [x] PNG downscale guard (B6): draw.io's answer reports the scale it drew at (lowered over 64 MP), and an image as long
+      as the canvas side limit (16,384 px, Firefox 8,192) was cut too; `pngExportDownscaled`, the render's `downscaled`
+- [x] Live dark-mode switch (Q-36, F24): `DrawioClient.setDark` through the shim's `theme` request
+      (`EditorUi.setDarkMode`), `DrawioEditorPool.setDark` keeps track of the theme an instance shows
+- [x] Export options (FR-DIO-09, F23): `transparent` (SVG `background: 'none'`, PNG `transparent` without a
+      background), SVG `theme` `auto` / `dark`, `border`; the renderer's cache key holds them
+- [x] The image page chosen per file (F22, D-54): `gitedit-image-page` on `mxfile` (`IMAGE_PAGE_ATTR`,
+      `diagramImagePageId`), kept by the normalizer outside the canonical form, set or removed by `imagePageId`
 - [x] Every change written to the file 1 s after draw.io's last autosave (D-36; app side), and changes on disk loaded at
       once with `DrawioClient.merge` (embed action `merge`) without moving the open page (FR-REPO-09). Superseded: the
       editor's recovery drafts and the "changed on disk" prompt (D-28)

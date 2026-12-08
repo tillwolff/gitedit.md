@@ -21,14 +21,16 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- The diagram editor has **Image shows** for diagrams with several pages: choose which page the diagram's picture shows
+  in pages and on GitHub. The choice is saved in the diagram file.
+- `.gitedit/config.yml` can set how diagram pictures are saved: without a background (`transparent`), with colours that
+  follow dark mode on GitHub (`svgTheme: auto`), and with space around the drawing (`border`).
 - Print a page, or export it as a PDF or as one HTML file that opens anywhere, from the page's **⋯** menu. Right-click a
   folder in the page tree to export it with every page in it, with a table of contents. Formulas, diagrams and pictures
   come along inside the file.
-
 - Before you commit, GitEdit.md checks the pages you are committing and tells you what it found, such as "2 broken
   links and 1 possible secret", with **Show problems** to see them. Turn on **Stop commits with a possible secret** in
   **Settings › Checks** to stop such commits for everyone working in the repository.
-
 - GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
@@ -46,10 +48,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- The diagram editor switches between light and dark at once when the app does, instead of on the next open.
+- The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
 - Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
   "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
   a repository answers right away, since GitEdit.md remembers its search index between sessions.
-
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
 
@@ -58,6 +61,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
+  rewrites the whole file.
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
 - An open page now always shows your set-aside changes when they come back soon after they were set aside, for
   example when a merge you started in GitEdit.md is cancelled in another tool. Before, mostly on Windows, the page

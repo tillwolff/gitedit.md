@@ -455,6 +455,9 @@ assets:
 diagrams:
   defaultFormat: drawio.png      # drawio | drawio.svg | drawio.png
   exportPage: 0
+  transparent: false             # images without a background (FR-DIO-09)
+  svgTheme: light                # light | dark | auto (adaptive colours for dark mode readers)
+  border: 0                      # px of empty space around the drawing
 
 markdown:
   bullet: "-"

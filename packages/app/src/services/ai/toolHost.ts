@@ -27,6 +27,7 @@ import {
   applyCellOperations,
   checkModelXml,
   diagramModelPages,
+  diagramImagePageId,
   diagramVersion,
   diffModelCells,
   findDiagramPage,
@@ -815,12 +816,16 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
       const xml = await preparedPage(inputPageFor(input, page), before, null, input);
       const counts = before.diff(xml);
       const next = replaceDiagramPage(file.xml, page.id, xml);
-      const rendered = await env.drawio.render(next, file.format, imagePageOf(svc(), pages.length));
+      // The page chosen for this file's image (F22) when it has one, else the export page.
+      const chosen = diagramImagePageId(file.xml);
+      const chosenIndex = chosen === null ? -1 : pages.findIndex((p) => p.id === chosen);
+      const imagePage = chosenIndex >= 0 ? chosenIndex : imagePageOf(svc(), pages.length);
+      const rendered = await env.drawio.render(next, file.format, imagePage);
       const saved = await svc().diagrams.save({
         path,
         xml: rendered.xml,
         ...(rendered.image !== undefined ? { image: rendered.image } : {}),
-        imagePage: imagePageOf(svc(), pages.length),
+        imagePage,
         expectOid: file.oid,
       });
       // The version of the file as written (saving normalizes it), so the next edit can pass it; when the file changed

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GitEditError } from '@gitedit/platform';
 import { DrawioEditorPool, type DrawioClientState, type DrawioEditorPoolClient } from '../src/dom/index';
 
 /**
@@ -67,6 +68,8 @@ interface FakeClient extends DrawioEditorPoolClient {
   readonly url: string;
   state: DrawioClientState;
   disposed: boolean;
+  /** Themes the instance was switched to (F24). */
+  switched: boolean[];
 }
 
 function setup(o: { movable?: boolean; maxUses?: number } = {}) {
@@ -84,6 +87,11 @@ function setup(o: { movable?: boolean; maxUses?: number } = {}) {
         iframe: iframe as unknown as HTMLIFrameElement,
         state: 'idle',
         disposed: false,
+        switched: [],
+        setDark: async (dark) => {
+          await Promise.resolve();
+          c.switched.push(dark);
+        },
         dispose: () => {
           c.disposed = true;
           c.state = 'disposed';
@@ -209,5 +217,30 @@ describe('DrawioEditorPool: the warm editor instance (IMPLEMENTATION 3.9 "Lifecy
     expect(c.disposed).toBe(true);
     expect(pool.warm).toBe(false);
     expect(pool.acquire(slot() as unknown as HTMLElement, { dark: false })).toBe(created[1]);
+  });
+  it('switches an open editor between light and dark at once, and the next open with that theme takes it (F24, Q-36)', async () => {
+    const { pool, created, slot } = setup();
+    const c = pool.acquire(slot() as unknown as HTMLElement, { dark: false });
+    // Back and forth quickly: the switches run in order and end with the last theme asked for.
+    const a = pool.setDark(c, true);
+    const b = pool.setDark(c, false);
+    const d = pool.setDark(c, true);
+    await Promise.all([a, b, d]);
+    expect(c.switched).toEqual([true, false, true]);
+    await pool.setDark(c, true); // already dark: nothing is sent
+    expect(c.switched).toEqual([true, false, true]);
+    pool.release(c);
+    expect(pool.acquire(slot() as unknown as HTMLElement, { dark: true })).toBe(c);
+    expect(created).toHaveLength(1);
+  });
+
+  it('keeps the theme when the instance cannot switch: the next open with the other theme boots a new one', async () => {
+    const { pool, created, slot } = setup();
+    const c = pool.acquire(slot() as unknown as HTMLElement, { dark: false });
+    c.setDark = () => Promise.reject(new GitEditError('UNSUPPORTED', 'no'));
+    await expect(pool.setDark(c, true)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    pool.release(c);
+    expect(pool.acquire(slot() as unknown as HTMLElement, { dark: true })).not.toBe(c);
+    expect(created).toHaveLength(2);
   });
 });

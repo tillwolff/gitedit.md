@@ -5,7 +5,7 @@ import type { RenderResult } from '@gitedit/render';
 import { ServicesProvider } from '../services/context';
 import { createMockServices } from '../services/mock/index';
 import { SAMPLE_XML } from '../services/mock/diagrams';
-import type { DiagramRendererLike } from '../services/diagramRendering';
+import type { DiagramImageOptions, DiagramRendererLike } from '../services/diagramRendering';
 import { conversionFormat, convertedFileName, createDiagramRendering } from '../services/diagramRendering';
 import type { AppServices } from '../services/types';
 import { parseLocation } from '../router';
@@ -186,6 +186,36 @@ describe('DiagramService: previews and conversion (FR-DIO-06)', () => {
     expect(rendered.at(-1)).toContain('value="v2"');
     // One read per run: v0, v1 (the hold let go), v2 (the one that waited).
     expect(reads).toEqual(['v0', 'v1', 'v2']);
+  });
+
+  it('stores images with the repo’s export options: transparent, SVG theme and border; PNGs stay light (FR-DIO-09)', async () => {
+    const seen: [string, unknown][] = [];
+    const renderer: DiagramRendererLike = {
+      renderSvg: async (xml, o) => (seen.push(['svg', o]), { svg: RENDERED_SVG, xml }),
+      renderPng: async (xml, o) => (seen.push(['png', o]), { png: new Uint8Array([0x89]), xml }),
+      dispose: () => {},
+    };
+    let options: DiagramImageOptions = { transparent: true, svgTheme: 'auto', border: 8 };
+    const rendering = createDiagramRendering({
+      editorBase: '/__drawio/31.5.3/',
+      read: async () => ({ xml: SAMPLE_XML, oid: 'v0' }),
+      createRenderer: () => renderer,
+      imageOptions: () => options,
+    });
+    await rendering.writeImage(SAMPLE_XML, 'drawio.svg', 0);
+    await rendering.writeImage(SAMPLE_XML, 'drawio.png', 1);
+    await rendering.renderImage(SAMPLE_XML, 'drawio.svg');
+    // Previews in the app are not stored images: draw.io's defaults.
+    await rendering.renderSvg(SAMPLE_XML);
+    options = { transparent: false, svgTheme: 'light', border: 0 };
+    await rendering.writeImage(SAMPLE_XML, 'drawio.svg', 0);
+    expect(seen).toEqual([
+      ['svg', { transparent: true, border: 8, theme: 'auto', page: 0, cache: false }],
+      ['png', { transparent: true, border: 8, page: 1, scale: 1, cache: false }],
+      ['svg', { transparent: true, border: 8, theme: 'auto' }],
+      ['svg', {}],
+      ['svg', { page: 0, cache: false }],
+    ]);
   });
 
   it('converts to the default image format with the links in pages, and Undo brings the plain file back', async () => {

@@ -8,6 +8,7 @@ import {
   convertedFileName,
   createDiagramRendering,
   isPlainDiagramPath,
+  withChosenPage,
   writeImageFields,
   type DiagramRendererLike,
 } from '../diagramRendering';
@@ -153,9 +154,17 @@ export function createMockDiagrams(o: {
           if (!(err instanceof GitEditError) || err.code !== 'NOT_FOUND') throw err;
         }
         const current = baseline ? await gitBlobOid(baseline) : null;
-        const image = await writeImageFields(rendering, format, request.xml, request, exportPage());
-        const out = await normalizeDiagramSave({ format, path: request.path, baseline, xml: request.xml, ...image });
-        if (!out.bytes && current !== null) return { oid: current, unchanged: true };
+        const image = await writeImageFields(rendering, format, request.xml, withChosenPage(request), exportPage());
+        const out = await normalizeDiagramSave({
+          format,
+          path: request.path,
+          baseline,
+          xml: request.xml,
+          ...image.fields,
+          ...(request.imagePageId !== undefined ? { imagePageId: request.imagePageId } : {}),
+        });
+        const downscaled = image.downscaled ? { imageDownscaled: true as const } : {};
+        if (!out.bytes && current !== null) return { oid: current, unchanged: true, ...downscaled };
         if (current !== request.expectOid)
           throw new GitEditError(
             'CONFLICT',
@@ -167,12 +176,12 @@ export function createMockDiagrams(o: {
         const oid = await gitBlobOid(out.bytes);
         versions.files([request.path], oid.slice(0, 12));
         o.written?.(request.path, current !== null);
-        return { oid, unchanged: false };
+        return { oid, unchanged: false, ...downscaled };
       }),
     create: (request) =>
       o.call('diagrams.create', async () => {
         const image = await writeImageFields(rendering, request.format, request.xml, request, exportPage());
-        const out = await normalizeDiagramSave({ format: request.format, path: `${request.page}#diagram`, baseline: null, xml: request.xml, ...image });
+        const out = await normalizeDiagramSave({ format: request.format, path: `${request.page}#diagram`, baseline: null, xml: request.xml, ...image.fields });
         const ws = o.workspace();
         const plan = await ws.plan({
           kind: 'insertAsset',
@@ -201,7 +210,7 @@ export function createMockDiagrams(o: {
         const format = diagramFormatOf(request.path);
         if (!format) throw new GitEditError('INVALID_ARGUMENT', `"${request.path}" is not a draw.io diagram file name.`);
         const image = await writeImageFields(rendering, format, request.xml, request, exportPage());
-        const bytes = await encode(format, request.path, request.xml, image.image, image.imagePage);
+        const bytes = await encode(format, request.path, request.xml, image.fields.image, image.fields.imagePage);
         const slash = request.path.lastIndexOf('/');
         const ws = o.workspace();
         const plan = await ws.plan({ kind: 'createFile', folder: request.path.slice(0, Math.max(0, slash)), fileName: request.path.slice(slash + 1), bytes });

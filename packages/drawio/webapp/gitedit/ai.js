@@ -15,7 +15,8 @@
  *   (normalizeCells), then labelPerimeter and the edge label gap and placement. Best effort, as drawio-mcp's: a page it
  *   cannot prepare comes back as the agent wrote it;
  * - shapes: an index of the sidebar libraries with their exact styles; reference: the bundled AI references;
- * - view: a push message when the page shown or the selection changes (the chat's context chips).
+ * - view: a push message when the page shown or the selection changes (the chat's context chips);
+ * - theme: switches the editor between light and dark at once (Q-36), with draw.io's own EditorUi.setDarkMode.
  *
  * Messages are plain objects { gitedit: 1, id, type, ... } from the parent window only (draw.io ignores non-string
  * messages); answers go to the parent's origin as { gitedit: 1, id, ok, result | error: { code, message } }. Every
@@ -181,6 +182,18 @@
 
   // --- requests -------------------------------------------------------------------------------------------------------
   var HANDLERS = {
+    // Light or dark at once (Q-36, F24): draw.io's own switch (the contrast button), not persisted in its settings. The
+    // diagram, its undo history and the open page stay; UNSUPPORTED where draw.io cannot switch (no light-dark()).
+    theme: function (data) {
+      var u = ui();
+      need(u, 'setDarkMode');
+      var dark = data.dark === true;
+      var Ed = window.Editor;
+      if (!Ed || typeof Ed.isDarkMode !== 'function') throw err('UNSUPPORTED', 'This version of draw.io has no dark mode.');
+      if (Ed.isDarkMode() !== dark) u.setDarkMode(dark);
+      if (Ed.isDarkMode() !== dark) throw err('UNSUPPORTED', 'draw.io cannot switch between light and dark here.');
+      return { dark: dark };
+    },
     hello: function () {
       var u = ge.ui;
       return {

@@ -231,9 +231,7 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 ## Deferred (not part of the MVP)
 
 - Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
-- draw.io beyond the first version (D-27): picking a page by index in the UI, a cell-level merge of a diagram change
-  not yet written with a newer version on disk (today the disk version wins, D-36), export options and the visual
-  diagram diff (FR-DIO-09, 10)
+- draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
 - GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
   compare URL (`githubCompareUrl`)
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
