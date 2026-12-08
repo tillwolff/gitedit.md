@@ -32,6 +32,12 @@ How to keep it (CLAUDE.md "Release notes"):
 - Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
   "Geburtag" (Geburtstag) or "Autobahnrastätte" (Autobahnraststätte).
 - Spelling suggestions for long misspelled German compound words appear faster.
+- Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
+  are, instead of outlining the whole block.
+
+### Fixed
+
+- Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
 
 ## 0.14.0 (2026-12-07)
 

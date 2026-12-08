@@ -518,6 +518,40 @@ describe('fixes (FR-CHECK-08, FR-CHECK-09)', () => {
     await h.services.workspace.undo(toasts.filter((n) => n.action?.kind === 'undo-edit').at(-1)!.action!.targetId);
     expect(h.host.fs.readText(SETUP)).toBe('# Setup\n\nRun the installer from github.\n');
     await eventually(() => expect(svc(h).state.get().stale).toBe(true));
+    // The undone fix's problem is listed again (B8).
+    await eventually(() => expect(listed(h, SETUP).map((v) => `${v.id} ${v.status} ${v.from}`)).toEqual([`${github.id} open ${github.from - 4}`]));
+    expect(h.errors).toEqual([]);
+  });
+
+  it('open page: an undo of a fix lists the problem again where it was, a redo removes it again (B8)', async () => {
+    const h = await open();
+    await runAll(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    const teh = one(h, DEPLOY, 'spelling/misspelled', 'teh');
+    await svc(h).applyFix(teh.id, 0);
+    const fixed = bufferOf(h, DEPLOY);
+    const word = fixed.slice(teh.from, teh.to + fixed.length - DEPLOY_MD.length);
+    expect(fixed).toBe(DEPLOY_MD.replace(' teh ', ` ${word} `));
+    expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false);
+    // What the editor's undo and redo send.
+    const undo = () => type(s, fixed, { from: teh.from, to: teh.from + word.length, insert: 'teh' });
+    const redo = () => type(s, DEPLOY_MD, { from: teh.from, to: teh.to, insert: word });
+    undo();
+    await eventually(() =>
+      expect(listed(h, DEPLOY).find((v) => v.id === teh.id)).toMatchObject({ status: 'open', from: teh.from, to: teh.to, line: teh.line }),
+    );
+    anchoredIn(listed(h, DEPLOY), DEPLOY_MD);
+    redo();
+    await eventually(() => expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false));
+    // Gone, not outdated: the other problems are all open.
+    expect(listed(h, DEPLOY).every((v) => v.status === 'open')).toBe(true);
+    anchoredIn(listed(h, DEPLOY), fixed);
+    undo();
+    await eventually(() => expect(listed(h, DEPLOY).find((v) => v.id === teh.id)?.status).toBe('open'));
+    // Its fix applies again.
+    await svc(h).applyFix(teh.id, 0);
+    expect(bufferOf(h, DEPLOY)).toBe(fixed);
+    expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false);
     expect(h.errors).toEqual([]);
   });
 
