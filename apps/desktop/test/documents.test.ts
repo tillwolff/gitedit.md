@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
     },
   },
   session: {},
-  BrowserWindow: class {},
+  BrowserWindow: vi.fn(),
 }));
 
 const DOC = { html: '<!DOCTYPE html>\n<html><body><p>Hello</p></body></html>', title: 'Hello', remoteImages: false };
