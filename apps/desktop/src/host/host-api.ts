@@ -759,11 +759,12 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       return NO_HANDED;
     });
     for (const id of handedNote.pending) handedEarlier.add(id);
+    // Unreadable (a damaged note reads as none): kept in memory only, so this run's writes do not drop the others'.
     const noted = await readStashConflicts(hostData).catch((err: unknown) => {
       log('the noted conflicts of put-back changes could not be read; every marker line in them counts', err);
-      return new Map<string, StashConflictMarker>();
+      return null;
     });
-    stashConflicts = storedStashConflicts(hostData, noted, log);
+    stashConflicts = storedStashConflicts(noted ? hostData : null, noted ?? new Map<string, StashConflictMarker>(), log);
     bundledGit = await findBundledGit(o.bundledGitDir, os, log);
     if (o.askpass !== false && o.askpass) {
       try {
@@ -984,6 +985,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
           log(`git-dir watcher for ${dir} failed; changes are detected on refresh only`, err);
         }
       }
+      // A note of conflicts put back is dropped once none is left (sorted out in a terminal while the app was closed): ask.
+      if (stashConflicts.get(location.gitDir)) void repo.conflicts().catch(() => {});
       repos.set(id, entry);
       return entry;
     })();

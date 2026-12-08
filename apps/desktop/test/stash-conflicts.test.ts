@@ -4,7 +4,7 @@ import type { StashConflictMarker } from '@gitedit/git';
 import { createJsonAppDataStore } from '@gitedit/platform-node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_ENTRIES, MAX_REPOS, STASH_CONFLICTS_KEY, readStashConflicts, storedStashConflicts } from '../src/host/stash-conflicts';
-import { connect, connectMain, git, isolateGit, makeCore, tempDir } from './helpers';
+import { connect, connectMain, git, isolateGit, makeCore, tempDir, waitFor } from './helpers';
 
 /**
  * The conflicts GitEdit's own `stash apply` left keep git's labels on their markers after a restart (B4, FR-GIT-07):
@@ -51,7 +51,7 @@ describe('the noted conflicts of put-back changes (B4)', () => {
     expect(await store.get(STASH_CONFLICTS_KEY)).toBeUndefined();
   });
 
-  it('keeps the newest repositories and leaves a stash apply with too many conflicts for this run only', async () => {
+  it('notes the newest repositories, keeps them all in memory, and a stash apply with too many conflicts for this run only', async () => {
     const store = createJsonAppDataStore(abs('store-2'));
     const records = storedStashConflicts(store, new Map(), () => {});
     for (let i = 0; i <= MAX_REPOS; i++) records.set(abs(`r${i}/.git`), marker(key(`${i}.md`)));
@@ -61,12 +61,38 @@ describe('the noted conflicts of put-back changes (B4)', () => {
     records.set(abs('huge/.git'), huge);
     await records.flush();
     expect(records.get(abs('huge/.git'))).toBe(huge);
-    expect(records.get(abs('r0/.git'))).toBeUndefined();
-    expect(records.get(abs('r2/.git'))).toBeUndefined();
+    expect(records.get(abs('r0/.git'))).toBeDefined();
     const read = await readStashConflicts(store);
-    expect(read.size).toBe(MAX_REPOS - 1);
+    expect(read.size).toBe(MAX_REPOS);
     expect([...read.keys()].at(-1)).toBe(abs('r1/.git'));
-    expect([...read.keys()][0]).toBe(abs('r3/.git'));
+    expect([...read.keys()][0]).toBe(abs('r2/.git'));
+    expect(read.has(abs('huge/.git'))).toBe(false);
+  });
+
+  it('writes nothing without a store (the note could not be read), and waits for writes queued while it flushes', async () => {
+    const memoryOnly = storedStashConflicts(null, new Map([[abs('x/.git'), marker(key('x.md'))]]), () => {});
+    memoryOnly.set(abs('a/.git'), marker(key('a.md')));
+    memoryOnly.delete(abs('x/.git'));
+    await memoryOnly.flush();
+    expect(memoryOnly.get(abs('a/.git'))).toBeDefined();
+    expect(memoryOnly.get(abs('x/.git'))).toBeUndefined();
+
+    const written: unknown[] = [];
+    let records: ReturnType<typeof storedStashConflicts> | null = null;
+    records = storedStashConflicts(
+      {
+        async set(_key, value) {
+          written.push(value);
+          // A change made while the first write runs (a pull that ended during the quit).
+          if (written.length === 1) records!.set(abs('b/.git'), marker(key('b.md')));
+        },
+      },
+      new Map(),
+      () => {},
+    );
+    records.set(abs('a/.git'), marker(key('a.md')));
+    await records.flush();
+    expect(written).toHaveLength(2);
   });
 
   it('reads a missing or malformed note as none, and leaves unusable records and entries out', async () => {
@@ -153,13 +179,15 @@ describe('the noted conflicts of put-back changes (B4)', () => {
     // Regression: the labels were kept in memory only, so after a restart every marker line in the page counted.
     const second = await start();
     expect((await second.ui.remote.gitConflicts(second.repoId)).map((c) => [c.path, c.markerLabels])).toEqual([['a.md', labels]]);
-    // Sorted out in a terminal while the app was closed: the record is dropped once no conflict is left.
+    // Sorted out in a terminal while the app was closed: opening the repository drops the record, no other call needed.
     await second.stop();
     git(repo, ['checkout', '--theirs', '--', 'a.md']);
     git(repo, ['add', 'a.md']);
+    const noted = () => readStashConflicts(createJsonAppDataStore(join(userData, 'host-data')));
+    expect((await noted()).size).toBe(1);
     const third = await start();
-    expect(await third.ui.remote.gitConflicts(third.repoId)).toEqual([]);
+    await waitFor(async () => (await noted()).size === 0);
     await third.stop();
-    expect((await readStashConflicts(createJsonAppDataStore(join(userData, 'host-data')))).size).toBe(0);
+    expect((await noted()).size).toBe(0);
   }, 60_000);
 });

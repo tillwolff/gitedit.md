@@ -126,7 +126,8 @@ export interface OperationMarker {
  * FR-GIT-04), whose markers git labels {@link STASH_MARKER_LABELS}; kept in {@link StashConflictRecords} (in memory,
  * or by the desktop host in its data folder, B4). An entry counts only while the file has the stages recorded
  * (`conflictKey`, the path and both sides' blobs), so a later conflict at the same path that another tool left (`merge
- * --squash`, `checkout -m`) is not taken for it, also when the record outlived a restart.
+ * --squash`, `checkout -m`) is not taken for it. (`checkout -m` on a file of that same conflict writes markers with
+ * other labels over the same blobs: those are taken for the page's text, also before the host kept the records.)
  */
 export interface StashConflictMarker {
   readonly entries: ReadonlySet<string>;

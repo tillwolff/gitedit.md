@@ -10,14 +10,17 @@ import type { AppDataStore } from '@gitedit/platform';
  * shows markers as an example (a code block about conflicts) conflicted after a restart.
  *
  * Each record is a git dir and the conflicts' keys (path and both sides' blobs, `CliRepo`'s `conflictKey`): a key only
- * counts while the index has that conflict, so a record that outlived its conflicts (sorted out in a terminal while the
- * app was closed) never labels another one. `CliRepo.conflicts` drops a repository's record once it has no conflicts.
+ * counts while the index has a conflict with that path and those blobs, so a later conflict another tool left in the
+ * page is not taken for it. `CliRepo.conflicts` drops a repository's record once it has no conflicts, and the host asks
+ * it when it opens a repository that has one, so a record whose conflicts were sorted out in a terminal while the app
+ * was closed is dropped then. (One case stays as it was before this note: `git checkout -m` on a file of that conflict
+ * writes its markers again with other labels, the same blobs, which the app then takes for the page's own text.)
  */
 export const STASH_CONFLICTS_KEY = 'git-stash-conflicts';
 
-/** At most this many repositories are noted (the oldest go first); a repository left out counts every marker line, as before. */
+/** At most this many repositories are noted (the oldest are left out); after a restart, one left out counts every marker line, as before. */
 export const MAX_REPOS = 64;
-/** At most this many conflicts per repository are noted; a stash apply that left more is kept for this run only. */
+/** At most this many conflicts per repository are noted; a stash apply that left more is kept in memory for this run only. */
 export const MAX_ENTRIES = 10_000;
 
 /** One conflict's key: a path (no NUL), then the blob ids of both sides (hex, empty for a missing side). */
@@ -54,18 +57,21 @@ export interface StoredStashConflicts extends StashConflictRecords {
 
 /**
  * Records kept in memory (`initial`, from {@link readStashConflicts}) and written to `store` after every change, in
- * order; a write that fails is logged and the records stay in memory for this run.
+ * order: the newest {@link MAX_REPOS} that have at most {@link MAX_ENTRIES} conflicts (memory keeps them all for this
+ * run). A write that fails is logged and the records stay in memory for this run. `store` `null` (the note could not be
+ * read, so a write would drop the other repositories' records) keeps them in memory only.
  */
 export function storedStashConflicts(
-  store: Pick<AppDataStore, 'set'>,
+  store: Pick<AppDataStore, 'set'> | null,
   initial: Map<string, StashConflictMarker>,
   log: (message: string, err?: unknown) => void,
 ): StoredStashConflicts {
   const records = new Map(initial);
   let writing: Promise<void> = Promise.resolve();
   const save = () => {
+    if (!store) return;
     // One with more conflicts than that stays in memory only: after a restart every marker line in them counts.
-    const kept = [...records].filter(([, m]) => m.entries.size <= MAX_ENTRIES);
+    const kept = [...records].filter(([, m]) => m.entries.size <= MAX_ENTRIES).slice(-MAX_REPOS);
     const value = kept.length === 0 ? undefined : { records: kept.map(([gitDir, m]): StoredRecord => ({ gitDir, entries: [...m.entries] })) };
     writing = writing
       .then(() => store.set(STASH_CONFLICTS_KEY, value))
@@ -74,18 +80,20 @@ export function storedStashConflicts(
   return {
     get: (gitDir) => records.get(gitDir),
     set(gitDir, marker) {
-      // The newest last, so the oldest go first.
+      // The newest last: the note keeps the newest.
       records.delete(gitDir);
       records.set(gitDir, marker);
-      for (const oldest of records.keys()) {
-        if (records.size <= MAX_REPOS) break;
-        records.delete(oldest);
-      }
       save();
     },
     delete(gitDir) {
       if (records.delete(gitDir)) save();
     },
-    flush: () => writing,
+    async flush() {
+      // Also the writes of changes made while waiting (a pull that ended meanwhile).
+      for (let last: Promise<void> | null = null; last !== writing;) {
+        last = writing;
+        await last;
+      }
+    },
   };
 }

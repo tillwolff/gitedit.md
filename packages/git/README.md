@@ -298,8 +298,10 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [x] The `conflict-marker-size` attribute: `conflictMarkerSizes` (`git check-attr`, cached), `conflictMarkerSize`, `mergeTree` hunks in that length
 - [x] Bundled dugite-native fallback (Q-02, F6): `bundledGit`, `bundledGitLayout`; the desktop app ships it in `resources/git`
 - [x] Keep the `StashConflictMarker` records across restarts (B4): `stashConflicts` takes a `StashConflictRecords`
-      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`). A merge or a pull's
-      rebase GitEdit started stays `startedByGitEdit` after a restart through the app's own merge record (`setMergeOwned`).
+      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`).
+- [ ] Persist the `OperationMarker`s (today engine memory only). After a restart the app's own merge record
+      (`setMergeOwned`) still makes a merge or a pull's rebase GitEdit started count as `startedByGitEdit`, but the merge's
+      theirs label comes from `MERGE_MSG` (or the incoming commit's branch) instead of the marker.
 - [x] Keep a staged page staged at its new path when the pull moved it (pages, folders, new pages, moves; every pull
       strategy and a stopped pull finished or cancelled)
 - [ ] Consent flows for `safe.directory` / `git lfs install --local` (Q-19; errors are typed, the config writes are
