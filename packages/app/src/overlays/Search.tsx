@@ -26,7 +26,8 @@ const LIMIT = 50;
  * the text of every page in the docs root. The caret stays in the field (ARIA combobox), ↑/↓ move the active hit, ↵
  * opens the page at the section of its snippet, Esc or a scrim click closes. Filters under the field narrow by folder,
  * front matter tag and status; with an empty query, a filter lists every page it matches. Query syntax (words match
- * as prefixes, `"…"` phrases, `-word` excludes) is the index's, see `search.fullText`.
+ * as prefixes, other word forms and small typos, F36; `"…"` phrases, `-word` excludes) is the index's, see
+ * `search.fullText`.
  */
 export function Search({ currentPage, currentMode, initialQuery = '', onClose }: SearchProps) {
   const services = useServices();

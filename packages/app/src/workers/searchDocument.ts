@@ -6,7 +6,8 @@ import type { Nodes } from 'mdast';
  * A page as the full-text index sees it (FR-SRCH-01, D-32): the plain text of every block (front matter, link
  * targets, HTML tags, Mermaid sources and Markdown syntax dropped; code kept, people search for commands), one block
  * per line, the headings with their github-slugger anchors (so a hit opens the page at its section), front matter
- * `tags` and `status`, and the title as the page tree computes it. Shared by the workspace worker and the mock services.
+ * `tags`, `status` and `lang` / `language` (which stemmer groups the page's word forms, F36), and the title as the page
+ * tree computes it. Shared by the workspace worker and the mock services.
  */
 export function searchDocument(
   path: string,
@@ -65,7 +66,16 @@ export function searchDocument(
     headings,
     tags: tagsOf(data?.['tags']),
     status: typeof data?.['status'] === 'string' ? data['status'] : null,
+    lang: langOf(data?.['lang'] ?? data?.['language']),
   };
+}
+
+/** Front matter `lang` / `language`: a tag or a list of tags (as Checks reads it, FR-CHECK-14); `null` when unset. */
+function langOf(v: unknown): string | string[] | null {
+  if (typeof v === 'string') return v.trim() === '' ? null : v.trim();
+  if (!Array.isArray(v)) return null;
+  const tags = v.filter((x): x is string => typeof x === 'string' && x.trim() !== '').map((x) => x.trim());
+  return tags.length > 0 ? tags : null;
 }
 
 /** A GitHub alert's marker line (`> [!NOTE]`): syntax, not text. */
