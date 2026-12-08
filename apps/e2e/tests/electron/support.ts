@@ -79,7 +79,10 @@ export async function launch(
   };
   const manifest = await fixture.createFixture(join(tmp, 'fx'), { quiet: true, force: true, state });
   const repo = manifest.layout.repo;
-  const gitIn = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...env, LANGUAGE: 'C', LC_ALL: 'C' } });
+  // The tests' git only looks: like GitEdit's own reads it takes no optional lock. A `git status` polled while the app
+  // puts set-aside work back otherwise holds index.lock as git's `stash apply` unstages it, which leaves the work staged.
+  const gitIn = (cwd: string, ...args: string[]) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...env, GIT_OPTIONAL_LOCKS: '0', LANGUAGE: 'C', LC_ALL: 'C' } });
   if (o.removeConfig) {
     gitIn(repo, 'rm', '-q', '-r', '--cached', '.gitedit');
     rmSync(join(repo, '.gitedit'), { recursive: true, force: true });
