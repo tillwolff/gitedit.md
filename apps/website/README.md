@@ -217,7 +217,7 @@ Runtime variables of the container (never in the image), set on Railway as refer
 `pnpm e2e:website` (T20, NFR-11; part of `pnpm test:all` and so of every release check) runs
 `apps/e2e/tests/website/smoke.spec.ts` with `apps/e2e/website.config.ts`: it builds the site into `apps/e2e/out/website`
 with a sample bucket manifest (Windows published, macOS and Linux not) and serves it with `vite preview` on
-http://127.0.0.1:5329 (`GITEDIT_WEBSITE_PORT` picks another), which sends nginx.conf's security headers, CSP and Trusted
+a free port (`GITEDIT_WEBSITE_PORT` sets one), which sends nginx.conf's security headers, CSP and Trusted
 Types included, and the 404 page for unknown paths. Every run builds afresh and never reuses a running server. In
 Chromium it checks:
 
@@ -225,9 +225,9 @@ Chromium it checks:
   (a CSP violation is a console error), and an unknown path gets the 404 page with status 404;
 - axe finds no WCAG 2.0 to 2.2 A or AA violation, in light and dark and at phone width (360px), where no page scrolls
   sideways; the skip link is the first tab stop and moves the keyboard into the content;
-- the bundled Geist and Geist Mono fonts are used and come from `/assets/` (only the Latin subsets);
-- every link to the site's own pages answers 200 and every anchor has its target (`/download/` and `/updates/` are
-  nginx-only and left out);
+- the bundled Geist and Geist Mono fonts are used and come from `/assets/`;
+- every link to the site's own pages answers 200 and every anchor, on the same page or another, has its target
+  (`/download/` and `/updates/` are nginx-only and left out);
 - the download buttons point at a Windows visitor's build and say "Coming soon" otherwise, and lead to the download
   list without JavaScript.
 
@@ -270,7 +270,7 @@ Railway builds.
   (nginx clears its workers' environment otherwise); `nginx.conf` imports `nginx/download.js` on the QuickJS engine
   (`js_engine qjs`; the classic njs engine rejects the module's syntax). Check changes to the module in the built
   image too: Vitest runs it under Node.
-- Security headers: a strict CSP (`default-src 'none'`, only `'self'` scripts, styles and images, no inline code,
+- Security headers: a strict CSP (`default-src 'none'`, only `'self'` scripts, styles, fonts and images, no inline code,
   `frame-ancestors 'none'`, Trusted Types required with no policy allowed), `nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy`, `Permissions-Policy`, COOP, CORP and HSTS (one year; browsers ignore it over plain HTTP, so local
   runs are unaffected). Keep the CSP in sync when the page gains a resource type (Vite inlining is off,

@@ -10,7 +10,8 @@ if (process.env['GITEDIT_E2E_SHOW'] !== '1') process.env['GITEDIT_TEST_HIDDEN_WI
  * - `web`: the shared app in Chromium against dev:web (mock services) on the fixed port 5317.
  * - `electron`: launches the built desktop app (`pnpm --filter @gitedit/desktop build` first; `pnpm e2e` does it): the smoke
  *   and host checks, and the flow suites on fresh `tools/fixture-repo` repositories (screenshots in `out/screens/`).
- * Later: electron-{win,mac,linux} on CI, firefox/webkit for the web shell, axe checks, performance budgets.
+ * The website has its own config and suite: `website.config.ts` (`pnpm e2e:website`, with axe checks).
+ * Later: electron-{win,mac,linux} on CI, firefox/webkit for the web shell, axe checks of the app, performance budgets.
  */
 export default defineConfig({
   testDir: 'tests',

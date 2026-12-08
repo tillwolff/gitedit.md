@@ -41,7 +41,7 @@ Settings > Git, Settings > AI, images from other websites and a slow disk.**
 The website (`apps/website`) has its own config, `website.config.ts` (`pnpm e2e:website`, T20): `tests/website/smoke.spec.ts`
 checks the built site under nginx.conf's CSP, with axe (`@axe-core/playwright`, WCAG 2.2 AA) in light, dark and at
 phone width, its fonts, links, download buttons and the pages without JavaScript; see the website README's
-"Smoke test". It builds the site afresh on port 5329 (`GITEDIT_WEBSITE_PORT`) and is not part of `pnpm e2e`.
+"Smoke test". It builds the site afresh and serves it on a free port (`GITEDIT_WEBSITE_PORT` sets one) and is not part of `pnpm e2e`.
 
 The Playwright config (`playwright.config.ts`) starts dev:web automatically for the `web` project
 (`reuseExistingServer: true`, so a running `pnpm dev:web` is reused; `GITEDIT_WEB_PORT` picks another port than 5317,

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import { DOWNLOAD_IDS, isDownloadId, type DownloadId } from './src/platform';
@@ -330,7 +330,8 @@ function previewLikeNginxPlugin(): Plugin {
           } catch {
             path = '';
           }
-          if (path.startsWith(distDir) && existsSync(path)) return next();
+          const inside = relative(distDir, path);
+          if (path !== '' && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(path)) return next();
           response.statusCode = 404;
           response.setHeader('Content-Type', 'text/html; charset=utf-8');
           response.end(readFileSync(resolve(distDir, '404.html')));

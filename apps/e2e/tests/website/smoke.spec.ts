@@ -67,7 +67,7 @@ for (const { path, title } of PAGES) {
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme });
         await page.goto(path);
-        await page.evaluate(() => document.fonts.ready);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
         expect({ colorScheme, violations: await axeViolations(page) }).toEqual({ colorScheme, violations: [] });
       }
     });
@@ -75,7 +75,7 @@ for (const { path, title } of PAGES) {
     test('fits a phone without scrolling sideways and passes axe there', async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 780 });
       await page.goto(path);
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       expect(await axeViolations(page)).toEqual([]);
     });
@@ -102,13 +102,14 @@ test('uses the bundled Geist and Geist Mono fonts (T19)', async ({ page }) => {
   });
   // The release notes have code (Geist Mono) next to the text (Geist).
   await page.goto('/release-notes');
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const loaded = await page.evaluate(() => [...document.fonts].filter((face) => face.status === 'loaded').map((face) => face.family.replaceAll('"', '')));
   expect(new Set(loaded)).toEqual(new Set(['Geist Variable', 'Geist Mono Variable']));
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/^"Geist Variable"/);
-  // Served by the site itself (content-hashed under /assets/), only the subsets an English page needs.
-  expect(fonts.length).toBeGreaterThan(0);
-  for (const font of fonts) expect(font).toMatch(/^\/assets\/geist(-mono)?-latin-wght-normal-[\w-]+\.woff2$/);
+  // Served by the site itself (content-hashed under /assets/). Which other subsets load depends on the characters of
+  // the release notes, so only the Latin ones are required.
+  for (const font of fonts) expect(font).toMatch(/^\/assets\/geist(-mono)?-[a-z0-9-]+-wght-normal-[\w-]+\.woff2$/);
+  for (const family of ['geist', 'geist-mono']) expect(fonts.some((font) => font.startsWith(`/assets/${family}-latin-wght-normal-`))).toBe(true);
 });
 
 test('answers an unknown address with the 404 page', async ({ page }) => {
@@ -123,26 +124,30 @@ test('answers an unknown address with the 404 page', async ({ page }) => {
 
 test('links only to pages and anchors that exist', async ({ page, request }) => {
   const origin = new URL(test.info().project.use.baseURL!).origin;
-  const targets = new Set<string>();
+  /** Every link to the site's own pages: the address it names, and the page it was found on. */
+  const links: { readonly from: string; readonly url: URL }[] = [];
+  /** The ids on each page visited, by the address the page was served at. */
+  const ids = new Map<string, Set<string>>();
   for (const { path } of [...PAGES, { path: '/404.html' }]) {
     await page.goto(path);
-    const links = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
-    for (const link of links) {
-      const url = new URL(link);
-      if (url.origin !== origin || NGINX_ONLY.test(url.pathname)) continue;
-      if (url.hash !== '' && url.pathname === new URL(page.url()).pathname) {
-        // An anchor on this page: its target exists.
-        expect({ path, link: url.hash, found: await page.locator(`[id="${decodeURIComponent(url.hash.slice(1))}"]`).count() }).toEqual({
-          path,
-          link: url.hash,
-          found: 1,
-        });
-      } else targets.add(url.pathname);
+    ids.set(new URL(page.url()).pathname, new Set(await page.locator('[id]').evaluateAll((elements) => elements.map((element) => element.id))));
+    const hrefs = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => (anchor as HTMLAnchorElement).href));
+    for (const href of hrefs) {
+      const url = new URL(href);
+      if (url.origin === origin && !NGINX_ONLY.test(url.pathname)) links.push({ from: path, url });
     }
   }
   // The header and footer link every page.
+  const targets = new Set(links.map(({ url }) => url.pathname));
   expect([...targets]).toEqual(expect.arrayContaining(PAGES.map(({ path }) => path)));
   for (const target of targets) expect({ target, status: (await request.get(target)).status() }).toEqual({ target, status: 200 });
+  // Every anchor, on the same page or another one (`/#download`, `/release-notes#v0.9.0`), has its target.
+  for (const { from, url } of links) {
+    if (url.hash === '') continue;
+    const link = `${url.pathname}${url.hash}`;
+    const found = ids.get(url.pathname)?.has(decodeURIComponent(url.hash.slice(1))) ?? false;
+    expect({ from, link, found }).toEqual({ from, link, found: true });
+  }
 });
 
 test('points the download buttons at the visitor’s build when it is published', async ({ page }) => {
