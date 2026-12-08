@@ -11,8 +11,8 @@ import type { GitHubAppConfig } from './github-device-flow';
  * account. GitHub only lets an app be installed once it has a private key; GitEdit.md never uses one.
  *
  * Empty client ID: a build without a GitHub App, and "Sign in to GitHub" asks for a personal access token instead.
- * {@link GITHUB_APP_CLIENT_ID_ENV} and {@link GITHUB_APP_SLUG_ENV} point a build at another app (a development app, a
- * self-hosted fork).
+ * {@link GITHUB_APP_CLIENT_ID_ENV} and {@link GITHUB_APP_SLUG_ENV} point a development build at another app (tests, a
+ * development app); a fork changes the constants.
  */
 export const GITHUB_APP_CLIENT_ID = 'Iv23liwRsPWLLzF2Oszs';
 /** The app's URL name (`github.com/apps/<slug>`). */
@@ -24,10 +24,14 @@ export const GITHUB_APP_SLUG_ENV = 'GITEDIT_GITHUB_APP_SLUG';
 const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
 
-/** The app this run signs in with: the environment's, else the built-in one. Malformed values count as none. */
-export function gitHubApp(env: Readonly<Record<string, string | undefined>>): GitHubAppConfig {
-  const clientId = (env[GITHUB_APP_CLIENT_ID_ENV] || GITHUB_APP_CLIENT_ID).trim();
-  const slug = (env[GITHUB_APP_SLUG_ENV] || GITHUB_APP_SLUG).trim().toLowerCase();
+/**
+ * The app this run signs in with: in a development build the environment's, else the built-in one. A packaged build
+ * ignores the environment, so nothing outside the app can point it at another GitHub App (whose "Choose repositories"
+ * would install that app on the user's repositories). Malformed values count as none.
+ */
+export function gitHubApp(env: Readonly<Record<string, string | undefined>>, packaged: boolean): GitHubAppConfig {
+  const clientId = ((!packaged && env[GITHUB_APP_CLIENT_ID_ENV]) || GITHUB_APP_CLIENT_ID).trim();
+  const slug = ((!packaged && env[GITHUB_APP_SLUG_ENV]) || GITHUB_APP_SLUG).trim().toLowerCase();
   if (!CLIENT_ID_RE.test(clientId)) return { clientId: '' };
   return { clientId, ...(SLUG_RE.test(slug) ? { installUrl: `https://github.com/apps/${slug}/installations/new` } : {}) };
 }

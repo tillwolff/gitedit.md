@@ -68,8 +68,9 @@ const PROVIDER = 'github';
 const CHECK_MS = 20_000;
 /** Refresh this long before the access token expires (IMPLEMENTATION 3.10: ~5 min). */
 const REFRESH_EARLY_MS = 5 * 60_000;
-/** After a refresh that could not reach GitHub. */
+/** After a refresh that could not reach GitHub, doubling up to {@link RETRY_MAX_MS}. */
 const RETRY_MS = 60_000;
+const RETRY_MAX_MS = 30 * 60_000;
 
 type Method = 'pat' | 'device';
 
@@ -143,11 +144,29 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
     await writeFile(profileFile, JSON.stringify({ ...a.profile, method: a.method }), { mode: 0o600 });
   }
 
-  async function forget(): Promise<void> {
-    account = null;
-    stopTimer();
-    await rm(tokenFile, { force: true });
-    await rm(profileFile, { force: true });
+  /**
+   * Every change of the account runs here, one at a time (a sign-in, a sign-out, a refresh), so a sign-out can never
+   * land between a save's file writes and be undone by them, and the two files always belong to one account.
+   */
+  let changes: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = changes.then(fn, fn);
+    changes = run.catch(() => {});
+    return run;
+  }
+
+  /** Makes `next` the account (`null`: signed out): kept or removed, handed to the host, refreshed when due, told. */
+  async function commit(next: Account | null): Promise<AccountStatus> {
+    if (next) await save(next);
+    else {
+      await rm(tokenFile, { force: true });
+      await rm(profileFile, { force: true });
+    }
+    account = next;
+    retryMs = RETRY_MS;
+    await toHost();
+    schedule();
+    return changed(view());
   }
 
   function stopTimer() {
@@ -167,11 +186,14 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
     cancelTimer = setTimer(() => void refresh(), Math.max(0, delay ?? due - now()));
   }
 
+  /** The wait before the next try after a refresh failed (doubles up to {@link RETRY_MAX_MS}). */
+  let retryMs = RETRY_MS;
+
   /** Refreshes the access token (one at a time). Never rejects: a failure is logged and handled here. */
   function refresh(): Promise<void> {
     refreshing ??= (async () => {
       const a = account;
-      if (!a?.tokens.refreshToken) return;
+      if (!a?.tokens.refreshToken || disposed) return;
       try {
         if (a.tokens.refreshExpiresAt !== undefined && a.tokens.refreshExpiresAt <= now())
           throw new GitEditError('AUTH_FAILED', 'Your GitHub sign-in has expired.', { details: { reason: 'refresh' } });
@@ -182,25 +204,26 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
           now,
           ...(o.webBase ? { base: o.webBase } : {}),
         });
-        // Signed out or in again meanwhile: that account stays.
-        if (account !== a) return;
-        account = { ...a, tokens };
-        await save(account).catch((err: unknown) => o.log?.('the refreshed GitHub sign-in could not be saved', err));
-        await toHost();
-        schedule();
+        await serial(async () => {
+          // Signed out or in again meanwhile, or the app quits: that stays.
+          if (account !== a || disposed) return;
+          await commit({ ...a, tokens });
+        });
       } catch (err) {
-        if (account !== a) return;
+        if (account !== a || disposed) return;
         if (isGitEditError(err, 'AUTH_FAILED')) {
           // GitHub no longer takes the refresh token (6 months passed, or the app was revoked): sign in again.
           o.log?.('the GitHub sign-in expired; signed out', err);
-          await forget().catch(() => {});
-          await toHost().catch(() => {});
-          changed(view());
+          await serial(async () => {
+            if (account === a && !disposed) await commit(null);
+          }).catch((e: unknown) => o.log?.('the expired GitHub sign-in could not be removed', e));
           return;
         }
-        // Offline or GitHub having trouble: the token is good until it expires; try again soon.
+        // Offline, GitHub having trouble, or an answer we do not know: the token is good until it expires, and the
+        // refresh token may still be; try again later.
         o.log?.('the GitHub sign-in could not be refreshed; trying again', err);
-        schedule(RETRY_MS);
+        schedule(retryMs);
+        retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
       }
     })().finally(() => {
       refreshing = null;
@@ -208,7 +231,8 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
     return refreshing;
   }
 
-  const load = (): Promise<void> => {
+  /** Reads the stored account (once); never refreshes. */
+  const read = (): Promise<void> => {
     loaded ??= (async () => {
       try {
         if (secure()) {
@@ -227,12 +251,18 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
         // None stored yet, or unreadable (another user's keychain): signed out.
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') o.log?.('the GitHub sign-in could not be read', err);
       }
-      // An access token that expired while the app was closed is refreshed before git gets it.
-      const due = refreshDue(account);
-      if (due !== null && due <= now()) await refresh();
-      else schedule();
     })();
-    return loaded.then(() => toHost());
+    return loaded;
+  };
+
+  const load = async (): Promise<void> => {
+    await read();
+    // An access token that expired while the app was closed is refreshed before git gets it (the windows already see
+    // the account: `status` does not wait for this).
+    const due = refreshDue(account);
+    if (due !== null && due <= now()) await refresh();
+    else if (!cancelTimer) schedule();
+    await toHost();
   };
 
   async function check(token: string): Promise<Profile> {
@@ -259,30 +289,27 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
     return { login: user.login, ...(typeof user.avatar_url === 'string' && user.avatar_url.startsWith('https://') ? { avatarUrl: user.avatar_url } : {}) };
   }
 
-  /** Makes `next` the account: kept, handed to the host, refreshed when due, and every window told. */
-  async function use(next: Account): Promise<AccountStatus> {
-    await save(next);
-    account = next;
-    await toHost();
-    schedule();
-    return changed(view());
-  }
+  /** Makes `next` the account, after any change already running. */
+  const use = (next: Account): Promise<AccountStatus> => serial(() => commit(next));
 
   return {
     load,
     async status() {
-      await load();
+      await read();
       return view();
     },
     async signIn(input) {
-      await load();
+      await read();
       const token = typeof input === 'string' ? input.trim() : '';
       if (!token || token.length > MAX_TOKEN || /\s/.test(token)) throw new GitEditError('INVALID_ARGUMENT', 'Paste a GitHub personal access token.');
       const profile = await check(token);
+      // A browser sign-in still running ends: the token is the account now.
+      pending?.controller.abort();
+      pending = null;
       return use({ tokens: { accessToken: token }, profile, method: 'pat' });
     },
     async signInWithBrowser(signal) {
-      await load();
+      await read();
       if (!app.clientId) throw new GitEditError('UNSUPPORTED', 'Signing in to GitHub in the browser is not set up in this build. Use a personal access token.');
       pending?.controller.abort();
       const controller = new AbortController();
@@ -307,9 +334,12 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
         });
         if (controller.signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
         const profile = await check(tokens.accessToken);
-        if (controller.signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
-        if (pending === mine) pending = null;
-        return await use({ tokens, profile, method: 'device' });
+        // In line with the other changes: a sign-out (or a token) that came first cancels this one.
+        return await serial(async () => {
+          if (controller.signal.aborted || disposed) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
+          if (pending === mine) pending = null;
+          return commit({ tokens, profile, method: 'device' });
+        });
       } catch (err) {
         // A newer sign-in took over: it reports its own state.
         if (pending === mine) {
@@ -322,12 +352,10 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
       }
     },
     async signOut() {
-      await load();
+      await read();
       pending?.controller.abort();
       pending = null;
-      await forget();
-      await toHost();
-      changed(view());
+      await serial(() => commit(null));
     },
     wake() {
       if (!loaded || disposed) return;

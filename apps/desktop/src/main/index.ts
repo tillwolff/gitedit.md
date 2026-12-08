@@ -336,7 +336,7 @@ const github = createGitHubAccountStore({
   dir: join(app.getPath('userData'), 'accounts'),
   ...(githubTestOrigin ? { apiBase: githubTestOrigin, webBase: githubTestOrigin } : {}),
   safeStorage,
-  app: gitHubApp(process.env),
+  app: gitHubApp(process.env, app.isPackaged),
   // A session of its own: the default session's webRequest filter (`restrictNetwork`) cancels every https request but
   // images, and main's `net.fetch` goes through it. The system proxy settings apply here too.
   fetch: (url, init) => session.fromPartition('gitedit-github', { cache: false }).fetch(url, init),

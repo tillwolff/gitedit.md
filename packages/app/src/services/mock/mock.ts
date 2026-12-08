@@ -2165,6 +2165,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         track(
           runTask('Sign in to GitHub', async ({ signal }) => {
             await call('accounts.signIn', () => {});
+            if (signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
             github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
             try {
               await new Promise<void>((resolve, reject) => {

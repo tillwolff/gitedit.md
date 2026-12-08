@@ -1,4 +1,4 @@
-import { GitEditError, throwIfAborted } from '@gitedit/platform';
+import { GitEditError, isGitEditError, throwIfAborted } from '@gitedit/platform';
 
 /**
  * GitHub's OAuth device flow for the GitEdit.md GitHub App (FR-REPO-03, D-14, IMPLEMENTATION 3.10): no server and no
@@ -72,6 +72,10 @@ const REQUEST_MS = 20_000;
 /** RFC 8628: 5 s when the server names no interval, and 5 s more on every `slow_down`. */
 const DEFAULT_INTERVAL_S = 5;
 const SLOW_DOWN_S = 5;
+/** Never poll faster than this, whatever the answer says. */
+const MIN_INTERVAL_S = 1;
+/** A `slow_down` asking for more than this is GitHub having trouble: keep to it. */
+const MAX_INTERVAL_S = 60;
 /** GitHub's codes last 15 minutes. */
 const DEFAULT_EXPIRES_S = 900;
 /** Token and code values are short ASCII (GitHub's tokens about 40–100 characters). */
@@ -114,7 +118,7 @@ export async function runDeviceFlow(o: DeviceFlowOptions): Promise<GitHubTokens>
     throw new GitEditError('NETWORK', 'GitHub did not answer with a sign-in code. Try again later.');
   // Only GitHub's own page opens in the browser, whatever the answer names.
   const page = typeof verificationUri === 'string' && isGitHubPage(verificationUri, base) ? verificationUri : `${base}/login/device`;
-  let interval = positive(code['interval'], DEFAULT_INTERVAL_S);
+  let interval = Math.max(MIN_INTERVAL_S, positive(code['interval'], DEFAULT_INTERVAL_S));
   const deadline = now() + positive(code['expires_in'], DEFAULT_EXPIRES_S) * 1000;
   o.onCode({ userCode, verificationUri: page });
 
@@ -127,17 +131,26 @@ export async function runDeviceFlow(o: DeviceFlowOptions): Promise<GitHubTokens>
     }
     throwIfAbortedAsCancel(o.signal);
     if (now() >= deadline) throw expired();
-    const r = await post(
-      o.fetch,
-      `${base}/login/oauth/access_token`,
-      { client_id: o.app.clientId, device_code: deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' },
-      o.signal,
-    );
+    let r: Record<string, unknown>;
+    try {
+      r = await post(
+        o.fetch,
+        `${base}/login/oauth/access_token`,
+        { client_id: o.app.clientId, device_code: deviceCode, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' },
+        o.signal,
+      );
+    } catch (err) {
+      // A connection that drops for a moment does not end the sign-in: the code stays good until it expires, so poll
+      // again, a little slower (RFC 8628 3.5).
+      if (!isGitEditError(err, 'NETWORK')) throw err;
+      interval += SLOW_DOWN_S;
+      continue;
+    }
     const error = r['error'];
     if (error === 'authorization_pending') continue;
     if (error === 'slow_down') {
       // GitHub names the new interval; at least 5 s more than before (RFC 8628 3.5).
-      interval = Math.max(interval + SLOW_DOWN_S, positive(r['interval'], 0));
+      interval = Math.max(interval + SLOW_DOWN_S, Math.min(positive(r['interval'], 0), MAX_INTERVAL_S));
       continue;
     }
     if (typeof error === 'string') throw flowError(error, r);
@@ -166,9 +179,11 @@ export async function refreshGitHubToken(o: {
     o.signal,
   );
   if (typeof r['error'] === 'string') {
-    if (r['error'] === 'bad_refresh_token' || r['error'] === 'incorrect_client_credentials' || r['error'] === 'unauthorized_client')
+    // Only an answer that says the refresh token is no longer good signs the user out; anything else (GitHub having
+    // trouble, an answer we do not know) keeps the tokens and is tried again later.
+    if (r['error'] === 'bad_refresh_token')
       throw new GitEditError('AUTH_FAILED', 'Your GitHub sign-in has expired. Sign in to GitHub again.', { details: { reason: 'refresh' } });
-    throw flowError(r['error'], r);
+    throw new GitEditError('NETWORK', 'GitHub did not renew the sign-in right now. Try again later.', { details: { reason: r['error'].slice(0, 60) } });
   }
   return tokensFrom(r, (o.now ?? Date.now)());
 }
@@ -242,7 +257,8 @@ function isGitHubPage(url: string, base: string): boolean {
   try {
     const u = new URL(url);
     const b = new URL(base);
-    return u.protocol === b.protocol && u.host === b.host && !u.username && !u.password;
+    // GitHub's own code page only (not another page on github.com that could imitate it, with the code on the clipboard).
+    return u.protocol === b.protocol && u.host === b.host && !u.username && !u.password && u.pathname === '/login/device' && !u.search && !u.hash;
   } catch {
     return false;
   }

@@ -34,6 +34,8 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
   const [copied, setCopied] = useState(false);
   const signedIn = account.status === 'signed-in';
   const tokenForm = useRef<HTMLFormElement>(null);
+  /** The user pressed Sign out here: the dialog closes instead of starting a new sign-in. */
+  const signingOut = useRef(false);
 
   // The token field owns the focus once it shows (the dialog would otherwise keep it on itself).
   useEffect(() => {
@@ -41,16 +43,27 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
   }, [mode]);
 
   useEffect(() => {
-    if (signedIn || mode !== 'flow') return;
+    if (signedIn || mode !== 'flow' || signingOut.current) return;
     const t = services.accounts.signIn();
+    /** Set when this dialog ends the sign-in itself (closed, switched to a token, a new attempt). */
+    let ended = false;
     setTask(t);
     setNotice(null);
     setCopied(false);
     t.result.then(
       () => onClose(),
       (err: unknown) => {
-        if (t.signal.aborted || isAbortError(err) || isGitEditError(err, 'CANCELLED')) return;
+        if (ended) return;
         setTask(null);
+        if (t.signal.aborted || isAbortError(err) || isGitEditError(err, 'CANCELLED')) {
+          // Ended elsewhere: a sign-in started in another window, or a sign-out there.
+          setNotice({
+            tone: 'info',
+            message: 'This sign-in was stopped, for example by one started in another window.',
+            actions: [{ label: 'Retry', run: () => setAttempt((n) => n + 1) }],
+          });
+          return;
+        }
         if (isGitEditError(err, 'UNSUPPORTED', 'NOT_IMPLEMENTED', 'CONFIG_INVALID')) {
           setBrowserUnavailable(true);
           setMode('token');
@@ -62,11 +75,13 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
       },
     );
     return () => {
+      ended = true;
       t.cancel('Sign-in dialog closed');
     };
-    // Starts once per dialog, again when switching back to the browser, and on "Retry".
+    // Starts once per dialog, again when switching back to the browser, on "Retry", and when the account was signed
+    // out while the dialog showed it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, attempt]);
+  }, [mode, attempt, signedIn]);
 
   const openGitHub = async (code: string, page: string) => {
     try {
@@ -100,11 +115,13 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
   };
 
   const signOut = async () => {
+    signingOut.current = true;
     setBusy(true);
     try {
       await services.accounts.signOut();
       onClose();
     } catch (err) {
+      signingOut.current = false;
       setNotice(noticeFromError(err, {}));
       setBusy(false);
     }
@@ -118,10 +135,8 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
     }
   };
 
-  const close = () => {
-    task?.cancel('Sign-in dialog closed');
-    onClose();
-  };
+  // Closing unmounts the dialog, whose effect cleanup cancels a running sign-in.
+  const close = () => onClose();
 
   return (
     <Modal isOpen width={480} top={140} onOpenChange={(open) => !open && close()}>
@@ -185,7 +200,7 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
               size={36}
               hint="Press to sign in with a personal access token instead"
               onPress={() => {
-                task?.cancel('Switched to a token');
+                // Leaving the browser mode cancels its sign-in (the effect's cleanup).
                 setTask(null);
                 setNotice(null);
                 setMode('token');

@@ -458,6 +458,85 @@ describe('GitHub browser sign-in (F3)', () => {
     expect(c.pending()).toEqual([]);
   });
 
+  it('keeps waiting through a dropped connection, and never polls faster than once a second', async () => {
+    let calls = 0;
+    const base = fakeGitHub({
+      code: { device_code: 'd'.repeat(40), user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', interval: 0.001 },
+    });
+    const flaky: GitHubAccountOptions['fetch'] = async (url, init) => {
+      if (url.endsWith('/access_token') && ++calls === 1) throw new TypeError('fetch failed');
+      return base.fetch(url, init);
+    };
+    const { accounts, clock: c } = await browserStore({ ...base, fetch: flaky });
+    await expect(accounts.signInWithBrowser()).resolves.toMatchObject({ state: 'signed-in' });
+    expect(c.waits).toEqual([1000, 6000, 6000]);
+    accounts.dispose();
+  });
+
+  it('opens only GitHub’s own code page, whatever the answer names', async () => {
+    const other = await browserStore(
+      fakeGitHub({ code: { device_code: 'd'.repeat(40), user_code: 'ABCD-1234', verification_uri: 'https://github.com/evil/repo#login', interval: 5 } }),
+    );
+    await other.accounts.signInWithBrowser();
+    expect(other.changes[0]).toMatchObject({ state: 'signing-in', verificationUri: 'https://github.com/login/device' });
+    other.accounts.dispose();
+  });
+
+  it('a token ends a browser sign-in that is still running', async () => {
+    const gh = fakeGitHub({ polls: Array.from({ length: 50 }, () => ({ error: 'authorization_pending' })) });
+    const pat = github({ [TOKEN]: { login: 'octocat' } });
+    const fetch: GitHubAccountOptions['fetch'] = (url, init) =>
+      url.endsWith('/user') && init.headers['Authorization'] === `Bearer ${TOKEN}` ? pat.fetch(url, init) : gh.fetch(url, init);
+    const c = clock();
+    c.sleep = function (ms: number, signal?: AbortSignal) {
+      this.waits.push(ms);
+      return new Promise<void>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+    };
+    const { accounts } = await browserStore({ ...gh, fetch }, c);
+    const browser = accounts.signInWithBrowser().then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await settle();
+    expect(await accounts.signIn(TOKEN)).toEqual({ provider: 'github', state: 'signed-in', login: 'octocat', method: 'pat' });
+    expect(await browser).toMatchObject({ code: 'CANCELLED' });
+    expect(await accounts.status()).toMatchObject({ state: 'signed-in', method: 'pat' });
+  });
+
+  it('a sign-out during a refresh stays signed out, on disk too', async () => {
+    let answer: ((v: Record<string, unknown>) => void) | null = null;
+    const gh = fakeGitHub();
+    const slow: GitHubAccountOptions['fetch'] = async (url, init) => {
+      if (init.body?.includes('grant_type=refresh_token'))
+        return { ok: true, status: 200, json: () => new Promise((resolve) => (answer = resolve as (v: Record<string, unknown>) => void)) };
+      return gh.fetch(url, init);
+    };
+    const { dir, accounts, toHost, clock: c } = await browserStore({ ...gh, fetch: slow });
+    await accounts.signInWithBrowser();
+    c.advance(8 * HOUR);
+    await vi.waitFor(() => expect(answer).not.toBeNull());
+    await accounts.signOut();
+    answer!({ access_token: 'ghu_late', expires_in: 28800, refresh_token: 'ghr_late' });
+    await settle();
+    await settle();
+    expect(await accounts.status()).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(toHost.at(-1)).toBeNull();
+    await expect(stat(join(dir, 'github.bin'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('keeps the tokens when GitHub answers the refresh with an error it does not explain', async () => {
+    const gh = fakeGitHub({ refresh: () => ({ error: 'server_error' }) });
+    const { accounts, clock: c } = await browserStore(gh);
+    await accounts.signInWithBrowser();
+    c.advance(8 * HOUR - 5 * 60_000);
+    await vi.waitFor(() => expect(c.pending()).toEqual([60_000]));
+    expect(await accounts.status()).toMatchObject({ state: 'signed-in' });
+    c.advance(60_000);
+    // Tried again, then waits twice as long.
+    await vi.waitFor(() => expect(c.pending()).toEqual([120_000]));
+    accounts.dispose();
+  });
+
   it('still reads a personal access token stored before browser sign-in', async () => {
     const gh = github({ [TOKEN]: { login: 'octocat' } });
     const old = await store({ fetch: gh.fetch });
@@ -468,18 +547,23 @@ describe('GitHub browser sign-in (F3)', () => {
 });
 
 describe('the GitEdit.md GitHub App (F3)', () => {
-  it('takes the app from the environment, else the built-in one; malformed values count as none', () => {
-    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV', [GITHUB_APP_SLUG_ENV]: 'gitedit-md-dev' })).toEqual({
+  it('takes the app from the environment in development builds, else the built-in one; malformed values count as none', () => {
+    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV', [GITHUB_APP_SLUG_ENV]: 'gitedit-md-dev' }, false)).toEqual({
       clientId: 'Iv23liDEV',
       installUrl: 'https://github.com/apps/gitedit-md-dev/installations/new',
     });
-    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV' })).toEqual({
+    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV' }, false)).toEqual({
       clientId: 'Iv23liDEV',
       installUrl: `https://github.com/apps/${GITHUB_APP_SLUG}/installations/new`,
     });
-    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'bad id&x=1', [GITHUB_APP_SLUG_ENV]: 'gitedit-md' })).toEqual({ clientId: '' });
-    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV', [GITHUB_APP_SLUG_ENV]: '../evil' })).toEqual({ clientId: 'Iv23liDEV' });
-    expect(gitHubApp({}).clientId).toBe(GITHUB_APP_CLIENT_ID);
+    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'bad id&x=1', [GITHUB_APP_SLUG_ENV]: 'gitedit-md' }, false)).toEqual({ clientId: '' });
+    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV', [GITHUB_APP_SLUG_ENV]: '../evil' }, false)).toEqual({ clientId: 'Iv23liDEV' });
+    expect(gitHubApp({}, false).clientId).toBe(GITHUB_APP_CLIENT_ID);
+    // The installed app ignores the environment: nothing outside it can swap in another GitHub App.
+    expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liEVIL', [GITHUB_APP_SLUG_ENV]: 'evil-app' }, true)).toEqual({
+      clientId: GITHUB_APP_CLIENT_ID,
+      installUrl: `https://github.com/apps/${GITHUB_APP_SLUG}/installations/new`,
+    });
   });
 });
 

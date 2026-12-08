@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GitEditError, ValueStore, runTask } from '@gitedit/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -278,6 +278,42 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     await user.click(within(alert).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
     expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers to start again when the sign-in was stopped elsewhere, not when the user switched to a token (F3)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockServices();
+    const github = new ValueStore<GitHubAccountState>({ status: 'signed-out' });
+    let stopFirst: (() => void) | null = null;
+    let starts = 0;
+    const services: AppServices = {
+      ...mock,
+      accounts: {
+        ...mock.accounts,
+        github,
+        signIn: () =>
+          runTask<GitHubAccountState>('Sign in to GitHub', async (ctx) => {
+            starts++;
+            github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
+            return new Promise((_r, reject) => {
+              const stop = () => reject(new GitEditError('CANCELLED', 'Cancelled.'));
+              if (starts === 1) stopFirst = stop;
+              ctx.signal.addEventListener('abort', stop);
+            });
+          }),
+      },
+    };
+    renderWith(services, <GitHubSignInDialog onClose={vi.fn()} />);
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    // Another window started its own sign-in: this one ended without the user doing anything here.
+    act(() => stopFirst!());
+    expect(await screen.findByText(/This sign-in was stopped/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    expect(starts).toBe(2);
+    await user.click(screen.getByRole('button', { name: 'Use a token' }));
+    expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    expect(screen.queryByText(/This sign-in was stopped/)).toBeNull();
   });
 
   it('asks for a token when the shell has no browser sign-in (F3)', async () => {
