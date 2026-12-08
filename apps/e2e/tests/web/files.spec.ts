@@ -61,7 +61,8 @@ test('the text of a PDF can be selected and found (F37)', async ({ page }) => {
   await expect(line).toHaveCount(1);
   await expect(line).toHaveCSS('color', 'rgba(0, 0, 0, 0)');
   await line.dblclick({ position: { x: 8, y: 4 } });
-  expect(await page.evaluate(() => getSelection()?.toString())).toBe('Revenue');
+  // Windows' double-click also takes the space after the word.
+  expect(await page.evaluate(() => getSelection()?.toString().trimEnd())).toBe('Revenue');
   // Mod+F goes to the find field; typing finds every match on every page and highlights them.
   await page.keyboard.press('ControlOrMeta+f');
   const find = page.getByRole('searchbox', { name: 'Find in PDF' });
