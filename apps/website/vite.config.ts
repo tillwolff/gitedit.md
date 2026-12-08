@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import { DOWNLOAD_IDS, isDownloadId, type DownloadId } from './src/platform';
@@ -11,6 +12,9 @@ const WEBSITE_PORT = 5319;
 export const RELEASE_NOTES_PATH = fileURLToPath(new URL('../../docs/RELEASE_NOTES.md', import.meta.url));
 
 const RELEASE_NOTES_MARK = '<!-- release-notes -->';
+
+/** The image's nginx config: `vite preview` sends its security headers too ({@link previewLikeNginxPlugin}). */
+export const NGINX_CONF_PATH = fileURLToPath(new URL('./nginx.conf', import.meta.url));
 
 /** A desktop build in the installers bucket: what the page shows next to its link (D-26). */
 export interface PublishedDownload {
@@ -291,10 +295,57 @@ function siteConfigPlugin(config: SiteConfig): Plugin {
   };
 }
 
+/**
+ * The headers nginx.conf adds to every response with a fixed value (`add_header <Name> "<value>" always;` at server
+ * level): the CSP, HSTS and the other security headers. Headers with an nginx variable (Cache-Control) are left out.
+ */
+export function nginxSecurityHeaders(conf: string): [name: string, value: string][] {
+  const firstLocation = conf.search(/^\s*location\b/m);
+  const server = firstLocation < 0 ? conf : conf.slice(0, firstLocation);
+  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"([^"$]*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
+}
+
+/**
+ * `vite preview` serves `dist/` as the image's nginx does: with the production security headers of nginx.conf, so what
+ * runs there (the website's Playwright smoke test, T20) runs under the CSP and Trusted Types the image enforces, and
+ * with the 404 page and status for unknown paths (`error_page 404`). The dev server sends no CSP: Vite's client injects
+ * styles, which `style-src 'self'` refuses.
+ */
+function previewLikeNginxPlugin(): Plugin {
+  return {
+    name: 'gitedit-website-preview-like-nginx',
+    configurePreviewServer(server) {
+      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'));
+      server.middlewares.use((_request, response, next) => {
+        for (const [name, value] of headers) response.setHeader(name, value);
+        next();
+      });
+      const distDir = resolve(server.config.root, server.config.build.outDir);
+      // After Vite's static files and its `/ai` -> `ai.html` fallback (appType 'mpa'), before its own bare 404.
+      return () => {
+        server.middlewares.use((request, response, next) => {
+          let path: string;
+          try {
+            path = resolve(distDir, `.${decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)}`);
+          } catch {
+            path = '';
+          }
+          if (path.startsWith(distDir) && existsSync(path)) return next();
+          response.statusCode = 404;
+          response.setHeader('Content-Type', 'text/html; charset=utf-8');
+          response.end(readFileSync(resolve(distDir, '404.html')));
+        });
+      };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const config = resolveSiteConfig(loadEnv(mode, process.cwd(), 'VITE_'));
   return {
-    plugins: [siteConfigPlugin(config)],
+    plugins: [siteConfigPlugin(config), previewLikeNginxPlugin()],
+    // No single-page fallback: an unknown path is a 404, as in nginx.conf.
+    appType: 'mpa',
     server: { port: WEBSITE_PORT, strictPort: true, host: '127.0.0.1' },
     preview: { port: WEBSITE_PORT, strictPort: true, host: '127.0.0.1' },
     build: {

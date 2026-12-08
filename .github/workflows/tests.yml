@@ -32,8 +32,8 @@ jobs:
       matrix:
         include:
           - id: checks
-            name: Format, types, lint, UI, editor and benchmarks
-            run: pnpm test:all --only format,typecheck,lint,e2e:ui,e2e:editor && pnpm vitest run bench.test --maxWorkers=1
+            name: Format, types, lint, UI, editor, website and benchmarks
+            run: pnpm test:all --only format,typecheck,lint,e2e:ui,e2e:editor,e2e:website && pnpm vitest run bench.test --maxWorkers=1
           - id: unit-1
             name: Unit tests 1/3
             run: pnpm vitest run --shard=1/3 --exclude '**/*bench.test.ts'

@@ -17,6 +17,7 @@ export const SUITES = [
   { name: 'e2e', args: ['e2e'] },
   { name: 'e2e:ui', args: ['--filter', '@gitedit/ui', 'e2e'] },
   { name: 'e2e:editor', args: ['--filter', '@gitedit/editor', 'e2e'] },
+  { name: 'e2e:website', args: ['e2e:website'] },
 ];
 
 export const seconds = (ms) => `${Math.round(ms / 1000)} s`;
