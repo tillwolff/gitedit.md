@@ -63,6 +63,7 @@ export function createSearchService(ctx: RealContext): SearchService {
           ...(f?.tags?.length ? { tags: f.tags } : {}),
           ...(f?.statuses?.length ? { status: f.statuses } : {}),
         },
+        languages: ctx.settings.get().spellcheck.languages,
         ...(o?.limit !== undefined ? { limit: o.limit } : {}),
         ...(o?.signal ? { signal: o.signal } : {}),
       });

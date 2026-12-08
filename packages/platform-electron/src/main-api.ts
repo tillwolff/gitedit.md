@@ -117,14 +117,14 @@ export interface MainApi extends PingApi {
    */
   mcpCommand(): Promise<{ path: string; args: string[] } | null>;
   /**
-   * (v12) The user's setting "Images from other websites" for main's network-level backstop (B7, Q-28, NFR-08): with
+   * (v13) The user's setting "Images from other websites" for main's network-level backstop (B7, Q-28, NFR-08): with
    * `click-to-load`, main lets an `https:` image request of the app through only from a host the user loaded an image
    * from ({@link MainApi.allowRemoteImages}). Every window sends it when it reads or changes the setting; until one
    * has, image requests wait for it. `INVALID_ARGUMENT` for another value.
    */
   setRemoteImageMode(mode: 'load' | 'click-to-load'): Promise<void>;
   /**
-   * (v12) Images the user loaded (a placeholder pressed, "Load all images on this page"): their hosts may serve images
+   * (v13) Images the user loaded (a placeholder pressed, "Load all images on this page"): their hosts may serve images
    * for the rest of the session. Sent before the image gets its URL. At most 1000 `http(s)` URLs of at most 8192
    * characters; `INVALID_ARGUMENT` otherwise.
    */
@@ -268,4 +268,9 @@ export type MainEvents = Record<string, unknown> & {
    * new state, to every window. The account is one for the whole app, so each window shows what main has.
    */
   'account-changed': AccountStatus;
+  /**
+   * (v12) The host process ended while the app ran (a crash) and main started a new one with the grants of the old one
+   * (B3, NFR-05). The window reconnects: new host ports for itself and its workers, its repositories opened again.
+   */
+  'host-restarted': Record<string, never>;
 };

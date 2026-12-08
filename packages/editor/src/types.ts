@@ -217,7 +217,9 @@ export interface EditorHost {
   renderMermaidPreview?(source: string, o: { readonly signal: AbortSignal }): Promise<MermaidPreview>;
   /**
    * KaTeX preview HTML (trusted renderer output) or a node; throws on invalid TeX, or while the renderer is not loaded
-   * yet (then call {@link EditorController.refreshMath} once it is; FR-EDIT-08).
+   * yet (then call {@link EditorController.refreshMath} once it is; FR-EDIT-08). The same goes for a formula the host
+   * renders later another way (the app's MathJax fallback for TeX KaTeX rejects, F26): it throws until the result is
+   * there, then the host calls `refreshMath` (inline formulas, math blocks and the open formula popover render again).
    */
   renderMathPreview?(tex: string, display: boolean): string | Node;
   /**
@@ -440,9 +442,10 @@ export interface EditorController {
    */
   refreshImages(paths?: readonly RelPath[]): void;
   /**
-   * Renders every formula again through {@link EditorHost.renderMathPreview} (inline math and math block previews).
-   * Call it when the host's renderer becomes available after the editor was created (a lazily loaded KaTeX): until
-   * then the formulas show their TeX as an error (FR-EDIT-08).
+   * Renders every formula again through {@link EditorHost.renderMathPreview} (inline math, math block previews and
+   * the open formula popover's preview). Call it when the host's renderer becomes available after the editor was
+   * created (a lazily loaded KaTeX), or has finished a formula it renders later (MathJax, F26): until then the
+   * formulas show their TeX as an error (FR-EDIT-08).
    */
   refreshMath(): void;
   /**

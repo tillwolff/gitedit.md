@@ -1,5 +1,6 @@
 import { GitEditError } from '@gitedit/platform';
 import type { AppServices } from '../types';
+import type { AppHostClient } from '../../workers/host';
 import { createRealContext, type RealContext } from './context';
 import type { RealServicesDeps, RealServicesOverrides } from './deps';
 import { createChecksService } from './checks';
@@ -38,6 +39,14 @@ export interface RealServicesComposition {
   readonly pages: PagesModule;
   readonly repositories: RepositoryModule;
   readonly git: GitModule;
+  /**
+   * B3 (NFR-05): the shell restarted its host process after a crash. `host` is the new main-thread connection, not in
+   * use yet: the repositories this window has open are opened on it first (same ids), so no call reaches the new host
+   * for a repository it does not know. `attach` then puts the new connections in use (main thread and workers; the
+   * workspace's watchers watch again and rescan). Last, the git state is read again and page writes that failed while
+   * the host was gone are written.
+   */
+  reconnectHost(o: { readonly host: Pick<AppHostClient, 'remote'>; attach(): Promise<void> }): Promise<void>;
 }
 
 /** {@link createRealServices} plus its internals (tests and shells that need the context or the git core). */
@@ -119,7 +128,18 @@ export function composeRealServices(deps: RealServicesDeps, overrides: RealServi
     },
   };
   ai.attach(services);
-  return { services, ctx, pages, repositories, git: gitModule };
+  const reconnectHost: RealServicesComposition['reconnectHost'] = async (o) => {
+    await repositories.reopenOnHost(o.host);
+    await o.attach();
+    if (ctx.repo.get()) void gitModule.core.refresh().catch(ctx.onError);
+    for (const s of pages.sessions.values()) {
+      const st = s.state.get();
+      // A write that failed with the old host (the page shows it): write again. A deleted file or a choice the user
+      // owes stays as it is.
+      if (s.pending && st.error && !st.deleted && !st.conflict) void s.flush().catch(() => {});
+    }
+  };
+  return { services, ctx, pages, repositories, git: gitModule, reconnectHost };
 }
 
 export type { RealServicesDeps, RealServicesOverrides, RealWindowApi, RealAccountsApi, RealUpdatesApi } from './deps';

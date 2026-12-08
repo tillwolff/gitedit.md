@@ -80,6 +80,26 @@
   font-size: 12.5px;
   color: var(--ge-text-secondary);
 }
+.ge-fp-toolbar__sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--ge-border-subtle);
+}
+/* Find in a PDF (F37): the field, "3 of 12", previous and next. */
+.ge-fp-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ge-fp-find__count {
+  min-width: 72px;
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ge-text-secondary);
+  white-space: nowrap;
+}
 .ge-fp-toolbar__zoom {
   min-width: 64px;
   text-align: center;
@@ -225,6 +245,86 @@
 }
 .ge-fp-pdf__page canvas {
   display: block;
+}
+/*
+ * pdf.js's text layer (F37), after its viewer's `.textLayer` rules (pdf_viewer.css): the page's text as transparent
+ * runs over the canvas, positioned and scaled by pdf.js through `--total-scale-factor`, `--font-height`, `--scale-x`
+ * and `--rotate`. Selected text and matches tint the paper (it stays white in dark mode, so the light tokens apply).
+ */
+.ge-fp-pdf__text {
+  color-scheme: light;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  text-align: initial;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.ge-fp-pdf__text :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  user-select: text;
+}
+.ge-fp-pdf__text > :not(.markedContent),
+.ge-fp-pdf__text .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.ge-fp-pdf__text .markedContent {
+  display: contents;
+}
+.ge-fp-pdf__text ::selection {
+  background: color-mix(in srgb, var(--ge-ink) 22%, transparent);
+  color: transparent;
+}
+.ge-fp-pdf__text br::selection {
+  background: transparent;
+}
+.ge-fp-pdf__text .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.ge-fp-pdf__text.selecting .endOfContent {
+  top: 0;
+}
+.ge-fp-pdf__text[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.ge-fp-pdf__text[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.ge-fp-pdf__text[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+::highlight(ge-pdf-match) {
+  background-color: color-mix(in srgb, var(--ge-ink) 16%, transparent);
+  color: transparent;
+}
+::highlight(ge-pdf-match-current) {
+  background-color: color-mix(in srgb, var(--ge-ink) 34%, transparent);
+  color: transparent;
+  text-decoration: underline 2px var(--ge-ink);
+  text-underline-offset: 2px;
 }
 .ge-fp-pdf__failed {
   position: absolute;

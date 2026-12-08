@@ -13,7 +13,8 @@ import {
   type TreeSnapshot,
   type UserRepoOverrides,
 } from '@gitedit/workspace';
-import type { HostFolderInspection } from '../../workers/host';
+import { fullTextSnapshotKey } from '../../workers/fullTextSnapshot';
+import type { AppHostClient, HostFolderInspection } from '../../workers/host';
 import type { CloneUrlCheck, CurrentRepository, OpenResult, RecentRepository, RepositoryService, SetupContext } from '../types';
 import type { OpenRepositoryState, RealContext } from './context';
 
@@ -35,6 +36,12 @@ export interface RepositoryModule {
   overrides(): UserRepoOverrides;
   /** Re-reads config with new overrides (tree labels, spaces). */
   reload(patch: { readonly [K in keyof UserRepoOverrides]?: UserRepoOverrides[K] | null }): Promise<void>;
+  /**
+   * B3 (NFR-05): opens the repositories this window has open again on a restarted host, over its new connection before
+   * anything else uses it (their ids stay: they are derived from the folder). Failures go to `onError`; that
+   * repository's calls then fail with `NO_REPOSITORY`.
+   */
+  reopenOnHost(host: Pick<AppHostClient, 'remote'>): Promise<void>;
 }
 
 export function createRepositoryModule(ctx: RealContext): RepositoryModule {
@@ -42,6 +49,11 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
   const ws = ctx.workspaceWorker;
   const recentStore = createRecentRepositories(ctx.appData, { now: ctx.now });
   void recentStore.load().catch(ctx.onError);
+  /** Takes a repository off the list, with its search index (F36: the largest thing kept per repository). */
+  const forget = async (id: string) => {
+    await recentStore.remove(id);
+    await ctx.appData.delete(fullTextSnapshotKey(id)).catch(ctx.onError);
+  };
   // A repository another window opened (or removed from the list) shows on this window's Welcome at once (HostApi v9).
   host.on('app-data-changed', ({ key }) => {
     if (key === RECENT_REPOSITORIES_KEY) void recentStore.reload().catch(ctx.onError);
@@ -291,7 +303,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
           continue;
         }
         const result = await openPath(r.absPath);
-        for (const g of gone) await recentStore.remove(g).catch(ctx.onError);
+        for (const g of gone) await forget(g).catch(ctx.onError);
         return result;
       }
       throw new GitEditError('NOT_FOUND', 'This repository is no longer there.', { details: { path: rec.absPath } });
@@ -299,7 +311,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
     async removeRecent(id) {
       await recentStore.load();
       const rec = recentStore.get().find((r) => r.id === id);
-      for (const r of rec ? sameRepository(recentStore.get(), rec) : []) await recentStore.remove(r.id);
+      for (const r of rec ? sameRepository(recentStore.get(), rec) : []) await forget(r.id);
     },
     async init(absPath) {
       await ctx.ready();
@@ -417,6 +429,16 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
   const module: RepositoryModule = {
     service,
     overrides: () => overrides,
+    async reopenOnHost(next) {
+      for (const [root, hr] of Array.from(hostRepos)) {
+        try {
+          const opened = await next.remote.openRepository(root);
+          if (opened.repoId !== hr.repoId) throw new GitEditError('INTERNAL', 'The repository came back with another id.', { details: { path: root } });
+        } catch (err) {
+          ctx.onError(err);
+        }
+      }
+    },
     async reload(patch) {
       const r = ctx.requireRepo();
       overrides = await saveUserOverrides(ctx.appData, r.repoId, patch);

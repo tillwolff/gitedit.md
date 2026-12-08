@@ -110,7 +110,7 @@ export const DESIGNED_STATES: readonly {
   // `?repo=1&files=1` (the Q3 review page and its sample files); the merge state also `merge-assets=1`.
   ...(
     [
-      ['FilePdf', 'File · PDF (pdf.js pages, zoom)', 'q3-report.pdf'],
+      ['FilePdf', 'File · PDF (pdf.js pages, selectable text, find, zoom)', 'q3-report.pdf'],
       ['FileWord', 'File · Word document (viewer frame, docx-preview)', 'summary.docx'],
       ['FileExcel', 'File · Excel workbook (sheet tabs)', 'budget.xlsx'],
       ['FileSlides', 'File · PowerPoint slides (viewer frame, pptx-renderer)', 'kickoff.pptx'],

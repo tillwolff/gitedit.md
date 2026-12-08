@@ -37,10 +37,20 @@ How to keep it (CLAUDE.md "Release notes"):
   image would go, and the page shows the copy from then on, so it keeps working offline and when the other website
   changes.
 
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 ### Improved
+
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
+
+- Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
+  `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
 
 ### Fixed
 
@@ -48,6 +58,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - An open page now always shows your set-aside changes when they come back soon after they were set aside, for
   example when a merge you started in GitEdit.md is cancelled in another tool. Before, mostly on Windows, the page
   could keep showing the file without them although they were back on disk.
+- If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
+  themselves: what you type is still saved and changes to your files show up, without reloading the window.
 
 ### Security
 
