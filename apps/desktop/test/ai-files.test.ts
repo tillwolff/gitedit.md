@@ -3,8 +3,11 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gitedit/platform-node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAiFiles } from '../src/host/ai-files';
+
+// Every test runs real git many times: a loaded Windows PC needs more than the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * Whole-repository reads for AI (FR-AI-11, FR-AI-20): the scope and never-read checks run on the path the agent names,

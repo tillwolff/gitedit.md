@@ -173,7 +173,7 @@ export function createWorkspaceService(ctx: RealContext): WorkspaceService {
         warnings: p.warnings,
         needsConfirmation: p.needsConfirmation,
         resultPath: p.resultPath,
-        ...(p.asset ? { asset: { path: p.asset.path, markdown: p.asset.markdown, oversize: p.asset.oversize } } : {}),
+        ...(p.asset ? { asset: { path: p.asset.path, markdown: p.asset.markdown, link: p.asset.link, oversize: p.asset.oversize } } : {}),
       };
     },
     async apply(planId, o) {

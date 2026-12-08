@@ -62,7 +62,8 @@ describe('checkoutProblem', () => {
   });
 });
 
-describe('checkoutGapsIn (real git)', () => {
+// Real git runs: a loaded Windows PC needs more than the default 5 s.
+describe('checkoutGapsIn (real git)', { timeout: 30_000 }, () => {
   let dir = '';
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -87,7 +88,7 @@ describe('checkoutGapsIn (real git)', () => {
   });
 });
 
-describe('checkoutCommit: byte for byte, whatever the git configuration (real git)', () => {
+describe('checkoutCommit: byte for byte, whatever the git configuration (real git)', { timeout: 30_000 }, () => {
   // Regression: the pinned manifest was recorded from a CRLF checkout (core.autocrlf=true on Windows), so the fetch
   // failed with "draw.io webapp manifest mismatch" on every machine that checks out LF.
   const env = { ...process.env };

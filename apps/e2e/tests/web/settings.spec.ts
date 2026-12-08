@@ -154,7 +154,8 @@ test('Git: chooses a git program, says why an old one is refused, and goes back 
   await page.goto('/?latency=0#/settings?section=git');
   const section = page.getByRole('region', { name: 'Git' });
   const status = page.getByTestId('settings-git-status');
-  await expect(status).toHaveText('Found automatically · git 2.47.1');
+  // The first look at the screen after the page load: more than the default 5 s when the machine is busy.
+  await expect(status).toHaveText('Found automatically · git 2.47.1', { timeout: 20_000 });
   const os = await page.evaluate(() => window.__gitedit.services.app.info.os);
   const gitAt = (dir: string) => (os === 'win' ? `C:\\${dir}\\git.exe` : `/${dir}/git`);
   const choose = section.getByRole('button', { name: 'Choose…' });

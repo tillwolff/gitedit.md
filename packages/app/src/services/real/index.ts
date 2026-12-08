@@ -1,3 +1,4 @@
+import { GitEditError } from '@gitedit/platform';
 import type { AppServices } from '../types';
 import type { AppHostClient } from '../../workers/host';
 import { createRealContext, type RealContext } from './context';
@@ -67,6 +68,28 @@ export function composeRealServices(deps: RealServicesDeps, overrides: RealServi
       const { pathAtRevision } = await ctx.workspaceWorker.revision(path, sha);
       const plan = await workspace.plan({ kind: 'restoreRevision', path, rev: sha, ...(pathAtRevision !== path ? { fromPath: pathAtRevision } : {}) });
       return workspace.apply(plan.id);
+    },
+    async downloadImage(page, url, o = {}) {
+      // F15: the host fetches the image (public websites only); it is stored like a picked file (asset strategy, undo).
+      await ctx.ready();
+      const image = await ctx.host.remote.downloadImage(url, o.signal);
+      if (o.signal?.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
+      const plan = await workspace.plan({
+        kind: 'insertAsset',
+        page,
+        fileName: image.fileName,
+        bytes: image.bytes,
+        mime: image.mime,
+        pasted: false,
+        ...(o.alt !== undefined ? { alt: o.alt } : {}),
+      });
+      if (!plan.asset) {
+        await workspace.discardPlan(plan.id).catch(() => {});
+        throw new GitEditError('INTERNAL', `Could not add ${image.fileName} to the page.`);
+      }
+      const asset = plan.asset;
+      await workspace.apply(plan.id);
+      return { path: asset.path, link: asset.link };
     },
   };
   const gitModule = createGitModule(ctx, pages, pageService, overrides);

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { EditorController } from '@gitedit/editor';
 import { ServicesProvider } from '../services/context';
@@ -53,6 +53,61 @@ describe('remoteImageGate (per page, per session)', () => {
     // The memory belongs to these services (another window or test starts empty).
     const fresh = createMockServices({ startWithRepository: true, latencyMs: 0 });
     expect(remoteImageGate(fresh, PAGE, 'click-to-load').isLoaded(LOGO)).toBe(false);
+  });
+});
+
+describe('the desktop network-level backstop (B7)', () => {
+  it('hears of each host the user loaded an image from, once, before the image gets its URL', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const allowed: string[][] = [];
+    (services.system as { allowRemoteImages?: (urls: readonly string[]) => Promise<void> }).allowRemoteImages = async (urls) => void allowed.push([...urls]);
+    await services.settings.update({ remoteImages: 'click-to-load' });
+    const gate = remoteImageGate(services, PAGE);
+    expect(gate.isLoaded(LOGO)).toBe(false);
+    expect(allowed).toEqual([]);
+    gate.load(LOGO);
+    expect(allowed).toEqual([['https://cdn.example']]);
+    // Asked again (every view of the page): the host is already allowed.
+    expect(remoteImageGate(services, PAGE).isLoaded(LOGO)).toBe(true);
+    loadRemoteImage(services, PAGE, 'https://cdn.example/other.png');
+    expect(allowed).toEqual([['https://cdn.example']]);
+    // "Load all images on this page": each image's host is allowed when a view asks for it, also images added later.
+    remoteImageGate(services, PAGE).load(null);
+    expect(allowed).toEqual([['https://cdn.example']]);
+    expect(remoteImageGate(services, PAGE).isLoaded(BADGE)).toBe(true);
+    expect(remoteImageGate(services, PAGE).isLoaded('https://later.example/x.png')).toBe(true);
+    expect(allowed).toEqual([['https://cdn.example'], ['https://img.example'], ['https://later.example']]);
+  });
+
+  it('a gate a view still holds after "Load all" on the page knows it (the view gives the image its URL at once)', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const allowed: string[][] = [];
+    (services.system as { allowRemoteImages?: (urls: readonly string[]) => Promise<void> }).allowRemoteImages = async (urls) => void allowed.push([...urls]);
+    await services.settings.update({ remoteImages: 'click-to-load' });
+    const held = remoteImageGate(services, PAGE);
+    remoteImageGate(services, PAGE).load(null);
+    expect(held.isLoaded(BADGE)).toBe(true);
+    expect(allowed).toEqual([['https://img.example']]);
+  });
+});
+
+describe('the desktop network-level backstop (B7): a host main did not hear of', () => {
+  it('is sent again the next time an image of it is asked for', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const allowed: string[][] = [];
+    let fail = true;
+    (services.system as { allowRemoteImages?: (urls: readonly string[]) => Promise<void> }).allowRemoteImages = async (urls) => {
+      allowed.push([...urls]);
+      if (fail) throw new Error('main went away');
+    };
+    await services.settings.update({ remoteImages: 'click-to-load' });
+    remoteImageGate(services, PAGE).load(LOGO);
+    await new Promise((r) => setTimeout(r, 0));
+    fail = false;
+    expect(remoteImageGate(services, PAGE).isLoaded(LOGO)).toBe(true);
+    expect(remoteImageGate(services, PAGE).isLoaded(LOGO)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(allowed).toEqual([['https://cdn.example'], ['https://cdn.example']]);
   });
 });
 
@@ -191,5 +246,17 @@ describe('Edit (the editor’s image node view)', { timeout: 20_000 }, () => {
     expect(document.querySelectorAll('.ge-ed-img--waiting')).toHaveLength(2);
     await act(() => services.settings.update({ remoteImages: 'load' }));
     expect(editorImgs().slice(0, 2)).toEqual([LOGO, BADGE]);
+  });
+
+  it('"Download into repo" in the image popover stores a copy as an asset and points the page at it (F15)', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const ctl = await mountEdit(services);
+    const logo = document.querySelector<HTMLElement>('.ge-ed-img')!;
+    fireEvent.dblClick(logo.querySelector('img')!);
+    const dialog = await screen.findByRole('dialog', { name: 'Image' });
+    expect(within(dialog).getByText('Image from cdn.example')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Download into repo' }));
+    await waitFor(() => expect(ctl.document.text).toBe(TEXT.replace(LOGO, 'deploy.assets/logo.png')));
+    expect(editorImgs()[0]).not.toBe(LOGO);
   });
 });
