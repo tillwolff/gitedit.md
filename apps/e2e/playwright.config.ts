@@ -22,8 +22,8 @@ export default defineConfig({
   projects: [
     { name: 'web', testDir: 'tests/web', use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${PORT}` } },
     // Each Electron suite runs a whole app (main, host, two workers, a Mermaid sandbox); more than two at once starve
-    // each other's renders on a laptop.
-    { name: 'electron', testDir: 'tests/electron', workers: 2 },
+    // each other's renders on a laptop. GITEDIT_E2E_ELECTRON_WORKERS allows more on a larger machine.
+    { name: 'electron', testDir: 'tests/electron', workers: Number(process.env['GITEDIT_E2E_ELECTRON_WORKERS'] ?? 2) },
   ],
   webServer: {
     command: 'pnpm --filter @gitedit/app dev:web',
