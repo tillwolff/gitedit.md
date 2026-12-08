@@ -3,8 +3,11 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gitedit/platform-node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAiFiles } from '../src/host/ai-files';
+
+// Every test runs real git many times: a loaded Windows PC needs more than the default 5 s.
+vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * Whole-repository reads for AI (FR-AI-11, FR-AI-20): the scope and never-read checks run on the path the agent names,
@@ -342,8 +345,7 @@ describe('AI file checks of names with glob characters (FR-AI-11)', () => {
  * reads without trouble. Regression: `git check-ignore` then said "not ignored", and AI read a file that such a
  * `.gitignore` ignores.
  */
-// Many real git runs per test: a loaded Windows PC needs more than the default 5 s.
-describe('AI file checks with an ignore file git cannot read (FR-AI-11)', { timeout: 30_000 }, () => {
+describe('AI file checks with an ignore file git cannot read (FR-AI-11)', () => {
   const unchecked = (path: string) => ({ code: 'PERMISSION_DENIED', message: `git could not tell whether it ignores ${path}, so AI does not read it.` });
 
   it.runIf(process.platform === 'win32')('refuses a file that a .gitignore beyond the Windows path limit ignores', async () => {
