@@ -6,6 +6,7 @@ import { createFileFilter, hrefOfRaw, isExternalHref, isMarkdownPath, resolveHre
 import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
+  alternatePageLanguages,
   checkPage,
   createSpellingEngine,
   effectiveSeverity,
@@ -370,6 +371,8 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
             if (!d) missing.add(engine.resolve(tag) ?? (normalizeLang(tag) || tag));
             return d;
           },
+          // languages a paragraph may be in (F33): never reported missing
+          installed: (tag) => engine.installed(tag),
         }
       : null;
     return {
@@ -384,7 +387,9 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
           effectiveSeverity(config, 'spelling/dictionary-missing', path, fm) === 'off'
         )
           return;
-        for (const tag of resolvePageLanguages(doc.frontMatter?.data, config, engine.defaultLanguages)) {
+        const fmData = doc.frontMatter?.data;
+        const tags = [...resolvePageLanguages(fmData, config, engine.defaultLanguages), ...alternatePageLanguages(fmData, config, engine.defaultLanguages)];
+        for (const tag of tags) {
           const key = dictionaryFor(tag)?.lang;
           if (!key || unavailable.has(key) || spellers.has(key)) continue;
           if ((await load(key)) === null) unavailable.add(key);

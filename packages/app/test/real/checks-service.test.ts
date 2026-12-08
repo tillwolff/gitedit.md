@@ -12,6 +12,7 @@ import { WORKTREE_REV } from '@gitedit/git';
 import { applyEdits, type TextEdit } from '@gitedit/text';
 import { parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
+import { runProblemAction } from '../../src/screens/page/problems';
 import { quoteHash } from '../../src/workers/checksIgnore';
 import { REPO_ID, ROOT, createHarness, eventually, type Harness } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
@@ -1206,6 +1207,41 @@ describe('dictionaries and links to other websites (FR-CHECK-11, FR-CHECK-13)', 
     await expect(svc(h).installDictionary('xx').result).rejects.toMatchObject({ code: 'NOT_FOUND' });
     h.host.downloadable.delete('de-DE');
     await expect(svc(h).installDictionary('de-DE').result).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+
+  it('a lang: de-LI page asks for the Swiss German dictionary, and installing it from the problem fixes the page (B2)', async () => {
+    const LIECHTENSTEIN = 'docs/de/vaduz.md';
+    const h = await open({ ...FILES, [LIECHTENSTEIN]: '---\nlang: de-LI\n---\n# Einleitung\n\nDie Strasse ist gross. Der Rythmus der Stadt.\n' });
+    await runAll(h);
+    // The engine checks de-LI with de-CH (Liechtenstein writes Swiss German): the missing language is de-CH, never de-DE
+    // for this page.
+    expect(svc(h).state.get().languagesMissing).toEqual(['de-CH', 'de-DE']);
+    const missing = one(h, LIECHTENSTEIN, 'spelling/dictionary-missing');
+    expect(missing.data?.lang).toBe('de-LI');
+
+    h.host.downloadable.set('de-CH', await vendorDictionary('de-CH'));
+    await runProblemAction(h.services, missing, 'install-dictionary');
+    expect(h.host.calls.filter((c) => c.startsWith('dictionary-install'))).toEqual(['dictionary-install de-CH']);
+    await eventually(() => expect(listed(h, LIECHTENSTEIN, 'spelling/dictionary-missing')).toEqual([]));
+    // Swiss spelling: ss for ß is correct; real misspellings are found.
+    expect(listed(h, LIECHTENSTEIN, 'spelling/misspelled').map((p) => p.quote.exact)).toEqual(['Rythmus']);
+    expect(svc(h).state.get().languagesMissing).toEqual(['de-DE']);
+  });
+
+  it('checks an English paragraph on a German page with English too, the user’s language (F33)', async () => {
+    const MIXED = 'docs/de/gemischt.md';
+    const h = await open({
+      ...FILES,
+      [MIXED]: '---\nlang: de\n---\n# Gemischt\n\nDer Rythmus der Stadt.\n\nThis paragraph was written in English and has one tpyo.\n',
+    });
+    h.host.downloadable.set('de-DE', await vendorDictionary('de-DE'));
+    await svc(h).installDictionary('de-DE').result;
+    await runAll(h);
+    expect(listed(h, MIXED, 'spelling/misspelled').map((p) => [p.quote.exact, p.data?.lang])).toEqual([
+      ['Rythmus', 'de-DE'],
+      ['tpyo', 'de-DE,en-US'],
+    ]);
+    expect(svc(h).state.get().languagesMissing).toEqual([]);
   });
 
   it('checks links to other websites only when the repository opted in (kept in app data)', async () => {

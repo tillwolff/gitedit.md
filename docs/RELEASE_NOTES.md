@@ -51,6 +51,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- Spelling checks a paragraph in another language with that language too: on a German page, an English section is
+  spelled as English when English is one of your spelling languages in Settings.
+- Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
+  "Geburtag" (Geburtstag) or "Autobahnrastätte" (Autobahnraststätte).
+- Spelling suggestions for long misspelled German compound words appear faster.
 - The diagram editor switches between light and dark at once when the app does, instead of on the next open.
 - The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
 - Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and

@@ -47,6 +47,12 @@ export interface SpellingEngine {
   forLanguage(lang: string): SpellingDictionary | null;
   /** Languages used when a page and the repository set none (the user's Settings languages). */
   readonly defaultLanguages: readonly string[];
+  /**
+   * Like {@link forLanguage}, but a language that is not installed is not reported missing: the dictionaries a
+   * paragraph in another language may be checked with (F33). Without it, paragraphs are checked with the page's
+   * languages only.
+   */
+  installed?(lang: string): SpellingDictionary | null;
 }
 
 /** Result of checking one external URL (host side, opt-in network, FR-CHECK-11). */

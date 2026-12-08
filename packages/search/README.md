@@ -67,7 +67,7 @@ vocabulary of 20,000 words, 24.6 M characters):
 - Build: about 1.7 s.
 - Queries, including the snippets of the top 50 hits: median 5 ms, p90 about 10 ms. With filters: median 0.5 ms.
 - One page update: about 0.5 ms.
-- Asserted: median < 10 ms, p90 < 30 ms.
+- Asserted: median < 10 ms with `GITEDIT_BENCH_STRICT=1` (< 20 ms otherwise, for loaded CI machines), p90 < 30 ms.
 - Word forms and typos (F36) added about 2 % to the build (the stems of new keys). A query whose word matches
   nothing scans the vocabulary for typos: about 0.5 ms for 20,000 keys in the cloud container (half that on a
   laptop); the bench's no-match queries (`karito melan`) now find pages a typo away and cost what any query with hits

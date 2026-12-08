@@ -318,8 +318,9 @@ Screen-level ownership (IDs from each board):
 - [x] An undo of a fix lists the fixed problem again (B8): both services keep fixed problems per page
       (`moveKeptFixes` in `services/checksAnchor.ts`) and list one again when its quote is back at its place; a redo
       keeps it again instead of making it outdated
-- [ ] A `lang: de-LI` page without the Swiss dictionary: "Install dictionary" and `languagesMissing` resolve the tag
-      with `dictionaryFor` (de-DE), while the spelling engine uses de-CH, so the offered download does not help
+- [x] A `lang: de-LI` page without the Swiss dictionary: "Install dictionary" and `languagesMissing` resolve the tag
+      through `dictionaryFor` like the spelling engine (de-CH); regression test in `test/real/checks-service.test.ts`
+      (B2)
 - [x] Checks on the page (FR-CHECK-06..08, FR-CHECK-20; Edit, Problems, PageTree, PageMenu boards): underlines and
       the problem card in Edit and Source (fixes through the Checks service, one undo step each, also from Read),
       "go to problem" (select and card; Read highlight; outdated problems open the page top with a note whose "Run
