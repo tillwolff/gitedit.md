@@ -358,4 +358,5 @@ export function writeReport(dir: string): void {
   if (summary) appendFileSync(summary, text);
 }
 
-const escape = (t: string) => t.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+/** One Markdown table cell: backslashes first, then the pipes that would end the cell. */
+const escape = (t: string) => t.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
