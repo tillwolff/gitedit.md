@@ -8,10 +8,8 @@ import { LIVE_RULES, type Problem } from '@gitedit/checks';
  */
 export const LIVE_DELAY_MS = 600;
 
-const LIVE_RULE_SET: ReadonlySet<Problem['rule']> = new Set(LIVE_RULES);
-
 /** `LIVE_RULES` as the set `CheckContext.rules` takes. */
-export const liveRuleSet = (): ReadonlySet<Problem['rule']> => LIVE_RULE_SET;
+export const LIVE_RULE_SET: ReadonlySet<Problem['rule']> = new Set(LIVE_RULES);
 
 /** Whether a problem is one of the rules checked while typing (its problems are replaced by each live check). */
 export const isLiveRule = (p: Pick<Problem, 'rule'>): boolean => LIVE_RULE_SET.has(p.rule);

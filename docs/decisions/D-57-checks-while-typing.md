@@ -30,8 +30,11 @@ cost of checking the page again and again.
 - **Only the live rules' problems are replaced.** The page's other problems from a run stay and follow the edits as
   before (FR-CHECK-03). A page no run checked is "live-only": its problems are listed in the Problems panel and
   underlined, but it is never "may be out of date", "Run again" does not cover it, and the status bar keeps saying
-  "Run checks" until a run. Turning the setting off removes the live-only pages' problems; "Clear all" empties the
-  list until the next change.
+  "Run checks" until a run. Closing its editor, deleting the page or turning the setting off removes a live-only
+  page's problems; "Clear all" empties the list until the next change.
+- **Dismissed stays dismissed.** A live result skips problems ignored meanwhile ("Ignore once", ignored rules and
+  words start the open pages' live checks again), and a run that ends while the user kept typing checks the page
+  again at once, so the newest text keeps its underlines.
 - **The browser's spellchecker stays off** while the setting is on, so words are never underlined twice.
 
 ## Consequences

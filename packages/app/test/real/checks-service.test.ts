@@ -580,6 +580,33 @@ describe('checks while typing (F31, FR-CHECK-23, D-57)', () => {
     expect(listed(h, DEPLOY, 'spelling/repeated-word')).toEqual([]);
     expect(svc(h).state.get().stale).toBe(false);
   });
+
+  it('closing the editor drops a page only checked while typing; a run’s page keeps its problems', async () => {
+    const h = await open();
+    await svc(h).run({ kind: 'page', path: SETUP }).result;
+    await liveOn(h);
+    const setup = await h.services.pages.openEditor(SETUP);
+    const deploy = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    await deploy.close();
+    await eventually(() => expect(listed(h, DEPLOY)).toEqual([]));
+    await setup.close();
+    await sleep(FLUSH_WAIT);
+    expect(words(h, SETUP)).toEqual(['github']);
+    expect(h.errors).toEqual([]);
+  });
+
+  it('a problem dismissed with "Ignore once" stays away after the next pause in typing', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    await svc(h).ignore(one(h, DEPLOY, 'spelling/misspelled', 'teh').id, 'once');
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wwe '));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github']));
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github']);
+  });
 });
 
 describe('fixes (FR-CHECK-08, FR-CHECK-09)', () => {

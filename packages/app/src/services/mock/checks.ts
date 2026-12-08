@@ -32,7 +32,7 @@ import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix }
 import type { IgnoredKey } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
-import { LIVE_DELAY_MS, isLiveRule, liveRuleSet } from '../checksLive';
+import { LIVE_DELAY_MS, LIVE_RULE_SET, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
 import { mockGrammarResults } from './data/grammar';
@@ -483,6 +483,13 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     if (!on) return changed;
     const open = new Set(host.openPages?.() ?? []);
     for (const path of liveDue.keys()) if (!open.has(path)) stopLive(path);
+    // A page only checked while typing loses its problems when its editor closes (nothing checks it any more).
+    for (const [path, t] of tracked)
+      if (t.liveOnly && !open.has(path)) {
+        tracked.delete(path);
+        setPage(path, NO_PROBLEMS);
+        changed = true;
+      }
     for (const path of liveChecked.keys()) if (!open.has(path)) liveChecked.delete(path);
     for (const path of open) {
       const text = host.pageText(path);
@@ -509,7 +516,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     if (text === undefined || repo === null || !liveOn || !(host.openPages?.() ?? []).includes(path)) return false;
     liveChecked.set(path, text);
     const { external: _external, ...ctx } = contextFor([path], false, { grammar: false });
-    const problems = checkPage(pageInput(path, text), { ...ctx, rules: liveRuleSet() });
+    const problems = checkPage(pageInput(path, text), { ...ctx, rules: LIVE_RULE_SET });
     const t = tracked.get(path);
     if (!t || t.liveOnly) {
       install(path, text, problems, false);

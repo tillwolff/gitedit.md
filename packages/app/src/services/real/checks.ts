@@ -608,6 +608,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const markGone = (path: RelPath) => {
     const t = tracked.get(path);
     if (!t || t.gone) return;
+    // Only checked while typing (D-57): nothing would ever bring its problems up to date.
+    if (t.liveOnly) {
+      drop(path);
+      return;
+    }
     flushPending(path);
     t.gone = true;
     const list = byPage.get(path);
@@ -993,6 +998,12 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         return;
       }
       case 'closed': {
+        // A page only checked while typing (D-57): nothing checks it any more, so its problems go.
+        if (t.liveOnly) {
+          drop(ev.path);
+          publish();
+          return;
+        }
         // Without a buffer the page is its file again (`disk.oid === null`: the file does not exist).
         flushPending(ev.path);
         const s = ev.session;
@@ -1144,8 +1155,10 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       pending.delete(path);
       setPage(path, toViews(problems.get(path) ?? [], titleOf(path), byPage.get(path) ?? NO_PROBLEMS));
       if (known !== null) {
-        if (s) {
-          if (s.text !== known) reanchorPage(path, [{ prev: known, edits: diffTextEdits(known, s.text), text: s.text }]);
+        if (s && s.text !== known) {
+          reanchorPage(path, [{ prev: known, edits: diffTextEdits(known, s.text), text: s.text }]);
+          // Typed while the run went on: the live rules see the text as it is now (D-57).
+          scheduleLive(path, 0);
         }
         // The editor closed while the run went on: the page is its file again.
         else resync.push(path);
@@ -1669,6 +1682,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   /** Checks listed pages again in full (their links against today's file list). */
   const recheckPages = async (paths: readonly RelPath[]) => {
+    refreshLive();
     if (paths.length === 0) return;
     await fileList();
     for (const path of paths) await recheck(path);
@@ -1677,6 +1691,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
   const recheckWords = async (words: readonly string[]) => {
+    refreshLive();
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
     // A fixed misspelling of a word that is correct now does not come back with an undo.
@@ -1747,6 +1762,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const liveCheck = async (path: RelPath) => {
     const gen = repoGen;
     const lg = liveGen;
+    // The saved personal words and the "ignore once" keys first (a page restored at start-up opens before them).
+    await started;
     await repoLoaded;
     // The worker checks links against a file list: it needs one, even if the live rules do not look at it.
     if (workerFilesKey === null) await fileList();
@@ -1754,8 +1771,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const s = sessionOf(path);
     if (!s || gen !== repoGen || lg !== liveGen) return;
     const text = s.text;
-    const problems = await cw.checkText({ path, text, ignored: [...ignored], titles: titles(), live: true });
+    const checked = await cw.checkText({ path, text, ignored: [...ignored], titles: titles(), live: true });
     if (gen !== repoGen || lg !== liveGen || !sessionOf(path)) return;
+    // "Ignore once" given while the worker checked (`refreshLive` drops results older than other changes of settings).
+    const isIgnored = ignoredPredicate(ignored);
+    const problems = checked.filter((p) => !isIgnored(p));
     flushPending(path);
     const t = tracked.get(path);
     const title = titleOf(path);
@@ -1783,6 +1803,16 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const now = sessionOf(path)?.text ?? text;
     if (now !== text) reanchorPage(path, [{ prev: text, edits: diffTextEdits(text, now), text: now }]);
     publish();
+  };
+
+  /**
+   * The settings a live check reads changed (a word added, a rule turned off, something ignored, a dictionary
+   * installed): results still on their way are dropped and the open pages are checked again at once.
+   */
+  const refreshLive = () => {
+    if (!liveOn) return;
+    liveGen++;
+    for (const path of deps.pages.sessions.keys()) scheduleLive(path, 0);
   };
 
   /** Pages only checked while typing lose their problems (the setting was turned off). */
@@ -1921,6 +1951,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         const same = (k: IgnoredKey) =>
           k.page === key.page && k.rule === key.rule && k.exactHash === key.exactHash && k.prefixHash === key.prefixHash && k.suffixHash === key.suffixHash;
         ignored = [...ignored.filter((k) => !same(k)), key].slice(-MAX_IGNORED);
+        refreshLive();
         setPage(
           p.page,
           (byPage.get(p.page) ?? NO_PROBLEMS).filter((v) => v.id !== p.id),
@@ -1932,6 +1963,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       const gen = repoGen;
       const next = await editRepoFile(CHECKS_CONFIG_PATH, (text) => (how === 'rule-page' ? addRuleOverride(text, p.page, p.rule) : disableRule(text, p.rule)));
       if (gen !== repoGen) return;
+      refreshLive();
       if (how === 'rule-page') {
         // A run going on may have read the settings before: the page keeps the list checked here (see `install`).
         active?.journal.kept.add(p.page);

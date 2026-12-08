@@ -7,7 +7,6 @@ import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
   alternatePageLanguages,
-  LIVE_RULES,
   checkPage,
   createSpellingEngine,
   effectiveSeverity,
@@ -34,6 +33,7 @@ import type { Nodes } from 'mdast';
 import type { ChecksRepository, ChecksRunRequest, ChecksRunResult, ChecksWorkerApi, ChecksWorkerEvents, CheckScopeResolved } from './api';
 import type { AppHostApi, AppHostClient, AppHostEvents } from './host';
 import { ignoredPredicate } from './checksIgnore';
+import { LIVE_RULE_SET } from '../services/checksLive';
 
 /**
  * The checks worker (IMPLEMENTATION 2.3, D-33; FR-CHECK-01..20): runs `@gitedit/checks` over pages read through the
@@ -93,8 +93,6 @@ const MAX_EXTRA_LINK_SOURCES = 5000;
 /** Time budget of the n-gram phase of "More suggestions…". */
 const FULL_SUGGEST_BUDGET_MS = 250;
 const MAX_SUGGESTIONS = 50;
-/** `LIVE_RULES` as the set `CheckContext.rules` takes (`checkText` with `live`, F31). */
-const LIVE_RULE_SET: ReadonlySet<Problem['rule']> = new Set(LIVE_RULES);
 
 interface RepoState {
   readonly repoId: RepoId;
