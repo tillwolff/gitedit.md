@@ -661,7 +661,7 @@ describe('mock ChecksService: the checks files (Settings → Checks; FR-CHECK-15
     expect(none.checks.files.get()).toBeNull();
     const s = services();
     expect(s.checks.files.get()).toEqual({
-      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [] },
+      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [], commitBlock: [] },
       dictionary: { kind: 'dictionary', path: '.gitedit/dictionary.txt', exists: false, problems: [], words: 0 },
     });
     await s.repositories.close();

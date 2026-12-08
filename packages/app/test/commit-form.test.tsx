@@ -21,7 +21,9 @@ afterEach(() => {
 
 /** What the form reads of the Changes view: how many files are staged and unstaged. */
 const changesWith = (staged: number): ChangesView =>
-  ({ groups: { staged: Array.from({ length: staged }), unstaged: [], conflicted: [] } }) as unknown as ChangesView;
+  ({
+    groups: { staged: Array.from({ length: staged }, (_, i) => ({ path: `notes/file-${i}.txt`, status: 'M', isAsset: false })), unstaged: [], conflicted: [] },
+  }) as unknown as ChangesView;
 
 /** The form over mock services whose commit template is `template.current` (read on every `commitContext`). */
 function mount(template: { current: string }) {
@@ -164,5 +166,139 @@ describe('the committed result', () => {
     await userEvent.click(commitButton());
     await until(() => screen.queryByText('Hook output') !== null);
     expect([...document.querySelectorAll('.ge-chg-commit__output')].map((e) => e.textContent)).toEqual(['commit-msg: checked the message']);
+  });
+});
+
+describe('the summary before a commit (F32, D-55)', () => {
+  /** Changes with these pages staged (or unstaged when `staged` is false). */
+  const changesOf = (paths: readonly string[], staged = true): ChangesView => {
+    const rows = paths.map((path) => ({ path, status: 'M', isAsset: false }));
+    return { groups: { staged: staged ? rows : [], unstaged: staged ? [] : rows, conflicted: [] } } as unknown as ChangesView;
+  };
+
+  /** The form over the mock with the Problems board's pages (a possible secret on the API keys page, conflict markers on Roll back). */
+  function mountChecks(changes: ChangesView) {
+    services = createMockServices({ startWithRepository: true, latencyMs: 0, seedProblems: true });
+    const git = services.git;
+    const original = git.commitContext.bind(git);
+    vi.spyOn(git, 'commitContext').mockImplementation(async () => ({ ...(await original()), suggestedMessage: 'docs: keys' }));
+    const ui = (c: ChangesView) => (
+      <ServicesProvider services={services!}>
+        <CommitForm changes={c} />
+      </ServicesProvider>
+    );
+    const view = render(ui(changes));
+    return { rerender: (c: ChangesView) => view.rerender(ui(c)) };
+  }
+  const summary = () => screen.queryByTestId('commit-checks')?.textContent ?? null;
+  const fakeCommit = () =>
+    ({
+      id: 't',
+      title: 'Commit',
+      progress: { get: () => ({}), subscribe: () => () => {} },
+      result: Promise.resolve({ sha: 'de9b8b2aa', shortSha: 'de9b8b2', branch: 'main', files: 1, pushed: false, hookOutput: [] }),
+      cancel: () => {},
+    }) as never;
+
+  it('names what checks found in the pages about to be committed, and only warns', async () => {
+    mountChecks(changesOf(['docs/reference/api-keys.md', 'docs/guides/rollback.md', 'notes/todo.txt']));
+    const check = vi.spyOn(services!.checks, 'checkCommit');
+    const listed = services!.checks.state.get();
+    await until(() => summary()?.startsWith('Checks found') === true);
+    expect(summary()).toBe('Checks found 1 possible secret, 1 unresolved conflict and 1 broken link in the pages you are committing.Show problems');
+    // Staged files are checked as staged; only pages count (the text file is left to the service).
+    expect(check.mock.calls[0]![0]).toEqual({ paths: ['docs/guides/rollback.md', 'docs/reference/api-keys.md', 'notes/todo.txt'], staged: true });
+    // The panel's list stays as it was: the summary is no run.
+    expect(services!.checks.state.get()).toBe(listed);
+
+    const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 3 files' }));
+    await screen.findByTestId('commit-done');
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('"Show problems" checks the pages changed on this branch and opens the Problems panel', async () => {
+    mountChecks(changesOf(['docs/reference/api-keys.md']));
+    await until(() => summary()?.startsWith('Checks found') === true);
+    const run = vi.spyOn(services!.checks, 'run');
+    await userEvent.click(screen.getByRole('button', { name: 'Show problems' }));
+    expect(run).toHaveBeenCalledWith({ kind: 'branch' });
+    await until(() => services!.settings.value.get().problemsPanel.open);
+  });
+
+  it('says so when the pages have no problems, and says nothing when the commit takes no page', async () => {
+    const { rerender } = mountChecks(changesOf(['docs/guides/einrichtung.md'], false));
+    await until(() => summary() !== null && !summary()!.startsWith('Checking'));
+    // Only an info problem there (its German dictionary is not installed in the mock): no errors or warnings.
+    expect(summary()).toBe('Checks found no problems in the page you are committing.');
+    rerender(changesOf(['notes/todo.txt']));
+    await until(() => summary() === null);
+  });
+
+  it('a repository that blocks on safety problems disables Commit until they are fixed', async () => {
+    const { rerender } = mountChecks(changesOf(['docs/reference/api-keys.md']));
+    await services!.checks.setCommitBlock(true);
+    expect(services!.checks.files.get()?.config.commitBlock).toEqual(['safety']);
+    // checks.json changed: the Changes view follows (a new one), and the summary is checked again.
+    rerender(changesOf(['docs/reference/api-keys.md']));
+    const blocked = await screen.findByTestId('commit-checks-blocked');
+    expect(blocked.textContent).toContain('Fix 1 possible secret before you commit');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit 1 file' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit & push' }).disabled).toBe(true);
+
+    // Turned off again: the summary only warns, and Commit is back.
+    await services!.checks.setCommitBlock(false);
+    rerender(changesOf(['docs/reference/api-keys.md']));
+    await until(() => summary()?.startsWith('Checks found 1 possible secret') === true);
+    expect(screen.queryByTestId('commit-checks-blocked')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit 1 file' }).disabled).toBe(false);
+  });
+
+  it('Commit checks the files as they are now, also when the Changes view stayed the same; a blocking problem found then stops it', async () => {
+    mountChecks(changesOf(['docs/guides/deploy.md']));
+    await until(() => summary()?.startsWith('Checks found') === true);
+    expect(summary()).not.toContain('secret');
+    await services!.checks.setCommitBlock(true);
+    // The page gets a secret on the same line counts: the Changes view does not change (same object), so no summary
+    // check runs before Commit is pressed.
+    const token = ['ghp', 'R8mQ2xT7vLk4Np9sWc3Yb6Hd1Fj5Gz0Ae2Ku'].join('_');
+    services!.mock.simulateExternalChange('docs/guides/deploy.md', `# Deploy\n\nToken: ${token}\n`);
+    const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
+    const blocked = await screen.findByTestId('commit-checks-blocked');
+    expect(blocked.textContent).toContain('Fix 1 possible secret before you commit');
+    expect(commit).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('commit-done')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit 1 file' }).disabled).toBe(true);
+  });
+
+  it('a commit whose check is cancelled (the form goes away) does not happen; one whose check fails goes ahead', async () => {
+    mountChecks(changesOf(['docs/guides/deploy.md']));
+    await until(() => summary()?.startsWith('Checks found') === true);
+    const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    // A check that only ends when it is cancelled.
+    const check = vi
+      .spyOn(services!.checks, 'checkCommit')
+      .mockImplementation(
+        (_request, signal) =>
+          new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new GitEditError('CANCELLED', 'The checks were cancelled.')))),
+      );
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Checking pages/ })).toBeTruthy();
+    cleanup();
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(commit).not.toHaveBeenCalled();
+    services!.dispose();
+    services = null;
+
+    // A check that fails does not hold the commit up (warn only).
+    mountChecks(changesOf(['docs/guides/deploy.md']));
+    const commit2 = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    vi.spyOn(services!.checks, 'checkCommit').mockRejectedValue(new GitEditError('INTERNAL', 'The checks worker stopped.'));
+    await until(() => summary()?.startsWith('The pages could not be checked') === true);
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
+    await screen.findByTestId('commit-done');
+    expect(commit2).toHaveBeenCalledTimes(1);
   });
 });

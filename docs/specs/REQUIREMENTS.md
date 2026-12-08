@@ -330,6 +330,7 @@ Checks find problems in the docs on request, explain each one in plain words, of
 | FR-CHECK-18 | Leftovers and safety checks: merge-conflict markers, TODO and placeholder text, secrets such as API keys, tokens and private keys. | Must |
 | FR-CHECK-19 | Repo config `.gitedit/checks.json` and per-page overrides (section 12); repo content is never executed. Settings shows the repository's checks files (whether they exist, the project dictionary's word count, what in `checks.json` is invalid and skipped) and opens or creates them. | Must |
 | FR-CHECK-20 | Page-tree badges for pages with problems. | Should |
+| FR-CHECK-21 | Before a commit, the commit form checks the pages it is about to commit and names what it found ("2 broken links and 1 possible secret"), with a way to show the problems. It only warns, unless the repository's checks settings list rules whose problems stop the commit (Settings > Checks "Stop commits with a possible secret"). (D-55) | Should |
 
 **AI-readiness**
 
@@ -487,7 +488,8 @@ ai:
   "terminology": [{ "use": "GitHub", "avoid": ["Github", "github"] }],
   "spelling": { "ignoreAllCaps": true, "ignoreIdentifiers": true, "frontMatterKeys": ["title", "description", "summary"] },
   "frontMatter": { "required": ["title"] },
-  "externalLinks": { "ignoreDomains": ["localhost", "example.com"], "cacheHours": 24, "timeoutSeconds": 10 }
+  "externalLinks": { "ignoreDomains": ["localhost", "example.com"], "cacheHours": 24, "timeoutSeconds": 10 },
+  "commit": { "block": ["safety"] }
 }
 ```
 
@@ -495,6 +497,7 @@ ai:
 - **Per page:** front matter `lang` (or `language`) sets the page language; `checks: false` turns checks off for the page, `checks: { spelling: false }` a category or rule-id prefix, and `checks: { rules: { … } }` sets rules like `rules` above. Text between `<!-- gitedit-ignore -->` and `<!-- gitedit-ignore-end -->` is not checked; names after `gitedit-ignore` limit that to categories, rule ids or prefixes (`<!-- gitedit-ignore spelling -->`). A region without an end runs to the end of the page.
 - **Project dictionary:** `.gitedit/dictionary.txt` holds one word per line and `#` comments. Words before the first `[de-DE]`-style section header apply to every language; a section for a language (`[de-DE]`) also applies to pages tagged with its short form (`lang: de`).
 - **Problem actions write these files** as ordinary edits that show up in the change set: "Ignore rule on this page" turns the rule off for exactly that page in the last `overrides` entry for it (or a new last entry), "Turn rule off for the repo" sets the rule to `off` in `rules` and, when an `overrides` entry turns it on again (by id, prefix or category), also in a last `{ "files": ["**"] }` entry, so the rule ends up off everywhere except where a page's front matter turns it on; "Add to project dictionary" adds the word to the all-languages part of `dictionary.txt` at its sorted place. Everything else in the files stays byte for byte as it was, comments included. "Ignore once" and "Add to my dictionary" stay in the user settings. Settings > Checks can create either file with a starter text (`checks.json` with only `"version": 1`, `dictionary.txt` with one comment line).
+- **Commits:** `commit.block` lists rule ids, prefixes or categories whose problems stop a commit of the pages they are on (FR-CHECK-21); empty (the default), the summary before a commit only warns. Settings > Checks "Stop commits with a possible secret" adds `safety` (possible secrets and unresolved conflict markers) or removes the keys that cover them; other keys stay.
 - **Checking links to other websites is not a repo setting.** It uses the network, so each user turns it on per repository in Settings, and a cloned repository cannot turn it on (NFR-08).
 - **AI is not a repo setting either.** The AI access levels, "Read the whole repository", the provider and its endpoint are set by each user, so a cloned repository can neither turn AI on nor send AI requests elsewhere (FR-AI-09, NFR-08). The `ai` key in the repo config covers `llms.txt` only.
 
@@ -525,7 +528,7 @@ Delivery is phased to prove the hardest part first (lossless WYSIWYG on real rep
 
 | Phase | Scope | Exit criteria |
 | --- | --- | --- |
-| 1. Core MVP (desktop) | FR-REPO-01–06, 08–09 · FR-TREE-01–12 · FR-MD-01–09, 11 · FR-EDIT Must items · FR-ASSET-01–03, 07, 10 · FR-GIT-01–04, 08, 11–15 · FR-DIFF-01–04, 11–12 · FR-LINK-01–04 · FR-CHECK-01–20 | NFR-01 corpus passes; a team documents one real repo for two weeks without manual file fixes |
+| 1. Core MVP (desktop) | FR-REPO-01–06, 08–09 · FR-TREE-01–12 · FR-MD-01–09, 11 · FR-EDIT Must items · FR-ASSET-01–03, 07, 10 · FR-GIT-01–04, 08, 11–15 · FR-DIFF-01–04, 11–12 · FR-LINK-01–04 · FR-CHECK-01–21 | NFR-01 corpus passes; a team documents one real repo for two weeks without manual file fixes |
 | 2. Review and diagrams | FR-DIFF rendered views (05–10) · FR-DIO-01–08 · FR-GIT-05–09, 16–17 · FR-SRCH-01 | Rendered diff used to review real PRs; draw.io round-trip keeps GitHub rendering intact |
 | 3. Web shell | Web GitHub mode and local folder mode, shared UI | Feature parity with desktop for Must items; NFR-02–04 met in the browser |
 | 4. AI and quality | FR-AI · FR-LINT · FR-UX-02 · remaining Should items | `llms.txt` generation adopted in at least one repo |

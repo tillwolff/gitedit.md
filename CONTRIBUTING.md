@@ -84,7 +84,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/workspace` | config, page tree, link index, `WorkspaceEdit` planner/applier/undo (also the `textEdits` of Checks fixes), assets, watch pipeline, drafts of earlier versions | FR-REPO-04..09, FR-TREE-01..15, FR-LINK-01..03, FR-ASSET-01..11, FR-GIT-09, FR-CHECK-08/09, NFR-02, NFR-05 |
 | `packages/search` | quick-open matcher; full-text index (D-32) | FR-LINK-01, FR-EDIT-10, FR-SRCH-01, NFR-02 |
 | `packages/spell` | our own Hunspell-compatible spell engine (affixes, compounds, casing, suggestions, diacritic folding for English), tokenizer, pinned dictionary catalogue, fetch of the bundled en-US dictionary and the test set (D-33) | FR-CHECK-12..15, FR-EDIT-17 |
-| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, FR-LINK-03/04 |
+| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, 21, FR-LINK-03/04 |
 | `packages/ai` | AI core (D-34): the shared tool set and `runTool`, scope policy, agent loop with limits and compaction, provider request/stream formats, prompts | FR-AI-08, 10..12, 14, 15, 17..20, 23..26, 31..33, 38, 42, 43 |
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
@@ -237,5 +237,5 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)
-- Checks beyond the first version (D-33): a grammar layer, live checks while typing, a summary before committing
-  (Q-47 to Q-49), and reading existing markdownlint or cspell configs
+- Checks beyond the first version (D-33): a grammar layer, live checks while typing (Q-47, Q-48), and reading
+  existing markdownlint or cspell configs (the summary before committing, Q-49, is D-55)

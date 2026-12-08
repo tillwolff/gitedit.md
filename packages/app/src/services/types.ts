@@ -2216,9 +2216,44 @@ export interface ChecksFileView {
 
 /** The repository's checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19). */
 export interface ChecksFilesView {
-  readonly config: ChecksFileView;
+  /**
+   * `commitBlock`: `commit.block` of `checks.json` (F32, D-55), the rules whose problems stop a commit (empty: the
+   * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it covers
+   * `safety/secret`).
+   */
+  readonly config: ChecksFileView & { readonly commitBlock: readonly string[] };
   /** `words`: the words of the project dictionary (every language section; a word once per section). */
   readonly dictionary: ChecksFileView & { readonly words: number };
+}
+
+/** What the summary before a commit checks (F32, D-55): the files a commit takes. */
+export interface CommitCheckRequest {
+  /**
+   * The changed files the commit takes (Changes rows); only pages are checked (staged: also Markdown files under the
+   * docs root deleted since they were staged, whose staged version the commit takes).
+   */
+  readonly paths: readonly RepoPath[];
+  /**
+   * `true`: their staged versions (what the commit takes when files are staged); `false`: the pages as they are now,
+   * open editors included ("Commit all N files" stages them first).
+   */
+  readonly staged: boolean;
+}
+
+/** The summary before a commit (F32, Q-49, D-55): problems in the pages a commit takes. */
+export interface CommitChecksView {
+  /** Pages checked. */
+  readonly pages: number;
+  /**
+   * Their errors and warnings (no info problems), sorted by page, then position, without problems ignored once. Ranges
+   * refer to the text that was checked (the staged version when `staged`).
+   */
+  readonly problems: readonly Problem[];
+  /**
+   * The problems that stop the commit (rules listed in `commit.block` of `.gitedit/checks.json`, any severity); empty
+   * while the repository only warns.
+   */
+  readonly blocking: readonly Problem[];
 }
 
 /**
@@ -2319,6 +2354,19 @@ export interface ChecksService {
    * observable per path, and the same array until the page's problems change.
    */
   forPage(path: RepoPath): Observable<readonly ProblemView[]>;
+  /**
+   * The summary before a commit (F32, D-55): checks the pages of `request` in the background, like a run but offline
+   * (no links to other websites) and without touching {@link state}: the Problems panel keeps its list. Rejects
+   * `NO_REPOSITORY`, `CANCELLED` (signal).
+   */
+  checkCommit(request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView>;
+  /**
+   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` adds `safety` (possible secrets and
+   * conflict markers) to `commit.block` of `.gitedit/checks.json` unless secrets are covered already; off removes the
+   * keys that cover either rule. Other keys of the list stay. A working-tree change of the repository like the other
+   * writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
+   */
+  setCommitBlock(on: boolean): Promise<void>;
 }
 
 // =====================================================================================================================
