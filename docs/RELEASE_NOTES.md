@@ -29,6 +29,12 @@ How to keep it (CLAUDE.md "Release notes"):
   image would go, and the page shows the copy from then on, so it keeps working offline and when the other website
   changes.
 
+### Fixed
+
+- An open page now always shows your set-aside changes when they come back soon after they were set aside, for
+  example when a merge you started in GitEdit.md is cancelled in another tool. Before, mostly on Windows, the page
+  could keep showing the file without them although they were back on disk.
+
 ### Security
 
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other

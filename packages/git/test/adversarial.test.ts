@@ -726,10 +726,7 @@ function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: 
   const sh = (...p: string[]) => nodePath.join(gitDir, ...p).replace(/\\/g, '/');
   const [lock, fired, ready, released] = [sh('index.lock'), sh('lock-fired'), sh('lock-ready'), sh('lock-released')];
   // At most two minutes either way, so a test that fails before it lets go leaves no process behind.
-  const hold =
-    ms === 'until-released'
-      ? `i=0; while [ ! -f "${released}" ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done`
-      : `sleep ${ms / 1000}`;
+  const hold = ms === 'until-released' ? `i=0; while [ ! -f "${released}" ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done` : `sleep ${ms / 1000}`;
   let body = `: > "${lock}"\n(${hold}; rm -f "${lock}") </dev/null >/dev/null 2>&1 &\n`;
   if (kind === 'delete-pending') {
     writeFileSync(
