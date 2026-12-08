@@ -38,6 +38,10 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
+
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
 
