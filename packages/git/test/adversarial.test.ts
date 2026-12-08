@@ -743,10 +743,11 @@ describe('locks on every write (FR-GIT-12)', () => {
     expect(git(dir, ['stash', 'list', '--format=%gs'])).toMatch(copyName);
   });
 
-  it('refuses to put set-aside changes back over an edit git takes for unchanged by its file time', async () => {
-    // B13 review: `stash apply` runs on a copy of the index, which is newer than the real one, so git no longer reads a
-    // file saved in the same moment as the last index write; the merge would overwrite that edit. Simulated with
-    // core.checkStat=minimal and the old file time.
+  it('refuses to put set-aside changes back over an edit the file times hide', async () => {
+    // B13 review: `stash apply` runs on a copy of the index, which is newer than the real one, so git would trust the
+    // file times of a file saved in the same moment as the last index write and its merge would overwrite that edit.
+    // The files the entry changes are compared by content on the copy. Simulated with core.checkStat=minimal and the
+    // old file time (which even the real index misses).
     const dir = initRepo({ 'a.md': 'one\ntwo\n' });
     writeFiles(dir, { 'a.md': 'one\nTWO\n' });
     git(dir, ['stash', 'push', '-q', '-m', 'aside']);
@@ -763,6 +764,27 @@ describe('locks on every write (FR-GIT-12)', () => {
     await expect(repo.stashApply!(oid)).rejects.toMatchObject({ code: 'DIRTY_WORKTREE', details: { paths: ['a.md'] } });
     expect([read(dir, 'a.md'), git(dir, ['stash', 'list', '--format=%H'])]).toEqual(['ONE\ntwo\n', oid]);
   });
+
+  for (const how of ['core.autocrlf', '.gitattributes'] as const) {
+    it(`puts set-aside changes back into a file committed with Windows line endings (${how})`, async () => {
+      // B13 review: a content check by `hash-object`, which knows nothing of the index, took such a file (which git
+      // leaves as it is) for edited and refused every put-back.
+      const dir = initRepo({ 'a.md': 'one\r\ntwo\r\n' });
+      if (how === 'core.autocrlf') git(dir, ['config', 'core.autocrlf', 'true']);
+      else {
+        writeFiles(dir, { '.gitattributes': '* text=auto\n' });
+        git(dir, ['add', '.gitattributes']);
+        git(dir, ['commit', '-qm', 'attributes']);
+      }
+      writeFiles(dir, { 'a.md': 'one\r\nTWO\r\n' });
+      git(dir, ['stash', 'push', '-q', '-m', 'aside']);
+      const oid = git(dir, ['rev-parse', 'stash@{0}']).trim();
+      expect(git(dir, ['status', '--porcelain'])).toBe('');
+      const { repo } = await open(dir);
+      await repo.stashApply!(oid);
+      expect([read(dir, 'a.md'), git(dir, ['status', '--porcelain'])]).toEqual(['one\r\nTWO\r\n', ' M a.md']);
+    });
+  }
 
   it.skipIf(isWindows || process.platform === 'darwin')('puts back a staged new file whose name is not UTF-8 under its own name', async () => {
     // B13 review: the entries written back were read as UTF-8, so such a name became one with U+FFFD in the index.

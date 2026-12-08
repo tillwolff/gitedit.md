@@ -1689,8 +1689,8 @@ export class CliRepo implements Repo {
                 () => true,
                 () => true,
               ),
-            // Back in the files with the index not updated (B13): the entry stays as a copy only.
-            (err: unknown) => isGitEditError(err) && err.details?.['reason'] === STAGING_NOT_RECORDED,
+            // Back in the files with the index not updated (B13): the entry stays as a copy only, under another name.
+            (err: unknown) => isGitEditError(err) && err.details?.['reason'] === STAGING_NOT_RECORDED && err.details['copy'] !== undefined,
           );
           // The switch failed and the changes could not be put back: say where they are (never silently "gone").
           if (!restored) {
@@ -2385,12 +2385,12 @@ export class CliRepo implements Repo {
    * the merge, git stopped with every change staged, and running it again took that staging as the user's. On the copy
    * no other tool can hold git's lock, and the one write at the end either happens whole (retried while a lock is
    * held, like every write) or not at all. The entries are written back after a failure too (conflicts, a file git
-   * could not restore), so the index always matches what git did to the working tree. `ready` runs once the copy
-   * exists, before git does. When the write fails, the changes are back in the files but the index does not know them:
+   * could not restore), so the index always matches what git did to the working tree. `touched` are the files the
+   * entry changes (NFC). When the write fails, the changes are back in the files but the index does not know them:
    * it rejects with `details.reason` `staging-not-recorded` and `details.conflicts`, the files git left with both
    * versions (see `#keptAsCopy`).
    */
-  async #onIndexCopy(args: readonly string[], ready: () => Promise<void>): Promise<GitExecResult> {
+  async #onIndexCopy(args: readonly string[], touched: ReadonlySet<string>): Promise<GitExecResult> {
     const name = `gitedit-apply-${randomTag()}.index`;
     const env = { GIT_INDEX_FILE: `${this.location.gitDir}/${name}` };
     try {
@@ -2399,8 +2399,18 @@ export class CliRepo implements Repo {
         throw e;
       });
       if (original) await this.#d.gitFs.writeFile(name, original);
-      await ready();
       const before = await this.#indexEntries(env);
+      // The copy is newer than the real index, so git would trust the file times of an edit saved in the same moment as
+      // the real index's last write (its racy-timestamp check) and its merge could overwrite it. The entries of the files
+      // the stash changes lose their file times on the copy (same mode and blob), so git compares those by content, with
+      // the conversions the index implies (line endings). Missing files keep theirs (a sparse checkout's skipped files).
+      const named = [...before.entries()]
+        .filter(([, e]) => e.length === 1 && e[0]!.endsWith(' 0'))
+        .map(([path, e]) => ({ path, entry: e[0]!, rel: nfc(utf8(fromByteString(path))) }))
+        .filter((x) => touched.has(x.rel));
+      const exists = named.length > 0 ? await this.#d.worktreeFs.statMany(named.map((x) => x.rel as RelPath)) : [];
+      const smudge = named.filter((_, i) => exists[i]).map((x) => `${x.entry}\t${x.path}\0`);
+      if (smudge.length > 0) await this.#git(['update-index', '-z', '--index-info'], { env, stdin: fromByteString(smudge.join('')) });
       // No lock of the repository's index is involved, so nothing here is a held lock to wait for: never run again.
       const r = await this.#raw(args, { env, retryLocks: false });
       const after = await this.#indexEntries(env);
@@ -2464,8 +2474,9 @@ export class CliRepo implements Repo {
         const args = ['commit-tree', '--no-gpg-sign', ...parents.flatMap((p) => ['-p', p]), '-m', message, `${oid}^{tree}`];
         const copied = (await this.#text(args, { env })).trim();
         await this.#git(['stash', 'store', `--message=${message}`, copied]);
-        copy = { oid: copied, message };
+        // Only once the old name is gone is the work "back" for the callers: a branch's set-aside changes are found by name.
         await this.#stashDropCore(oid);
+        copy = { oid: copied, message };
       }
     } catch {
       // the entry stays under its old name
@@ -2476,7 +2487,7 @@ export class CliRepo implements Repo {
         : '';
     return new GitEditError(
       failure.code,
-      `The set-aside changes are back in your files, but another app kept git busy, so git could not record which of them were staged.${both}${copy ? ` A copy stays in the stash "${copy.message}".` : ''}`,
+      `The set-aside changes are back in your files, but ${failure.code === 'LOCKED' ? 'another app kept git busy, so ' : ''}git could not record which of them were staged.${both}${copy ? ` A copy stays in the stash "${copy.message}".` : ''}`,
       { retryable: false, details: { ...failure.details, oid, ...(copy ? { copy } : {}) }, cause: failure },
     );
   }
@@ -2535,7 +2546,7 @@ export class CliRepo implements Repo {
         );
       }
     }
-    const { overwritten, staged, unchanged } = await this.#editedWhereStashChanges(oid, status);
+    const { overwritten, staged, touched } = await this.#editedWhereStashChanges(oid, status);
     const refuseOverwrite = (overwritten: readonly RelPath[]): never => {
       throw new GitEditError(
         'DIRTY_WORKTREE',
@@ -2566,12 +2577,7 @@ export class CliRepo implements Repo {
     // before its merge then, which refuses such a file ("would be overwritten") after the reset unstaged everything and
     // before it restored the stash's new files. Without it the changes come back unstaged, the staging now kept.
     const index = staged.length === 0;
-    // Once the copy of the index exists, the files `status` found unchanged are compared by content (see #editedSinceIndex).
-    const recheck = async () => {
-      const edited = await this.#editedSinceIndex(unchanged);
-      if (edited.length > 0) refuseOverwrite(edited);
-    };
-    const apply = (args: readonly string[]) => this.#onIndexCopy(args, recheck).catch(async (e: unknown) => Promise.reject(await this.#keptAsCopy(oid, e)));
+    const apply = (args: readonly string[]) => this.#onIndexCopy(args, touched).catch(async (e: unknown) => Promise.reject(await this.#keptAsCopy(oid, e)));
     const r = await apply(['stash', 'apply', ...(index ? ['--index'] : []), oid]);
     if (r.exitCode === 0 || (await restoredAnyway(r))) return this.#respell(alsoTracked);
     let res = r;
@@ -2589,6 +2595,9 @@ export class CliRepo implements Repo {
         details: { oid, ...(copies.length > 0 ? { copies } : {}) },
       });
     }
+    // git found an edit `status` had taken for unchanged by its file time (see #onIndexCopy): refused before its merge.
+    const refused = /would be overwritten by merge:\r?\n((?:\t.*\r?\n)+)/.exec(res.stderr);
+    if (refused) refuseOverwrite(splitLines(refused[1]!).map((l) => nfc(l.replace(/^\t|\r$/g, '')) as RelPath));
     throw gitFailure(['stash'], res.exitCode, res.stderr, { stdout: utf8(res.stdout) });
   }
 
@@ -2600,7 +2609,10 @@ export class CliRepo implements Repo {
    * such a file are no obstacle (`staged`: the stash is then applied without its staging); they are merged, or conflict
    * as an overlap.
    */
-  async #editedWhereStashChanges(oid: Oid, status: readonly StatusEntry[]): Promise<{ overwritten: RelPath[]; staged: RelPath[]; unchanged: RelPath[] }> {
+  async #editedWhereStashChanges(
+    oid: Oid,
+    status: readonly StatusEntry[],
+  ): Promise<{ overwritten: RelPath[]; staged: RelPath[]; touched: ReadonlySet<string> }> {
     const touched = new Set<string>();
     // The paths the stash has a file at (added or changed; not the ones it deleted).
     const present = new Set<string>();
@@ -2612,7 +2624,6 @@ export class CliRepo implements Repo {
         if (f[i] !== 'D') present.add(p);
       }
     }
-    const inWorktree = new Set(status.filter((e) => e.kind !== 'ignored' && (e.kind !== 'tracked' || e.worktree !== 'unmodified')).map((e) => nfc(e.path)));
     return {
       overwritten: status
         .filter(
@@ -2622,31 +2633,8 @@ export class CliRepo implements Repo {
       staged: status
         .filter((e) => e.kind === 'tracked' && e.index !== 'unmodified' && [e.path, e.origPath].some((p) => p !== undefined && touched.has(nfc(p))))
         .map((e) => e.path),
-      // The rest of the files it changes, which `status` found unchanged in the working tree (or does not list at all).
-      unchanged: [...touched].filter((p) => !inWorktree.has(p)) as RelPath[],
+      touched,
     };
-  }
-
-  /**
-   * Of the tracked files `paths`, the ones whose working-tree content (as `git add` would store it) differs from their
-   * index entry. Unlike `status` this never trusts the cached file times: a copy of the index (`#onIndexCopy`) is newer
-   * than the real one, so an edit saved in the same moment as the last index write, at the same size, looks unchanged
-   * to git there, and the merge would overwrite it.
-   */
-  async #editedSinceIndex(paths: readonly RelPath[]): Promise<RelPath[]> {
-    if (paths.length === 0) return [];
-    const staged = new Map<string, string>();
-    for (const g of chunkArgs(variantPathspecs(paths))) {
-      for (const rec of splitNul(await this.#text(['ls-files', '-z', '--stage', '--', ...g]))) {
-        const m = /^100(?:644|755) ([0-9a-f]+) 0\t(.*)$/s.exec(rec);
-        if (m) staged.set(m[2]!, m[1]!);
-      }
-    }
-    const files = [...staged.keys()];
-    const stats = await this.#d.worktreeFs.statMany(files.map(nfc));
-    const present = files.filter((_, i) => stats[i]?.kind === 'file');
-    const oids = await this.#hashObjects(present);
-    return present.filter((p, i) => oids[i] !== staged.get(p)).map(nfc);
   }
 
   /** Drops the stash with this oid; its current `stash@{n}` is looked up right before dropping and verified. */
