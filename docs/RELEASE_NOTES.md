@@ -33,11 +33,14 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - The diagram editor switches between light and dark at once when the app does, instead of on the next open.
 - The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
+- Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
+  are, instead of outlining the whole block.
 
 ### Fixed
 
 - Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
   rewrites the whole file.
+- Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
 
 ## 0.14.0 (2026-12-07)
 
