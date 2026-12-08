@@ -1,6 +1,7 @@
 import { throwIfAborted } from '@gitedit/platform';
 import { checkAccessibility } from './accessibility';
 import { checkLeftovers } from './leftovers';
+import { checkGrammar } from './grammar';
 import { checkLinks } from './links';
 import type { Finding, PageContext } from './page';
 import { checkSafety } from './safety';
@@ -31,5 +32,6 @@ export function runRules(pc: PageContext, signal?: AbortSignal): Finding[] {
   out.push(...glossary);
   step(() => checkRepeatedWords(pc));
   step(() => checkSpelling(pc, glossary));
+  step(() => checkGrammar(pc));
   return out;
 }

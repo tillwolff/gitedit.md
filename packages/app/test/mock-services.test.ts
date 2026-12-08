@@ -45,7 +45,7 @@ describe('mock AppServices: Welcome and Setup', () => {
 });
 
 describe('mock AppServices: Help / About', () => {
-  it("credits what the real services credit: the GitHub Copilot icon, the Lucide icons, the diagram editor and the AI's draw.io knowledge, the git that ships with the app, the bundled English (US) dictionary and the file viewers", async () => {
+  it("credits what the real services credit: the GitHub Copilot icon, the Lucide icons, the diagram editor and the AI's draw.io knowledge, the git that ships with the app, the bundled English (US) dictionary, the grammar checker and the file viewers", async () => {
     const s = createMockServices();
     const credits = await s.app.attributions();
     expect(credits).toEqual(appAttributions());
@@ -57,6 +57,7 @@ describe('mock AppServices: Help / About', () => {
       'Diagram knowledge for AI',
       'Git',
       'Spelling dictionary',
+      'Grammar checker',
       'File viewers',
       'Embedded font decoder',
     ]);

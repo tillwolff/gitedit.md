@@ -10,7 +10,7 @@ import type { RULES } from './rules/catalogue';
 
 export type Severity = 'error' | 'warning' | 'info';
 
-export type Category = 'links' | 'spelling' | 'structure' | 'accessibility' | 'leftovers' | 'safety';
+export type Category = 'links' | 'spelling' | 'grammar' | 'structure' | 'accessibility' | 'leftovers' | 'safety';
 
 /** One of the rule ids of the {@link RULES} catalogue, e.g. `link/broken-internal`. */
 export type RuleId = (typeof RULES)[number]['id'];
@@ -117,6 +117,7 @@ export interface RuleInfo {
 export const CATEGORY_LABELS: Readonly<Record<Category, string>> = {
   links: 'Links',
   spelling: 'Spelling',
+  grammar: 'Grammar',
   structure: 'Structure',
   accessibility: 'Accessibility',
   leftovers: 'Leftovers',

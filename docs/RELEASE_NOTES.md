@@ -29,6 +29,10 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+- Grammar and style checks for English pages. Turn on **Check grammar and style** in **Settings › Spelling**, and
+  checks also find mistakes such as "a error" or "their" for "they're", with suggestions to fix them. It runs on your
+  computer, and nothing is sent anywhere.
+
 ### Improved
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they

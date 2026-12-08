@@ -449,6 +449,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     chatWidth: 380,
     fontScale: 100,
     spellcheck: { enabled: true, languages: ['en-US'] },
+    grammar: { enabled: false },
     remoteImages: 'load',
     diagramImagePage: 'first',
     diagramEditorPreload: true,
@@ -1841,6 +1842,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     openFile: (path) => void openedFiles.push(path),
     applyFixEdits,
     spellcheck: () => settings.get().spellcheck,
+    grammar: () => settings.get().grammar.enabled,
     ...(options.dictionaries ? { dictionaries: options.dictionaries } : {}),
   });
   checks = mockChecks;

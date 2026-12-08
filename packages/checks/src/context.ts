@@ -1,6 +1,7 @@
 import type { RelPath } from '@gitedit/platform';
 import type { ParsedDocument } from '@gitedit/markdown';
 import type { ChecksConfig } from './config';
+import type { GrammarResults } from './grammar';
 import type { Problem } from './types';
 
 /**
@@ -76,6 +77,11 @@ export interface CheckContext {
   readonly headings: (page: RelPath) => readonly string[] | undefined;
   /** `null`: spelling off. */
   readonly spelling: SpellingEngine | null;
+  /**
+   * Grammar (FR-CHECK-22): the checker's lints of the page's grammar texts (`grammarInputsOf`), computed before `checkPage`
+   * because the checker is asynchronous. Undefined: grammar is off (the default; Settings "Check grammar").
+   */
+  readonly grammar?: GrammarResults;
   /** Project dictionary (`parseWordList` of `.gitedit/dictionary.txt`): language or `'*'` → words. */
   readonly projectWords: ReadonlyMap<string, readonly string[]>;
   /** Local "ignore once" store. */

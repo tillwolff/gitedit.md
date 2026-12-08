@@ -324,6 +324,9 @@ importers:
       '@types/unist':
         specifier: ^3.0.3
         version: 3.0.3
+      harper.js:
+        specifier: 3.2.0
+        version: 3.2.0
       picomatch:
         specifier: ^4.0.7
         version: 4.0.7
@@ -3111,6 +3114,9 @@ packages:
   happy-dom@21.0.4:
     resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
+
+  harper.js@3.2.0:
+    resolution: {integrity: sha512-TDsvGAavw1G0tDNzAkzDkv2Q/Z0kRSXgA4cJepdiiqJ9AJH2dr68D40W7W5uKiskZES/u3mjfgIdOEXVZCdhtA==}
 
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
@@ -6961,6 +6967,10 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  harper.js@3.2.0:
+    dependencies:
+      fflate: 0.8.3
 
   has-flag@4.0.0: {}
 

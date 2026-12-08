@@ -6,7 +6,8 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./harper": "./src/harper.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -20,6 +21,7 @@
     "@gitedit/workspace": "workspace:*",
     "@types/mdast": "^4.0.4",
     "@types/unist": "^3.0.3",
+    "harper.js": "3.2.0",
     "picomatch": "^4.0.7",
     "yaml": "^2.9.1"
   },

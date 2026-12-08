@@ -37,6 +37,7 @@ import type {
   DictionaryView,
   IgnoreScope,
   ProblemView,
+  UserSettings,
   WorkspaceService,
 } from '../types';
 import type { RealContext } from './context';
@@ -707,8 +708,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const syncLanguages = () =>
     enqueue(async () => {
       await ctx.ready();
-      const sc = ctx.settings.get().spellcheck;
-      const next = { defaultLanguages: [...sc.languages], personalWords: [...personal.get()], enabled: sc.enabled };
+      const { spellcheck: sc, grammar } = ctx.settings.get();
+      const next = { defaultLanguages: [...sc.languages], personalWords: [...personal.get()], enabled: sc.enabled, grammar: grammar.enabled };
       const key = JSON.stringify(next);
       if (key === pushedLanguages) return;
       await cw.setLanguages(next);
@@ -926,9 +927,10 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   };
   ctx.repo.subscribe(repositoryChanged);
   ctx.config.subscribe(() => void syncRepository());
-  let lastSpellcheck = JSON.stringify(ctx.settings.get().spellcheck);
+  const languageKey = (s: UserSettings) => JSON.stringify([s.spellcheck, s.grammar]);
+  let lastSpellcheck = languageKey(ctx.settings.get());
   ctx.settings.subscribe((s) => {
-    const key = JSON.stringify(s.spellcheck);
+    const key = languageKey(s);
     if (key === lastSpellcheck) return;
     lastSpellcheck = key;
     void syncLanguages();
@@ -1192,6 +1194,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         `${CHECKS_CONFIG_PATH} has ${plural(errors.length, 'error')}; those settings were not used. ${errors[0]!.message}${errors[0]!.pointer ? ` (${errors[0]!.pointer})` : ''}`,
       );
     if (result.external?.error) notify(`Links to other websites could not be checked: ${result.external.error}`);
+    if (result.grammar?.error) notify(`Grammar could not be checked: ${result.grammar.error}`);
   };
 
   const run = (scope: CheckScope): Task<void> => {
@@ -1353,6 +1356,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         ignored: [...ignored],
         external: false,
         titles: titles(),
+        grammar: false,
       },
       signal ? { signal } : undefined,
     );

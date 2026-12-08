@@ -3,13 +3,14 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import { createLoopbackPair, createRpc, type Rpc } from '@gitedit/rpc';
 import { resolveConfigText } from '@gitedit/workspace';
-import type { Problem } from '@gitedit/checks';
+import { grammarKey, type GrammarChecker, type GrammarInput, type GrammarLint, type Problem } from '@gitedit/checks';
 import type { ChecksRunRequest, ChecksRunResult, ChecksWorkerApi, ChecksWorkerEvents, CheckScopeResolved, IgnoredKey } from '../../src/workers/api';
 import { createChecksWorkerApi, pageFilter, type ChecksWorkerOptions } from '../../src/workers/checksCore';
 import { ignoredKeyOf, ignoredPredicate, matchesIgnoredKey, quoteHash, storedIgnoredKey } from '../../src/workers/checksIgnore';
 import { sha256HexSync } from '../../src/workers/sha256';
 import { createMemoryHost, REPO_ID, type MemoryHost } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
+import { mockGrammarLints } from '../../src/services/mock/data/grammar';
 
 /**
  * The checks worker core (D-33; FR-CHECK-01..15) in-process behind a structured-cloning loopback RPC, over the
@@ -443,6 +444,92 @@ describe('checks worker: external links (FR-CHECK-11)', () => {
     expect(calls.flat().every((u) => /^https:\/\/acme\.test\/\d+$/.test(u))).toBe(true);
     expect(r.external).toEqual({ urls: 2005, error: null });
     expect(of(r, 'docs/many.md', 'link/external-broken').map((p) => p.data?.target)).toEqual(['https://acme.test/2004']);
+  });
+});
+
+describe('checks worker: grammar (FR-CHECK-22)', () => {
+  const GRAMMAR_DOCS: Readonly<Record<RelPath, string>> = {
+    'docs/en.md': '# Notes\n\nThis is a example. Their is a cat, and also a dog.\n',
+    'docs/de.md': '---\nlang: de\n---\n# Notizen\n\nDas ist a example.\n',
+  };
+
+  /** A checker over the mock's stand-in, counting loads and the texts it was asked for. */
+  function fakeChecker(o: { fail?: 'load' | 'lint' } = {}) {
+    const seen: GrammarInput[] = [];
+    let loads = 0;
+    const checker: GrammarChecker = {
+      async lint(inputs) {
+        if (o.fail === 'lint') throw new GitEditError('INTERNAL', 'The checker broke.');
+        seen.push(...inputs);
+        return new Map(inputs.map((i): [string, readonly GrammarLint[]] => [grammarKey(i), mockGrammarLints(i.text)]));
+      },
+      async dispose() {},
+    };
+    return {
+      seen,
+      loads: () => loads,
+      loadGrammar: async () => {
+        loads++;
+        if (o.fail === 'load') throw new GitEditError('INTERNAL', 'The grammar checker could not be loaded.');
+        return checker;
+      },
+    };
+  }
+
+  it('is off until "Check grammar" is on, then checks English pages and loads the checker once', async () => {
+    const fake = fakeChecker();
+    const s = await setup(GRAMMAR_DOCS, { options: { loadGrammar: fake.loadGrammar } });
+    const off = await s.run(pages('docs/en.md', 'docs/de.md'));
+    expect(off.problems.filter((p) => p.category === 'grammar')).toEqual([]);
+    expect(off.grammar).toBeNull();
+    expect(fake.loads()).toBe(0);
+
+    await s.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
+    const on = await s.run(pages('docs/en.md', 'docs/de.md'));
+    expect(on.grammar).toEqual({ error: null });
+    const text = GRAMMAR_DOCS['docs/en.md']!;
+    expect(on.problems.filter((p) => p.category === 'grammar').map((p) => [p.page, p.rule, text.slice(p.from, p.to)])).toEqual([
+      ['docs/en.md', 'grammar/grammar', 'a'],
+      ['docs/en.md', 'grammar/word-choice', 'Their'],
+      ['docs/en.md', 'grammar/style', 'and also'],
+    ]);
+    expect(fake.seen.map((i) => i.text)).toEqual(['Notes', 'This is a example. Their is a cat, and also a dog.']);
+    await s.run(pages('docs/en.md'));
+    expect(fake.loads()).toBe(1);
+
+    // After a fix: the page in memory is checked with grammar too.
+    const fixed = await s.remote.checkText({ path: 'docs/en.md', text: text.replace('a example', 'an example') });
+    expect(fixed.filter((p) => p.category === 'grammar').map((p) => p.rule)).toEqual(['grammar/word-choice', 'grammar/style']);
+  });
+
+  it('leaves grammar out where the request says so (the summary before a commit)', async () => {
+    const fake = fakeChecker();
+    const s = await setup(GRAMMAR_DOCS, { options: { loadGrammar: fake.loadGrammar } });
+    await s.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
+    const r = await s.run(pages('docs/en.md'), { grammar: false });
+    expect(r.grammar).toBeNull();
+    expect(r.problems.filter((p) => p.category === 'grammar')).toEqual([]);
+    expect(fake.loads()).toBe(0);
+  });
+
+  it('checks the pages without grammar when the checker fails, and loads it again on the next run', async () => {
+    const fake = fakeChecker({ fail: 'load' });
+    const s = await setup(GRAMMAR_DOCS, { options: { loadGrammar: fake.loadGrammar } });
+    await s.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
+    const r = await s.run(pages('docs/en.md', 'docs/de.md'));
+    expect(r.grammar).toEqual({ error: 'The grammar checker could not be loaded.' });
+    expect(r.checked).toEqual(['docs/en.md', 'docs/de.md']);
+    expect(r.failed).toEqual([]);
+    expect(fake.loads()).toBe(1);
+    await s.run(pages('docs/en.md'));
+    expect(fake.loads()).toBe(2);
+
+    const broken = fakeChecker({ fail: 'lint' });
+    const t = await setup(GRAMMAR_DOCS, { options: { loadGrammar: broken.loadGrammar } });
+    await t.remote.setLanguages({ defaultLanguages: ['en-US'], personalWords: [], grammar: true });
+    expect((await t.run(pages('docs/en.md'))).grammar).toEqual({ error: 'The checker broke.' });
+    await t.run(pages('docs/en.md'));
+    expect(broken.loads()).toBe(1);
   });
 });
 
