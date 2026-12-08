@@ -37,6 +37,9 @@ How to keep it (CLAUDE.md "Release notes"):
   checks also find mistakes such as "a error" or "their" for "they're", with suggestions to fix them. It runs on your
   computer, and nothing is sent anywhere.
 
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
 ### Improved
 
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
