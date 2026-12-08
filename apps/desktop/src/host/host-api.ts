@@ -59,6 +59,7 @@ import { GITHUB_HANDED_KEY, NO_HANDED, readHandedNote, tokenId, withHanded, with
 import { createChecksHost, createFetchTransport, type ChecksHostOptions, type LinkTransport } from './checks-host';
 import { createFetchImageTransport, createImageDownloader, type ImageTransport } from './image-download';
 import { GIT_PROGRAM_KEY, readChosenGit, type ChosenGit } from './git-program';
+import { readStashConflicts, storedStashConflicts, type StoredStashConflicts } from './stash-conflicts';
 import { hasGitSegment, validateHostCall } from './validate';
 import { keyHint } from '../shared/constants';
 import { gitHubApprovedCredential, gitHubCredential, type GitCredential } from '../shared/github-credentials';
@@ -98,6 +99,8 @@ export { validateHostCall } from './validate';
  *   (`setGitProgram`, checked first) kept in the host's private store `<userData>/host-data`, which no renderer call
  *   reaches; `settings.gitPath` from the renderer's app data is ignored. A change applies without a restart: new
  *   engines at once, each open repository at its next call once its running calls have finished (see `acquire`).
+ * - **Conflicts of put-back changes** (the ones GitEdit's own `stash apply` left, with git's stash labels on their
+ *   markers) are noted in `<userData>/host-data` too, so they keep those labels after a restart (`stash-conflicts.ts`, B4).
  * - **Checks** (D-33): pinned dictionary downloads into `<userData>/dictionaries` and the opt-in external link check
  *   (`checks-host.ts`); the only HTTP requests the host makes, each started by a user action.
  * - Every call is schema-validated ({@link validateHostCall}); main-only methods are refused on other connections.
@@ -500,8 +503,11 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   let programChange: Promise<unknown> = Promise.resolve();
   /** Markers of operations GitEdit started, shared by every engine: a repository reopened for a new git keeps them. */
   const markers = new Map<string, OperationMarker>();
-  /** The conflicts GitEdit's `stash apply` left (their markers' labels), shared the same way. */
-  const stashConflicts = new Map<string, StashConflictMarker>();
+  /**
+   * The conflicts GitEdit's `stash apply` left (their markers' labels), shared the same way and noted in the host store,
+   * so they keep their labels after a restart (B4; read at start, before the first engine).
+   */
+  let stashConflicts: StoredStashConflicts = storedStashConflicts(hostData, new Map(), log);
   let disposed = false;
 
   // --- file writes in flight (NFR-05, D-36) -------------------------------------------------------------------------
@@ -753,6 +759,11 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       return NO_HANDED;
     });
     for (const id of handedNote.pending) handedEarlier.add(id);
+    const noted = await readStashConflicts(hostData).catch((err: unknown) => {
+      log('the noted conflicts of put-back changes could not be read; every marker line in them counts', err);
+      return new Map<string, StashConflictMarker>();
+    });
+    stashConflicts = storedStashConflicts(hostData, noted, log);
     bundledGit = await findBundledGit(o.bundledGitDir, os, log);
     if (o.askpass !== false && o.askpass) {
       try {
@@ -1600,6 +1611,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         const next = handedNote.pending.length > 0 ? 'a start with that sign-in erases it' : 'signing in with that token again and out erases it';
         log(`stopping before git’s credential helpers forgot the GitHub sign-in${handedNote.tokens.length > 0 ? `; ${next}` : ''}`);
       }
+      await stashConflicts.flush();
       await mcpHub?.dispose().catch(() => {});
       // The GitHub Copilot and Codex runtime processes stop with the host.
       await aiAccounts.dispose().catch(() => {});
