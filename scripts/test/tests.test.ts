@@ -123,12 +123,12 @@ describe('runPlan', () => {
 describe('workerCounts', () => {
   it('shares the cores between the side-by-side steps, with at least two Vitest and app workers', () => {
     expect(workerCounts(4, {})).toEqual({ vitest: 2, app: 2, pages: 1 });
-    expect(workerCounts(24, {})).toEqual({ vitest: 8, app: 6, pages: 3 });
-    expect(workerCounts(32, {})).toEqual({ vitest: 11, app: 8, pages: 4 });
+    expect(workerCounts(24, {})).toEqual({ vitest: 12, app: 6, pages: 3 });
+    expect(workerCounts(32, {})).toEqual({ vitest: 16, app: 8, pages: 4 });
   });
 
   it('takes counts from GITEDIT_TEST_WORKERS and refuses what it cannot read', () => {
-    expect(workerCounts(24, { GITEDIT_TEST_WORKERS: 'vitest:12, pages:1' })).toEqual({ vitest: 12, app: 6, pages: 1 });
+    expect(workerCounts(24, { GITEDIT_TEST_WORKERS: 'vitest:8, pages:1' })).toEqual({ vitest: 8, app: 6, pages: 1 });
     expect(() => workerCounts(24, { GITEDIT_TEST_WORKERS: 'electron:3' })).toThrow(/GITEDIT_TEST_WORKERS/);
     expect(() => workerCounts(24, { GITEDIT_TEST_WORKERS: 'vitest:0' })).toThrow(/GITEDIT_TEST_WORKERS/);
   });

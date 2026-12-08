@@ -115,14 +115,14 @@ export async function runPlan(plan, runStep, { bail = false, onBail = () => {}, 
 }
 
 /**
- * Worker counts for the steps of the `tests` phase, which share the machine: Vitest gets about a third of the logical
- * cores (its git integration tests spawn processes of their own, and starve each other's when crowded), the app's
- * Playwright suites a quarter (at most two Electron apps at once, apps/e2e/playwright.config.ts), the page suites an
- * eighth. Override with `GITEDIT_TEST_WORKERS=vitest:8,app:4,pages:2` (any of them).
+ * Worker counts for the steps of the `tests` phase, which share the machine: Vitest gets half the logical cores, as on
+ * its own (vitest.config.ts; its git integration tests wait on git far more than they compute, and starve each other's
+ * processes when there are more), the app's Playwright suites a quarter (at most two Electron apps at once,
+ * apps/e2e/playwright.config.ts), the page suites an eighth. Override with `GITEDIT_TEST_WORKERS=vitest:8,app:4,pages:2`.
  */
 export function workerCounts(cores = availableParallelism(), env = process.env) {
   const counts = {
-    vitest: Math.max(2, Math.round(cores / 3)),
+    vitest: Math.max(2, Math.round(cores / 2)),
     app: Math.max(2, Math.round(cores / 4)),
     pages: Math.max(1, Math.round(cores / 8)),
   };
