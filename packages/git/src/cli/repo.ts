@@ -123,12 +123,25 @@ export interface OperationMarker {
 
 /**
  * The conflicts GitEdit's own `stash apply` left (a pull's set-aside changes, FR-GIT-03; set-aside work put back,
- * FR-GIT-04), whose markers git labels {@link STASH_MARKER_LABELS}; kept in memory like the {@link OperationMarker}s. An
- * entry counts only while the file has the stages recorded (`conflictKey`), so a later conflict at the same path that
- * another tool left (`merge --squash`, `checkout -m`) is not taken for it.
+ * FR-GIT-04), whose markers git labels {@link STASH_MARKER_LABELS}; kept in {@link StashConflictRecords} (in memory,
+ * or by the desktop host in its data folder, B4). An entry counts only while the file has the stages recorded
+ * (`conflictKey`, the path and both sides' blobs), so a later conflict at the same path that another tool left (`merge
+ * --squash`, `checkout -m`) is not taken for it. (`checkout -m` on a file of that same conflict writes markers with
+ * other labels over the same blobs: those are taken for the page's text, also before the host kept the records.)
  */
 export interface StashConflictMarker {
   readonly entries: ReadonlySet<string>;
+}
+
+/**
+ * Where the {@link StashConflictMarker}s are kept, keyed by git dir: a `Map` (in memory), or a store that keeps them
+ * across restarts (the desktop host's, in the app's data folder: B4, FR-GIT-07), so the markers of a pull's set-aside
+ * changes keep their labels after the app or its host restarts. {@link CliRepo} gets, sets and deletes whole records only.
+ */
+export interface StashConflictRecords {
+  get(gitDir: string): StashConflictMarker | undefined;
+  set(gitDir: string, marker: StashConflictMarker): unknown;
+  delete(gitDir: string): unknown;
 }
 
 /** A file in a tree: its mode and blob. */
@@ -207,7 +220,7 @@ export interface CliRepoDeps {
   readonly watcher?: Watcher;
   readonly markers: Map<string, OperationMarker>;
   /** The conflicts GitEdit's `stash apply` left, keyed by git dir (shared like `markers`). */
-  readonly stashConflicts: Map<string, StashConflictMarker>;
+  readonly stashConflicts: StashConflictRecords;
   readonly catFileIdleMs?: number;
   readonly onDispose?: () => void;
 }

@@ -6,7 +6,7 @@ import { gitFailure } from './errors';
 import { GitExecutor } from './exec';
 import { parseProgressLine } from './parsers';
 import { branchNameProblem } from './refname';
-import { CliRepo, type OperationMarker, type StashConflictMarker } from './repo';
+import { CliRepo, type OperationMarker, type StashConflictMarker, type StashConflictRecords } from './repo';
 import { sleep, splitHost, splitLines, utf8 } from './util';
 
 /**
@@ -56,8 +56,11 @@ export interface CliGitEngineOptions {
    * changes), so an operation in progress keeps its labels.
    */
   readonly markers?: Map<string, OperationMarker>;
-  /** The conflicts GitEdit's own `stash apply` left (their markers' labels), keyed by git dir; shared like `markers`. */
-  readonly stashConflicts?: Map<string, StashConflictMarker>;
+  /**
+   * The conflicts GitEdit's own `stash apply` left (their markers' labels), keyed by git dir; shared like `markers`.
+   * Default: a `Map` per engine. The desktop host passes one kept in its data folder, so they outlive a restart (B4).
+   */
+  readonly stashConflicts?: StashConflictRecords;
 }
 
 /** The engine returned by {@link createCliGitEngine}; `open()` resolves to a {@link CliRepo}. */
@@ -74,7 +77,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
   }
   const cwd = options.cwd ?? '.';
   const markers = options.markers ?? new Map<string, OperationMarker>();
-  const stashConflicts = options.stashConflicts ?? new Map<string, StashConflictMarker>();
+  const stashConflicts: StashConflictRecords = options.stashConflicts ?? new Map<string, StashConflictMarker>();
   let probed: Promise<ProbedGit> | null = null;
   let caps: Promise<GitCapabilities> | null = null;
 
