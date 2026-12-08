@@ -2326,7 +2326,11 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           const r = index.query(
             query,
             { ...(f?.folder ? { pathPrefix: f.folder } : {}), ...(f?.tags ? { tags: f.tags } : {}), ...(f?.statuses ? { status: f.statuses } : {}) },
-            { ...(o?.limit !== undefined ? { limit: o.limit } : {}), ...(o?.signal ? { signal: o.signal } : {}) },
+            {
+              languages: settings.get().spellcheck.languages,
+              ...(o?.limit !== undefined ? { limit: o.limit } : {}),
+              ...(o?.signal ? { signal: o.signal } : {}),
+            },
           );
           return {
             query: r.query,

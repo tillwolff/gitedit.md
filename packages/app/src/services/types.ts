@@ -736,8 +736,10 @@ export interface SearchService {
   recordVisit(path: RepoPath): Promise<void>;
   /**
    * Full-text search over the docs root (FR-SRCH-01): ranked pages with a highlighted snippet each. Words are ANDed
-   * and match as prefixes, `"…"` is a phrase, `-word` excludes; case and accents are ignored. An empty query with
-   * filters lists the matching pages by title. `CANCELLED` when `signal` aborts.
+   * and match as prefixes and as other forms of the word (English and German stemming by the page's `lang`, else the
+   * Settings languages), a word found nowhere also a typo away (F36); `"…"` is a phrase, `-word` excludes; case and
+   * accents are ignored. An empty query with filters lists the matching pages by title. `CANCELLED` when `signal`
+   * aborts.
    */
   fullText(query: string, o?: { readonly filters?: FullTextFilters; readonly limit?: number; readonly signal?: AbortSignal }): Promise<FullTextResult>;
 }
