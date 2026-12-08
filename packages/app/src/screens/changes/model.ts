@@ -1,7 +1,17 @@
 import { basename, dirname } from '@gitedit/platform';
 import type { TreeNode } from '@gitedit/workspace';
 import type { TreeNodeKind } from '@gitedit/ui';
-import type { ChangeEntry, ChangeGroup, ChangesView, CommitContextView, GitStateView, TreeLabelMode, TreeSnapshot } from '../../services/types';
+import type {
+  ChangeEntry,
+  ChangeGroup,
+  ChangesView,
+  CommitCheckRequest,
+  CommitContextView,
+  GitStateView,
+  Problem,
+  TreeLabelMode,
+  TreeSnapshot,
+} from '../../services/types';
 
 /**
  * Pure helpers of the Changes screen (design-specs/Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15).
@@ -87,6 +97,46 @@ export function commitScope(
   const staged = changes?.groups.staged.length ?? 0;
   const unstaged = (changes?.groups.unstaged.filter(commitsSomething).length ?? 0) + (operation ? 0 : (changes?.groups.conflicted.length ?? 0));
   return { staged, unstaged, all: staged === 0 && unstaged > 0 };
+}
+
+/**
+ * What the summary before a commit checks (F32, D-55): the files {@link commitScope} commits, without deleted ones (the
+ * service keeps only pages). Staged changes are checked as staged; "Commit all" checks the files as they are. `null`
+ * when the commit takes no file that may be a page (nothing to check).
+ */
+export function commitCheckRequest(changes: ChangesView | null, operation: GitStateView['operation'] | undefined): CommitCheckRequest | null {
+  if (!changes) return null;
+  const { staged, all } = commitScope(changes, operation);
+  const rows =
+    staged > 0 ? changes.groups.staged : all ? [...changes.groups.unstaged.filter(commitsSomething), ...(operation ? [] : changes.groups.conflicted)] : [];
+  const paths = [...new Set(rows.filter((e) => e.status !== 'D' && !e.isAsset && !e.linkedRepository).map((e) => e.path))].sort();
+  return paths.length > 0 ? { paths, staged: staged > 0 } : null;
+}
+
+/** The summary's groups, in the order they are named: what matters most first. */
+const CHECK_GROUPS: readonly { readonly test: (rule: string) => boolean; readonly one: string; readonly many: string }[] = [
+  { test: (r) => r === 'safety/secret', one: 'possible secret', many: 'possible secrets' },
+  { test: (r) => r === 'safety/conflict-marker', one: 'unresolved conflict', many: 'unresolved conflicts' },
+  { test: (r) => r.startsWith('link/'), one: 'broken link', many: 'broken links' },
+  { test: (r) => r.startsWith('spelling/') || r.startsWith('terms/'), one: 'spelling problem', many: 'spelling problems' },
+];
+
+/**
+ * The problems of the summary before a commit in a few words (F32): `2 broken links and 1 possible secret`. Secrets,
+ * conflicts, links and spelling are named; the rest is `1 other problem` (`1 problem` when nothing else is named).
+ */
+export function commitChecksSummary(problems: readonly Pick<Problem, 'rule'>[]): string {
+  const counts = CHECK_GROUPS.map(() => 0);
+  let other = 0;
+  for (const p of problems) {
+    const i = CHECK_GROUPS.findIndex((g) => g.test(p.rule));
+    if (i >= 0) counts[i]!++;
+    else other++;
+  }
+  const parts = CHECK_GROUPS.flatMap((g, i) => (counts[i]! > 0 ? [`${counts[i]} ${counts[i] === 1 ? g.one : g.many}`] : []));
+  if (other > 0) parts.push(`${other} ${parts.length > 0 ? 'other ' : ''}${other === 1 ? 'problem' : 'problems'}`);
+  if (parts.length <= 1) return parts[0] ?? 'no problems';
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /**

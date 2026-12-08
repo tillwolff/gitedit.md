@@ -175,6 +175,11 @@
   line-height: 1.45;
   color: var(--ge-text-tertiary);
 }
+.ge-chg-commit__checking {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .ge-chg-commit__note {
   margin: 0;
   font-size: 11.5px;
