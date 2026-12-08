@@ -18,6 +18,7 @@ import {
   type Usage,
 } from '@gitedit/ai';
 import { copilotTranscript } from './ai-copilot';
+import { abortable } from './ai-runtime-update';
 import type { ChildProcessLike } from './codex-rpc';
 import { SIGNED_OUT, type RuntimeAccount, type RuntimeAdapter, type RuntimeEvent, type RuntimeSession } from './ai-runtime-types';
 
@@ -70,6 +71,8 @@ export interface ClaudeAdapterOptions {
   readonly clientVersion: string;
   /** How long `initialize` may take. Default 60 s (a first start after an update is slow). */
   readonly startMs?: number;
+  /** How long a stopping process gets before it is killed, and again after that. Default 3 s. */
+  readonly stopMs?: number;
 }
 
 export type ClaudeSpawn = (executable: string, args: readonly string[], options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv }) => ChildProcessLike;
@@ -103,6 +106,8 @@ const CLAUDE_EFFORTS: ReadonlySet<Effort> = new Set(['low', 'medium', 'high', 'x
 const START_MS = 60_000;
 const RUN_MS = 20_000;
 const STOP_MS = 3000;
+/** How long to wait for `close` (the drained pipes) after `exit`. */
+const CLOSE_GRACE_MS = 1000;
 
 const NOT_INSTALLED = CLAUDE_CODE_NOT_INSTALLED;
 const NOT_SIGNED_IN = CLAUDE_CODE_NOT_SIGNED_IN;
@@ -130,8 +135,9 @@ export function claudeArgs(config: { readonly model: string; readonly effort: Ef
     '--safe-mode',
     '--no-session-persistence',
   ];
-  if (config.model) args.push('--model', config.model);
-  if (config.effort && CLAUDE_EFFORTS.has(config.effort)) args.push('--effort', config.effort);
+  // `--flag=value`, so that a model id from the renderer can never read as a flag of its own.
+  if (config.model) args.push(`--model=${config.model}`);
+  if (config.effort && CLAUDE_EFFORTS.has(config.effort)) args.push(`--effort=${config.effort}`);
   return args;
 }
 
@@ -336,16 +342,19 @@ interface Process {
   readonly exited: boolean;
   /** Why it ended (stderr's last line or the exit code). */
   readonly exitReason: string;
+  /** The error the process could not start with (`ENOENT`, `EACCES`, …), if it never ran. */
+  readonly spawnError: Error | null;
   onMessage: (message: Record<string, unknown>) => void;
   onExit: () => void;
   stop(): Promise<void>;
 }
 
-function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message: string, err?: unknown) => void): Process {
+function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message: string, err?: unknown) => void, stopMs = STOP_MS): Process {
   const decoder = new StringDecoder('utf8');
   let buffer = '';
   let exited = false;
   let lastErr = '';
+  let spawnError: Error | null = null;
   let nextId = 0;
   const pending = new Map<string, { resolve: (r: Record<string, unknown>) => void; reject: (e: GitEditError) => void }>();
   const exits: (() => void)[] = [];
@@ -353,6 +362,9 @@ function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message
     child,
     get exited() {
       return exited;
+    },
+    get spawnError() {
+      return spawnError;
     },
     get exitReason() {
       return lastErr || (child.exitCode !== null ? `exit code ${child.exitCode}` : child.signalCode ? `signal ${child.signalCode}` : '');
@@ -391,9 +403,17 @@ function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message
     stop() {
       return new Promise((resolve) => {
         if (exited) return resolve();
-        const t = setTimeout(resolve, STOP_MS);
+        // Ask first (Claude Code ends at once on SIGTERM when idle), then make sure: a process stuck in a request must
+        // not outlive its session. The second limit only covers a process the system could not kill.
+        let last: ReturnType<typeof setTimeout> | undefined;
+        const first = setTimeout(() => {
+          log('Claude Code: did not stop in time, killing it');
+          kill('SIGKILL');
+          last = setTimeout(resolve, stopMs);
+        }, stopMs);
         exits.push(() => {
-          clearTimeout(t);
+          clearTimeout(first);
+          clearTimeout(last);
           resolve();
         });
         try {
@@ -401,7 +421,7 @@ function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message
         } catch {
           // already closed
         }
-        child.kill();
+        kill('SIGTERM');
       });
     },
   };
@@ -438,30 +458,54 @@ function claudeProcess(child: ChildProcessLike, server: McpServer, log: (message
     }
     p.onMessage(msg);
   };
-  child.stdout.on('data', (chunk) => {
-    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+  const kill = (signal: NodeJS.Signals) => {
+    try {
+      child.kill(signal);
+    } catch (err) {
+      log('Claude Code: could not be stopped', err);
+    }
+  };
+  const lines = () => {
     let at = buffer.indexOf('\n');
     while (at >= 0) {
       line(buffer.slice(0, at));
       buffer = buffer.slice(at + 1);
       at = buffer.indexOf('\n');
     }
+  };
+  child.stdout.on('data', (chunk) => {
+    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
+    lines();
   });
   child.stderr.on('data', (chunk) => {
     const text = String(chunk).trim();
     if (text) lastErr = text.split(/\r?\n/).at(-1) ?? lastErr;
   });
   child.stdin.on('error', (err) => log('Claude Code: its input closed', err));
+  let grace: ReturnType<typeof setTimeout> | undefined;
   const end = () => {
     if (exited) return;
+    clearTimeout(grace);
+    // The last lines (a turn's `result`, an error) can still be in the pipe when the process has exited: read them first.
+    buffer += decoder.end();
+    lines();
+    if (buffer.trim()) line(buffer);
+    buffer = '';
     exited = true;
     for (const w of pending.values()) w.reject(stoppedUnexpectedly(p.exitReason));
     pending.clear();
     for (const e of exits.splice(0)) e();
     p.onExit();
   };
-  child.on('exit', end);
+  // `close` comes once the pipes are drained. `exit` alone only starts a short wait, in case something the process
+  // started keeps its pipes open.
+  child.on('close', end);
+  child.on('exit', () => {
+    if (!exited) grace ??= setTimeout(end, CLOSE_GRACE_MS);
+  });
   child.on('error', (err: Error) => {
+    // A process that never started reports `error` (and `close`), no `exit`.
+    if (child.exitCode === null && child.signalCode === null) spawnError ??= err;
     lastErr ||= err.message;
     end();
   });
@@ -481,7 +525,8 @@ export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
 
   /** The program found and checked, until "Check again" ({@link RuntimeAdapter.signIn}) looks again. */
   let found: Promise<{ readonly exe: string } | { readonly problem: string }> | null = null;
-  let models: ModelInfo[] | null = null;
+  /** A model listing in progress, shared by the callers that ask at the same time. */
+  let listing: Promise<ModelInfo[]> | null = null;
 
   function program(): Promise<{ readonly exe: string } | { readonly problem: string }> {
     found ??= (async () => {
@@ -542,7 +587,7 @@ export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
     } catch (err) {
       throw startError(err);
     }
-    const proc = claudeProcess(child, server, log);
+    const proc = claudeProcess(child, server, log, o.stopMs);
     try {
       const init = await proc.control(
         { subtype: 'initialize', sdkMcpServers: [CLAUDE_MCP_SERVER], ...(config.system !== null ? { systemPrompt: config.system } : {}) },
@@ -552,7 +597,12 @@ export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
       return { proc, init };
     } catch (err) {
       await proc.stop();
-      if (isGitEditError(err) && err.details?.['runtimeStopped'] === true) throw startError(new Error(proc.exitReason || 'it ended at once'));
+      if (isGitEditError(err) && err.details?.['runtimeStopped'] === true) {
+        const e = startError(proc.spawnError ?? new Error(proc.exitReason || 'it ended at once'));
+        // The program is gone (uninstalled, moved): look for it again next time.
+        if (e.code === 'NOT_FOUND') found = null;
+        throw e;
+      }
       throw err;
     }
   }
@@ -563,7 +613,6 @@ export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
     async signIn({ signal }) {
       // "Check again": GitEdit.md never signs in to Claude; it looks for the program and its sign-in again.
       found = null;
-      models = null;
       if (signal.aborted) throw cancelled();
       const a = await account();
       if (signal.aborted) throw cancelled();
@@ -577,21 +626,19 @@ export function createClaudeAdapter(o: ClaudeAdapterOptions): RuntimeAdapter {
       );
     },
     async models(signal) {
-      if (models) return models;
-      const exe = await signedInExe();
-      const a = await account();
-      if (a.status !== 'signed-in') throw new GitEditError('AUTH_REQUIRED', a.message ?? NOT_SIGNED_IN);
-      const ctl = new AbortController();
-      const onAbort = () => ctl.abort();
-      signal?.addEventListener('abort', onAbort, { once: true });
-      try {
-        const { proc, init } = await start(exe, { model: '', effort: null, system: null }, mcpServer([], o.clientVersion), ctl.signal);
+      // Asked anew every time (a plan change or an update can change the list); the account providers keep the last one.
+      if (signal?.aborted) throw cancelled();
+      listing ??= (async () => {
+        const exe = await signedInExe();
+        const a = await account();
+        if (a.status !== 'signed-in') throw new GitEditError('AUTH_REQUIRED', a.message ?? NOT_SIGNED_IN);
+        const { proc, init } = await start(exe, { model: '', effort: null, system: null }, mcpServer([], o.clientVersion), new AbortController().signal);
         await proc.stop();
-        models = claudeModels(init['models']) ?? [...FALLBACK_MODELS];
-        return models;
-      } finally {
-        signal?.removeEventListener('abort', onAbort);
-      }
+        return claudeModels(init['models']) ?? [...FALLBACK_MODELS];
+      })().finally(() => {
+        listing = null;
+      });
+      return abortable(listing, signal);
     },
     async createSession(config, history, signal) {
       const exe = await signedInExe();
@@ -813,20 +860,25 @@ const defaultSpawn: ClaudeSpawn = (executable, args, options) =>
 
 const defaultRun: ClaudeRun = (executable, args, options) =>
   new Promise((resolve, reject) => {
-    const child = nodeSpawn(executable, [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    // stderr is not read, so it must not be a pipe that can fill up and block the program.
+    const child = nodeSpawn(executable, [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     let stdout = '';
-    const timer = setTimeout(() => child.kill(), options.timeoutMs);
+    let settled = false;
+    const settle = (f: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      f();
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      settle(() => reject(new GitEditError('TIMEOUT', `Claude Code did not answer in time (${args.join(' ')}).`, { retryable: true })));
+    }, options.timeoutMs);
     child.stdout.on('data', (c: Buffer) => {
       if (stdout.length < 1_000_000) stdout += c.toString('utf8');
     });
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      reject(err);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout });
-    });
+    child.on('error', (err) => settle(() => reject(err)));
+    child.on('close', (code) => settle(() => resolve({ code, stdout })));
   });
 
 function defaultExists(platform: NodeJS.Platform): (path: string) => Promise<boolean> {

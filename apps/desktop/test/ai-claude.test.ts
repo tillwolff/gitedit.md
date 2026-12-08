@@ -44,15 +44,25 @@ class FakeChild extends EventEmitter {
   readonly stderr = new PassThrough();
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
+  /** The signals it was sent. */
+  readonly kills: NodeJS.Signals[] = [];
+  /** Like a process stuck in a request: only SIGKILL ends it. */
+  ignoresTerm = false;
   kill(signal: NodeJS.Signals = 'SIGTERM') {
+    this.kills.push(signal);
+    if (signal !== 'SIGKILL' && this.ignoresTerm) return true;
     this.exit(null, signal);
     return true;
   }
+  /** Ends like a real process: `exit`, then `close` once its pipes are drained. */
   exit(code: number | null, signal: NodeJS.Signals | null = null) {
     if (this.exitCode !== null || this.signalCode !== null) return;
     this.exitCode = code;
     this.signalCode = signal;
-    setImmediate(() => this.emit('exit', code, signal));
+    setImmediate(() => {
+      this.emit('exit', code, signal);
+      setImmediate(() => this.emit('close', code, signal));
+    });
   }
 }
 
@@ -182,11 +192,14 @@ describe('Claude plan provider: pure parts (D-58)', () => {
     expect(args[args.indexOf('--permission-prompts') + 1]).toBe('none');
     expect(args[args.indexOf('--allowedTools') + 1]).toBe('mcp__gitedit');
     expect(JSON.parse(args[args.indexOf('--mcp-config') + 1]!)).toEqual({ mcpServers: { gitedit: { type: 'sdk', name: 'gitedit' } } });
-    expect(args.slice(-4)).toEqual(['--model', 'claude-opus-5-5', '--effort', 'high']);
+    // `--model=…`: a model id can never read as a flag of its own.
+    expect(args.slice(-2)).toEqual(['--model=claude-opus-5-5', '--effort=high']);
+    expect(claudeArgs({ model: '--dangerously-skip-permissions', effort: null }).at(-1)).toBe('--model=--dangerously-skip-permissions');
     // Every flag is one the version check looks for, so an older Claude Code is refused instead of failing at start.
-    for (const flag of args.filter((a) => a.startsWith('--') && a !== '--verbose' && a !== '--model')) expect(CLAUDE_REQUIRED_FLAGS).toContain(flag);
+    const flags = args.filter((a) => a.startsWith('--')).map((a) => a.split('=')[0]!);
+    for (const flag of flags.filter((f) => f !== '--verbose' && f !== '--model')) expect(CLAUDE_REQUIRED_FLAGS).toContain(flag);
     // Efforts Claude Code does not know are left out; the system prompt never goes on the command line.
-    expect(claudeArgs({ model: 'x', effort: 'ultra' })).not.toContain('--effort');
+    expect(claudeArgs({ model: 'x', effort: 'ultra' }).some((a) => a.startsWith('--effort'))).toBe(false);
     expect(claudeArgs({ model: 'x', effort: null }).join(' ')).not.toContain('GitEdit');
   });
 
@@ -332,7 +345,7 @@ describe('Claude plan provider: sessions (D-58)', () => {
     cleanups.push(() => session.dispose());
     const c = h.claude();
     expect(c.init()).toMatchObject({ subtype: 'initialize', sdkMcpServers: ['gitedit'], systemPrompt: 'You are GitEdit.md.' });
-    expect(c.args).toContain('claude-opus-5-5');
+    expect(c.args).toContain('--model=claude-opus-5-5');
     // The server answered before the session existed (regression: an unanswered one held the start for 30 s).
     expect(c.earlyMcp.result.serverInfo).toEqual({ name: 'gitedit', version: '1.0.0' });
     const init = await c.mcp({ id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {} } });
@@ -456,6 +469,106 @@ describe('Claude plan provider: sessions (D-58)', () => {
       (s) => s.dispose(),
       (e: unknown) => expect(isGitEditError(e) && e.code).toBe('CANCELLED'),
     );
+  });
+
+  it('reads the last lines after the process exited, lines split across chunks, and skips lines that are not JSON', async () => {
+    const h = harness();
+    const session = await h.adapter.createSession(CONFIG, [], new AbortController().signal);
+    const c = h.claude();
+    const ev = collect(session);
+    await session.send({ text: 'Hi', images: [] });
+    const line = JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Grüße' } } });
+    const bytes = Buffer.from(`${line}\n`);
+    const cut = bytes.indexOf(Buffer.from('ü')) + 1; // inside the two bytes of ü
+    c.child.stdout.write(bytes.subarray(0, cut));
+    c.child.stdout.write(bytes.subarray(cut));
+    c.child.stdout.write('[warn] not JSON\n');
+    await ev.until('text');
+    expect(ev.events.find((e) => e.type === 'text')).toMatchObject({ text: 'Grüße' });
+    // `exit` first, the turn's result still in the pipe, then `close`: the turn ends normally.
+    c.child.exitCode = 0;
+    c.child.emit('exit', 0, null);
+    c.child.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'done', stop_reason: 'end_turn' }));
+    c.child.emit('close', 0, null);
+    await ev.until('turn-end');
+    expect(ev.events.some((e) => e.type === 'error')).toBe(false);
+  });
+
+  it('answers control requests that are not ours with an error', async () => {
+    const h = harness();
+    const session = await h.adapter.createSession(CONFIG, [], new AbortController().signal);
+    cleanups.push(() => session.dispose());
+    const c = h.claude();
+    c.send({ type: 'control_request', request_id: 'perm-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {} } });
+    c.send({
+      type: 'control_request',
+      request_id: 'mcp-other',
+      request: { subtype: 'mcp_message', server_name: 'other', message: { jsonrpc: '2.0', id: 1, method: 'tools/list' } },
+    });
+    expect(await waitFor(() => c.responses.get('perm-1'))).toMatchObject({ subtype: 'error' });
+    expect(await waitFor(() => c.responses.get('mcp-other'))).toMatchObject({ subtype: 'error' });
+  });
+
+  it('ends the process on interrupt and dispose, and kills one that does not stop', async () => {
+    const children: FakeClaude[] = [];
+    const adapter = createClaudeAdapter({
+      workDir: '/tmp/gitedit-claude-test-work',
+      home: '/home/m',
+      clientVersion: '1',
+      platform: 'linux',
+      env: { PATH: '/usr/bin' },
+      exists: async (p) => p === '/usr/bin/claude',
+      run: async (_e, a) => ({ code: 0, stdout: a[0] === '--version' ? VERSION_OK : a[0] === '--help' ? HELP_OK : SIGNED_IN_STATUS }),
+      spawn: (_exe, args) => {
+        const child = new FakeChild();
+        children.push(new FakeClaude(child, args));
+        return child;
+      },
+      startMs: 2000,
+      stopMs: 50,
+    });
+    const a = await adapter.createSession(CONFIG, [], new AbortController().signal);
+    await a.dispose();
+    expect(children[0]!.child.kills).toEqual(['SIGTERM']);
+    expect(children[0]!.child.signalCode).toBe('SIGTERM');
+    const b = await adapter.createSession(CONFIG, [], new AbortController().signal);
+    children[1]!.child.ignoresTerm = true;
+    await b.send({ text: 'Hi', images: [] });
+    await b.interrupt();
+    expect(children[1]!.child.kills).toEqual(['SIGTERM', 'SIGKILL']);
+    expect(children[1]!.child.signalCode).toBe('SIGKILL');
+  });
+
+  it('says Claude Code is not installed when it cannot be started, and looks for it again', async () => {
+    let looks = 0;
+    let code = 'ENOENT';
+    const adapter = createClaudeAdapter({
+      workDir: '/tmp/gitedit-claude-test-work',
+      home: '/home/m',
+      clientVersion: '1',
+      platform: 'linux',
+      env: { PATH: '/usr/bin' },
+      exists: async (p) => {
+        if (p === '/usr/bin/claude') looks++;
+        return p === '/usr/bin/claude';
+      },
+      run: async (_e, a) => ({ code: 0, stdout: a[0] === '--version' ? VERSION_OK : a[0] === '--help' ? HELP_OK : SIGNED_IN_STATUS }),
+      spawn: () => {
+        // A program that never started: `error`, then `close`, no `exit`.
+        const child = new FakeChild();
+        setImmediate(() => {
+          child.emit('error', Object.assign(new Error(`spawn /usr/bin/claude ${code}`), { code }));
+          child.emit('close', -2, null);
+        });
+        return child;
+      },
+      startMs: 2000,
+    });
+    await expect(adapter.createSession(CONFIG, [], new AbortController().signal)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(looks).toBe(1);
+    code = 'EACCES';
+    await expect(adapter.createSession(CONFIG, [], new AbortController().signal)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(looks).toBe(2);
   });
 
   it('serves the bridge like the other account providers', async () => {

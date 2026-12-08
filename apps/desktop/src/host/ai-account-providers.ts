@@ -285,12 +285,12 @@ function stopped(): GitEditError {
 }
 
 function signOutTimeout(kind: RuntimeKind): GitEditError {
-  const name = kind === 'copilot' ? 'GitHub Copilot' : 'Codex';
+  const name = kind === 'copilot' ? 'GitHub Copilot' : kind === 'claude' ? 'Claude Code' : 'Codex';
   return new GitEditError('TIMEOUT', `${name} did not finish signing out. Try again, or restart GitEdit.md if it keeps happening.`, { retryable: true });
 }
 
 function tokenTimeout(kind: RuntimeKind): GitEditError {
-  const name = kind === 'copilot' ? 'GitHub Copilot' : 'Codex';
+  const name = kind === 'copilot' ? 'GitHub Copilot' : kind === 'claude' ? 'Claude Code' : 'Codex';
   return new GitEditError('TIMEOUT', `${name} did not finish switching to the new sign-in. Try again, or restart GitEdit.md if it keeps happening.`, {
     retryable: true,
   });
