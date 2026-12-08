@@ -43,6 +43,7 @@ pnpm e2e                         # builds desktop, then Playwright web + electro
 pnpm e2e:web / pnpm e2e:electron
 pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
 pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, Playwright (e2e, ui, editor, website); --bail, --only a,b
+pnpm test:live-ai                # AI checks against real models (GITEDIT_LIVE_ANTHROPIC_API_KEY; skips without); not in test:all
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
 pnpm build:store                 # Microsoft Store packages (AppX x64 + arm64, unsigned; Windows only, D-53); the Release workflow builds them
 pnpm release:commit plan         # what the next production release does and its version (from ## Next); `apply` writes the release commit's changes
@@ -85,9 +86,10 @@ released.
   workflows do that.
 - **Workflows** (`.github/workflows/`), none of them on pull requests into `develop`: `beta-pr.yml`, `release-pr.yml`
   and `tests.yml` (pull requests into `beta` and `stable`), `release-guard.yml`, `beta.yml` (push to `beta`),
-  `release.yml` (push to `stable`), `railway-check.yml`. Actions are pinned by
+  `release.yml` (push to `stable`), `railway-check.yml`, `live-ai.yml` (real-model AI checks, called by
+  `beta-pr.yml` and `release-pr.yml`; secrets in the `live-ai` environment). Actions are pinned by
   commit SHA with the version in a comment (Dependabot updates them); jobs ask only for the permissions they need;
-  secrets live in the `production` and `beta` environments and go only to the steps that need them. Never echo a
+  secrets live in the `production`, `beta` and `live-ai` environments and go only to the steps that need them. Never echo a
   secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
   out or run a pull request's code in a `pull_request_target` workflow.
 - **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project

@@ -1,0 +1,57 @@
+# The live AI checks (T13, T14, NFR-13): `pnpm test:live-ai` against real models, before every beta and release
+# (called by beta-pr.yml and release-pr.yml) and by hand from Actions after a change of the AI prompts or tool
+# descriptions. On Windows, the platform GitEdit.md ships for, with the desktop app built for the Playwright part.
+#
+# The API keys are secrets of the `live-ai` environment (docs/RELEASING.md "Repository setup"); they go only to the step
+# that runs the checks, never to the install or the build. The checks write no page contents and no keys to the job
+# summary, only scenario names, results, tool names and token counts.
+name: Live AI checks
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check; empty for the one that triggered the calling workflow.
+        type: string
+        default: ''
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live-ai:
+    name: Live AI checks
+    runs-on: windows-2025
+    environment: live-ai
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Build the desktop app
+        run: pnpm --filter @gitedit/desktop build
+      - name: Live AI checks
+        shell: bash
+        env:
+          GITEDIT_LIVE_REQUIRED: '1'
+          GITEDIT_LIVE_ANTHROPIC_API_KEY: ${{ secrets.GITEDIT_LIVE_ANTHROPIC_API_KEY }}
+          GITEDIT_LIVE_OPENAI_API_KEY: ${{ secrets.GITEDIT_LIVE_OPENAI_API_KEY }}
+          # Optional variables of the environment: another model than the app's default (Anthropic) or the newest one
+          # OpenAI lists.
+          GITEDIT_LIVE_ANTHROPIC_MODEL: ${{ vars.GITEDIT_LIVE_ANTHROPIC_MODEL }}
+          GITEDIT_LIVE_OPENAI_MODEL: ${{ vars.GITEDIT_LIVE_OPENAI_MODEL }}
+        run: pnpm test:live-ai
+      # The report (also in the job summary) and the Playwright results of failed tests. Playwright runs without traces,
+      # so no screenshot or trace of the Settings page holds a key.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: live-ai-results
+          path: |
+            apps/desktop/live-ai/results/
+            apps/e2e/test-results/
+          retention-days: 7
+          if-no-files-found: ignore

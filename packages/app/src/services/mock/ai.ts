@@ -15,7 +15,17 @@ import {
 import { mxfileOf, type DiagramFormat } from '@gitedit/drawio';
 import type { Problem } from '@gitedit/checks';
 import type { AccountProviderKind, KeyProviderKind, ProviderKind, TokenProviderKind } from '@gitedit/ai';
-import type { AiAccountsBackend, AiEnvironment, AiMcpBackend, AiPageLink, McpBackendEvent, McpRequest, McpResponse, McpWindowState } from '../ai/env';
+import type {
+  AiAccountsBackend,
+  AiBackend,
+  AiEnvironment,
+  AiMcpBackend,
+  AiPageLink,
+  McpBackendEvent,
+  McpRequest,
+  McpResponse,
+  McpWindowState,
+} from '../ai/env';
 import { createBrowserMedia } from '../ai/media';
 import type { AiAccountView, AiKeyView } from '../types';
 
@@ -51,7 +61,15 @@ export interface MockAiOptions {
   readonly signedIn?: readonly AccountProviderKind[];
   /** Start with a GitHub token for GitHub Copilot instead of its sign-in (D-42). */
   readonly copilotToken?: boolean;
+  /**
+   * A real provider in place of the scripted model: requests, model lists and connection tests go to it (the live AI
+   * checks, T13, NFR-13). The mock's keys and accounts still decide which providers are ready.
+   */
+  readonly model?: MockAiModel;
 }
+
+/** See {@link MockAiOptions.model}. */
+export type MockAiModel = Pick<AiBackend, 'stream' | 'models' | 'test'>;
 
 export type MockAiFailure = 'auth' | 'key-elsewhere' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
 
@@ -291,6 +309,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
       stream(config, request, signal) {
         requests.push(request);
         requestProviders.push(config.kind);
+        if (options.model) return options.model.stream(config, request, signal);
         const fail = failure;
         failure = null;
         return streamTurn(request, signal, host.latencyMs, () => {
@@ -302,6 +321,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
       },
       async models(config) {
         modelListings.push({ provider: config.kind, endpoint: config.endpoint });
+        if (options.model) return options.model.models(config);
         const held = heldModels.get(config.kind);
         heldModels.delete(config.kind);
         const answer = held ? await held : undefined;
@@ -327,6 +347,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
         forgotten.push(session);
       },
       async test(config): Promise<ConnectionTest> {
+        if (options.model) return options.model.test(config);
         await delay(host.latencyMs * 4);
         if (config.kind === 'anthropic' && !keys.has('anthropic')) return { ok: false, tools: null, images: null, message: 'Add your API key first.' };
         if ((config.kind === 'copilot' || config.kind === 'codex') && !signedIn(config.kind))
