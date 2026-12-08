@@ -34,6 +34,7 @@ import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
+import { mockGrammarResults } from './data/grammar';
 import { dictionaryWords, mockDictionaryData, suggestWords } from './data/spelling';
 import { MOCK_EXTERNAL_LINKS } from './data/problems';
 import { conflictMarkerSizesFromAttributes } from './attributes';
@@ -98,6 +99,8 @@ export interface MockChecksHost {
    */
   readonly applyFixEdits: (changes: readonly { readonly path: string; readonly edits: readonly TextEdit[] }[], message: string) => void;
   readonly spellcheck: () => UserSettings['spellcheck'];
+  /** Settings "Check grammar and style" (FR-CHECK-22); the mock lints with a small stand-in (`data/grammar.ts`). */
+  readonly grammar?: () => boolean;
   /** Hunspell data replacing the built-in test dictionaries, by catalogue tag (tests with real dictionaries). */
   readonly dictionaries?: Readonly<Record<string, HunspellData>>;
 }
@@ -579,7 +582,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     return out;
   };
 
-  const contextFor = (pages: readonly string[], allPages: boolean): CheckContext => {
+  const contextFor = (pages: readonly string[], allPages: boolean, o: { readonly grammar?: boolean } = {}): CheckContext => {
     const config = parseChecksConfig(host.readRepoFile(CHECKS_CONFIG_PATH)).config;
     const files = host.files();
     const pagePaths = host.pagePaths();
@@ -592,6 +595,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       isPage: (p) => isPage.has(p),
       headings,
       spelling: spellingEngine(),
+      ...(o.grammar !== false && host.grammar?.() ? { grammar: mockGrammarResults(host.spellcheck().languages) } : {}),
       projectWords: parseWordList(host.readRepoFile(PROJECT_DICTIONARY_PATH)),
       ignored,
       pageTitle: (p) => {
@@ -1101,7 +1105,8 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         const paths = [...new Set(request.paths)].filter((p) => known.has(p) && host.pageText(p) !== undefined).sort();
         if (paths.length === 0) return NO_COMMIT_CHECKS;
         refreshFilesKey();
-        const { external: _external, ...context } = contextFor(paths, false);
+        // Like the worker's, the summary before a commit leaves grammar out.
+        const { external: _external, ...context } = contextFor(paths, false, { grammar: false });
         const sizes = markerSizes(paths);
         const problems: Problem[] = [];
         for (const path of paths) problems.push(...checkPage(pageInput(path, host.pageText(path)!, sizes), context, signal));

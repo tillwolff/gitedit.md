@@ -2,7 +2,7 @@
  * @gitedit/checks — document checks: problem model, Markdown-aware prose extraction, rules, config, anchoring and
  * autofix planning (D-33). DOM-free, Node-free; runs in the checks worker (and in-thread in the mock services).
  *
- * Requirement IDs: FR-CHECK-01..20 (see docs/specs/REQUIREMENTS.md), FR-LINK-03, FR-LINK-04, FR-AI-05.
+ * Requirement IDs: FR-CHECK-01..22 (see docs/specs/REQUIREMENTS.md), FR-LINK-03, FR-LINK-04, FR-AI-05.
  */
 export * from './types';
 export { RULES } from './rules/catalogue';
@@ -50,6 +50,7 @@ export { findIgnoreRegions, regionCovers, type IgnoreRegion } from './ignore';
 export {
   checkPage,
   externalUrlsOf,
+  grammarInputsOf,
   hash53,
   problemId,
   type CheckContext,
@@ -64,3 +65,22 @@ export { alternatePageLanguages, isCheckableWord, resolvePageLanguages, MAX_SUGG
 export { createSpellingEngine, type EngineDictionary, type EngineSuggestOptions, type ManagedSpellingEngine, type SpellingEngineOptions } from './engine';
 export { maskSecret, scanConflicts, type Conflict, type ScanOptions } from './rules/safety';
 export { externalKey } from './rules/links';
+export {
+  GRAMMAR_PLACEHOLDER,
+  GRAMMAR_RULE_IDS,
+  MAX_GRAMMAR_TEXT,
+  grammarDialect,
+  grammarKey,
+  grammarResults,
+  grammarRuleOf,
+  grammarSourceRange,
+  grammarText,
+  type GrammarChecker,
+  type GrammarDialect,
+  type GrammarInput,
+  type GrammarLint,
+  type GrammarResults,
+  type GrammarRuleId,
+  type GrammarSuggestion,
+  type GrammarText,
+} from './grammar';

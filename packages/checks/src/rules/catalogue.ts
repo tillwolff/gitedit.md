@@ -131,6 +131,39 @@ export const RULES = [
     title: 'Project terminology',
     description: 'A term is written differently from the project glossary in .gitedit/checks.json (for example “Github” instead of “GitHub”).',
   },
+  // Grammar and style (FR-CHECK-22, D-56): English pages, when "Check grammar" is on in Settings
+  {
+    id: 'grammar/grammar',
+    category: 'grammar',
+    severity: 'warning',
+    autofix: false,
+    title: 'Grammar',
+    description: 'A sentence that is probably not grammatical, such as “a apple” or “they has”.',
+  },
+  {
+    id: 'grammar/word-choice',
+    category: 'grammar',
+    severity: 'warning',
+    autofix: false,
+    title: 'Word choice',
+    description: 'A word that is easily confused with another, such as “their” for “they’re” or “loose” for “lose”.',
+  },
+  {
+    id: 'grammar/punctuation',
+    category: 'grammar',
+    severity: 'info',
+    autofix: false,
+    title: 'Punctuation and capitals',
+    description: 'Punctuation or a capital letter that is probably wrong, such as “its” for “it’s” or a missing comma.',
+  },
+  {
+    id: 'grammar/style',
+    category: 'grammar',
+    severity: 'info',
+    autofix: false,
+    title: 'Style',
+    description: 'Wording that could be shorter or clearer, such as “and also” or a repeated phrase.',
+  },
   // Structure and Markdown hygiene (FR-CHECK-16)
   {
     id: 'structure/heading-skip',

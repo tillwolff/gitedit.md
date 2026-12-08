@@ -15,7 +15,7 @@ import type { OutlineItem, RenderedLinkKind, RenderHooks } from './types';
  * whole document), footnote numbers, link classifications and asset URLs. Everything that influences a unit's HTML is
  * folded into its content key, so a cached unit can be reused exactly when its HTML would be the same (NFR-03).
  */
-export const RENDER_VERSION = 'render-4';
+export const RENDER_VERSION = 'render-5';
 
 export interface Unit {
   /** `conflict`: a region between the conflict markers, shown as its lines (`conflicts.ts`). */

@@ -4,9 +4,10 @@ Document checks for the Problems panel, the editor underlines and the status bar
 the rule catalogue and every rule, Markdown-aware prose extraction, `.gitedit/checks.json` and
 `.gitedit/dictionary.txt`, anchoring problems through edits, and fix/autofix planning. Pure functions over page
 text; the checks worker (`packages/app/src/workers/checksCore.ts`) reads pages, builds the spelling engine with
-`createSpellingEngine` over `@gitedit/spell` dictionaries and calls `checkPage` per page. **Status: implemented
-and tested (all 32 rules, config, extraction, anchoring, autofix, the spelling engine; real en-US / en-GB / de-DE /
-de-CH dictionaries in the tests); the worker, host calls and UI live in other packages.**
+`createSpellingEngine` over `@gitedit/spell` dictionaries, lints grammar with Harper (`@gitedit/checks/harper`, D-56)
+and calls `checkPage` per page. **Status: implemented and tested (all 36 rules, config, extraction, anchoring,
+autofix, the spelling engine, the grammar layer; real en-US / en-GB / de-DE / de-CH dictionaries and the real Harper
+binary in the tests); the worker, host calls and UI live in other packages.**
 
 ## Responsibilities
 
@@ -28,6 +29,9 @@ de-CH dictionaries in the tests); the worker, host calls and UI live in other pa
 | `quoteAt`, `quoteHolds`, `reanchor(p, edits, nextText)` (`anchor.ts`) | Text-quote anchors (32 units of context). A quote holds at a range when the exact text is there and so is its context up to the nearest whitespace on each side (through a line break to the next line's first character): what decides whether a word is whole, a URL ends there or spaces trail a line. `reanchor` maps through a `TextEdit` batch, then searches the quote within ±2,000 units, only where it holds; `null` = outdated. Typing right next to a problem makes it outdated (undoing the typing brings it back). Fix edits and same-page related ranges move with the problem. |
 | `planFix(text, p, i)`, `planAutofix(text, problems)` (`autofix.ts`) | Verified fix edits (the quote must hold at the range, and every touched context character must match), or `null` when stale. Autofix: one normalized, non-overlapping batch for the visible problems, in document order, with the ids fixed and skipped (FR-CHECK-09). An edit can also change the Markdown structure around a problem further away (a `-` line under a paragraph makes it a heading); only a new run sees that. |
 | `createSpellingEngine({ load, defaultLanguages?, projectWords?, personalWords? })` (`engine.ts`) | The `SpellingEngine` over `@gitedit/spell` (the worker's and the mock's): `forLanguage(lang)` resolves through the catalogue (`de` → de-DE, `de_ch` → de-CH, `de-LI` → de-CH) and loads each dictionary once with `load(tag)` (`null` = not installed, also when `load` throws); a list (`'en-US,de-DE'`, `Problem.data.lang`) gives a speller set. Dictionaries cache verdicts, quick suggestions and forced case per word; `suggest(word, max, { full: true })` asks for the n-gram phase (not cached). Project words (`'*'`, `de`, `de-DE` sections) and personal words are added with `Speller.add` and removed exactly by `update({ projectWords, personalWords, defaultLanguages })`, `forget(lang?)` (after an install) and `dispose()`. `resolve(lang)`, `missing` (tags requested but not installed), `installed(lang)` (`forLanguage` without adding to `missing`, for F33). One engine per set of spellers: it owns their runtime words. Swiss German: the de-CH dictionary spells ß, so a word is also correct when a spelling with ß for `ss` is (`Strasse`, `gross`, `Schlossstrasse`), and suggestions and forced case come with ss. |
+| `grammarInputsOf(page, config, defaultLanguages)` (`run.ts`), `GrammarResults`, `grammarResults(defaults, map)` (`grammar.ts`) | Grammar (FR-CHECK-22, D-56) in two steps, because the checker is asynchronous: the texts of a page to lint (one per prose block, deduplicated; `[]` for ignored, opted-out or non-English pages and when every `grammar/*` rule is off), then their lints as `CheckContext.grammar`, keyed by `grammarKey`. Without `CheckContext.grammar` no grammar rule runs. |
+| `grammarText`, `grammarSourceRange`, `grammarDialect`, `grammarRuleOf`, `GRAMMAR_PLACEHOLDER` (`grammar.ts`) | A prose block as one plain text: runs joined, a whitespace or hard-break gap (also in a quote, after a link, or `<br>`) as one space, a footnote reference as nothing, anything else between runs (inline code, math, HTML, an image) as the placeholder `x`, never glued onto a word; ranges map back to the source, `null` when they touch a placeholder or are only spaces away from one. The dialect of a page's first English tag (`en-GB`, `en-AU`, `en-CA`, `en-IN`, else `en-US`; `onlyIfEnglish` when other languages are listed). The rule of a finding's kind (`Spelling` → `null`). |
+| `createHarperGrammar({ binary? })`, `HARPER_RULES_OFF`, `harperRuleOff`, `harperMessage` (`@gitedit/checks/harper`) | The `GrammarChecker` over Harper (`harper.js`, its slim WebAssembly binary): one linter per dialect, built on first use; `isLikelyEnglish` for `onlyIfEnglish` texts; results of about 4 million characters kept between calls; yields between texts, `CANCELLED` on abort; `INTERNAL` when the binary does not load. Harper's spell checker and the rules that misfire on technical writing are off (the list documents each). Its own entry, so only the checks worker loads it. |
 | `resolvePageLanguages`, `alternatePageLanguages`, `isCheckableWord`, `maskSecret`, `externalKey`, `hash53`, `problemId` | Helpers the worker and the UI share with the rules. |
 | `scanConflicts(text, markerLength?, { conflicted? })` (`rules/safety.ts`), `Conflict`, `ScanOptions` | git's conflict markers of a page as `safety/conflict-marker` finds them; the renderer's and the editor's finder too (the app's markdown worker, shared editor and mock), so Read, the Source split preview and Edit show a region as its lines exactly where a conflict is reported (FR-GIT-03, FR-GIT-07). `conflicted` (git lists the file as conflicted): a `=======` or base marker (`\|\|\|\|\|\|\|`) line of the page's length outside fenced code is git's even without its opening marker (a conflict of its own, joined by the next markers in git's order); in other files it stays Markdown. |
 
@@ -50,6 +54,10 @@ de-CH dictionaries in the tests); the worker, host calls and UI live in other pa
 | `spelling/repeated-word` | spelling | warning | yes | `the the`, case-insensitive, only whitespace (one line break, quote prefixes) in between; not the first part of a hyphenated compound (`ein Ein-Euro-Stück`). Autofix only for words that are never correct twice (English `a an the and or of to with for from`, German `und oder für von im am ins zum zur vom beim`; English when the page has no language); the others (`had had`, `that that`, `is is`, `in in`, German articles) get the fix offered, not applied. German pronoun pairs (`ob sie sie mag`, `Haben Sie sie gesehen?`) and article pairs after a comma, a subordinating conjunction or a preposition (`dass das das`, `…, die die Tür öffnet`) are not reported |
 | `spelling/dictionary-missing` | spelling | info | no | Page-level, per missing language; action install-dictionary |
 | `terms/glossary` | spelling | warning | yes | `terminology` avoid list (all-lowercase entries match any case except the preferred term, others exactly; word boundaries; not in URLs, paths or code); "Change all N on this page" |
+| `grammar/grammar` | grammar | warning | no | With `CheckContext.grammar` (Settings "Check grammar and style"), English pages: Harper's findings of kind Agreement, Grammar, WordOrder, BoundaryError, Miscellaneous (`a apple`, `they has`); up to 3 suggestions as fixes where the source is written like the text; none next to inline code |
+| `grammar/word-choice` | grammar | warning | no | The same for WordChoice, Usage, Eggcorn, Malapropism, Nonstandard, Regionalism, Typo (`their` for `they're`) |
+| `grammar/punctuation` | grammar | info | no | The same for Punctuation, Capitalization, Formatting (`its` for `it's`, a comma after `Instead`) |
+| `grammar/style` | grammar | info | no | The same for Style, Readability, Redundancy, Enhancement, Repetition (`and also`) |
 | `structure/heading-skip` | structure | warning | no | H1 followed by H3 (the first heading is never reported) |
 | `structure/multiple-h1` | structure | warning | no | Every page-level H1 after the first (H1s in quotes or list items and front matter `title` do not count) |
 | `structure/empty-heading` | structure | warning | no | Heading without content (image-only headings are fine) |
@@ -118,13 +126,15 @@ with a few English loanwords stays German, so the loanwords are still reported.
 Depends on `@gitedit/markdown` (parse, source maps, front matter, raw-syntax ranges), `@gitedit/workspace` (link
 resolver `resolveHref`, `brokenLinkFix`, `rewriteDestText`, `anchorMatches`), `@gitedit/text` (edits, offsets),
 `@gitedit/platform` (errors, paths), `@gitedit/spell` (the tokenizer, catalogue fallbacks and speller sets of the
-engine), `yaml` and `picomatch`. Rules use only the `SpellingEngine` interface, so tests and the mock can pass any
-implementation. DOM-free, Node-free; runs in the checks worker and in-thread in the mock services.
+engine), `yaml` and `picomatch`; the `./harper` entry also on `harper.js` (Apache-2.0, WebAssembly; only the checks
+worker imports it, on first use). Rules use only the `SpellingEngine` and `GrammarResults` interfaces, so tests and the
+mock can pass any implementation. DOM-free, Node-free; runs in the checks worker and in-thread in the mock services
+(without Harper: the mock has a small stand-in).
 
 ## Requirements
 
-FR-CHECK-02, FR-CHECK-03, FR-CHECK-08..19 (rules, config, anchoring, autofix), FR-CHECK-21 (`commit.block`), FR-LINK-03, FR-LINK-04, FR-AI-05,
-NFR-08. Decision D-33. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spelling).
+FR-CHECK-02, FR-CHECK-03, FR-CHECK-08..19 (rules, config, anchoring, autofix), FR-CHECK-21 (`commit.block`), FR-CHECK-22
+(grammar), FR-LINK-03, FR-LINK-04, FR-AI-05, NFR-08. Decisions D-33, D-56. IMPLEMENTATION 3.8 (link index), 3.13 (Checks and spelling).
 
 ## Performance
 
@@ -134,9 +144,15 @@ most of it; the rules alone take about 25 ms for 80 KB (spelling 13 ms, links 3 
 Pass `PageInput.doc` to reuse a parse. Quick suggestions are computed for at most 100 distinct words per page (more
 on demand in the app).
 
+Grammar is Harper's time: about 25 to 55 ms per 1,000 characters of prose after a warm-up (a cloud container; the
+repository's 500,000 characters of documentation in about 40 s), plus about a second to build a linter.
+
 ## TODO
 
-- [x] Problem model, rule catalogue, all 32 rules (IMPLEMENTATION 3.13)
+- [x] Problem model, rule catalogue, all 36 rules (IMPLEMENTATION 3.13)
+- [x] Grammar with Harper (FR-CHECK-22, D-56): grammar texts, mapping, four rules, the Harper entry; rules reviewed
+      over the repository's documentation (`HARPER_RULES_OFF`)
+- [ ] Grammar: turn single Harper rules off in `checks.json`; teach Harper the project and personal words
 - [x] Prose extraction with exact maps; words from the spell package's tokenizer
 - [x] `createSpellingEngine` (catalogue fallbacks, speller sets, runtime words, caches); real-dictionary tests
 - [x] False-positive review over the repository's own documentation (README, CONTRIBUTING, `docs/`, package READMEs)
@@ -155,5 +171,6 @@ on demand in the app).
 
 `pnpm --filter @gitedit/checks test` or `pnpm vitest run --project checks` (`--silent=false` prints the benchmark;
 `GITEDIT_BENCH_STRICT=1` tightens its bounds). `test/fixture.test.ts` builds `tools/fixture-repo` twice (about 2 s).
+`test/harper.test.ts` loads the real Harper binary from `harper.js` (about a second).
 `test/real-dictionaries.test.ts` reads en-US, en-GB, de-DE and de-CH from `packages/spell/vendor/` (`pnpm install`
 fetches them; offline it fails naming `pnpm --filter @gitedit/spell run fetch`).

@@ -183,9 +183,14 @@ export interface MermaidRenderer {
 }
 
 export interface MathRenderer {
-  /** KaTeX (`trust: false`, `maxExpand` limit, HTML + MathML). Throws on invalid TeX (MathJax fallback is lazy). */
+  /** KaTeX (`trust: false`, `maxExpand` limit, HTML + MathML). Throws on invalid TeX (then try `renderFallback`). */
   renderInline(tex: string): string;
   renderDisplay(tex: string): string;
+  /**
+   * MathJax 4 (SVG + MathML, loaded lazily) for a formula KaTeX rejects (F26, IMPLEMENTATION 3.5 "Math"). Rejects when
+   * MathJax cannot render it either; the caller then shows KaTeX's error.
+   */
+  renderFallback?(tex: string, display: boolean): Promise<string>;
 }
 
 export interface CodeHighlighter {

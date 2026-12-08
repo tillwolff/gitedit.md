@@ -255,4 +255,9 @@ export type MainEvents = Record<string, unknown> & {
    * new state, to every window. The account is one for the whole app, so each window shows what main has.
    */
   'account-changed': AccountStatus;
+  /**
+   * (v12) The host process ended while the app ran (a crash) and main started a new one with the grants of the old one
+   * (B3, NFR-05). The window reconnects: new host ports for itself and its workers, its repositories opened again.
+   */
+  'host-restarted': Record<string, never>;
 };

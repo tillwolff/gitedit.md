@@ -247,9 +247,10 @@ export function readSelectionIn(article: Element): { readonly shown: string; rea
  * Elements that are not page text (code block headers and buttons, Mermaid captions, KaTeX's MathML copy, icons, the
  * note of a region between git's conflict markers and its "No lines in this version").
  * KaTeX hides its visible formula (`.katex-html`) from screen readers, which read the MathML: that one is page text.
+ * A MathJax formula (F26) is a picture (`svg`): its MathML without the TeX annotation stands in for that text.
  */
 const NOT_TEXT =
-  'button, svg, [aria-hidden="true"]:not(.katex-html), [role="toolbar"], .ge-code__header, .ge-mermaid__caption, .katex-mathml, .ge-conflict__label, script, style';
+  'button, svg, [aria-hidden="true"]:not(.katex-html), [role="toolbar"], .ge-code__header, .ge-mermaid__caption, .katex-mathml, .ge-mathjax__mathml annotation, .ge-conflict__label, script, style';
 /** A rendered formula (with its source offsets: `$...$`, `$$...$$`, an invalid one too). */
 const FORMULA = '.ge-math, .ge-math-error';
 /** Zero-width spaces: KaTeX lays out sub- and superscripts with them; nobody sees them. */
