@@ -244,26 +244,30 @@ describe('locks on every write (FR-GIT-12)', () => {
       const dir = initRepo({ 'a.md': 'a\n' });
       git(dir, ['branch', 'other']);
       const release = lockAfterStashStored(dir, kind, 'until-released');
-      const { repo } = await open(dir, { lockRetryDelaysMs: [20, 40] });
-      writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
-      // A lock whose delete is pending: Git for Windows reports "Permission denied" (GIT_FAILED after the retries) or, as
-      // on GitHub's windows-2025 runner, a held lock (LOCKED). Either way the switch stops with every change where it was.
-      const failed = await repo.checkout('other', { localChanges: 'stash' }).then(
-        () => null,
-        (e: unknown) => (e as { code?: string }).code,
-      );
-      const codes = kind === 'held' ? /^LOCKED$/ : /^(GIT_FAILED|LOCKED)$/;
-      expect([kind, failed]).toEqual([kind, expect.stringMatching(codes)]);
-      expect([kind, read(dir, 'a.md'), existsSync(nodePath.join(dir, 'new-page.md')) && read(dir, 'new-page.md')]).toEqual([kind, 'edited\n', 'new page\n']);
-      expect([kind, git(dir, ['stash', 'list'])]).toEqual([kind, '']);
-      expect(git(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('main');
+      try {
+        const { repo } = await open(dir, { lockRetryDelaysMs: [20, 40] });
+        writeFiles(dir, { 'a.md': 'edited\n', 'new-page.md': 'new page\n' });
+        // A lock whose delete is pending: Git for Windows reports "Permission denied" (GIT_FAILED after the retries) or, as
+        // on GitHub's windows-2025 runner, a held lock (LOCKED). Either way the switch stops with every change where it was.
+        const failed = await repo.checkout('other', { localChanges: 'stash' }).then(
+          () => null,
+          (e: unknown) => (e as { code?: string }).code,
+        );
+        const codes = kind === 'held' ? /^LOCKED$/ : /^(GIT_FAILED|LOCKED)$/;
+        expect([kind, failed]).toEqual([kind, expect.stringMatching(codes)]);
+        expect([kind, read(dir, 'a.md'), existsSync(nodePath.join(dir, 'new-page.md')) && read(dir, 'new-page.md')]).toEqual([kind, 'edited\n', 'new page\n']);
+        expect([kind, git(dir, ['stash', 'list'])]).toEqual([kind, '']);
+        expect(git(dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('main');
 
-      await release(); // the lock is gone: trying again sets everything aside once
-      const r = await repo.checkout('other', { localChanges: 'stash' });
-      expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(r.stash!.oid);
-      await repo.checkout('main', { localChanges: 'fail' });
-      await repo.stashPop(r.stash!.oid);
-      expect([read(dir, 'a.md'), read(dir, 'new-page.md')]).toEqual(['edited\n', 'new page\n']);
+        await release(); // the lock is gone: trying again sets everything aside once
+        const r = await repo.checkout('other', { localChanges: 'stash' });
+        expect(git(dir, ['stash', 'list', '--format=%H'])).toBe(r.stash!.oid);
+        await repo.checkout('main', { localChanges: 'fail' });
+        await repo.stashPop(r.stash!.oid);
+        expect([read(dir, 'a.md'), read(dir, 'new-page.md')]).toEqual(['edited\n', 'new page\n']);
+      } finally {
+        await release(); // also when an expectation failed: no holder left running
+      }
     }
   });
 
@@ -724,10 +728,10 @@ function addDirtySubmodule(dir: string): void {
 function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: number | 'until-released'): () => Promise<void> {
   const gitDir = nodePath.join(dir, '.git');
   const sh = (...p: string[]) => nodePath.join(gitDir, ...p).replace(/\\/g, '/');
-  const [lock, fired, ready, released] = [sh('index.lock'), sh('lock-fired'), sh('lock-ready'), sh('lock-released')];
+  const [lock, fired, ready, released, gone] = [sh('index.lock'), sh('lock-fired'), sh('lock-ready'), sh('lock-released'), sh('lock-gone')];
   // At most two minutes either way, so a test that fails before it lets go leaves no process behind.
   const hold = ms === 'until-released' ? `i=0; while [ ! -f "${released}" ] && [ $i -lt 2400 ]; do sleep 0.05; i=$((i+1)); done` : `sleep ${ms / 1000}`;
-  let body = `: > "${lock}"\n(${hold}; rm -f "${lock}") </dev/null >/dev/null 2>&1 &\n`;
+  let body = `: > "${lock}"\n(${hold}; rm -f "${lock}"; : > "${gone}") </dev/null >/dev/null 2>&1 &\n`;
   if (kind === 'delete-pending') {
     writeFileSync(
       nodePath.join(gitDir, 'pending-lock.ps1'),
@@ -738,9 +742,10 @@ function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: 
         `$a.Dispose()`,
         `[System.IO.File]::WriteAllText('${ready}', '')`,
         ms === 'until-released'
-          ? `$i = 0; while (-not (Test-Path '${released}') -and $i -lt 2400) { Start-Sleep -Milliseconds 50; $i++ }`
+          ? `$i = 0; while (-not (Test-Path -LiteralPath '${released}') -and $i -lt 2400) { Start-Sleep -Milliseconds 50; $i++ }`
           : `Start-Sleep -Milliseconds ${ms}`,
         `$b.Dispose()`,
+        `[System.IO.File]::WriteAllText('${gone}', '')`,
         '',
       ].join('\r\n'),
     );
@@ -752,9 +757,12 @@ function lockAfterStashStored(dir: string, kind: 'held' | 'delete-pending', ms: 
     `#!/bin/sh\ninput=$(cat)\n[ "$1" = committed ] || exit 0\nprintf '%s\\n' "$input" | grep -Eq '^[0-9a-f]+ [0-9a-f]*[1-9a-f][0-9a-f]* refs/stash$' || exit 0\n[ -f "${fired}" ] && exit 0\n: > "${fired}"\n${body}exit 0\n`,
     { mode: 0o755 },
   );
+  // The holder says when the lock is gone: a lock whose delete is pending may already be invisible to `existsSync` on
+  // Windows while its last handle is still open. Nothing to wait for when the hook never fired (the test stopped first).
   return async () => {
     writeFileSync(released, '');
-    for (let i = 0; i < 200 && existsSync(lock); i++) await new Promise((r) => setTimeout(r, 50));
+    if (!existsSync(fired)) return;
+    for (let i = 0; i < 200 && !existsSync(gone); i++) await new Promise((r) => setTimeout(r, 50));
   };
 }
 

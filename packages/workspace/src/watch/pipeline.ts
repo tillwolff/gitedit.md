@@ -135,7 +135,8 @@ export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSyst
    */
   const dropPassedEchoes = async (work: readonly { path: RelPath; type: 'create' | 'update' | 'delete' }[]) => {
     for (const w of work) {
-      if (options.echoes.has?.(w.path) === false) continue;
+      // Without `has` nothing tells which paths expect a write: hashing a whole storm is not worth it here.
+      if (options.echoes.has?.(w.path) !== true) continue;
       const hash = w.type === 'delete' ? null : await safeHash(options.hashOf, w.path);
       if (hash !== undefined) options.echoes.consume(w.path, hash ?? ECHO_DELETED);
     }

@@ -298,6 +298,26 @@ describe('watch pipeline (FR-REPO-09, IMPLEMENTATION 3.8)', () => {
     ]);
   });
 
+  it('a rescan keeps the entry of an own write still in flight: its event later is still an echo', async () => {
+    echoes.expect('docs/a.md', 'landing', Infinity);
+    hashes.set('docs/a.md', 'before');
+    watcher.emit([
+      { type: 'update', path: 'docs/a.md' },
+      { type: 'update', path: '.git/HEAD' },
+    ]);
+    await tick(150);
+    echoes.settle('docs/a.md', 'landing');
+    hashes.set('docs/a.md', 'landing');
+    watcher.emit([{ type: 'update', path: 'docs/a.md' }]);
+    await tick(150);
+    expect(out).toEqual([
+      [
+        { kind: 'git', paths: ['.git/HEAD'] },
+        { kind: 'rescan', reason: 'head-change' },
+      ],
+    ]);
+  });
+
   it('overflow → rescan', async () => {
     watcher.emit([{ type: 'overflow' }]);
     await tick(150);
