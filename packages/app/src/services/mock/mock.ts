@@ -500,6 +500,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     fontScale: 100,
     spellcheck: { enabled: true, languages: ['en-US'] },
     grammar: { enabled: false },
+    checksWhileTyping: false,
     remoteImages: 'load',
     diagramImagePage: 'first',
     diagramEditorPreload: true,
@@ -1925,9 +1926,18 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     applyFixEdits,
     spellcheck: () => settings.get().spellcheck,
     grammar: () => settings.get().grammar.enabled,
+    checksWhileTyping: () => settings.get().checksWhileTyping,
+    openPages: () => [...sessions.keys()],
     ...(options.dictionaries ? { dictionaries: options.dictionaries } : {}),
   });
   checks = mockChecks;
+  // "Check while typing" (F31, D-57) turned on or off.
+  let checksWhileTyping = settings.get().checksWhileTyping;
+  settings.subscribe((st) => {
+    if (st.checksWhileTyping === checksWhileTyping) return;
+    checksWhileTyping = st.checksWhileTyping;
+    mockChecks.sync();
+  });
 
   // --- AI (FR-AI-08 to FR-AI-43): the shared service over the scripted mock environment -------------------------------
   const encodeText = (t: string) => new TextEncoder().encode(t);
@@ -2837,6 +2847,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             enumerable: true,
           });
           sessions.set(path, ms);
+          // Checks while typing (F31, D-57) start with the page.
+          checks?.sync([path]);
           return ms.session;
         }),
       flushAll: () => call('pages.flushAll', () => flushSessions()),

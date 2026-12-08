@@ -24,6 +24,7 @@ import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
 import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
+import { LIVE_DELAY_MS, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import type {
   CheckScope,
@@ -124,6 +125,11 @@ interface Tracked {
   fixed?: KeptFix<ProblemView>[];
   /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
   revived?: Set<string>;
+  /**
+   * Only checked while typing (F31, D-57), never by a run: its problems are the live rules' only, and it is never out of date
+   * ("Run again" does not cover it). A run or a full check of the page replaces the entry.
+   */
+  liveOnly?: boolean;
 }
 
 interface ActiveRun {
@@ -194,7 +200,8 @@ const sameScope = (a: CheckScope, b: CheckScope) => a.kind === b.kind && (a.kind
 
 /** The page may be out of date: changed or gone since it was checked, or checked against another file list. */
 const pageStale = (t: Tracked, filesKey: string | null): boolean =>
-  t.gone || t.changed || (t.text !== null && t.base !== null && t.text !== t.base) || (filesKey !== null && t.filesKey !== null && t.filesKey !== filesKey);
+  !t.liveOnly &&
+  (t.gone || t.changed || (t.text !== null && t.base !== null && t.text !== t.base) || (filesKey !== null && t.filesKey !== null && t.filesKey !== filesKey));
 
 const compareViews = (a: ProblemView, b: ProblemView) =>
   a.from - b.from || a.to - b.to || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -306,6 +313,12 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   /** Open-editor changes not re-anchored yet (see {@link FLUSH_MS}). */
   const pending = new Map<RelPath, Step[]>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Checks while typing (F31, D-57): Settings › Spelling "Check while typing". */
+  let liveOn = ctx.settings.get().checksWhileTyping;
+  /** Per page with an editor: the timer of its next live check, whether one runs, and whether another one is due after it. */
+  const live = new Map<RelPath, { timer: ReturnType<typeof setTimeout> | null; running: boolean; again: boolean }>();
+  /** Bumped when live results must no longer land (repository changed, "Clear all", the setting turned off). */
+  let liveGen = 0;
   /** Pages whose own fix is being applied (their text-change events are handled by the fix). */
   const applyingFix = new Set<RelPath>();
   /** Plans of fixes applied here (their `afterApply` is handled by the fix; an undo is someone else's change). */
@@ -595,6 +608,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const markGone = (path: RelPath) => {
     const t = tracked.get(path);
     if (!t || t.gone) return;
+    // Only checked while typing (D-57): nothing would ever bring its problems up to date.
+    if (t.liveOnly) {
+      drop(path);
+      return;
+    }
     flushPending(path);
     t.gone = true;
     const list = byPage.get(path);
@@ -876,6 +894,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   // --- repository sessions -------------------------------------------------------------------------------------------------
   const resetLists = () => {
+    liveGen++;
+    stopLive();
     byPage.clear();
     tracked.clear();
     pending.clear();
@@ -953,6 +973,9 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   // --- changes of checked pages ----------------------------------------------------------------------------------------
   deps.pages.sessionChanges.subscribe((ev: SessionChange) => {
+    // Checks while typing (F31, D-57): when the page opens, then after each pause in typing.
+    if (ev.kind === 'closed') stopLive(ev.path);
+    else scheduleLive(ev.path, ev.kind === 'opened' ? 0 : LIVE_DELAY_MS);
     const t = tracked.get(ev.path);
     if (!t) return;
     switch (ev.kind) {
@@ -975,6 +998,12 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         return;
       }
       case 'closed': {
+        // A page only checked while typing (D-57): nothing checks it any more, so its problems go.
+        if (t.liveOnly) {
+          drop(ev.path);
+          publish();
+          return;
+        }
         // Without a buffer the page is its file again (`disk.oid === null`: the file does not exist).
         flushPending(ev.path);
         const s = ev.session;
@@ -1126,8 +1155,10 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       pending.delete(path);
       setPage(path, toViews(problems.get(path) ?? [], titleOf(path), byPage.get(path) ?? NO_PROBLEMS));
       if (known !== null) {
-        if (s) {
-          if (s.text !== known) reanchorPage(path, [{ prev: known, edits: diffTextEdits(known, s.text), text: s.text }]);
+        if (s && s.text !== known) {
+          reanchorPage(path, [{ prev: known, edits: diffTextEdits(known, s.text), text: s.text }]);
+          // Typed while the run went on: the live rules see the text as it is now (D-57).
+          scheduleLive(path, 0);
         }
         // The editor closed while the run went on: the page is its file again.
         else resync.push(path);
@@ -1651,6 +1682,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   /** Checks listed pages again in full (their links against today's file list). */
   const recheckPages = async (paths: readonly RelPath[]) => {
+    refreshLive();
     if (paths.length === 0) return;
     await fileList();
     for (const path of paths) await recheck(path);
@@ -1659,6 +1691,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
   const recheckWords = async (words: readonly string[]) => {
+    refreshLive();
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
     // A fixed misspelling of a word that is correct now does not come back with an undo.
@@ -1669,6 +1702,136 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     for (const path of pages) await recheck(path, isSpelling);
     publish();
   };
+
+  // --- checks while typing (F31, FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
+
+  /**
+   * Checks the page `delay` ms from now (each change starts the wait again), when it is open in an editor. At most one
+   * live check per page runs at a time; changes meanwhile start the next one.
+   */
+  const scheduleLive = (path: RelPath, delay = LIVE_DELAY_MS) => {
+    if (!liveOn || !sessionOf(path) || !ctx.repo.get()) return;
+    let e = live.get(path);
+    if (!e) live.set(path, (e = { timer: null, running: false, again: false }));
+    if (e.timer) clearTimeout(e.timer);
+    const entry = e;
+    entry.timer = setTimeout(() => {
+      entry.timer = null;
+      void runLive(path);
+    }, delay);
+  };
+
+  /** Stops the live checks of a page (its editor closed), or of every page. A check under way lands no more for them. */
+  const stopLive = (path?: RelPath) => {
+    for (const p of path === undefined ? [...live.keys()] : [path]) {
+      const e = live.get(p);
+      if (e?.timer) clearTimeout(e.timer);
+      live.delete(p);
+    }
+  };
+
+  /** One live check of a page at a time: one asked for meanwhile follows at once (the pause in typing has been waited for). */
+  const runLive = async (path: RelPath) => {
+    const e = live.get(path);
+    if (!e) return;
+    if (e.running) {
+      e.again = true;
+      return;
+    }
+    e.running = true;
+    try {
+      await liveCheck(path);
+    } catch (err) {
+      // The repository or the editor closed meanwhile: nothing to show any more.
+      if (!isGitEditError(err, 'NO_REPOSITORY', 'CANCELLED', 'RPC_CLOSED')) ctx.onError(err);
+    } finally {
+      e.running = false;
+      if (e.again && live.get(path) === e) {
+        e.again = false;
+        void runLive(path);
+      }
+    }
+  };
+
+  /**
+   * Checks the open page's text with the live rules (`LIVE_RULES`: spelling, the glossary, conflict markers, possible
+   * secrets) and puts their problems in place of the page's earlier ones of those rules; the other rules' problems
+   * (from a run) stay, re-anchored. A page no run checked becomes a live-only page: never out of date, not covered by
+   * "Run again". Changes made while it was checked move the fresh problems along, as in `recheck`.
+   */
+  const liveCheck = async (path: RelPath) => {
+    const gen = repoGen;
+    const lg = liveGen;
+    // The saved personal words and the "ignore once" keys first (a page restored at start-up opens before them).
+    await started;
+    await repoLoaded;
+    // The worker checks links against a file list: it needs one, even if the live rules do not look at it.
+    if (workerFilesKey === null) await fileList();
+    await syncLanguages();
+    const s = sessionOf(path);
+    if (!s || gen !== repoGen || lg !== liveGen) return;
+    const text = s.text;
+    const checked = await cw.checkText({ path, text, ignored: [...ignored], titles: titles(), live: true });
+    if (gen !== repoGen || lg !== liveGen || !sessionOf(path)) return;
+    // "Ignore once" given while the worker checked (`refreshLive` drops results older than other changes of settings).
+    const isIgnored = ignoredPredicate(ignored);
+    const problems = checked.filter((p) => !isIgnored(p));
+    flushPending(path);
+    const t = tracked.get(path);
+    const title = titleOf(path);
+    if (!t || t.liveOnly) {
+      tracked.set(path, {
+        text,
+        base: text,
+        assumed: false,
+        changed: false,
+        gone: false,
+        allPages: false,
+        filesKey: null,
+        version: (t?.version ?? 0) + 1,
+        liveOnly: true,
+      });
+      setPage(path, toViews(problems, title, byPage.get(path) ?? NO_PROBLEMS));
+    } else {
+      // The old problems to the checked text first, so the live rules' ones can be swapped in.
+      if (t.text === null) adoptText(path, t, text, t.gone);
+      else if (t.text !== text) reanchorPage(path, [{ prev: t.text, edits: diffTextEdits(t.text, text), text }]);
+      const old = byPage.get(path) ?? NO_PROBLEMS;
+      setPage(path, [...old.filter((v) => !isLiveRule(v)), ...toViews(problems, title, old)]);
+    }
+    // The page's text now: the editor may have changed it while it was checked.
+    const now = sessionOf(path)?.text ?? text;
+    if (now !== text) reanchorPage(path, [{ prev: text, edits: diffTextEdits(text, now), text: now }]);
+    publish();
+  };
+
+  /**
+   * The settings a live check reads changed (a word added, a rule turned off, something ignored, a dictionary
+   * installed): results still on their way are dropped and the open pages are checked again at once.
+   */
+  const refreshLive = () => {
+    if (!liveOn) return;
+    liveGen++;
+    for (const path of deps.pages.sessions.keys()) scheduleLive(path, 0);
+  };
+
+  /** Pages only checked while typing lose their problems (the setting was turned off). */
+  const dropLiveOnly = () => {
+    for (const [path, t] of tracked) if (t.liveOnly) drop(path);
+  };
+
+  ctx.settings.subscribe((st) => {
+    if (st.checksWhileTyping === liveOn) return;
+    liveOn = st.checksWhileTyping;
+    liveGen++;
+    stopLive();
+    if (liveOn) {
+      for (const path of deps.pages.sessions.keys()) scheduleLive(path, 0);
+    } else {
+      dropLiveOnly();
+      publish();
+    }
+  });
 
   /**
    * Edits a repository file outside the docs root (`.gitedit/checks.json`, `.gitedit/dictionary.txt`) through the
@@ -1788,6 +1951,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         const same = (k: IgnoredKey) =>
           k.page === key.page && k.rule === key.rule && k.exactHash === key.exactHash && k.prefixHash === key.prefixHash && k.suffixHash === key.suffixHash;
         ignored = [...ignored.filter((k) => !same(k)), key].slice(-MAX_IGNORED);
+        refreshLive();
         setPage(
           p.page,
           (byPage.get(p.page) ?? NO_PROBLEMS).filter((v) => v.id !== p.id),
@@ -1799,6 +1963,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       const gen = repoGen;
       const next = await editRepoFile(CHECKS_CONFIG_PATH, (text) => (how === 'rule-page' ? addRuleOverride(text, p.page, p.rule) : disableRule(text, p.rule)));
       if (gen !== repoGen) return;
+      refreshLive();
       if (how === 'rule-page') {
         // A run going on may have read the settings before: the page keeps the list checked here (see `install`).
         active?.journal.kept.add(p.page);

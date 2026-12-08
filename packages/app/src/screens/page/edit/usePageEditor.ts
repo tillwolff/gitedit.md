@@ -279,7 +279,8 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     return marks.subscribe((m) => editor.setChangeMarks(m));
   }, [editor, session]);
 
-  useEditorProblems(editor, shared, page.path, settings.spellcheck.enabled);
+  // With "Check while typing" (F31, D-57) our checks check the page as it is edited: the browser's spellchecker stays off.
+  useEditorProblems(editor, shared, page.path, settings.spellcheck.enabled && !settings.checksWhileTyping);
   // "Agent" on a selection (FR-AI-32).
   useEditorAi(editor, page.path);
 

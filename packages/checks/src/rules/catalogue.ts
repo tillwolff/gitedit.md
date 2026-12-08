@@ -1,4 +1,4 @@
-import type { RuleInfo } from '../types';
+import type { RuleId, RuleInfo } from '../types';
 
 /**
  * The rule catalogue (FR-CHECK-10..18, CONTRACTS 3.2): id, category, default severity, autofix capability and the
@@ -305,3 +305,18 @@ export const RULES = [
     description: 'Placeholder text such as “Lorem ipsum”, “TBD”, “xxx” or a “TODO:” heading.',
   },
 ] as const satisfies readonly RuleInfo[];
+
+/**
+ * The rules checked while typing (F31, FR-CHECK-23, D-57; Settings › Spelling "Check while typing"): misspelled and repeated words,
+ * the glossary, missing dictionaries, conflict markers and possible secrets. Each reads only the page's own text (no
+ * other page, no file list, no network) and costs little, so the page being edited can be checked again after every
+ * pause in typing (`CheckContext.rules`). Grammar is left out: Harper takes far longer per page.
+ */
+export const LIVE_RULES: readonly RuleId[] = Object.freeze([
+  'spelling/misspelled',
+  'spelling/repeated-word',
+  'spelling/dictionary-missing',
+  'terms/glossary',
+  'safety/conflict-marker',
+  'safety/secret',
+] as const satisfies readonly RuleId[]);

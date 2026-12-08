@@ -4,6 +4,7 @@ import { ensureDictionaries, readDictionary } from '@gitedit/spell/dictionaries'
 import type { AppNotification, ChecksState, ProblemView } from '../types';
 import { createMockServices, MOCK_REPO, type MockAppServices } from './index';
 import { DEPLOY_MD_WITH_PROBLEMS } from './data/problems';
+import { LIVE_DELAY_MS } from '../checksLive';
 
 /**
  * The mock ChecksService (D-33; FR-CHECK-01..20) over the real `@gitedit/checks` rules and the real `@gitedit/spell`
@@ -301,6 +302,91 @@ describe('mock ChecksService: grammar (FR-CHECK-22)', () => {
 
     const commit = await s.checks.checkCommit({ paths: [CLI], staged: false });
     expect(commit.problems.filter((p) => p.category === 'grammar')).toEqual([]);
+  });
+});
+
+describe('mock ChecksService: checks while typing (F31, FR-CHECK-23, D-57)', () => {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const afterPause = () => sleep(LIVE_DELAY_MS + 50);
+  const words = (s: MockAppServices, page: string) => of(s, page, 'spelling/misspelled').map((p) => p.quote.exact);
+
+  it('is off by default; on, the open page is checked with the live rules when it opens and after each pause in typing', async () => {
+    // The Problems board's pages, with the seeded run cleared: no run's problems listed.
+    const s = services({ seedProblems: true });
+    s.checks.clear();
+    expect(s.settings.value.get().checksWhileTyping).toBe(false);
+    await s.pages.openEditor(DEPLOY);
+    await sleep(20);
+    expect(problems(s)).toEqual([]);
+
+    await s.settings.update({ checksWhileTyping: true });
+    await sleep(20);
+    expect(words(s, DEPLOY)).toEqual(['pipline']);
+    // Only the live rules: links, structure and accessibility wait for a run.
+    expect([...new Set(of(s, DEPLOY).map((p) => p.rule))].sort()).toEqual(['spelling/misspelled', 'spelling/repeated-word', 'terms/glossary']);
+    expect(s.checks.state.get()).toMatchObject({ status: 'cleared', stale: false });
+    expect(of(s, ROLLBACK)).toEqual([]);
+  });
+
+  it('a new misspelling shows after the pause, not before; the other problems keep their ids and follow the edit', async () => {
+    const s = services({ seedProblems: true });
+    s.checks.clear();
+    await s.settings.update({ checksWhileTyping: true });
+    const session = await s.pages.openEditor(DEPLOY);
+    await sleep(20);
+    const before = of(s, DEPLOY);
+    const text = session.initial.text;
+    const at = text.indexOf('pipline');
+    const next = `${text.slice(0, at)}quikly ${text.slice(at)}`;
+    session.update({ edits: [{ from: at, to: at, insert: 'quikly ' }], text: next });
+    await sleep(LIVE_DELAY_MS / 3);
+    expect(words(s, DEPLOY)).toEqual(['pipline']);
+    await afterPause();
+    expect(words(s, DEPLOY)).toEqual(['quikly', 'pipline']);
+    for (const p of before) expect(of(s, DEPLOY).find((q) => q.id === p.id)).toMatchObject({ status: 'open', quote: { exact: p.quote.exact } });
+    for (const p of of(s, DEPLOY)) expect(next.slice(p.from, p.to)).toBe(p.quote.exact);
+    expect(s.checks.state.get().stale).toBe(false);
+  });
+
+  it('after a run only the live rules’ problems are replaced; turning it off drops the pages only checked while typing', async () => {
+    const s = services({ seedProblems: true });
+    await s.settings.update({ checksWhileTyping: true });
+    const link = one(s, DEPLOY, 'link/broken-internal');
+    const session = await s.pages.openEditor(DEPLOY);
+    await s.pages.openEditor(ROLLBACK);
+    await sleep(20);
+    const text = session.initial.text;
+    const at = text.indexOf('Every tag');
+    session.update({ edits: [{ from: at, to: at, insert: 'The withh.\n\n' }], text: `${text.slice(0, at)}The withh.\n\n${text.slice(at)}` });
+    await afterPause();
+    expect(words(s, DEPLOY)).toEqual(['withh', 'pipline']);
+    expect(one(s, DEPLOY, 'link/broken-internal')).toMatchObject({ id: link.id, status: 'open' });
+    expect(s.checks.state.get()).toMatchObject({ status: 'done', stale: true });
+
+    // The seeded run checked every page; a page only checked while typing goes when the setting is turned off.
+    s.checks.clear();
+    await s.settings.update({ checksWhileTyping: false });
+    await s.settings.update({ checksWhileTyping: true });
+    await sleep(20);
+    expect(words(s, DEPLOY)).toEqual(['withh', 'pipline']);
+    expect(s.checks.state.get()).toMatchObject({ status: 'cleared', stale: false });
+    await s.settings.update({ checksWhileTyping: false });
+    expect(of(s, DEPLOY)).toEqual([]);
+  });
+
+  it('a conflict marker or a possible secret typed into the page is found', async () => {
+    const s = services({ seedProblems: true });
+    s.checks.clear();
+    await s.settings.update({ checksWhileTyping: true });
+    const session = await s.pages.openEditor(CLI);
+    await sleep(20);
+    const text = session.initial.text;
+    const key = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+    const added = `\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n\nToken ${key}\n`;
+    session.update({ edits: [{ from: text.length, to: text.length, insert: added }], text: text + added });
+    await afterPause();
+    expect(of(s, CLI, 'safety/conflict-marker')).toHaveLength(1);
+    expect(of(s, CLI, 'safety/secret')).toHaveLength(1);
   });
 });
 

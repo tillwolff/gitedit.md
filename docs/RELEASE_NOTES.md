@@ -21,6 +21,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
+  repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
+  checks first. Links, grammar and the other checks still wait until you run checks.
 - The diagram editor has **Image shows** for diagrams with several pages: choose which page the diagram's picture shows
   in pages and on GitHub. The choice is saved in the diagram file.
 - `.gitedit/config.yml` can set how diagram pictures are saved: without a background (`transparent`), with colours that

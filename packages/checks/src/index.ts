@@ -2,10 +2,10 @@
  * @gitedit/checks — document checks: problem model, Markdown-aware prose extraction, rules, config, anchoring and
  * autofix planning (D-33). DOM-free, Node-free; runs in the checks worker (and in-thread in the mock services).
  *
- * Requirement IDs: FR-CHECK-01..22 (see docs/specs/REQUIREMENTS.md), FR-LINK-03, FR-LINK-04, FR-AI-05.
+ * Requirement IDs: FR-CHECK-01..23 (see docs/specs/REQUIREMENTS.md), FR-LINK-03, FR-LINK-04, FR-AI-05.
  */
 export * from './types';
-export { RULES } from './rules/catalogue';
+export { LIVE_RULES, RULES } from './rules/catalogue';
 export {
   CHECKS_CONFIG_PATH,
   CHECKS_CONFIG_STARTER,

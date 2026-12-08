@@ -152,7 +152,7 @@ export function useEditorProblems(editor: EditorController | null, shared: Share
   }, [editor, shared, services, path]);
 
   // Native spellcheck: off once our checks have checked this page (their spelling results win) or when "Check
-  // spelling" is off (one switch for both).
+  // spelling" is off (one switch for both); the caller passes `false` while "Check while typing" is on (F31, D-57).
   useEffect(() => {
     if (!editor) return;
     const checked = checkedPages(services.checks);

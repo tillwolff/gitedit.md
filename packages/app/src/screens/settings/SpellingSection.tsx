@@ -10,7 +10,8 @@ import { Code, SettingRow, SettingsSectionFrame, SwitchRow, useUserSettings } fr
  * Spelling (Settings board; FR-CHECK-12..15): the "Check spelling" switch (`settings.spellcheck.enabled`), the default
  * languages as chips (`settings.spellcheck.languages`, names from the dictionary catalogue) with "Add language…",
  * "My dictionary" (the personal words, `checks.personalWords`) with "Edit words…", and the "Check grammar and style"
- * switch (`settings.grammar.enabled`, FR-CHECK-22, off by default). The two dialogs have addresses
+ * switch (`settings.grammar.enabled`, FR-CHECK-22, off by default) and the "Check while typing" switch
+ * (`settings.checksWhileTyping`, F31, off by default). The two dialogs have addresses
  * (`#/settings?section=spelling&dialog=add-language|words`); the screen renders them.
  */
 export function SpellingSection() {
@@ -39,7 +40,11 @@ export function SpellingSection() {
   const openDialog = (dialog: 'add-language' | 'words') => navigate({ screen: 'settings', section: 'spelling', dialog }, { replace: true });
 
   return (
-    <SettingsSectionFrame id="spelling" title="Spelling" lead="Spelling and grammar are checked when you run checks. On this computer, for every repository.">
+    <SettingsSectionFrame
+      id="spelling"
+      title="Spelling"
+      lead="Spelling and grammar are checked when you run checks, spelling also while you type if you turn that on. On this computer, for every repository."
+    >
       <SwitchRow
         title="Check spelling"
         description={
@@ -120,6 +125,12 @@ export function SpellingSection() {
         }
         isSelected={settings.grammar.enabled}
         onChange={(enabled) => update({ grammar: { enabled } })}
+      />
+      <SwitchRow
+        title="Check while typing"
+        description="Underlines misspelled and repeated words, leftover conflict markers and possible secrets on the page you are editing, a moment after you stop typing. Links, grammar and the other checks still wait until you run checks."
+        isSelected={settings.checksWhileTyping}
+        onChange={(checksWhileTyping) => update({ checksWhileTyping })}
       />
     </SettingsSectionFrame>
   );

@@ -32,6 +32,7 @@ import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix }
 import type { IgnoredKey } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
+import { LIVE_DELAY_MS, LIVE_RULE_SET, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
 import { mockGrammarResults } from './data/grammar';
@@ -55,7 +56,8 @@ export interface MockChecks {
   readonly service: ChecksService;
   /**
    * Pages may have changed (`paths`, or every checked page and the file list when absent): re-anchors their problems
-   * and updates `stale`. Cheap when nothing changed; the mock services call it after every mutation.
+   * and updates `stale`; with "Check while typing" on, open pages whose text changed are checked again after the pause
+   * (`LIVE_DELAY_MS`). Cheap when nothing changed; the mock services call it after every mutation and setting change.
    */
   sync(paths?: readonly string[]): void;
   /** The open repository changed (or closed): a new repository session starts with status `none`. */
@@ -101,6 +103,10 @@ export interface MockChecksHost {
   readonly spellcheck: () => UserSettings['spellcheck'];
   /** Settings "Check grammar and style" (FR-CHECK-22); the mock lints with a small stand-in (`data/grammar.ts`). */
   readonly grammar?: () => boolean;
+  /** Settings › Spelling "Check while typing" (F31, D-57); read at every sync. */
+  readonly checksWhileTyping?: () => boolean;
+  /** Pages open in an editor (the ones checked while typing). */
+  readonly openPages?: () => readonly string[];
   /** Hunspell data replacing the built-in test dictionaries, by catalogue tag (tests with real dictionaries). */
   readonly dictionaries?: Readonly<Record<string, HunspellData>>;
 }
@@ -120,6 +126,8 @@ interface Tracked {
   fixed?: KeptFix<ProblemView>[];
   /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
   revived?: Set<string>;
+  /** Only checked while typing (F31, D-57), never by a run: never out of date, not covered by "Run again". */
+  liveOnly?: boolean;
 }
 
 interface ActiveRun {
@@ -273,7 +281,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       .sort()
       .join('\n'));
 
-  const pageStale = (t: Tracked) => t.gone || t.text !== t.base || t.filesKey !== currentFilesKey;
+  const pageStale = (t: Tracked) => !t.liveOnly && (t.gone || t.text !== t.base || t.filesKey !== currentFilesKey);
 
   /**
    * What "Run again" checks (`ChecksState.rerunScope`): the last run's scope, widened to the pages that may be out of
@@ -433,7 +441,92 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       const before = currentFilesKey;
       if (refreshFilesKey() !== before) changed = true;
     }
+    if (syncLive()) changed = true;
     if (changed) publish();
+  };
+
+  // --- checks while typing (F31, FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
+  let liveOn = false;
+  /** Per open page: the text its next live check is due for, and the timer. */
+  const liveDue = new Map<string, { readonly text: string; readonly timer: ReturnType<typeof setTimeout> }>();
+  /** Per open page: the text it was last checked in while typing. */
+  const liveChecked = new Map<string, string>();
+
+  const stopLive = (path?: string) => {
+    for (const p of path === undefined ? [...liveDue.keys()] : [path]) {
+      const due = liveDue.get(p);
+      if (due) clearTimeout(due.timer);
+      liveDue.delete(p);
+    }
+  };
+
+  /**
+   * Follows the setting and the open pages: a page that opened or whose text changed is checked after the pause in
+   * typing (at once when it opens or the setting was turned on). Turned off: pages only checked while typing lose their
+   * problems. Returns whether the list changed.
+   */
+  const syncLive = (): boolean => {
+    const on = repo !== null && (host.checksWhileTyping?.() ?? false);
+    let changed = false;
+    if (on !== liveOn) {
+      liveOn = on;
+      stopLive();
+      liveChecked.clear();
+      if (!on)
+        for (const [path, t] of tracked)
+          if (t.liveOnly) {
+            tracked.delete(path);
+            setPage(path, NO_PROBLEMS);
+            changed = true;
+          }
+    }
+    if (!on) return changed;
+    const open = new Set(host.openPages?.() ?? []);
+    for (const path of liveDue.keys()) if (!open.has(path)) stopLive(path);
+    // A page only checked while typing loses its problems when its editor closes (nothing checks it any more).
+    for (const [path, t] of tracked)
+      if (t.liveOnly && !open.has(path)) {
+        tracked.delete(path);
+        setPage(path, NO_PROBLEMS);
+        changed = true;
+      }
+    for (const path of liveChecked.keys()) if (!open.has(path)) liveChecked.delete(path);
+    for (const path of open) {
+      const text = host.pageText(path);
+      if (text === undefined || liveChecked.get(path) === text || liveDue.get(path)?.text === text) continue;
+      stopLive(path);
+      const timer = setTimeout(
+        () => {
+          liveDue.delete(path);
+          if (liveCheck(path)) publish();
+        },
+        liveChecked.has(path) ? LIVE_DELAY_MS : 0,
+      );
+      liveDue.set(path, { text, timer });
+    }
+    return changed;
+  };
+
+  /**
+   * Checks an open page with the live rules (`LIVE_RULES`), in-thread: their problems replace the page's earlier ones
+   * of those rules, the others stay. A page no run checked becomes a live-only page. Returns whether it was checked.
+   */
+  const liveCheck = (path: string): boolean => {
+    const text = host.pageText(path);
+    if (text === undefined || repo === null || !liveOn || !(host.openPages?.() ?? []).includes(path)) return false;
+    liveChecked.set(path, text);
+    const { external: _external, ...ctx } = contextFor([path], false, { grammar: false });
+    const problems = checkPage(pageInput(path, text), { ...ctx, rules: LIVE_RULE_SET });
+    const t = tracked.get(path);
+    if (!t || t.liveOnly) {
+      install(path, text, problems, false);
+      tracked.get(path)!.liveOnly = true;
+      return true;
+    }
+    syncPage(path);
+    const old = byPage.get(path) ?? NO_PROBLEMS;
+    setPage(path, [...old.filter((v) => !isLiveRule(v)), ...toViews(problems, mockTitle(path, text), old)]);
+    return true;
   };
 
   // --- spelling --------------------------------------------------------------------------------------------------------
@@ -774,6 +867,9 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     tracked.clear();
     lastChecked = new Set();
     listDirty = true;
+    // Checks while typing that were due land no more: the next change checks the page again.
+    for (const [path, due] of liveDue) liveChecked.set(path, due.text);
+    stopLive();
     status = 'cleared';
     progress = null;
     // While running, `lastRun` is the cancelled run: keep the last finished one.
@@ -811,6 +907,9 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     active = null;
     running?.task?.cancel();
     repo = id;
+    stopLive();
+    liveChecked.clear();
+    liveOn = false;
     byPage.clear();
     tracked.clear();
     lastChecked = new Set();
