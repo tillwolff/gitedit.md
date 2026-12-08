@@ -9,8 +9,8 @@ import type { MathRenderer } from './types';
  * Results are memoized per expression (the block cache covers unchanged blocks, this covers repeated formulas).
  *
  * `renderFallback` (unless `fallback: false`) renders a formula KaTeX rejects with MathJax 4, which GitHub uses
- * (`mathjax.ts`, loaded on first use; F26). It rejects when MathJax cannot render the formula either; results, and
- * failures, are memoized like KaTeX's.
+ * (`mathjax.ts`, loaded on first use; F26). It rejects when MathJax cannot render the formula either; results and
+ * MathJax's rejections are memoized like KaTeX's (other failures, such as a chunk that did not load, are not).
  */
 export const KATEX_OPTIONS = {
   throwOnError: true,
@@ -36,13 +36,18 @@ export function createKatexRenderer(o: { cacheSize?: number; fallback?: boolean 
     const key = (displayMode ? 'D' : 'I') + tex;
     const hit = fallbackCache.get(key);
     if (hit !== undefined) return hit;
+    const forget = (err: unknown): never => {
+      // Not MathJax's verdict on the formula (a chunk did not load): the next render tries again.
+      fallbackCache.delete(key);
+      throw err;
+    };
     const html = loadMathJax().then(
-      (m) => m.renderMathJax(tex, displayMode),
-      (err: unknown) => {
-        // Not MathJax's verdict on the formula (the chunk did not load): the next render tries again.
-        fallbackCache.delete(key);
-        throw err;
-      },
+      (m) =>
+        m.renderMathJax(tex, displayMode).catch((err: unknown) => {
+          if (err instanceof m.MathJaxRejection) throw err;
+          return forget(err);
+        }),
+      forget,
     );
     fallbackCache.set(key, html);
     return html;

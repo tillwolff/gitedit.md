@@ -54,7 +54,10 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   bundle and nothing else can be loaded. Safety like `trust: false`: no `html`, `action`, `require`, `autoload`,
   `setoptions` or `texhtml` package (no `\href`, `\class`, `\style`, `\require`, raw HTML), `maxMacros: 1000`, a size
   limit, and the markup is written from allow lists (known SVG/MathML elements and presentation attributes only; no
-  `id`, `class`, link or event handler; styles cut to layout properties; no value with `url(`). Invalid TeX (both
+  `id`, `class`, link or event handler; styles cut to layout properties; no value with `url(`), and the picture is
+  clipped half an em around its box with no pointer events, so a formula cannot draw over the page. Each formula gets
+  its own TeX input (labels and `\newcommand`s do not carry over); rules are drawn in the text colour like KaTeX's;
+  only MathJax's verdicts are memoized (a chunk that failed to load is tried again). Invalid TeX (both
   rejected) renders inline in the error colour with KaTeX's message and adds a `math-syntax` diagnostic with the page
   line. GitHub's delimiter rules come from
   `@gitedit/markdown`. Every formula, inline ones too, carries the `data-src` offsets of its `$...$` / `$$...$$`
@@ -205,8 +208,8 @@ GitHub parity on the prototype fixtures (`test/fixtures/github*.html` are GitHub
 (`conflicts.test.ts`: lines and offsets, the page around them as without them, lists, fences and raw HTML a region
 cuts, examples in code, front matter, diff3, empty versions, lone markers, escaping, cache), math and errors,
 the MathJax fallback (`mathjax.test.ts`: what KaTeX rejects renders, both rejecting keeps KaTeX's error, font
-ranges from the bundle only, no links/classes/styles/remote URLs in the output, macro and size limits, the allow-list
-writer), Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
+ranges from the bundle only, no links/classes/styles/remote URLs in the output, macro and size limits, no state between
+formulas, the allow-list writer; `math-fallback.test.ts`: what is memoized), Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
 error normalization and the sandbox protocol, DOM commit, zoom, Trusted Types policy, images from other websites (no
 remote `src`/`srcset` in pipeline output for Markdown, raw HTML, pictures and linked images; the DOM commit holds
 back remote URLs in any HTML, placeholders, pressing one / "Load all", gates switching both ways, URL classification,

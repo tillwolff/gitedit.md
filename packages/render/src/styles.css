@@ -550,8 +550,14 @@
 .ge-markdown .ge-mathjax {
   font-size: 1.08em;
 }
+/*
+ * Glyphs may reach a little past the picture's box (italic overhangs), so it is not clipped tightly; but nothing in a
+ * formula may draw over the page around it (a zero-width `\llap{\rule{3000em}{30em}}`), or catch its clicks.
+ */
 .ge-mathjax svg {
-  overflow: visible;
+  overflow: clip;
+  overflow-clip-margin: 0.5em;
+  pointer-events: none;
 }
 .ge-mathjax--display {
   display: block;

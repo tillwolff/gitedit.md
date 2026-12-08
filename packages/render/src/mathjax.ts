@@ -4,6 +4,7 @@ import type { LiteText } from '@mathjax/src/js/adaptors/lite/Text.js';
 import { AssistiveMmlHandler } from '@mathjax/src/js/a11y/assistive-mml.js';
 import { RegisterHTMLHandler } from '@mathjax/src/js/handlers/html.js';
 import { TeX } from '@mathjax/src/js/input/tex.js';
+import TexError from '@mathjax/src/js/input/tex/TexError.js';
 import { AmsConfiguration } from '@mathjax/src/js/input/tex/ams/AmsConfiguration.js';
 import { AmsCdConfiguration } from '@mathjax/src/js/input/tex/amscd/AmsCdConfiguration.js';
 import { BaseConfiguration } from '@mathjax/src/js/input/tex/base/BaseConfiguration.js';
@@ -158,9 +159,14 @@ function loadFontRange(name: string): Promise<unknown> {
   return range ? FONT_RANGES[range]!() : Promise.reject(new Error(`MathJax may not load ${name}.`));
 }
 
+/** MathJax's verdict that it cannot show a formula (TeX error, too large); other failures (a chunk not loading) are not. */
+export class MathJaxRejection extends Error {
+  override readonly name = 'MathJaxRejection';
+}
+
 interface Engine {
   readonly adaptor: LiteAdaptor;
-  convert(tex: string, display: boolean): Promise<LiteElement>;
+  readonly svg: SVG<unknown, unknown, unknown>;
 }
 
 let engine: Engine | null = null;
@@ -169,6 +175,15 @@ function createEngine(): Engine {
   mathjax.asyncLoad = loadFontRange;
   const adaptor = liteAdaptor();
   AssistiveMmlHandler(RegisterHTMLHandler(adaptor));
+  return { adaptor, svg: new SVG({ fontCache: 'none', fontData: MathJaxNewcmFont }) };
+}
+
+/**
+ * A new TeX input jax and document per formula (about a millisecond): MathJax's TeX keeps `\label`s, equation numbers
+ * and `\newcommand` / `\def` macros between conversions, so with a shared one a formula's result would depend on the
+ * formulas rendered before it (in any page), and a labelled equation would fail its second time.
+ */
+function convert(e: Engine, src: string, display: boolean): Promise<LiteElement> {
   const tex = new TeX({
     packages: [...MATHJAX_PACKAGES],
     // Like KaTeX's `maxExpand: 1000` (MathJax's default is 10,000).
@@ -177,22 +192,25 @@ function createEngine(): Engine {
       throw err;
     },
   });
-  const svg = new SVG({ fontCache: 'none', fontData: MathJaxNewcmFont });
-  const doc = mathjax.document('', { InputJax: tex, OutputJax: svg });
-  return {
-    adaptor,
-    convert: (src, display) => mathjax.handleRetriesFor(() => doc.convert(src, { display })) as Promise<LiteElement>,
-  };
+  const doc = mathjax.document('', { InputJax: tex, OutputJax: e.svg });
+  return mathjax.handleRetriesFor(() => doc.convert(src, { display })) as Promise<LiteElement>;
 }
 
 /**
  * Renders TeX with MathJax: `<span class="ge-mathjax">` holding the SVG (hidden from screen readers) and the MathML
- * with the TeX as annotation (visually hidden, read by screen readers; like KaTeX's HTML + MathML). Rejects with
- * MathJax's message when MathJax cannot render the formula either.
+ * with the TeX as annotation (visually hidden, read by screen readers; like KaTeX's HTML + MathML). Rejects with a
+ * {@link MathJaxRejection} when MathJax cannot render the formula either; with another error when something failed
+ * on the way (then trying again may work).
  */
 export async function renderMathJax(tex: string, display: boolean): Promise<string> {
   engine ??= createEngine();
-  const node = await engine.convert(tex, display);
+  let node: LiteElement;
+  try {
+    node = await convert(engine, tex, display);
+  } catch (err) {
+    if (err instanceof TexError) throw new MathJaxRejection(err.message);
+    throw err;
+  }
   return serialize(engine.adaptor, node, tex, display);
 }
 
@@ -231,7 +249,11 @@ const MATHML_ELEMENTS = new Set([
   'none',
   'semantics',
 ]);
-/** Dropped with everything in them (could hold markup, scripts or resources). Unknown others are unwrapped. */
+/**
+ * Dropped with everything in them (could hold markup, scripts or resources). Unknown others are unwrapped: their
+ * content stays, without the element and its attributes (the link `\eqref` makes, an `a`, keeps its text, not its
+ * `href`).
+ */
 const DROPPED = new Set([
   'script',
   'style',
@@ -244,7 +266,6 @@ const DROPPED = new Set([
   'iframe',
   'object',
   'embed',
-  'a',
   'title',
   'desc',
 ]);
@@ -376,7 +397,7 @@ export function serialize(adaptor: LiteAdaptor, container: LiteElement, tex: str
     if (adaptor.kind(child) === 'svg') {
       const el = child as LiteElement;
       if (exSize(adaptor.getAttribute(el, 'width')) > MAX_EX.width || exSize(adaptor.getAttribute(el, 'height')) > MAX_EX.height) {
-        throw new Error('The formula is too large to show.');
+        throw new MathJaxRejection('The formula is too large to show.');
       }
       svg = writeElement(adaptor, el, 'svg', true);
     } else if (adaptor.kind(child) === 'mjx-assistive-mml') {
@@ -385,7 +406,7 @@ export function serialize(adaptor: LiteAdaptor, container: LiteElement, tex: str
       }
     }
   }
-  if (!svg) throw new Error('MathJax returned no picture.');
+  if (!svg) throw new MathJaxRejection('MathJax returned no picture.');
   const cls = display ? 'ge-mathjax ge-mathjax--display' : 'ge-mathjax';
   return `<span class="${cls}">${svg}${mathml ? `<span class="ge-mathjax__mathml">${mathml}</span>` : ''}</span>`;
 }
@@ -425,7 +446,9 @@ function writeElement(adaptor: LiteAdaptor, el: LiteElement, ns: 'svg' | 'mathml
     // A style keeps its safe declarations (`safeStyle` checks each); any other value is kept whole or not at all.
     const kept = key === 'style' ? safeStyle(value) : unsafeValue(value) ? '' : value;
     if (!kept) continue;
-    const v = root && (key === 'width' || key === 'height' || key === 'style') ? exToEm(kept) : kept;
+    let v = root && (key === 'width' || key === 'height' || key === 'style') ? exToEm(kept) : kept;
+    // A rule (`\\rule`, `\\hrule`) is a black rectangle in MathJax; KaTeX draws it in the text colour (dark theme).
+    if (tag === 'rect' && key === 'fill' && v === 'black') v = 'currentColor';
     attrs += ` ${key === 'viewbox' ? 'viewBox' : key}="${escapeAttr(v)}"`;
   }
   if (root) attrs = ' xmlns="http://www.w3.org/2000/svg"' + attrs + ' aria-hidden="true" focusable="false"';

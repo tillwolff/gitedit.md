@@ -1,7 +1,7 @@
 import { liteAdaptor } from '@mathjax/src/js/adaptors/liteAdaptor.js';
 import { describe, expect, it } from 'vitest';
 import { createKatexRenderer } from '../src/index';
-import { EX_IN_EM, fontRangeOf, MATHJAX_PACKAGES, renderMathJax, serialize } from '../src/mathjax';
+import { EX_IN_EM, fontRangeOf, MathJaxRejection, MATHJAX_PACKAGES, renderMathJax, serialize } from '../src/mathjax';
 import { allElements, renderer, textOf } from './helpers';
 
 const classOf = (e: { properties: Record<string, unknown> }) => String(e.properties['className'] ?? '').split(/[\s,]+/);
@@ -138,6 +138,32 @@ describe('MathJax fallback for formulas KaTeX rejects (F26, FR-MD-05)', () => {
     expect(html).not.toMatch(/\d+ex\b/);
   });
 
+  it('renders each formula on its own: labels and macros do not carry over to the next one (any page)', async () => {
+    // Regression: a shared TeX input kept `\\label`s, so a labelled equation failed its second time ("multiply
+    // defined"), and `\\def` / `\\newcommand` changed formulas rendered after it.
+    const labelled = '\\begin{equation}x\\label{b}\\end{equation}';
+    expect(await renderMathJax(labelled, true)).toContain('<svg');
+    expect(await renderMathJax(labelled.replace('x', 'x+1'), true)).toContain('<svg');
+    const plain = await renderMathJax('\\bbox{\\frac12}', false);
+    await renderMathJax('\\def\\frac#1#2{ZZ}\\newcommand{\\foo}{y}\\bbox{\\frac12 \\foo}', false);
+    expect(await renderMathJax('\\bbox{\\frac12}', false)).toBe(plain);
+    await expect(renderMathJax('\\bbox{\\foo}', false)).rejects.toThrow(/Undefined control sequence \\foo/);
+  });
+
+  it("rejects with MathJax's verdict as a MathJaxRejection (memoized), and keeps a link's text without the link", async () => {
+    await expect(renderMathJax('\\frac{1}{', false)).rejects.toBeInstanceOf(MathJaxRejection);
+    await expect(renderMathJax('\\bbox[4000ex]{x}', true)).rejects.toBeInstanceOf(MathJaxRejection);
+    const eqref = await renderMathJax('\\eqref{a}', false);
+    expect(eqref).toMatch(/<path d="M/);
+    expectInert(eqref);
+  });
+
+  it('draws rules in the text colour, as KaTeX does (dark theme)', async () => {
+    const html = await renderMathJax('\\bbox{x}\\rule{1em}{0.5em}', false);
+    expect(html).toMatch(/<rect fill="currentColor"/);
+    expect(html).not.toContain('fill="black"');
+  });
+
   it('writes only allow-listed elements and attributes from whatever MathJax returns', () => {
     const a = liteAdaptor();
     const container = a.node('mjx-container', { class: 'MathJax', style: 'position: relative' }, [
@@ -167,7 +193,7 @@ describe('MathJax fallback for formulas KaTeX rejects (F26, FR-MD-05)', () => {
     expect(html).toBe(
       // The root's ex (the math font's x-height) in em: 2ex = 0.884em, 1ex = 0.442em.
       '<span class="ge-mathjax ge-mathjax--display"><svg xmlns="http://www.w3.org/2000/svg" width="0.884em" height="0.442em" viewBox="0 0 10 10" style="vertical-align: -0.442em" aria-hidden="true" focusable="false">' +
-        '<g transform="scale(1,-1)"><text font-size="10px">a&lt;b</text></g><rect width="1" height="1"></rect></svg>' +
+        '<path d="M0 0"></path><g transform="scale(1,-1)"><text font-size="10px">a&lt;b</text></g><rect width="1" height="1"></rect></svg>' +
         '<span class="ge-mathjax__mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathcolor="red">x</mi><mn>1</mn></mrow>' +
         '<annotation encoding="application/x-tex">a&lt;b</annotation></semantics></math></span></span>',
     );
