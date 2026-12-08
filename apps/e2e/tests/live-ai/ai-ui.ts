@@ -29,8 +29,8 @@ const env = (name: string) => process.env[name]?.trim() ?? '';
  * - Anthropic: `GITEDIT_LIVE_ANTHROPIC_API_KEY`; `GITEDIT_LIVE_ANTHROPIC_MODEL`, a model id (default the app's own
  *   default, `DEFAULT_ANTHROPIC_MODEL`: what users get).
  * - OpenAI-compatible: `GITEDIT_LIVE_OPENAI_API_KEY` and/or `GITEDIT_LIVE_OPENAI_ENDPOINT` (default
- *   `https://api.openai.com/v1`; a local server such as Ollama needs no key); `GITEDIT_LIVE_OPENAI_MODEL`, a model id
- *   (default the first one the server lists).
+ *   `https://api.openai.com/v1`; a local server such as Ollama needs no key), with `GITEDIT_LIVE_OPENAI_MODEL`, a model
+ *   id (required: without it the provider does not run).
  * Never plain `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`: a developer's own key is not used by accident.
  */
 export function liveProviders(): readonly LiveProvider[] {
@@ -42,13 +42,14 @@ export function liveProviders(): readonly LiveProvider[] {
       key: env('GITEDIT_LIVE_ANTHROPIC_API_KEY'),
       model: env('GITEDIT_LIVE_ANTHROPIC_MODEL') || DEFAULT_ANTHROPIC_MODEL,
     });
-  if (env('GITEDIT_LIVE_OPENAI_API_KEY') || env('GITEDIT_LIVE_OPENAI_ENDPOINT'))
+  // Only with a model named: the first one a server lists may not be a chat model (OpenAI lists embeddings too).
+  if ((env('GITEDIT_LIVE_OPENAI_API_KEY') || env('GITEDIT_LIVE_OPENAI_ENDPOINT')) && env('GITEDIT_LIVE_OPENAI_MODEL'))
     out.push({
       kind: 'openai',
       label: 'OpenAI-compatible',
       key: env('GITEDIT_LIVE_OPENAI_API_KEY'),
       endpoint: env('GITEDIT_LIVE_OPENAI_ENDPOINT') || 'https://api.openai.com/v1',
-      model: env('GITEDIT_LIVE_OPENAI_MODEL') || null,
+      model: env('GITEDIT_LIVE_OPENAI_MODEL'),
     });
   return out;
 }

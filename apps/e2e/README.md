@@ -43,7 +43,7 @@ The `live-ai` project (`tests/live-ai/`, T14) runs the built desktop app against
 walks the diagram AI flows (icons from `search_shapes` in XML, Mermaid, CSV, editing a closed diagram and the one open
 in the editor as one undo step), each diagram tool call must succeed. It is skipped unless a provider is configured:
 `GITEDIT_LIVE_ANTHROPIC_API_KEY` (model id `GITEDIT_LIVE_ANTHROPIC_MODEL`, default the app's default model) and/or
-`GITEDIT_LIVE_OPENAI_API_KEY` / `GITEDIT_LIVE_OPENAI_ENDPOINT` (`GITEDIT_LIVE_OPENAI_MODEL`), so `pnpm e2e` and the
+`GITEDIT_LIVE_OPENAI_API_KEY` / `GITEDIT_LIVE_OPENAI_ENDPOINT` with `GITEDIT_LIVE_OPENAI_MODEL`, so `pnpm e2e` and the
 release checks' Playwright runs never call a model. Run it after every draw.io pin update; it is meant for the live AI
 checks before a release too (G11).
 
