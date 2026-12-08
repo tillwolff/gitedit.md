@@ -2,6 +2,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { GitEditError } from '@gitedit/platform';
 import type { RepositoryFolderPurpose } from '@gitedit/platform-electron';
 import { canonicalHostKey, stripLongPrefix } from '@gitedit/platform-node';
+import { FOLDERS_PER_CALL, inChunks } from './host-restart';
 import type { RecentRepositoryStore } from './recent';
 
 /**
@@ -135,7 +136,8 @@ export function createRepositoryFolderGrants(o: RepositoryFolderGrantsOptions): 
       return true;
     },
     async regrant() {
-      if (granted.size > 0) trust(await o.allowInHost([...granted.values()]));
+      // In parts the host takes (`allowRepositoryFolders` takes at most 100 paths a call).
+      for (const part of inChunks([...granted.values()], FOLDERS_PER_CALL)) trust(await o.allowInHost(part));
     },
   };
 }

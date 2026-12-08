@@ -94,8 +94,8 @@ const checks: Rpc<ChecksWorkerApi, ChecksWorkerEvents> = createRpc<ChecksWorkerA
 );
 
 /** The workspace and checks workers get their own host ports (file bytes never cross this thread); again after a host restart. */
-async function attachWorkers(): Promise<void> {
-  const [wsPort, ckPort] = await Promise.all([requestPort('host:workspace-worker'), requestPort('host:checks-worker')]);
+async function attachWorkers(o: { timeoutMs?: number } = {}): Promise<void> {
+  const [wsPort, ckPort] = await Promise.all([requestPort('host:workspace-worker', o), requestPort('host:checks-worker', o)]);
   await Promise.all([
     workspace.remote.attachHost(transfer(wsPort as unknown as MessagePort, [wsPort])),
     checks.remote.attachHost(transfer(ckPort as unknown as MessagePort, [ckPort])),
@@ -247,23 +247,40 @@ if (real) {
   // Welcome opens it, so not-a-repository, another window and failures are shown as for Open folder… (FR-REPO-01).
   const openPath = (absPath: string) => requestOpenRepository(absPath);
   main.on('open-path', (e) => openPath((e as { absPath: string }).absPath));
-  // B3: main restarted the host after a crash. Another restart while this one runs reconnects once more after it.
+  // B3: main restarted the host after a crash. Another restart while this one runs reconnects once more after it. The
+  // first connections settle first (a crash during start-up: their ports from the old host must not replace the new
+  // ones). A restarted host may be slow to hand out ports (it gets the old grants first): up to a minute, three tries.
+  const firstConnections = Promise.allSettled([hostP, workersReady]);
   let reconnecting: Promise<void> | null = null;
   let again = false;
+  const RECONNECT_TRIES = 3;
+  const reconnectOnce = async () => {
+    const next = await connectHost({ timeoutMs: 60_000 });
+    await real.reconnectHost({
+      host: next,
+      attach: async () => {
+        host.attach(next);
+        await attachWorkers({ timeoutMs: 60_000 });
+      },
+    });
+  };
   const reconnectHost = (): void => {
     if (reconnecting) {
       again = true;
       return;
     }
     reconnecting = (async () => {
-      const next = await connectHost();
-      await real.reconnectHost({
-        host: next,
-        attach: async () => {
-          host.attach(next);
-          await attachWorkers();
-        },
-      });
+      await firstConnections;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await reconnectOnce();
+          return;
+        } catch (err) {
+          if (attempt >= RECONNECT_TRIES) throw err;
+          console.warn('[gitedit] reconnecting to the restarted host failed; trying again', err);
+          await new Promise((r) => setTimeout(r, 1000 * attempt));
+        }
+      }
     })()
       .catch((err: unknown) => {
         console.error('[gitedit] could not reconnect to the restarted host', err);

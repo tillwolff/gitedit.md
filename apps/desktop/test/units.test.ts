@@ -26,7 +26,7 @@ async function shellPath(): Promise<string> {
 import { HOST_SCHEMA, validateHostCall } from '../src/host/validate';
 import { askpassInvocation, runAskpassClient } from '../src/main/askpass-client';
 import { createRepositoryFolderGrants } from '../src/main/folder-grants';
-import { createRestartBudget, HOST_RESTART_LIMIT, HOST_RESTART_WINDOW_MS } from '../src/main/host-restart';
+import { createRestartBudget, HOST_RESTART_LIMIT, HOST_RESTART_WINDOW_MS, inChunks } from '../src/main/host-restart';
 import { createRecentRepositoryStore } from '../src/main/recent';
 import {
   APP_ID,
@@ -58,6 +58,11 @@ describe('restarting the host after a crash (B3)', () => {
     // The first restart is a minute old now: one more.
     expect(budget.take()).toBe(true);
     expect(budget.take()).toBe(false);
+  });
+
+  it('splits the grants handed to a restarted host into calls the host takes', () => {
+    expect(inChunks([], 2)).toEqual([]);
+    expect(inChunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
   });
 });
 
@@ -382,6 +387,15 @@ describe('repository folder grants (main, NFR-07)', () => {
     t.granted.length = 0;
     await t.grants.regrant();
     expect(t.granted).toEqual([resolve(repo, 'sub'), other]);
+  });
+
+  it('grants them again in parts the host takes (at most 100 a call, B3)', async () => {
+    const calls: number[] = [];
+    const grants = createRepositoryFolderGrants({ allowInHost: async (paths) => (calls.push(paths.length), []), recent: { list: async () => [] } });
+    await grants.grant(Array.from({ length: 150 }, (_, i) => resolve(`/r/repo-${i}`)));
+    calls.length = 0;
+    await grants.regrant();
+    expect(calls).toEqual([100, 50]);
   });
 
   it('asks about any other path; declining grants nothing, allowing grants and trusts it', async () => {

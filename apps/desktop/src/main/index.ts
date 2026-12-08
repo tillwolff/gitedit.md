@@ -86,7 +86,7 @@ import { bundledGitDir, hostEnv, isHostWritesMessage } from '../host/host-env';
 import { createAiKeyStore, settingsFileIn } from './ai-key';
 import { createGitHubAccountStore } from './github-account';
 import { askpassInvocation, runAskpassClient } from './askpass-client';
-import { createRestartBudget } from './host-restart';
+import { HOST_LOSS_WAIT_MS, PICKED_FILES_PER_CALL, createRestartBudget, inChunks } from './host-restart';
 import { CLOSE_FLUSH_MS, SAVING_CHANGES_BOX, UNSAVED_CHANGES_BOX, createCloseGuard, createWriteActivity, stopHostForQuit } from './close-guard';
 import { HIDDEN_WINDOW_OPTIONS, testWindowsHidden } from './test-windows';
 import { createRepositoryFolderGrants } from './folder-grants';
@@ -204,6 +204,15 @@ let hostPrepared: Promise<void> = Promise.resolve();
 /** Files the user picked (`MainApi.pickFiles`), granted again in a restarted host (B3). */
 const pickedFiles = new Set<string>();
 const hostRestarts = createRestartBudget();
+/** Hosts started so far: the first one has nothing to be granted again. */
+let hostStarts = 0;
+/**
+ * B3: since when the windows may have writes waiting for a host (it ended unexpectedly, and is not back or was back only
+ * a moment ago): the close guard waits for their answer meanwhile instead of letting a silent window go. `null`: none.
+ */
+let hostLostAt: number | null = null;
+/** A host ended unexpectedly and the windows were not told about a new one yet (the restart budget was used up). */
+let windowsUntold = false;
 /** The host's file writes per window (`gitedit:writes`): the close guard and the quit wait for them (NFR-05, D-36). */
 const hostWrites = createWriteActivity();
 /** While the quit waits for the host: re-arms its kill timer when the host's writes change. */
@@ -243,7 +252,11 @@ function startHost(): UtilityProcess {
       hostWrites.clear();
       hostLink?.close();
       hostLink = null;
-      if (!hostStopped) restartHost();
+      if (!hostStopped) {
+        hostLostAt = Date.now();
+        windowsUntold = true;
+        restartHost();
+      }
     }
   });
   // Main's own connection: asset reads and picked-file grants; the host calls back for the trash.
@@ -258,14 +271,29 @@ function startHost(): UtilityProcess {
   hostLink = createRpc<HostMainApi, MainForHostApi>(fromElectronPort(port2), forHost, { name: 'main->host' });
   // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in; B3: and the folders
   // and files main granted the host before (after `host` is set: the grants go through `ensureHostLink`).
+  const regrant = ++hostStarts > 1;
   let prepared: () => void = () => {};
-  hostPrepared = new Promise<void>((done) => (prepared = done));
+  hostPrepared = regrant ? new Promise<void>((done) => (prepared = done)) : Promise.resolve();
   queueMicrotask(() => {
     void aiKey.load();
     void github.load().catch((err: unknown) => console.error('[main] the GitHub sign-in could not be handed to the host', err));
-    void Promise.all([folders.regrant(), pickedFiles.size > 0 ? ensureHostLink().remote.allowPickedFiles([...pickedFiles]) : undefined])
-      .catch((err: unknown) => console.error('[main] the grants could not be handed to the host', err))
-      .finally(prepared);
+    if (!regrant) return;
+    void Promise.allSettled([
+      folders.regrant(),
+      (async () => {
+        for (const part of inChunks([...pickedFiles], PICKED_FILES_PER_CALL)) await ensureHostLink().remote.allowPickedFiles(part);
+      })(),
+    ]).then((results) => {
+      for (const r of results) if (r.status === 'rejected') console.error('[main] the grants could not be handed to the host', r.reason);
+      prepared();
+      // Windows that were not told about a host started after a crash (a Reload, an asset read once the restart budget
+      // was used up) reconnect to this one.
+      if (windowsUntold) {
+        windowsUntold = false;
+        hostLostAt = Date.now();
+        for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('host-restarted', {});
+      }
+    });
   });
   return child;
 }
@@ -280,9 +308,6 @@ function restartHost(): void {
     return;
   }
   ensureHost();
-  void hostPrepared.then(() => {
-    for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('host-restarted', {});
-  });
 }
 
 /** The AI providers' keys, encrypted with the OS keychain; only the host gets them (FR-AI-29, D-42). */
@@ -350,7 +375,12 @@ const closeGuard = createCloseGuard<BrowserWindow>({
   },
   confirmClose: async (win) => (await dialog.showMessageBox(win, { ...UNSAVED_CHANGES_BOX, buttons: [...UNSAVED_CHANGES_BOX.buttons] })).response === 1,
   // The host knows the window by its webContents id (the `windowId` it gets with each port).
-  writing: (win) => !win.isDestroyed() && hostWrites.writing(win.webContents.id, CLOSE_FLUSH_MS),
+  // B3: after a host crash a window's writes wait in the window for the new host, where main does not see them: wait for
+  // its answer while the host is gone and a moment after it came back (`HOST_LOSS_WAIT_MS`).
+  writing: (win) =>
+    !win.isDestroyed() &&
+    (hostWrites.writing(win.webContents.id, CLOSE_FLUSH_MS) ||
+      (hostLostAt !== null && (host === null || windowsUntold || Date.now() - hostLostAt < HOST_LOSS_WAIT_MS))),
   showSaving: async (win, signal) =>
     (await dialog.showMessageBox(win, { ...SAVING_CHANGES_BOX, buttons: [...SAVING_CHANGES_BOX.buttons], signal })).response === 1,
 });

@@ -77,3 +77,22 @@ test('after the host crashes, the window reconnects: writes, watcher and git eve
   expect(pings).toEqual({ host: 'host', workspace: 'host', checks: 'host' });
   expect(unexpectedErrors(l.errors)).toEqual([]);
 });
+
+test('closing the window right after the host crashed still writes what was typed', async () => {
+  l = await launch('clean');
+  await openFolder(l);
+  const { win } = l;
+  await go(win, pageRoute(DEPLOY, 'edit'));
+  const pm = win.locator('.ProseMirror');
+  await expect(pm).toBeVisible({ timeout: 20_000 });
+  await pm.locator('li', { hasText: STEP }).locator('p').first().click();
+  await win.keyboard.press('End');
+  process.kill(await hostPid(l), 'SIGKILL');
+  await win.keyboard.type(' Typed as the host crashed.');
+  await expect(pm).toContainText('Typed as the host crashed.');
+  // The window's write waits for the new host; main waits for the window's answer instead of letting it go.
+  const closed = l.app.waitForEvent('close');
+  await l.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
+  await closed;
+  expect(readFileSync(join(l.repo, DEPLOY), 'utf8')).toContain(`${STEP} Typed as the host crashed.`);
+});
