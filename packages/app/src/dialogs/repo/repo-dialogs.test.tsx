@@ -224,13 +224,70 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
       },
     };
     const openExternal = vi.spyOn(services.system, 'openExternal').mockResolvedValue();
+    const copyText = vi.spyOn(services.system, 'copyText').mockResolvedValue();
     const user = userEvent.setup();
     renderWith(services, <GitHubSignInDialog onClose={vi.fn()} />);
     expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Open GitHub' }));
+    await user.click(screen.getByRole('button', { name: 'Copy code and open GitHub' }));
+    // F3: the code goes on the clipboard, so the user only pastes it on GitHub.
+    expect(copyText).toHaveBeenCalledWith('WDJB-MJHT');
     expect(openExternal).toHaveBeenCalledWith('https://github.com/login/device');
+    expect(screen.getByRole('button', { name: 'Open GitHub again' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Use a token' }));
     expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    // Chosen, not forced: the browser sign-in is one press away.
+    expect(screen.getByRole('button', { name: 'Use the browser' })).toBeTruthy();
+  });
+
+  it('closes once the browser sign-in finished, and then shows where to choose repositories (F3)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onClose = vi.fn();
+      const mock = createMockServices();
+      renderWith(mock, <GitHubSignInDialog onClose={onClose} />);
+      expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(mock.accounts.github.get()).toMatchObject({ status: 'signed-in', method: 'browser' });
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanup();
+    const mock = createMockServices();
+    (mock.accounts.github as ValueStore<GitHubAccountState>).set({
+      status: 'signed-in',
+      login: 'maria-keller',
+      method: 'browser',
+      accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+    });
+    const openExternal = vi.spyOn(mock.system, 'openExternal').mockResolvedValue();
+    const user = userEvent.setup();
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Choose repositories' }));
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/apps/gitedit-md/installations/new');
+  });
+
+  it('says why the browser sign-in failed and starts again with a new code (F3)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockServices();
+    mock.mock.failNext('accounts.signIn', 'AUTH_FAILED', 'The sign-in was declined on GitHub.');
+    const signIn = vi.spyOn(mock.accounts, 'signIn');
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The sign-in was declined on GitHub.');
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks for a token when the shell has no browser sign-in (F3)', async () => {
+    const mock = createMockServices();
+    mock.mock.failNext('accounts.signIn', 'UNSUPPORTED', 'Not here.');
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    expect(screen.getByText(/Browser sign-in is not available here/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use the browser' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('reports a rejected token and clears the field', async () => {
@@ -238,6 +295,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     const mock = createMockServices();
     mock.mock.failNext('accounts.signInWithToken', 'AUTH_FAILED', 'GitHub rejected this token.');
     renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Use a token' }));
     const token = (await screen.findByLabelText('Personal access token')) as HTMLInputElement;
     expect(token.type).toBe('password');
     await waitFor(() => expect(document.activeElement).toBe(token));

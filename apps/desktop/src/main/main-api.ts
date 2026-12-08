@@ -285,13 +285,16 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
       const failure = await shell.openPath(file);
       if (failure) throw new GitEditError('UNSUPPORTED', failure);
     },
-    // FR-REPO-03: GitHub with a personal access token; the token stays in main and the host, the renderer gets the state.
+    // FR-REPO-03: GitHub in the browser (device flow, F3) or with a personal access token; the token stays in main and
+    // the host, the renderer gets the state.
     async accountStatus(provider) {
       return provider === 'github' ? deps.github.status() : { provider: String(provider), state: 'signed-out' };
     },
-    async accountSignIn(provider, o) {
+    async accountSignIn(provider, o, signal) {
       if (provider !== 'github') throw new GitEditError('UNSUPPORTED', 'Only GitHub accounts can be signed in to.');
-      if (o?.method !== 'pat') throw new GitEditError('UNSUPPORTED', 'Signing in to GitHub in the browser is not available yet. Use a personal access token.');
+      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new GitEditError('INVALID_ARGUMENT', 'accountSignIn takes an AbortSignal last.');
+      if (o?.method === 'device') return deps.github.signInWithBrowser(signal);
+      if (o?.method !== 'pat') throw new GitEditError('INVALID_ARGUMENT', 'Sign in with the browser or a personal access token.');
       if (typeof o.token !== 'string') throw new GitEditError('INVALID_ARGUMENT', 'Paste a GitHub personal access token.');
       return deps.github.signIn(o.token);
     },
