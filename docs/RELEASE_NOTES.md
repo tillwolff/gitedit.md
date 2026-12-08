@@ -66,6 +66,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
   `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
+- More error messages say in plain words what happened and what you can do. When Git needs a setting changed,
+  such as trusting a folder another user account owns, Git LFS or long file paths on Windows, the message explains it
+  and **Copy the command** puts the command for a terminal on your clipboard.
 
 ### Fixed
 

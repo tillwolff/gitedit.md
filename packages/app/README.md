@@ -36,7 +36,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | `src/screens/merge/` | resolve conflicts | screens: merge-ui |
 | `src/screens/graph/` | Git graph (every branch, lanes in `layout.ts`, view model in `model.ts`) and the commit diff (`CommitScreen`; a commit's changes are a `parentOf` → `commit` compare session, `commitChanges.ts`) | screens: git-ui |
 | `src/screens/settings/` | Settings (Settings board): `SettingsScreen` (Back to the screen it was opened from, `backTarget.ts`; section list; "Reset all settings…"), the sections (`sections.tsx`: Appearance, Pages and editing, Changes and compare, Diagrams; `SpellingSection`, `ChecksSection`, `GitSection`, `AccountsSection`, `UpdatesSection`), the dialogs "Add a spelling language" (`AddLanguageDialog`, downloads in `dictionaryDownloads.ts`) and "My dictionary" (`PersonalWordsDialog`); every control writes `UserSettings` or the checks service at once | app-shell |
-| `src/overlays/Overlays.tsx` | `OverlayHost`, QuickOpen, BranchMenu, BranchPicker, PageMenu, CommitPicker, MergeStart, tree context menu | per board (split into files as they grow) |
+| `src/overlays/OverlayHost.tsx` | `OverlayHost`: shows the overlay the URL names; each overlay (QuickOpen, BranchMenu, BranchPicker, PageMenu, CommitPicker, MergeStart, …) has a file of its own in `src/overlays/`, the tree context menu is `src/tree/TreeContextMenu.tsx` | app-shell |
 | `src/overlays/Search.tsx` | Search · Ctrl/⌘ Shift F (`overlay=search`, `o.q` = query to start with; FR-SRCH-01, D-32): Quick open's palette over `search.fullText`, folder / tag / status menus, hits with a highlighted snippet under their section, ↵ opens the page at that section. Quick open hands its query over (Ctrl/⌘ Shift F, "Search page text for …") | app-shell |
 | `src/overlays/DiagramViewer.tsx` | The read-only diagram viewer overlay (`overlay=diagram-view&o.path=…`, `o.rev` for old versions): what a click on a diagram in Read mode or time travel opens; the picture with zoom and pan (`attachDiagramZoom`), "Edit diagram" switches to the editor (working tree only) (FR-DIO-05) | app-shell |
 | `src/overlays/DiagramEditor.tsx`, `diagramStore.ts`, `diagramWrites.ts` | The draw.io editor overlay (`overlay=diagram&o.path=…`): near-full-window dialog over `@gitedit/drawio/dom`; every change written to the file 1 s after draw.io's last change (`DiagramWriteQueue`), from draw.io's autosave XML, the image rendered in the hidden render instance (its own host and process on the desktop), Ctrl/Cmd+S at once; Close, Escape and Mod+W close at once and the write finishes after (a failure keeps the diagram for "Open again", `keepUnsavedDiagram`; D-36); new diagrams from the slash menu (`o.page`+`o.new`) and from the tree (`o.create=<path>`), created by their first write (`.drawio.png` by default); the image shows the page chosen for the file in "Image shows" (`gitedit-image-page`, F22, D-54), else the export page (`diagrams.exportPage()`, user setting `diagramImagePage`), without switching the open page (FR-DIO-01..05, 07, D-27); images use the repo's export options (`diagrams.transparent`, `svgTheme`, `border`; FR-DIO-09) and the header warns "Image made smaller" when draw.io drew a PNG below the diagram's size (B6); draw.io follows a light/dark change at once (Q-36); changes on disk loaded at once with a note, a file deleted on disk offers Put it back (FR-REPO-09, D-36); "Rename file" renames the open file and its links (`DiagramRenameDialog.tsx`); draw.io comes from the warm editor pool (`src/diagrams/editorPool.ts`, D-30) | app-shell |
@@ -138,7 +138,7 @@ Screen-level ownership (IDs from each board):
       `src/export/export.test.ts`, `PageMenu.test.tsx`, `PageTree.test.tsx`, `apps/e2e/tests/electron/export.spec.ts`)
 - [x] Replace each placeholder screen with the designed screen (pixel-match the board, all states in section 8); Settings
       was the last one, and the undesigned About placeholder screen is gone (Help opens the About dialog)
-- [ ] Split `Overlays.tsx` into one file per overlay as they are built
+- [x] One file per overlay (`src/overlays/*.tsx`); `OverlayHost.tsx` only picks the one the URL names (T24)
 - [x] Keyboard shortcuts and focus return: one command registry (`src/shell/commands.ts`, React `useCommand` in
       `src/shell/CommandLayer.tsx`); built in: Mod+P quick open, Mod+Shift+F search page text, Mod+B open branch, Escape closes overlays; the page
       screen adds Mod+S (write now; there is no Save, D-36) and Mod+/ source. Edit/Source views mount through `PAGE_MODE_VIEWS` (`src/shell/pageModes.ts`)
@@ -215,7 +215,10 @@ Screen-level ownership (IDs from each board):
       since, the files have both versions as after Sync's overlap ("Open <page>", `PutBackOutcomeView.overlaps`), and
       the entry goes as an overlap's does; so does one a merge, or opening the branch again, put back with conflicts
       (notice "Review changes"). Mock: `keepSetAsideOnNextSwitch`, `overlapNextPutBack`, `overlapNextPull`, `stashes`
-- [ ] Error toasts and guided actions for every `ErrorCode`
+- [x] A guide (title, plain message, guided actions) for every `ErrorCode` (T23): `GUIDES` in `services/errors.ts` is a
+      full `Record<ErrorCode, …>`, `test/errors.test.ts` checks the wording; a git setting to change (a folder to trust,
+      long paths, Git LFS, the git identity) is explained and its command copied (`copy-commands`), since the Q-19 consent
+      flow is not built
 - [x] Deleting branches (FR-GIT-04; boards BranchDelete, DeleteBranch, DeleteBranchRemote, DeleteBranchUnmerged):
       Branch menu "Delete branch…" (command `git.deleteBranch`) opens the Branch picker in `delete` mode (`Delete a
       branch`, `overlay=branch-picker&o.mode=delete`; no Recent, no carry-over band; a branch that cannot be deleted

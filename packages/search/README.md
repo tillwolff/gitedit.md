@@ -87,7 +87,8 @@ NFR-02.
 - [x] `parseQuickOpenQuery`
 - [x] `createQuickOpenIndex` (fuzzysort snapshots, recent pages, headings mode, highlight ranges, create rule)
 - [x] Benchmark: 5,000 pages, < 5 ms per query
-- [ ] Replace the mock scorer in `packages/app/src/services/mock/quickopen.ts` / wire the real `SearchService` (app owner)
+- [x] The real `SearchService` (`packages/app/src/services/real/search.ts`) runs on the workspace worker's
+      `createQuickOpenIndex`; the mock keeps the QuickOpen board's scripted matcher (`mock/quickopen.ts`) on purpose
 - [x] Full-text index (D-32): tokenizer, BM25, prefix / phrase / exclusion queries, section-aware snippets, filters,
       facets; wired through the workspace worker (`fullTextSearch`) to `AppServices.search.fullText`
 - [x] Benchmark: 5,000 pages, < 10 ms per full-text query with snippets

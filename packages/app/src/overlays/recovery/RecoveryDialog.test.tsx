@@ -10,7 +10,7 @@ import { CommandLayer } from '../../shell/CommandLayer';
 import { PageScreen } from '../../screens/page/PageScreen';
 import { activePageEditor } from '../../screens/page/edit/sharedEditor';
 import { ComparePanes } from '../../components/compare/CompareDialog';
-import { OverlayHost } from '../Overlays';
+import { OverlayHost } from '../OverlayHost';
 import { RecoveryPrompt } from './RecoveryPrompt';
 import { registerRecoverySource, type RecoveryItem } from './items';
 

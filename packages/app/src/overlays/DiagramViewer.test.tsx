@@ -9,7 +9,7 @@ import { SAMPLE_XML } from '../services/mock/diagrams';
 import type { AppServices } from '../services/types';
 import { parseLocation } from '../router';
 import { Rendered } from '../components/Rendered';
-import { OverlayHost } from './Overlays';
+import { OverlayHost } from './OverlayHost';
 import { openDiagramViewer, useDiagramStore } from './diagramStore';
 import { diagramEditorPool } from '../diagrams/editorPool';
 

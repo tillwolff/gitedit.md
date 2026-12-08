@@ -288,6 +288,13 @@ export function gitErrorToast(services: AppServices, error: unknown, kind: GitOp
       // A missing or too old git: the Git section of Settings.
       action = { label: first.label, onAction: () => navigate(settingsRouteFor(g)) };
       break;
+    case 'copy-commands': {
+      // A git setting to change (Git LFS, long paths, a folder to trust): the guide says what the command does.
+      const { commands } = first;
+      if (commands !== undefined) action = { label: first.label, onAction: () => void services.system.copyText(commands) };
+      if (g.actions.some((a) => a.id === 'retry')) secondaryAction = { label: 'Retry', onAction: retry };
+      break;
+    }
     case 'set-upstream':
     case 'retry':
     case 'sign-in':

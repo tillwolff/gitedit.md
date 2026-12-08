@@ -7,7 +7,7 @@ import { createMockServices, type MockAppServices } from '../../services/mock/in
 import { useLocation } from '../../router';
 import { useUiStore } from '../../store';
 import { CommandLayer } from '../../shell/CommandLayer';
-import { OverlayHost } from '../../overlays/Overlays';
+import { OverlayHost } from '../../overlays/OverlayHost';
 import { PageScreen } from './PageScreen';
 import { activePageEditor } from './edit/sharedEditor';
 

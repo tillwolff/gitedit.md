@@ -368,7 +368,8 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
 - [x] Reconnect renderers after a host crash (B3): main restarts the host with the old grants and tells the windows,
       which reconnect without a reload (`test/proxies.test.ts`, `packages/app/test/real/host-reconnect.test.ts`,
       `apps/e2e/tests/electron/host-restart.spec.ts`)
-- [ ] `safeStorage` for tokens (with OAuth / PAT sign-in; deferred)
+- [x] `safeStorage` (the OS keychain) for tokens: the GitHub sign-in (`src/main/github-account.ts`, `github.bin`) and
+      the AI keys (`src/main/ai-key.ts`); never in the renderer
 - [x] Installers built and published by `pnpm ship` (D-26; Windows verified)
 - [x] Release channels (D-41): GitEdit.md Beta as a separate app with its own feed (`scripts/release-channels.mjs`;
       Windows installer, `beta.yml` and `app-update.yml` with `channel: beta` verified)
