@@ -203,9 +203,15 @@ function reasonOf(code: ErrorCode, text: string): string | null {
  * command (T23).
  */
 function safeDirectoryOf(text: string): string | null {
-  const suggested = /safe\.directory[ \t]+(\S.*?)[ \t]*$/m.exec(text)?.[1];
-  const folder = suggested !== undefined ? shellUnquote(suggested) : /dubious ownership in repository at '(.*)'[ \t]*$/im.exec(text)?.[1];
-  return folder || null;
+  // Line by line with indexOf, not one regular expression over the whole text: stderr is not ours (CodeQL js/polynomial-redos).
+  const lines = text.split('\n').map((l) => l.trim());
+  const command = lines.find((l) => l.startsWith('git config ') && l.includes(' safe.directory '));
+  if (command !== undefined) return shellUnquote(command.slice(command.indexOf(' safe.directory ') + ' safe.directory '.length).trim()) || null;
+  const marker = "dubious ownership in repository at '";
+  const line = lines.find((l) => l.toLowerCase().includes(marker));
+  if (line === undefined) return null;
+  const folder = line.slice(line.toLowerCase().indexOf(marker) + marker.length);
+  return (folder.endsWith("'") ? folder.slice(0, -1) : folder) || null;
 }
 
 /** Undoes git's `sq_quote_buf_pretty`: `'…'` is literal, `\X` outside quotes is `X` (git writes `'` as `'\''`, `!` as `'\!'`). */
