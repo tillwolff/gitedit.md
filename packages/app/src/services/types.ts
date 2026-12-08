@@ -487,6 +487,12 @@ export interface UserSettings {
    * when checks run. Off by default.
    */
   readonly grammar: { readonly enabled: boolean };
+  /**
+   * Settings > Spelling "Check while typing" (F31, FR-CHECK-23, D-57): the page open in the editor is checked with the cheap rules
+   * (`LIVE_RULES`: spelling, repeated words, the glossary, conflict markers, possible secrets) when it opens and after
+   * each pause in typing; other rules still wait for a run. Off by default.
+   */
+  readonly checksWhileTyping: boolean;
   readonly remoteImages: 'load' | 'click-to-load';
   /**
    * Which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows (FR-DIO-07): `first` = the repo's export

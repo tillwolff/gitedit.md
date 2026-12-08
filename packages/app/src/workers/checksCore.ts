@@ -7,6 +7,7 @@ import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
   alternatePageLanguages,
+  LIVE_RULES,
   checkPage,
   createSpellingEngine,
   effectiveSeverity,
@@ -92,6 +93,8 @@ const MAX_EXTRA_LINK_SOURCES = 5000;
 /** Time budget of the n-gram phase of "More suggestions…". */
 const FULL_SUGGEST_BUDGET_MS = 250;
 const MAX_SUGGESTIONS = 50;
+/** `LIVE_RULES` as the set `CheckContext.rules` takes (`checkText` with `live`, F31). */
+const LIVE_RULE_SET: ReadonlySet<Problem['rule']> = new Set(LIVE_RULES);
 
 interface RepoState {
   readonly repoId: RepoId;
@@ -810,18 +813,22 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       const { config } = settings;
       syncEngine(settings.projectWords);
       const path = req.path;
+      const live = req.live === true;
       const markerSize = (await markerSizes(r, [path])).get(path);
       const doc = parse(req.text);
-      const sm = buildSourceMap(doc);
       const texts = textSource(r, new Map([[path, req.text]]), undefined);
       const slugs = slugCache(texts);
-      slugs.remember(path, doc, sm);
-      await slugs.ensure(outgoing(files, path, sm).anchored);
+      // The checks while typing (F31, D-57) look at no other page: the headings of linked pages are not read.
+      if (!live) {
+        const sm = buildSourceMap(doc);
+        slugs.remember(path, doc, sm);
+        await slugs.ensure(outgoing(files, path, sm).anchored);
+      }
       const spelling = spellingSession(config);
       await spelling.prepare(path, doc);
-      const grammar = grammarSession(config, true);
+      const grammar = grammarSession(config, !live);
       await grammar.prepare(path, req.text, doc);
-      const inbound = lastInbound;
+      const inbound = live ? null : lastInbound;
       const ctx: CheckContext = {
         config,
         files: files.paths,
@@ -831,9 +838,10 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
         ...(grammar.results ? { grammar: grammar.results } : {}),
         projectWords: settings.projectWords,
         ignored: ignoredPredicate(req.ignored ?? []),
-        ...(lastExternal ? { external: lastExternal } : {}),
+        ...(lastExternal && !live ? { external: lastExternal } : {}),
         ...(inbound?.has(path) ? { inbound: (p: RelPath) => inbound.get(p) ?? 1 } : {}),
         ...(req.titles ? { pageTitle: (p: RelPath) => req.titles?.[p] } : {}),
+        ...(live ? { rules: LIVE_RULE_SET } : {}),
       };
       return checkPage({ path, text: req.text, doc, ...(markerSize !== undefined ? { markerSize } : {}) }, ctx);
     },

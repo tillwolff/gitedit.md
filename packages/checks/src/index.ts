@@ -5,7 +5,7 @@
  * Requirement IDs: FR-CHECK-01..22 (see docs/specs/REQUIREMENTS.md), FR-LINK-03, FR-LINK-04, FR-AI-05.
  */
 export * from './types';
-export { RULES } from './rules/catalogue';
+export { LIVE_RULES, RULES } from './rules/catalogue';
 export {
   CHECKS_CONFIG_PATH,
   CHECKS_CONFIG_STARTER,

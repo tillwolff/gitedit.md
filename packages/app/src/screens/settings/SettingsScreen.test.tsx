@@ -279,6 +279,17 @@ describe('Settings: Spelling', () => {
     expect(settingsOf(s).grammar).toEqual({ enabled: false });
   });
 
+  it('turns the checks while typing on and off (off by default)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: spelling });
+    expect(settingsOf(s).checksWhileTyping).toBe(false);
+    expect(screen.getByText(/a moment after you stop typing/)).toBeTruthy();
+    await user.click(toggle('Check while typing'));
+    expect(settingsOf(s).checksWhileTyping).toBe(true);
+    await user.click(toggle('Check while typing'));
+    expect(settingsOf(s).checksWhileTyping).toBe(false);
+  });
+
   it('shows the languages as chips by name and removes one', async () => {
     const user = userEvent.setup();
     const s = mount({ route: spelling });

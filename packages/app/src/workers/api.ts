@@ -503,7 +503,8 @@ export interface ChecksWorkerApi extends PingApi {
   suggest(req: { readonly word: string; readonly lang: string; readonly max: number }): Promise<readonly string[]>;
   /**
    * Checks one page text in memory (the open page after a fix, tests): the same rules and context as a run, with the
-   * last run's external link results and orphan counts for that page; no network.
+   * last run's external link results and orphan counts for that page; no network. With `live`, only the rules checked
+   * while typing (F31, D-57).
    */
   checkText(req: ChecksTextRequest): Promise<readonly Problem[]>;
 }
@@ -566,6 +567,12 @@ export interface ChecksTextRequest {
   readonly text: string;
   readonly ignored?: readonly IgnoredKey[];
   readonly titles?: Readonly<Record<RelPath, string>>;
+  /**
+   * The checks while typing (F31, D-57): only `LIVE_RULES` (spelling, the glossary, conflict markers, possible secrets), so
+   * no grammar, no headings of linked pages and no link results. The result is what a full check of the text reports
+   * for those rules.
+   */
+  readonly live?: boolean;
 }
 
 export interface ChecksRunResult {

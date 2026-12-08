@@ -13,6 +13,7 @@ import { applyEdits, type TextEdit } from '@gitedit/text';
 import { parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
 import { runProblemAction } from '../../src/screens/page/problems';
+import { LIVE_DELAY_MS } from '../../src/services/checksLive';
 import { quoteHash } from '../../src/workers/checksIgnore';
 import { REPO_ID, ROOT, createHarness, eventually, type Harness } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
@@ -467,6 +468,117 @@ describe('problems follow edits (FR-CHECK-03)', () => {
     expect(again.initial.text).toBe(text1);
     expect(one(h, SETUP, 'spelling/misspelled', 'github').from).toBe(text1.indexOf('github'));
     expect(svc(h).state.get().stale).toBe(true);
+  });
+});
+
+describe('checks while typing (F31, FR-CHECK-23, D-57)', () => {
+  const liveOn = (h: Harness, on = true) => h.services.settings.update({ checksWhileTyping: on });
+  const words = (h: Harness, page: RelPath) => listed(h, page, 'spelling/misspelled').map((p) => p.quote.exact);
+
+  it('is off by default: an open page is not checked', async () => {
+    const h = await open();
+    expect(h.services.settings.value.get().checksWhileTyping).toBe(false);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wee '));
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(svc(h).state.get().problems).toEqual([]);
+  });
+
+  it('checks the open page with the live rules when it opens and after each pause in typing; no run, nothing stale', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    // Only the live rules: the broken link waits for a run.
+    expect(listed(h, DEPLOY).map((p) => p.rule)).toEqual(['spelling/misspelled', 'spelling/repeated-word', 'spelling/misspelled', 'spelling/misspelled']);
+    expect(svc(h).state.get()).toMatchObject({ status: 'none', lastRun: null, stale: false });
+    const ids = listed(h, DEPLOY).map((p) => p.id);
+    // A new misspelling shows after the pause; fixing one by typing takes it away; ids of the others stay.
+    const text1 = type(s, DEPLOY_MD, at(DEPLOY_MD, 'requests', 'requests quikly'));
+    const text2 = type(s, text1, at(text1, 'recieve', 'receive'));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['quikly', 'Github', 'teh']));
+    anchoredIn(listed(h, DEPLOY), text2);
+    expect(
+      listed(h, DEPLOY)
+        .filter((p) => ids.includes(p.id))
+        .map((p) => p.quote.exact),
+    ).toEqual(['the the', 'Github', 'teh']);
+    expect(svc(h).state.get()).toMatchObject({ status: 'none', stale: false });
+    // Pages without an editor are not checked.
+    expect(listed(h, SETUP)).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
+  it('a conflict marker typed into the page is found; possible secrets too', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(SETUP);
+    await eventually(() => expect(words(h, SETUP)).toEqual(['github']));
+    const key = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+    const end = SETUP_MD.length;
+    type(s, SETUP_MD, { from: end, to: end, insert: `\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n\nToken ${key}\n` });
+    await eventually(() => expect(listed(h, SETUP, 'safety/conflict-marker')).toHaveLength(1));
+    expect(listed(h, SETUP, 'safety/secret')).toHaveLength(1);
+  });
+
+  it('after a run, only the live rules’ problems are replaced: the others stay and follow the edits', async () => {
+    const h = await open();
+    await runAll(h);
+    await liveOn(h);
+    const link = one(h, DEPLOY, 'link/broken-internal');
+    const s = await h.services.pages.openEditor(DEPLOY);
+    const text1 = type(s, DEPLOY_MD, { from: 0, to: 0, insert: 'Intro withh typo.\n\n' });
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['withh', 'recieve', 'Github', 'teh']));
+    const moved = one(h, DEPLOY, 'link/broken-internal');
+    expect(moved.id).toBe(link.id);
+    expect(moved.status).toBe('open');
+    anchoredIn(listed(h, DEPLOY), text1);
+    // The page was changed after its run: the other rules may be out of date.
+    expect(svc(h).state.get()).toMatchObject({ status: 'done', stale: true });
+  });
+
+  it('turning it off drops the pages only checked while typing; a run’s pages keep their problems', async () => {
+    const h = await open();
+    await svc(h).run({ kind: 'page', path: SETUP }).result;
+    await liveOn(h);
+    await h.services.pages.openEditor(SETUP);
+    await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    expect(svc(h).state.get().rerunScope).toEqual({ kind: 'page', path: SETUP });
+    await liveOn(h, false);
+    await eventually(() => expect(listed(h, DEPLOY)).toEqual([]));
+    expect(words(h, SETUP)).toEqual(['github']);
+    // Turned on again: the open pages are checked at once.
+    await liveOn(h);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+  });
+
+  it('"Clear all" empties the list; the next pause in typing checks the page again', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toHaveLength(3));
+    svc(h).clear();
+    expect(svc(h).state.get()).toMatchObject({ status: 'cleared', problems: [] });
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(listed(h, DEPLOY)).toEqual([]);
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wwe '));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github', 'teh']));
+    expect(svc(h).state.get().status).toBe('cleared');
+  });
+
+  it('a fix from the card applies to a problem found while typing', async () => {
+    const h = await open();
+    await liveOn(h);
+    await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toHaveLength(3));
+    const twice = one(h, DEPLOY, 'spelling/repeated-word');
+    await svc(h).applyFix(twice.id, 0);
+    expect(bufferOf(h, DEPLOY)).toBe(DEPLOY_MD.replace('the the', 'the'));
+    expect(listed(h, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(listed(h, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    expect(svc(h).state.get().stale).toBe(false);
   });
 });
 
