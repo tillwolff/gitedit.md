@@ -29,6 +29,15 @@ How to keep it (CLAUDE.md "Release notes"):
   so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
   one is in use.
 
+### Improved
+
+- Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
+  are, instead of outlining the whole block.
+
+### Fixed
+
+- Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
+
 ## 0.14.0 (2026-12-07)
 
 ### Improved

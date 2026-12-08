@@ -28,7 +28,9 @@ import {
 } from '@gitedit/checks';
 import { BUNDLED_LANG, DICTIONARY_CATALOGUE, createSpeller, dictionaryFor, type HunspellData, type Speller } from '@gitedit/spell';
 import type { CheckScope, ChecksFilesView, ChecksRunInfo, ChecksService, ChecksState, DictionaryView, IgnoreScope, ProblemView, UserSettings } from '../types';
-import { reanchorThrough } from '../checksAnchor';
+import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
+import type { IgnoredKey } from '../../workers/api';
+import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
@@ -111,6 +113,10 @@ interface Tracked {
   gone: boolean;
   /** Checked in an all-pages run (with orphan detection). */
   allPages: boolean;
+  /** Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back (B8). */
+  fixed?: KeptFix<ProblemView>[];
+  /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
+  revived?: Set<string>;
 }
 
 interface ActiveRun {
@@ -202,8 +208,11 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
   let repo: string | null = host.repoId();
   let seedPending = false;
   let active: ActiveRun | null = null;
-  /** "Ignore once", per repository (app data `repo/<id>/checks-ignored` in the real service). */
-  const ignoredByRepo = new Map<string, Set<string>>();
+  /**
+   * "Ignore once", per repository (app data `repo/<id>/checks-ignored` in the real service): keys that match by the
+   * hashed quote, not by id, as in the real service (B1).
+   */
+  const ignoredByRepo = new Map<string, IgnoredKey[]>();
   /** "Check links to other websites", per repository (app data `repo/<id>/checks-network`). */
   const externalByRepo = new Map<string, boolean>();
   const externalLinks = new ValueStore<boolean>(false);
@@ -218,9 +227,9 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
 
   const ignoredOnce = () => {
     const id = repo ?? '';
-    let set = ignoredByRepo.get(id);
-    if (!set) ignoredByRepo.set(id, (set = new Set()));
-    return set;
+    let keys = ignoredByRepo.get(id);
+    if (!keys) ignoredByRepo.set(id, (keys = []));
+    return keys;
   };
   const requireRepo = () => {
     if (repo === null) throw new GitEditError('NO_REPOSITORY', 'No repository is open.');
@@ -323,12 +332,16 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
    * Moves a page's problems through `edits` (relative to their anchor text) into `next` (FR-CHECK-03). A problem
    * whose quote is gone becomes `outdated` (its range only mapped); an outdated one whose quote is back opens again.
    * Two problems of one rule never share a range: one that had to be searched for and lands on a taken range is
-   * outdated.
+   * outdated. Problems fixed here move along (`Tracked.fixed`); one whose quote is back (the fix was undone) is listed
+   * again where no problem of its rule is.
    */
   const reanchorPage = (path: string, edits: readonly TextEdit[], next: string) => {
-    const list = byPage.get(path);
-    if (!list) return;
+    const list = byPage.get(path) ?? NO_PROBLEMS;
+    const t = tracked.get(path);
+    const kept = t?.fixed;
+    if (list.length === 0 && !kept?.length) return;
     const batch = normalizeEdits(edits);
+    const back = kept?.length ? moveKeptFixes(kept, [{ batch, text: next }]) : [];
     const title = mockTitle(path, next);
     const lines = new LineIndex(next);
     const clamp = (n: number) => Math.max(0, Math.min(n, next.length));
@@ -341,6 +354,18 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     const taken = new Set<string>();
     const key = (rule: string, from: number, to: number) => `${rule}\u0000${from}\u0000${to}`;
     for (const x of results) if (x.r && x.exact) taken.add(key(x.r.rule, x.r.from, x.r.to));
+    // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
+    const ids = new Set(list.map((v) => v.id));
+    // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
+    const isIgnored = ignoredPredicate(back.length ? ignoredOnce() : []);
+    for (const r of back) {
+      const k = key(r.rule, r.from, r.to);
+      if (taken.has(k) || ids.has(r.id) || isIgnored(r)) continue;
+      taken.add(k);
+      ids.add(r.id);
+      (t!.revived ??= new Set()).add(r.id);
+      results.push({ v: r, r, m: { from: r.from, to: r.to }, exact: true });
+    }
     const out: ProblemView[] = [];
     for (const x of results) {
       let r = x.r;
@@ -362,6 +387,9 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
           r.fixes === v.fixes &&
           sameRelated(r.related, v.related);
         out.push(same ? v : { ...r, line: pos.line, column: pos.column, status: 'open', pageTitle: title });
+      } else if (t?.revived?.delete(v.id)) {
+        // A fixed problem listed again by an undo whose fix is redone: kept again, not outdated.
+        t.fixed = [...(t.fixed ?? []), { cur: mapLost(v, batch), lost: true }].slice(-MAX_KEPT_FIXES);
       } else {
         const pos = lines.positionAt(x.m.from);
         out.push({ ...v, from: x.m.from, to: x.m.to, line: pos.line, column: pos.column, status: 'outdated', pageTitle: title });
@@ -552,7 +580,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
     const files = host.files();
     const pagePaths = host.pagePaths();
     const isPage = new Set(pagePaths);
-    const ignored = ignoredOnce();
+    const ignored = ignoredPredicate(ignoredOnce());
     const external = externalLinks.get() ? externalResults(pages, config) : undefined;
     return {
       config,
@@ -561,7 +589,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       headings,
       spelling: spellingEngine(),
       projectWords: parseWordList(host.readRepoFile(PROJECT_DICTIONARY_PATH)),
-      ignored: (p) => ignored.has(p.id),
+      ignored,
       pageTitle: (p) => {
         const text = host.pageText(p);
         return text === undefined ? undefined : mockTitle(p, text);
@@ -688,13 +716,13 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         if (active !== me) throw cancelled();
         active = null;
         // What the user did meanwhile wins: ignored problems stay out, pages fixed keep their (newer) list.
-        const ignored = ignoredOnce();
+        const ignored = ignoredPredicate(ignoredOnce());
         for (const r of results) {
           if (me.fixed.has(r.path) && tracked.has(r.path)) continue;
           install(
             r.path,
             r.text,
-            r.problems.filter((p) => !ignored.has(p.id)),
+            r.problems.filter((p) => !ignored(p)),
             allPages,
             runFilesKey,
           );
@@ -809,6 +837,11 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       active?.fixed.add(c.path);
       const next = applyEdits(c.text, c.edits);
       const fixed = new Set(c.fixed);
+      // Kept for an undo of the fix (B8), moved through the fix by `reanchorPage` below.
+      const t0 = tracked.get(c.path);
+      const done = (byPage.get(c.path) ?? NO_PROBLEMS).filter((v) => fixed.has(v.id) && v.status === 'open' && !isPageLevel(v));
+      if (t0 && done.length) t0.fixed = [...(t0.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
+      for (const v of done) t0?.revived?.delete(v.id);
       setPage(
         c.path,
         (byPage.get(c.path) ?? NO_PROBLEMS).filter((v) => !fixed.has(v.id)),
@@ -858,9 +891,16 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
   };
 
   /** Re-checks spelling on the pages listing one of `words` as misspelled (any letter case). */
+  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  const forgetFixed = (drop: (p: ProblemView) => boolean) => {
+    for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
+  };
+
   const recheckWords = (words: readonly string[]) => {
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
+    // A fixed misspelling of a word that is correct now does not come back with an undo.
+    forgetFixed((p) => isSpelling(p) && p.data?.word !== undefined && lower.has(p.data.word.toLowerCase()));
     // A snapshot of the pages: re-checking replaces their lists.
     for (const [path, list] of Array.from(byPage)) {
       if (list.some((v) => isSpelling(v) && v.data?.word !== undefined && lower.has(v.data.word.toLowerCase()))) recheck(path, isSpelling);
@@ -903,7 +943,15 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         const p = find(problemId);
         if (how === 'once') {
           if (!p.actions.includes('ignore-once')) throw new GitEditError('INVALID_ARGUMENT', 'This problem cannot be ignored once.');
-          ignoredOnce().add(p.id);
+          const key = ignoredKeyOf(p);
+          const keys = ignoredOnce();
+          // The same key once (as the real service keeps it).
+          const same = keys.findIndex(
+            (k) =>
+              k.page === key.page && k.rule === key.rule && k.exactHash === key.exactHash && k.prefixHash === key.prefixHash && k.suffixHash === key.suffixHash,
+          );
+          if (same >= 0) keys.splice(same, 1);
+          keys.push(key);
           setPage(
             p.page,
             (byPage.get(p.page) ?? NO_PROBLEMS).filter((v) => v.id !== p.id),
@@ -917,6 +965,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
         if (how === 'rule-page') recheck(p.page);
         else {
           const config = parseChecksConfig(next).config;
+          forgetFixed((v) => v.rule === p.rule);
           for (const [path, list] of Array.from(byPage)) {
             if (!list.some((v) => v.rule === p.rule)) continue;
             const text = host.pageText(path);

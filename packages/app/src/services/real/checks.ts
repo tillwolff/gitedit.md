@@ -22,7 +22,7 @@ import {
 import { DICTIONARY_CATALOGUE, dictionaryFor } from '@gitedit/spell/catalogue';
 import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
-import { reanchorThrough } from '../checksAnchor';
+import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import type {
@@ -116,6 +116,13 @@ interface Tracked {
   readonly filesKey: string | null;
   /** Bumped by every re-read from disk, so an older read never wins. */
   version: number;
+  /**
+   * Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back (B8).
+   * A new check of the page (a new entry) forgets them.
+   */
+  fixed?: KeptFix<ProblemView>[];
+  /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
+  revived?: Set<string>;
 }
 
 interface ActiveRun {
@@ -398,21 +405,34 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
    * Moves a page's problems through `steps` into `steps[last].text` (the page's text now). A problem whose quote is
    * gone becomes `outdated` (its range only mapped) and is looked for again at every later step: an outdated one whose
    * quote is back opens again. Two problems of one rule never share a range: one that had to be searched for and lands
-   * on a taken range is outdated. On a page that is gone everything is outdated.
+   * on a taken range is outdated. On a page that is gone everything is outdated. Problems fixed here move along
+   * (`Tracked.fixed`); one whose quote is back (the fix was undone) is listed again where no problem of its rule is.
    */
   const reanchorPage = (path: RelPath, steps: readonly Step[]) => {
     const t = tracked.get(path);
     const last = steps[steps.length - 1];
     if (!last) return;
     if (t) t.text = last.text;
-    const list = byPage.get(path);
-    if (!list || list.length === 0) return;
+    const list = byPage.get(path) ?? NO_PROBLEMS;
+    const kept = t?.fixed;
+    if (list.length === 0 && !kept?.length) return;
     const next = last.text;
     const clamp = (n: number) => Math.max(0, Math.min(n, next.length));
     // Steps whose edits do not lead from the text before (should not happen) fall back to a diff.
     const batches = steps.map((s) => (s.prev === null ? ([] as readonly TextEdit[]) : (validStep(s.prev, s.edits, s.text) ?? diffTextEdits(s.prev, s.text))));
     const title = titleOf(path);
     const gone = t?.gone === true;
+    let back = kept?.length
+      ? moveKeptFixes(
+          kept,
+          steps.map((s, i) => ({ batch: batches[i]!, text: s.text })),
+        )
+      : [];
+    // On a page that is gone nothing opens: they stay kept (moved along, so they fit if it comes back).
+    if (gone && back.length) {
+      kept!.push(...back.map((cur) => ({ cur, lost: true })));
+      back = [];
+    }
     const results: Moving[] = list.map((v) => {
       if (isPageLevel(v)) return { v, cur: v, lost: false, searched: false };
       let cur = v;
@@ -436,10 +456,28 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const taken = new Set<string>();
     const key = (rule: string, from: number, to: number) => `${rule}\u0000${from}\u0000${to}`;
     for (const x of results) if (!x.lost && !x.searched && !isPageLevel(x.cur)) taken.add(key(x.cur.rule, x.cur.from, x.cur.to));
+    // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
+    const ids = back.length ? new Set(list.map((v) => v.id)) : null;
+    // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
+    const isIgnored = back.length ? ignoredPredicate(ignored) : null;
+    for (const cur of back) {
+      const k = key(cur.rule, cur.from, cur.to);
+      if (taken.has(k) || ids!.has(cur.id) || isIgnored!(cur)) continue;
+      taken.add(k);
+      ids!.add(cur.id);
+      (t!.revived ??= new Set()).add(cur.id);
+      results.push({ v: cur, cur, lost: false, searched: false });
+    }
+    if (results.length === 0) return;
     const lines = new LineIndex(next);
     const out: ProblemView[] = [];
     for (const x of results) {
       const { v, cur } = x;
+      // A fixed problem listed again by an undo whose fix is redone: kept again, not outdated.
+      if (x.lost && !gone && t?.revived?.delete(v.id)) {
+        t.fixed = [...(t.fixed ?? []), { cur, lost: true }].slice(-MAX_KEPT_FIXES);
+        continue;
+      }
       let open = !x.lost && !gone;
       if (open && x.searched) {
         const k = key(cur.rule, cur.from, cur.to);
@@ -467,6 +505,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       out.push(same ? v : { ...cur, from, to, line: pos.line, column: pos.column, status: viewStatus, pageTitle: title });
     }
     setPage(path, out);
+  };
+
+  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  const forgetFixed = (drop: (p: ProblemView) => boolean) => {
+    for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
   };
 
   /** Re-anchors the queued open-editor changes (all pages, or one). */
@@ -1354,6 +1397,10 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     flushPending(path);
     const fresh = t.base !== null && (t.text ?? before) === t.base;
     const ids = new Set(fixed);
+    // Kept for an undo of the fix (B8): anchored to the text the list is, and moved through the fix below.
+    const done = (byPage.get(path) ?? NO_PROBLEMS).filter((v) => ids.has(v.id) && v.status === 'open' && !isPageLevel(v));
+    if (done.length) t.fixed = [...(t.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
+    for (const v of done) t.revived?.delete(v.id);
     setPage(
       path,
       (byPage.get(path) ?? NO_PROBLEMS).filter((v) => !ids.has(v.id)),
@@ -1610,6 +1657,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const recheckWords = async (words: readonly string[]) => {
     const lower = new Set(words.map((w) => w.toLowerCase()));
     const isSpelling = (p: Problem) => p.rule === 'spelling/misspelled';
+    // A fixed misspelling of a word that is correct now does not come back with an undo.
+    forgetFixed((p) => isSpelling(p) && p.data?.word !== undefined && lower.has(p.data.word.toLowerCase()));
     const pages = [...byPage]
       .filter(([, list]) => list.some((v) => isSpelling(v) && v.data?.word !== undefined && lower.has(v.data.word.toLowerCase())))
       .map(([path]) => path);
@@ -1756,6 +1805,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       const config = parseChecksConfig(next).config;
       // A run going on may have read the settings before: its results leave the rule out too (see `install`).
       active?.journal.rulesOff.set(p.rule, config);
+      forgetFixed((v) => v.rule === p.rule);
       const { readFrontMatter } = await import('@gitedit/markdown');
       const pages = [...byPage].filter(([, list]) => list.some((v) => v.rule === p.rule)).map(([path]) => path);
       const texts = await Promise.all(pages.map((path) => currentText(path).catch(() => null)));

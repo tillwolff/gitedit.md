@@ -4,6 +4,7 @@ import { DEFAULT_ENCODING } from '@gitedit/text';
 import { createEditor, type EditorController, type EditorEvent, type EditorMode, type EditorProblem } from '../src/index';
 import type { Controller } from '../src/internal/controller';
 import { problemsKey } from '../src/internal/problem-decorations';
+import { EditorView as CMView } from '@codemirror/view';
 import { ProblemStore } from '../src/internal/problems';
 import { caretAt, installLayoutStubs, open, press, testHost, type, type Opened } from './helpers';
 
@@ -144,7 +145,7 @@ function card(o: Opened): HTMLElement {
 }
 
 describe('problem decorations', () => {
-  it('underlines problems in WYSIWYG with severity classes; syntax-only ranges show on the visible text; blocks get node decorations', () => {
+  it('underlines problems in WYSIWYG with severity classes; syntax-only ranges show on the visible text; code at its spot', () => {
     e = open(MD);
     e.editor.problems.set(problems());
     expect(e.editor.problems.state.get()).toEqual({ count: 6, activeId: null });
@@ -157,11 +158,12 @@ describe('problem decorations', () => {
     expect(shownText(e, 'term')).toBe('Github');
     expect(shownText(e, 'repeat')).toBe(' the');
     expect(e.view.dom.querySelector('[data-problem="title"]')!.className).toContain('ge-ed-problem--info');
-    // A problem inside a code block marks the block (its node view ignores inner decorations).
-    const block = e.view.dom.querySelector('[data-problem="secret"]') as HTMLElement;
-    expect(block.classList.contains('ge-ed-code')).toBe(true);
-    expect(block.classList.contains('ge-ed-problem-block')).toBe(true);
-    expect(block.classList.contains('ge-ed-problem-block--error')).toBe(true);
+    // A problem inside a code block is underlined at its spot in the block's nested editor (F34).
+    expect(shownText(e, 'secret')).toBe('ghp_secret');
+    const mark = e.view.dom.querySelector('[data-problem="secret"]') as HTMLElement;
+    expect(mark.closest('.cm-content')).not.toBeNull();
+    expect(mark.className).toBe('ge-ed-problem ge-ed-problem--error');
+    expect(e.view.dom.querySelector('.ge-ed-problem-block')).toBeNull();
   });
 
   it('underlines the exact ranges in Source mode', () => {
@@ -249,10 +251,25 @@ describe('mapping and removal through edits', () => {
     caretAt(e.view, 'Github');
     type(e.view, 's');
     expect(ev.filter((x) => x.type === 'problems-changed').at(-1)).toEqual({ type: 'problems-changed', ids: ['term'] });
-    // Undo does not bring removed problems back (the app re-checks).
+    // Undo brings removed problems back at their places (B8), one undo step at a time.
     e.editor.exec({ type: 'undo' });
-    expect(e.editor.problems.state.get().count).toBe(4);
+    expect(e.editor.problems.state.get().count).toBe(5);
+    expect(shownText(e, 'term')).toBe('Github');
+    expect(shownText(e, 'spell')).toBe('');
     expect(shownText(e, 'link')).toBe('hotfix process');
+    e.editor.exec({ type: 'undo' });
+    expect(e.doc.text).toBe(MD);
+    expect(e.editor.problems.state.get().count).toBe(6);
+    expect(shownText(e, 'spell')).toBe('pipline');
+    // Restored problems are not reported as changed, and a redo removes them again.
+    expect(ev.filter((x) => x.type === 'problems-changed')).toHaveLength(2);
+    e.editor.exec({ type: 'redo' });
+    expect(shownText(e, 'spell')).toBe('');
+    expect(e.editor.problems.state.get().count).toBe(5);
+    // The restored problem's fix still applies at its place.
+    e.editor.exec({ type: 'undo' });
+    expect(e.editor.problems.applyFix('spell', 0)).toBe(true);
+    expect(e.doc.text).toBe(MD.replace('pipline', 'pipeline'));
   });
 
   it('maps and removes in Source mode, and keeps decorations right through undo and redo', () => {
@@ -266,8 +283,11 @@ describe('mapping and removal through edits', () => {
     expect(sourceText(e, 'spell')).toBe('');
     expect(ev.filter((x) => x.type === 'problems-changed')).toEqual([{ type: 'problems-changed', ids: ['spell'] }]);
     e.editor.exec({ type: 'undo' });
+    // The undo brought the edited problem back (B8).
+    expect(sourceText(e, 'spell')).toBe('pipline');
     e.editor.exec({ type: 'undo' });
     expect(e.doc.text).toBe(MD);
+    expect(sourceText(e, 'spell')).toBe('pipline');
     expect(sourceText(e, 'link')).toBe('../guides/hotfix.md');
     expect(sourceText(e, 'term')).toBe('Github');
     e.editor.exec({ type: 'redo' });
@@ -288,7 +308,7 @@ describe('mapping and removal through edits', () => {
     e.doc.apply([{ from: 0, to: 0, insert: 'Intro paragraph.\n\n' }], { userEvent: 'input.paste' });
     expect(shownText(e, 'spell')).toBe('pipline');
     expect(shownText(e, 'term')).toBe('Github');
-    expect(e.view.dom.querySelector('[data-problem="secret"]')!.classList.contains('ge-ed-code')).toBe(true);
+    expect(shownText(e, 'secret')).toBe('ghp_secret');
     assertProjectionInSync(e.doc.text, e.doc.projection);
   });
 
@@ -371,6 +391,122 @@ describe('mapping and removal through edits', () => {
   });
 });
 
+describe('problems inside code, Mermaid and math blocks (F34)', () => {
+  const CODE = [
+    '# Code',
+    '',
+    '```js',
+    'const token = "ghp_secret";',
+    'let x = 1;',
+    '```',
+    '',
+    '```mermaid',
+    'graph TD',
+    '  A --> Bx',
+    '```',
+    '',
+    '$$',
+    'x^2 + yy',
+    '$$',
+    '',
+  ].join('\n');
+  const codeProblems = (text = CODE): EditorProblem[] => {
+    const p = (id: string, needle: string, sub: string, severity: EditorProblem['severity'] = 'warning'): EditorProblem => ({
+      id,
+      ...at(needle, sub, text),
+      severity,
+      rule: `r/${id}`,
+      message: id,
+      fixes: [],
+      actions: [],
+    });
+    const fenced = at('```js', '```js\nconst token = "ghp_secret";\nlet x = 1;\n```', text);
+    return [
+      p('secret', 'ghp_secret', 'ghp_secret', 'error'),
+      p('mermaid', 'A --> Bx', 'Bx'),
+      p('math', 'x^2 + yy', 'yy', 'info'),
+      { id: 'fence', ...fenced, severity: 'warning', rule: 'r/fence', message: 'fence', fixes: [], actions: [] },
+    ];
+  };
+  const nested = (o: Opened, id: string) => o.view.dom.querySelector(`.cm-content [data-problem="${id}"]`) as HTMLElement | null;
+  const cmOf = (o: Opened, id: string): CMView => CMView.findFromDOM(nested(o, id)!.closest('.cm-editor') as HTMLElement)!;
+
+  it('underlines each at its spot in the nested editor; a problem over the fences outlines the block', () => {
+    e = open(CODE);
+    e.editor.problems.set(codeProblems());
+    expect(nested(e, 'secret')?.textContent).toBe('ghp_secret');
+    expect(nested(e, 'secret')!.className).toBe('ge-ed-problem ge-ed-problem--error');
+    expect(nested(e, 'mermaid')?.textContent).toBe('Bx');
+    expect(nested(e, 'math')?.textContent).toBe('yy');
+    expect(nested(e, 'math')!.className).toBe('ge-ed-problem ge-ed-problem--info');
+    const block = e.view.dom.querySelector('.ge-ed-problem-block[data-problem="fence"]') as HTMLElement;
+    expect(block.classList.contains('ge-ed-code')).toBe(true);
+    expect(nested(e, 'fence')).toBeNull();
+    // Unchanged problems keep their marks; a removed one goes.
+    const mark = nested(e, 'secret');
+    e.editor.problems.set(codeProblems().filter((p) => p.id !== 'mermaid'));
+    expect(nested(e, 'secret')).toBe(mark);
+    expect(nested(e, 'mermaid')).toBeNull();
+  });
+
+  it('typing in the block moves the underline; typing into it removes it and undo brings it back (B8)', () => {
+    e = open(CODE);
+    const ev = events(e);
+    e.editor.problems.set(codeProblems());
+    const cm = cmOf(e, 'secret');
+    cm.focus();
+    Object.defineProperty(cm, 'hasFocus', { configurable: true, get: () => true });
+    cm.dispatch({ changes: { from: 0, insert: '// key\n' }, selection: { anchor: 7 }, userEvent: 'input.type' });
+    expect(e.doc.text).toContain('```js\n// key\nconst token');
+    expect(nested(e, 'secret')?.textContent).toBe('ghp_secret');
+    const inside = cm.state.doc.toString().indexOf('secret');
+    cm.dispatch({ changes: { from: inside, insert: 'X' }, selection: { anchor: inside + 1 }, userEvent: 'input.type' });
+    expect(nested(e, 'secret')).toBeNull();
+    expect(ev.filter((x) => x.type === 'problems-changed').flatMap((x) => (x.type === 'problems-changed' ? x.ids : []))).toContain('secret');
+    e.editor.exec({ type: 'undo' });
+    expect(e.doc.text).toContain('"ghp_secret"');
+    expect(nested(e, 'secret')?.textContent).toBe('ghp_secret');
+  });
+
+  it('an undo inside a focused code block keeps its selection when it brings a problem back (no update forwarded)', () => {
+    const run = (withProblems: boolean) => {
+      const o = open(CODE);
+      try {
+        if (withProblems) o.editor.problems.set(codeProblems());
+        const pos = o.doc.projection.doc.content.size;
+        expect(pos).toBeGreaterThan(0);
+        const dom = o.view.dom.querySelector('.ge-ed-code .cm-editor') as HTMLElement;
+        const cm = CMView.findFromDOM(dom)!;
+        cm.focus();
+        Object.defineProperty(cm, 'hasFocus', { configurable: true, get: () => true });
+        const from = cm.state.doc.toString().indexOf('"ghp');
+        cm.dispatch({ selection: { anchor: from, head: from + 12 } });
+        cm.dispatch({ changes: { from, to: from + 12 }, selection: { anchor: from }, userEvent: 'delete' });
+        o.editor.exec({ type: 'undo' });
+        return { text: o.doc.text, selection: o.doc.selection, shown: o.view.dom.querySelector('.cm-content [data-problem="secret"]')?.textContent ?? null };
+      } finally {
+        o.destroy();
+      }
+    };
+    const plain = run(false);
+    const marked = run(true);
+    expect(marked.text).toBe(CODE);
+    expect(marked.selection).toEqual(plain.selection);
+    expect(marked.shown).toBe('ghp_secret');
+  });
+
+  it('reveal highlights the active problem in the nested editor; Source mode underlines the same range', () => {
+    e = open(CODE);
+    e.editor.problems.set(codeProblems());
+    expect(e.editor.problems.reveal('mermaid')).toBe(true);
+    expect(e.view.dom.querySelector('.cm-content .ge-ed-problem-active')?.textContent).toBe('Bx');
+    expect(e.view.dom.querySelector('.cm-content .ge-ed-problem-active')!.className).toContain('ge-ed-problem-active--warning');
+    e.editor.setMode('source');
+    expect(sourceText(e, 'mermaid')).toBe('Bx');
+    expect(sourceText(e, 'secret')).toBe('ghp_secret');
+  });
+});
+
 describe('fixes', () => {
   it('applies a fix byte for byte as one undo step, keeps the projection in sync and reports nothing as edited', () => {
     e = open(MD);
@@ -384,10 +520,17 @@ describe('fixes', () => {
     expect(shownText(e, 'spell')).toBe('pipline');
     expect(ev.some((x) => x.type === 'problems-changed')).toBe(false);
     expect(ev.some((x) => x.type === 'problem-fix')).toBe(false);
+    // Undoing the fix brings the problem back (B8); redoing it removes it again.
     e.editor.exec({ type: 'undo' });
     expect(e.doc.text).toBe(MD);
+    expect(e.editor.problems.state.get().count).toBe(6);
+    expect(shownText(e, 'link')).toBe('hotfix process');
     e.editor.exec({ type: 'redo' });
     expect(e.doc.text).toBe(MD.replace('../guides/hotfix.md', '../guides/hotfix-process.md'));
+    expect(shownText(e, 'link')).toBe('');
+    expect(e.editor.problems.state.get().count).toBe(5);
+    // The redo is an edit of the problem's text like any other.
+    expect(ev.filter((x) => x.type === 'problems-changed')).toEqual([{ type: 'problems-changed', ids: ['link'] }]);
   });
 
   it('applies multi-edit fixes (remove a link, keep its text) and fixes that remove text', () => {
@@ -936,14 +1079,14 @@ describe('ProblemStore (mapping rules)', () => {
     const s = new ProblemStore();
     s.set([p('a', 'alpha'), p('b', 'beta'), p('g', 'gamma'), p('d', 'delta')], TEXT);
     // Insert right after "beta" (adjacent): touches beta only.
-    const removed = s.map([{ from: 10, to: 10, insert: 'XX' }]);
-    expect(removed).toEqual(['b']);
+    const r = s.map([{ from: 10, to: 10, insert: 'XX' }], 'alpha betaXX gamma delta');
+    expect(r).toEqual({ removed: ['b'], restored: [] });
     expect(s.list.map((x) => [x.id, x.from, x.to])).toEqual([
       ['a', 0, 5],
       ['g', 13, 18],
       ['d', 19, 24],
     ]);
-    expect(s.map([])).toEqual([]);
+    expect(s.map([], 'alpha betaXX gamma delta')).toEqual({ removed: [], restored: [] });
   });
 
   it('maps fix edits, marks a fix stale when its own edit is touched, and verifies text before planning', () => {
@@ -960,8 +1103,8 @@ describe('ProblemStore (mapping rules)', () => {
     );
     let text = TEXT;
     const edit = (from: number, to: number, insert: string) => {
-      s.map([{ from, to, insert }]);
       text = text.slice(0, from) + insert + text.slice(to);
+      s.map([{ from, to, insert }], text);
     };
     edit(TEXT.indexOf('delta'), TEXT.indexOf('delta'), 'very ');
     expect(s.planFix('g', 0, text)).toEqual([{ from: g, to: g + 1, insert: 'G' }]);
@@ -972,6 +1115,64 @@ describe('ProblemStore (mapping rules)', () => {
     expect(s.planFix('g', 0, text)).toEqual([{ from: g + 4, to: g + 5, insert: 'G' }]);
     // A text that does not match the quote is refused.
     expect(s.planFix('g', 0, text.replace('gamma', 'gamme'))).toBeNull();
+  });
+
+  it('brings removed problems back when a change restores the text they were removed from (B8)', () => {
+    const s = new ProblemStore();
+    const g = TEXT.indexOf('gamma');
+    s.set([p('b', 'beta'), p('g', 'gamma', [{ label: 'Gamma', edits: [{ from: g, to: g + 5, insert: 'Gamma' }] }])], TEXT);
+    let text = TEXT;
+    const edit = (from: number, to: number, insert: string) => {
+      text = text.slice(0, from) + insert + text.slice(to);
+      return s.map([{ from, to, insert }], text);
+    };
+    // Typing into "gamma" removes it; deleting what was typed brings it back with its fix.
+    expect(edit(g + 2, g + 2, 'XY').removed).toEqual(['g']);
+    const v = s.version;
+    expect(edit(g + 2, g + 4, '').restored.map((x) => [x.id, x.from, x.to])).toEqual([['g', g, g + 5]]);
+    expect(s.version).toBe(v + 1);
+    expect(s.list.map((x) => x.id)).toEqual(['b', 'g']);
+    expect(s.planFix('g', 0, text)).toEqual([{ from: g, to: g + 5, insert: 'Gamma' }]);
+    // A text that only has the same length does not bring anything back.
+    expect(edit(g, g + 5, 'GAMMA').removed).toEqual(['g']);
+    expect(edit(0, 5, 'ALPHA').restored).toEqual([]);
+    // Undoing both changes in one step restores the text and the problem.
+    const both = edit(0, g + 5, 'alpha beta gamma');
+    expect(both.restored.map((x) => x.id)).toEqual(['g']);
+    expect(both.removed).toEqual(['b']);
+    // A problem whose id was set again meanwhile is not doubled.
+    s.set([p('a', 'alpha')], text);
+    expect(edit(5, 5, '!').removed).toEqual(['a']);
+    s.set([{ ...p('a', 'beta'), from: 7, to: 11 }], text);
+    expect(edit(5, 6, '').restored).toEqual([]);
+    expect(s.list.map((x) => [x.id, x.from, x.to])).toEqual([['a', 6, 10]]);
+    // `remove` with the text before a fix keeps the problem for an undo of that fix.
+    s.set([p('d', 'delta')], text);
+    const d = TEXT.indexOf('delta');
+    const kept = { problem: s.snapshot('d')!, before: text };
+    edit(0, 0, 'Z');
+    expect(s.remove('d', kept)).toBe(true);
+    expect(edit(0, 1, '').restored.map((x) => [x.id, x.from])).toEqual([['d', d]]);
+  });
+
+  it('forgets kept problems the app no longer has (`known`), and keeps nothing for a change to the same text', () => {
+    const s = new ProblemStore();
+    s.set([p('a', 'alpha'), p('b', 'beta')], TEXT);
+    let text = TEXT;
+    const edit = (from: number, to: number, insert: string) => {
+      text = text.slice(0, from) + insert + text.slice(to);
+      return s.map([{ from, to, insert }], text);
+    };
+    expect(edit(0, 1, 'A').removed).toEqual(['a']);
+    expect(edit(6, 7, 'B').removed).toEqual(['b']);
+    // The app still has "a" (outdated), not "b".
+    s.set([], text, ['a']);
+    expect(edit(6, 7, 'b').restored).toEqual([]);
+    expect(edit(0, 1, 'a').restored.map((x) => x.id)).toEqual(['a']);
+    // Replacing text by the same text removes what it touches, and keeps nothing to restore.
+    expect(edit(0, 5, 'alpha')).toEqual({ removed: ['a'], restored: [] });
+    expect(edit(0, 0, 'Z').restored).toEqual([]);
+    expect(edit(0, 1, '').restored).toEqual([]);
   });
 
   it('reports what the views must change on set()', () => {
