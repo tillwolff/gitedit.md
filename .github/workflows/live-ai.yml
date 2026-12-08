@@ -8,12 +8,9 @@
 name: Live AI checks
 
 on:
+  # Always the commit that triggered the run (the caller's pull request, or the branch chosen in Actions): no ref
+  # input, so no run checks out code from elsewhere with this workflow's caches.
   workflow_call:
-    inputs:
-      ref:
-        description: The commit to check; empty for the one that triggered the calling workflow.
-        type: string
-        default: ''
   workflow_dispatch:
 
 permissions:
@@ -28,7 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Build the desktop app
