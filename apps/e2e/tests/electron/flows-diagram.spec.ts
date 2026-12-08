@@ -324,14 +324,18 @@ test('multi-page: a write with page 2 open still writes an image of page 1, and 
       expect({ width: saved.readUInt32BE(16), height: saved.readUInt32BE(20) }).toEqual({ width: 202, height: 102 });
     }
     // Both pages are in the file: page 1 untouched (spliced back verbatim, compressed if draw.io wrote it compressed),
-    // page 2 with the edit (a duplicate of "Beta"), still compressed as draw.io wrote it (Q-37, B5).
+    // page 2 with the edit (a duplicate of "Beta"), compressed only where draw.io wrote it compressed (Q-37, B5: the .svg
+    // fixture has compressed pages, the .png one plain XML).
     const xml = diagramXml(saved, format);
+    const before = diagramXml(readFileSync(join(fixtures, `export-twopage-p2.${format}`)), format);
     const page1 = (x: string) => /<diagram id="p1"[\s\S]*?<\/diagram>/.exec(x)![0];
+    const page2 = (x: string) => /<diagram id="p2"[^>]*>([\s\S]*?)<\/diagram>/.exec(x)![1]!.trim();
+    const compressed = (page: string) => !page.startsWith('<');
     expect(xml.match(/<diagram /g)).toHaveLength(2);
-    expect(page1(xml)).toBe(page1(diagramXml(readFileSync(join(fixtures, `export-twopage-p2.${format}`)), format)));
-    const page2 = /<diagram id="p2"[^>]*>([\s\S]*?)<\/diagram>/.exec(xml)![1]!.trim();
-    expect(page2.startsWith('<')).toBe(false);
-    expect(decompressedPage(page2).match(/value="Beta"/g)).toHaveLength(2);
+    expect(page1(xml)).toBe(page1(before));
+    expect(compressed(page2(xml))).toBe(compressed(page2(before)));
+    const model = compressed(page2(xml)) ? decompressedPage(page2(xml)) : page2(xml);
+    expect(model.match(/value="Beta"/g)).toHaveLength(2);
     await l.shot(`diagram-07-multipage-${format}`);
     await editor().getByRole('button', { name: 'Close' }).click();
     await expect(editor()).toBeHidden();
