@@ -73,7 +73,8 @@ const DIALECTS: Readonly<Record<GrammarDialect, Dialect>> = {
 export interface HarperGrammarOptions {
   /**
    * The Harper binary: a URL of `harper_wasm_slim_bg.wasm` (the shell's static asset), or a module. Default: the
-   * slim binary next to `harper.js` (Node: read from disk; bundlers: emitted as an asset).
+   * slim binary next to `harper.js` (bundlers: emitted as an asset and fetched). In Node on Windows, harper.js cannot
+   * read its own default (it opens `/C:/…`): pass a module over the file's bytes there (the tests do).
    */
   readonly binary?: string | BinaryModule;
 }

@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError } from '@gitedit/platform';
 import { checkPage, grammarInputsOf, grammarKey, grammarResults, parseChecksConfig, type GrammarChecker, type GrammarInput, type Problem } from '../src/index';
-import { LocalLinter, type BinaryModule } from 'harper.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createBinaryModuleFromUrl, LocalLinter, type BinaryModule } from 'harper.js';
 import { slimBinary } from 'harper.js/slimBinary';
 import { createHarperGrammar, HARPER_RULES_OFF, harperMessage, harperRuleOff } from '../src/harper';
 import { applyFix, covered, ctxOf } from './helpers';
@@ -11,9 +13,19 @@ import { applyFix, covered, ctxOf } from './helpers';
  * takes about a second, linting a sentence a few milliseconds.
  */
 
+/**
+ * Harper's slim binary, read from disk. harper.js's own Node loader opens `new URL(file).pathname`, which is
+ * `/C:/…` on Windows and fails there; the app loads it with `fetch` in a worker, where this does not apply.
+ */
+function nodeBinary(): BinaryModule {
+  const bytes = readFileSync(fileURLToPath(String(slimBinary.url)));
+  return createBinaryModuleFromUrl(URL.createObjectURL(new Blob([bytes], { type: 'application/wasm' })), 'slim');
+}
+const binary = nodeBinary();
+
 let harper: GrammarChecker;
 beforeAll(async () => {
-  harper = await createHarperGrammar();
+  harper = await createHarperGrammar({ binary });
 }, 60_000);
 afterAll(async () => {
   await harper?.dispose();
@@ -94,7 +106,7 @@ describe('Harper', () => {
   });
 
   it('turns off only rules that Harper has (a rule Harper renames would come back on)', async () => {
-    const linter = new LocalLinter({ binary: slimBinary });
+    const linter = new LocalLinter({ binary });
     try {
       const names = Object.keys(await linter.getLintConfig());
       expect(HARPER_RULES_OFF.filter((r) => !names.includes(r))).toEqual([]);
@@ -112,7 +124,7 @@ describe('Harper', () => {
 
     // Loads, but every linter fails to build: each call tries again and says so in the app's words.
     let builds = 0;
-    const half = new Proxy(slimBinary, {
+    const half = new Proxy(binary, {
       get(target, key, receiver) {
         if (key === 'setup') return () => Promise.resolve();
         if (key === 'createLinter') {
