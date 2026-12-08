@@ -1,6 +1,6 @@
 # @gitedit/e2e
 
-Playwright end-to-end suites (NFR-13). **Status: dev:web suites for the shell, editing, Checks, Settings, images from
+Playwright end-to-end suites (NFR-13). **Status: the website's smoke test and axe check; dev:web suites for the shell, editing, Checks, Settings, images from
 other websites, text size and responsiveness on a slow disk; Electron smoke, host, security and flow suites that walk
 the designed flows in the built app on fresh `tools/fixture-repo` repositories, including Checks, Settings > Checks,
 Settings > Git, Settings > AI, images from other websites and a slow disk.**
@@ -38,6 +38,11 @@ Settings > Git, Settings > AI, images from other websites and a slow disk.**
 | `electron` | `tests/electron/window-frame.spec.ts` | no menu bar, window buttons only where the OS draws no frame; the header moves the window; Maximize, Restore down, Minimize and Close |
 | `electron` | `tests/electron/security.spec.ts` | production CSP header (Trusted Types, no eval), no Node in the renderer, minimal bridge, blocked network / navigation / `window.open`, the app's own Mermaid frames cannot reach the network, the app origin or the parent |
 
+The website (`apps/website`) has its own config, `website.config.ts` (`pnpm e2e:website`, T20): `tests/website/smoke.spec.ts`
+checks the built site under nginx.conf's CSP, with axe (`@axe-core/playwright`, WCAG 2.2 AA) in light, dark and at
+phone width, its fonts, links, download buttons and the pages without JavaScript; see the website README's
+"Smoke test". It builds the site afresh and serves it on a free port (`GITEDIT_WEBSITE_PORT` sets one) and is not part of `pnpm e2e`.
+
 The Playwright config (`playwright.config.ts`) starts dev:web automatically for the `web` project
 (`reuseExistingServer: true`, so a running `pnpm dev:web` is reused; `GITEDIT_WEB_PORT` picks another port than 5317,
 for example to run beside another session's server). The `electron` project needs a build and runs at
@@ -58,6 +63,7 @@ for the diagram editor's hidden render instance before it gives the editor the k
 pnpm e2e            # builds the desktop app, then runs both projects
 pnpm e2e:web        # web project only
 pnpm e2e:electron   # builds the desktop app, then the Electron suites
+pnpm e2e:website    # builds the website, then its smoke test and axe check (website.config.ts)
 ```
 
 `window.__gitedit` in dev:web is typed once for every web spec in `tests/web/gitedit-window.d.ts` (global interfaces

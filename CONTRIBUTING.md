@@ -39,8 +39,9 @@ no build step between packages.
 | `pnpm format` / `pnpm format:check` | oxfmt (Markdown, fixtures and `docs/` are excluded) |
 | `pnpm e2e` | builds the desktop app, then Playwright: `web` (dev:web) and `electron` (the built app; see `apps/e2e/README.md`) |
 | `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
+| `pnpm e2e:website` | the website's smoke test and axe check (WCAG 2.2 AA): builds `apps/website` and serves it with nginx.conf's security headers |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
-| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`; lists every failure (`--bail`, `--only lint,test`) |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor` and the website; lists every failure (`--bail`, `--only lint,test`) |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
 | `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); run whole from a maintainer's machine, it is the fallback. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
@@ -90,7 +91,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
-| `apps/e2e` | Playwright suites (web + Electron) | NFR-13 |
+| `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
 
 Inside `packages/app`, screens are owned per folder (`src/screens/<screen>/`); see `packages/app/README.md`.

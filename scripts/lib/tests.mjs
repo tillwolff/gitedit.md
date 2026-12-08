@@ -6,8 +6,8 @@ import { gitState, pnpm, stepper } from './run.mjs';
 /**
  * Every suite, in the order they run, the quick ones first so a typo fails in seconds, not after the e2e build:
  * format:check (oxfmt), typecheck (tsc per package), lint (oxlint with the layering rules), test (every Vitest
- * project), e2e (builds the desktop app, then Playwright web + electron) and the package-level Playwright suites of
- * @gitedit/ui and @gitedit/editor.
+ * project), e2e (builds the desktop app, then Playwright web + electron), the package-level Playwright suites of
+ * @gitedit/ui and @gitedit/editor, and e2e:website (the website's smoke test and axe check, apps/e2e/website.config.ts).
  */
 export const SUITES = [
   { name: 'format', args: ['format:check'] },
@@ -17,6 +17,7 @@ export const SUITES = [
   { name: 'e2e', args: ['e2e'] },
   { name: 'e2e:ui', args: ['--filter', '@gitedit/ui', 'e2e'] },
   { name: 'e2e:editor', args: ['--filter', '@gitedit/editor', 'e2e'] },
+  { name: 'e2e:website', args: ['e2e:website'] },
 ];
 
 export const seconds = (ms) => `${Math.round(ms / 1000)} s`;
