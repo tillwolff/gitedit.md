@@ -182,12 +182,15 @@ const REASON_MESSAGES: Readonly<Record<string, string>> = {
 /**
  * `details.reason` of a code whose causes need different help: `CONFIG_INVALID` `identity` (git lacks the user's name
  * or email, not a broken settings file), `NO_UPSTREAM` `gone` (the branch's upstream was deleted on the remote, as
- * after a merged pull request: publishing it would bring it back), `NOT_FOUND` `remote-missing` (the remote repository).
+ * after a merged pull request: publishing it would bring it back), `NOT_FOUND` `remote-missing` (the remote repository), `PATH_TOO_LONG` `git-long-paths` (git's
+ * limit, which `core.longpaths` lifts).
  */
 function reasonOf(code: ErrorCode, text: string): string | null {
   if (code === 'CONFIG_INVALID' && IDENTITY_MISSING.test(text)) return 'identity';
   if (code === 'NO_UPSTREAM' && /no such ref was fetched/i.test(text)) return 'gone';
   if (code === 'NOT_FOUND' && REMOTE_MISSING.test(text)) return 'remote-missing';
+  // git's own long-path limit (Windows), which `core.longpaths` lifts: not a file name too long for the file system.
+  if (code === 'PATH_TOO_LONG') return 'git-long-paths';
   // pull.ff=only (or --ff-only) and both sides have new commits: pulling again cannot help, a one-off rebase or merge can.
   if (code === 'NON_FAST_FORWARD' && /Not possible to fast-forward|Diverging branches can't be fast-forwarded/i.test(text)) return 'ff-only';
   return null;
@@ -195,12 +198,30 @@ function reasonOf(code: ErrorCode, text: string): string | null {
 
 /**
  * The folder git does not trust (`DUBIOUS_OWNERSHIP`), as git spells it for `safe.directory`: from the command git
- * suggests (`git config --global --add safe.directory '<folder>'`, which has the `%(prefix)/` form for network
- * shares), else from "dubious ownership in repository at '<folder>'". The app offers to copy that command (T23).
+ * suggests (`git config --global --add safe.directory <folder>`, shell-quoted by git when needed, with the `%(prefix)/`
+ * form for network shares), else from "dubious ownership in repository at '<folder>'". The app offers to copy that
+ * command (T23).
  */
 function safeDirectoryOf(text: string): string | null {
-  const suggested = /safe\.directory\s+'([^'\r\n]+)'/.exec(text)?.[1] ?? /safe\.directory\s+("?)([^\s"]+)\1\s*$/m.exec(text)?.[2];
-  return suggested ?? /dubious ownership in repository at '([^'\r\n]+)'/i.exec(text)?.[1] ?? null;
+  const suggested = /safe\.directory[ \t]+(\S.*?)[ \t]*$/m.exec(text)?.[1];
+  const folder = suggested !== undefined ? shellUnquote(suggested) : /dubious ownership in repository at '(.*)'[ \t]*$/im.exec(text)?.[1];
+  return folder || null;
+}
+
+/** Undoes git's `sq_quote_buf_pretty`: `'…'` is literal, `\X` outside quotes is `X` (git writes `'` as `'\''`, `!` as `'\!'`). */
+function shellUnquote(arg: string): string {
+  let out = '';
+  for (let i = 0; i < arg.length; i++) {
+    const c = arg[i]!;
+    if (c === "'") {
+      const end = arg.indexOf("'", i + 1);
+      if (end < 0) return out + arg.slice(i + 1);
+      out += arg.slice(i + 1, end);
+      i = end;
+    } else if (c === '\\' && i + 1 < arg.length) out += arg[++i];
+    else out += c;
+  }
+  return out;
 }
 
 function firstErrorLine(text: string): string {

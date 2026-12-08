@@ -87,12 +87,23 @@ describe('describeError (T23)', () => {
     expect(named.actions.find((a) => a.id === 'copy-commands')?.commands).toBe('git config --global --add safe.directory "C:/docs/my repo"');
     const unnamed = describeError(new GitEditError('DUBIOUS_OWNERSHIP', 'x'));
     expect(unnamed.actions.map((a) => a.id)).toEqual(['copy-details']);
+    const commandFor = (safeDirectory: string) =>
+      describeError(new GitEditError('DUBIOUS_OWNERSHIP', 'x', { details: { safeDirectory } })).actions.find((a) => a.id === 'copy-commands')?.commands;
+    expect(commandFor("/home/bob/it's")).toBe(`git config --global --add safe.directory "/home/bob/it's"`);
+    expect(commandFor('%(prefix)///server/share/docs')).toBe('git config --global --add safe.directory "%(prefix)///server/share/docs"');
+    // A name a terminal would expand inside double quotes is never copied: pasting it could run or trust something else.
+    for (const name of ['/srv/$(touch pwned)', 'C:/x/$work', '/srv/`id`', '/srv/a!b', '/srv/a"b', 'C:/a%PATH%b', '/srv/a\nb'])
+      expect(commandFor(name)).toBeUndefined();
   });
 
   it('copies the commands for long paths, Git LFS and the git identity', () => {
     const commandsOf = (code: ErrorCode, details?: Record<string, unknown>) =>
       describeError(new GitEditError(code, 'x', details ? { details } : {})).actions.find((a) => a.id === 'copy-commands')?.commands;
-    expect(commandsOf('PATH_TOO_LONG')).toBe(LONG_PATHS_COMMAND);
+    expect(commandsOf('PATH_TOO_LONG', { reason: 'git-long-paths' })).toBe(LONG_PATHS_COMMAND);
+    // A name too long for the file system: core.longpaths would not help, the thrower's sentence names the file.
+    const fs = describeError(new GitEditError('PATH_TOO_LONG', 'Could not create docs/x.md: the path is too long.'));
+    expect(fs.message).toBe('Could not create docs/x.md: the path is too long.');
+    expect(fs.actions.map((a) => a.id)).not.toContain('copy-commands');
     expect(commandsOf('LFS_MISSING')).toBe(LFS_INSTALL_COMMAND);
     expect(commandsOf('CONFIG_INVALID', { reason: 'identity' })).toBe(IDENTITY_COMMANDS);
   });
@@ -137,7 +148,28 @@ describe('describeError (T23)', () => {
       'pull-merge-once',
       'restore-stash',
     ]);
-    for (const code of CODES) for (const a of describeError(new GitEditError(code, 'x')).actions) expect(known).toContain(a.id);
+    // The causes with guides of their own (`details.reason`), besides each code's guide.
+    const reasons: readonly [ErrorCode, string][] = [
+      ['TOO_LARGE', 'export'],
+      ['LOCKED', 'staging-not-recorded'],
+      ['GIT_FAILED', 'staging-not-recorded'],
+      ['CONFIG_INVALID', 'identity'],
+      ['NO_UPSTREAM', 'no-remote'],
+      ['NO_UPSTREAM', 'gone'],
+      ['NON_FAST_FORWARD', 'ff-only'],
+      ['MERGE_CONFLICT', 'overlap'],
+      ['NOT_FOUND', 'remote-missing'],
+      ['PATH_TOO_LONG', 'git-long-paths'],
+      ['UNSUPPORTED', 'linked-repository'],
+    ];
+    const errors = [
+      ...CODES.map((code) => new GitEditError(code, 'x')),
+      ...reasons.map(([code, reason]) => new GitEditError(code, 'x', { details: { reason } })),
+    ];
+    for (const err of errors) for (const a of describeError(err).actions) expect(known).toContain(a.id);
+    // Each reason really has a guide of its own.
+    for (const [code, reason] of reasons)
+      expect(describeError(new GitEditError(code, 'x', { details: { reason } }))).not.toEqual(describeError(new GitEditError(code, 'x')));
   });
 });
 

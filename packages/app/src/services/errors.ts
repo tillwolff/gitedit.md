@@ -164,6 +164,14 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
       actions: [A.copy],
     },
   },
+  PATH_TOO_LONG: {
+    'git-long-paths': {
+      title: 'A file path is too long',
+      message: `Windows limits how long a path can be. Choose a shorter name, or move the repository to a folder with a shorter path. For git, long paths can also be turned on: run ${LONG_PATHS_COMMAND} in a terminal.`,
+      severity: 'error',
+      actions: [A.longPaths, A.dismiss],
+    },
+  },
   UNSUPPORTED: {
     // A submodule in Discard: the message names it and says whether the other changes were discarded.
     'linked-repository': { title: 'Discard leaves linked repositories alone', severity: 'warning', actions: [A.dismiss] },
@@ -207,12 +215,8 @@ const GUIDES: Record<ErrorCode, GuideSpec> = {
     severity: 'error',
     actions: [A.safeDir, A.copy],
   },
-  PATH_TOO_LONG: {
-    title: 'A file path is too long',
-    message: `Windows limits how long a path can be. Choose a shorter name, or move the repository to a folder with a shorter path. For git, long paths can also be turned on: run ${LONG_PATHS_COMMAND} in a terminal.`,
-    severity: 'error',
-    actions: [A.longPaths, A.dismiss],
-  },
+  // A name the file system cannot store (the thrower's sentence names it); git's own limit is the `git-long-paths` reason.
+  PATH_TOO_LONG: { title: 'A file name or path is too long', severity: 'error', actions: [A.rename, A.copy] },
   LFS_MISSING: {
     title: 'Git LFS is not installed',
     message: `This repository keeps large files with Git LFS. Install Git LFS from git-lfs.com, run ${LFS_INSTALL_COMMAND} once in a terminal, then try again.`,
@@ -290,14 +294,14 @@ const GUIDES: Record<ErrorCode, GuideSpec> = {
   // The thrower's sentence says what went wrong; a retryable one (an AI provider's hiccup) also gets Retry.
   INTERNAL: { title: 'Something went wrong', severity: 'error', actions: [A.copy] },
   // The thrower's sentence names what is missing or not allowed (an empty commit message, a wrong file kind).
-  INVALID_ARGUMENT: { title: 'This cannot be done like that', severity: 'warning', actions: [A.dismiss] },
+  INVALID_ARGUMENT: { title: 'This cannot be done like that', severity: 'error', actions: [A.dismiss, A.copy] },
   // The thrower's sentence says which file and where (a diagram's XML, a settings file).
-  PARSE_ERROR: { title: 'The file could not be read', severity: 'error', actions: [A.copy] },
+  PARSE_ERROR: { title: 'The file content is not valid', severity: 'error', actions: [A.copy] },
   ENCODING_LOSSY: {
     title: 'Some characters cannot be written',
     message: "The file's text encoding cannot hold some of its characters, so it was not written. Remove those characters, then try again.",
     severity: 'warning',
-    actions: [A.dismiss],
+    actions: [A.dismiss, A.copy],
   },
   RPC_CLOSED: {
     title: 'A background process stopped',
@@ -338,14 +342,17 @@ export function describeError(err: unknown): ErrorGuide {
 
 /**
  * Fills in the commands a `copy-commands` action copies when they depend on the error: the folder git does not trust
- * (`details.safeDirectory`, from git's own message). An action whose commands are still unknown is left out.
+ * (`details.safeDirectory`, from git's own message). An action whose commands are still unknown is left out, and so is
+ * one for a folder whose name a terminal would read as more than text: in double quotes, bash, zsh and PowerShell still
+ * expand `$` and backticks, bash `!` and cmd `%` (git's own `%(prefix)/` for network shares aside; such a name may
+ * come from another user, which is the dubious-ownership case).
  */
 function guidedCommands(actions: readonly GuidedAction[], e: AppErrorView): GuidedAction[] {
   const folder = e.details?.['safeDirectory'];
   return actions.flatMap((a) => {
     if (a.id !== 'copy-commands' || a.commands !== undefined) return [a];
-    return e.code === 'DUBIOUS_OWNERSHIP' && typeof folder === 'string' && folder !== ''
-      ? [{ ...a, commands: `git config --global --add safe.directory "${folder.replaceAll('"', '\\"')}"` }]
+    return e.code === 'DUBIOUS_OWNERSHIP' && typeof folder === 'string' && folder !== '' && !/["$`!%\r\n]/.test(folder.replace(/^%\(prefix\)/, ''))
+      ? [{ ...a, commands: `git config --global --add safe.directory "${folder}"` }]
       : [];
   });
 }
