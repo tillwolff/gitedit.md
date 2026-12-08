@@ -49,9 +49,14 @@ How to keep it (CLAUDE.md "Release notes"):
 - Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
   are, instead of outlining the whole block.
 
+- Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
+  `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
+
 ### Fixed
 
 - Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
+- If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
+  themselves: what you type is still saved and changes to your files show up, without reloading the window.
 
 ## 0.14.0 (2026-12-07)
 

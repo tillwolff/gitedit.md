@@ -3,7 +3,7 @@ import { createEditor, type EditorController, type EditorMode, type EditorPositi
 import { useObservable, useServices } from '../../../services/context';
 import { takeFocusOnOpen, type PageModeViewProps, type PagePosition } from '../../../shell/pageModes';
 import { followRenderedLink } from '../../../components/Rendered';
-import { createPageEditorHost, whenMathLoaded } from './editorHost';
+import { createPageEditorHost, onMathFallback, whenMathLoaded } from './editorHost';
 import { openDiagramEditor, takeDiagramInserts, useDiagramStore } from '../../../overlays/diagramStore';
 import {
   adoptController,
@@ -221,6 +221,25 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     );
     return () => {
       live = false;
+    };
+  }, [editor]);
+
+  // A formula KaTeX rejects renders with MathJax in the background (F26): show its picture once it is there.
+  useEffect(() => {
+    if (!editor) return;
+    let frame = 0;
+    const off = onMathFallback(() => {
+      // Several formulas often finish together (a page opened): render once per frame.
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          editor.refreshMath();
+        });
+      }
+    });
+    return () => {
+      off();
+      if (frame) cancelAnimationFrame(frame);
     };
   }, [editor]);
 

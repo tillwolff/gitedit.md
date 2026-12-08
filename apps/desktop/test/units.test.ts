@@ -26,6 +26,7 @@ async function shellPath(): Promise<string> {
 import { HOST_SCHEMA, validateHostCall } from '../src/host/validate';
 import { askpassInvocation, runAskpassClient } from '../src/main/askpass-client';
 import { createRepositoryFolderGrants } from '../src/main/folder-grants';
+import { createRestartBudget, HOST_RESTART_LIMIT, HOST_RESTART_WINDOW_MS, inChunks } from '../src/main/host-restart';
 import { createRecentRepositoryStore } from '../src/main/recent';
 import {
   APP_ID,
@@ -43,6 +44,27 @@ import { tempDir } from './helpers';
 /** What installer.nsh adds to electron-builder's finish page for the privacy policy (the update check, D-35). */
 const PRIVACY_LINES =
   /\n\s*Function (OpenPrivacyPolicy|FinishPageShow)\n[\s\S]*?FunctionEnd|\n\s*!define (MUI_FINISHPAGE_TEXT|MUI_FINISHPAGE_TEXT_LARGE|MUI_FINISHPAGE_LINK|MUI_FINISHPAGE_LINK_LOCATION|MUI_PAGE_CUSTOMFUNCTION_SHOW)\b[^\n]*/g;
+
+describe('restarting the host after a crash (B3)', () => {
+  it('allows a few restarts a minute, then stops until the oldest is a minute old', () => {
+    let now = 1_000_000;
+    const budget = createRestartBudget({ now: () => now });
+    for (let i = 0; i < HOST_RESTART_LIMIT; i++) {
+      expect(budget.take()).toBe(true);
+      now += 1000;
+    }
+    expect(budget.take()).toBe(false);
+    now += HOST_RESTART_WINDOW_MS - HOST_RESTART_LIMIT * 1000;
+    // The first restart is a minute old now: one more.
+    expect(budget.take()).toBe(true);
+    expect(budget.take()).toBe(false);
+  });
+
+  it('splits the grants handed to a restarted host into calls the host takes', () => {
+    expect(inChunks([], 2)).toEqual([]);
+    expect(inChunks([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+  });
+});
 
 describe('validateHostCall (schema-validated IPC, NFR-07)', () => {
   it('accepts well-formed calls, including omitted optional arguments', () => {
@@ -351,6 +373,29 @@ describe('repository folder grants (main, NFR-07)', () => {
     expect(await t.grants.confirm(repo, 'open', t.ask)).toBe(true);
     expect(t.asked).toEqual([]);
     expect(t.granted).toEqual([resolve(repo, 'sub'), repo]);
+  });
+
+  it('grants every folder again in a restarted host (B3)', async () => {
+    const t = setup();
+    await t.grants.regrant();
+    // Nothing granted yet: the new host is not asked.
+    expect(t.granted).toEqual([]);
+    await t.grants.grant([resolve(repo, 'sub')]);
+    t.state.answer = true;
+    const other = resolve('/home/a/notes');
+    expect(await t.grants.confirm(other, 'open', t.ask)).toBe(true);
+    t.granted.length = 0;
+    await t.grants.regrant();
+    expect(t.granted).toEqual([resolve(repo, 'sub'), other]);
+  });
+
+  it('grants them again in parts the host takes (at most 100 a call, B3)', async () => {
+    const calls: number[] = [];
+    const grants = createRepositoryFolderGrants({ allowInHost: async (paths) => (calls.push(paths.length), []), recent: { list: async () => [] } });
+    await grants.grant(Array.from({ length: 150 }, (_, i) => resolve(`/r/repo-${i}`)));
+    calls.length = 0;
+    await grants.regrant();
+    expect(calls).toEqual([100, 50]);
   });
 
   it('asks about any other path; declining grants nothing, allowing grants and trusts it', async () => {

@@ -259,9 +259,10 @@ const GUIDES: Partial<Record<ErrorCode, GuideSpec>> = {
   RPC_TIMEOUT: { title: 'The app did not answer in time', severity: 'warning', actions: [A.retry, A.copy] },
   RPC_CLOSED: {
     title: 'A background process stopped',
-    message: 'Reload the window to reconnect.',
+    // B3: the desktop app starts its host process again and the window reconnects; what ran at that moment failed.
+    message: 'GitEdit.md starts it again on its own. Try again in a moment; if it keeps failing, reload the window.',
     severity: 'error',
-    actions: [A.reload, A.copy],
+    actions: [A.retry, A.reload, A.copy],
   },
 };
 

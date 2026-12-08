@@ -2,15 +2,16 @@ import type { ConnectionTest, ModelInfo, ModelRequest, ModelStreamEvent, Provide
 import type { AiAccountsBackend, AiBackend, AiMcpBackend, McpBackendEvent, McpRequest, McpResponse } from '@gitedit/app/services/real';
 import { Emitter, GitEditError, isGitEditError } from '@gitedit/platform';
 import type { AiKeyStateWire, McpResponseWire } from '@gitedit/platform-electron';
-import type { HostClient, MainClient } from '@gitedit/platform-electron/renderer';
+import type { HostConnection, MainClient } from '@gitedit/platform-electron/renderer';
 
 /**
  * The desktop's AI backend (FR-AI-29, FR-AI-35, D-42): provider requests run in the host (which alone has the API keys
  * and runs the GitHub Copilot and Codex runtimes) and come back as `ai-stream` events; each key is stored by main (OS
  * keychain) and never read back; sign-ins run in the host and report progress as `ai-account` events; MCP requests of
- * the user's AI tools arrive from the host's hub as `mcp-request` events and are answered with `mcpRespond`.
+ * the user's AI tools arrive from the host's hub as `mcp-request` events and are answered with `mcpRespond`. A host
+ * restarted after a crash (B3) gets the window's last published state again, so AI tools find the window.
  */
-export function createDesktopAiBackend(host: HostClient, main: MainClient): AiBackend {
+export function createDesktopAiBackend(host: HostConnection, main: MainClient): AiBackend {
   let seq = 0;
   const keyView = (k: AiKeyStateWire) => ({ status: k.status, hint: k.hint });
 
@@ -104,9 +105,16 @@ export function createDesktopAiBackend(host: HostClient, main: MainClient): AiBa
       .finally(() => running.delete(requestId));
   });
 
+  let published: Parameters<AiMcpBackend['publish']>[0] | null = null;
+  host.onReconnect?.(() => {
+    if (published) void host.remote.mcpPublish(published).catch(() => {});
+  });
   const mcp: AiMcpBackend = {
     command: () => main.remote.mcpCommand(),
-    publish: (state) => void host.remote.mcpPublish(state).catch(() => {}),
+    publish(state) {
+      published = state;
+      void host.remote.mcpPublish(state).catch(() => {});
+    },
     events,
     answer: (id, allow) => host.remote.mcpAnswer(id, allow),
     disconnect: (client) => host.remote.mcpDisconnect(client),

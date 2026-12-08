@@ -1,5 +1,5 @@
 import { GitEditError, isGitEditError, throwIfAborted, type RelPath, type RepoId } from '@gitedit/platform';
-import { createPingHandler, createRpc, fromMessagePort, type DomPortLike, type PingResult } from '@gitedit/rpc';
+import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
 import { tryDecode } from '@gitedit/text';
 import { buildSourceMap, parse, type ParsedDocument, type SourceMap } from '@gitedit/markdown';
 import { createFileFilter, hrefOfRaw, isExternalHref, isMarkdownPath, resolveHref, type ExistsAnswer, type ResolvedConfig } from '@gitedit/workspace';
@@ -131,7 +131,8 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
   const progressEvery = o.progressIntervalMs ?? 100;
   const yieldNow = createYielder();
   let host: AppHostClient | null = o.host ?? null;
-  let hostRpcClose: (() => void) | null = null;
+  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   let repo: RepoState | null = null;
   let files: FileState = EMPTY_FILES;
   let languages: { readonly defaults: readonly string[]; readonly personal: readonly string[]; readonly enabled: boolean; readonly grammar: boolean } = {
@@ -738,14 +739,17 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
     ...createPingHandler('checks-worker'),
 
     async attachHost(port) {
-      hostRpcClose?.();
       const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(
         fromMessagePort(port as unknown as DomPortLike),
         {},
         { name: 'checks-worker->host' },
       );
-      host = rpc as unknown as AppHostClient;
-      hostRpcClose = () => rpc.close();
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      if (!hostConn) {
+        hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'checks-worker->host' });
+        host = hostConn as unknown as AppHostClient;
+      }
+      hostConn.attach(rpc);
     },
     async pingHost(payload): Promise<PingResult> {
       return requireHost().remote.ping(payload);
@@ -830,8 +834,8 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
     },
 
     dispose() {
-      hostRpcClose?.();
-      hostRpcClose = null;
+      hostConn?.close();
+      hostConn = null;
       engine.dispose();
       spellers.clear();
       const checker = grammarChecker;

@@ -94,8 +94,11 @@ function collapse(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
 }
 
-/** Text nodes that are not page text (code block headers, buttons, Mermaid captions, KaTeX's MathML copy, icons). */
-const NOT_TEXT = 'button, svg, [aria-hidden="true"], .ge-code__header, .ge-mermaid__caption, .katex-mathml, script, style';
+/**
+ * Text nodes that are not page text (code block headers, buttons, Mermaid captions, KaTeX's MathML copy, icons). A
+ * MathJax formula (F26) is a picture: its MathML without the TeX annotation stands in for the text KaTeX would show.
+ */
+const NOT_TEXT = 'button, svg, [aria-hidden="true"], .ge-code__header, .ge-mermaid__caption, .katex-mathml, .ge-mathjax__mathml annotation, script, style';
 
 /** The visible text under `root` with whitespace runs collapsed to one space, and where each character came from. */
 function flatten(root: Element): { readonly text: string; readonly at: readonly { readonly node: Text; readonly offset: number }[] } {

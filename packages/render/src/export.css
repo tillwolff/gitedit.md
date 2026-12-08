@@ -104,7 +104,8 @@ body {
   .ge-markdown img,
   .ge-markdown tr,
   .ge-export .ge-export-diagram,
-  .ge-export .katex-display {
+  .ge-export .katex-display,
+  .ge-export .ge-mathjax--display {
     break-inside: avoid;
   }
   /* Nothing scrolls on paper: long lines wrap, wide tables shrink to the sheet. */
