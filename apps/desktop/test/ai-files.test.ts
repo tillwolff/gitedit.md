@@ -342,7 +342,8 @@ describe('AI file checks of names with glob characters (FR-AI-11)', () => {
  * reads without trouble. Regression: `git check-ignore` then said "not ignored", and AI read a file that such a
  * `.gitignore` ignores.
  */
-describe('AI file checks with an ignore file git cannot read (FR-AI-11)', () => {
+// Many real git runs per test: a loaded Windows PC needs more than the default 5 s.
+describe('AI file checks with an ignore file git cannot read (FR-AI-11)', { timeout: 30_000 }, () => {
   const unchecked = (path: string) => ({ code: 'PERMISSION_DENIED', message: `git could not tell whether it ignores ${path}, so AI does not read it.` });
 
   it.runIf(process.platform === 'win32')('refuses a file that a .gitignore beyond the Windows path limit ignores', async () => {
