@@ -181,9 +181,11 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
   `conflicts()` gives the files GitEdit's own `stash apply` left unmerged (a pull's
   `autostash-conflicts`, `stashApply`'s `MERGE_CONFLICT`) the labels git wrote on their marker lines (`markerLabels`:
   `Updated upstream` / `Stashed changes`, followed by `:<path>` when the page was moved on one side), so the app tells
-  git's markers from a page's own examples. Which files those are is kept in memory next to the operation markers
-  (`StashConflictMarker`, the files' stages, dropped once nothing is unmerged); a conflict another tool left with no
-  operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so every marker line in it counts. A file both sides changed
+  git's markers from a page's own examples. Which files those are is a `StashConflictMarker` per git dir (the files'
+  stages, dropped once nothing is unmerged) in the engine's `stashConflicts` (`StashConflictRecords`): a `Map` by
+  default, a store in the host's data folder in the desktop app, so they keep their labels after a restart (B4); a
+  conflict another tool left with no operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so
+  every marker line in it counts. A file both sides changed
   that git cannot combine (an image or another binary file) keeps the pulled version, and the user's is written next
   to it as `name (mine).ext` (`PullResult.copies`), so it is not only in the stash entry; it is read from the
   conflict's "theirs" stage with the path's filters, so a file the pull moved gets its copy at the new path too.
@@ -295,8 +297,11 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [x] Delete branches open in other worktrees: `deleteBranch` `removeWorktree` / `forceWorktree` / `withUpstream`, `worktrees`, `worktreeMissing`, `worktreeMain`
 - [x] The `conflict-marker-size` attribute: `conflictMarkerSizes` (`git check-attr`, cached), `conflictMarkerSize`, `mergeTree` hunks in that length
 - [x] Bundled dugite-native fallback (Q-02, F6): `bundledGit`, `bundledGitLayout`; the desktop app ships it in `resources/git`
-- [ ] Persist `startedByGitEdit` markers and the `StashConflictMarker` record in app data (today: engine memory only;
-      after a restart the overlaps a pull left have no `markerLabels`, so every marker line in them counts)
+- [x] Keep the `StashConflictMarker` records across restarts (B4): `stashConflicts` takes a `StashConflictRecords`
+      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`).
+- [ ] Persist the `OperationMarker`s (today engine memory only). After a restart the app's own merge record
+      (`setMergeOwned`) still makes a merge or a pull's rebase GitEdit started count as `startedByGitEdit`, but the merge's
+      theirs label comes from `MERGE_MSG` (or the incoming commit's branch) instead of the marker.
 - [x] Keep a staged page staged at its new path when the pull moved it (pages, folders, new pages, moves; every pull
       strategy and a stopped pull finished or cancelled)
 - [ ] Consent flows for `safe.directory` / `git lfs install --local` (Q-19; errors are typed, the config writes are
