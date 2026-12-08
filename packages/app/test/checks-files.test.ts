@@ -20,7 +20,7 @@ describe('checksFilesView', () => {
 
   it('missing files: not there, no problems, no words', () => {
     expect(checksFilesView(missing, missing)).toEqual({
-      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [] },
+      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [], commitBlock: [] },
       dictionary: { kind: 'dictionary', path: '.gitedit/dictionary.txt', exists: false, problems: [], words: 0 },
     });
   });
@@ -63,6 +63,7 @@ describe('checksFilesView', () => {
       path: '.gitedit/checks.json',
       exists: true,
       problems: [{ message: 'The file is not readable text, so the checks use the defaults.', line: null }],
+      commitBlock: [],
     });
     expect(v.dictionary).toEqual({
       kind: 'dictionary',
@@ -74,6 +75,12 @@ describe('checksFilesView', () => {
     expect(checksFilesView({ kind: 'unreadable', message: 'Permission denied.' }, missing).config.problems).toEqual([
       { message: 'The file could not be read: Permission denied.', line: null },
     ]);
+  });
+
+  it('gives the rules whose problems stop a commit (commit.block; F32, D-55)', () => {
+    expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
+    expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);
+    expect(checksFilesView(missing, missing).config.commitBlock).toEqual([]);
   });
 
   it('views are frozen and compare by content', () => {

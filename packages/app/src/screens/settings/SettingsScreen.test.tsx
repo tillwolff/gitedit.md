@@ -522,8 +522,22 @@ describe('Settings: Checks', () => {
     await user.click(sw);
     expect(s.checks.externalLinks.get()).toBe(true);
     await waitFor(() => expect(toggle('Check links to other websites').checked).toBe(true));
-    expect(screen.getAllByText('Shared in the repository')).toHaveLength(2);
+    expect(screen.getAllByText('Shared in the repository')).toHaveLength(3);
     expect(screen.getByText('This computer')).toBeTruthy();
+  });
+
+  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (F32, D-55)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: { screen: 'settings', section: 'checks' }, mock: { startWithRepository: true } });
+    const name = 'Stop commits with a possible secret';
+    await waitFor(() => expect(toggle(name).disabled).toBe(false));
+    expect(toggle(name).checked).toBe(false);
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(true));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: ['safety'] } });
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(false));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: [] } });
   });
 
   const checksRoute: Route = { screen: 'settings', section: 'checks' };

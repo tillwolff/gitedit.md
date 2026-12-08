@@ -971,6 +971,7 @@ describe('the checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19)', () 
         path: CONFIG_PATH,
         exists: true,
         problems: [{ message: 'Expected a language tag such as "en-US" or "de-DE"; using the default.', line: 3 }],
+        commitBlock: [],
       },
       dictionary: { kind: 'dictionary', path: DICT_PATH, exists: true, problems: [], words: 3 },
     });
@@ -1285,5 +1286,62 @@ describe('pages changed on this branch (real git, design fixture)', () => {
     }
     expect(g.services.checks.state.get().lastRun?.pageCount).toBe(before + 1);
     await s.close();
+  }, 60_000);
+});
+
+describe('the summary before a commit (F32, D-55; real git)', () => {
+  let g: GitHarness;
+  beforeAll(async () => {
+    g = await createGitHarness('clean');
+  }, 120_000);
+  afterAll(async () => {
+    await g?.dispose();
+  }, 60_000);
+
+  it('checks the staged version or the page as it is, offline and outside the list; commit.block names what stops the commit', async () => {
+    const tree = await until(() => {
+      const t = g.services.workspace.tree.get();
+      if (!t) throw new Error('no tree yet');
+      return t;
+    });
+    const page = [...tree.nodes.values()]
+      .map((n) => n.pagePath)
+      .filter((p): p is string => p !== null && p.endsWith('.md'))
+      .sort()[0]!;
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const file = join(g.repo, ...page.split('/'));
+    const original = await readFile(file, 'utf8');
+    // Built from parts so the test never holds a token-shaped literal.
+    const token = ['ghp', 'R8mQ2xT7vLk4Np9sWc3Yb6Hd1Fj5Gz0Ae2Ku'].join('_');
+    // Staged with a secret, then the secret removed in the working tree only: the commit would still take it.
+    await writeFile(file, `${original}\nToken: ${token}\n`);
+    git(g.repo, ['add', '--', page]);
+    await writeFile(file, `${original}\nNo token here.\n`);
+    const before = g.services.checks.state.get();
+
+    const staged = await g.services.checks.checkCommit({ paths: [page, 'not/a/page.txt'], staged: true });
+    expect(staged.pages).toBe(1);
+    expect(staged.problems.filter((p) => p.rule === 'safety/secret').map((p) => p.page)).toEqual([page]);
+    expect(staged.problems.every((p) => p.severity === 'error' || p.severity === 'warning')).toBe(true);
+    expect(staged.blocking).toEqual([]);
+    const now = await g.services.checks.checkCommit({ paths: [page], staged: false });
+    expect(now.problems.some((p) => p.rule === 'safety/secret')).toBe(false);
+    // The Problems panel's list is left alone.
+    expect(g.services.checks.state.get()).toBe(before);
+
+    // "Stop commits with a possible secret": commit.block in checks.json, a working-tree change like the others.
+    await g.services.checks.setCommitBlock(true);
+    expect(JSON.parse(await readFile(join(g.repo, '.gitedit', 'checks.json'), 'utf8')).commit).toEqual({ block: ['safety'] });
+    const blocked = await g.services.checks.checkCommit({ paths: [page], staged: true });
+    expect(blocked.blocking.map((p) => p.rule)).toEqual(['safety/secret']);
+    await g.services.checks.setCommitBlock(false);
+    expect((await g.services.checks.checkCommit({ paths: [page], staged: true })).blocking).toEqual([]);
+
+    // A page staged as deleted, or no page at all: nothing to check.
+    expect(await g.services.checks.checkCommit({ paths: ['notes.txt'], staged: true })).toEqual({ pages: 0, problems: [], blocking: [] });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(g.services.checks.checkCommit({ paths: [page], staged: false }, controller.signal)).rejects.toMatchObject({ code: 'CANCELLED' });
   }, 60_000);
 });

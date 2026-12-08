@@ -1,0 +1,22 @@
+import { ruleMatchesKey, type Problem } from '@gitedit/checks';
+import type { CommitChecksView } from './types';
+
+/**
+ * The summary before a commit (F32, Q-49, D-55), shared by the real and the mock `ChecksService.checkCommit`: what a
+ * check of the pages a commit takes found, as the commit form shows it.
+ */
+
+/** No pages to check. */
+export const NO_COMMIT_CHECKS: CommitChecksView = Object.freeze({ pages: 0, problems: Object.freeze([]), blocking: Object.freeze([]) });
+
+/**
+ * The view of one check: errors and warnings (info problems are hints the summary leaves out), and the problems of the
+ * rules in `block` (`commit.block` of `.gitedit/checks.json`), of any severity.
+ */
+export function commitChecksView(pages: number, problems: readonly Problem[], block: readonly string[]): CommitChecksView {
+  return Object.freeze({
+    pages,
+    problems: Object.freeze(problems.filter((p) => p.severity === 'error' || p.severity === 'warning')),
+    blocking: Object.freeze(block.length === 0 ? [] : problems.filter((p) => block.some((key) => ruleMatchesKey(p.rule, key)))),
+  });
+}

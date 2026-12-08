@@ -13,7 +13,8 @@ const SHOWN_PROBLEMS = 3;
 
 /**
  * Checks (Settings board): settings of the repository that is open. "Check links to other websites" is the
- * per-repository network opt-in kept on this computer (`checks.externalLinks`, FR-CHECK-11); the repository's own
+ * per-repository network opt-in kept on this computer (`checks.externalLinks`, FR-CHECK-11); "Stop commits with a
+ * possible secret" is `commit.block` of `checks.json` (F32, D-55: `checks.setCommitBlock`); the repository's own
  * settings are files in it, shared when committed (`.gitedit/checks.json`, `.gitedit/dictionary.txt`): each row shows
  * the file (the project dictionary with its word count, `checks.json` with what the checks cannot use) and opens it in
  * the app the computer uses for it, creating a missing one first (`checks.files`, `checks.openFile`). Without a
@@ -43,8 +44,9 @@ export function ChecksSection() {
       title="Checks"
       lead={
         <>
-          For the repository that is open, <span className="ge-settings-code ge-settings-code--lead">{repo.displayName}</span>. Checks run only when you ask for
-          them. Some settings stay on this computer; the others are files in the repository, shared with everyone when you commit them.
+          For the repository that is open, <span className="ge-settings-code ge-settings-code--lead">{repo.displayName}</span>. Checks run when you ask for
+          them, and on the pages you commit. Some settings stay on this computer; the others are files in the repository, shared with everyone when you commit
+          them.
         </>
       }
     >
@@ -54,6 +56,15 @@ export function ChecksSection() {
         description="Run checks then asks each linked website whether the link still works. Off by default, and only for this repository."
         isSelected={externalLinks}
         onChange={(on) => run(services.checks.setExternalLinks(on))}
+      />
+      <SwitchRow
+        title="Stop commits with a possible secret"
+        tag={<ScopeTag scope="repository" />}
+        description="The pages you commit are checked first. When this is on, a possible secret or an unresolved conflict stops the commit until it is fixed; when it is off, the checks only warn."
+        isSelected={(files?.config.commitBlock.length ?? 0) > 0}
+        // Unknown until the file was read.
+        isDisabled={!files}
+        onChange={(on) => run(services.checks.setCommitBlock(on))}
       />
       <ChecksFileRow
         kind="config"
