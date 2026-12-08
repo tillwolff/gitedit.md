@@ -1,7 +1,7 @@
 import { GitEditError, ValueStore, isGitEditError, runTask, throwIfAborted, type Observable, type RelPath, type Task } from '@gitedit/platform';
 import { DEFAULT_ENCODING, LineIndex, applyEdits, diffToEdit, mapEncoding, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
-import { WORKTREE_REV } from '@gitedit/git';
-import { diffTextEdits } from '@gitedit/workspace';
+import { INDEX_REV, WORKTREE_REV } from '@gitedit/git';
+import { diffTextEdits, isMarkdownPath } from '@gitedit/workspace';
 import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
@@ -13,6 +13,7 @@ import {
   parseChecksConfig,
   planAutofix,
   planFix,
+  setCommitBlock,
   type ChecksConfig,
   type Fix,
   type Problem,
@@ -22,6 +23,7 @@ import { DICTIONARY_CATALOGUE, dictionaryFor } from '@gitedit/spell/catalogue';
 import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
 import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
+import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import type {
   CheckScope,
@@ -30,6 +32,8 @@ import type {
   ChecksRunInfo,
   ChecksService,
   ChecksState,
+  CommitCheckRequest,
+  CommitChecksView,
   DictionaryView,
   IgnoreScope,
   ProblemView,
@@ -1299,6 +1303,63 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     return ctx.track(task);
   };
 
+  /**
+   * The summary before a commit (F32, D-55): the pages of the request, checked by the worker like a run but offline and
+   * outside the list (`state` stays). Staged: the index versions, read here and sent as buffers; otherwise open editors
+   * win over the files, as in a run.
+   */
+  const checkCommit = async (request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView> => {
+    await ctx.ready();
+    requireRepo();
+    await started;
+    await repoLoaded;
+    const gen = repoGen;
+    throwIfAborted(signal);
+    const known = new Set(treePages());
+    const root = ctx.config.get()?.space.root ?? '';
+    // Staged: a page staged and deleted since is not in the tree any more, but the commit takes it (its staged version is
+    // read below; a path the index does not have is dropped there).
+    const isPage = (p: RelPath) => known.has(p) || sessionOf(p) !== null || (request.staged && isMarkdownPath(p) && (root === '' || p.startsWith(`${root}/`)));
+    const paths = [...new Set(request.paths)].filter(isPage).sort();
+    if (paths.length === 0) return NO_COMMIT_CHECKS;
+    const buffers: { path: RelPath; text: string }[] = [];
+    let scope = paths;
+    if (request.staged) {
+      // What the commit takes: a page staged and edited since is checked as it was staged; one staged as deleted is not.
+      const staged = await Promise.all(paths.map((p) => ws.readRevisionText(INDEX_REV, p).catch(() => null)));
+      scope = [];
+      paths.forEach((path, i) => {
+        const read = staged[i];
+        if (!read) return;
+        scope.push(path);
+        buffers.push({ path, text: read.text });
+      });
+    } else
+      for (const path of paths) {
+        const s = sessionOf(path);
+        if (s) buffers.push({ path, text: s.text });
+      }
+    if (scope.length === 0) return NO_COMMIT_CHECKS;
+    await syncRepository();
+    await syncLanguages();
+    await fileList();
+    throwIfAborted(signal);
+    if (gen !== repoGen) throw cancelled();
+    const result = await cw.run(
+      {
+        runId: ctx.nextId('checks-commit'),
+        scope: { kind: 'pages', paths: scope, label: 'branch' },
+        buffers,
+        ignored: [...ignored],
+        external: false,
+        titles: titles(),
+      },
+      signal ? { signal } : undefined,
+    );
+    if (gen !== repoGen) throw cancelled();
+    return commitChecksView(result.checked.length, result.problems, result.commitBlock);
+  };
+
   const cancel = () => {
     const running = active;
     if (!running) return;
@@ -1610,7 +1671,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
    * workspace's checked save (the file stays uncommitted; never `writeSharedSpaces`): read, change, save with the oid
    * read, or create it (`CONFLICT` when something else wrote in between: read again once).
    */
-  const editRepoFile = async (path: RelPath, change: (text: string | null) => string): Promise<string> => {
+  const editRepoFile = async (path: RelPath, change: (text: string | null) => string | null): Promise<string | null> => {
     for (let attempt = 0; ; attempt++) {
       let cur: PageFile | null;
       try {
@@ -1622,7 +1683,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       if (cur?.undecodable) throw new GitEditError('CONFIG_INVALID', `${path} is not UTF-8 text, so it cannot be changed safely.`, { details: { path } });
       const before = cur?.text ?? null;
       const next = change(before);
-      if (next === before) return next;
+      // `null`: the file stays missing.
+      if (next === before || next === null) return before;
       try {
         await ws.savePage(path, next, {
           encoding: cur ? mapEncoding(cur.encoding, diffToEdit(cur.text, next)) : DEFAULT_ENCODING,
@@ -1872,6 +1934,12 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
       await repoLoaded;
       externalLinks.set(on);
       await ctx.appData.set(networkKey(id), on);
+    },
+    checkCommit,
+    async setCommitBlock(on) {
+      await ctx.ready();
+      requireRepo();
+      await editRepoFile(CHECKS_CONFIG_PATH, (text) => setCommitBlock(text, withSafetyBlock(parseChecksConfig(text).config.commit.block, on)));
     },
     files: checksFiles,
     ...(openInShell ? { openFile: (kind: ChecksFileKind) => openChecksFile(openInShell, kind) } : {}),

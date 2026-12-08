@@ -58,18 +58,18 @@ function unreadableProblems(kind: ChecksFileKind, read: ChecksFileRead): readonl
 /**
  * The view of both files. `checks.json` problems are its diagnostics of severity `error` and `warning` (invalid JSON,
  * wrong values: the settings the checks skip); notes (comments, trailing commas, unknown keys) are not problems. The
- * word count is that of {@link parseWordList} (every section, a word once per section).
+ * word count is that of {@link parseWordList} (every section, a word once per section). `commitBlock` is `commit.block`
+ * (F32, D-55).
  */
 export function checksFilesView(config: ChecksFileRead, dictionary: ChecksFileRead): ChecksFilesView {
-  const configProblems =
-    config.kind === 'text'
-      ? parseChecksConfig(config.text)
-          .diagnostics.filter((d) => d.severity !== 'info')
-          .map((d) => problem(d.message, d.line ?? null))
-      : unreadableProblems('config', config);
+  const parsed = config.kind === 'text' ? parseChecksConfig(config.text) : null;
+  const configProblems = parsed
+    ? parsed.diagnostics.filter((d) => d.severity !== 'info').map((d) => problem(d.message, d.line ?? null))
+    : unreadableProblems('config', config);
+  const commitBlock = Object.freeze([...(parsed?.config.commit.block ?? [])]);
   const words = dictionary.kind === 'text' ? wordListSize(parseWordList(dictionary.text)) : 0;
   return Object.freeze({
-    config: fileView('config', config, configProblems),
+    config: Object.freeze({ ...fileView('config', config, configProblems), commitBlock }),
     dictionary: Object.freeze({ ...fileView('dictionary', dictionary, unreadableProblems('dictionary', dictionary)), words }),
   });
 }

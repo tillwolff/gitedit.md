@@ -672,6 +672,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       configDiagnostics: settings.diagnostics,
       unreadableFiles: settings.unreadable,
       external: externalInfo,
+      commitBlock: config.commit.block,
     };
   };
 
