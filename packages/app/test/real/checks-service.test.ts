@@ -1338,7 +1338,19 @@ describe('the summary before a commit (F32, D-55; real git)', () => {
     await g.services.checks.setCommitBlock(false);
     expect((await g.services.checks.checkCommit({ paths: [page], staged: true })).blocking).toEqual([]);
 
-    // A page staged as deleted, or no page at all: nothing to check.
+    // A new page staged with a secret and deleted on disk since: the commit takes the staged version, so it is checked.
+    const root = page.slice(0, page.indexOf('/'));
+    const gone = `${root}/staged-then-deleted.md`;
+    const goneFile = join(g.repo, ...gone.split('/'));
+    await writeFile(goneFile, `# Gone\n\nToken: ${token}\n`);
+    git(g.repo, ['add', '--', gone]);
+    const { rm } = await import('node:fs/promises');
+    await rm(goneFile);
+    const deleted = await g.services.checks.checkCommit({ paths: [gone], staged: true });
+    expect(deleted.pages).toBe(1);
+    expect(deleted.problems.map((p) => [p.page, p.rule])).toContainEqual([gone, 'safety/secret']);
+    // As it is now (Commit all), the file is gone: nothing to check. A file that is no page: nothing either.
+    expect(await g.services.checks.checkCommit({ paths: [gone], staged: false })).toEqual({ pages: 0, problems: [], blocking: [] });
     expect(await g.services.checks.checkCommit({ paths: ['notes.txt'], staged: true })).toEqual({ pages: 0, problems: [], blocking: [] });
     const controller = new AbortController();
     controller.abort();

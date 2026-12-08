@@ -25,7 +25,7 @@ import '../../ai/ai.css';
  * Above the buttons, the summary before a commit (F32, Q-49, D-55): the pages the commit takes are checked in the
  * background ("2 broken links and 1 possible secret in the pages you are committing", Show problems). It only warns,
  * unless the repository's `checks.json` lists rules in `commit.block` (Settings → Checks "Stop commits with a possible
- * secret"): their problems disable Commit. Commit waits for a check of the files as they are now.
+ * secret"): their problems disable Commit. Commit checks the files as they are now first ("Checking pages…").
  */
 export function CommitForm({ changes }: { readonly changes: ChangesView | null }) {
   const services = useServices();
@@ -65,15 +65,22 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const running = run.kind === 'running';
   const blocked = git?.operation !== null && git?.operation !== undefined;
   const checks = useCommitChecks(commitCheckRequest(changes, git?.operation), changes);
-  const stoppedByChecks = checks.state.status === 'done' && checks.state.view.blocking.length > 0;
+  // A blocking result stays in force while the same files are checked again (Commit checks them anyway).
+  const shownChecks = checks.state.status === 'done' ? checks.state.view : checks.state.status === 'checking' ? checks.state.previous : null;
+  const stoppedByChecks = (shownChecks?.blocking.length ?? 0) > 0;
   const canCommit = (staged > 0 || all) && msg.trim() !== '' && !running && !blocked && !stoppedByChecks;
 
   const commit = (push: boolean) => {
     if (!canCommit) return;
+    const repoId = services.repositories.current.get()?.id ?? null;
     setRun({ kind: 'running', push, progress: { phase: 'checks' } });
-    // The summary of the files as they are now: problems of the rules the repository blocks on stop the commit here.
-    void checks.ensure().then((view) => {
-      if (view && view.blocking.length > 0) setRun({ kind: 'idle' });
+    // The files as they are now (a page can change without a new Changes view): problems of the rules the repository
+    // blocks on stop the commit here. A check that was cancelled (the form went away, the files to commit or the
+    // repository changed) stops it too; one that failed does not (the summary only warns, D-55).
+    void checks.checkNow().then((outcome) => {
+      const stop =
+        outcome.kind === 'cancelled' || (outcome.kind === 'done' && outcome.view.blocking.length > 0) || services.repositories.current.get()?.id !== repoId;
+      if (stop) setRun((r) => (r.kind === 'running' && r.progress?.phase === 'checks' ? { kind: 'idle' } : r));
       else startCommit(push);
     });
   };

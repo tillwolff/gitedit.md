@@ -3,6 +3,7 @@ import { isGitEditError } from '@gitedit/platform';
 import { Button, Icon, IconButton } from '@gitedit/ui';
 import { RepoNotice, noticeFromError, type RepoNoticeState } from '../../dialogs/repo/RepoNotice';
 import { CHECKS_FILE_PATHS } from '../../services/checksFiles';
+import { blocksSecrets } from '../../services/commitChecks';
 import { useObservable, useServices } from '../../services/context';
 import { plural } from '../../services/format';
 import type { ChecksFileKind, ChecksFileView } from '../../services/types';
@@ -61,7 +62,7 @@ export function ChecksSection() {
         title="Stop commits with a possible secret"
         tag={<ScopeTag scope="repository" />}
         description="The pages you commit are checked first. When this is on, a possible secret or an unresolved conflict stops the commit until it is fixed; when it is off, the checks only warn."
-        isSelected={(files?.config.commitBlock.length ?? 0) > 0}
+        isSelected={blocksSecrets(files?.config.commitBlock ?? [])}
         // Unknown until the file was read.
         isDisabled={!files}
         onChange={(on) => run(services.checks.setCommitBlock(on))}

@@ -23,11 +23,14 @@ case that matters most: once committed and pushed, a key has to be rotated, not 
 - **Warn only by default.** The commit goes ahead whatever the summary says, and a check that fails does not hold it up.
 - **Blocking is a repository setting.** `commit.block` in `.gitedit/checks.json` lists rule keys (ids, prefixes such as
   `safety`, or categories); while a page the commit takes has a problem of one of them, Commit and Commit & push are
-  disabled with "Fix 1 possible secret before you commit". Settings > Checks "Stop commits with a possible secret" sets
-  it to `["safety"]` (possible secrets and unresolved conflict markers) or empties it. It lives in the repository so a
+  disabled with "Fix 1 possible secret before you commit". Settings > Checks "Stop commits with a possible secret" adds
+  `safety` (possible secrets and unresolved conflict markers) or removes the keys that cover them, and leaves other keys
+  a repository listed by hand alone. It lives in the repository so a
   team shares it; a cloned repository can only make the app stricter, never send anything anywhere.
-- **Commit waits for an up-to-date summary.** Pressing Commit uses the last result when nothing changed since, and
-  otherwise checks first ("Checking pages…"), so a secret added a moment ago still stops a blocking repository's commit.
+- **Commit checks first.** Pressing Commit always checks the files as they are now ("Checking pages…"): a page can
+  change without the Changes view noticing (same line counts), and a secret added a moment ago must still stop a
+  blocking repository's commit. A check that is cancelled (the form goes away, the files to commit or the repository
+  change) stops the commit; one that fails does not.
 
 ## Consequences
 

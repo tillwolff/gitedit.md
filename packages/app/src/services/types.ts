@@ -2211,7 +2211,8 @@ export interface ChecksFileView {
 export interface ChecksFilesView {
   /**
    * `commitBlock`: `commit.block` of `checks.json` (F32, D-55), the rules whose problems stop a commit (empty: the
-   * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it is not empty).
+   * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it covers
+   * `safety/secret`).
    */
   readonly config: ChecksFileView & { readonly commitBlock: readonly string[] };
   /** `words`: the words of the project dictionary (every language section; a word once per section). */
@@ -2220,7 +2221,10 @@ export interface ChecksFilesView {
 
 /** What the summary before a commit checks (F32, D-55): the files a commit takes. */
 export interface CommitCheckRequest {
-  /** The changed files the commit takes (Changes rows); only pages are checked, and only while they exist. */
+  /**
+   * The changed files the commit takes (Changes rows); only pages are checked (staged: also Markdown files under the
+   * docs root deleted since they were staged, whose staged version the commit takes).
+   */
   readonly paths: readonly RepoPath[];
   /**
    * `true`: their staged versions (what the commit takes when files are staged); `false`: the pages as they are now,
@@ -2350,9 +2354,10 @@ export interface ChecksService {
    */
   checkCommit(request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView>;
   /**
-   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` sets `commit.block` of
-   * `.gitedit/checks.json` to `["safety"]` (possible secrets and conflict markers), off empties it. A working-tree change
-   * of the repository like the other writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
+   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` adds `safety` (possible secrets and
+   * conflict markers) to `commit.block` of `.gitedit/checks.json` unless secrets are covered already; off removes the
+   * keys that cover either rule. Other keys of the list stay. A working-tree change of the repository like the other
+   * writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
    */
   setCommitBlock(on: boolean): Promise<void>;
 }

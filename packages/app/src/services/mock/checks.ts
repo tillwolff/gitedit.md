@@ -29,7 +29,7 @@ import {
 import { BUNDLED_LANG, DICTIONARY_CATALOGUE, createSpeller, dictionaryFor, type HunspellData, type Speller } from '@gitedit/spell';
 import type { CheckScope, ChecksFilesView, ChecksRunInfo, ChecksService, ChecksState, DictionaryView, IgnoreScope, ProblemView, UserSettings } from '../types';
 import { reanchorThrough } from '../checksAnchor';
-import { NO_COMMIT_CHECKS, commitChecksView } from '../commitChecks';
+import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
 import { dictionaryWords, mockDictionaryData, suggestWords } from './data/spelling';
@@ -1058,7 +1058,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
       host.call('checks.setCommitBlock', () => {
         requireRepo();
         const before = host.readRepoFile(CHECKS_CONFIG_PATH);
-        const next = setCommitBlock(before, on ? ['safety'] : []);
+        const next = setCommitBlock(before, withSafetyBlock(parseChecksConfig(before).config.commit.block, on));
         if (next !== null && next !== before) writeChecksFile(CHECKS_CONFIG_PATH, next);
       }),
     files: checksFiles,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKS_CONFIG_PATH, CHECKS_CONFIG_STARTER, PROJECT_DICTIONARY_PATH, PROJECT_DICTIONARY_STARTER } from '@gitedit/checks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFileRead } from '../src/services/checksFiles';
+import { blocksSecrets, withSafetyBlock } from '../src/services/commitChecks';
 
 /**
  * The checks files as Settings → Checks shows them (FR-CHECK-15, FR-CHECK-19): what exists, the project dictionary's
@@ -81,6 +82,17 @@ describe('checksFilesView', () => {
     expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
     expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);
     expect(checksFilesView(missing, missing).config.commitBlock).toEqual([]);
+  });
+
+  it('the Settings switch "Stop commits with a possible secret" adds or removes only the safety rules (F32, D-55)', () => {
+    expect(blocksSecrets(['safety'])).toBe(true);
+    expect(blocksSecrets(['safety/secret'])).toBe(true);
+    expect(blocksSecrets(['safety/conflict-marker', 'link'])).toBe(false);
+    expect(withSafetyBlock([], true)).toEqual(['safety']);
+    expect(withSafetyBlock(['link'], true)).toEqual(['link', 'safety']);
+    expect(withSafetyBlock(['safety/secret'], true)).toEqual(['safety/secret']);
+    expect(withSafetyBlock(['link', 'safety', 'safety/conflict-marker', 'safety/secret'], false)).toEqual(['link']);
+    expect(withSafetyBlock([], false)).toEqual([]);
   });
 
   it('views are frozen and compare by content', () => {

@@ -1,7 +1,7 @@
 import { GitEditError, ValueStore, isGitEditError, runTask, throwIfAborted, type Observable, type RelPath, type Task } from '@gitedit/platform';
 import { DEFAULT_ENCODING, LineIndex, applyEdits, diffToEdit, mapEncoding, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
 import { INDEX_REV, WORKTREE_REV } from '@gitedit/git';
-import { diffTextEdits } from '@gitedit/workspace';
+import { diffTextEdits, isMarkdownPath } from '@gitedit/workspace';
 import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
@@ -23,7 +23,7 @@ import { DICTIONARY_CATALOGUE, dictionaryFor } from '@gitedit/spell/catalogue';
 import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
 import { reanchorThrough } from '../checksAnchor';
-import { NO_COMMIT_CHECKS, commitChecksView } from '../commitChecks';
+import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import type {
   CheckScope,
@@ -1273,7 +1273,11 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const gen = repoGen;
     throwIfAborted(signal);
     const known = new Set(treePages());
-    const paths = [...new Set(request.paths)].filter((p) => known.has(p) || sessionOf(p) !== null).sort();
+    const root = ctx.config.get()?.space.root ?? '';
+    // Staged: a page staged and deleted since is not in the tree any more, but the commit takes it (its staged version is
+    // read below; a path the index does not have is dropped there).
+    const isPage = (p: RelPath) => known.has(p) || sessionOf(p) !== null || (request.staged && isMarkdownPath(p) && (root === '' || p.startsWith(`${root}/`)));
+    const paths = [...new Set(request.paths)].filter(isPage).sort();
     if (paths.length === 0) return NO_COMMIT_CHECKS;
     const buffers: { path: RelPath; text: string }[] = [];
     let scope = paths;
@@ -1885,7 +1889,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     async setCommitBlock(on) {
       await ctx.ready();
       requireRepo();
-      await editRepoFile(CHECKS_CONFIG_PATH, (text) => setCommitBlock(text, on ? ['safety'] : []));
+      await editRepoFile(CHECKS_CONFIG_PATH, (text) => setCommitBlock(text, withSafetyBlock(parseChecksConfig(text).config.commit.block, on)));
     },
     files: checksFiles,
     ...(openInShell ? { openFile: (kind: ChecksFileKind) => openChecksFile(openInShell, kind) } : {}),

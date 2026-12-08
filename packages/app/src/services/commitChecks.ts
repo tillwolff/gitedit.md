@@ -20,3 +20,20 @@ export function commitChecksView(pages: number, problems: readonly Problem[], bl
     blocking: Object.freeze(block.length === 0 ? [] : problems.filter((p) => block.some((key) => ruleMatchesKey(p.rule, key)))),
   });
 }
+
+/** The rules Settings → Checks "Stop commits with a possible secret" is about. */
+const SAFETY_RULES = ['safety/secret', 'safety/conflict-marker'] as const;
+
+/** Whether a `commit.block` list stops commits with a possible secret (the Settings switch is on). */
+export function blocksSecrets(block: readonly string[]): boolean {
+  return block.some((key) => ruleMatchesKey('safety/secret', key));
+}
+
+/**
+ * `commit.block` after the Settings switch: on adds `safety` (secrets and conflict markers) unless secrets are covered
+ * already; off removes the keys that cover either rule. Other keys of the list stay.
+ */
+export function withSafetyBlock(block: readonly string[], on: boolean): readonly string[] {
+  if (on) return blocksSecrets(block) ? block : [...block, 'safety'];
+  return block.filter((key) => !SAFETY_RULES.some((rule) => ruleMatchesKey(rule, key)));
+}

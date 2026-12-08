@@ -254,20 +254,51 @@ describe('the summary before a commit (F32, D-55)', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit 1 file' }).disabled).toBe(false);
   });
 
-  it('Commit waits for a check of the files as they are now, and a blocking problem found then stops it', async () => {
-    const { rerender } = mountChecks(changesOf(['docs/guides/deploy.md']));
+  it('Commit checks the files as they are now, also when the Changes view stayed the same; a blocking problem found then stops it', async () => {
+    mountChecks(changesOf(['docs/guides/deploy.md']));
     await until(() => summary()?.startsWith('Checks found') === true);
     expect(summary()).not.toContain('secret');
     await services!.checks.setCommitBlock(true);
-    // The page gets a secret; Commit is pressed as the Changes view follows, before the summary checked it again.
+    // The page gets a secret on the same line counts: the Changes view does not change (same object), so no summary
+    // check runs before Commit is pressed.
     const token = ['ghp', 'R8mQ2xT7vLk4Np9sWc3Yb6Hd1Fj5Gz0Ae2Ku'].join('_');
     services!.mock.simulateExternalChange('docs/guides/deploy.md', `# Deploy\n\nToken: ${token}\n`);
     const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
-    rerender(changesOf(['docs/guides/deploy.md']));
     await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
     const blocked = await screen.findByTestId('commit-checks-blocked');
     expect(blocked.textContent).toContain('Fix 1 possible secret before you commit');
     expect(commit).not.toHaveBeenCalled();
     expect(screen.queryByTestId('commit-done')).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit 1 file' }).disabled).toBe(true);
+  });
+
+  it('a commit whose check is cancelled (the form goes away) does not happen; one whose check fails goes ahead', async () => {
+    mountChecks(changesOf(['docs/guides/deploy.md']));
+    await until(() => summary()?.startsWith('Checks found') === true);
+    const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    // A check that only ends when it is cancelled.
+    const check = vi
+      .spyOn(services!.checks, 'checkCommit')
+      .mockImplementation(
+        (_request, signal) =>
+          new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new GitEditError('CANCELLED', 'The checks were cancelled.')))),
+      );
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Checking pages/ })).toBeTruthy();
+    cleanup();
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(commit).not.toHaveBeenCalled();
+    services!.dispose();
+    services = null;
+
+    // A check that fails does not hold the commit up (warn only).
+    mountChecks(changesOf(['docs/guides/deploy.md']));
+    const commit2 = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    vi.spyOn(services!.checks, 'checkCommit').mockRejectedValue(new GitEditError('INTERNAL', 'The checks worker stopped.'));
+    await until(() => summary()?.startsWith('The pages could not be checked') === true);
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
+    await screen.findByTestId('commit-done');
+    expect(commit2).toHaveBeenCalledTimes(1);
   });
 });
