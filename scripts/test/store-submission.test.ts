@@ -41,6 +41,13 @@ describe('submissionUpdate', () => {
     expect(update.applicationPackages.filter((p: { fileName: string }) => p.fileName === NAMES[1])).toHaveLength(1);
     expect(() => submissionUpdate(copied, [])).toThrow(/No Store packages/);
   });
+
+  it('offers the app on Windows 10/11 desktops and keeps the other device families as they were', () => {
+    // The first submission's Packages page showed "Windows 10/11 Desktop" unticked.
+    const unticked = { id: '1', allowTargetFutureDeviceFamilies: { Desktop: false, Mobile: false, Xbox: false, Holographic: false }, applicationPackages: [] };
+    expect(submissionUpdate(unticked, NAMES).allowTargetFutureDeviceFamilies).toEqual({ Desktop: true, Mobile: false, Xbox: false, Holographic: false });
+    expect(submissionUpdate({ id: '1', applicationPackages: [] }, NAMES).allowTargetFutureDeviceFamilies).toEqual({ Desktop: true });
+  });
 });
 
 describe('pendingProblem and commitOutcome', () => {
