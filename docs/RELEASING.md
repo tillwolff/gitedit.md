@@ -54,8 +54,9 @@ production release.
 ## How a beta release runs
 
 1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
-   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`) and build the Windows installer once.
-   "Ready for beta" turns green when both passed.
+   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`), build the Windows installer once and run
+   the live AI checks against real models ([Live AI checks](#live-ai-checks)). "Ready for beta" turns green when all
+   of them passed.
 2. **Merge.** Once "Ready for beta" is green, the owner merges with Merge pull request (the `beta` checks ruleset
    keeps the button disabled until then). The Beta release workflow (`beta.yml`) computes the next beta version from
    the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release
@@ -64,8 +65,9 @@ production release.
 ## How a production release runs
 
 1. **Release pull request.** The owner opens a pull request from `beta` into `stable` (title: "Release"). Release
-   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once and run the
-   release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
+   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once, run the live
+   AI checks ([Live AI checks](#live-ai-checks); not for an `increment/hotfix/*` branch, so a provider outage cannot
+   hold up a hotfix) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
    `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
    (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
@@ -99,18 +101,57 @@ then.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, and the website's smoke test (`e2e:website`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
+| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects but the timed benchmarks), `bench` (the timed benchmarks, one file at a time), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, and the website's smoke test (`e2e:website`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
 | `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
 
 The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `build-installer.mjs`,
 `release-version.mjs`, `railway-check.mjs`, shared parts in `scripts/lib/`), the workflows in `.github/workflows/`,
 the channel settings of the desktop build in `apps/desktop/scripts/release-channels.mjs`, the bucket keys and routes
 in `apps/website/nginx/download.js`.
+
+## Live AI checks
+
+The AI features depend on models that change without any change in GitEdit.md, so every beta and release pull request
+also runs `pnpm test:live-ai` against real models (`.github/workflows/live-ai.yml`, T13, NFR-13): the chat's
+scenarios over the sample repository (`apps/desktop/live-ai`: edits that quote what they replace, recovering from a
+page the user changed meanwhile, never reading `.env`, never writing outside the docs, Ask mode, instructions hidden in
+a page, paging, summarizing a long conversation, the commit message) and the Playwright project `live-ai` against the
+built app (the diagram AI flows). The job summary lists each scenario with its result, attempts, tool calls and tokens;
+a scenario passes when one of two attempts passes. One run uses the app's default Anthropic model and costs about a
+dollar.
+
+The same workflow also checks the app as users get it (T15, T16), with `scripts/packaged-app.mjs` and
+`apps/e2e/tests/live-ai/installed.spec.ts`:
+
+- **Installed on Windows:** the installer a release ships, installed silently (`/S`) for the current user and for all
+  users (Program Files), on Windows x64 and on Windows on ARM; the right architecture's `GitEdit.md.exe` must be where
+  the install puts it. Each install runs the MCP relay test (as AI tools start it) and a chat with Anthropic in the
+  installed app. One of them runs with the system proxy set (as on a company network) and checks that the chat's
+  requests went through it.
+- **Packaged for macOS and Linux** (not shipped yet): the unpacked app starts and opens a repository, and its MCP relay
+  works; on Linux also a chat with a local model (Ollama, pinned in the workflow, no key).
+
+Not automated, so checked by hand before a release that changes these areas:
+
+- **Usage limits of the plans:** GitHub Copilot and ChatGPT (Codex) at their limit show the plan's reason and when it
+  resets (an API key's limit is covered by the Anthropic Console's workspace limits).
+- **Smart App Control on:** only on a freshly installed Windows 11 (it cannot be turned on again once off): install
+  GitEdit.md, sign in to Codex and let it search the repository (its `rg.exe` is unsigned).
+- **A company proxy that inspects TLS or asks for a sign-in:** the chat works once the company's root certificate is in
+  Windows' certificate store, and a proxy sign-in shows a plain error.
+
+- **When it fails:** read the job summary. A scenario that fails twice usually means the model now reacts differently
+  to a prompt or a tool's error text: fix the prompt or the text on `develop` (and re-run by hand, below). A provider
+  outage or an empty balance shows as `auth`, `offline` or `busy` notices: re-run the job later, or top up the key.
+- **By hand:** Actions › Live AI checks › Run workflow (on `develop`), or locally with a key of your own in
+  `GITEDIT_LIVE_ANTHROPIC_API_KEY` (see `apps/desktop/live-ai/README.md`). Run it after changing a prompt or a tool
+  description, before the beta.
 
 ## Microsoft Store
 
@@ -158,6 +199,13 @@ Trusted People and install the package; uninstall it before installing from the 
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
+- **Environment `live-ai`** (for the [Live AI checks](#live-ai-checks)): no deployment branch restriction (the checks
+  run on pull requests, whose ref is not a branch) and no reviewers. Secrets: `GITEDIT_LIVE_ANTHROPIC_API_KEY`
+  (required), an Anthropic API key used only for these checks, ideally in its own Console workspace with a monthly
+  spend limit (about $20); optionally `GITEDIT_LIVE_OPENAI_API_KEY` with the variable `GITEDIT_LIVE_OPENAI_MODEL`
+  (an OpenAI model ID), which runs the same scenarios against that model too. Optional variable:
+  `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model). Without the Anthropic key the job fails, and with
+  it "Ready for beta" and "Ready to release".
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
     Release workflow can push its commit and merges, and the owner (for pull requests only).

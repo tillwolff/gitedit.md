@@ -357,7 +357,8 @@ const BETA_TEXT_PATH =
 /**
  * App icon (Logo board, D-51): the bare page in black on transparent, with ".md" and the fold line in white; `dark` is
  * the same inverted (the window icon on a dark Windows taskbar); `beta` adds GitEdit.md Beta's orange "BETA" banner
- * across the bottom of the page. The page fills 87.5 % of the icon. The orange is the icon's own, not a UI colour.
+ * across the bottom of the page. The page fills the icon edge to edge (its outline's square, 1.5 to 22.5, is the viewBox,
+ * `PAGE_BOX` in build/icons.mjs). The orange is the icon's own, not a UI colour.
  */
 export function AppIcon({
   size = 64,
@@ -377,7 +378,7 @@ export function AppIcon({
     <svg
       width={size}
       height={size}
-      viewBox="0 0 24 24"
+      viewBox="1.5 1.5 21 21"
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : 'true'}

@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM"],
     "types": ["node"]
   },
-  "include": ["src/main", "src/preload", "src/host", "src/mcp", "src/shared", "test", "*.ts"]
+  "include": ["src/main", "src/preload", "src/host", "src/mcp", "src/shared", "test", "live-ai", "*.ts"]
 }

@@ -5,6 +5,7 @@ import type { TreeNode, TreeSnapshot } from '@gitedit/workspace';
 import { useServices } from '../services/context';
 import {
   convertToLeaf,
+  copyPageAsMarkdown,
   copyRelativeLink,
   createFolderReadme,
   deleteNode,
@@ -24,6 +25,7 @@ import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
 import { isPlainDiagramPath } from '../services/diagramRendering';
 import { exportPages } from '../export/actions';
 import { pagesOfNode } from '../export/document';
+import { copyContextBundle } from '../ai/contextBundle';
 import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVersion } from './model';
 
 /**
@@ -39,7 +41,8 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …". Home, folders,
  * folder pages and asset folders offer "Find unused files" for what is below them (FR-ASSET-09). Pages and folders
  * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
- * tree order; the item says how many pages come along.
+ * tree order; the item says how many pages come along. "Copy page as Markdown" (a page alone) and "Copy pages as
+ * Markdown" (a page with pages below it, a folder with pages; FR-AI-04, F14) copy the same pages as text for an AI tool.
  */
 export function TreeContextMenu({
   node,
@@ -191,6 +194,35 @@ export function TreeContextMenu({
       Copy relative link
     </MenuItem>,
   );
+  // FR-AI-04: the page's Markdown, or the context bundle of the page or folder with every page below it (F14).
+  const labels = services.workspace.treeState.get().labels;
+  const pages = isAsset ? [] : pagesOfNode(tree, node, labels);
+  const below = node.pagePath ? pages.length - 1 : pages.length;
+  if (node.pagePath && below === 0)
+    items.push(
+      <MenuItem key="markdown" id="markdown" icon="file" onAction={() => void copyPageAsMarkdown(services, node.pagePath!, node.title)}>
+        Copy page as Markdown
+      </MenuItem>,
+    );
+  else if (pages.length)
+    items.push(
+      <MenuItem
+        key="markdown"
+        id="markdown"
+        icon="file"
+        textValue={pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
+        description={
+          node.pagePath
+            ? `This page and the ${below === 1 ? 'page' : `${below} pages`} below it, with their paths, for AI tools`
+            : below === 1
+              ? 'The page in this folder, with its path, for AI tools'
+              : `The ${below} pages in this folder, with their paths, for AI tools`
+        }
+        onAction={() => void copyContextBundle(services, { title: node.title, pages, kind: node.pagePath ? 'page' : 'folder' })}
+      >
+        {pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
+      </MenuItem>,
+    );
   sep('b');
   if (node.pagePath)
     items.push(
@@ -212,10 +244,9 @@ export function TreeContextMenu({
       </MenuItem>,
     );
   // Print and export (FR-MD-13): the page, or the folder, with every page below it.
-  const exported = !isAsset && services.system.documents ? pagesOfNode(tree, node, services.workspace.treeState.get().labels) : [];
+  const exported = services.system.documents ? pages : [];
   if (exported.length) {
     const request = { title: node.title, pages: exported };
-    const below = node.pagePath ? exported.length - 1 : exported.length;
     const description =
       below === 0
         ? undefined

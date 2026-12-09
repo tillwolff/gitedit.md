@@ -87,6 +87,7 @@ import type {
   ExportFormat,
   WindowFrameState,
   WorkspaceConfigView,
+  AccountProviderKind,
   AiAccess,
 } from '../types';
 import { appAttributions } from '../attributions';
@@ -140,7 +141,7 @@ import type { DiagramRendererLike } from '../diagramRendering';
 import type { HunspellData } from '@gitedit/spell';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
 import { createAiService } from '../ai/service';
-import { createMockAiEnvironment, type MockAiControls } from './ai';
+import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type MockClaudeState } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
 export interface MockOptions {
@@ -245,15 +246,18 @@ export interface MockOptions {
    * AI (FR-AI-08 to FR-AI-43; dev:web `?ai=1|read|off`, the gallery's AI states): `key` starts with an Anthropic API key,
    * `chat` / `mcp` the access levels of the open repository (default Off, as on a real first start), `signedIn` the
    * providers whose account is signed in and turned on (D-42), `copilotToken` GitHub Copilot on with a GitHub token
-   * instead of its sign-in.
+   * instead of its sign-in, `claude` Claude Code on this computer for the Claude plan provider, which it turns on (D-58).
    */
   readonly ai?: {
     readonly key?: boolean;
     readonly chat?: AiAccess;
     readonly mcp?: AiAccess;
     readonly wholeRepository?: boolean;
-    readonly signedIn?: readonly ('copilot' | 'codex')[];
+    readonly signedIn?: readonly AccountProviderKind[];
     readonly copilotToken?: boolean;
+    readonly claude?: MockClaudeState;
+    /** A real provider in place of the scripted model (the live AI checks, T13): {@link MockAiOptions.model}. */
+    readonly model?: MockAiModel;
   };
 }
 
@@ -509,7 +513,11 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     problemsPanel: { open: false, height: 280 },
     ai: DEFAULT_AI_SETTINGS,
   };
-  const signedIn = [...(options.ai?.signedIn ?? []), ...(options.ai?.copilotToken && !options.ai.signedIn?.includes('copilot') ? (['copilot'] as const) : [])];
+  const signedIn = [
+    ...(options.ai?.signedIn ?? []),
+    ...(options.ai?.copilotToken && !options.ai.signedIn?.includes('copilot') ? (['copilot'] as const) : []),
+    ...(options.ai?.claude && !options.ai.signedIn?.includes('claude') ? (['claude'] as const) : []),
+  ];
   const settings = new ValueStore<UserSettings>(
     signedIn.length
       ? {
@@ -1972,7 +1980,13 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         refreshChanges();
       },
     },
-    { key: options.ai?.key === true, signedIn: options.ai?.signedIn ?? [], copilotToken: options.ai?.copilotToken === true },
+    {
+      key: options.ai?.key === true,
+      signedIn: options.ai?.signedIn ?? [],
+      copilotToken: options.ai?.copilotToken === true,
+      ...(options.ai?.claude ? { claude: options.ai.claude } : {}),
+      ...(options.ai?.model ? { model: options.ai.model } : {}),
+    },
   );
   if (options.ai?.chat || options.ai?.mcp)
     void mockAi.env.store.set(`repo/${MOCK_REPO.id}/ai`, {
