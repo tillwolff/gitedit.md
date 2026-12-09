@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "e2e": "playwright test",
+    "e2e": "playwright test --project=web --project=electron",
     "e2e:web": "playwright test --project=web",
     "e2e:electron": "playwright test --project=electron",
     "e2e:website": "playwright test -c website.config.ts"
