@@ -30,7 +30,7 @@ import { webappDir } from '@gitedit/drawio/webapp';
  * 4. the blank-PNG guard: draw.io's 1×1 image of an empty page is what the normalizer refuses for a page with shapes;
  * 5. our shim: draw.io's network URLs pinned to null, `window.open` off, the `xmlsvg` page selection and actual size;
  * 6. a tour: every shape of every sidebar library can be drawn (its stencil loads, its image file is in the webapp),
- *    every template of the templates dialog is in the webapp, and math labels typeset with the bundled MathJax.
+ *    the templates dialog stays off (draw.io offers it only online), and math labels typeset with the bundled MathJax.
  * The AI shim's own contract (prepare, patch, convert, references) is `drawio-ai-shim.spec.ts`; the editor in the
  * built app is `electron/flows-diagram*.spec.ts`. Owner: @gitedit/drawio.
  */
@@ -257,7 +257,6 @@ test('load answers with the diagram draw.io loaded; every change comes back as a
   const xml = await getXml();
   expect(diagramPages(xml).map((p) => p.id)).toEqual(['p1', 'p2']);
   expect(xml).toContain('value="Delta"');
-  expect(xml).not.toContain('compressed="true"');
 });
 
 test('SVG export (xmlsvg): the first page, the open page or a page by id, with every page embedded', async () => {

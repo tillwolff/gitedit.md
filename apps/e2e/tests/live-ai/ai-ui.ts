@@ -29,8 +29,8 @@ const env = (name: string) => process.env[name]?.trim() ?? '';
  * - Anthropic: `GITEDIT_LIVE_ANTHROPIC_API_KEY`; `GITEDIT_LIVE_ANTHROPIC_MODEL`, a model id (default the app's own
  *   default, `DEFAULT_ANTHROPIC_MODEL`: what users get).
  * - OpenAI-compatible: `GITEDIT_LIVE_OPENAI_API_KEY` and/or `GITEDIT_LIVE_OPENAI_ENDPOINT` (default
- *   `https://api.openai.com/v1`; a local server such as Ollama needs no key); `GITEDIT_LIVE_OPENAI_MODEL`, a model id
- *   (default the first one the server lists).
+ *   `https://api.openai.com/v1`; a local server such as Ollama needs no key), with `GITEDIT_LIVE_OPENAI_MODEL`, a model
+ *   id (required: without it the provider does not run).
  * Never plain `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`: a developer's own key is not used by accident.
  */
 export function liveProviders(): readonly LiveProvider[] {
@@ -42,13 +42,14 @@ export function liveProviders(): readonly LiveProvider[] {
       key: env('GITEDIT_LIVE_ANTHROPIC_API_KEY'),
       model: env('GITEDIT_LIVE_ANTHROPIC_MODEL') || DEFAULT_ANTHROPIC_MODEL,
     });
-  if (env('GITEDIT_LIVE_OPENAI_API_KEY') || env('GITEDIT_LIVE_OPENAI_ENDPOINT'))
+  // Only with a model named: the first one a server lists may not be a chat model (OpenAI lists embeddings too).
+  if ((env('GITEDIT_LIVE_OPENAI_API_KEY') || env('GITEDIT_LIVE_OPENAI_ENDPOINT')) && env('GITEDIT_LIVE_OPENAI_MODEL'))
     out.push({
       kind: 'openai',
       label: 'OpenAI-compatible',
       key: env('GITEDIT_LIVE_OPENAI_API_KEY'),
       endpoint: env('GITEDIT_LIVE_OPENAI_ENDPOINT') || 'https://api.openai.com/v1',
-      model: env('GITEDIT_LIVE_OPENAI_MODEL') || null,
+      model: env('GITEDIT_LIVE_OPENAI_MODEL'),
     });
   return out;
 }
@@ -101,15 +102,20 @@ interface Services {
 type Globals = Record<string, { readonly services: Services } | undefined>;
 
 /**
- * Turns the provider on with its key (and endpoint), lets the chat edit the open repository ({@link allowChatEdits}),
+ * Turns the provider on with its key (and endpoint) and a token budget of 1,000,000 per request, lets the chat edit the open repository ({@link allowChatEdits}),
  * waits until the chat is ready with the provider's models listed, and makes the chosen model the chat's. Needs an open
- * repository. Returns the model.
+ * repository. The model is also made the default one, so conversations started later ({@link newChat}) use it too.
+ * Returns the model.
  */
 export async function setUpProvider(page: Page, p: LiveProvider): Promise<{ readonly ref: ModelRef; readonly name: string }> {
   await page.evaluate(async (o) => {
     const { ai, settings } = (globalThis as unknown as Globals)['__gitedit']!.services;
     const cur = settings.value.get().ai;
-    await settings.update({ ai: { ...cur, providers: { ...cur.providers, [o.kind]: true }, ...(o.endpoint ? { endpoint: o.endpoint } : {}) } });
+    // A request with several tool turns resends the tools' descriptions (draw.io's XML rules) each turn: the default
+    // budget of 200,000 tokens per request could stop it. Still a cap, so a looping model can not run up the bill.
+    await settings.update({
+      ai: { ...cur, providers: { ...cur.providers, [o.kind]: true }, tokenBudget: 1_000_000, ...(o.endpoint ? { endpoint: o.endpoint } : {}) },
+    });
     if (o.key) await ai.setApiKey(o.kind, o.key, o.endpoint ? { endpoint: o.endpoint } : undefined);
   }, p);
   // The chat is `off` until the repository allows it, whatever the provider.
@@ -125,7 +131,12 @@ export async function setUpProvider(page: Page, p: LiveProvider): Promise<{ read
   );
   const model = models.find((m) => m.ref.provider === p.kind && (p.model === null || m.ref.id === p.model));
   expect(model, `the model ${p.model ?? `of ${p.label}`} among ${models.map((m) => m.ref.id).join(', ')}`).toBeTruthy();
-  await page.evaluate((ref) => (globalThis as unknown as Globals)['__gitedit']!.services.ai.setChatModel(ref), model!.ref);
+  // The chat's model and the default model, which every new conversation starts with (Settings > AI).
+  await page.evaluate(async (ref) => {
+    const { ai, settings } = (globalThis as unknown as Globals)['__gitedit']!.services;
+    await settings.update({ ai: { ...settings.value.get().ai, model: ref } });
+    ai.setChatModel(ref);
+  }, model!.ref);
   return model!;
 }
 
