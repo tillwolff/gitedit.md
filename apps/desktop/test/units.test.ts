@@ -636,9 +636,10 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     const beta = builderConfig('beta', '0.11.0-beta.2', '0.10.1');
     expect(beta.win).toEqual({ icon: 'build/beta/icon.ico' });
     expect(beta.mac).toEqual({ icon: 'build/beta/icon.icns' });
-    expect(beta.linux).toEqual({ icon: 'build/beta/icons' });
+    expect(beta.linux).toEqual({ icon: 'build/beta/icons', executableName: 'gitedit-md-beta' });
     const yml = await readFile(new URL('../electron-builder.yml', import.meta.url), 'utf8');
     for (const icon of ['build/icon.ico', 'build/icon.icns', 'build/icons']) expect(yml).toContain(`icon: ${icon}\n`);
+    expect(yml).toContain('executableName: gitedit-md\n');
     // Every file the production build uses has a beta twin that differs from it (the colours).
     const files = ['icon.ico', 'icon.icns', 'icon.png', 'icon.svg', ...[16, 32, 48, 64, 128, 256, 512, 1024].map((n) => `icons/${n}x${n}.png`)];
     for (const file of files) {

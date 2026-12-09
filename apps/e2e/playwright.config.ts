@@ -13,7 +13,8 @@ if (process.env['GITEDIT_E2E_SHOW'] !== '1') process.env['GITEDIT_TEST_HIDDEN_WI
  * - `live-ai`: the built desktop app against real AI models (`tests/live-ai/`, T14): skipped unless a provider's
  *   `GITEDIT_LIVE_*` variables are set. It runs only when named (`--project=live-ai`): `pnpm e2e`, `pnpm test:all` and
  *   the test workflow name `web` and `electron`, so a key in the environment never makes them call a model (and cost
- *   money). Meant for the live AI checks (G11).
+ *   money). The live AI checks run it (G11), and `installed.spec.ts` against an installed or packaged app
+ *   (`GITEDIT_PACKAGED_APP`, T15, T16).
  * The website has its own config and suite: `website.config.ts` (`pnpm e2e:website`, with axe checks).
  * Later: electron-{win,mac,linux} on CI, firefox/webkit for the web shell, axe checks of the app, performance budgets.
  */
@@ -31,10 +32,13 @@ export default defineConfig({
     // Real models answer slowly and cost money: one app at a time.
     { name: 'live-ai', testDir: 'tests/live-ai', workers: 1 },
   ],
-  webServer: {
-    command: 'pnpm --filter @gitedit/app dev:web',
-    url: `http://127.0.0.1:${PORT}`,
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  // Not for an installed or packaged app (`installed.spec.ts`), which needs no dev server.
+  webServer: process.env['GITEDIT_PACKAGED_APP']
+    ? []
+    : {
+        command: 'pnpm --filter @gitedit/app dev:web',
+        url: `http://127.0.0.1:${PORT}`,
+        reuseExistingServer: true,
+        timeout: 120_000,
+      },
 });
