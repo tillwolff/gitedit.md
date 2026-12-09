@@ -119,6 +119,12 @@ How to keep it (CLAUDE.md "Release notes"):
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
 
+## 0.15.1 (2026-12-09)
+
+### Fixed
+
+- GitEdit.md 0.15.0 did not reach the Microsoft Store by itself: this version does.
+
 ## 0.15.0 (2026-12-09)
 
 ### Improved
