@@ -338,6 +338,7 @@ export class CliRepo implements Repo {
   readonly #cat: CatFileReader;
   readonly #changes = new Emitter<RepoChange>();
   readonly #lockWaiters = new Set<() => void>();
+  #lockReleases = 0;
   #tracker: RepoChangeTracker | null = null;
   #watch: Promise<Disposable> | null = null;
   #disposed = false;
@@ -353,6 +354,11 @@ export class CliRepo implements Repo {
       () => this.#exec.spawn(['cat-file', '--batch-command', '--buffer'], { cwd: this.location.root }),
       d.catFileIdleMs !== undefined ? { idleMs: d.catFileIdleMs } : {},
     );
+  }
+
+  /** How many times a lock file disappeared (fed by {@link ingestGitDirEvents}); a retry checks it before waiting. */
+  get lockReleases(): number {
+    return this.#lockReleases;
   }
 
   /** Resolves when a lock file disappears (fed by {@link ingestGitDirEvents}); used to retry early. */
@@ -680,6 +686,7 @@ export class CliRepo implements Repo {
   }
 
   #wakeLockWaiters(): void {
+    this.#lockReleases++;
     const waiters = [...this.#lockWaiters];
     this.#lockWaiters.clear();
     for (const w of waiters) w();
