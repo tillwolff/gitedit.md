@@ -287,6 +287,7 @@ textarea.ge-ed-picker__input{height:auto;padding:8px 10px;font-family:var(--ge-f
 /* the app's selection actions (Agent, FR-AI-32; AiAskSelection board) */
 .ge-ed-tb__extra{display:contents}
 .ge-ed-tb__extra[hidden]{display:none}
+.ge-ed-toolbar[data-kind="actions"] .ge-ed-tb__extra > .ge-ed-tb__sep{display:none}
 .ge-ed-tb__btn.ge-ed-tb__action{gap:6px;padding:0 9px 0 8px;font-size:13px;font-weight:500}
 
 /* AI change marks (FR-AI-27; AiChat, AiSourceMarks boards): a 3px purple bar left of each changed block; the 14px

@@ -23,6 +23,10 @@ export interface SourceHooks {
   onUpdate(): void;
   openFind(replace: boolean): void;
   onFocusChange(focused: boolean): void;
+  /** Alt-F10: focus the selection toolbar (its app actions, FR-AI-32); `false` when there is none. */
+  focusToolbar(): boolean;
+  /** Esc: hide the selection toolbar; `false` when it does not show. */
+  escapeToolbar(): boolean;
 }
 
 /** CodeMirror default keys minus Mod-/ (the global "Markdown source" toggle) and Mod-Enter. */
@@ -94,7 +98,8 @@ export class Source {
       { key: 'F8', run: () => ctx.problemKey('next') },
       { key: 'Shift-F8', run: () => ctx.problemKey('previous') },
       { key: 'Mod-.', run: () => ctx.problemKey('open'), preventDefault: true },
-      { key: 'Escape', run: () => ctx.problemKey('close') },
+      { key: 'Escape', run: () => ctx.problemKey('close') || hooks.escapeToolbar() },
+      { key: 'Alt-F10', run: () => hooks.focusToolbar(), preventDefault: true },
     ];
     const extensions: Extension[] = [
       lineNumbers(),
