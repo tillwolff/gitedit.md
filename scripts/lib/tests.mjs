@@ -40,7 +40,8 @@ export const SUITES = [
     name: 'e2e',
     steps: [
       { label: 'e2e build', phase: 'checks', args: ['--filter', '@gitedit/desktop', 'build'] },
-      { phase: 'tests', lane: 'app', args: PLAYWRIGHT, workers: 'app', ports: ['GITEDIT_WEB_PORT'] },
+      // Not the live-ai project: it calls real models (and costs money) whenever a GITEDIT_LIVE_* key is in the environment.
+      { phase: 'tests', lane: 'app', args: [...PLAYWRIGHT, '--project=web', '--project=electron'], workers: 'app', ports: ['GITEDIT_WEB_PORT'] },
     ],
   },
   { name: 'e2e:ui', steps: [{ phase: 'tests', lane: 'pages', args: ['--filter', '@gitedit/ui', 'e2e'], workers: 'pages', ports: ['GITEDIT_WEB_PORT'] }] },

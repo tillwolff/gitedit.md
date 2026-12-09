@@ -1,6 +1,7 @@
 import { NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
 import { isInTable } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
+import type { EditorView as SourceView } from '@codemirror/view';
 import { NODE } from '@gitedit/md-bridge';
 import type { BlockType, EditorCommand, EditorMode, EditorSelectionAction, FindController, MarkType, SlashItem, TableOp } from '../types';
 import { activeMarks, blockTypeAt, linkAt, topLevelAt } from './commands';
@@ -21,6 +22,8 @@ export interface ChromeHost {
   readonly ctx: EditorContext;
   mode(): EditorMode;
   view(): EditorView | null;
+  /** Source mode's CodeMirror view while Source mode shows (the selection toolbar's app actions, FR-AI-32). */
+  sourceView(): SourceView | null;
   exec(command: EditorCommand): boolean;
   readonly find: FindController;
   chooseSlash(item: SlashItem): void;
@@ -49,7 +52,7 @@ function labelOfBlockType(t: BlockType | null): string {
 /** Roving tabindex over the buttons of a toolbar (← → Home End). */
 function roving(el: HTMLElement, onEscape: () => void): void {
   el.addEventListener('keydown', (e) => {
-    const items = Array.from(el.querySelectorAll<HTMLElement>('button:not([disabled]), select'));
+    const items = Array.from(el.querySelectorAll<HTMLElement>('button:not([disabled]):not([hidden]), select'));
     const i = items.indexOf(document.activeElement as HTMLElement);
     let next = -1;
     if (e.key === 'ArrowRight') next = (i + 1) % items.length;
@@ -226,7 +229,11 @@ export class Chrome {
   readonly #tbLink: HTMLButtonElement;
   /** The app's buttons after the formatting ones (Agent, FR-AI-32). */
   readonly #tbExtra: HTMLElement;
+  /** The formatting part (WYSIWYG only): Source mode's toolbar holds the app's buttons alone. */
+  readonly #tbFormatting: readonly HTMLElement[];
   #toolbarSuppressed = false;
+  /** Source mode's last selection (`from:to`): Esc hides the toolbar until it changes. */
+  #sourceSel = '';
   // Block handle
   readonly #handle: HTMLElement;
   #handleBlock: { index: number; pos: number } | null = null;
@@ -290,20 +297,25 @@ export class Chrome {
       onPress: () => this.openLinkPicker(),
     });
     this.#tbExtra = h('span', { class: 'ge-ed-tb__extra', hidden: true });
-    this.#toolbar = h(
-      'div',
-      { class: 'ge-ed-toolbar', role: 'toolbar', 'aria-label': 'Text formatting', hidden: true },
-      this.#tbType,
+    this.#tbFormatting = [
       h('span', { class: 'ge-ed-tb__sep', 'aria-hidden': 'true' }),
       this.#tbMarks.bold,
       this.#tbMarks.italic,
       this.#tbMarks.strike,
       this.#tbMarks.code,
       this.#tbLink,
+    ];
+    this.#toolbar = h(
+      'div',
+      { class: 'ge-ed-toolbar', role: 'toolbar', 'aria-label': 'Text formatting', hidden: true },
+      this.#tbType,
+      ...this.#tbFormatting,
       this.#tbExtra,
     );
     roving(this.#toolbar, () => this.#returnFocus());
     this.#layer.append(this.#toolbar);
+    // Source mode's toolbar follows its selection while CodeMirror scrolls (the WYSIWYG one moves on its updates).
+    this.#root.addEventListener('scroll', this.#onScroll, true);
 
     // ---------------------------------------------------------------- block handle (Edit.md §2.3 a)
     const plus = h(
@@ -524,7 +536,13 @@ export class Chrome {
     const t = this.#toolbar.getBoundingClientRect();
     let rect = { left: t.left, top: t.top, right: t.right, bottom: t.bottom };
     const view = this.host.view();
-    if (view) {
+    const src = this.host.sourceView();
+    if (src) {
+      const sel = src.state.selection.main;
+      const a = src.coordsAtPos(sel.from, 1);
+      const b = src.coordsAtPos(sel.to, -1);
+      if (a && b) rect = { left: Math.min(a.left, b.left), top: a.top, right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
+    } else if (view) {
       try {
         const a = view.coordsAtPos(view.state.selection.from, 1);
         const b = view.coordsAtPos(view.state.selection.to, -1);
@@ -554,13 +572,16 @@ export class Chrome {
   #layout(): void {
     const view = this.host.view();
     if (!view || this.host.mode() !== 'wysiwyg') {
-      this.#toolbar.hidden = true;
       this.#handle.hidden = true;
       this.#slash.hidden = true;
       this.#table.hidden = true;
+      const src = this.host.sourceView();
+      if (src && this.host.mode() === 'source') this.#layoutSourceToolbar(src);
+      else this.#toolbar.hidden = true;
       return;
     }
     const state = view.state;
+    this.#toolbarKind('formatting');
     this.#layoutToolbar(view, state);
     this.#layoutHandle(view, state);
     this.#layoutSlash(view);
@@ -613,6 +634,57 @@ export class Chrome {
     this.#toolbar.style.left = `${clamp(s.left - 22, 4, Math.max(4, rootW - w - 4))}px`;
     this.#toolbar.style.top = `${top}px`;
   }
+
+  /** WYSIWYG's toolbar formats and ends with the app's buttons; Source mode's holds the app's buttons alone. */
+  #toolbarKind(kind: 'formatting' | 'actions'): void {
+    const actions = kind === 'actions';
+    if (this.#toolbar.dataset['kind'] === kind) return;
+    this.#toolbar.dataset['kind'] = kind;
+    this.#toolbar.setAttribute('aria-label', actions ? 'Selection' : 'Text formatting');
+    if (actions) this.#tbType.hidden = true;
+    for (const el of this.#tbFormatting) el.hidden = actions;
+  }
+
+  /**
+   * Source mode (FR-AI-32): the app's buttons (Agent) over a non-empty selection while the source has the focus, like
+   * WYSIWYG's toolbar: above the selection's start, below its end when there is no room above; hidden while the
+   * selection is scrolled out of view, and after Esc until the selection changes.
+   */
+  #layoutSourceToolbar(view: SourceView): void {
+    this.#toolbarKind('actions');
+    const sel = view.state.selection.main;
+    const key = `${sel.from}:${sel.to}`;
+    if (key !== this.#sourceSel) {
+      this.#sourceSel = key;
+      this.#toolbarSuppressed = false;
+    }
+    const focused = view.hasFocus || this.#toolbar.contains(document.activeElement);
+    const show = !this.#toolbarSuppressed && focused && !this.#ctx.readOnly() && !sel.empty && !this.#tbExtra.hidden;
+    const start = show ? view.coordsAtPos(sel.from, 1) : null;
+    const end = show ? view.coordsAtPos(sel.to, -1) : null;
+    const box = view.scrollDOM.getBoundingClientRect();
+    const visible = (r: Rect | null) => !!r && r.bottom > box.top && r.top < box.bottom;
+    if (!show || !start || !end || (!visible(start) && !visible(end))) {
+      if (!this.#toolbar.contains(document.activeElement)) this.#toolbar.hidden = true;
+      return;
+    }
+    this.#toolbar.hidden = false;
+    const s = this.#rel(start);
+    const w = this.#toolbar.offsetWidth || 96;
+    const hgt = this.#toolbar.offsetHeight || 36;
+    const rootW = this.#root.clientWidth;
+    const pane = this.#rel(box);
+    let top = s.top - hgt - 8;
+    if (top < pane.top + 4) top = this.#rel(end).bottom + 8;
+    // A selection taller than the pane: keep the toolbar inside it (Alt-F10 must focus something visible).
+    top = clamp(top, pane.top + 4, Math.max(pane.top + 4, pane.bottom - hgt - 4));
+    this.#toolbar.style.left = `${clamp(s.left - 22, 4, Math.max(4, rootW - w - 4))}px`;
+    this.#toolbar.style.top = `${top}px`;
+  }
+
+  readonly #onScroll = (): void => {
+    if (this.host.mode() === 'source' && !this.#tbExtra.hidden) this.update();
+  };
 
   #layoutHandle(view: EditorView, state: EditorState): void {
     if (this.#ctx.readOnly() || (!view.hasFocus() && this.#hoverIndex === null && !this.#handle.contains(document.activeElement) && !this.#menu.isOpen)) {
@@ -784,15 +856,31 @@ export class Chrome {
     this.#toolbarSuppressed = false;
   }
 
+  /** A mode switch: Esc's hiding was for the other view's selection. */
+  onModeChange(): void {
+    this.#toolbarSuppressed = false;
+    this.#sourceSel = '';
+  }
+
   /** Esc hides the toolbar until the selection changes. */
   suppressToolbar(): void {
     this.#toolbarSuppressed = true;
     this.#toolbar.hidden = true;
   }
 
+  /** Source mode's Esc: hides the toolbar if it shows (`true`), else leaves Esc to others. */
+  escapeSourceToolbar(): boolean {
+    this.layoutNow();
+    if (this.#toolbar.hidden) return false;
+    this.suppressToolbar();
+    return true;
+  }
+
   /** Alt-F10: focus the selection toolbar, else the table toolbar, else the block handle (FR-EDIT-18). */
   focusToolbar(): void {
     this.layoutNow();
+    // Source mode has the selection toolbar only (its app actions, FR-AI-32).
+    if (this.host.mode() === 'source' && this.#toolbar.hidden) return;
     const target = !this.#toolbar.hidden ? this.#toolbar : !this.#table.hidden ? this.#table : this.#handle;
     if (target === this.#handle) {
       this.#hoverIndex = null;
@@ -806,7 +894,9 @@ export class Chrome {
 
   #returnFocus(): void {
     this.#menu.close();
-    this.host.view()?.focus();
+    const src = this.host.sourceView();
+    if (src) src.focus();
+    else this.host.view()?.focus();
   }
 
   #insertBelow(): void {
@@ -1377,6 +1467,7 @@ export class Chrome {
     this.#altAbort?.abort();
     this.#altAbort = null;
     if (this.#raf) cancelAnimationFrame(this.#raf);
+    this.#root.removeEventListener('scroll', this.#onScroll, true);
     for (const p of [this.#menu, this.#lang, this.#link, this.#math, this.#alt]) p.destroy();
     this.#layer.replaceChildren();
   }

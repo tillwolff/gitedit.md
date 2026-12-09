@@ -21,6 +21,10 @@ in `packages/app`), the `gitedit-drawio://` protocol handler and CSP (`packages/
 - Pinned to **jgraph/drawio v32.6.1** (Apache-2.0; from v31.5.3 on 2026-10-28, D-43), commit and manifest in `drawio.json`. The webapp is never
   committed: `pnpm --filter @gitedit/drawio run fetch` (and every desktop `build` / `dev`) fetches it once into
   `vendor/<version>/` (git-ignored, ~57 MB, 2,714 files). It needs `git` and network on the first run only.
+- After a pin update: `pnpm --filter @gitedit/e2e exec playwright test --project=web drawio` (the contract tests; a new
+  entry in their `UPSTREAM_GAPS` is a file the pruning lost or a library draw.io broke) and, with a key, `--project=live-ai`
+  (the diagram AI flows against a real model). The pinned draw.io's own libraries name four `azure2` icons with another
+  letter case than their files (they show only where file names ignore case), and one `mscae` style misses its `;`.
 - Pruned per IMPLEMENTATION 3.9 (`PRUNE` in `scripts/webapp.mjs`). A manifest mismatch or a result over the size
   budget fails the build; after a deliberate bump run `pnpm --filter @gitedit/drawio run fetch --update-manifest` (`run`
   is required: `pnpm fetch` is a built-in pnpm command).
@@ -139,11 +143,13 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
       placement) and the Mermaid ELK selector (`withElkLayout`); tests in `test/ai-repair.test.ts`,
       `test/mermaid.test.ts`, `test/ai-references.test.ts`, and the shim against the bundled draw.io in
       `apps/e2e/tests/web/drawio-ai-shim.spec.ts`
-- [ ] Re-run the diagram AI flows against a real model after each draw.io pin update (internals: `diffCells`,
-      `patchPage`, `parseMermaidDiagram`, `importCsv`, `Sidebar` palettes, `createTemporaryGraph`,
-      `Graph.normalizeModel`, `Graph.isLabelOutsideOnSide`, `updateEdgeParent`, `getBoundingBoxFromGeometry`,
-      `isTransparentBounds`, `getCurrentCellStyle`, `layoutManager.setEnabled`; the Mermaid converter's config reading,
-      which `mermaid.ts` mirrors)
+- [x] Re-run the diagram AI flows against a real model after each draw.io pin update (T14):
+      `apps/e2e/tests/live-ai/diagram-ai.spec.ts` (Playwright project `live-ai`, a key in `GITEDIT_LIVE_*`; meant for the
+      live AI checks before releases too). It covers the internals the shim uses (`diffCells`, `patchPage`,
+      `parseMermaidDiagram`, `importCsv`, `Sidebar` palettes, `createTemporaryGraph`, `Graph.normalizeModel`,
+      `Graph.isLabelOutsideOnSide`, `updateEdgeParent`, `getBoundingBoxFromGeometry`, `isTransparentBounds`,
+      `getCurrentCellStyle`, `layoutManager.setEnabled`; the Mermaid converter's config reading, which `mermaid.ts`
+      mirrors) with what a model writes; `drawio-ai-shim.spec.ts` checks them with fixed input in every run
 - [x] draw.io pin 32.6.1 (from 31.5.3, D-43): the label keys drawio-mcp's references describe (`labelPerimeter`,
       `defaultLabelBackgroundColor=page`, `labelPlacement`) show in GitEdit.md too; the shim's internals checked, the
       `write-*` fixtures recorded again (the comparison ignores draw.io's random `ge-svg-…` id, which the normalizer
@@ -168,5 +174,10 @@ the app), FR-DIO-07 (the image shows the export page, not the open one), FR-DIO-
 - [x] Cell-level 3-way merge of changes not written yet with a newer version on disk (`mergeDiagrams`, D-38): pages and
       cells by id, attributes and `style` keys one by one; conflicts (a cell, a page's settings, a page one side deleted)
       with labels for the app's Two versions window; references to dropped cells repaired (`test/merge.test.ts`)
-- [ ] Contract tests against the real webapp in CI (IMPLEMENTATION 3.9 "CI gates"): today `apps/e2e/tests/electron/flows-diagram.spec.ts`
+- [x] Contract tests against the real webapp in CI (T12, IMPLEMENTATION 3.9 "CI gates"):
+      `apps/e2e/tests/web/drawio-contract.spec.ts` (embed protocol, exports, golden normalizer checks, blank-PNG guard,
+      no network, the shim, the library tour) next to `drawio-ai-shim.spec.ts` and the built app's
+      `electron/flows-diagram*.spec.ts`; they run in every pull request into `beta` and `stable` (the `web` project).
+      `nextPage` is not used (exports pick pages by `pageId`, D-27); the templates dialog stays off (draw.io offers it
+      only online), the test checks that it does
 - [ ] `gitedit drawio textconv` for `.gitattributes`

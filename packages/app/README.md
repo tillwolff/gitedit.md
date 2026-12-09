@@ -113,7 +113,8 @@ Screen-level ownership (IDs from each board):
 - Folder: FR-TREE-02, FR-TREE-05 to FR-TREE-09, FR-UX-02
 - Unused files (not designed): FR-ASSET-09
 - PageMenu: FR-TREE-05, FR-TREE-06, FR-TREE-09, FR-DIFF-02, FR-GIT-08, FR-CHECK-01 (Check this page), FR-MD-13 (Print…,
-  Export as PDF…, Export as HTML…; the tree's context menu exports a page or folder with every page below it)
+  Export as PDF…, Export as HTML…; the tree's context menu exports a page or folder with every page below it),
+  FR-AI-04 (Copy page as Markdown; the tree's context menu copies a page or folder with the pages below it, F14)
 - QuickOpen: FR-LINK-01, FR-EDIT-10
 - StatusBar, Branch, BranchPicker: FR-GIT-03, FR-GIT-04, FR-GIT-05, FR-GIT-13, FR-GIT-14, FR-GIT-16 (Git graph entry), FR-EDIT-16 (EOL/encoding labels)
 - ProblemsFooter, Problems: FR-CHECK-01 (run on request: footer menu, panel split button), FR-CHECK-03 (may be out of date, outdated rows), FR-CHECK-04 (footer states), FR-CHECK-05 (panel), FR-CHECK-06 (go to a problem, list keyboard), FR-CHECK-09 (Autofix)
@@ -411,7 +412,12 @@ Screen-level ownership (IDs from each board):
       `src/ai/AddToChatMenu.test.tsx`
 - [ ] AI: the AiChatBranch board (a request cancelled by a branch switch) has no gallery state; AiAskSelection and
       AiChatWorking are transient (no gallery link)
-- [ ] AI: Agent on a selection in Source mode (the toolbar is WYSIWYG only; Ctrl L and the chat work in Source)
+- [x] AI: Agent on a selection in Source mode (F12): the editor's selection toolbar shows the app's Agent button alone
+      over a Source selection, so `useEditorAi` and the popover work unchanged (`apps/e2e/tests/web/ai.spec.ts`)
+- [x] "Copy pages as Markdown" (FR-AI-04, F14): the tree's context menu copies a page or folder with every page below it
+      as one block for AI tools, each page in a `<page path title>` tag after one line about the pages; a page alone
+      keeps "Copy page as Markdown"; a page that cannot be read is left out and named (`src/ai/contextBundle.ts`; tests
+      in `src/ai/contextBundle.test.ts`, `src/tree/PageTree.test.tsx`)
 - [x] "Find unused files" (FR-ASSET-09): `workspace.unusedFiles` (real: the workspace worker's complete link index
       after the open pages wrote, sizes from the disk; mock: the real link index over the mock pages), the
       `UnusedFiles` overlay with bulk delete, entries in the repository menu, the tree context menu of folders and the
