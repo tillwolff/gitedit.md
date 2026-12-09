@@ -43,7 +43,8 @@ export function pendingProblem(app) {
 /**
  * The submission to send back for a new version: every package of the copied submission marked `PendingDelete`, one new
  * `PendingUpload` package per file in `fileNames` (named as in the ZIP's root), published as soon as it passes
- * certification. Everything else (listings, pricing, age ratings, device families) stays as it was last published.
+ * certification and offered on Windows 10/11 desktops (Packages › Device family availability: the first submission
+ * showed that box unticked). Everything else (listings, pricing, age ratings) stays as it was last published.
  */
 export function submissionUpdate(submission, fileNames) {
   if (!fileNames.length) throw new Error('No Store packages to submit.');
@@ -51,6 +52,7 @@ export function submissionUpdate(submission, fileNames) {
   return {
     ...submission,
     targetPublishMode: 'Immediate',
+    allowTargetFutureDeviceFamilies: { ...submission.allowTargetFutureDeviceFamilies, Desktop: true },
     applicationPackages: [
       ...kept.map((pkg) => ({ ...pkg, fileStatus: 'PendingDelete' })),
       ...fileNames.map((fileName) => ({ fileName, fileStatus: 'PendingUpload', minimumDirectXVersion: 'None', minimumSystemRam: 'None' })),
