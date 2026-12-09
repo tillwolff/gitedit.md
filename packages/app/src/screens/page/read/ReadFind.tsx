@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { IconButton } from '@gitedit/ui';
 import { MODAL_OVERLAYS, useCommand } from '../../../shell/CommandLayer';
 import { useLocation } from '../../../router';
-import { READ_MATCH_LIMIT, collectText, findMatches, highlightMatches, matchRange, scrollRangeIntoView, type PageText, type TextMatch } from './readFind';
+import { READ_MATCH_LIMIT, collectText, findMatches, highlightMatches, matchRange, scrollRangeIntoView, type PageText, type TextMatch } from './findText';
 
 /** How long typing (or the page changing under an open find) pauses before the page is searched again. */
 const SEARCH_DELAY_MS = 80;
@@ -20,7 +20,7 @@ interface Search {
 /**
  * Find in page for Read mode (F49, FR-EDIT-17), the Read side of the editor's find bar: Mod+F opens a small bar at the
  * top right of the page (the words selected on the page go into it), every match is highlighted (CSS Custom Highlight
- * API, `readFind.ts`), Enter / Shift+Enter or the arrows go to the next / previous match and bring it into view, Esc
+ * API, `findText.ts`), Enter / Shift+Enter or the arrows go to the next / previous match and bring it into view, Esc
  * closes the bar and removes the highlights. The query stays for the next Mod+F on this page. While the bar is open,
  * the page is searched again when its content changes (a diagram or formula finished, the file changed on disk).
  *

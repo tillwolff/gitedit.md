@@ -6,11 +6,11 @@ import { createMockServices } from '../../../services/mock/index';
 import { setOverlay, useLocation } from '../../../router';
 import { CommandLayer } from '../../../shell/CommandLayer';
 import { PageScreen } from '../PageScreen';
-import { FIND_HIGHLIGHT_CURRENT, FIND_HIGHLIGHT_MATCH, collectText, findMatches, matchRange } from './readFind';
+import { FIND_HIGHLIGHT_CURRENT, FIND_HIGHLIGHT_MATCH, collectText, findMatches, matchRange } from './findText';
 
 /**
  * Find on this page in Read mode (F49, FR-EDIT-17): what text is searched and how a match maps back to the DOM
- * (`readFind.ts`), and the bar itself (Mod+F, Enter / Shift+Enter, Esc) on the mock Deploy page. happy-dom has no
+ * (`findText.ts`), and the bar itself (Mod+F, Enter / Shift+Enter, Esc) on the mock Deploy page. happy-dom has no
  * CSS Custom Highlight API: a fake registry stands in.
  */
 
@@ -51,7 +51,7 @@ const found = (root: HTMLElement, query: string) => {
   return findMatches(page, query).map((m) => matchRange(page, m)?.toString() ?? null);
 };
 
-describe('readFind: the searchable text (F49)', () => {
+describe('findText: the searchable text (F49)', () => {
   afterEach(() => {
     document.body.replaceChildren();
   });
