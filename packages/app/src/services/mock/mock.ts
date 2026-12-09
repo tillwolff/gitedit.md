@@ -140,7 +140,7 @@ import type { DiagramRendererLike } from '../diagramRendering';
 import type { HunspellData } from '@gitedit/spell';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
 import { createAiService } from '../ai/service';
-import { createMockAiEnvironment, type MockAiControls } from './ai';
+import { createMockAiEnvironment, type MockAiControls, type MockAiModel } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
 export interface MockOptions {
@@ -254,6 +254,8 @@ export interface MockOptions {
     readonly wholeRepository?: boolean;
     readonly signedIn?: readonly ('copilot' | 'codex')[];
     readonly copilotToken?: boolean;
+    /** A real provider in place of the scripted model (the live AI checks, T13): {@link MockAiOptions.model}. */
+    readonly model?: MockAiModel;
   };
 }
 
@@ -1972,7 +1974,12 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         refreshChanges();
       },
     },
-    { key: options.ai?.key === true, signedIn: options.ai?.signedIn ?? [], copilotToken: options.ai?.copilotToken === true },
+    {
+      key: options.ai?.key === true,
+      signedIn: options.ai?.signedIn ?? [],
+      copilotToken: options.ai?.copilotToken === true,
+      ...(options.ai?.model ? { model: options.ai.model } : {}),
+    },
   );
   if (options.ai?.chat || options.ai?.mcp)
     void mockAi.env.store.set(`repo/${MOCK_REPO.id}/ai`, {

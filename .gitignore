@@ -180,3 +180,6 @@ packages/spell/vendor/
 
 # Installers handed between the build and publish jobs of a release (pnpm ship --build-only --out ship-out)
 ship-out/
+
+# The report of the live AI checks (apps/desktop/live-ai, pnpm test:live-ai)
+apps/desktop/live-ai/results/
