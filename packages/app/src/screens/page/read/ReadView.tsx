@@ -142,7 +142,8 @@ export function ReadLayout({
       <div className="ge-read__main">
         {banner}
         <div className="ge-read__pane">
-          <div ref={scroller} className="ge-read__scroller" data-testid="read-scroller">
+          {/* Focusable from code only: after find closes, the arrow keys and Page Down scroll the page. */}
+          <div ref={scroller} className="ge-read__scroller" data-testid="read-scroller" tabIndex={-1}>
             <article ref={article} className="ge-read__article">
               <PropertiesRow frontMatter={result.frontMatter} {...(propertiesOpen ? { defaultOpen: true } : {})} />
               <Rendered result={result} path={path} rev={rev ?? null} target={target ?? null} onCommit={onCommit} onAnchor={(id) => spy.pin(id)} viewDiagrams />

@@ -88,6 +88,27 @@ describe('readFind: the searchable text (F49)', () => {
     expect(found(root, 'copy')).toEqual(['copy']);
   });
 
+  it("leaves out the app's own words: a code block's language, a diagram's caption, text in a closed details", () => {
+    const root = html(
+      [
+        '<div class="ge-code"><div class="ge-code__header"><span>python</span></div><pre><code>print()</code></pre></div>',
+        '<figure><span class="ge-mermaid__caption">mermaid · drag to pan</span></figure>',
+        '<details><summary>python notes</summary>python inside</details>',
+      ].join(''),
+    );
+    expect(found(root, 'python')).toEqual(['python']);
+    expect(found(root, 'mermaid')).toEqual([]);
+  });
+
+  it("reads a property pill's name and value, and the pills, as words of their own", () => {
+    const root = html(
+      '<div><span class="ge-property-pill"><span class="ge-property-pill__key">status</span><span>draft</span></span><span class="ge-property-pill"><span class="ge-property-pill__key">owner</span><span>me</span></span></div>',
+    );
+    expect(found(root, 'statusdraft')).toEqual([]);
+    expect(found(root, 'draftowner')).toEqual([]);
+    expect(found(root, 'draft')).toEqual(['draft']);
+  });
+
   it('maps every match back to its exact text', () => {
     const root = html('<p>a <em>b</em> c</p><p>a b c a b c</p>');
     const page = collectText(root);
@@ -114,6 +135,8 @@ async function setup(): Promise<void> {
     <ServicesProvider services={services}>
       <CommandLayer />
       <Routes />
+      {/* Stands in for the chat's message field, outside the page. */}
+      <input aria-label="Outside the page" />
     </ServicesProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'Deploy to production' });
@@ -198,5 +221,44 @@ describe('Read mode: find on this page (F49)', { timeout: 20_000 }, () => {
     act(() => setOverlay('quick-open'));
     await user.keyboard('{Control>}f{/Control}');
     expect(screen.queryByTestId('read-find')).toBeNull();
+  });
+
+  it('closes with Esc only from the page, never from a field elsewhere (the chat); not opened behind a dialog', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.keyboard('{Control>}f{/Control}');
+    await screen.findByTestId('read-find');
+    await user.click(screen.getByRole('textbox', { name: 'Outside the page' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('read-find')).not.toBeNull();
+    // From the bar's own buttons it closes (the first Esc hides the button's hint, as everywhere in the app).
+    act(() => screen.getByRole('button', { name: 'Close find' }).focus());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('read-find')).not.toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('read-find')).toBeNull();
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    await user.keyboard('{Control>}f{/Control}');
+    expect(screen.queryByTestId('read-find')).toBeNull();
+    dialog.remove();
+  });
+
+  it('stays on the same match when the page changes above it', async () => {
+    const user = userEvent.setup();
+    await setup();
+    await user.keyboard('{Control>}f{/Control}');
+    await user.type(await screen.findByRole('textbox', { name: 'Find on this page' }), 'smoke tests');
+    await waitFor(() => expect(count()).toBe('1 of 3'));
+    await user.keyboard('{Enter}');
+    expect(count()).toBe('2 of 3');
+    // A new match above the current one (the file changed): the count grows, the current match is still the same.
+    const p = document.createElement('p');
+    p.textContent = 'More smoke tests here.';
+    act(() => document.querySelector('.ge-read__article')!.prepend(p));
+    await waitFor(() => expect(count()).toBe('3 of 4'));
+    expect(registry.get(FIND_HIGHLIGHT_CURRENT)?.ranges[0]?.startContainer.parentElement?.textContent).toBe('Run the smoke tests against staging.');
   });
 });

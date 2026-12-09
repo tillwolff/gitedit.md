@@ -1,4 +1,4 @@
-import { findInText } from '@gitedit/preview';
+import { findInPage, type PdfPageText } from '@gitedit/preview';
 
 /**
  * Find in page for Read mode (F49, FR-EDIT-17): the text of the rendered page as a browser's find sees it, searched
@@ -7,9 +7,10 @@ import { findInText } from '@gitedit/preview';
  * changes, so keyed block commits and Trusted Types are untouched.
  *
  * What is searched: the visible text under the root. Left out: formulas and diagrams (SVG, MathML, KaTeX and MathJax
- * markup, whose text is glyphs or a screen-reader copy), buttons (copy code, remote-image placeholders), screen-reader
- * only text and anything hidden. A match never runs from one block (paragraph, list item, table cell, heading) into
- * the next: blocks are joined by a character a query cannot hold.
+ * markup, whose text is glyphs or a screen-reader copy), the app's own words around blocks (buttons such as copy code,
+ * a code block's language, a diagram's caption; like `readReveal.ts` and the export leave them out), screen-reader only
+ * text and anything hidden. A match never runs from one block (paragraph, list item, table cell, heading, property
+ * pill) into the next: blocks are joined by a character a query cannot hold.
  */
 
 /** More matches than this are not counted on (the count says "1000+"). */
@@ -23,7 +24,14 @@ export const FIND_HIGHLIGHT_CURRENT = 'ge-read-find-current';
 const BLOCK_BREAK = '\u0000';
 
 /** Subtrees whose text is not searched. */
-const SKIP = 'svg, math, .katex, .ge-mathjax, button, script, style, template, textarea, [hidden], [aria-hidden="true"], .sr-only, .ge-visually-hidden';
+const SKIP = [
+  'svg, math, .katex, .ge-mathjax',
+  'button, .ge-anchor, .ge-code__header, .ge-mermaid__toolbar, .ge-mermaid__caption',
+  'script, style, template, textarea, [hidden], [aria-hidden="true"], .sr-only, .ge-visually-hidden',
+].join(', ');
+
+/** Inline elements that still read as words of their own (a property pill's name and value). */
+const SEPARATE = '.ge-property-pill, .ge-property-pill__key, .ge-property-pill__key + span';
 
 /** Elements that flow inside a block: text across them joins up ("**bold** word" is one run). */
 const INLINE = new Set([
@@ -62,16 +70,18 @@ interface Segment {
   readonly start: number;
 }
 
-/** The searchable text under a root and where each piece came from. */
-export interface PageText {
-  readonly text: string;
+/**
+ * The searchable text under a root and where each piece came from. It is a {@link PdfPageText} (one run per text
+ * node), so search folds it once and keeps that with it (`findInPage`) while the page stays the same.
+ */
+export interface PageText extends PdfPageText {
   readonly segments: readonly Segment[];
 }
 
 /** The block a text node flows in: its nearest ancestor that is not an inline element. */
 function blockOf(node: Text, root: Element): Element {
   let el = node.parentElement;
-  while (el && el !== root && INLINE.has(el.tagName)) el = el.parentElement;
+  while (el && el !== root && INLINE.has(el.tagName) && !el.matches(SEPARATE)) el = el.parentElement;
   return el ?? root;
 }
 
@@ -106,13 +116,15 @@ export function collectText(root: Element): PageText {
     const node = n as Text;
     const parent = node.parentElement;
     if (!parent || node.data === '' || !shown(parent, visible)) continue;
+    // Text right inside a closed <details> (not in its summary) is not shown, though its parent is.
+    if (parent.tagName === 'DETAILS' && !(parent as HTMLDetailsElement).open) continue;
     const b = blockOf(node, root);
     if (block !== null && b !== block) text += BLOCK_BREAK;
     block = b;
     segments.push({ node, start: text.length });
     text += node.data;
   }
-  return { text, segments };
+  return { text, segments, starts: segments.map((s) => s.start), lengths: segments.map((s) => s.node.data.length) };
 }
 
 /** A match: UTF-16 offsets into {@link PageText.text}. */
@@ -123,7 +135,7 @@ export interface TextMatch {
 
 /** Every match of `query` (at most `limit`), with the rules of find in PDFs. */
 export function findMatches(page: PageText, query: string, limit = READ_MATCH_LIMIT): TextMatch[] {
-  return findInText(page.text, query, limit);
+  return findInPage(page, query, limit);
 }
 
 /** The index of the last segment that starts at or before `offset`, or -1. */
