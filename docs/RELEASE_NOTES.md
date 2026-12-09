@@ -55,6 +55,12 @@ How to keep it (CLAUDE.md "Release notes"):
 - **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
   in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
 
+- **Copy pages as Markdown**: right-click a folder, or a page with pages below it, in the page tree to copy all those
+  pages as one block of text, each with its path, ready to paste into an AI tool such as ChatGPT or Claude.
+
+- **Agent** on selected text now works in **Markdown source** too: select text and press **Agent** to make it shorter,
+  clearer or fix its grammar, or say what to change.
+
 ### Improved
 
 - The app icon is larger on the Windows taskbar, in the Start menu and on the desktop: the page now fills its space
