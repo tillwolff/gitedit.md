@@ -21,6 +21,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- Press **Ctrl+F** (Cmd+F on a Mac) in Read mode to find text on the page: every match is highlighted, **Enter** and
+  **Shift+Enter** go to the next and previous match, **Esc** closes the find bar. This works in old versions of a page
+  in its history too.
 - **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
   on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
