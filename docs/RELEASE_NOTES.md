@@ -19,6 +19,10 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### Fixed
+
+- GitEdit.md 0.15.0 did not reach the Microsoft Store by itself: this version does.
+
 ## 0.15.0 (2026-12-09)
 
 ### Improved
