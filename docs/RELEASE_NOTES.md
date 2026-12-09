@@ -19,6 +19,13 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+## 0.15.0 (2026-12-09)
+
+### Improved
+
+- GitEdit.md from the Microsoft Store gets each new version right after its release, as soon as Microsoft has
+  reviewed it.
+
 ## 0.14.0 (2026-12-07)
 
 ### Improved

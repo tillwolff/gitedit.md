@@ -24,8 +24,16 @@ read-only install folder and, for writes under AppData, a private copy that Wind
   would repeat the minimum version). `@parcel/watcher`'s prebuilt binaries are left out: Windows uses Node's `fs.watch`
   (D-49), and an x64 package with an Arm64 binary (or the other way round) fails the Store's "platform appropriate
   files" test. The Release workflow (`release.yml`, job "Build the Microsoft Store packages") runs it after the
-  release commit and keeps the packages as a workflow artifact. The owner uploads them in Partner Center; automating
-  the upload with the Store's submission API needs a Microsoft Entra application and its secret and comes later.
+  release commit and keeps the packages as a workflow artifact.
+- **Submission.** After the website release, the job "Submit to the Microsoft Store" (`scripts/store-submit.mjs`)
+  submits the packages through the Microsoft Store submission API: a new submission copied from the last published
+  one, its packages replaced, published as soon as Microsoft certifies it (`targetPublishMode` `Immediate`). It calls
+  the REST API directly with Node's `fetch` (no Store CLI, .NET runtime or third-party action) because the CLI's
+  `publish` takes one package file, not the x64 and arm64 packages side by side. The Entra application that Partner
+  Center lists under User management (role Manager) signs in with a client secret kept in the `microsoft-store`
+  environment, which only `stable` may use and only this job reads. The job stops at a pending submission instead of
+  deleting it (it may be the owner's draft) and deletes only a draft it created itself; without the secrets it leaves
+  a notice and the upload stays manual.
 - **Icons.** `build/appx/` (from `build/icons.mjs`, `storeAssets()`): the Store logo, the Start tiles and the small
   icon at several scales and target sizes, the small icon also as `altform-unplated` (the inverted page, dark taskbar)
   and `altform-lightunplated` (the black page, light taskbar). Windows switches these with the taskbar's theme by
@@ -51,6 +59,9 @@ read-only install folder and, for writes under AppData, a private copy that Wind
 - git and Git Credential Manager started by the app run inside the package too. Clone, push, pull and GitHub sign-in
   must be tried on a sideloaded package before the first submission; if the AppData redirect breaks them, the package
   needs the restricted `unvirtualizedResources` capability, which the Store reviews.
-- Every production release needs a manual upload in Partner Center until the upload is automated; Microsoft reviews
-  each version (usually 1 to 3 business days), so Store users get it later than website users.
+- Every production release reaches the Store without a manual step; Microsoft reviews each version (usually 1 to 3
+  business days), so Store users get it later than website users. Listing, properties and age ratings are changed by
+  hand in Partner Center, in a submission of their own: one changed there can no longer be committed through the API.
+- The Entra application's key expires (at most two years) and must be renewed in Partner Center and the
+  `microsoft-store` environment; a failed submission leaves the website release as it is.
 - The reserved name lapses if no package is submitted within three months of the reservation (2026-12-07).
