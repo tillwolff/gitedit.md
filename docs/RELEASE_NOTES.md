@@ -93,6 +93,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- GitEdit.md installs on Windows on ARM computers: the installer finished but left out the app itself, so it could
+  not start.
 - Signing in to GitHub with a personal access token works: it always said GitHub can’t be reached.
 - **Move to…** no longer does nothing when the page or folder was moved, renamed or deleted while it was open, for
   example by an Undo just before. It now says so, and you can pick it again in the page tree.

@@ -12,6 +12,12 @@ on:
   # input, so no run checks out code from elsewhere with this workflow's caches.
   workflow_call:
   workflow_dispatch:
+    inputs:
+      checks:
+        description: Which checks to run (by hand only; a beta or release runs all)
+        type: choice
+        default: all
+        options: [all, installs]
 
 permissions:
   contents: read
@@ -19,6 +25,8 @@ permissions:
 jobs:
   live-ai:
     name: Live AI checks
+    # Not when only the installs are checked again (inputs.checks is empty when beta-pr.yml or release-pr.yml call this).
+    if: inputs.checks != 'installs'
     runs-on: windows-2025
     environment: live-ai
     timeout-minutes: 60
@@ -63,6 +71,21 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build:installer
+      # Every app package in the installer must unpack with the installer's own 7-Zip (no ARM64 filter, see
+      # apps/desktop/scripts/package.mjs); the methods go into the log. 7-Zip opens the NSIS installer itself.
+      - name: The installer's app packages
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/app-packages"
+          7z e -y -r -o"$out" apps/desktop/release/GitEdit.md-Setup.exe 'app-*.7z' > /dev/null
+          for name in app-64.7z app-arm64.7z; do
+            [ -f "$out/$name" ] || { echo "::error::No $name in GitEdit.md-Setup.exe."; exit 1; }
+          done
+          for p in "$out"/app-*.7z; do
+            methods="$(7z l -slt "$p" | sed -n 's/^Method = //p' | sort | uniq -c)"
+            echo "$(basename "$p"):"; echo "$methods"
+            if echo "$methods" | grep -q ARM64; then echo "::error::$(basename "$p") uses 7-Zip's ARM64 filter, which the installer cannot unpack."; exit 1; fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-ai-installer
