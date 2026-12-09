@@ -56,7 +56,7 @@ describe('the GitHub account in two windows (FR-REPO-03)', () => {
     expect(w2.services.accounts.github.get()).toEqual({ status: 'signed-out' });
 
     await w1.services.accounts.signInWithToken('ghp_valid');
-    await eventually(() => expect(w2.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller' }));
+    await eventually(() => expect(w2.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' }));
 
     await w2.services.accounts.signOut();
     await eventually(() => expect(w1.services.accounts.github.get()).toEqual({ status: 'signed-out' }));

@@ -129,7 +129,12 @@ export interface RealUpdatesApi {
 
 export interface RealAccountsApi {
   status(provider: string): Promise<AccountStatus>;
-  signIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }): Promise<AccountStatus>;
+  /**
+   * `pat`: a personal access token. `device`: in the browser (F3): reports `signing-in` with the user code through
+   * {@link RealAccountsApi.onChange} and resolves once the user entered it on GitHub; the signal cancels it.
+   * `UNSUPPORTED` when the shell has no browser sign-in.
+   */
+  signIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }, signal?: AbortSignal): Promise<AccountStatus>;
   signOut(provider: string): Promise<void>;
   /**
    * Every change of an account, made in this window or another (desktop: main's `account-changed`, FR-REPO-03);

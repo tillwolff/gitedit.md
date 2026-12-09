@@ -242,8 +242,8 @@ function mergeSettings(base: UserSettings, patch: Partial<UserSettings>): UserSe
 
 /**
  * GitHub account (FR-REPO-03). The token lives in main / the host (`safeStorage`); the renderer only sees the account
- * state. The device flow is deferred (`signIn` rejects `UNSUPPORTED`); a personal access token works when the shell
- * supports it. The account is one for the whole app: a sign-in or sign-out in another window arrives as a change
+ * state. `signIn` is the browser sign-in (desktop: GitHub's device flow in main, F3): main reports the code to enter
+ * on GitHub as the `signing-in` state, and the call ends once the user did. A personal access token works too. The account is one for the whole app: a sign-in or sign-out in another window arrives as a change
  * (`RealAccountsApi.onChange`), so every window shows the account git pushes with.
  */
 export function createAccountsService(ctx: RealContext): AccountsService {
@@ -264,16 +264,13 @@ export function createAccountsService(ctx: RealContext): AccountsService {
     github,
     signIn() {
       return ctx.track(
-        runTask(
-          'Sign in to GitHub',
-          async () => {
-            throw new GitEditError(
-              'UNSUPPORTED',
-              'GitHub sign-in in the browser is not available yet. Use a personal access token or your git credential helper.',
-            );
-          },
-          { cancellable: false },
-        ),
+        runTask('Sign in to GitHub', async ({ signal }) => {
+          if (!api) throw new GitEditError('UNSUPPORTED', 'Sign-in is not available in this build.');
+          const s = accountView(await api.signIn('github', { method: 'device' }, signal));
+          if (s.status !== 'signed-in') throw new GitEditError('AUTH_FAILED', s.status === 'unavailable' ? s.reason : 'GitHub did not finish the sign-in.');
+          github.set(s);
+          return s;
+        }),
       );
     },
     async signInWithToken(token) {
@@ -294,7 +291,13 @@ export function createAccountsService(ctx: RealContext): AccountsService {
 function accountView(s: AccountStatus): GitHubAccountState {
   switch (s.state) {
     case 'signed-in':
-      return { status: 'signed-in', login: s.login, ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}) };
+      return {
+        status: 'signed-in',
+        login: s.login,
+        ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}),
+        method: s.method === 'pat' ? 'token' : 'browser',
+        ...(s.accessUrl && isAllowedExternalUrl(s.accessUrl) ? { accessUrl: s.accessUrl } : {}),
+      };
     case 'signing-in':
       return { status: 'signing-in', ...(s.userCode ? { userCode: s.userCode } : {}), ...(s.verificationUri ? { verificationUri: s.verificationUri } : {}) };
     case 'error':

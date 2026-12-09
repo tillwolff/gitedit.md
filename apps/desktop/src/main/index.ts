@@ -29,6 +29,7 @@ import {
   MessageChannelMain,
   nativeTheme,
   net,
+  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -86,6 +87,7 @@ import {
 import { bundledGitDir, hostEnv, isHostWritesMessage } from '../host/host-env';
 import { createAiKeyStore, settingsFileIn } from './ai-key';
 import { createGitHubAccountStore } from './github-account';
+import { gitHubApp, testGitHubOrigin } from './github-app';
 import { askpassInvocation, runAskpassClient } from './askpass-client';
 import { HOST_LOSS_WAIT_MS, PICKED_FILES_PER_CALL, createRestartBudget, inChunks } from './host-restart';
 import { CLOSE_FLUSH_MS, SAVING_CHANGES_BOX, UNSAVED_CHANGES_BOX, createCloseGuard, createWriteActivity, stopHostForQuit } from './close-guard';
@@ -189,7 +191,10 @@ if (mcpRelay) {
       },
     }).writesChanged;
   });
-  app.on('quit', () => updater?.dispose());
+  app.on('quit', () => {
+    updater?.dispose();
+    github.dispose();
+  });
 }
 
 // --- host utilityProcess ---------------------------------------------------------------------------------------------
@@ -322,11 +327,19 @@ const aiKey = createAiKeyStore({
   log: (m, e) => console.error(`[main] ${m}`, e ?? ''),
 });
 
-/** The GitHub sign-in (FR-REPO-03): a personal access token, encrypted with the OS keychain; only the host gets it. */
+/**
+ * The GitHub sign-in (FR-REPO-03): in the browser through the GitEdit.md GitHub App (device flow, F3) or with a personal
+ * access token, encrypted with the OS keychain; only the host gets the token.
+ */
+const githubTestOrigin = testGitHubOrigin(process.env, app.isPackaged);
 const github = createGitHubAccountStore({
   dir: join(app.getPath('userData'), 'accounts'),
+  ...(githubTestOrigin ? { apiBase: githubTestOrigin, webBase: githubTestOrigin } : {}),
   safeStorage,
-  fetch: (url, init) => net.fetch(url, init),
+  app: gitHubApp(process.env, app.isPackaged),
+  // A session of its own: the default session's webRequest filter (`restrictNetwork`) cancels every https request but
+  // images, and main's `net.fetch` goes through it. The system proxy settings apply here too.
+  fetch: (url, init) => session.fromPartition('gitedit-github', { cache: false }).fetch(url, init),
   toHost: (account) => ensureHostLink().remote.githubUseAccount(account),
   // The account is one for the whole app: every window shows a sign-in or sign-out made in any of them.
   onChange: (status) => {
@@ -739,6 +752,8 @@ async function onReady(): Promise<void> {
       callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
     });
   }
+  // F3: timers stand still while the computer sleeps, so a GitHub token that came due meanwhile is refreshed on wake.
+  powerMonitor.on('resume', () => github.wake());
   nativeTheme.on('updated', () => {
     for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('theme-changed', { dark: nativeTheme.shouldUseDarkColors });
     void refreshWindowIcons();
