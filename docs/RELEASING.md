@@ -90,11 +90,14 @@ production release.
    5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
    6. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
 
-   Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`) and keeps them as the workflow
-   artifact `microsoft-store-<version>` for 30 days (see [Microsoft Store](#microsoft-store)).
+   Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`), keeps them as the workflow
+   artifact `microsoft-store-<version>` for 30 days and, once the website is published, submits them to Partner
+   Center (job "Submit to the Microsoft Store"; see [Microsoft Store](#microsoft-store)).
 3. **Sign** the installer when the run waits for it (see "Signing a release").
 4. **Check** the run under Actions, the website and the GitHub Release.
-5. **Microsoft Store:** upload the packages in Partner Center (below).
+5. **Microsoft Store:** nothing to do; Microsoft certifies the submission (usually within 1 to 3 business days) and
+   publishes it. Partner Center shows its state. Without the `microsoft-store` environment's secrets, upload the
+   packages by hand (below).
 
 ## Signing a release
 
@@ -192,15 +195,33 @@ GitEdit.md is also in the Microsoft Store (D-53), as product `9PJRSG8ZS5MB` of t
 account in [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview). The Store signs the
 packages and updates the installed copies; betas are not published there.
 
-After each production release:
+After each production release the Release workflow's job "Submit to the Microsoft Store" (`scripts/store-submit.mjs`,
+`scripts/lib/store-submission.mjs`) submits the new packages through the
+[Microsoft Store submission API](https://learn.microsoft.com/windows/uwp/monetize/manage-app-submissions): a new
+submission (a copy of the last published one), the previous packages replaced by `GitEdit.md-Store-x64.appx` and
+`-arm64.appx`, published as soon as it passes certification, the ZIP uploaded, committed, and the job waits until
+Microsoft has it in pre-processing. Store listings, Properties and Age ratings stay as last published: change them in
+Partner Center when the app changes what they describe (a new AI provider, something else to install, new
+screenshots), in a submission of their own after the release's has been published.
 
-1. Download the artifact `microsoft-store-<version>` from the Release workflow run (Actions › the run › Artifacts)
-   and unzip it: `GitEdit.md-Store-x64.appx` and `GitEdit.md-Store-arm64.appx`.
-2. In Partner Center, open GitEdit.md › Start update (the first time: Start submission), then Packages: upload both
-   files and remove the previous version's.
-3. Store listings, Properties and Age ratings only need changes when the app changes what they describe (a new AI
-   provider, something else to install, new screenshots). Submit to the Store.
-4. Microsoft certifies the update, usually within 1 to 3 business days, and publishes it.
+- **A pending submission stops the job:** the API keeps one submission at a time. If Partner Center has a draft or a
+  submission still in certification, the job fails and says so; finish or delete it in Partner Center, then re-run
+  the job. A run that fails after creating its submission deletes that draft itself.
+- **By hand** (the job without secrets, or when it keeps failing): download the artifact `microsoft-store-<version>`
+  from the Release run (Actions › the run › Artifacts), unzip it, then in Partner Center open GitEdit.md › Start
+  update, Packages: upload both files, remove the previous version's, and submit. A submission changed in Partner
+  Center can no longer be committed through the API, so finish such a submission by hand.
+
+Setup (once, by the owner):
+
+1. **Entra application:** in Partner Center, Account settings › User management › Microsoft Entra applications ›
+   Create Microsoft Entra application (or add an existing one), role **Manager**. Open it and note the **Tenant ID** and
+   **Client ID**, then **Add new key** and copy the key at once (it is shown once; it expires, see below).
+2. **GitHub environment `microsoft-store`** (Settings › Environments): deployment branch `stable` only, secrets
+   `MS_STORE_TENANT_ID`, `MS_STORE_CLIENT_ID` and `MS_STORE_CLIENT_SECRET` (the key). Only the job "Submit to the
+   Microsoft Store" uses them. Until they are there, the job only leaves a notice and the packages go by hand.
+3. **Renew the key** before it expires (Partner Center shows its end date; at most two years): add a new key, replace
+   `MS_STORE_CLIENT_SECRET`, then remove the old key.
 
 What the first submission needs beyond the packages: the privacy policy URL (`https://gitedit.md/privacy`), the
 support contact (contact@gitedit.md), the age rating questionnaire (IARC), the declaration that the app shows live
@@ -232,6 +253,9 @@ Trusted People and install the package; uninstall it before installing from the 
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
+- **Environment `microsoft-store`** (for the [Microsoft Store](#microsoft-store) submission): deployment branch
+  `stable` only. Secrets `MS_STORE_TENANT_ID`, `MS_STORE_CLIENT_ID`, `MS_STORE_CLIENT_SECRET` of the Entra
+  application Partner Center lists under User management (setup in [Microsoft Store](#microsoft-store)).
 - **Environment `live-ai`** (for the [Live AI checks](#live-ai-checks)): no deployment branch restriction (the checks
   run on pull requests, whose ref is not a branch) and no reviewers. Secrets: `GITEDIT_LIVE_ANTHROPIC_API_KEY`
   (required), an Anthropic API key used only for these checks, ideally in its own Console workspace with a monthly
@@ -320,5 +344,10 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   replaces its uploads.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
   Railway check.
+- **"Submit to the Microsoft Store" fails:** the website release is not affected. "pending submission": finish or delete
+  it in Partner Center, then re-run the job. "refused the token" (401): the key in `MS_STORE_CLIENT_SECRET` expired or
+  the Entra application lost its Partner Center role (setup in [Microsoft Store](#microsoft-store)). "CommitFailed"
+  with error codes: Partner Center did not accept the submission data or packages; fix it there by hand. The artifact
+  stays 30 days, so a later re-run or a manual upload can use it.
 - **A release has a bad bug:** there is no rollback, because installed apps never update to an older version. Fix
   forward: the next beta, or a patch through `increment/hotfix/<topic>` into `stable`.

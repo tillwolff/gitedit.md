@@ -343,14 +343,14 @@ export interface HostApi extends PingApi {
 
 /** (v5) Structural copies of `@gitedit/ai`'s provider types (this package does not depend on it); (v6) four providers (D-42). */
 export interface AiProviderConfigWire {
-  readonly kind: 'anthropic' | 'openai' | 'copilot' | 'codex';
+  readonly kind: 'anthropic' | 'openai' | 'copilot' | 'codex' | 'claude';
   readonly endpoint: string | null;
   readonly model: string;
 }
 /** (v6) Providers with an API key, and GitHub Copilot's token, which the user can enter instead of signing in (D-42). */
 export type AiKeyProviderWire = 'anthropic' | 'openai' | 'copilot';
 /** (v6) Providers with the user's account (D-42). */
-export type AiAccountProviderWire = 'copilot' | 'codex';
+export type AiAccountProviderWire = 'copilot' | 'codex' | 'claude';
 /** (v6) The app's `AiAccountView`. */
 export interface AiAccountWire {
   readonly status: 'unavailable' | 'signed-out' | 'signing-in' | 'signed-in';

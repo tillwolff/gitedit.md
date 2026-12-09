@@ -21,6 +21,11 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- Press **Ctrl+F** (Cmd+F on a Mac) in Read mode to find text on the page: every match is highlighted, **Enter** and
+  **Shift+Enter** go to the next and previous match, **Esc** closes the find bar. This works in old versions of a page
+  in its history too.
+- **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
+  on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
   repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
@@ -63,6 +68,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- In the rendered diff, a changed piece of inline code or an inline picture is now filled red where it was removed and
+  green where it was added, so a renamed class or command stands out.
 - The app icon is larger on the Windows taskbar, in the Start menu and on the desktop: the page now fills its space
   like the icons of other apps.
 - Spelling checks a paragraph in another language with that language too: on a German page, an English section is

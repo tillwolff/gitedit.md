@@ -79,7 +79,8 @@ released.
   suite, a Windows installer build and the release check; "Ready to release" is the required check. Merging it starts
   the Release workflow: the release commit on `stable` (`chore(desktop): release <version>`, made by
   `pnpm release:commit`, never by hand), `stable` merged back into `beta` and `develop`, the installer built on
-  Windows, signed, the upload and website deploy, the tag and the GitHub Release.
+  Windows, signed, the upload and website deploy, the tag and the GitHub Release, and the Microsoft Store packages,
+  which it submits to Partner Center after the website release.
 - **Signing (D-52):** after the build, both workflows wait (`sign.yml`, up to 4 hours) until the owner runs
   `pnpm sign:release` on his Windows PC (Certum certificate in SimplySign, a code from his phone), then check that the
   signed installer is the built one plus a valid, timestamped signature before publishing. Claude cannot sign.
@@ -93,7 +94,8 @@ released.
   `release.yml` (push to `stable`), `sign.yml` (called by both), `railway-check.yml`, `live-ai.yml` (real-model AI
   checks, called by `beta-pr.yml` and `release-pr.yml`; secrets in the `live-ai` environment). Actions are pinned by
   commit SHA with the version in a comment (Dependabot updates them); jobs ask only for the permissions they need;
-  secrets live in the `production`, `beta` and `live-ai` environments and go only to the steps that need them. Never echo a
+  secrets live in the `production`, `beta`, `microsoft-store` (the Store submission, D-53) and `live-ai` environments
+  and go only to the steps that need them. Never echo a
   secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
   out or run a pull request's code in a `pull_request_target` workflow.
 - **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project

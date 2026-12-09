@@ -198,7 +198,7 @@ export async function openChat(model: LiveModel, o: ChatOptions = {}): Promise<L
     ai: {
       ...settings.ai,
       enabled: true,
-      providers: { anthropic: model.provider === 'anthropic', openai: model.provider === 'openai', copilot: false, codex: false },
+      providers: { anthropic: model.provider === 'anthropic', openai: model.provider === 'openai', claude: false, copilot: false, codex: false },
       endpoint,
       model: ref,
       models: { ...settings.ai.models, [modelRefKey(ref)]: true },
