@@ -40,6 +40,9 @@ export function pendingProblem(app) {
   );
 }
 
+/** The device families `allowTargetFutureDeviceFamilies` must name, all of them (D-53). */
+const NO_FUTURE_FAMILIES = { Desktop: false, Mobile: false, Xbox: false, Holographic: false };
+
 /**
  * The submission to send back for a new version: every package of the copied submission marked `PendingDelete`, one new
  * `PendingUpload` package per file in `fileNames` (named as in the ZIP's root), published as soon as it passes
@@ -52,7 +55,9 @@ export function submissionUpdate(submission, fileNames) {
   return {
     ...submission,
     targetPublishMode: 'Immediate',
-    allowTargetFutureDeviceFamilies: { ...submission.allowTargetFutureDeviceFamilies, Desktop: true },
+    // The API wants every family named (0.15.0: "was not updated with all supported platform(s)"), even when the copied
+    // submission names only some.
+    allowTargetFutureDeviceFamilies: { ...NO_FUTURE_FAMILIES, ...submission.allowTargetFutureDeviceFamilies, Desktop: true },
     applicationPackages: [
       ...kept.map((pkg) => ({ ...pkg, fileStatus: 'PendingDelete' })),
       ...fileNames.map((fileName) => ({ fileName, fileStatus: 'PendingUpload', minimumDirectXVersion: 'None', minimumSystemRam: 'None' })),
