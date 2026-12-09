@@ -32,16 +32,59 @@ function install({ installer, scope, machine }) {
   if (process.platform !== 'win32') throw new Error('install runs on Windows only.');
   if (!installer || !existsSync(installer)) throw new Error(`No installer at ${installer}.`);
   if (scope !== 'currentuser' && scope !== 'allusers') throw new Error('--scope is currentuser or allusers.');
+  const started = Date.now();
   const r = spawnSync(installer, ['/S', `/${scope}`], { stdio: ['ignore', 2, 2] });
+  console.error(`[packaged-app] the installer exited with ${r.status ?? r.error} after ${Math.round((Date.now() - started) / 1000)} s`);
   if (r.status !== 0) throw new Error(`The installer exited with ${r.status ?? r.error}.`);
   const base = scope === 'allusers' ? process.env.ProgramFiles : join(process.env.LOCALAPPDATA ?? '', 'Programs');
   const exe = join(base ?? '', 'GitEdit.md', 'GitEdit.md.exe');
-  if (!existsSync(exe))
+  if (!existsSync(exe)) {
+    whereDidItGo();
     throw new Error(`GitEdit.md.exe is not where an install ${scope === 'allusers' ? 'for all users' : 'for the current user'} puts it: ${exe}`);
+  }
   const found = peMachine(exe);
   if (machine && found !== machine.toUpperCase()) throw new Error(`${exe} is built for machine type ${found}, not ${machine}.`);
   console.error(`[packaged-app] installed ${exe} (machine type ${found})`);
   console.log(`GITEDIT_PACKAGED_APP=${exe}`);
+}
+
+/** After an install that left no GitEdit.md.exe where expected: what the installer registered and where any copy went. */
+function whereDidItGo() {
+  for (const hive of ['HKCU', 'HKLM']) {
+    for (const key of ['Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', 'Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall']) {
+      const q = spawnSync('reg', ['query', `${hive}\\${key}`, '/s', '/f', 'GitEdit', '/d'], { encoding: 'utf8' });
+      if (q.stdout?.includes('GitEdit')) console.error(`[packaged-app] ${hive}\\${key}:\n${q.stdout.trim()}`);
+    }
+  }
+  const roots = [
+    join(process.env.LOCALAPPDATA ?? '', 'Programs'),
+    process.env.ProgramFiles,
+    process.env['ProgramFiles(x86)'],
+    process.env.ProgramW6432,
+    process.env.TEMP,
+  ].filter((d) => d && existsSync(d));
+  const found = [];
+  const walk = (dir, depth) => {
+    let names = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(dir, name);
+      if (/^GitEdit\.md(\.exe)?$|^app-(64|arm64)\.7z$/i.test(name)) found.push(path);
+      if (depth > 0) {
+        try {
+          if (statSync(path).isDirectory()) walk(path, depth - 1);
+        } catch {
+          // A folder this account cannot read.
+        }
+      }
+    }
+  };
+  for (const dir of new Set(roots)) walk(dir, 3);
+  console.error(`[packaged-app] GitEdit.md files found: ${found.length ? found.join(', ') : 'none'} (searched ${[...new Set(roots)].join(', ')})`);
 }
 
 /** The machine type in a Windows executable's PE header, as hex (`8664` x64, `AA64` arm64). */
