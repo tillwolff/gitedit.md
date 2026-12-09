@@ -373,10 +373,19 @@ export async function createHarness(
     },
     accounts: {
       status: async () => ({ provider: 'github', state: 'signed-out' }),
+      // F3: the browser sign-in succeeds at once (main's device flow); a token only when it is `ghp_valid`.
       signIn: async (_p, so) =>
-        so?.token === 'ghp_valid'
-          ? { provider: 'github', state: 'signed-in', login: 'maria-keller', method: 'pat' }
-          : { provider: 'github', state: 'error', message: 'The token was rejected.' },
+        so?.method === 'device'
+          ? {
+              provider: 'github',
+              state: 'signed-in',
+              login: 'maria-keller',
+              method: 'device',
+              accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+            }
+          : so?.token === 'ghp_valid'
+            ? { provider: 'github', state: 'signed-in', login: 'maria-keller', method: 'pat' }
+            : { provider: 'github', state: 'error', message: 'The token was rejected.' },
       signOut: async () => {},
     },
     clipboard: { writeText: async (t) => void copied.push(t) },

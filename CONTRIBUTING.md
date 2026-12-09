@@ -41,7 +41,7 @@ no build step between packages.
 | `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
 | `pnpm e2e:website` | the website's smoke test and axe check (WCAG 2.2 AA): builds `apps/website` and serves it with nginx.conf's security headers |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
-| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor` and the website; lists every failure (`--bail`, `--only lint,test`) |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor` and the website; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
 | `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
@@ -234,8 +234,8 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 
 - Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
 - draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
-- GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
-  compare URL (`githubCompareUrl`)
+- GitHub pull request creation (FR-GIT-06); MergeStart may open the GitHub compare URL (`githubCompareUrl`). The
+  desktop's browser sign-in (FR-REPO-03, GitHub's device flow through the GitEdit.md GitHub App) is built (F3)
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)
