@@ -153,7 +153,7 @@ describe('submitToStore', () => {
     ]);
 
     // 10 bytes in blocks of 4: three blocks, then the list, all before the commit.
-    const blob = calls.filter((c) => c.url.startsWith('https://store.blob.core.windows.net'));
+    const blob = calls.filter((c) => new URL(c.url).host === 'store.blob.core.windows.net');
     expect(blob.map((c) => new URL(c.url).searchParams.get('comp'))).toEqual(['block', 'block', 'block', 'blocklist']);
     expect(blob.slice(0, 3).map((c) => Buffer.from(c.body as Buffer).toString())).toEqual(['0123', '4567', '89']);
     expect(blob.every((c) => new URL(c.url).searchParams.get('sig') === 's' && c.headers['x-ms-version'])).toBe(true);
