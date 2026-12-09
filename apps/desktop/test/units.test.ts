@@ -12,6 +12,7 @@ import { aiRuntimesDir } from '../src/host/ai-account-providers';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { inflateSync } from 'node:zlib';
 
 /** `sh` as git runs it: on PATH, else Git for Windows' own (`<git>/usr/bin/sh.exe`). */
 async function shellPath(): Promise<string> {
@@ -719,6 +720,25 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     expect(dark.equals(light)).toBe(false);
   });
 
+  it('lets the page fill the app icon edge to edge, like other apps on the Windows taskbar (D-51)', async () => {
+    const iconsModule: string = '../build/icons.mjs';
+    const { renderAppIcon, ICON_STYLES } = (await import(iconsModule)) as {
+      renderAppIcon: (canvas: number, box?: number, style?: unknown) => Buffer;
+      ICON_STYLES: Record<'production' | 'dark', unknown>;
+    };
+    // The taskbar's 24 px icon: the page reaches every edge (mid-edge pixels opaque), only its rounded corners are clear.
+    const icon = renderAppIcon(24, 24, ICON_STYLES.dark);
+    const alpha = (x: number, y: number) => icon[(y * 24 + x) * 4 + 3]!;
+    expect([alpha(0, 12), alpha(23, 12), alpha(8, 0), alpha(8, 23)].every((a) => a > 240)).toBe(true);
+    expect(alpha(0, 0)).toBe(0);
+    // The committed icons are what build/icons.mjs draws now (run `node apps/desktop/build/icons.mjs` after a change).
+    const png = await readFile(new URL('../build/dark/icon.png', import.meta.url));
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1024, 1024]);
+    const raw = inflateSync(Buffer.concat(pngChunks(png, 'IDAT')));
+    const pixels = Buffer.concat(Array.from({ length: 1024 }, (_, y) => raw.subarray(y * 4097 + 1, (y + 1) * 4097)));
+    expect(pixels.equals(renderAppIcon(1024, 1024, ICON_STYLES.dark))).toBe(true);
+  });
+
   it('draws the app icon in @gitedit/ui with the same paths as build/icons.mjs (D-51)', async () => {
     // A plain .mjs script without types: the constants this test reads.
     const iconsModule: string = '../build/icons.mjs';
@@ -735,3 +755,14 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     expect(ui).toContain(`fill="${icons.ICON_STYLES.beta.banner}"`);
   });
 });
+
+/** The data of every `type` chunk of a PNG file, in order. */
+function pngChunks(png: Buffer, type: string): Buffer[] {
+  const chunks: Buffer[] = [];
+  for (let at = 8; at < png.length;) {
+    const length = png.readUInt32BE(at);
+    if (png.toString('latin1', at + 4, at + 8) === type) chunks.push(png.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  return chunks;
+}

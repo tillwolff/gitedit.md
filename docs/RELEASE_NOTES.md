@@ -57,6 +57,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- The app icon is larger on the Windows taskbar, in the Start menu and on the desktop: the page now fills its space
+  like the icons of other apps.
 - Spelling checks a paragraph in another language with that language too: on a German page, an English section is
   spelled as English when English is one of your spelling languages in Settings.
 - Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
