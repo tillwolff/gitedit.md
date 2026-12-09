@@ -724,19 +724,31 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     const iconsModule: string = '../build/icons.mjs';
     const { renderAppIcon, ICON_STYLES } = (await import(iconsModule)) as {
       renderAppIcon: (canvas: number, box?: number, style?: unknown) => Buffer;
-      ICON_STYLES: Record<'production' | 'dark', unknown>;
+      ICON_STYLES: Record<'production' | 'dark' | 'beta', unknown>;
     };
     // The taskbar's 24 px icon: the page reaches every edge (mid-edge pixels opaque), only its rounded corners are clear.
     const icon = renderAppIcon(24, 24, ICON_STYLES.dark);
     const alpha = (x: number, y: number) => icon[(y * 24 + x) * 4 + 3]!;
     expect([alpha(0, 12), alpha(23, 12), alpha(8, 0), alpha(8, 23)].every((a) => a > 240)).toBe(true);
     expect(alpha(0, 0)).toBe(0);
-    // The committed icons are what build/icons.mjs draws now (run `node apps/desktop/build/icons.mjs` after a change).
-    const png = await readFile(new URL('../build/dark/icon.png', import.meta.url));
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1024, 1024]);
-    const raw = inflateSync(Buffer.concat(pngChunks(png, 'IDAT')));
-    const pixels = Buffer.concat(Array.from({ length: 1024 }, (_, y) => raw.subarray(y * 4097 + 1, (y + 1) * 4097)));
-    expect(pixels.equals(renderAppIcon(1024, 1024, ICON_STYLES.dark))).toBe(true);
+    // The committed 1024 px icons are what build/icons.mjs draws now (run `node apps/desktop/build/icons.mjs` after a change).
+    for (const [file, style] of [
+      ['icon.png', ICON_STYLES.production],
+      ['dark/icon.png', ICON_STYLES.dark],
+      ['beta/icon.png', ICON_STYLES.beta],
+    ] as const) {
+      const png = await readFile(new URL(`../build/${file}`, import.meta.url));
+      expect({ file, size: [png.readUInt32BE(16), png.readUInt32BE(20)] }).toEqual({ file, size: [1024, 1024] });
+      // encodePng writes every row with filter 0 (none), so the inflated data is the pixels after one byte per row.
+      const raw = inflateSync(Buffer.concat(pngChunks(png, 'IDAT')));
+      expect({ file, length: raw.length, filters: Array.from({ length: 1024 }, (_, y) => raw[y * 4097]).some((f) => f !== 0) }).toEqual({
+        file,
+        length: 1024 * 4097,
+        filters: false,
+      });
+      const pixels = Buffer.concat(Array.from({ length: 1024 }, (_, y) => raw.subarray(y * 4097 + 1, (y + 1) * 4097)));
+      expect({ file, current: pixels.equals(renderAppIcon(1024, 1024, style)) }).toEqual({ file, current: true });
+    }
   });
 
   it('draws the app icon in @gitedit/ui with the same paths as build/icons.mjs (D-51)', async () => {
@@ -747,11 +759,15 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
       CUT_FILL_PATH: string;
       BETA_TEXT_PATH: string;
       BANNER_TOP: number;
+      PAGE_BOX: { x: number; y: number; size: number };
       ICON_STYLES: { beta: { banner: string } };
     };
     const ui = await readFile(new URL('../../../packages/ui/src/icons.tsx', import.meta.url), 'utf8');
     for (const path of [icons.MARK_PATH, icons.CUT_FILL_PATH, icons.BETA_TEXT_PATH]) expect(ui).toContain(`'${path}'`);
     expect(ui).toContain(`y={${icons.BANNER_TOP}}`);
+    // The page fills the icon: AppIcon's viewBox is the page's square.
+    const { x, y, size } = icons.PAGE_BOX;
+    expect(ui).toContain(`viewBox="${x} ${y} ${size} ${size}"`);
     expect(ui).toContain(`fill="${icons.ICON_STYLES.beta.banner}"`);
   });
 });
