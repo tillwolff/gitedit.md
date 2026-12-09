@@ -51,7 +51,12 @@ const NO_FUTURE_FAMILIES = { Desktop: false, Mobile: false, Xbox: false, Hologra
  */
 export function submissionUpdate(submission, fileNames) {
   if (!fileNames.length) throw new Error('No Store packages to submit.');
-  const kept = (submission.applicationPackages ?? []).filter((pkg) => !fileNames.includes(pkg.fileName));
+  // Every package already in the submission stays in the update, marked PendingDelete: the API refuses an update that
+  // leaves one out (0.15.1: "Please keep all file entries for existing packages"). The new ones are uploaded under
+  // names of their own (store-submit.mjs puts the version in them), so no name is both deleted and uploaded.
+  const existing = submission.applicationPackages ?? [];
+  const reused = existing.filter((pkg) => fileNames.includes(pkg.fileName)).map((pkg) => pkg.fileName);
+  if (reused.length) throw new Error(`The submission already has packages named ${reused.join(', ')}: upload the new ones under other names.`);
   return {
     ...submission,
     targetPublishMode: 'Immediate',
@@ -59,7 +64,7 @@ export function submissionUpdate(submission, fileNames) {
     // submission names only some.
     allowTargetFutureDeviceFamilies: { ...NO_FUTURE_FAMILIES, ...submission.allowTargetFutureDeviceFamilies, Desktop: true },
     applicationPackages: [
-      ...kept.map((pkg) => ({ ...pkg, fileStatus: 'PendingDelete' })),
+      ...existing.map((pkg) => ({ ...pkg, fileStatus: 'PendingDelete' })),
       ...fileNames.map((fileName) => ({ fileName, fileStatus: 'PendingUpload', minimumDirectXVersion: 'None', minimumSystemRam: 'None' })),
     ],
   };

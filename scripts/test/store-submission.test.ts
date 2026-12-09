@@ -9,7 +9,7 @@ import { blobUrl, blockId, blockListXml, commitOutcome, pendingProblem, STORE_AP
  * packages replaced, the ZIP uploaded in blocks, committed, and nothing left behind when a step fails.
  */
 
-const NAMES = ['GitEdit.md-Store-arm64.appx', 'GitEdit.md-Store-x64.appx'];
+const NAMES = ['GitEdit.md-Store-0.15.2-arm64.appx', 'GitEdit.md-Store-0.15.2-x64.appx'];
 
 describe('submissionUpdate', () => {
   it('deletes the published packages, adds the new ones and publishes once certified', () => {
@@ -33,12 +33,22 @@ describe('submissionUpdate', () => {
     expect(update.targetPublishMode).toBe('Immediate');
     expect(update.listings).toEqual(copied.listings);
     expect(update.applicationPackages).toEqual([
+      {
+        id: 'a',
+        fileName: 'GitEdit.md-Store-x64.appx',
+        fileStatus: 'PendingDelete',
+        version: '0.14.0.0',
+        minimumDirectXVersion: 'None',
+        minimumSystemRam: 'None',
+      },
       { id: 'b', fileName: 'old.appx', fileStatus: 'PendingDelete', version: '0.14.0.0', minimumDirectXVersion: 'None', minimumSystemRam: 'None' },
       { fileName: NAMES[0], fileStatus: 'PendingUpload', minimumDirectXVersion: 'None', minimumSystemRam: 'None' },
       { fileName: NAMES[1], fileStatus: 'PendingUpload', minimumDirectXVersion: 'None', minimumSystemRam: 'None' },
     ]);
-    // A package of the same name is replaced by the upload, not deleted next to it.
-    expect(update.applicationPackages.filter((p: { fileName: string }) => p.fileName === NAMES[1])).toHaveLength(1);
+    // The API refuses an update without every existing package (the 0.15.1 release): none is left out, and a new package
+    // never takes an existing one's name.
+    expect(update.applicationPackages.filter((p: { fileStatus: string }) => p.fileStatus === 'PendingDelete')).toHaveLength(2);
+    expect(() => submissionUpdate(copied, ['GitEdit.md-Store-x64.appx'])).toThrow(/already has packages named GitEdit\.md-Store-x64\.appx/);
     expect(() => submissionUpdate(copied, [])).toThrow(/No Store packages/);
   });
 
@@ -153,6 +163,7 @@ describe('submitToStore', () => {
 
     const put = JSON.parse(String(calls.find((c) => c.method === 'PUT' && c.url === `${app}/submissions/2`)!.body));
     expect(put.applicationPackages.map((p: { fileName: string; fileStatus: string }) => `${p.fileName} ${p.fileStatus}`)).toEqual([
+      'GitEdit.md-Store-x64.appx PendingDelete',
       `${NAMES[0]} PendingUpload`,
       `${NAMES[1]} PendingUpload`,
     ]);

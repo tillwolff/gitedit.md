@@ -5,7 +5,7 @@
 //
 // The Entra application comes from the environment: MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET.
 
-import { readdir } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -26,19 +26,30 @@ runMain('store:submit', async () => {
   const fileNames = (await readdir(dir)).filter((name) => /^GitEdit\.md-Store-[a-z0-9]+\.appx$/.test(name)).sort();
   if (fileNames.length !== 2) throw new Error(`Expected the x64 and arm64 packages in ${dir}, found: ${fileNames.join(', ') || 'none'}.`);
 
+  // The packages go up under names with the version (GitEdit.md-Store-0.15.2-x64.appx): the submission keeps the last
+  // version's packages as PendingDelete next to the new ones, so their names must differ.
+  const { version } = JSON.parse(await readFile(new URL('../apps/desktop/package.json', import.meta.url), 'utf8'));
+  const work = await mkdtemp(join(tmpdir(), 'gitedit-store-'));
+  const uploadNames = [];
+  for (const name of fileNames) {
+    const uploadName = name.replace(/^GitEdit\.md-Store-/, `GitEdit.md-Store-${version}-`);
+    await copyFile(join(dir, name), join(work, uploadName));
+    uploadNames.push(uploadName);
+  }
+
   // Stored, not compressed: the packages are compressed already. -j puts them at the ZIP's root, where the submission's
   // file names point.
-  const zipPath = join(tmpdir(), `gitedit-store-${process.pid}.zip`);
-  await run('zip', ['-0', '-j', '-q', zipPath, ...fileNames.map((name) => join(dir, name))]);
+  const zipPath = join(work, 'packages.zip');
+  await run('zip', ['-0', '-j', '-q', zipPath, ...uploadNames.map((name) => join(work, name))]);
 
-  console.log(`[store:submit] GitEdit.md (${STORE_IDENTITY.storeId}): ${fileNames.join(', ')}`);
+  console.log(`[store:submit] GitEdit.md ${version} (${STORE_IDENTITY.storeId}): ${uploadNames.join(', ')}`);
   const { id, status } = await submitToStore({
     tenantId,
     clientId,
     clientSecret,
     storeId: STORE_IDENTITY.storeId,
     zipPath,
-    fileNames,
+    fileNames: uploadNames,
     log: (line) => console.log(`[store:submit] ${line}`),
   });
   console.log(`[store:submit] submission ${id} is in ${status}: Microsoft certifies it (usually within 1 to 3 business days) and publishes it.`);
