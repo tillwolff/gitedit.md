@@ -85,6 +85,24 @@ function whereDidItGo() {
   };
   for (const dir of new Set(roots)) walk(dir, 3);
   console.error(`[packaged-app] GitEdit.md files found: ${found.length ? found.join(', ') : 'none'} (searched ${[...new Set(roots)].join(', ')})`);
+  // What the install folder holds (an extraction that stopped half-way), and whether Microsoft Defender took a file.
+  for (const dir of found.filter((f) => /GitEdit\.md$/i.test(f))) {
+    try {
+      console.error(`[packaged-app] ${dir}: ${readdirSync(dir).join(', ') || '(empty)'}`);
+    } catch (err) {
+      console.error(`[packaged-app] ${dir}: ${String(err)}`);
+    }
+  }
+  const defender = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-Command',
+      'Get-MpThreatDetection | Select-Object InitialDetectionTime,ThreatID,ActionSuccess,Resources | Format-List; Get-MpThreat | Select-Object ThreatName,SeverityID | Format-List',
+    ],
+    { encoding: 'utf8' },
+  );
+  console.error(`[packaged-app] Microsoft Defender detections:\n${(defender.stdout || defender.stderr || '').trim() || 'none'}`);
 }
 
 /** The machine type in a Windows executable's PE header, as hex (`8664` x64, `AA64` arm64). */
