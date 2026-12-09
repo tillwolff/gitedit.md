@@ -233,8 +233,8 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 
 - Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
 - draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
-- GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
-  compare URL (`githubCompareUrl`)
+- GitHub pull request creation (FR-GIT-06); MergeStart may open the GitHub compare URL (`githubCompareUrl`). The
+  desktop's browser sign-in (FR-REPO-03, GitHub's device flow through the GitEdit.md GitHub App) is built (F3)
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)

@@ -209,7 +209,7 @@ function realServices(): RealServicesComposition {
     openRepositoryFile: (path) => main.remote.openRepositoryFile(path),
     accounts: {
       status: (provider) => main.remote.accountStatus(provider),
-      signIn: (provider, o) => main.remote.accountSignIn(provider, o),
+      signIn: (provider, o, signal) => (signal ? main.remote.accountSignIn(provider, o, signal) : main.remote.accountSignIn(provider, o)),
       signOut: (provider) => main.remote.accountSignOut(provider),
       // A sign-in or sign-out in any window (FR-REPO-03): the account is one for the whole app.
       onChange: (listener) => main.on('account-changed', (s) => listener(s as AccountStatus)),
