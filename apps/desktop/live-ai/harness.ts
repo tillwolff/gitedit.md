@@ -70,6 +70,8 @@ export interface LiveBackend extends MockAiModel {
   beforeRequest: ((request: ModelRequest) => void) | null;
   /** Replaces a model's context window in the model list (the compaction scenario). */
   contextWindow: number | null;
+  /** Tokens of every answer so far (input, output and cache), also of requests outside the chat (a commit message). */
+  readonly tokens: () => number;
 }
 
 export function liveBackend(model: LiveModel): LiveBackend {
@@ -79,12 +81,19 @@ export function liveBackend(model: LiveModel): LiveBackend {
     // The OpenAI key goes only to OpenAI's API, as the app binds a key to the server it was entered for.
     keyFor: async (p, origin) => (p === model.provider && model.key && origin === new URL(OPENAI_ENDPOINT).origin ? model.key : null),
   });
+  let tokens = 0;
   const backend: LiveBackend = {
     beforeRequest: null,
     contextWindow: null,
+    tokens: () => tokens,
     stream(config, request, signal) {
       backend.beforeRequest?.(request);
-      return events((emit) => provider.stream(config, request, signal, emit));
+      return events((emit) =>
+        provider.stream(config, request, signal, (e) => {
+          if (e.type === 'done') tokens += e.usage.inputTokens + e.usage.outputTokens + e.usage.cacheReadTokens + e.usage.cacheWriteTokens;
+          emit(e);
+        }),
+      );
     },
     async models(config) {
       const list = await provider.models(config);
@@ -314,13 +323,18 @@ export interface ScenarioRecord {
 const records = new Map<string, ScenarioRecord>();
 
 /** Runs a scenario's body and records the attempt for the report (attempts, tools, tokens; never page contents). */
-export async function recorded(model: string, scenario: string, body: (note: (t: Turn) => void) => Promise<void>): Promise<void> {
+export async function recorded(model: string, scenario: string, body: (note: (t: Turn | number) => void) => Promise<void>): Promise<void> {
   const key = `${model}\u0000${scenario}`;
   const r = records.get(key) ?? { model, scenario, attempts: 0, passed: false, tokens: 0, tools: [], error: null };
   records.set(key, r);
   r.attempts++;
   r.tools = [];
-  const note = (t: Turn) => {
+  // A turn of the chat, or the tokens of a request outside it.
+  const note = (t: Turn | number) => {
+    if (typeof t === 'number') {
+      r.tokens += t;
+      return;
+    }
     r.tokens += t.tokens;
     r.tools.push(...t.tools.map((c) => (c.isError ? `${c.name} ✗` : c.name)), ...t.notices.map((n) => `(${n})`));
   };

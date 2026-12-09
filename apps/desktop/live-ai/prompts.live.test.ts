@@ -219,9 +219,11 @@ describe.each(models.map((m) => [m.label, m] as const))('%s', (_label, model) =>
   );
 
   it('suggests a one-line commit message (FR-AI-31)', () =>
-    recorded(model.label, 'suggests a one-line commit message (FR-AI-31)', async () => {
+    recorded(model.label, 'suggests a one-line commit message (FR-AI-31)', async (note) => {
       const c = await open();
+      const before = c.backend.tokens();
       const message = await c.s.ai.suggestCommitMessage({ onText: () => {} });
+      note(c.backend.tokens() - before);
       const subject = message.trim().split('\n')[0] ?? '';
       expect(subject.length).toBeGreaterThan(5);
       expect(subject.length).toBeLessThanOrEqual(100);
