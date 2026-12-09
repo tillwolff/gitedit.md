@@ -42,7 +42,7 @@ pnpm test                        # every Vitest project once
 pnpm e2e                         # builds desktop, then Playwright web + electron projects (apps/e2e)
 pnpm e2e:web / pnpm e2e:electron
 pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
-pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, Playwright (e2e, ui, editor, website); --bail, --only a,b
+pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website), several at once; --bail, --only a,b, --serial
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
 pnpm build:store                 # Microsoft Store packages (AppX x64 + arm64, unsigned; Windows only, D-53); the Release workflow builds them
 pnpm release:commit plan         # what the next production release does and its version (from ## Next); `apply` writes the release commit's changes

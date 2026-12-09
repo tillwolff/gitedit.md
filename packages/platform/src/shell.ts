@@ -40,7 +40,18 @@ export interface ShellIntegration {
 export type AccountStatus =
   | { readonly provider: string; readonly state: 'signed-out' }
   | { readonly provider: string; readonly state: 'signing-in'; readonly userCode?: string; readonly verificationUri?: string }
-  | { readonly provider: string; readonly state: 'signed-in'; readonly login: string; readonly avatarUrl?: string; readonly method: 'oauth' | 'device' | 'pat' }
+  | {
+      readonly provider: string;
+      readonly state: 'signed-in';
+      readonly login: string;
+      readonly avatarUrl?: string;
+      readonly method: 'oauth' | 'device' | 'pat';
+      /**
+       * Browser sign-in through a GitHub App (F3, D-14): the page where the user chooses the repositories the app may
+       * reach (its token works only there). Absent for personal access tokens.
+       */
+      readonly accessUrl?: string;
+    }
   | { readonly provider: string; readonly state: 'error'; readonly message: string };
 
 /** The renderer never sees tokens; it sees account state only (IMPLEMENTATION 3.11). */
