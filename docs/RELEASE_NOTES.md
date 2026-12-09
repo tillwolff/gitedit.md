@@ -21,6 +21,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
+  on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
   repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
@@ -54,6 +56,12 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
   in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
+
+- **Copy pages as Markdown**: right-click a folder, or a page with pages below it, in the page tree to copy all those
+  pages as one block of text, each with its path, ready to paste into an AI tool such as ChatGPT or Claude.
+
+- **Agent** on selected text now works in **Markdown source** too: select text and press **Agent** to make it shorter,
+  clearer or fix its grammar, or say what to change.
 
 ### Improved
 

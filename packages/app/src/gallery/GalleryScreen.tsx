@@ -322,6 +322,24 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&ai=edit&ai-accounts=copilot&ai-demo=signin-codex',
   },
   {
+    board: 'SettingsAIClaude',
+    title: 'Settings · AI, Claude plan: Claude Code on this computer is not signed in',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-out',
+  },
+  {
+    board: 'SettingsAIClaudeMissing',
+    title: 'Settings · AI, Claude plan: Claude Code is not installed',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=missing',
+  },
+  {
+    board: 'SettingsAIClaudeSignedIn',
+    title: 'Settings · AI, Claude plan signed in through Claude Code (Max)',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-in',
+  },
+  {
     board: 'SettingsAICopilotToken',
     title: 'Settings · AI, GitHub Copilot with a GitHub token instead of the sign-in',
     location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
