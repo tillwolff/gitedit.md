@@ -25,6 +25,7 @@ jobs:
     # jobs (one after the other they take over an hour); Vitest and the app tests are split into shards. The timed
     # benchmarks (`*bench.test.ts`, speed budgets such as NFR-02) run one file at a time after the checks, not in a shard
     # where other test files load the same 4 cores (the full-text query median went from below 10 ms to 11.5 ms there).
+    # The checks job runs its suites with --serial: on a 4-core runner, side by side only slows each of them down.
     runs-on: windows-2025
     timeout-minutes: 90
     strategy:
@@ -33,7 +34,7 @@ jobs:
         include:
           - id: checks
             name: Format, types, lint, UI, editor, website and benchmarks
-            run: pnpm test:all --only format,typecheck,lint,e2e:ui,e2e:editor,e2e:website && pnpm vitest run bench.test --maxWorkers=1
+            run: pnpm test:all --serial --only format,typecheck,lint,e2e:ui,e2e:editor,e2e:website,bench
           - id: unit-1
             name: Unit tests 1/3
             run: pnpm vitest run --shard=1/3 --exclude '**/*bench.test.ts'
