@@ -88,6 +88,7 @@ interface Services {
     setApiKey(provider: 'anthropic' | 'openai', key: string, o?: { readonly endpoint?: string }): Promise<void>;
     setRepoSettings(patch: { readonly chat?: 'off' | 'read' | 'edit' }): Promise<void>;
     readonly models: { get(): readonly { readonly ref: ModelRef; readonly name: string }[] };
+    readonly providers: { get(): readonly { readonly kind: string; readonly models: readonly unknown[] | null; readonly modelsError: string | null }[] };
     readonly chat: { get(): { readonly status: 'idle' | 'running'; readonly entries: readonly Entry[] } };
     readonly availability: { get(): { readonly chat: string } };
     setChatModel(model: ModelRef): void;
@@ -126,6 +127,18 @@ export async function setUpProvider(page: Page, p: LiveProvider): Promise<{ read
       timeout: 60_000,
     })
     .toBe('ready');
+  // `ready` comes as soon as the key is set (the chosen model counts as on before the list is in), so wait for the
+  // provider's model list itself, and fail with its error when listing failed.
+  await expect
+    .poll(
+      () =>
+        page.evaluate((kind) => {
+          const view = (globalThis as unknown as Globals)['__gitedit']!.services.ai.providers.get().find((v) => v.kind === kind);
+          return view?.modelsError ?? (view?.models ? 'listed' : 'waiting');
+        }, p.kind),
+      { message: `the models of ${p.label} are listed`, timeout: 60_000 },
+    )
+    .toBe('listed');
   const models = await page.evaluate(() =>
     (globalThis as unknown as Globals)['__gitedit']!.services.ai.models.get().map((m) => ({ ref: m.ref, name: m.name })),
   );

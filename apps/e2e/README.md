@@ -43,8 +43,9 @@ The `live-ai` project (`tests/live-ai/`, T14) runs the built desktop app against
 walks the diagram AI flows (icons from `search_shapes` in XML, Mermaid, CSV, editing a closed diagram and the one open
 in the editor as one undo step), each diagram tool call must succeed. It is skipped unless a provider is configured:
 `GITEDIT_LIVE_ANTHROPIC_API_KEY` (model id `GITEDIT_LIVE_ANTHROPIC_MODEL`, default the app's default model) and/or
-`GITEDIT_LIVE_OPENAI_API_KEY` / `GITEDIT_LIVE_OPENAI_ENDPOINT` with `GITEDIT_LIVE_OPENAI_MODEL`, so `pnpm e2e` and the
-release checks' Playwright runs never call a model. Run it after every draw.io pin update; it is meant for the live AI
+`GITEDIT_LIVE_OPENAI_API_KEY` / `GITEDIT_LIVE_OPENAI_ENDPOINT` with `GITEDIT_LIVE_OPENAI_MODEL`, and it runs only when named
+(`--project=live-ai`): `pnpm e2e`, `pnpm test:all` and the release checks' Playwright runs name `web` and `electron`, so
+a key in the environment never makes them call a model. Run it after every draw.io pin update; it is meant for the live AI
 checks before a release too (G11).
 
 The website (`apps/website`) has its own config, `website.config.ts` (`pnpm e2e:website`, T20): `tests/website/smoke.spec.ts`
@@ -70,7 +71,7 @@ for the diagram editor's hidden render instance before it gives the editor the k
 ## Commands
 
 ```sh
-pnpm e2e            # builds the desktop app, then runs every project (live-ai skips without a key)
+pnpm e2e            # builds the desktop app, then runs the web and electron projects (never live-ai)
 pnpm e2e:web        # web project only
 pnpm e2e:electron   # builds the desktop app, then the Electron suites
 pnpm e2e:website    # builds the website, then its smoke test and axe check (website.config.ts)
