@@ -172,9 +172,14 @@ Desktop.ini
 
 # draw.io webapp: fetched and pruned by packages/drawio/scripts/fetch.mjs (D-17), never committed
 packages/drawio/vendor/
+# The git that ships with the app (apps/desktop/scripts/bundled-git.mjs)
+apps/desktop/vendor/
 
 # Hunspell dictionaries: fetched and verified by packages/spell/scripts/fetch.mjs (D-33), never committed
 packages/spell/vendor/
 
 # Installers handed between the build and publish jobs of a release (pnpm ship --build-only --out ship-out)
 ship-out/
+
+# The report of the live AI checks (apps/desktop/live-ai, pnpm test:live-ai)
+apps/desktop/live-ai/results/

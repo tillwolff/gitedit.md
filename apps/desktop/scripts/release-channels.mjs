@@ -40,7 +40,8 @@ export function builderConfig(channel, version, packageVersion) {
     publish: { channel: 'beta' },
     win: { icon: 'build/beta/icon.ico' },
     mac: { icon: 'build/beta/icon.icns' },
-    linux: { icon: 'build/beta/icons' },
+    // Its own command, .desktop file and icons, so the beta's package does not replace production's.
+    linux: { icon: 'build/beta/icons', executableName: 'gitedit-md-beta' },
     nsis: { artifactName: 'GitEdit.md-Beta-Setup.${ext}' },
     dmg: { artifactName: 'GitEdit.md-Beta-${arch}.${ext}' },
     deb: { artifactName: 'gitedit-md-beta_${arch}.${ext}' },
@@ -60,8 +61,17 @@ export const STORE_IDENTITY = {
   publisherDisplayName: 'Till Wolff',
 };
 
+/** The Store package's description in its manifest (D-53). */
+export const STORE_DESCRIPTION = 'A WYSIWYG Markdown editor for docs in git.';
+
+/** The newest Windows version the Store package declares it was tested on (`MaxVersionTested`, D-53). */
+export const STORE_MAX_VERSION_TESTED = '10.0.26100.0';
+
 /** The Store packages' file names (`${arch}`: x64, arm64): what the release workflow keeps for the upload. */
 export const STORE_ARTIFACT_NAME = 'GitEdit.md-Store-${arch}.${ext}';
+
+/** The files the Store packages leave out (see storeConfig). */
+export const STORE_EXCLUDED_FILES = '!**/node_modules/@parcel/watcher-*/**';
 
 /**
  * The electron-builder configuration of the Microsoft Store package (D-53), merged over electron-builder.yml for an AppX
@@ -74,6 +84,15 @@ export function storeConfig() {
   return {
     appId: APP_ID,
     publish: null,
+    // The package manifest's description (Start and Settings > Apps show it): electron-builder takes package.json's,
+    // which describes the workspace package to developers.
+    extraMetadata: { description: STORE_DESCRIPTION },
+    // Without @parcel/watcher's prebuilt binaries: the app watches folders with Node's fs.watch on Windows (D-49) and
+    // never loads them, and an x64 package with an Arm64 binary (or the other way round) fails the Store's "platform
+    // appropriate files" test. electron-builder's pnpm collector bundles every installed @parcel/watcher-win32-* as an
+    // optional dependency of @parcel/watcher, besides the copies stage-native.mjs maps in (scripts/build-store.mjs
+    // removes those); this filter applies to the collected ones.
+    files: [STORE_EXCLUDED_FILES],
     appx: {
       identityName: STORE_IDENTITY.identityName,
       publisher: STORE_IDENTITY.publisher,
@@ -83,6 +102,11 @@ export function storeConfig() {
       backgroundColor: 'transparent',
       languages: ['en-US'],
       addAutoLaunchExtension: false,
+      // electron-builder repeats the minimum version (10.0.14316.0 on x64, Windows 10 1607) here, and Windows keeps
+      // newer behaviour from packages that say they were tested only on that one. Windows 11 24H2.
+      maxVersionTested: STORE_MAX_VERSION_TESTED,
+      // The app execution alias AI tools start the MCP relay through (STORE_EXECUTION_ALIAS in src/shared/constants.ts).
+      customExtensionsPath: 'build/appx-extensions.xml',
       artifactName: STORE_ARTIFACT_NAME,
     },
   };

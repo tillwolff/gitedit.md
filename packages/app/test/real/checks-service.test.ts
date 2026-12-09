@@ -12,6 +12,8 @@ import { WORKTREE_REV } from '@gitedit/git';
 import { applyEdits, type TextEdit } from '@gitedit/text';
 import { parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
+import { runProblemAction } from '../../src/screens/page/problems';
+import { LIVE_DELAY_MS } from '../../src/services/checksLive';
 import { quoteHash } from '../../src/workers/checksIgnore';
 import { REPO_ID, ROOT, createHarness, eventually, type Harness } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
@@ -469,6 +471,144 @@ describe('problems follow edits (FR-CHECK-03)', () => {
   });
 });
 
+describe('checks while typing (F31, FR-CHECK-23, D-57)', () => {
+  const liveOn = (h: Harness, on = true) => h.services.settings.update({ checksWhileTyping: on });
+  const words = (h: Harness, page: RelPath) => listed(h, page, 'spelling/misspelled').map((p) => p.quote.exact);
+
+  it('is off by default: an open page is not checked', async () => {
+    const h = await open();
+    expect(h.services.settings.value.get().checksWhileTyping).toBe(false);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wee '));
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(svc(h).state.get().problems).toEqual([]);
+  });
+
+  it('checks the open page with the live rules when it opens and after each pause in typing; no run, nothing stale', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    // Only the live rules: the broken link waits for a run.
+    expect(listed(h, DEPLOY).map((p) => p.rule)).toEqual(['spelling/misspelled', 'spelling/repeated-word', 'spelling/misspelled', 'spelling/misspelled']);
+    expect(svc(h).state.get()).toMatchObject({ status: 'none', lastRun: null, stale: false });
+    const ids = listed(h, DEPLOY).map((p) => p.id);
+    // A new misspelling shows after the pause; fixing one by typing takes it away; ids of the others stay.
+    const text1 = type(s, DEPLOY_MD, at(DEPLOY_MD, 'requests', 'requests quikly'));
+    const text2 = type(s, text1, at(text1, 'recieve', 'receive'));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['quikly', 'Github', 'teh']));
+    anchoredIn(listed(h, DEPLOY), text2);
+    expect(
+      listed(h, DEPLOY)
+        .filter((p) => ids.includes(p.id))
+        .map((p) => p.quote.exact),
+    ).toEqual(['the the', 'Github', 'teh']);
+    expect(svc(h).state.get()).toMatchObject({ status: 'none', stale: false });
+    // Pages without an editor are not checked.
+    expect(listed(h, SETUP)).toEqual([]);
+    expect(h.errors).toEqual([]);
+  });
+
+  it('a conflict marker typed into the page is found; possible secrets too', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(SETUP);
+    await eventually(() => expect(words(h, SETUP)).toEqual(['github']));
+    const key = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+    const end = SETUP_MD.length;
+    type(s, SETUP_MD, { from: end, to: end, insert: `\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n\nToken ${key}\n` });
+    await eventually(() => expect(listed(h, SETUP, 'safety/conflict-marker')).toHaveLength(1));
+    expect(listed(h, SETUP, 'safety/secret')).toHaveLength(1);
+  });
+
+  it('after a run, only the live rules’ problems are replaced: the others stay and follow the edits', async () => {
+    const h = await open();
+    await runAll(h);
+    await liveOn(h);
+    const link = one(h, DEPLOY, 'link/broken-internal');
+    const s = await h.services.pages.openEditor(DEPLOY);
+    const text1 = type(s, DEPLOY_MD, { from: 0, to: 0, insert: 'Intro withh typo.\n\n' });
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['withh', 'recieve', 'Github', 'teh']));
+    const moved = one(h, DEPLOY, 'link/broken-internal');
+    expect(moved.id).toBe(link.id);
+    expect(moved.status).toBe('open');
+    anchoredIn(listed(h, DEPLOY), text1);
+    // The page was changed after its run: the other rules may be out of date.
+    expect(svc(h).state.get()).toMatchObject({ status: 'done', stale: true });
+  });
+
+  it('turning it off drops the pages only checked while typing; a run’s pages keep their problems', async () => {
+    const h = await open();
+    await svc(h).run({ kind: 'page', path: SETUP }).result;
+    await liveOn(h);
+    await h.services.pages.openEditor(SETUP);
+    await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    expect(svc(h).state.get().rerunScope).toEqual({ kind: 'page', path: SETUP });
+    await liveOn(h, false);
+    await eventually(() => expect(listed(h, DEPLOY)).toEqual([]));
+    expect(words(h, SETUP)).toEqual(['github']);
+    // Turned on again: the open pages are checked at once.
+    await liveOn(h);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+  });
+
+  it('"Clear all" empties the list; the next pause in typing checks the page again', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toHaveLength(3));
+    svc(h).clear();
+    expect(svc(h).state.get()).toMatchObject({ status: 'cleared', problems: [] });
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(listed(h, DEPLOY)).toEqual([]);
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wwe '));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github', 'teh']));
+    expect(svc(h).state.get().status).toBe('cleared');
+  });
+
+  it('a fix from the card applies to a problem found while typing', async () => {
+    const h = await open();
+    await liveOn(h);
+    await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toHaveLength(3));
+    const twice = one(h, DEPLOY, 'spelling/repeated-word');
+    await svc(h).applyFix(twice.id, 0);
+    expect(bufferOf(h, DEPLOY)).toBe(DEPLOY_MD.replace('the the', 'the'));
+    expect(listed(h, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(listed(h, DEPLOY, 'spelling/repeated-word')).toEqual([]);
+    expect(svc(h).state.get().stale).toBe(false);
+  });
+
+  it('closing the editor drops a page only checked while typing; a run’s page keeps its problems', async () => {
+    const h = await open();
+    await svc(h).run({ kind: 'page', path: SETUP }).result;
+    await liveOn(h);
+    const setup = await h.services.pages.openEditor(SETUP);
+    const deploy = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    await deploy.close();
+    await eventually(() => expect(listed(h, DEPLOY)).toEqual([]));
+    await setup.close();
+    await sleep(FLUSH_WAIT);
+    expect(words(h, SETUP)).toEqual(['github']);
+    expect(h.errors).toEqual([]);
+  });
+
+  it('a problem dismissed with "Ignore once" stays away after the next pause in typing', async () => {
+    const h = await open();
+    await liveOn(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['recieve', 'Github', 'teh']));
+    await svc(h).ignore(one(h, DEPLOY, 'spelling/misspelled', 'teh').id, 'once');
+    type(s, DEPLOY_MD, at(DEPLOY_MD, 'We ', 'Wwe '));
+    await eventually(() => expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github']));
+    await sleep(LIVE_DELAY_MS + 300);
+    expect(words(h, DEPLOY)).toEqual(['Wwe', 'recieve', 'Github']);
+  });
+});
+
 describe('fixes (FR-CHECK-08, FR-CHECK-09)', () => {
   it('open page: one undoable editor change (incoming "fix"), written like any edit (D-36); the page stays fresh', async () => {
     const h = await open();
@@ -517,6 +657,40 @@ describe('fixes (FR-CHECK-08, FR-CHECK-09)', () => {
     await h.services.workspace.undo(toasts.filter((n) => n.action?.kind === 'undo-edit').at(-1)!.action!.targetId);
     expect(h.host.fs.readText(SETUP)).toBe('# Setup\n\nRun the installer from github.\n');
     await eventually(() => expect(svc(h).state.get().stale).toBe(true));
+    // The undone fix's problem is listed again (B8).
+    await eventually(() => expect(listed(h, SETUP).map((v) => `${v.id} ${v.status} ${v.from}`)).toEqual([`${github.id} open ${github.from - 4}`]));
+    expect(h.errors).toEqual([]);
+  });
+
+  it('open page: an undo of a fix lists the problem again where it was, a redo removes it again (B8)', async () => {
+    const h = await open();
+    await runAll(h);
+    const s = await h.services.pages.openEditor(DEPLOY);
+    const teh = one(h, DEPLOY, 'spelling/misspelled', 'teh');
+    await svc(h).applyFix(teh.id, 0);
+    const fixed = bufferOf(h, DEPLOY);
+    const word = fixed.slice(teh.from, teh.to + fixed.length - DEPLOY_MD.length);
+    expect(fixed).toBe(DEPLOY_MD.replace(' teh ', ` ${word} `));
+    expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false);
+    // What the editor's undo and redo send.
+    const undo = () => type(s, fixed, { from: teh.from, to: teh.from + word.length, insert: 'teh' });
+    const redo = () => type(s, DEPLOY_MD, { from: teh.from, to: teh.to, insert: word });
+    undo();
+    await eventually(() =>
+      expect(listed(h, DEPLOY).find((v) => v.id === teh.id)).toMatchObject({ status: 'open', from: teh.from, to: teh.to, line: teh.line }),
+    );
+    anchoredIn(listed(h, DEPLOY), DEPLOY_MD);
+    redo();
+    await eventually(() => expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false));
+    // Gone, not outdated: the other problems are all open.
+    expect(listed(h, DEPLOY).every((v) => v.status === 'open')).toBe(true);
+    anchoredIn(listed(h, DEPLOY), fixed);
+    undo();
+    await eventually(() => expect(listed(h, DEPLOY).find((v) => v.id === teh.id)?.status).toBe('open'));
+    // Its fix applies again.
+    await svc(h).applyFix(teh.id, 0);
+    expect(bufferOf(h, DEPLOY)).toBe(fixed);
+    expect(listed(h, DEPLOY).some((v) => v.id === teh.id)).toBe(false);
     expect(h.errors).toEqual([]);
   });
 
@@ -971,6 +1145,7 @@ describe('the checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19)', () 
         path: CONFIG_PATH,
         exists: true,
         problems: [{ message: 'Expected a language tag such as "en-US" or "de-DE"; using the default.', line: 3 }],
+        commitBlock: [],
       },
       dictionary: { kind: 'dictionary', path: DICT_PATH, exists: true, problems: [], words: 3 },
     });
@@ -1173,6 +1348,41 @@ describe('dictionaries and links to other websites (FR-CHECK-11, FR-CHECK-13)', 
     await expect(svc(h).installDictionary('de-DE').result).rejects.toMatchObject({ code: 'NETWORK' });
   });
 
+  it('a lang: de-LI page asks for the Swiss German dictionary, and installing it from the problem fixes the page (B2)', async () => {
+    const LIECHTENSTEIN = 'docs/de/vaduz.md';
+    const h = await open({ ...FILES, [LIECHTENSTEIN]: '---\nlang: de-LI\n---\n# Einleitung\n\nDie Strasse ist gross. Der Rythmus der Stadt.\n' });
+    await runAll(h);
+    // The engine checks de-LI with de-CH (Liechtenstein writes Swiss German): the missing language is de-CH, never de-DE
+    // for this page.
+    expect(svc(h).state.get().languagesMissing).toEqual(['de-CH', 'de-DE']);
+    const missing = one(h, LIECHTENSTEIN, 'spelling/dictionary-missing');
+    expect(missing.data?.lang).toBe('de-LI');
+
+    h.host.downloadable.set('de-CH', await vendorDictionary('de-CH'));
+    await runProblemAction(h.services, missing, 'install-dictionary');
+    expect(h.host.calls.filter((c) => c.startsWith('dictionary-install'))).toEqual(['dictionary-install de-CH']);
+    await eventually(() => expect(listed(h, LIECHTENSTEIN, 'spelling/dictionary-missing')).toEqual([]));
+    // Swiss spelling: ss for ß is correct; real misspellings are found.
+    expect(listed(h, LIECHTENSTEIN, 'spelling/misspelled').map((p) => p.quote.exact)).toEqual(['Rythmus']);
+    expect(svc(h).state.get().languagesMissing).toEqual(['de-DE']);
+  });
+
+  it('checks an English paragraph on a German page with English too, the user’s language (F33)', async () => {
+    const MIXED = 'docs/de/gemischt.md';
+    const h = await open({
+      ...FILES,
+      [MIXED]: '---\nlang: de\n---\n# Gemischt\n\nDer Rythmus der Stadt.\n\nThis paragraph was written in English and has one tpyo.\n',
+    });
+    h.host.downloadable.set('de-DE', await vendorDictionary('de-DE'));
+    await svc(h).installDictionary('de-DE').result;
+    await runAll(h);
+    expect(listed(h, MIXED, 'spelling/misspelled').map((p) => [p.quote.exact, p.data?.lang])).toEqual([
+      ['Rythmus', 'de-DE'],
+      ['tpyo', 'de-DE,en-US'],
+    ]);
+    expect(svc(h).state.get().languagesMissing).toEqual([]);
+  });
+
   it('checks links to other websites only when the repository opted in (kept in app data)', async () => {
     const files = {
       ...FILES,
@@ -1285,5 +1495,74 @@ describe('pages changed on this branch (real git, design fixture)', () => {
     }
     expect(g.services.checks.state.get().lastRun?.pageCount).toBe(before + 1);
     await s.close();
+  }, 60_000);
+});
+
+describe('the summary before a commit (F32, D-55; real git)', () => {
+  let g: GitHarness;
+  beforeAll(async () => {
+    g = await createGitHarness('clean');
+  }, 120_000);
+  afterAll(async () => {
+    await g?.dispose();
+  }, 60_000);
+
+  it('checks the staged version or the page as it is, offline and outside the list; commit.block names what stops the commit', async () => {
+    const tree = await until(() => {
+      const t = g.services.workspace.tree.get();
+      if (!t) throw new Error('no tree yet');
+      return t;
+    });
+    const page = [...tree.nodes.values()]
+      .map((n) => n.pagePath)
+      .filter((p): p is string => p !== null && p.endsWith('.md'))
+      .sort()[0]!;
+    const { readFile, writeFile } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const file = join(g.repo, ...page.split('/'));
+    const original = await readFile(file, 'utf8');
+    // Built from parts so the test never holds a token-shaped literal.
+    const token = ['ghp', 'R8mQ2xT7vLk4Np9sWc3Yb6Hd1Fj5Gz0Ae2Ku'].join('_');
+    // Staged with a secret, then the secret removed in the working tree only: the commit would still take it.
+    await writeFile(file, `${original}\nToken: ${token}\n`);
+    git(g.repo, ['add', '--', page]);
+    await writeFile(file, `${original}\nNo token here.\n`);
+    const before = g.services.checks.state.get();
+
+    const staged = await g.services.checks.checkCommit({ paths: [page, 'not/a/page.txt'], staged: true });
+    expect(staged.pages).toBe(1);
+    expect(staged.problems.filter((p) => p.rule === 'safety/secret').map((p) => p.page)).toEqual([page]);
+    expect(staged.problems.every((p) => p.severity === 'error' || p.severity === 'warning')).toBe(true);
+    expect(staged.blocking).toEqual([]);
+    const now = await g.services.checks.checkCommit({ paths: [page], staged: false });
+    expect(now.problems.some((p) => p.rule === 'safety/secret')).toBe(false);
+    // The Problems panel's list is left alone.
+    expect(g.services.checks.state.get()).toBe(before);
+
+    // "Stop commits with a possible secret": commit.block in checks.json, a working-tree change like the others.
+    await g.services.checks.setCommitBlock(true);
+    expect(JSON.parse(await readFile(join(g.repo, '.gitedit', 'checks.json'), 'utf8')).commit).toEqual({ block: ['safety'] });
+    const blocked = await g.services.checks.checkCommit({ paths: [page], staged: true });
+    expect(blocked.blocking.map((p) => p.rule)).toEqual(['safety/secret']);
+    await g.services.checks.setCommitBlock(false);
+    expect((await g.services.checks.checkCommit({ paths: [page], staged: true })).blocking).toEqual([]);
+
+    // A new page staged with a secret and deleted on disk since: the commit takes the staged version, so it is checked.
+    const root = page.slice(0, page.indexOf('/'));
+    const gone = `${root}/staged-then-deleted.md`;
+    const goneFile = join(g.repo, ...gone.split('/'));
+    await writeFile(goneFile, `# Gone\n\nToken: ${token}\n`);
+    git(g.repo, ['add', '--', gone]);
+    const { rm } = await import('node:fs/promises');
+    await rm(goneFile);
+    const deleted = await g.services.checks.checkCommit({ paths: [gone], staged: true });
+    expect(deleted.pages).toBe(1);
+    expect(deleted.problems.map((p) => [p.page, p.rule])).toContainEqual([gone, 'safety/secret']);
+    // As it is now (Commit all), the file is gone: nothing to check. A file that is no page: nothing either.
+    expect(await g.services.checks.checkCommit({ paths: [gone], staged: false })).toEqual({ pages: 0, problems: [], blocking: [] });
+    expect(await g.services.checks.checkCommit({ paths: ['notes.txt'], staged: true })).toEqual({ pages: 0, problems: [], blocking: [] });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(g.services.checks.checkCommit({ paths: [page], staged: false }, controller.signal)).rejects.toMatchObject({ code: 'CANCELLED' });
   }, 60_000);
 });

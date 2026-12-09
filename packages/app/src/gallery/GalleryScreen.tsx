@@ -110,7 +110,7 @@ export const DESIGNED_STATES: readonly {
   // `?repo=1&files=1` (the Q3 review page and its sample files); the merge state also `merge-assets=1`.
   ...(
     [
-      ['FilePdf', 'File · PDF (pdf.js pages, zoom)', 'q3-report.pdf'],
+      ['FilePdf', 'File · PDF (pdf.js pages, selectable text, find, zoom)', 'q3-report.pdf'],
       ['FileWord', 'File · Word document (viewer frame, docx-preview)', 'summary.docx'],
       ['FileExcel', 'File · Excel workbook (sheet tabs)', 'budget.xlsx'],
       ['FileSlides', 'File · PowerPoint slides (viewer frame, pptx-renderer)', 'kickoff.pptx'],
@@ -141,6 +141,20 @@ export const DESIGNED_STATES: readonly {
     title: 'Merge · a workbook changed on both branches (start the merge from the status bar)',
     location: { route: { screen: 'merge', path: 'docs/reports/q3-review.assets/budget.xlsx' }, overlay: null },
     search: 'latency=0&repo=1&files=1&merge-assets=1',
+  },
+  // Not on a board (FR-ASSET-09): the files no page links to, from the repository menu or a folder's context menu.
+  // dev:web `?unused=1` adds five of them to the deploy page's unused `pipeline.png`.
+  {
+    board: 'UnusedFiles',
+    title: 'Unused files · report with bulk delete (repository menu)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files' },
+    search: 'latency=0&repo=1&unused=1',
+  },
+  {
+    board: 'UnusedFilesNone',
+    title: 'Unused files · a folder whose files are all used',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files', overlayParams: { folder: 'docs/architecture' } },
+    search: 'latency=0&repo=1',
   },
   // Not on a board (D-28, D-36: drafts that earlier versions kept). They need dev:web with `?repo=1&drafts=1`; without
   // them the empty state shows.
@@ -287,6 +301,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&updates=ready',
   },
   { board: 'WelcomeUpdate', title: 'Welcome · Update to 0.9.0', location: { route: { screen: 'welcome' }, overlay: null }, search: 'latency=0&updates=ready' },
+  {
+    board: 'WelcomeGitMissing',
+    title: 'Welcome · git is not installed',
+    location: { route: { screen: 'welcome' }, overlay: null },
+    search: 'latency=0&git=missing',
+  },
   // AI (D-34): dev:web `?ai=edit` turns the chat on for acme/platform with a scripted provider, `&mcp=edit` lets AI
   // tools connect, and `&ai-demo=` plays the state once the app has rendered (`dev/aiDemo.ts`).
   {

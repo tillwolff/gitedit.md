@@ -14,12 +14,16 @@ import {
 } from '@gitedit/platform';
 import { createRpc, createPingHandler, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import {
+  bundledGitLayout,
   checkChosenGit,
   createCliGitEngine,
   GIT_SCRUBBED_ENV,
   GIT_STABLE_ENV,
+  gitEnv,
+  isBundledGit,
   parseGitHubRemote,
   type AskpassCallbacks,
+  type BundledGit,
   type CliGitEngine,
   type CliRepo,
   type GitCapabilities,
@@ -53,7 +57,9 @@ import { AI_KEY_ORIGINS_KEY, createKeyOrigins } from './ai-key-origin';
 import { withoutUrlCredentials } from './remote-url';
 import { GITHUB_HANDED_KEY, NO_HANDED, readHandedNote, tokenId, withHanded, withoutHanded, withSettled, type HandedNote } from './github-handed';
 import { createChecksHost, createFetchTransport, type ChecksHostOptions, type LinkTransport } from './checks-host';
+import { createFetchImageTransport, createImageDownloader, type ImageTransport } from './image-download';
 import { GIT_PROGRAM_KEY, readChosenGit, type ChosenGit } from './git-program';
+import { readStashConflicts, storedStashConflicts, type StoredStashConflicts } from './stash-conflicts';
 import { hasGitSegment, validateHostCall } from './validate';
 import { keyHint } from '../shared/constants';
 import { gitHubApprovedCredential, gitHubCredential, type GitCredential } from '../shared/github-credentials';
@@ -93,6 +99,8 @@ export { validateHostCall } from './validate';
  *   (`setGitProgram`, checked first) kept in the host's private store `<userData>/host-data`, which no renderer call
  *   reaches; `settings.gitPath` from the renderer's app data is ignored. A change applies without a restart: new
  *   engines at once, each open repository at its next call once its running calls have finished (see `acquire`).
+ * - **Conflicts of put-back changes** (the ones GitEdit's own `stash apply` left, with git's stash labels on their
+ *   markers) are noted in `<userData>/host-data` too, so they keep those labels after a restart (`stash-conflicts.ts`, B4).
  * - **Checks** (D-33): pinned dictionary downloads into `<userData>/dictionaries` and the opt-in external link check
  *   (`checks-host.ts`); the only HTTP requests the host makes, each started by a user action.
  * - Every call is schema-validated ({@link validateHostCall}); main-only methods are refused on other connections.
@@ -108,6 +116,12 @@ export interface HostCoreOptions {
    * the renderer's `settings.gitPath` is never used (it could name any program).
    */
   readonly gitPath?: string;
+  /**
+   * Folder of the git that ships with the app (dugite-native, Q-02): `<resources>/git` in an installed app,
+   * `dist/git/<os>-<arch>` after `stage-native.mjs` in a development build. Used only when no installed git >= 2.39
+   * is found; ignored when it holds no git for this OS and architecture.
+   */
+  readonly bundledGitDir?: string;
   /** Overrides the trash port (default: ask the main connection's `trashItem`). */
   readonly trash?: (absPath: string) => Promise<void>;
   /** Askpass bridge; `false` disables it (missing credentials then fail with `AUTH_REQUIRED`). */
@@ -121,6 +135,8 @@ export interface HostCoreOptions {
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Requests of the external link check (the utilityProcess passes `createNetTransport(net)`). Default: over `fetch`. */
   readonly linkTransport?: LinkTransport;
+  /** Requests of "Download into repo" (F15; the utilityProcess passes `createNetImageTransport(net)`). Default: over `fetch`. */
+  readonly imageTransport?: ImageTransport;
   /** Checks host tuning (tests: catalogue, spacing, timeouts). */
   readonly checks?: Partial<Omit<ChecksHostOptions, 'dir' | 'fetch' | 'links' | 'appData'>>;
   readonly log?: (message: string, err?: unknown) => void;
@@ -344,6 +360,22 @@ class Cursors {
   }
 }
 
+/**
+ * The git that ships with the app in `dir` (Q-02), when there is one for this OS and architecture: `null` without a
+ * folder (development builds that did not stage it, tests) or when its executable is missing.
+ */
+export async function findBundledGit(dir: string | undefined, os: OsId, log: (message: string, err?: unknown) => void): Promise<BundledGit | null> {
+  if (!dir) return null;
+  const layout = bundledGitLayout(dir, os, process.arch, process.env);
+  if (!layout) return null;
+  try {
+    if ((await stat(layout.path)).isFile()) return layout;
+  } catch (err) {
+    log(`the git that ships with the app is missing (${layout.path}); only an installed git can be used`, err);
+  }
+  return null;
+}
+
 export function createHostCore(o: HostCoreOptions): HostCore {
   const log = o.log ?? ((m: string, e?: unknown) => console.error(`[host] ${m}`, e ?? ''));
   /** The GitHub account main handed over (FR-REPO-03); `null` while signed out. */
@@ -368,6 +400,12 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     appData,
     log: (m, e) => log(m, e),
     ...o.checks,
+  });
+  // "Download into repo" (F15): public websites only, like the link check (whose e2e test origins it may reach too).
+  const testOrigins = o.checks?.allowPrivateAddresses;
+  const downloadImage = createImageDownloader({
+    transport: o.imageTransport ?? createFetchImageTransport(httpFetch),
+    ...(Array.isArray(testOrigins) ? { allowPrivateOrigins: testOrigins } : {}),
   });
   const conns = new Map<number, Conn>();
   // AI (FR-AI-29, D-42): the keys main handed over (memory only; GitHub Copilot's is the user's GitHub token), GitHub
@@ -402,6 +440,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         cwd: root,
         // No global pathspec settings: `git check-ignore` refuses them (exit 128), and AI reads no file git could not check.
         env: {
+          ...bundledEnvFor(g.path),
           GIT_TERMINAL_PROMPT: '0',
           LANGUAGE: 'C',
           LC_ALL: 'C',
@@ -453,14 +492,22 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   let baseEnv: Readonly<Record<string, string>> | undefined;
   /** The git program chosen in Settings (host store); `null` = found automatically. */
   let chosen: ChosenGit | null = null;
+  /** The git that ships with the app, when this build has one (`bundledGitDir`). */
+  let bundledGit: BundledGit | null = null;
+  /** The environment the git at `path` needs: the bundled git's own (its exec path, system config, certificates), else none. */
+  const bundledEnvFor = (path: string): Readonly<Record<string, string>> | undefined =>
+    isBundledGit(path, bundledGit ?? undefined) ? gitEnv(bundledGit ?? undefined, undefined) : undefined;
   /** Bumped when the git program changes; repositories opened with an older one switch at their next call. */
   let generation = 0;
   /** Git program changes run one after the other. */
   let programChange: Promise<unknown> = Promise.resolve();
   /** Markers of operations GitEdit started, shared by every engine: a repository reopened for a new git keeps them. */
   const markers = new Map<string, OperationMarker>();
-  /** The conflicts GitEdit's `stash apply` left (their markers' labels), shared the same way. */
-  const stashConflicts = new Map<string, StashConflictMarker>();
+  /**
+   * The conflicts GitEdit's `stash apply` left (their markers' labels), shared the same way and noted in the host store,
+   * so they keep their labels after a restart (B4; read at start, before the first engine).
+   */
+  let stashConflicts: StoredStashConflicts = storedStashConflicts(hostData, new Map(), log);
   let disposed = false;
 
   // --- file writes in flight (NFR-05, D-36) -------------------------------------------------------------------------
@@ -641,7 +688,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     let base: RejectPlace | null = null;
     try {
       const g = await (await engine()).probe();
-      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...baseEnv, ...GIT_STABLE_ENV } };
+      base = { command: g.path, cwd: o.userDataDir, env: { ...GIT_SCRUBBED_ENV, ...bundledEnvFor(g.path), ...baseEnv, ...GIT_STABLE_ENV } };
     } catch (err) {
       log('git is not available; its credential helpers cannot forget the GitHub sign-in in the user-data folder', err);
     }
@@ -692,6 +739,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       markers,
       stashConflicts,
       ...(gitPath ? { gitPath } : {}),
+      ...(bundledGit ? { bundledGit } : {}),
       ...(env ? { env } : {}),
       ...(o.catFileIdleMs !== undefined ? { catFileIdleMs: o.catFileIdleMs } : {}),
     });
@@ -711,6 +759,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       return NO_HANDED;
     });
     for (const id of handedNote.pending) handedEarlier.add(id);
+    // Unreadable (a damaged note reads as none): kept in memory only, so this run's writes do not drop the others'.
+    const noted = await readStashConflicts(hostData).catch((err: unknown) => {
+      log('the noted conflicts of put-back changes could not be read; every marker line in them counts', err);
+      return null;
+    });
+    stashConflicts = storedStashConflicts(noted ? hostData : null, noted ?? new Map<string, StashConflictMarker>(), log);
+    bundledGit = await findBundledGit(o.bundledGitDir, os, log);
     if (o.askpass !== false && o.askpass) {
       try {
         askpass = await startAskpassServer({ dir: join(o.userDataDir, 'askpass'), nodePath: o.askpass.nodePath, log: (m) => log(m) });
@@ -743,7 +798,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     const { eng, chosenPath } = await current();
     try {
       const g = await eng.probe();
-      const source = g.source === 'bundled' ? 'bundled' : g.source === 'settings' && g.path === chosenPath ? 'chosen' : 'found';
+      // The one chosen in Settings stays "chosen" also when it is the bundled git (which then runs with its environment).
+      const source = chosenPath !== null && g.path === chosenPath ? 'chosen' : g.source === 'bundled' ? 'bundled' : 'found';
       return { inUse: { path: g.path, version: g.version, source, supported: g.supported }, chosenPath };
     } catch (err) {
       if (isGitEditError(err, 'GIT_NOT_FOUND')) return { inUse: null, chosenPath };
@@ -929,6 +985,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
           log(`git-dir watcher for ${dir} failed; changes are detected on refresh only`, err);
         }
       }
+      // A note of conflicts put back is dropped once none is left (sorted out in a terminal while the app was closed): ask.
+      if (stashConflicts.get(location.gitDir)) void repo.conflicts().catch(() => {});
       repos.set(id, entry);
       return entry;
     })();
@@ -1023,7 +1081,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       const g = await eng.probe();
       const r = await runner.run(g.path, ['-C', repository.root, 'config', '--get', 'remote.origin.url'], {
         cwd: repository.root,
-        env: { GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
+        env: { ...bundledEnvFor(g.path), GIT_TERMINAL_PROMPT: '0', LANGUAGE: 'C', LC_ALL: 'C', GIT_DIR: undefined, GIT_WORK_TREE: undefined },
         timeoutMs: 10_000,
       });
       originUrl = r.exitCode === 0 ? new TextDecoder().decode(r.stdout).trim() || null : null;
@@ -1361,6 +1419,9 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       checkExternalLinks: (urls, opts, taskId, signal) =>
         runHostTask(conn, taskId, 'links', signal, (s, emit) => checks.checkExternalLinks(urls, opts, s, emit)),
 
+      // assets (F15): the bytes go back to the renderer, which stores them as an asset of the page.
+      downloadImage: (url, signal) => downloadImage(url, signal),
+
       // AI (FR-AI-08 to FR-AI-43): the key stays here; renderers get the stream of events.
       aiStream: (streamId, config, request, signal) =>
         aiProvider.stream(config, request as unknown as ModelRequest, signal ?? new AbortController().signal, (event) =>
@@ -1553,6 +1614,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         const next = handedNote.pending.length > 0 ? 'a start with that sign-in erases it' : 'signing in with that token again and out erases it';
         log(`stopping before git’s credential helpers forgot the GitHub sign-in${handedNote.tokens.length > 0 ? `; ${next}` : ''}`);
       }
+      await stashConflicts.flush();
       await mcpHub?.dispose().catch(() => {});
       // The GitHub Copilot and Codex runtime processes stop with the host.
       await aiAccounts.dispose().catch(() => {});

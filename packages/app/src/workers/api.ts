@@ -98,7 +98,14 @@ export interface WorkspaceWorkerApi extends PingApi {
    */
   diagramSave(
     path: RelPath,
-    o: { readonly xml: string; readonly image?: string | Uint8Array; readonly imagePage?: number; readonly expectOid: string | null },
+    o: {
+      readonly xml: string;
+      readonly image?: string | Uint8Array;
+      readonly imagePage?: number;
+      /** F22: the page chosen for the image (`null` removes the choice; absent keeps it). */
+      readonly imagePageId?: string | null;
+      readonly expectOid: string | null;
+    },
   ): Promise<{ readonly oid: string; readonly unchanged: boolean }>;
   /** The bytes of a new diagram file (normalized like a save without a baseline); `seed` makes SVG ids stable. */
   diagramEncode(o: {
@@ -145,6 +152,14 @@ export interface WorkspaceWorkerApi extends PingApi {
   }>;
   /** Pages that link to or embed a file (asset users, FR-AI-17, FR-AI-25). */
   aiFileUsers(path: RelPath): Promise<readonly RelPath[]>;
+  /**
+   * FR-ASSET-09 "Find unused files": asset files at or below `scope` (`null`: the docs root) that no page links to,
+   * sorted, with their size on disk (`null` when it cannot be read). Waits for the cold link index and indexes pages
+   * written moments ago first; `complete: false` when the index still misses pages (then `files` is empty).
+   */
+  unusedAssets(
+    scope: RelPath | null,
+  ): Promise<{ readonly complete: boolean; readonly files: readonly { readonly path: RelPath; readonly sizeBytes: number | null }[] }>;
   /** Every file of the repository (pages, assets, other files) for the markdown worker's link classifier. */
   fileList(): Promise<{ readonly version: number; readonly paths: readonly RelPath[] }>;
 
@@ -155,7 +170,16 @@ export interface WorkspaceWorkerApi extends PingApi {
    * Full-text search over the docs root (FR-SRCH-01, D-32): ranked hits with snippets, filtered by folder, tag and
    * status. Rejects with `CANCELLED` when `signal` aborts.
    */
-  fullTextSearch(query: string, o: { readonly filters?: SearchFilters; readonly limit?: number; readonly signal?: AbortSignal }): Promise<FullTextSearchData>;
+  fullTextSearch(
+    query: string,
+    o: {
+      readonly filters?: SearchFilters;
+      readonly limit?: number;
+      /** The user's languages (Settings): their stemmers group word forms on pages without a `lang` (F36). */
+      readonly languages?: readonly string[];
+      readonly signal?: AbortSignal;
+    },
+  ): Promise<FullTextSearchData>;
 
   /**
    * Newest commit touching `path` (following renames), for "Last change" (FR-GIT-08). With `head` (the HEAD commit
@@ -459,9 +483,15 @@ export interface ChecksWorkerApi extends PingApi {
   setFiles(version: number, paths: readonly RelPath[]): Promise<void>;
   /**
    * Spelling (FR-CHECK-12..15): the user's languages (used when neither the page nor `checks.json` sets one; several
-   * are checked together), the personal dictionary, and the "Check spelling" switch (`enabled`, default `true`).
+   * are checked together), the personal dictionary, the "Check spelling" switch (`enabled`, default `true`) and the
+   * "Check grammar" switch (`grammar`, FR-CHECK-22, default `false`).
    */
-  setLanguages(o: { readonly defaultLanguages: readonly string[]; readonly personalWords: readonly string[]; readonly enabled?: boolean }): Promise<void>;
+  setLanguages(o: {
+    readonly defaultLanguages: readonly string[];
+    readonly personalWords: readonly string[];
+    readonly enabled?: boolean;
+    readonly grammar?: boolean;
+  }): Promise<void>;
   /**
    * One run. Pages are read through the host except `buffers` (open editor text), which win. Emits `checks-progress`
    * (at most every 100 ms) and yields between pages, so cancelling (`signal` → `CANCELLED`) and other calls stay
@@ -473,7 +503,8 @@ export interface ChecksWorkerApi extends PingApi {
   suggest(req: { readonly word: string; readonly lang: string; readonly max: number }): Promise<readonly string[]>;
   /**
    * Checks one page text in memory (the open page after a fix, tests): the same rules and context as a run, with the
-   * last run's external link results and orphan counts for that page; no network.
+   * last run's external link results and orphan counts for that page; no network. With `live`, only the rules checked
+   * while typing (F31, D-57).
    */
   checkText(req: ChecksTextRequest): Promise<readonly Problem[]>;
 }
@@ -524,6 +555,11 @@ export interface ChecksRunRequest {
   readonly external: boolean;
   /** Page titles (tree titles) for messages ("Deploy to production has no heading …"); else the path is shown. */
   readonly titles?: Readonly<Record<RelPath, string>>;
+  /**
+   * Check grammar when "Check grammar" is on (FR-CHECK-22; default `true`). The summary before a commit passes `false`:
+   * it names what breaks (links, secrets, spelling), and grammar is slow.
+   */
+  readonly grammar?: boolean;
 }
 
 export interface ChecksTextRequest {
@@ -531,6 +567,12 @@ export interface ChecksTextRequest {
   readonly text: string;
   readonly ignored?: readonly IgnoredKey[];
   readonly titles?: Readonly<Record<RelPath, string>>;
+  /**
+   * The checks while typing (F31, D-57): only `LIVE_RULES` (spelling, the glossary, conflict markers, possible secrets), so
+   * no grammar, no headings of linked pages and no link results. The result is what a full check of the text reports
+   * for those rules.
+   */
+  readonly live?: boolean;
 }
 
 export interface ChecksRunResult {
@@ -556,6 +598,16 @@ export interface ChecksRunResult {
    * offline; the pages were still checked, without external results). `null` when the run did not ask for it.
    */
   readonly external: { readonly urls: number; readonly error: string | null } | null;
+  /**
+   * Grammar (FR-CHECK-22): why the grammar checker failed (`error`, e.g. it could not be loaded; the pages were still
+   * checked, without grammar), `null` inside when it worked. `null` when the run did not check grammar.
+   */
+  readonly grammar: { readonly error: string | null } | null;
+  /**
+   * `commit.block` of `.gitedit/checks.json` (F32, D-55): the rule keys whose problems stop a commit of their page
+   * (empty: the summary before a commit only warns).
+   */
+  readonly commitBlock: readonly string[];
 }
 
 /** Events the checks worker pushes to the renderer main thread. */

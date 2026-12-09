@@ -60,7 +60,7 @@ describe('committing without a name and email in git (FR-GIT-02)', () => {
       const g = describeError(err);
       expect(g.title).toBe('Tell git your name and email');
       expect(g.message).not.toMatch(/config\.yml/);
-      expect(g.actions.map((a) => a.id)).toEqual(['copy-identity-commands', 'dismiss']);
+      expect(g.actions.map((a) => a.id)).toEqual(['copy-commands', 'dismiss']);
 
       // A name but no email: still missing, and the commit still fails with the same guide.
       setGlobalIdentity('Ann Writer', null);

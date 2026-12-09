@@ -5,6 +5,7 @@ import type { TreeNode, TreeSnapshot } from '@gitedit/workspace';
 import { useServices } from '../services/context';
 import {
   convertToLeaf,
+  copyPageAsMarkdown,
   copyRelativeLink,
   createFolderReadme,
   deleteNode,
@@ -17,11 +18,14 @@ import {
   revealInFileManager,
 } from '../dialogs/structure/actions';
 import { runEdit } from '../dialogs/structure/flow';
-import { navigate } from '../router';
+import { navigate, setOverlay } from '../router';
 import { openDiagramEditor } from '../overlays/diagramStore';
 import { convertPlainDiagram } from '../diagrams/actions';
 import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
 import { isPlainDiagramPath } from '../services/diagramRendering';
+import { exportPages } from '../export/actions';
+import { pagesOfNode } from '../export/document';
+import { copyContextBundle } from '../ai/contextBundle';
 import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVersion } from './model';
 
 /**
@@ -34,7 +38,11 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * Create README, Rename, Move, Copy link, Reveal, Delete; the docs-root page cannot be moved, duplicated or deleted;
  * assets only offer Copy relative link and Reveal. "New diagram" (FR-DIO-03) follows "New page" wherever the diagram
  * editor exists; diagram files add "Edit diagram" (its hover or focus warms the editor up, {@link useWarmDiagramEditor})
- * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …".
+ * and, for plain `.drawio`, "Convert to …" (FR-DIO-06). Structural warnings with a fix add "Fix: …". Home, folders,
+ * folder pages and asset folders offer "Find unused files" for what is below them (FR-ASSET-09). Pages and folders
+ * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
+ * tree order; the item says how many pages come along. "Copy page as Markdown" (a page alone) and "Copy pages as
+ * Markdown" (a page with pages below it, a folder with pages; FR-AI-04, F14) copy the same pages as text for an AI tool.
  */
 export function TreeContextMenu({
   node,
@@ -186,6 +194,35 @@ export function TreeContextMenu({
       Copy relative link
     </MenuItem>,
   );
+  // FR-AI-04: the page's Markdown, or the context bundle of the page or folder with every page below it (F14).
+  const labels = services.workspace.treeState.get().labels;
+  const pages = isAsset ? [] : pagesOfNode(tree, node, labels);
+  const below = node.pagePath ? pages.length - 1 : pages.length;
+  if (node.pagePath && below === 0)
+    items.push(
+      <MenuItem key="markdown" id="markdown" icon="file" onAction={() => void copyPageAsMarkdown(services, node.pagePath!, node.title)}>
+        Copy page as Markdown
+      </MenuItem>,
+    );
+  else if (pages.length)
+    items.push(
+      <MenuItem
+        key="markdown"
+        id="markdown"
+        icon="file"
+        textValue={pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
+        description={
+          node.pagePath
+            ? `This page and the ${below === 1 ? 'page' : `${below} pages`} below it, with their paths, for AI tools`
+            : below === 1
+              ? 'The page in this folder, with its path, for AI tools'
+              : `The ${below} pages in this folder, with their paths, for AI tools`
+        }
+        onAction={() => void copyContextBundle(services, { title: node.title, pages, kind: node.pagePath ? 'page' : 'folder' })}
+      >
+        {pages.length === 1 ? 'Copy page as Markdown' : 'Copy pages as Markdown'}
+      </MenuItem>,
+    );
   sep('b');
   if (node.pagePath)
     items.push(
@@ -199,6 +236,47 @@ export function TreeContextMenu({
         Reveal in file manager
       </MenuItem>,
     );
+  // FR-ASSET-09: the files of this folder no page links to (the docs root's: all of them).
+  if (isHome || isFolder || node.kind === 'folderPage' || node.kind === 'assetFolder')
+    items.push(
+      <MenuItem key="unused-files" id="unused-files" icon="image" onAction={() => setOverlay('unused-files', isHome ? {} : { folder: node.path })}>
+        Find unused files
+      </MenuItem>,
+    );
+  // Print and export (FR-MD-13): the page, or the folder, with every page below it.
+  const exported = services.system.documents ? pages : [];
+  if (exported.length) {
+    const request = { title: node.title, pages: exported };
+    const description =
+      below === 0
+        ? undefined
+        : node.pagePath
+          ? `This page and the ${below === 1 ? 'page' : `${below} pages`} below it`
+          : `The ${below === 1 ? 'page' : `${below} pages`} in this folder`;
+    sep('export');
+    items.push(
+      <MenuItem
+        key="export-pdf"
+        id="export-pdf"
+        icon="download"
+        textValue="Export as PDF…"
+        {...(description ? { description } : {})}
+        onAction={() => void exportPages(services, request, 'pdf')}
+      >
+        Export as PDF…
+      </MenuItem>,
+      <MenuItem
+        key="export-html"
+        id="export-html"
+        icon="download"
+        textValue="Export as HTML…"
+        {...(description ? { description } : {})}
+        onAction={() => void exportPages(services, request, 'html')}
+      >
+        Export as HTML…
+      </MenuItem>,
+    );
+  }
   if (fixes.length) {
     sep('c');
     for (const w of fixes)

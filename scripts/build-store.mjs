@@ -7,12 +7,15 @@
 //   pnpm build:store --out <dir>         also copies the packages into <dir>
 
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { STORE_ARTIFACT_NAME } from '../apps/desktop/scripts/release-channels.mjs';
 import { RELEASE_DIR } from './lib/installer.mjs';
-import { checkNode, desktopVersion, run, runMain } from './lib/run.mjs';
+import { checkNode, desktopVersion, root, run, runMain } from './lib/run.mjs';
+
+/** Where stage-native.mjs puts @parcel/watcher's binaries for electron-builder (dist/native/node_modules/@parcel). */
+const STAGED_PARCEL = join(root, 'apps/desktop/dist/native/node_modules/@parcel');
 
 /** The Store packages a build writes, by electron-builder's arch names. */
 const STORE_ARCHES = ['x64', 'arm64'];
@@ -31,6 +34,10 @@ runMain('build:store', async () => {
   const started = Date.now();
   await run(process.execPath, ['apps/desktop/scripts/build.mjs']);
   await run(process.execPath, ['apps/desktop/scripts/stage-native.mjs']);
+  // Without @parcel/watcher's prebuilt binaries: the app watches folders with Node's fs.watch on Windows (D-49) and never
+  // loads them, and an x64 package with an Arm64 binary (or the other way round) fails the Store's "platform
+  // appropriate files" test.
+  for (const name of await readdir(STAGED_PARCEL)) if (name.startsWith('watcher-')) await rm(join(STAGED_PARCEL, name), { recursive: true });
   await run(process.execPath, ['apps/desktop/scripts/package.mjs', '--store']);
   const packages = [];
   for (const arch of STORE_ARCHES) {

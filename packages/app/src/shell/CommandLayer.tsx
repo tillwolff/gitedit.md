@@ -76,6 +76,7 @@ export function CommandLayer({ registry = defaultRegistry }: { readonly registry
     registry,
   );
   useCommand({ id: 'git.graph', title: 'Open git graph', enabled: () => repo !== null, run: () => navigate({ screen: 'graph' }) }, registry);
+  useCommand({ id: 'app.findUnusedFiles', title: 'Find unused files', enabled: () => repo !== null, run: () => setOverlay('unused-files') }, registry);
   // The diagram editor closes itself (it writes what is pending first).
   useCommand(
     {

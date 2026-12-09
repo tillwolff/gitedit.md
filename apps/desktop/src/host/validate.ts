@@ -123,6 +123,18 @@ const httpUrl: Check = (v, w) => {
   }
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
 };
+export const MAX_IMAGE_URL_LENGTH = 8192;
+/** The address of an image to download (`downloadImage`): an http(s) URL without user info, at most 8192 characters. */
+const imageUrl: Check = (v, w) => {
+  if (typeof v !== 'string' || v.length > MAX_IMAGE_URL_LENGTH || hasSpaceOrControl(v)) fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+  let u: URL;
+  try {
+    u = new URL(v as string);
+  } catch {
+    fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+  }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+};
 /** `scheme://host[:port]` of an http(s) URL, as `URL.origin` writes it (the server an API key is for). */
 const origin: Check = (v, w) => {
   if (typeof v !== 'string' || v.length > 2048 || endpointOrigin(v) !== v) fail('INVALID_ARGUMENT', `${w} must be the origin of an http(s) URL.`);
@@ -342,6 +354,8 @@ export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] 
     taskId,
     opt(signal),
   ],
+
+  downloadImage: [imageUrl, opt(signal)],
 
   aiStream: [taskId, aiConfig, plainObject, opt(signal)],
   aiModels: [aiConfig],

@@ -25,6 +25,7 @@ export const CATEGORY_OPTIONS: readonly { readonly id: CategoryFilter; readonly 
   { id: 'all', label: 'All categories' },
   { id: 'links', label: 'Links' },
   { id: 'spelling', label: 'Spelling' },
+  { id: 'grammar', label: 'Grammar' },
   { id: 'structure', label: 'Structure' },
   { id: 'accessibility', label: 'Accessibility' },
   { id: 'leftovers', label: 'Leftovers' },

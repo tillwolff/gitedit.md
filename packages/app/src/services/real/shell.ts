@@ -143,6 +143,10 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
     // Settings of versions with one AI provider become this version's first (D-42); the merge keeps them then.
     return saved && typeof saved === 'object' ? mergeSettings(DEFAULT_SETTINGS, { ...saved, ai: normalizeAiSettings(saved.ai) }) : null;
   };
+  /** "Images from other websites" for main's network-level backstop (B7); it waits for this before any remote image. */
+  const sendRemoteImageMode = (mode: UserSettings['remoteImages']) => {
+    ctx.deps.window?.setRemoteImageMode?.(mode).catch(ctx.onError);
+  };
   /** Changes made in this window and not written yet (applied on top of whatever is stored). */
   const pending: Partial<UserSettings>[] = [];
   /** Shows `next` in this window; the theme goes to main when it changed. */
@@ -150,6 +154,7 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
     const before = store.get();
     if (JSON.stringify(next) === JSON.stringify(before)) return;
     store.set(next);
+    if (next.remoteImages !== before.remoteImages) sendRemoteImageMode(next.remoteImages);
     if (next.theme !== before.theme) await ctx.deps.window?.setThemeSource?.(next.theme).catch(ctx.onError);
   };
   // Reads and writes one at a time, so a write never goes out with a value read before another write of this window.
@@ -164,8 +169,11 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
       await ctx.ready();
       const saved = await readStored();
       if (saved) store.set(pending.reduce(mergeSettings, saved));
+      sendRemoteImageMode(store.get().remoteImages);
       await ctx.deps.window?.setThemeSource?.(store.get().theme);
     } catch (err) {
+      // Main's backstop holds every remote image until it hears the setting: it gets what this window shows.
+      sendRemoteImageMode(store.get().remoteImages);
       ctx.onError(err);
     }
   });
@@ -198,12 +206,15 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
       // Shown at once (a dragged width, a toggled option); written right after.
       store.set(mergeSettings(before, patch));
       pending.push(patch);
+      if (store.get().remoteImages !== before.remoteImages) sendRemoteImageMode(store.get().remoteImages);
       if (patch.theme && patch.theme !== before.theme) await ctx.deps.window?.setThemeSource?.(patch.theme).catch(ctx.onError);
       await persist();
     },
     async reset() {
       pending.length = 0;
+      const was = store.get().remoteImages;
       store.set(DEFAULT_SETTINGS);
+      if (DEFAULT_SETTINGS.remoteImages !== was) sendRemoteImageMode(DEFAULT_SETTINGS.remoteImages);
       await ctx.deps.window?.setThemeSource?.(DEFAULT_SETTINGS.theme).catch(ctx.onError);
       await serial(() => ctx.appData.set(SETTINGS_KEY, DEFAULT_SETTINGS));
       // The git program chosen in Settings is a setting of this computer too; the host keeps it.
@@ -231,8 +242,8 @@ function mergeSettings(base: UserSettings, patch: Partial<UserSettings>): UserSe
 
 /**
  * GitHub account (FR-REPO-03). The token lives in main / the host (`safeStorage`); the renderer only sees the account
- * state. The device flow is deferred (`signIn` rejects `UNSUPPORTED`); a personal access token works when the shell
- * supports it. The account is one for the whole app: a sign-in or sign-out in another window arrives as a change
+ * state. `signIn` is the browser sign-in (desktop: GitHub's device flow in main, F3): main reports the code to enter
+ * on GitHub as the `signing-in` state, and the call ends once the user did. A personal access token works too. The account is one for the whole app: a sign-in or sign-out in another window arrives as a change
  * (`RealAccountsApi.onChange`), so every window shows the account git pushes with.
  */
 export function createAccountsService(ctx: RealContext): AccountsService {
@@ -253,16 +264,13 @@ export function createAccountsService(ctx: RealContext): AccountsService {
     github,
     signIn() {
       return ctx.track(
-        runTask(
-          'Sign in to GitHub',
-          async () => {
-            throw new GitEditError(
-              'UNSUPPORTED',
-              'GitHub sign-in in the browser is not available yet. Use a personal access token or your git credential helper.',
-            );
-          },
-          { cancellable: false },
-        ),
+        runTask('Sign in to GitHub', async ({ signal }) => {
+          if (!api) throw new GitEditError('UNSUPPORTED', 'Sign-in is not available in this build.');
+          const s = accountView(await api.signIn('github', { method: 'device' }, signal));
+          if (s.status !== 'signed-in') throw new GitEditError('AUTH_FAILED', s.status === 'unavailable' ? s.reason : 'GitHub did not finish the sign-in.');
+          github.set(s);
+          return s;
+        }),
       );
     },
     async signInWithToken(token) {
@@ -283,7 +291,13 @@ export function createAccountsService(ctx: RealContext): AccountsService {
 function accountView(s: AccountStatus): GitHubAccountState {
   switch (s.state) {
     case 'signed-in':
-      return { status: 'signed-in', login: s.login, ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}) };
+      return {
+        status: 'signed-in',
+        login: s.login,
+        ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}),
+        method: s.method === 'pat' ? 'token' : 'browser',
+        ...(s.accessUrl && isAllowedExternalUrl(s.accessUrl) ? { accessUrl: s.accessUrl } : {}),
+      };
     case 'signing-in':
       return { status: 'signing-in', ...(s.userCode ? { userCode: s.userCode } : {}), ...(s.verificationUri ? { verificationUri: s.verificationUri } : {}) };
     case 'error':
@@ -312,6 +326,14 @@ export function createSystemService(ctx: RealContext): SystemService {
       await clip.writeText(text);
     },
     ...(deps.window?.frame ? { windowFrame: deps.window.frame } : {}),
+    ...(deps.window?.allowRemoteImages
+      ? {
+          allowRemoteImages: async (urls: readonly string[]) => {
+            await deps.window?.allowRemoteImages?.(urls);
+          },
+        }
+      : {}),
+    ...(deps.documents ? { documents: deps.documents } : {}),
   };
 }
 

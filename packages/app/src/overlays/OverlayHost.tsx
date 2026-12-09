@@ -9,15 +9,15 @@ import { CommitPicker } from './CommitPicker';
 import { MergeStart } from './MergeStart';
 import { DiagramEditorOverlay } from './DiagramEditor';
 import { DiagramViewerOverlay } from './DiagramViewer';
+import { UnusedFiles } from './UnusedFiles';
 
 /** D-28: the recovery dialog pulls in the diff views; it loads when it opens. */
 const RecoveryDialog = lazy(() => import('./recovery/RecoveryDialog').then((m) => ({ default: m.RecoveryDialog })));
 
 /**
- * PLACEHOLDER overlays (owners: app/overlays/*). One component per designed overlay board (QuickOpen, PageMenu, BranchMenu,
- * BranchPicker, CommitPicker and MergeStart live in their own files):
- * Branch menu, Branch picker, Page menu, Commit picker, Merge start. Each closes on Esc and on the scrim.
- * TODO: React Aria Menu/Dialog/ComboBox semantics, focus management, exact layout, keyboard navigation.
+ * Shows the overlay the URL names (`overlay=`, its `o.*` params): each overlay lives in a file of its own in this folder
+ * (T24), this host only picks it. Escape closes every overlay but the diagram editor and the recovery dialog, which
+ * handle it themselves.
  */
 export function OverlayHost() {
   const { overlay, route, overlayParams } = useLocation();
@@ -69,6 +69,8 @@ export function OverlayHost() {
       return <DiagramEditorOverlay />;
     case 'diagram-view':
       return <DiagramViewerOverlay />;
+    case 'unused-files':
+      return <UnusedFiles key={overlayParams['folder'] ?? ''} folder={overlayParams['folder'] ?? null} onClose={() => setOverlay(null)} />;
     case 'recovery':
       return (
         <Suspense fallback={null}>

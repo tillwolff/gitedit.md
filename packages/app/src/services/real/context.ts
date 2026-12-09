@@ -141,6 +141,8 @@ export const DEFAULT_SETTINGS: UserSettings = Object.freeze({
   chatWidth: 380,
   fontScale: 100,
   spellcheck: { enabled: true, languages: ['en-US'] },
+  grammar: { enabled: false },
+  checksWhileTyping: false,
   remoteImages: 'load',
   diagramImagePage: 'first',
   diagramEditorPreload: true,

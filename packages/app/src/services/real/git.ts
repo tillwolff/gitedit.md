@@ -182,6 +182,17 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         });
         return;
       }
+      // Back in the files, but another app kept git busy, so the index may not show what was staged (B13).
+      if (isGitEditError(err) && err.details?.['reason'] === 'staging-not-recorded') {
+        ctx.notifications.emit({
+          id: ctx.nextId('n'),
+          kind: 'warning',
+          message: err.message,
+          action: { label: 'Review changes', kind: 'open-changes', targetId: '' },
+          error: toAppErrorView(err),
+        });
+        return;
+      }
       ctx.notifications.emit({
         id: ctx.nextId('n'),
         kind: 'warning',

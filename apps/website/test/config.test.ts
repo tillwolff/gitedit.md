@@ -2,7 +2,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import download from '../nginx/download.js';
 import { DOWNLOAD_IDS } from '../src/platform';
-import { DEFAULT_SITE_CONFIG, describeAvailability, latestDownloads, publishedDownloadIds, renderIndexHtml, resolveSiteConfig } from '../vite.config';
+import {
+  DEFAULT_SITE_CONFIG,
+  describeAvailability,
+  latestDownloads,
+  nginxSecurityHeaders,
+  publishedDownloadIds,
+  renderIndexHtml,
+  resolveSiteConfig,
+} from '../vite.config';
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 /** Every page of the site (the build inputs in vite.config.ts). */
@@ -264,7 +272,8 @@ describe('renderIndexHtml', () => {
     expect(privacy).toContain('Railway Corporation');
     expect(privacy).toContain('Cloudflare, Inc.');
     expect(privacy).toContain('after 90 days at the latest');
-    expect(privacy).not.toContain('30 days');
+    // No log kept for 30 days (the AI activity the app keeps on the computer for 30 days is not a log of ours).
+    expect(privacy).not.toMatch(/\blogs?\b[^.]*30 days/);
     // The app: update checks (to the Railway host, without an installation id), remote images, link checks,
     // dictionaries (jsDelivr) and the AI helper programs (npm registry).
     for (const host of ['website-production-1a7d.up.railway.app', 'cdn.jsdelivr.net', 'registry.npmjs.org']) expect(privacy).toContain(host);
@@ -452,5 +461,29 @@ describe('search engines and link previews', () => {
     const png = publicFile('og-image.png');
     expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  });
+});
+
+describe('nginxSecurityHeaders', () => {
+  const headers = new Map(nginxSecurityHeaders(readFileSync(new URL('../nginx.conf', import.meta.url), 'utf8')));
+
+  it('reads the security headers nginx.conf sends, which vite preview sends too (the smoke test, T20)', () => {
+    expect([...headers.keys()]).toEqual(
+      expect.arrayContaining(['Content-Security-Policy', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Cross-Origin-Opener-Policy']),
+    );
+    // Cache-Control's value is an nginx variable: left out.
+    expect(headers.has('Cache-Control')).toBe(false);
+  });
+
+  it('lets the page load its bundled fonts and nothing from other servers (T19)', () => {
+    const csp = headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("font-src 'self'");
+    expect(csp).toContain("require-trusted-types-for 'script'");
+  });
+
+  it('ignores headers inside location blocks', () => {
+    const conf = 'server {\n  add_header A "1" always;\n  add_header B $b always;\n  location / {\n    add_header C "3" always;\n  }\n}\n';
+    expect(nginxSecurityHeaders(conf)).toEqual([['A', '1']]);
   });
 });

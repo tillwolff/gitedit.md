@@ -314,11 +314,13 @@ describe('Welcome: dialogs', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('Sign in to GitHub falls back to a token and then shows the login (FR-REPO-03)', async () => {
+  it('Sign in to GitHub shows the browser code, takes a token instead, and then shows the login (FR-REPO-03, F3)', async () => {
     const user = userEvent.setup();
     renderWelcome();
     await user.click(screen.getByRole('button', { name: /Sign in to GitHub/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+    expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');
     await user.type(token, 'github_pat_test');
     await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
@@ -393,5 +395,24 @@ describe('Welcome: a folder the shell asks to open (command line, second launch)
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('File watching is not available.');
     expect(route()).toEqual({ screen: 'welcome' });
+  });
+});
+
+describe('Welcome: git is not installed (Microsoft Store policy 10.4.1, D-53)', () => {
+  it('says so at start and offers the download page and Settings › Git', async () => {
+    const services = renderWelcome(createMockServices({ latencyMs: 0, gitProgram: 'missing' }));
+    const open = vi.spyOn(services.system, 'openExternal').mockResolvedValue();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('GitEdit.md needs Git for Windows, installed separately. Install it, then open a folder.')).toBeTruthy();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Download Git for Windows' }));
+    expect(open).toHaveBeenCalledWith('https://git-scm.com/download/win');
+    await userEvent.click(within(alert).getByRole('button', { name: 'Choose git…' }));
+    expect(route()).toEqual({ screen: 'settings', section: 'git' });
+  });
+
+  it('shows nothing about git when it is found', async () => {
+    const services = renderWelcome(createMockServices({ latencyMs: 0 }));
+    await services.app.gitProgram!.refresh();
+    expect(screen.queryByText(/is not installed/)).toBeNull();
   });
 });

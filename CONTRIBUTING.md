@@ -39,8 +39,10 @@ no build step between packages.
 | `pnpm format` / `pnpm format:check` | oxfmt (Markdown, fixtures and `docs/` are excluded) |
 | `pnpm e2e` | builds the desktop app, then Playwright: `web` (dev:web) and `electron` (the built app; see `apps/e2e/README.md`) |
 | `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
+| `pnpm e2e:website` | the website's smoke test and axe check (WCAG 2.2 AA): builds `apps/website` and serves it with nginx.conf's security headers |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
-| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`; lists every failure (`--bail`, `--only lint,test`) |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor` and the website; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
+| `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
 | `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); run whole from a maintainer's machine, it is the fallback. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
@@ -84,13 +86,13 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/workspace` | config, page tree, link index, `WorkspaceEdit` planner/applier/undo (also the `textEdits` of Checks fixes), assets, watch pipeline, drafts of earlier versions | FR-REPO-04..09, FR-TREE-01..15, FR-LINK-01..03, FR-ASSET-01..11, FR-GIT-09, FR-CHECK-08/09, NFR-02, NFR-05 |
 | `packages/search` | quick-open matcher; full-text index (D-32) | FR-LINK-01, FR-EDIT-10, FR-SRCH-01, NFR-02 |
 | `packages/spell` | our own Hunspell-compatible spell engine (affixes, compounds, casing, suggestions, diacritic folding for English), tokenizer, pinned dictionary catalogue, fetch of the bundled en-US dictionary and the test set (D-33) | FR-CHECK-12..15, FR-EDIT-17 |
-| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, FR-LINK-03/04 |
+| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, 21, FR-LINK-03/04 |
 | `packages/ai` | AI core (D-34): the shared tool set and `runTool`, scope policy, agent loop with limits and compaction, provider request/stream formats, prompts | FR-AI-08, 10..12, 14, 15, 17..20, 23..26, 31..33, 38, 42, 43 |
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
-| `apps/e2e` | Playwright suites (web + Electron) | NFR-13 |
+| `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
 
 Inside `packages/app`, screens are owned per folder (`src/screens/<screen>/`); see `packages/app/README.md`.
@@ -231,13 +233,12 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 ## Deferred (not part of the MVP)
 
 - Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
-- draw.io beyond the first version (D-27): picking a page by index in the UI, a cell-level merge of a diagram change
-  not yet written with a newer version on disk (today the disk version wins, D-36), export options and the visual
-  diagram diff (FR-DIO-09, 10)
-- GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
-  compare URL (`githubCompareUrl`)
+- draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
+- GitHub pull request creation (FR-GIT-06); MergeStart may open the GitHub compare URL (`githubCompareUrl`). The
+  desktop's browser sign-in (FR-REPO-03, GitHub's device flow through the GitEdit.md GitHub App) is built (F3)
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)
-- Checks beyond the first version (D-33): a grammar layer, live checks while typing, a summary before committing
-  (Q-47 to Q-49), and reading existing markdownlint or cspell configs
+- Checks beyond the first version (D-33): grammar for other languages than English (English is D-56), and reading
+  existing markdownlint or cspell configs (the summary before committing, Q-49, is D-55; checks while typing, Q-48,
+  are D-57)

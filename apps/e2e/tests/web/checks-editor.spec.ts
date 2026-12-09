@@ -222,3 +222,32 @@ test.describe('Checks around the page', () => {
     await expect(page.locator('.ge-ed-prose [data-problem]')).toHaveCount(listed.length);
   });
 });
+
+test.describe('Checks while typing (F31, D-57)', () => {
+  test('with the setting on, the open page gets its spelling underlines at once and a new misspelling after a pause; links wait for a run', async ({
+    page,
+  }) => {
+    await open(page, 'edit');
+    await page.evaluate(async () => {
+      const s = window.__gitedit.services;
+      s.checks.clear();
+      await s.settings.update({ checksWhileTyping: true });
+    });
+    await expect(underline(page, 'pipline')).toHaveClass(/ge-ed-problem--warning/);
+    // Only the live rules: the broken link waits for a run, and the status bar still offers to run the checks.
+    await expect(page.locator('.ge-ed-prose [data-problem]', { hasText: 'hotfix process' })).toHaveCount(0);
+    await expect(page.getByTestId('checks-entry')).toHaveAttribute('data-mode', 'none');
+    await expect(page.locator('.ge-ed-prose')).toHaveAttribute('spellcheck', 'false');
+
+    await page.locator('.ge-ed-prose h1').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' wrogn');
+    await expect(underline(page, 'wrogn')).toHaveClass(/ge-ed-problem--warning/);
+    await expect.poll(() => markdown(page)).toContain('# Deploy to production wrogn');
+    expect((await checks(page)).stale).toBe(false);
+
+    // Turned off: the underlines found while typing go.
+    await page.evaluate(() => window.__gitedit.services.settings.update({ checksWhileTyping: false }));
+    await expect(page.locator('.ge-ed-prose [data-problem]')).toHaveCount(0);
+  });
+});

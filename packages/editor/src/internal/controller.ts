@@ -596,6 +596,7 @@ class Controller implements EditorController {
       }
     }
     this.#problems.onShow();
+    this.#chrome?.onModeChange();
     this.#chrome?.layoutNow();
   }
 
@@ -700,12 +701,23 @@ class Controller implements EditorController {
 
   #sourceHooks(): ConstructorParameters<typeof Source>[2] {
     return {
-      onUpdate: () => this.#publish(),
+      onUpdate: () => {
+        this.#publish();
+        this.#chrome?.update();
+      },
       openFind: (replace) => this.#find.open({ replace }),
       onFocusChange: (f) => {
         this.#focused = f;
         this.#publish();
+        this.#chrome?.update();
       },
+      // The selection toolbar's app actions (Agent, FR-AI-32): Alt-F10 focuses it, Esc hides it.
+      focusToolbar: () => {
+        if (!this.#chrome) return false;
+        this.#chrome.focusToolbar();
+        return true;
+      },
+      escapeToolbar: () => this.#chrome?.escapeSourceToolbar() ?? false,
     };
   }
 
@@ -714,6 +726,7 @@ class Controller implements EditorController {
       ctx: this.#ctx,
       mode: () => this.#mode,
       view: () => (this.#mode === 'wysiwyg' ? (this.#wys?.view ?? null) : null),
+      sourceView: () => (this.#mode === 'source' ? (this.#src?.view ?? null) : null),
       exec: (c) => this.exec(c),
       find: this.#find,
       chooseSlash: (item) => this.#chooseSlash(item),

@@ -1,0 +1,4 @@
+@mathjax/mathjax-newcm-font (Apache-2.0): the package on npm ships without its licence file. It is part of MathJax
+(https://github.com/mathjax/MathJax-fonts), Copyright (c) The MathJax Consortium, under the Apache License 2.0 below
+(the LICENSE of @mathjax/src). Its glyphs are based on the New Computer Modern fonts by Antonis Tsolomitis
+(https://ctan.org/pkg/newcomputermodern), distributed under the GUST Font License.

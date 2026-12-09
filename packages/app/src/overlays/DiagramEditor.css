@@ -67,6 +67,39 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* F22: which page the image shows (multi-page .drawio.svg / .drawio.png only). */
+.ge-diagram__image-page {
+  display: inline-flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-7);
+  background: var(--ge-paper);
+  font-family: inherit;
+  font-size: var(--ge-fs-120);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+  cursor: pointer;
+}
+.ge-diagram__image-page[data-hovered],
+.ge-diagram__image-page[aria-expanded='true'] {
+  background: var(--ge-surface-hover);
+}
+.ge-diagram__image-page[data-focus-visible] {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 1px;
+}
+.ge-diagram__image-page-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ge-diagram__state {
   display: flex;
   flex: 1;

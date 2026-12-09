@@ -217,7 +217,9 @@ export interface EditorHost {
   renderMermaidPreview?(source: string, o: { readonly signal: AbortSignal }): Promise<MermaidPreview>;
   /**
    * KaTeX preview HTML (trusted renderer output) or a node; throws on invalid TeX, or while the renderer is not loaded
-   * yet (then call {@link EditorController.refreshMath} once it is; FR-EDIT-08).
+   * yet (then call {@link EditorController.refreshMath} once it is; FR-EDIT-08). The same goes for a formula the host
+   * renders later another way (the app's MathJax fallback for TeX KaTeX rejects, F26): it throws until the result is
+   * there, then the host calls `refreshMath` (inline formulas, math blocks and the open formula popover render again).
    */
   renderMathPreview?(tex: string, display: boolean): string | Node;
   /**
@@ -234,6 +236,15 @@ export interface EditorHost {
    * when the answer changes (the setting, an image loaded in Read mode). Absent: remote images load.
    */
   remoteImages?(): RemoteImageGate;
+  /**
+   * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an image from another website, as the browser
+   * resolves it) once, stores it in the repository per the asset settings and returns the `src` to write instead
+   * (relative to the page). The image's popover (Enter or double-click on the image) offers it for every image from
+   * another website; the editor then points each image of the page that loads `url` at the copy, as one undo step.
+   * Rejects with a message the popover shows. `signal` aborts when the popover closes (reject with `CANCELLED`; nothing
+   * is shown). Absent: the popover does not offer it.
+   */
+  downloadImage?(url: string, o: { readonly alt: string; readonly signal?: AbortSignal }): Promise<{ readonly src: string }>;
   /** Wraps trusted renderer HTML for `innerHTML` (the app's `gitedit-html` Trusted Types policy). */
   trustedHtml?(html: string): unknown;
   /** Copies text to the clipboard (default: `navigator.clipboard.writeText`). */
@@ -368,8 +379,14 @@ export interface ProblemsState {
  * `Mod-.` opens the card of the problem at the cursor (focus on its first button), `Escape` closes the card.
  */
 export interface ProblemsController {
-  /** Replaces the problems (offsets in the current canonical text). Unchanged problems keep their decorations. */
-  set(problems: readonly EditorProblem[]): void;
+  /**
+   * Replaces the problems (offsets in the current canonical text). Unchanged problems keep their decorations.
+   * `known`: ids of further problems the app still has for the page but does not show (outdated ones). A problem an
+   * edit removed comes back when an undo or redo restores the text it was removed from (B8), but with `known` only
+   * while it is among `problems` or `known`: one the app dropped since (ignored, rule turned off, checked again) does
+   * not. Without `known` every removed problem may come back.
+   */
+  set(problems: readonly EditorProblem[], o?: { readonly known?: Iterable<string> }): void;
   readonly state: Observable<ProblemsState>;
   /** Selects the next problem after the active one or the cursor (wrapping) and opens its card; `false` when there is none. */
   next(): boolean;
@@ -425,9 +442,10 @@ export interface EditorController {
    */
   refreshImages(paths?: readonly RelPath[]): void;
   /**
-   * Renders every formula again through {@link EditorHost.renderMathPreview} (inline math and math block previews).
-   * Call it when the host's renderer becomes available after the editor was created (a lazily loaded KaTeX): until
-   * then the formulas show their TeX as an error (FR-EDIT-08).
+   * Renders every formula again through {@link EditorHost.renderMathPreview} (inline math, math block previews and
+   * the open formula popover's preview). Call it when the host's renderer becomes available after the editor was
+   * created (a lazily loaded KaTeX), or has finished a formula it renders later (MathJax, F26): until then the
+   * formulas show their TeX as an error (FR-EDIT-08).
    */
   refreshMath(): void;
   /**

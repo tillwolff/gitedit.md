@@ -28,6 +28,9 @@ name: Release
 on:
   push:
     branches: [stable]
+  # By hand (Actions > Release > Run workflow, branch stable) when GitHub lost the push event, such as in an Actions
+  # outage: the run releases stable's head as a push would.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -42,7 +45,7 @@ jobs:
   commit:
     name: Release commit
     # The release commit's own push to stable starts this workflow again; that run has nothing to do.
-    if: "!startsWith(github.event.head_commit.message, 'chore(desktop): release ')"
+    if: "github.ref == 'refs/heads/stable' && !startsWith(github.event.head_commit.message, 'chore(desktop): release ')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: production

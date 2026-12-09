@@ -29,6 +29,7 @@ import {
   MessageChannelMain,
   nativeTheme,
   net,
+  powerMonitor,
   safeStorage,
   session,
   shell,
@@ -59,6 +60,7 @@ import {
 } from '@gitedit/platform-electron';
 import {
   blockSpellcheckDownloads,
+  createRemoteImageBackstop,
   denyPermissions,
   handleAppProtocol,
   handleAssetProtocol,
@@ -78,13 +80,16 @@ import {
   installerDownloadUrl,
   releaseChannelOf,
   STORE_APP_USER_MODEL_ID,
+  STORE_EXECUTION_ALIAS,
   WEBSITE_URL,
   type InstallerDownload,
 } from '../shared/constants';
-import { hostEnv, isHostWritesMessage } from '../host/host-env';
+import { bundledGitDir, hostEnv, isHostWritesMessage } from '../host/host-env';
 import { createAiKeyStore, settingsFileIn } from './ai-key';
 import { createGitHubAccountStore } from './github-account';
+import { gitHubApp, testGitHubOrigin } from './github-app';
 import { askpassInvocation, runAskpassClient } from './askpass-client';
+import { HOST_LOSS_WAIT_MS, PICKED_FILES_PER_CALL, createRestartBudget, inChunks } from './host-restart';
 import { CLOSE_FLUSH_MS, SAVING_CHANGES_BOX, UNSAVED_CHANGES_BOX, createCloseGuard, createWriteActivity, stopHostForQuit } from './close-guard';
 import { HIDDEN_WINDOW_OPTIONS, testWindowsHidden } from './test-windows';
 import { createRepositoryFolderGrants } from './folder-grants';
@@ -158,16 +163,17 @@ if (mcpRelay) {
   // Let the host finish the file writes that reached it (a page's last edits on a slow disk: it reports them, and waits
   // for them itself for up to 30 s), then stop its git children (long-lived cat-file, running commands) before it goes;
   // kill it 2 s after its writes ended. The windows are hidden while it does (`stopHostForQuit` in `close-guard.ts`).
-  let hostStopped = false;
   app.on('before-quit', (event) => {
     if (closeGuard.beforeQuit(BrowserWindow.getAllWindows(), () => app.quit())) {
       event.preventDefault();
       return;
     }
     const child = host;
-    if (hostStopped || !child) return;
-    event.preventDefault();
+    if (hostStopped) return;
+    // From here on no host starts again (B3 restarts only a host that ended while the app runs).
     hostStopped = true;
+    if (!child) return;
+    event.preventDefault();
     stopWaitingForWrites = stopHostForQuit({
       host: {
         shutdown: () => child.postMessage({ type: 'gitedit:shutdown' }),
@@ -185,12 +191,34 @@ if (mcpRelay) {
       },
     }).writesChanged;
   });
-  app.on('quit', () => updater?.dispose());
+  app.on('quit', () => {
+    updater?.dispose();
+    github.dispose();
+  });
 }
 
 // --- host utilityProcess ---------------------------------------------------------------------------------------------
 let host: UtilityProcess | null = null;
 let hostLink: Rpc<HostMainApi> | null = null;
+/** Set when quitting stops the host: no host starts after that, and its end is no crash. */
+let hostStopped = false;
+/**
+ * Resolves once the host started last has the grants main handed the one before (B3: after a crash); renderer ports
+ * wait for it, so no window reaches a restarted host before its folders are granted there.
+ */
+let hostPrepared: Promise<void> = Promise.resolve();
+/** Files the user picked (`MainApi.pickFiles`), granted again in a restarted host (B3). */
+const pickedFiles = new Set<string>();
+const hostRestarts = createRestartBudget();
+/** Hosts started so far: the first one has nothing to be granted again. */
+let hostStarts = 0;
+/**
+ * B3: since when the windows may have writes waiting for a host (it ended unexpectedly, and is not back or was back only
+ * a moment ago): the close guard waits for their answer meanwhile instead of letting a silent window go. `null`: none.
+ */
+let hostLostAt: number | null = null;
+/** A host ended unexpectedly and the windows were not told about a new one yet (the restart budget was used up). */
+let windowsUntold = false;
 /** The host's file writes per window (`gitedit:writes`): the close guard and the quit wait for them (NFR-05, D-36). */
 const hostWrites = createWriteActivity();
 /** While the quit waits for the host: re-arms its kill timer when the host's writes change. */
@@ -198,7 +226,19 @@ let stopWaitingForWrites: (() => void) | null = null;
 
 function startHost(): UtilityProcess {
   // The e2e hooks (the link check's local test server, the slow-disk delay) never reach an installed app.
-  const env: NodeJS.ProcessEnv = hostEnv({ env: process.env, packaged: app.isPackaged, userDataDir: app.getPath('userData'), appVersion: app.getVersion() });
+  const env: NodeJS.ProcessEnv = hostEnv({
+    env: process.env,
+    packaged: app.isPackaged,
+    userDataDir: app.getPath('userData'),
+    appVersion: app.getVersion(),
+    bundledGitDir: bundledGitDir({
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      distDir: join(here, '..'),
+      platform: process.platform,
+      arch: process.arch,
+    }),
+  });
   const child = utilityProcess.fork(join(here, '../host/index.mjs'), [], {
     serviceName: 'GitEdit.md host',
     stdio: 'pipe',
@@ -218,6 +258,11 @@ function startHost(): UtilityProcess {
       hostWrites.clear();
       hostLink?.close();
       hostLink = null;
+      if (!hostStopped) {
+        hostLostAt = Date.now();
+        windowsUntold = true;
+        restartHost();
+      }
     }
   });
   // Main's own connection: asset reads and picked-file grants; the host calls back for the trash.
@@ -230,12 +275,45 @@ function startHost(): UtilityProcess {
     },
   };
   hostLink = createRpc<HostMainApi, MainForHostApi>(fromElectronPort(port2), forHost, { name: 'main->host' });
-  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in.
+  // FR-AI-29: the (re)started host gets the stored API keys; FR-REPO-03: and the GitHub sign-in; B3: and the folders
+  // and files main granted the host before (after `host` is set: the grants go through `ensureHostLink`).
+  const regrant = ++hostStarts > 1;
+  let prepared: () => void = () => {};
+  hostPrepared = regrant ? new Promise<void>((done) => (prepared = done)) : Promise.resolve();
   queueMicrotask(() => {
     void aiKey.load();
     void github.load().catch((err: unknown) => console.error('[main] the GitHub sign-in could not be handed to the host', err));
+    if (!regrant) return;
+    void Promise.allSettled([
+      folders.regrant(),
+      (async () => {
+        for (const part of inChunks([...pickedFiles], PICKED_FILES_PER_CALL)) await ensureHostLink().remote.allowPickedFiles(part);
+      })(),
+    ]).then((results) => {
+      for (const r of results) if (r.status === 'rejected') console.error('[main] the grants could not be handed to the host', r.reason);
+      prepared();
+      // Windows that were not told about a host started after a crash (a Reload, an asset read once the restart budget
+      // was used up) reconnect to this one.
+      if (windowsUntold) {
+        windowsUntold = false;
+        hostLostAt = Date.now();
+        for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('host-restarted', {});
+      }
+    });
   });
   return child;
+}
+
+/**
+ * B3 (NFR-05): the host ended while the app runs (a crash). Main starts a new one and tells every window, which then
+ * reconnects to it (`host-restart.ts`). A host that keeps crashing is left stopped: the windows then offer Reload.
+ */
+function restartHost(): void {
+  if (!hostRestarts.take()) {
+    console.error('[main] the host stopped too often; it starts again when a window is reloaded');
+    return;
+  }
+  ensureHost();
 }
 
 /** The AI providers' keys, encrypted with the OS keychain; only the host gets them (FR-AI-29, D-42). */
@@ -249,11 +327,19 @@ const aiKey = createAiKeyStore({
   log: (m, e) => console.error(`[main] ${m}`, e ?? ''),
 });
 
-/** The GitHub sign-in (FR-REPO-03): a personal access token, encrypted with the OS keychain; only the host gets it. */
+/**
+ * The GitHub sign-in (FR-REPO-03): in the browser through the GitEdit.md GitHub App (device flow, F3) or with a personal
+ * access token, encrypted with the OS keychain; only the host gets the token.
+ */
+const githubTestOrigin = testGitHubOrigin(process.env, app.isPackaged);
 const github = createGitHubAccountStore({
   dir: join(app.getPath('userData'), 'accounts'),
+  ...(githubTestOrigin ? { apiBase: githubTestOrigin, webBase: githubTestOrigin } : {}),
   safeStorage,
-  fetch: (url, init) => net.fetch(url, init),
+  app: gitHubApp(process.env, app.isPackaged),
+  // A session of its own: the default session's webRequest filter (`restrictNetwork`) cancels every https request but
+  // images, and main's `net.fetch` goes through it. The system proxy settings apply here too.
+  fetch: (url, init) => session.fromPartition('gitedit-github', { cache: false }).fetch(url, init),
   toHost: (account) => ensureHostLink().remote.githubUseAccount(account),
   // The account is one for the whole app: every window shows a sign-in or sign-out made in any of them.
   onChange: (status) => {
@@ -264,10 +350,13 @@ const github = createGitHubAccountStore({
 
 /**
  * The command AI tools start (FR-AI-35, FR-AI-39): the installed program with `--mcp`. Its path stays the same across
- * updates (the AppImage file on Linux, not its temporary mount); in development, Electron with this app folder.
+ * updates (the AppImage file on Linux, not its temporary mount; a Microsoft Store copy's app execution alias, D-53); in
+ * development, Electron with this app folder.
  */
 function mcpCommand(): { path: string; args: string[] } {
   if (!app.isPackaged) return { path: process.execPath, args: [app.getAppPath(), ARG_MCP] };
+  const localAppData = process.env['LOCALAPPDATA'];
+  if (fromStore && localAppData) return { path: join(localAppData, 'Microsoft', 'WindowsApps', STORE_EXECUTION_ALIAS), args: [ARG_MCP] };
   const appImage = process.platform === 'linux' ? process.env['APPIMAGE'] : undefined;
   return { path: appImage || app.getPath('exe'), args: [ARG_MCP] };
 }
@@ -300,10 +389,17 @@ const closeGuard = createCloseGuard<BrowserWindow>({
   },
   confirmClose: async (win) => (await dialog.showMessageBox(win, { ...UNSAVED_CHANGES_BOX, buttons: [...UNSAVED_CHANGES_BOX.buttons] })).response === 1,
   // The host knows the window by its webContents id (the `windowId` it gets with each port).
-  writing: (win) => !win.isDestroyed() && hostWrites.writing(win.webContents.id, CLOSE_FLUSH_MS),
+  // B3: after a host crash a window's writes wait in the window for the new host, where main does not see them: wait for
+  // its answer while the host is gone and a moment after it came back (`HOST_LOSS_WAIT_MS`).
+  writing: (win) =>
+    !win.isDestroyed() &&
+    (hostWrites.writing(win.webContents.id, CLOSE_FLUSH_MS) ||
+      (hostLostAt !== null && (host === null || windowsUntold || Date.now() - hostLostAt < HOST_LOSS_WAIT_MS))),
   showSaving: async (win, signal) =>
     (await dialog.showMessageBox(win, { ...SAVING_CHANGES_BOX, buttons: [...SAVING_CHANGES_BOX.buttons], signal })).response === 1,
 });
+/** "Images from other websites: Click to load" at the network level (B7): every window tells it the setting and what the user loaded. */
+const remoteImages = createRemoteImageBackstop();
 const recent = createRecentRepositoryStore(join(app.getPath('userData'), 'recent-repositories.json'));
 /** Repository folders main trusts; the host opens, inits and clones only what main granted (NFR-07). */
 const folders = createRepositoryFolderGrants({ allowInHost: (paths) => ensureHostLink().remote.allowRepositoryFolders(paths), recent });
@@ -430,6 +526,7 @@ function createWindow(launchPath?: string): BrowserWindow {
     },
   });
   const id = win.id;
+  const contentsId = win.webContents.id;
   repoByWindow.set(id, null);
   if (launchPath) launchPathByWindow.set(id, launchPath);
   win.once('ready-to-show', () => (hiddenForTests ? win.showInactive() : win.show()));
@@ -446,6 +543,7 @@ function createWindow(launchPath?: string): BrowserWindow {
   });
   win.on('closed', () => {
     closeGuard.closed(id);
+    remoteImages.forget(contentsId);
     repoByWindow.delete(id);
     launchPathByWindow.delete(id);
     for (const r of mainRpcs.get(id) ?? []) r.close();
@@ -570,7 +668,10 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       recent,
       folders,
       documentEdited: (w, edited) => closeGuard.answer(w, edited),
-      allowPickedFiles: (paths) => ensureHostLink().remote.allowPickedFiles(paths),
+      allowPickedFiles: (paths) => {
+        for (const p of paths) pickedFiles.add(p);
+        return ensureHostLink().remote.allowPickedFiles(paths);
+      },
       gitProgram: {
         state: () => ensureHostLink().remote.gitProgram(),
         choose: (absPath) => ensureHostLink().remote.setGitProgram(absPath),
@@ -579,6 +680,7 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       github,
       mcpCommand,
       updates,
+      remoteImages,
     });
     const rpc = createRpc<Record<string, never>, typeof api, Record<string, never>, MainEvents>(fromElectronPort(port1), api, {
       name: `main<-window${win.id}`,
@@ -591,8 +693,16 @@ function onRequestPort(event: IpcMainEvent, purpose: unknown, nonce: unknown): v
       ),
     );
   } else {
+    // Quitting stopped the host: none starts again for a window that still asks.
+    if (hostStopped) return;
     const message: HostPortMessage = { type: 'gitedit:connect', purpose: purpose as PortPurpose, windowId: event.sender.id };
     ensureHost().postMessage(message, [port1]);
+    // A restarted host first gets the grants of the one before (B3).
+    const sender = event.sender;
+    void hostPrepared.then(() => {
+      if (!sender.isDestroyed()) sendPort(sender, purpose, nonce, port2);
+    });
+    return;
   }
   sendPort(event.sender, purpose, nonce, port2);
 }
@@ -635,13 +745,15 @@ async function onReady(): Promise<void> {
   if (!drawio) console.warn('[main] draw.io webapp not found; gitedit-drawio:// serves a placeholder (pnpm --filter @gitedit/drawio run fetch)');
   handleDrawioProtocol(ses, { ...(drawio ? { webappDir: drawio } : {}), version: DRAWIO_VERSION, appOrigins });
   denyPermissions(ses, { appOrigins });
-  restrictNetwork(ses, devOrigin ? { devOrigin } : {});
+  restrictNetwork(ses, { ...(devOrigin ? { devOrigin } : {}), remoteImages });
   blockSpellcheckDownloads(ses);
   if (dev) {
     ses.webRequest.onHeadersReceived({ urls: [`${devOrigin}/*`] }, (details, callback) => {
       callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
     });
   }
+  // F3: timers stand still while the computer sleeps, so a GitHub token that came due meanwhile is refreshed on wake.
+  powerMonitor.on('resume', () => github.wake());
   nativeTheme.on('updated', () => {
     for (const list of mainRpcs.values()) for (const rpc of list) rpc.emit('theme-changed', { dark: nativeTheme.shouldUseDarkColors });
     void refreshWindowIcons();

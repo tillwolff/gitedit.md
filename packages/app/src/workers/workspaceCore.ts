@@ -1,5 +1,5 @@
 import { DisposableStore, GitEditError, isGitEditError, type Disposable, type RelPath, type RepoId } from '@gitedit/platform';
-import { createPingHandler, createRpc, fromMessagePort, type DomPortLike, type PingResult } from '@gitedit/rpc';
+import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
 import { DEFAULT_ENCODING, diffToEdit, encode, gitBlobOid, tryDecode } from '@gitedit/text';
 import { diagramFormatOf, extractDiagramXml, normalizeDiagramSave, type DiagramFormat } from '@gitedit/drawio';
 import { buildSourceMap, parse as parseMarkdown, reparse, type HeadingRef, type ParsedDocument } from '@gitedit/markdown';
@@ -17,6 +17,7 @@ import {
   previewDocsRoot,
   readConfigText,
   setSpacesInConfigText,
+  unusedAssets as findUnusedAssets,
   type AppliedEdit,
   type EditApplier,
   type EditRequest,
@@ -43,6 +44,15 @@ import {
 } from './api';
 import type { AppHostApi, AppHostClient, AppHostEvents } from './host';
 import { createHostAppData, createHostFileSystem, createHostGitPort, createHostWatcher } from './hostPorts';
+import {
+  FULL_TEXT_SNAPSHOT_MAX_CHARS,
+  FULL_TEXT_SNAPSHOT_VERSION,
+  fullTextSnapshotKey,
+  readSnapshot,
+  snapshotPage,
+  type FullTextSnapshot,
+  type SnapshotPage,
+} from './fullTextSnapshot';
 import { searchDocument } from './searchDocument';
 
 /**
@@ -97,9 +107,17 @@ interface OpenWorkspace {
   readonly fullText: FullTextIndex;
   /**
    * Per indexed page: the blob oid its text came from, or `null` when it was read from disk or saved by us (dirty and
-   * untracked pages; the watcher and saves keep those current).
+   * untracked pages; the watcher and saves keep those current). Pages loaded from the snapshot keep the oid they were
+   * saved with, `''` for none: the next sync reads them again unless the listing has that very oid (F36).
    */
   readonly fullTextOids: Map<RelPath, string | null>;
+  /** Loading the snapshot of the last session (F36); searches and the sync wait for it. */
+  fullTextRestore: Promise<void> | null;
+  /** The index changed since the snapshot was last written. */
+  fullTextDirty: boolean;
+  fullTextSaveTimer: ReturnType<typeof setTimeout> | null;
+  /** Over {@link FULL_TEXT_SNAPSHOT_MAX_CHARS}: the old snapshot was deleted, nothing is written. */
+  fullTextTooLarge: boolean;
   /** Docs root and title source the index was built for; a change rebuilds it. */
   fullTextKey: string;
   fullTextSync: Promise<void> | null;
@@ -131,6 +149,8 @@ interface OpenWorkspace {
 type RepoListing = Awaited<ReturnType<typeof listRepository>>;
 
 const RECENT_PAGES_LIMIT = 50;
+/** File sizes the Unused files report asks the host for at once. */
+const UNUSED_STAT_BATCH = 16;
 /**
  * Quiet time after the last page write before the worker indexes what was written (slow-disk audit; D-36 writes every
  * 0.5-2 s while the user types). Longer than the 2 s maximum wait between writes, so typing never waits for a parse.
@@ -153,11 +173,25 @@ const LINK_PLANS: ReadonlySet<EditRequest['kind']> = new Set([
 /** Pages read per batch by the full-text sync; the worker answers queries between batches. */
 const FULL_TEXT_BATCH = 50;
 const recentPagesKey = (repoId: RepoId) => `repo/${repoId}/recent-pages`;
+/** Pages loaded from the full-text snapshot between two breaks for other calls. */
+const FULL_TEXT_RESTORE_BATCH = 200;
+/** Quiet time before a changed full-text index is written to its snapshot (also written on close and after the cold sync). */
+const FULL_TEXT_SAVE_DELAY_MS = 30_000;
+/** `searchDocument` of a fixed page: a snapshot made by code that extracted pages differently is dropped (F36). */
+let probe: string | null = null;
+const fullTextProbe = () =>
+  (probe ??= JSON.stringify(
+    searchDocument(
+      'docs/probe.md',
+      '---\ntitle: Probe\ntags: [a]\nstatus: draft\nlang: de\n---\n# Probe *one*\n\n> [!NOTE]\n> Alert [link](x.md) `code`\n\n| a | b |\n| - | - |\n| c | d |\n\n<details><summary>S</summary></details>\n\n```mermaid\ngraph TD\n```\n\n```sh\nrun\n```\n\n$x^2$\n\n## Two\n\n- item\n',
+    ),
+  ));
 
 export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWorkerApi & { dispose(): void } {
   const onError = o.onError ?? ((err: unknown) => console.error('[gitedit] workspace worker', err));
   let host: AppHostClient | null = o.host ?? null;
-  let hostRpcClose: (() => void) | null = null;
+  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   const repos = new Map<RepoId, Registered>();
   let cur: OpenWorkspace | null = null;
 
@@ -258,14 +292,80 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     return isMarkdownPath(path) && keep(path);
   };
   const removeFullText = (w: OpenWorkspace, path: RelPath) => {
+    if (!w.fullText.has(path)) return;
     w.fullText.remove(path);
     w.fullTextOids.delete(path);
+    fullTextChanged(w);
   };
   const indexFullText = (w: OpenWorkspace, path: RelPath, text: string, parsed: ParsedDocument, oid: string | null) => {
     const c = w.ws.config.get();
     if (!searchable(w, path)) return removeFullText(w, path);
     w.fullText.upsert(searchDocument(path, text, { titleSource: c.repo.pages.titleSource, parsed }));
+    const before = w.fullTextOids.get(path);
     w.fullTextOids.set(path, oid);
+    // Pages without an oid are read again on the next start anyway: typing does not rewrite the snapshot. A page that
+    // loses its oid does (the snapshot must not keep its new text with the old oid).
+    if (oid !== null || typeof before === 'string') fullTextChanged(w);
+  };
+
+  // --- full-text snapshot (F36): the index of the last session, so the first search after a start answers at once --
+  const fullTextChanged = (w: OpenWorkspace) => {
+    w.fullTextDirty = true;
+    if (w.fullTextSaveTimer === null && !w.closed) w.fullTextSaveTimer = setTimeout(() => void saveFullText(w), FULL_TEXT_SAVE_DELAY_MS);
+  };
+  /** Loads the snapshot into the (still empty) index; pages indexed meanwhile are newer and stay. */
+  const restoreFullText = async (w: OpenWorkspace) => {
+    const key = fullTextKeyOf(w);
+    let pages: ReturnType<typeof readSnapshot> = null;
+    try {
+      pages = readSnapshot(await w.ports.appData.get<unknown>(fullTextSnapshotKey(w.repoId)), key, fullTextProbe());
+    } catch (err) {
+      if (!w.closed) onError(err);
+    }
+    // A sync that ran meanwhile (it waits for this, so only after a failure) or a new docs root wins.
+    if (!pages || w.closed || w.fullTextKey !== '' || fullTextKeyOf(w) !== key) return;
+    w.fullTextKey = key;
+    for (let i = 0; i < pages.length; i++) {
+      const { doc, oid } = pages[i]!;
+      if (!w.fullText.has(doc.path) && searchable(w, doc.path)) {
+        w.fullText.upsert(doc);
+        w.fullTextOids.set(doc.path, oid ?? '');
+      }
+      // Let other calls through now and then (a large repository takes a moment).
+      if (i % FULL_TEXT_RESTORE_BATCH === FULL_TEXT_RESTORE_BATCH - 1) {
+        await sleep(0);
+        if (w.closed || w.fullTextKey !== key) return;
+      }
+    }
+  };
+  /** Writes the snapshot when the index changed since the last one (too large: drops the old one instead). */
+  const saveFullText = async (w: OpenWorkspace) => {
+    if (w.fullTextSaveTimer !== null) clearTimeout(w.fullTextSaveTimer);
+    w.fullTextSaveTimer = null;
+    // A running sync saves when it ends (a long first sync is not written every 30 s).
+    if (!w.fullTextDirty || w.fullTextKey === '' || w.fullTextRestore || w.fullTextSync) return;
+    w.fullTextDirty = false;
+    const pages: SnapshotPage[] = [];
+    let chars = 0;
+    for (const p of w.fullText.paths()) {
+      const doc = w.fullText.get(p)!;
+      chars += doc.text.length;
+      const oid = w.fullTextOids.get(p);
+      pages.push(snapshotPage(doc, oid ? oid : null));
+    }
+    const key = fullTextSnapshotKey(w.repoId);
+    try {
+      if (chars > FULL_TEXT_SNAPSHOT_MAX_CHARS) {
+        if (!w.fullTextTooLarge) await w.ports.appData.delete(key);
+        w.fullTextTooLarge = true;
+      } else {
+        w.fullTextTooLarge = false;
+        await w.ports.appData.set(key, { v: FULL_TEXT_SNAPSHOT_VERSION, probe: fullTextProbe(), key: w.fullTextKey, pages } satisfies FullTextSnapshot);
+      }
+    } catch (err) {
+      w.fullTextDirty = true;
+      if (!w.closed) onError(err);
+    }
   };
 
   /**
@@ -290,11 +390,14 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       })
       .finally(() => {
         if (w.fullTextSync === p) w.fullTextSync = null;
+        // Saves skipped while the sync ran.
+        if (w.fullTextDirty && w.fullTextSaveTimer === null && !w.closed) w.fullTextSaveTimer = setTimeout(() => void saveFullText(w), FULL_TEXT_SAVE_DELAY_MS);
       });
     w.fullTextSync = p;
     return p;
   };
   const syncFullTextOnce = async (w: OpenWorkspace) => {
+    if (w.fullTextRestore) await w.fullTextRestore;
     const listing = w.listing;
     if (!listing || w.closed) return;
     const key = fullTextKeyOf(w);
@@ -312,19 +415,30 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     const stale: RelPath[] = [];
     for (const [p, oid] of wanted) {
       const indexed = w.fullText.has(p);
-      if (oid === null ? !indexed || force : !indexed || w.fullTextOids.get(p) !== oid) stale.push(p);
+      const known = w.fullTextOids.get(p);
+      // A dirty page indexed from a blob, or loaded from the snapshot, may have changed in the working tree: read it.
+      if (oid === null ? !indexed || force || typeof known === 'string' : !indexed || known !== oid) stale.push(p);
     }
     for (let i = 0; i < stale.length; i += FULL_TEXT_BATCH) {
       const chunk = stale.slice(i, i + FULL_TEXT_BATCH);
       const bytes = await w.ports.fs.readMany(chunk);
+      // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps none,
+      // so the snapshot never pairs newer text with an older oid (F36).
+      const oids = await Promise.all(
+        chunk.map(async (p) => {
+          const b = bytes.get(p);
+          const oid = wanted.get(p) ?? null;
+          return b && oid !== null && (await gitBlobOid(b)) === oid ? oid : null;
+        }),
+      );
       // A newer listing (or a rebuild) supersedes this pass.
       if (w.closed || w.listing !== listing || w.fullTextKey !== key) return void (w.fullTextRerun = !w.closed);
-      for (const p of chunk) {
+      chunk.forEach((p, i) => {
         const b = bytes.get(p);
         const t = b ? tryDecode(b)?.text : undefined;
         if (t === undefined) removeFullText(w, p);
-        else indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), wanted.get(p) ?? null);
-      }
+        else indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), oids[i]!);
+      });
       // Let queries and other calls through between batches.
       await sleep(0);
     }
@@ -365,6 +479,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       await syncFullText(w);
       if (w.closed) return;
       o.emit('search-ready', size);
+      void saveFullText(w);
     } catch (err) {
       if (!w.closed) onError(err);
     } finally {
@@ -509,8 +624,12 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     const w = cur;
     cur = null;
     if (!w || w.closed) return;
+    // The index as it is now, for the next session (closing the repository or switching to another; when the app
+    // quits, the worker may be gone first: the next open checks every oid anyway).
+    await saveFullText(w);
     w.closed = true;
     if (w.indexTimer !== null) clearTimeout(w.indexTimer);
+    if (w.fullTextSaveTimer !== null) clearTimeout(w.fullTextSaveTimer);
     for (const s of w.openStates.values()) s.tracking.dispose();
     w.openStates.clear();
     w.disposables.dispose();
@@ -521,14 +640,17 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     ...createPingHandler('workspace-worker'),
 
     async attachHost(port) {
-      hostRpcClose?.();
       const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(
         fromMessagePort(port as unknown as DomPortLike),
         {},
         { name: 'workspace-worker->host' },
       );
-      host = rpc as unknown as AppHostClient;
-      hostRpcClose = () => rpc.close();
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      if (!hostConn) {
+        hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'workspace-worker->host' });
+        host = hostConn as unknown as AppHostClient;
+      }
+      hostConn.attach(rpc);
     },
     async pingHost(payload): Promise<PingResult> {
       return requireHost().remote.ping(payload);
@@ -601,6 +723,10 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         listing: null,
         fullText: createFullTextIndex(),
         fullTextOids: new Map(),
+        fullTextRestore: null,
+        fullTextDirty: false,
+        fullTextSaveTimer: null,
+        fullTextTooLarge: false,
         fullTextKey: '',
         fullTextSync: null,
         fullTextRerun: false,
@@ -647,6 +773,9 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       );
       w.disposables.addUnsubscribe(ws.openFileReactions.subscribe((r) => o.emit('open-file', r)));
       w.disposables.addUnsubscribe(ws.changes.subscribe((batch) => onWorkspaceChanges(w, batch)));
+      w.fullTextRestore = restoreFullText(w).finally(() => {
+        w.fullTextRestore = null;
+      });
       void completeLinkIndex(w);
       return { tree: ws.tree.get(), config: ws.config.get(), recovered };
     },
@@ -749,6 +878,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         xml: o.xml,
         ...(o.image !== undefined ? { image: o.image } : {}),
         ...(o.imagePage !== undefined ? { imagePage: o.imagePage } : {}),
+        ...(o.imagePageId !== undefined ? { imagePageId: o.imagePageId } : {}),
       });
       // The disk already shows this diagram (possibly written elsewhere meanwhile): nothing to write, no conflict.
       if (!out.bytes && baseline) return settleDiagram(w, path, await gitBlobOid(baseline), true);
@@ -899,6 +1029,33 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       await flushIndex(w);
       return [...new Set(w.links.backlinks(path).map((b) => b.from))];
     },
+    async unusedAssets(scope) {
+      const w = open();
+      await w.ws.idle();
+      // The cold index pass (open, rescan) decides what is used: wait for it, then for pages written moments ago.
+      while (w.indexing && !w.closed) await sleep(20);
+      await flushIndex(w);
+      if (!w.links.complete) return { complete: false, files: [] };
+      const tree = w.ws.tree.get();
+      const paths = findUnusedAssets(tree, w.links, scope ?? tree.docsRoot);
+      // The listing has no sizes (git's index does not keep them): the report shows what deleting frees. A few stats at a
+      // time, so thousands of old screenshots do not flood the host.
+      const files: { path: RelPath; sizeBytes: number | null }[] = [];
+      for (let i = 0; i < paths.length && !w.closed; i += UNUSED_STAT_BATCH) {
+        const batch = paths.slice(i, i + UNUSED_STAT_BATCH);
+        files.push(
+          ...(await Promise.all(
+            batch.map(async (path) => {
+              const known = tree.nodes.get(path)?.sizeBytes;
+              if (known !== undefined) return { path, sizeBytes: known };
+              const st = await w.ports.fs.stat(path).catch(() => null);
+              return { path, sizeBytes: st?.kind === 'file' ? st.size : null };
+            }),
+          )),
+        );
+      }
+      return { complete: true, files };
+    },
     async fileList() {
       const w = open();
       if (w.files.paths === null) await refreshFiles(w);
@@ -923,8 +1080,13 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     },
     async fullTextSearch(query, so) {
       const w = open();
+      if (w.fullTextRestore) await w.fullTextRestore;
       await flushIndex(w);
-      const r = w.fullText.query(query, so.filters, { ...(so.limit !== undefined ? { limit: so.limit } : {}), ...(so.signal ? { signal: so.signal } : {}) });
+      const r = w.fullText.query(query, so.filters, {
+        ...(so.limit !== undefined ? { limit: so.limit } : {}),
+        ...(so.languages ? { languages: so.languages } : {}),
+        ...(so.signal ? { signal: so.signal } : {}),
+      });
       return { ...r, indexing: w.indexing || w.fullTextSync !== null, indexed: w.fullText.size, facets: w.fullText.facets() };
     },
 
@@ -981,7 +1143,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
 
     dispose() {
       void closeCurrent();
-      hostRpcClose?.();
+      hostConn?.close();
+      hostConn = null;
     },
   };
   return api;

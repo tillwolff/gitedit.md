@@ -81,3 +81,30 @@ test('Edit shows the loaded image and a placeholder for the other; pressing it l
   expect(readFileSync(join(l.repo, DEPLOY), 'utf8')).toBe(before);
   expect(unexpectedErrors(l.errors)).toEqual([]);
 });
+
+test('main blocks an image the page code let through by mistake, and lets a pressed host through (B7)', async () => {
+  const { win } = l;
+  // A bug in the app's own code: an image from a host nobody pressed an image of gets its URL directly.
+  const ROGUE = 'https://rogue.gitedit-e2e.test/pixel.png';
+  await win.route('https://rogue.gitedit-e2e.test/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+  const load = (url: string) =>
+    win.evaluate(
+      (src) =>
+        new Promise<string>((resolve) => {
+          const img = document.createElement('img');
+          img.addEventListener('load', () => resolve(`loaded ${img.naturalWidth}`));
+          img.addEventListener('error', () => resolve('blocked'));
+          img.src = src;
+        }),
+      url,
+    );
+  expect(await load(`${ROGUE}?n=1`)).toBe('blocked');
+  // The host of a pressed image may serve other images (a srcset, a <picture> source).
+  expect(await load(`https://${HOST}/logo@2x.png`)).toBe('loaded 96');
+  // With "Load" every image goes through again.
+  await go(win, '#/settings?section=editing');
+  await win.getByRole('group', { name: 'Images from other websites' }).getByRole('button', { name: 'Load', exact: true }).click();
+  await expect.poll(() => load(`${ROGUE}?n=2`)).toBe('loaded 96');
+  // The blocked request is the only error: Chromium logs it as blocked by main's filter.
+  expect(unexpectedErrors(l.errors).filter((m) => !m.includes(`net::ERR_BLOCKED_BY_CLIENT (${ROGUE}?n=1)`))).toEqual([]);
+});

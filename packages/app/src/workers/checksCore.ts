@@ -1,15 +1,19 @@
 import { GitEditError, isGitEditError, throwIfAborted, type RelPath, type RepoId } from '@gitedit/platform';
-import { createPingHandler, createRpc, fromMessagePort, type DomPortLike, type PingResult } from '@gitedit/rpc';
+import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
 import { tryDecode } from '@gitedit/text';
 import { buildSourceMap, parse, type ParsedDocument, type SourceMap } from '@gitedit/markdown';
 import { createFileFilter, hrefOfRaw, isExternalHref, isMarkdownPath, resolveHref, type ExistsAnswer, type ResolvedConfig } from '@gitedit/workspace';
 import {
   CHECKS_CONFIG_PATH,
   PROJECT_DICTIONARY_PATH,
+  alternatePageLanguages,
   checkPage,
   createSpellingEngine,
   effectiveSeverity,
   externalUrlsOf,
+  grammarInputsOf,
+  grammarKey,
+  grammarResults,
   isIgnoredPage,
   parseChecksConfig,
   parseWordList,
@@ -18,6 +22,9 @@ import {
   type ChecksConfig,
   type ConfigDiagnostic,
   type ExternalLinkResult,
+  type GrammarChecker,
+  type GrammarLint,
+  type GrammarResults,
   type Problem,
   type SpellingEngine,
 } from '@gitedit/checks';
@@ -26,6 +33,7 @@ import type { Nodes } from 'mdast';
 import type { ChecksRepository, ChecksRunRequest, ChecksRunResult, ChecksWorkerApi, ChecksWorkerEvents, CheckScopeResolved } from './api';
 import type { AppHostApi, AppHostClient, AppHostEvents } from './host';
 import { ignoredPredicate } from './checksIgnore';
+import { LIVE_RULE_SET } from '../services/checksLive';
 
 /**
  * The checks worker (IMPLEMENTATION 2.3, D-33; FR-CHECK-01..20): runs `@gitedit/checks` over pages read through the
@@ -58,6 +66,12 @@ export interface ChecksWorkerOptions {
    * `dictionaryRead` is asked. See {@link bundledDictionaryLoader}.
    */
   readonly loadBundledDictionary?: (lang: string) => Promise<DictionaryBytes | null>;
+  /**
+   * Loads the grammar checker (FR-CHECK-22, D-56; desktop: Harper from `@gitedit/checks/harper` with the shell's copy
+   * of its binary). Called once, on the first page with grammar to check while "Check grammar" is on; without it
+   * grammar is never checked.
+   */
+  readonly loadGrammar?: () => Promise<GrammarChecker>;
   readonly onError?: (err: unknown) => void;
   /** Monotonic clock in ms (duration, progress throttling). Default `performance.now()`. */
   readonly now?: () => number;
@@ -119,14 +133,18 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
   const progressEvery = o.progressIntervalMs ?? 100;
   const yieldNow = createYielder();
   let host: AppHostClient | null = o.host ?? null;
-  let hostRpcClose: (() => void) | null = null;
+  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   let repo: RepoState | null = null;
   let files: FileState = EMPTY_FILES;
-  let languages: { readonly defaults: readonly string[]; readonly personal: readonly string[]; readonly enabled: boolean } = {
+  let languages: { readonly defaults: readonly string[]; readonly personal: readonly string[]; readonly enabled: boolean; readonly grammar: boolean } = {
     defaults: ['en-US'],
     personal: [],
     enabled: true,
+    grammar: false,
   };
+  /** The grammar checker, loaded on first use and kept (building it takes about a second); `null` again after a failure. */
+  let grammarChecker: Promise<GrammarChecker> | null = null;
   /** Loaded spellers by catalogue tag (installed dictionaries, read once); the engine asks this map synchronously. */
   const spellers = new Map<string, Speller>();
   const loading = new Map<string, Promise<Speller | null>>();
@@ -354,6 +372,8 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
             if (!d) missing.add(engine.resolve(tag) ?? (normalizeLang(tag) || tag));
             return d;
           },
+          // languages a paragraph may be in (F33): never reported missing
+          installed: (tag) => engine.installed(tag),
         }
       : null;
     return {
@@ -368,10 +388,51 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
           effectiveSeverity(config, 'spelling/dictionary-missing', path, fm) === 'off'
         )
           return;
-        for (const tag of resolvePageLanguages(doc.frontMatter?.data, config, engine.defaultLanguages)) {
+        const fmData = doc.frontMatter?.data;
+        const tags = [...resolvePageLanguages(fmData, config, engine.defaultLanguages), ...alternatePageLanguages(fmData, config, engine.defaultLanguages)];
+        for (const tag of tags) {
           const key = dictionaryFor(tag)?.lang;
           if (!key || unavailable.has(key) || spellers.has(key)) continue;
           if ((await load(key)) === null) unavailable.add(key);
+        }
+      },
+    };
+  };
+
+  /**
+   * Grammar of one run or check (FR-CHECK-22): with "Check grammar" on and a request that wants it, `prepare` lints a
+   * page's grammar texts (async, before `checkPage`) and `results` answers `checkPage` synchronously. When the checker
+   * cannot be loaded or fails, the rest of the run goes on without grammar and `error` says why.
+   */
+  const grammarSession = (config: ChecksConfig, wanted: boolean, signal?: AbortSignal) => {
+    const loadChecker = o.loadGrammar;
+    const on = wanted && languages.grammar && loadChecker !== undefined;
+    const lints = new Map<string, readonly GrammarLint[]>();
+    const defaults = languages.defaults;
+    let error: string | null = null;
+    const results: GrammarResults | undefined = on ? grammarResults(defaults, lints) : undefined;
+    return {
+      results,
+      /** `null` when grammar was not checked; else why it failed, or `null` inside. */
+      result: (): ChecksRunResult['grammar'] => (on ? { error } : null),
+      async prepare(path: RelPath, text: string, doc: ParsedDocument) {
+        if (!on || error !== null) return;
+        const inputs = grammarInputsOf({ path, text, doc }, config, defaults).filter((i) => !lints.has(grammarKey(i)));
+        if (inputs.length === 0) return;
+        const pending = (grammarChecker ??= loadChecker!());
+        try {
+          const checker = await pending;
+          for (const [key, list] of await checker.lint(inputs, signal)) lints.set(key, list);
+        } catch (err) {
+          if (isCancel(err, signal)) throw cancelled(err);
+          // A checker that did not load or failed is dropped and loaded again on the next run (a WebAssembly module
+          // that trapped is usually unusable).
+          if (grammarChecker === pending) {
+            grammarChecker = null;
+            void pending.then((c) => c.dispose()).catch(() => {});
+          }
+          onError(err);
+          error = messageOf(err);
         }
       },
     };
@@ -488,6 +549,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
     const texts = textSource(r, buffers, signal);
     const slugs = slugCache(texts);
     const spelling = spellingSession(config);
+    const grammar = grammarSession(config, req.grammar !== false, signal);
     const external = req.external ? new Map<string, ExternalLinkResult>() : undefined;
     const ignored = ignoredPredicate(req.ignored);
     const ctx = (inbound?: (p: RelPath) => number): CheckContext => ({
@@ -496,6 +558,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       isPage: r.isPage,
       headings: slugs.headings,
       spelling: spelling.engine,
+      ...(grammar.results ? { grammar: grammar.results } : {}),
       projectWords: settings.projectWords,
       ignored,
       ...(external ? { external } : {}),
@@ -544,6 +607,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       }
       await slugs.ensure(outgoing(f, path, sm).anchored);
       await spelling.prepare(path, doc);
+      await grammar.prepare(path, text, doc);
       throwIfAborted(signal);
       const markerSize = sizes.get(path);
       problems.set(path, checkPage({ path, text, doc, ...(markerSize !== undefined ? { markerSize } : {}) }, ctx(inboundOf), signal));
@@ -672,6 +736,8 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       configDiagnostics: settings.diagnostics,
       unreadableFiles: settings.unreadable,
       external: externalInfo,
+      grammar: grammar.result(),
+      commitBlock: config.commit.block,
     };
   };
 
@@ -679,14 +745,17 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
     ...createPingHandler('checks-worker'),
 
     async attachHost(port) {
-      hostRpcClose?.();
       const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(
         fromMessagePort(port as unknown as DomPortLike),
         {},
         { name: 'checks-worker->host' },
       );
-      host = rpc as unknown as AppHostClient;
-      hostRpcClose = () => rpc.close();
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      if (!hostConn) {
+        hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'checks-worker->host' });
+        host = hostConn as unknown as AppHostClient;
+      }
+      hostConn.attach(rpc);
     },
     async pingHost(payload): Promise<PingResult> {
       return requireHost().remote.ping(payload);
@@ -710,6 +779,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
         defaults: [...new Set(next.defaultLanguages.filter((l) => typeof l === 'string' && l.trim() !== '').map((l) => l.trim()))],
         personal: next.personalWords.filter((w) => typeof w === 'string'),
         enabled: next.enabled !== false,
+        grammar: next.grammar === true,
       };
       syncEngine();
     },
@@ -741,39 +811,59 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       const { config } = settings;
       syncEngine(settings.projectWords);
       const path = req.path;
+      const live = req.live === true;
       const markerSize = (await markerSizes(r, [path])).get(path);
       const doc = parse(req.text);
-      const sm = buildSourceMap(doc);
       const texts = textSource(r, new Map([[path, req.text]]), undefined);
       const slugs = slugCache(texts);
-      slugs.remember(path, doc, sm);
-      await slugs.ensure(outgoing(files, path, sm).anchored);
+      // The checks while typing (F31, D-57) look at no other page: the headings of linked pages are not read.
+      if (!live) {
+        const sm = buildSourceMap(doc);
+        slugs.remember(path, doc, sm);
+        await slugs.ensure(outgoing(files, path, sm).anchored);
+      }
       const spelling = spellingSession(config);
       await spelling.prepare(path, doc);
-      const inbound = lastInbound;
+      const grammar = grammarSession(config, !live);
+      await grammar.prepare(path, req.text, doc);
+      const inbound = live ? null : lastInbound;
       const ctx: CheckContext = {
         config,
         files: files.paths,
         isPage: r.isPage,
         headings: slugs.headings,
         spelling: spelling.engine,
+        ...(grammar.results ? { grammar: grammar.results } : {}),
         projectWords: settings.projectWords,
         ignored: ignoredPredicate(req.ignored ?? []),
-        ...(lastExternal ? { external: lastExternal } : {}),
+        ...(lastExternal && !live ? { external: lastExternal } : {}),
         ...(inbound?.has(path) ? { inbound: (p: RelPath) => inbound.get(p) ?? 1 } : {}),
         ...(req.titles ? { pageTitle: (p: RelPath) => req.titles?.[p] } : {}),
+        ...(live ? { rules: LIVE_RULE_SET } : {}),
       };
       return checkPage({ path, text: req.text, doc, ...(markerSize !== undefined ? { markerSize } : {}) }, ctx);
     },
 
     dispose() {
-      hostRpcClose?.();
-      hostRpcClose = null;
+      hostConn?.close();
+      hostConn = null;
       engine.dispose();
       spellers.clear();
+      const checker = grammarChecker;
+      grammarChecker = null;
+      void checker?.then((c) => c.dispose()).catch(() => {});
     },
   };
   return api;
+}
+
+/**
+ * The grammar checker of the shells (`ChecksWorkerOptions.loadGrammar`, FR-CHECK-22, D-56): Harper from
+ * `@gitedit/checks/harper`, imported on first use, so the worker's own bundle stays small; its WebAssembly binary is a
+ * static asset of the build (`new URL(…, import.meta.url)` in `harper.js/slimBinary`).
+ */
+export function loadHarperGrammar(): Promise<GrammarChecker> {
+  return import('@gitedit/checks/harper').then((m) => m.createHarperGrammar());
 }
 
 /**

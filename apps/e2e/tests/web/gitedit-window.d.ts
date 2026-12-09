@@ -38,6 +38,8 @@ export interface GitEditWebGlobals {
     readonly checks: {
       readonly state: { get(): GitEditChecksState };
       readonly personalWords: { get(): readonly string[] };
+      /** "Clear all" in the Problems panel. */
+      clear(): void;
     };
     /** The AI service (D-34), the members the specs read. */
     readonly ai: {
@@ -81,6 +83,8 @@ export interface GitEditUserSettings {
   readonly pageMode: 'read' | 'edit';
   /** The chat panel's width (D-42). */
   readonly chatWidth: number;
+  /** Settings > Spelling "Check while typing" (F31, D-57). */
+  readonly checksWhileTyping: boolean;
 }
 
 /** `GitProgramView` (packages/app/src/services/types.ts). */

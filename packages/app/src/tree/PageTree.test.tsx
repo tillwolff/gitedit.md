@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValueStore } from '@gitedit/platform';
 import { buildTreeSnapshotFromSpec, type TreeSpecNode } from '@gitedit/workspace';
 import { ServicesProvider } from '../services/context';
@@ -223,11 +223,103 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
       'Duplicate',
       'Move to…',
       'Copy relative link',
+      'Copy page as Markdown',
       'Page history',
       'Reveal in file manager',
+      'Export as PDF…',
+      'Export as HTML…',
       'Delete…',
     ]);
     expect(row('Testing').className).toContain('context');
+  });
+
+  it('folders, folder pages and home offer "Find unused files" for what is below them (FR-ASSET-09)', async () => {
+    const user = userEvent.setup();
+    mount();
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 200 });
+    let menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Find unused files' }));
+    expect(parseLocation(location.hash).overlay).toBe('unused-files');
+    expect(parseLocation(location.hash).overlayParams).toEqual({ folder: 'docs/guides' });
+    fireEvent.contextMenu(row('Architecture'), { clientX: 150, clientY: 200 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for Architecture' });
+    await user.click(within(menu).getByRole('menuitem', { name: 'Find unused files' }));
+    expect(parseLocation(location.hash).overlayParams).toEqual({ folder: 'docs/architecture' });
+    // A page row has none.
+    fireEvent.contextMenu(row('Testing'), { clientX: 150, clientY: 200 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for Testing' });
+    expect(within(menu).queryByRole('menuitem', { name: 'Find unused files' })).toBeNull();
+  });
+
+  it('exports a folder with every page in it, in tree order, as one document (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount() as ReturnType<typeof createMockServices>;
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 400 });
+    const menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    const exportHtml = within(menu).getByRole('menuitem', { name: /Export as HTML/ });
+    expect(exportHtml.textContent).toBe('Export as HTML…The 3 pages in this folder');
+    await user.click(exportHtml);
+    await waitFor(() => expect(services.mock.documents()).toHaveLength(1));
+    const saved = services.mock.documents()[0]!;
+    if (saved.kind !== 'saved') throw new Error('not saved');
+    expect(saved.name).toBe('guides.html');
+    const doc = new DOMParser().parseFromString(saved.document.html, 'text/html');
+    expect(Array.from(doc.querySelectorAll('.ge-export-toc a')).map((a) => a.textContent)).toEqual(['Deploy to production', 'Local development', 'Testing']);
+    expect(doc.querySelectorAll('section.ge-export-page')).toHaveLength(3);
+  });
+
+  it('says how many pages below a folder page come along in its export', async () => {
+    mount();
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('Architecture'), { clientX: 150, clientY: 120 });
+    const menu = await screen.findByRole('menu', { name: 'Page actions for Architecture' });
+    expect(within(menu).getByRole('menuitem', { name: /Export as PDF/ }).textContent).toBe('Export as PDF…This page and the 3 pages below it');
+  });
+
+  it('copies a folder with every page in it as one block for an AI tool, with their paths (FR-AI-04, F14)', async () => {
+    const user = userEvent.setup();
+    const services = mount() as ReturnType<typeof createMockServices>;
+    await waitFor(() => expect(rows().length).toBe(13));
+    const copy = vi.spyOn(services.system, 'copyText');
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 400 });
+    const menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    const item = within(menu).getByRole('menuitem', { name: /Copy pages as Markdown/ });
+    expect(item.textContent).toBe('Copy pages as MarkdownThe 3 pages in this folder, with their paths, for AI tools');
+    await user.click(item);
+    await waitFor(() => expect(copy).toHaveBeenCalledTimes(1));
+    const text = copy.mock.calls[0]![0];
+    const paths = ['docs/guides/deploy.md', 'docs/guides/local-development.md', 'docs/guides/testing.md'];
+    expect([...text.matchAll(/<page path="([^"]+)" title="([^"]+)">/g)].map((m) => [m[1], m[2]])).toEqual([
+      [paths[0], 'Deploy to production'],
+      [paths[1], 'Local development'],
+      [paths[2], 'Testing'],
+    ]);
+    for (const p of paths) expect(text).toContain(`">\n${await services.pages.markdown(p)}`);
+    expect(text.startsWith('Markdown pages from the repository acme/platform: the 3 pages in “guides”.')).toBe(true);
+    expect(await screen.findByText('Copied 3 pages as Markdown')).toBeTruthy();
+  });
+
+  it('copies a folder page with the pages below it, and a page alone as it is (FR-AI-04)', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    await waitFor(() => expect(rows().length).toBe(13));
+    const copy = vi.spyOn(services.system, 'copyText');
+    fireEvent.contextMenu(row('Architecture'), { clientX: 150, clientY: 120 });
+    let menu = await screen.findByRole('menu', { name: 'Page actions for Architecture' });
+    const item = within(menu).getByRole('menuitem', { name: /Copy pages as Markdown/ });
+    expect(item.textContent).toBe('Copy pages as MarkdownThis page and the 3 pages below it, with their paths, for AI tools');
+    await user.click(item);
+    await waitFor(() => expect(copy).toHaveBeenCalledTimes(1));
+    expect(copy.mock.calls[0]![0]).toContain('“Architecture” and the 3 pages below it');
+    expect(copy.mock.calls[0]![0].match(/<page /g)).toHaveLength(4);
+    fireEvent.contextMenu(row('Testing'), { clientX: 150, clientY: 496 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for Testing' });
+    expect(within(menu).queryByRole('menuitem', { name: /Copy pages as Markdown/ })).toBeNull();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Copy page as Markdown' }));
+    await waitFor(() => expect(copy).toHaveBeenCalledTimes(2));
+    expect(copy.mock.calls[1]![0]).toBe(await services.pages.markdown('docs/guides/testing.md'));
   });
 
   it('opens the row menu with Shift+F10 and starts an inline rename with F2 (FR-TREE-06)', async () => {

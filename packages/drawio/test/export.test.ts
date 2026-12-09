@@ -5,6 +5,7 @@ import {
   DRAWIO_PNG_SCALE,
   diagramPages,
   drawioPngExportRequest,
+  pngExportDownscaled,
   drawioSvgExportRequest,
   extractDiagramXml,
   imageExportPage,
@@ -242,6 +243,42 @@ describe('export requests (embed protocol, FR-DIO-07)', () => {
     expect(drawioPngExportRequest()).not.toHaveProperty('gitEditActualSize');
     expect(drawioSvgExportRequest({ actualSize: true })).toMatchObject({ gitEditActualSize: true, currentPage: false });
     expect(drawioPngExportRequest({ actualSize: true })).toMatchObject({ gitEditActualSize: true, currentPage: false, scale: 1 });
+  });
+
+  it('ask for a transparent image without any background (FR-DIO-09)', () => {
+    // xmlsvg draws the open page's background unless the message names one: `none` draws none.
+    expect(drawioSvgExportRequest({ transparent: true })).toMatchObject({ background: 'none' });
+    expect(drawioSvgExportRequest()).not.toHaveProperty('background');
+    // xmlpng fills the canvas with `background` even when `transparent` is set, so a page's own colour is left out.
+    const png = drawioPngExportRequest({ page: { id: 'p2' }, background: '#ffeeee', transparent: true });
+    expect(png).toMatchObject({ transparent: true, pageId: 'p2' });
+    expect(png).not.toHaveProperty('background');
+    expect(drawioPngExportRequest()).not.toHaveProperty('transparent');
+  });
+
+  it('export replies carry the scale draw.io drew a PNG at (B6)', () => {
+    expect(parseDrawioMessage('{"event":"export","format":"xmlpng","data":"d","xml":"x","message":{"gitEditId":"ge-3","scale":0.71}}')).toMatchObject({
+      message: { gitEditId: 'ge-3', scale: 0.71 },
+    });
+    expect(parseDrawioMessage('{"event":"export","format":"xmlpng","data":"d","xml":"x","message":{"gitEditId":"ge-3","scale":"big"}}')).toMatchObject({
+      message: { gitEditId: 'ge-3' },
+    });
+  });
+
+  it('pngExportDownscaled: a lower scale than asked, or an image as long as the canvas side limit (B6)', () => {
+    const png = (w: number, h: number) => {
+      const b = new Uint8Array(33);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      new DataView(b.buffer).setUint32(16, w);
+      new DataView(b.buffer).setUint32(20, h);
+      return b;
+    };
+    expect(pngExportDownscaled(png(4000, 3000), { asked: 1, used: 1 })).toBe(false);
+    expect(pngExportDownscaled(png(4000, 3000), { asked: 1 })).toBe(false);
+    expect(pngExportDownscaled(png(8191, 8191), { asked: 1, used: 0.99 })).toBe(true);
+    expect(pngExportDownscaled(png(16384, 2000), { asked: 1 })).toBe(true);
+    expect(pngExportDownscaled(png(9000, 2000), { asked: 1, maxSide: 8192 })).toBe(true);
+    expect(pngExportDownscaled(new Uint8Array([1, 2, 3]), { asked: 1 })).toBe(false);
   });
 
   it('change events (autosave) carry the page that was open', () => {

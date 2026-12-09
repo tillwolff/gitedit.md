@@ -1,7 +1,8 @@
-# The checks of a pull request from develop into beta (D-47): every test suite and a Windows installer build. Merging it
-# releases the next beta (beta.yml), so these are the beta's tests. They run only for the repository owner's pull
-# request from develop of this repository; the Release branch guard (release-guard.yml) closes every other pull request
-# into beta, so they never start anything for them. "Ready for beta" is the required check on beta.
+# The checks of a pull request from develop into beta (D-47): every test suite, a Windows installer build and the live
+# AI checks against real models (live-ai.yml, T13). Merging it releases the next beta (beta.yml), so these are the
+# beta's tests. They run only for the repository owner's pull request from develop of this repository; the Release
+# branch guard (release-guard.yml) closes every other pull request into beta, so they never start anything for them.
+# "Ready for beta" is the required check on beta.
 name: Beta PR checks
 
 on:
@@ -26,19 +27,28 @@ jobs:
       github.event.pull_request.head.ref == 'develop'
     uses: ./.github/workflows/tests.yml
 
+  live-ai:
+    name: Live AI
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'develop'
+    uses: ./.github/workflows/live-ai.yml
+
   ready:
     name: Ready for beta
     if: always()
-    needs: [tests]
+    needs: [tests, live-ai]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
           TESTS: ${{ needs.tests.result }}
+          LIVE_AI: ${{ needs.live-ai.result }}
         run: |
-          echo "Tests: $TESTS"
-          if [ "$TESTS" != success ]; then
-            echo "::error::Not ready for beta. Only the owner's pull request from develop runs the checks."
+          echo "Tests: $TESTS, live AI checks: $LIVE_AI"
+          if [ "$TESTS" != success ] || [ "$LIVE_AI" != success ]; then
+            echo "::error::Not ready for beta: a check failed (see the jobs above). Only the owner's pull request from develop runs the checks."
             exit 1
           fi

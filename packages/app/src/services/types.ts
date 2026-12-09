@@ -426,18 +426,34 @@ export interface RepositoryService {
 }
 
 // =====================================================================================================================
-// Accounts (FR-REPO-03). GitHub OAuth / device flow is deferred; the desktop MVP rejects `UNSUPPORTED`.
+// Accounts (FR-REPO-03). Desktop: GitHub in the browser (device flow, F3) or a personal access token.
 // =====================================================================================================================
 
 export type GitHubAccountState =
   | { readonly status: 'signed-out' }
   | { readonly status: 'signing-in'; readonly userCode?: string; readonly verificationUri?: string }
-  | { readonly status: 'signed-in'; readonly login: string; readonly avatarUrl?: string }
+  | {
+      readonly status: 'signed-in';
+      readonly login: string;
+      readonly avatarUrl?: string;
+      /** How the user signed in: in the browser, or with a personal access token. */
+      readonly method?: 'browser' | 'token';
+      /**
+       * Browser sign-in through the GitEdit.md GitHub App: the GitHub page where the user chooses the repositories the
+       * app may reach (its sign-in works only there).
+       */
+      readonly accessUrl?: string;
+    }
   | { readonly status: 'unavailable'; readonly reason: string };
 
 export interface AccountsService {
   readonly github: Observable<GitHubAccountState>;
-  /** Device flow (desktop) / OAuth (web). `UNSUPPORTED` in the MVP. */
+  /**
+   * Signs in in the browser: GitHub's device flow on desktop (F3), OAuth on the web (G1). While it runs, `github` is
+   * `signing-in` with the code to enter on GitHub; the task ends once the user did. `UNSUPPORTED` when the shell has no
+   * browser sign-in (the dialog then asks for a token); `AUTH_FAILED` when the user declined on GitHub or the code
+   * expired.
+   */
   signIn(): Task<GitHubAccountState>;
   signInWithToken(token: string): Promise<GitHubAccountState>;
   signOut(): Promise<void>;
@@ -482,6 +498,17 @@ export interface UserSettings {
   /** Percent, 100 = design size (FR-UX-03). */
   readonly fontScale: number;
   readonly spellcheck: { readonly enabled: boolean; readonly languages: readonly string[] };
+  /**
+   * Settings > Spelling "Check grammar and style" (FR-CHECK-22, D-56): English pages get grammar findings from Harper
+   * when checks run. Off by default.
+   */
+  readonly grammar: { readonly enabled: boolean };
+  /**
+   * Settings > Spelling "Check while typing" (F31, FR-CHECK-23, D-57): the page open in the editor is checked with the cheap rules
+   * (`LIVE_RULES`: spelling, repeated words, the glossary, conflict markers, possible secrets) when it opens and after
+   * each pause in typing; other rules still wait for a run. Off by default.
+   */
+  readonly checksWhileTyping: boolean;
   readonly remoteImages: 'load' | 'click-to-load';
   /**
    * Which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows (FR-DIO-07): `first` = the repo's export
@@ -645,8 +672,8 @@ export interface EditPlanView {
   readonly needsConfirmation: boolean;
   /** Page to open after applying (new page, moved page, new README). */
   readonly resultPath: RepoPath | null;
-  /** For `insertAsset`: the Markdown to insert and the stored path. */
-  readonly asset?: { readonly path: RepoPath; readonly markdown: string; readonly oversize: boolean };
+  /** For `insertAsset`: the Markdown to insert, the stored path and the link to it from the page (encoded like a Markdown link). */
+  readonly asset?: { readonly path: RepoPath; readonly markdown: string; readonly link: string; readonly oversize: boolean };
 }
 
 export interface AppliedEditView {
@@ -658,6 +685,31 @@ export interface AppliedEditView {
   readonly resultPath: RepoPath | null;
   readonly undoable: boolean;
   readonly appliedAt: IsoDate;
+}
+
+/** One file of the "Unused files" report ({@link WorkspaceService.unusedFiles}). */
+export interface UnusedFile {
+  readonly path: RepoPath;
+  /** File name (`pipeline-old.png`). */
+  readonly name: string;
+  /** Its folder relative to the docs root, with a trailing `/` (`guides/deploy.assets/`; `''` for the docs root). */
+  readonly folder: string;
+  /** `null` when the size is not known. */
+  readonly sizeBytes: number | null;
+}
+
+/** FR-ASSET-09: the files of a folder that no page links to. */
+export interface UnusedFilesView {
+  /** The folder searched (the docs root when none was given). */
+  readonly folder: RepoPath;
+  /** The folder for display (`docs/`, `guides/`). */
+  readonly displayFolder: string;
+  /** Sorted by path. */
+  readonly files: readonly UnusedFile[];
+  /** Sum of the known sizes. */
+  readonly totalBytes: number;
+  /** `false` while pages are still being read: `files` is empty then, try again in a moment. */
+  readonly complete: boolean;
 }
 
 export interface WorkspaceService {
@@ -689,6 +741,12 @@ export interface WorkspaceService {
   relativeLink(fromPage: RepoPath | null, target: RepoPath): Promise<string>;
   /** Absolute host path for "Reveal in file manager" (`null` without host paths). */
   absolutePath(path: RepoPath): Promise<string | null>;
+  /**
+   * "Find unused files" (FR-ASSET-09): images, diagrams and other files at or below `folder` (default: the docs root)
+   * that no page links to or embeds. Open pages write what is pending first, so a link typed moments ago counts. Delete
+   * them with `plan({ kind: 'delete', targets })`.
+   */
+  unusedFiles(folder?: RepoPath | null): Promise<UnusedFilesView>;
 }
 
 // =====================================================================================================================
@@ -731,8 +789,10 @@ export interface SearchService {
   recordVisit(path: RepoPath): Promise<void>;
   /**
    * Full-text search over the docs root (FR-SRCH-01): ranked pages with a highlighted snippet each. Words are ANDed
-   * and match as prefixes, `"…"` is a phrase, `-word` excludes; case and accents are ignored. An empty query with
-   * filters lists the matching pages by title. `CANCELLED` when `signal` aborts.
+   * and match as prefixes and as other forms of the word (English and German stemming by the page's `lang`, else the
+   * Settings languages), a word found nowhere also a typo away (F36); `"…"` is a phrase, `-word` excludes; case and
+   * accents are ignored. An empty query with filters lists the matching pages by title. `CANCELLED` when `signal`
+   * aborts.
    */
   fullText(query: string, o?: { readonly filters?: FullTextFilters; readonly limit?: number; readonly signal?: AbortSignal }): Promise<FullTextResult>;
 }
@@ -1085,6 +1145,23 @@ export interface PageService {
    * whose URL changed; compare snapshots with `assetToken` (`services/assetVersions.ts`).
    */
   readonly assetVersions: Observable<AssetVersions>;
+  /**
+   * The bytes of a repository file in the working tree, for a picture an export carries inside it (FR-MD-13). `null`
+   * when the file does not exist.
+   */
+  assetBytes(path: RepoPath, o?: { readonly signal?: AbortSignal }): Promise<Uint8Array | null>;
+  /**
+   * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an `http(s)` address the page shows) once and
+   * stores it as an asset of `page` per the repository's asset settings (one undoable edit, like a pasted image). The
+   * caller points the page at `link` (relative to the page, encoded like a Markdown link). Public websites only
+   * (`PERMISSION_DENIED`); not an image or larger than 25 MB `INVALID_ARGUMENT`; `NETWORK`, `TIMEOUT`, `CANCELLED`;
+   * `UNSUPPORTED` where the app cannot download.
+   */
+  downloadImage(
+    page: RepoPath,
+    url: string,
+    o?: { readonly alt?: string; readonly signal?: AbortSignal },
+  ): Promise<{ readonly path: RepoPath; readonly link: string }>;
   /** FR-MD-07: classify a clicked link. */
   resolveLink(fromPage: RepoPath, href: string): Promise<LinkTargetView>;
   /**
@@ -1156,6 +1233,11 @@ export interface DiagramSaveRequest {
    */
   readonly imagePage?: number;
   /**
+   * The page chosen for this file's image (F22, `gitedit-image-page`): a page id to store, `null` to remove the choice.
+   * Without it the file keeps the choice it has. With a page id and no `imagePage`, that page is rendered.
+   */
+  readonly imagePageId?: string | null;
+  /**
    * Blob oid the editor last loaded or wrote (`CONFLICT` when the disk has another one). `null`: the file must not exist
    * (it was deleted outside GitEdit.md and "Put it back" writes it again, FR-REPO-09, D-36).
    */
@@ -1225,8 +1307,10 @@ export interface DiagramService {
    * Writes through the `DrawioNormalizer` (FR-DIO-02): image regenerated, XML re-embedded, no-op writes write nothing.
    * `CONFLICT` if the file changed on disk since `expectOid`. The diagram editor calls it shortly after every change
    * (D-36), without `image`: the service renders it in the render instance; independent of the page's own writes.
+   * `imageDownscaled`: the PNG it rendered is smaller than the diagram, which is over the browser's 64 megapixel canvas
+   * limit (B6); the editor warns.
    */
-  save(request: DiagramSaveRequest): Promise<{ readonly oid: string; readonly unchanged: boolean }>;
+  save(request: DiagramSaveRequest): Promise<{ readonly oid: string; readonly unchanged: boolean; readonly imageDownscaled?: true }>;
   /**
    * Stores a new diagram next to `page` per the asset strategy (FR-DIO-03/04) and returns the Markdown to insert
    * (`![alt](path.drawio.png)`).
@@ -2209,9 +2293,44 @@ export interface ChecksFileView {
 
 /** The repository's checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19). */
 export interface ChecksFilesView {
-  readonly config: ChecksFileView;
+  /**
+   * `commitBlock`: `commit.block` of `checks.json` (F32, D-55), the rules whose problems stop a commit (empty: the
+   * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it covers
+   * `safety/secret`).
+   */
+  readonly config: ChecksFileView & { readonly commitBlock: readonly string[] };
   /** `words`: the words of the project dictionary (every language section; a word once per section). */
   readonly dictionary: ChecksFileView & { readonly words: number };
+}
+
+/** What the summary before a commit checks (F32, D-55): the files a commit takes. */
+export interface CommitCheckRequest {
+  /**
+   * The changed files the commit takes (Changes rows); only pages are checked (staged: also Markdown files under the
+   * docs root deleted since they were staged, whose staged version the commit takes).
+   */
+  readonly paths: readonly RepoPath[];
+  /**
+   * `true`: their staged versions (what the commit takes when files are staged); `false`: the pages as they are now,
+   * open editors included ("Commit all N files" stages them first).
+   */
+  readonly staged: boolean;
+}
+
+/** The summary before a commit (F32, Q-49, D-55): problems in the pages a commit takes. */
+export interface CommitChecksView {
+  /** Pages checked. */
+  readonly pages: number;
+  /**
+   * Their errors and warnings (no info problems), sorted by page, then position, without problems ignored once. Ranges
+   * refer to the text that was checked (the staged version when `staged`).
+   */
+  readonly problems: readonly Problem[];
+  /**
+   * The problems that stop the commit (rules listed in `commit.block` of `.gitedit/checks.json`, any severity); empty
+   * while the repository only warns.
+   */
+  readonly blocking: readonly Problem[];
 }
 
 /**
@@ -2312,6 +2431,19 @@ export interface ChecksService {
    * observable per path, and the same array until the page's problems change.
    */
   forPage(path: RepoPath): Observable<readonly ProblemView[]>;
+  /**
+   * The summary before a commit (F32, D-55): checks the pages of `request` in the background, like a run but offline
+   * (no links to other websites) and without touching {@link state}: the Problems panel keeps its list. Rejects
+   * `NO_REPOSITORY`, `CANCELLED` (signal).
+   */
+  checkCommit(request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView>;
+  /**
+   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` adds `safety` (possible secrets and
+   * conflict markers) to `commit.block` of `.gitedit/checks.json` unless secrets are covered already; off removes the
+   * keys that cover either rule. Other keys of the list stay. A working-tree change of the repository like the other
+   * writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
+   */
+  setCommitBlock(on: boolean): Promise<void>;
 }
 
 // =====================================================================================================================
@@ -2914,10 +3046,54 @@ export interface SystemService {
   revealInFileManager(path: RepoPath): Promise<void>;
   copyText(text: string): Promise<void>;
   /**
+   * Images from other websites the user loaded (a placeholder pressed, "Load all images on this page"): the desktop's
+   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Call it before the
+   * image gets its URL (main waits for it). Absent: nothing below the app holds remote images back (web, mocks).
+   */
+  allowRemoteImages?(urls: readonly string[]): Promise<void>;
+  /**
    * The window buttons the app draws at the right end of its page header (desktop on Windows and Linux, where the
    * window has no OS title bar; Window frame board). Absent: the OS or the browser draws the frame.
    */
   readonly windowFrame?: WindowFrameService;
+  /**
+   * Print and export (FR-MD-13): the page menu's "Print…", "Export as PDF…" and "Export as HTML…", and the tree's export
+   * of a folder. Absent: the shell cannot save or print documents, and the menus leave those items out.
+   */
+  readonly documents?: DocumentOutputService;
+}
+
+/** What an export writes: a PDF (rendered from the HTML) or the HTML itself. */
+export type ExportFormat = 'pdf' | 'html';
+
+/** A file the user chose in the Save dialog ({@link DocumentOutputService.chooseExportFile}); written once. */
+export interface ExportFileTarget {
+  /** Opaque: the shell keeps the path; the app never sees it. */
+  readonly id: string;
+  /** The file name, for the message that it was saved (`deploy-guide.pdf`). */
+  readonly name: string;
+  readonly format: ExportFormat;
+}
+
+/** A self-contained HTML document to save or print (`@gitedit/render/dom` `buildExportDocument`). */
+export interface ExportDocumentView {
+  readonly html: string;
+  readonly title: string;
+  /** Some image from another website stays in it (the PDF renderer may load it; nothing else is loaded). */
+  readonly remoteImages: boolean;
+}
+
+/** {@link SystemService.documents} (desktop `MainApi` v11). */
+export interface DocumentOutputService {
+  /** The Save dialog, opened at `suggestedName` (`Deploy guide.pdf`). `null`: cancelled. */
+  chooseExportFile(o: { readonly format: ExportFormat; readonly suggestedName: string }): Promise<ExportFileTarget | null>;
+  /**
+   * Writes `doc` as the target's format (a PDF is rendered from it). `NOT_FOUND`: the target was already written or is
+   * unknown; `CANCELLED` when `signal` aborts (nothing is written).
+   */
+  writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
+  /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
+  print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
 }
 
 export interface WindowFrameState {

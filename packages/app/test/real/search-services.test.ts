@@ -8,7 +8,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createGitHarness, git, until, type GitHarness } from './gitHarness';
+import { createGitHarness, currentBranch, git, until, type GitHarness } from './gitHarness';
 
 let h: GitHarness;
 beforeAll(async () => {
@@ -44,7 +44,7 @@ describe('full-text search over a git repository', () => {
   it(
     'follows branch switches from the app and from a terminal',
     async () => {
-      const start = h.services.git.state.get()!.branch!;
+      const start = currentBranch(h.repo);
       await h.services.git.createBranch({ name: 'docs/narwhals', checkout: true, localChanges: 'carry' }).result;
       const abs = join(h.repo, PAGE);
       writeFileSync(abs, `${readFileSync(abs, 'utf8')}\nAsk the narwhal team for access.\n`);
