@@ -33,6 +33,11 @@ if (values.store) {
   await build({ projectDir: root, config: storeConfig(), publish: 'never', targets: Platform.WINDOWS.createTarget(['appx'], Arch.x64, Arch.arm64) });
   process.exit(0);
 }
+// The installer's app packages (.nsis.7z): 7-Zip 23 and later compress Windows on ARM programs with its ARM64 filter,
+// which the installer's own 7-Zip (electron-builder's Nsis7z plugin) cannot unpack. It then skips every .exe and .dll
+// without an error: the install on Windows on ARM had no GitEdit.md.exe (live AI checks, T15). The x86 filter (BCJ, what
+// x64 programs get anyway) unpacks everywhere; on ARM64 code it only compresses a little less.
+process.env['ELECTRON_BUILDER_7Z_FILTER'] ??= 'BCJ';
 const config = builderConfig(values.channel, values.version, packageVersion);
 console.log(`[package] ${PRODUCT_NAMES[values.channel]} ${values.version ?? packageVersion} (${values.channel})`);
 // electron-builder loads electron-builder.yml from the project folder and merges `config` over it.

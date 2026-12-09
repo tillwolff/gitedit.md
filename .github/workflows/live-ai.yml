@@ -71,6 +71,18 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build:installer
+      # Every app package of the installer must unpack with the installer's own 7-Zip (no ARM64 filter, see
+      # apps/desktop/scripts/package.mjs); the methods go into the log.
+      - name: The installer's app packages
+        shell: bash
+        run: |
+          mapfile -t packages < <(find apps/desktop/release -maxdepth 2 -name "*.nsis.7z")
+          [ ${#packages[@]} -gt 0 ] || { echo "::error::No .nsis.7z in apps/desktop/release."; exit 1; }
+          for p in "${packages[@]}"; do
+            methods="$(7z l -slt "$p" | sed -n 's/^Method = //p' | sort | uniq -c)"
+            echo "$p:"; echo "$methods"
+            if echo "$methods" | grep -q ARM64; then echo "::error::$p uses 7-Zip's ARM64 filter, which the installer cannot unpack."; exit 1; fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: live-ai-installer
