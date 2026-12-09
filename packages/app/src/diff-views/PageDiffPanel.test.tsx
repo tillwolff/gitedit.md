@@ -231,6 +231,21 @@ describe('PageDiffPanel (Changes.md §2.2, Compare.md §2.2; FR-DIFF-04..11)', (
     expect((screen.getByRole('button', { name: 'Rendered' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('tints a replaced inline code span as a whole box, red on the old side and green on the new side (F50)', async () => {
+    const services = createMockServices({ startWithRepository: true });
+    await setView(services, 'rendered', 'split');
+    setup(engineDiff('Then `OldCalculator` uses the angle.\n', 'Then `NewCalculator` uses the angle.\n'), 'compare', services);
+    const r = screen.getByTestId('rendered-diff');
+    const del = r.querySelector('.ge-dv-seg--del');
+    const add = r.querySelector('.ge-dv-seg--add');
+    expect(del?.classList.contains('ge-dv-seg--box')).toBe(true);
+    expect(add?.classList.contains('ge-dv-seg--box')).toBe(true);
+    expect(del?.querySelector('code')?.textContent).toBe('OldCalculator');
+    expect(add?.querySelector('code')?.textContent).toBe('NewCalculator');
+    // Changed words stay plain segments; unchanged code is not boxed.
+    expect(r.querySelectorAll('.ge-dv-seg--box')).toHaveLength(2);
+  });
+
   it('says "No differences" for identical sides', async () => {
     const services = createMockServices({ startWithRepository: true });
     await setView(services, 'rendered', 'inline');

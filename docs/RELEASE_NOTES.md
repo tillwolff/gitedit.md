@@ -57,6 +57,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Improved
 
+- In the rendered diff, a changed piece of inline code is now filled red where it was removed and green where it was
+  added, so a renamed class or command stands out.
 - Spelling checks a paragraph in another language with that language too: on a German page, an English section is
   spelled as English when English is one of your spelling languages in Settings.
 - Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
