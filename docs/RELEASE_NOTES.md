@@ -21,6 +21,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
+  on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
   repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.

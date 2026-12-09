@@ -176,13 +176,13 @@ const optObj = (shape: Record<string, Check>, required: readonly string[] = []) 
 
 const sig = { signal };
 // AI (v5): provider configuration, plain JSON objects, MCP window state.
-const aiConfig = obj({ kind: oneOf('anthropic', 'openai', 'copilot', 'codex'), endpoint: (v, w) => v === null || str(v, w), model: str }, [
+const aiConfig = obj({ kind: oneOf('anthropic', 'openai', 'copilot', 'codex', 'claude'), endpoint: (v, w) => v === null || str(v, w), model: str }, [
   'kind',
   'endpoint',
   'model',
 ]);
 const aiKeyProvider = oneOf('anthropic', 'openai', 'copilot');
-const aiAccountProvider = oneOf('copilot', 'codex');
+const aiAccountProvider = oneOf('copilot', 'codex', 'claude');
 const plainObject: Check = (v, w) => {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) fail('INVALID_ARGUMENT', `${w} must be an object.`);
 };
