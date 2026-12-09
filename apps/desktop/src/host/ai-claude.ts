@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, mkdir } from 'node:fs/promises';
-import { delimiter, join, win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import {
@@ -153,10 +153,11 @@ export async function findClaude(o: {
   readonly exists: (path: string) => Promise<boolean>;
 }): Promise<string | null> {
   const windows = o.platform === 'win32';
-  const path = windows ? win32 : { join: (...parts: string[]) => join(...parts) };
+  // The target platform's paths, not the host's (tests look for a Linux install on Windows and back).
+  const path = windows ? win32 : posix;
   const pathKey = Object.keys(o.env).find((k) => k.toUpperCase() === 'PATH');
   const dirs = (pathKey ? (o.env[pathKey] ?? '') : '')
-    .split(windows ? ';' : delimiter)
+    .split(path.delimiter)
     .map((d) => d.trim().replace(/^"(.*)"$/, '$1'))
     .filter((d) => d.length > 0);
   const npmBinary = (dir: string) => path.join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
