@@ -46,10 +46,10 @@ jobs:
             run: pnpm vitest run --shard=3/3 --exclude '**/*bench.test.ts'
           - id: app-1
             name: App tests 1/2
-            run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --shard=1/2
+            run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --project=web --project=electron --shard=1/2
           - id: app-2
             name: App tests 2/2
-            run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --shard=2/2
+            run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --project=web --project=electron --shard=2/2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
