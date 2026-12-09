@@ -141,7 +141,7 @@ import type { DiagramRendererLike } from '../diagramRendering';
 import type { HunspellData } from '@gitedit/spell';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
 import { createAiService } from '../ai/service';
-import { createMockAiEnvironment, type MockAiControls, type MockClaudeState } from './ai';
+import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type MockClaudeState } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
 export interface MockOptions {
@@ -256,6 +256,8 @@ export interface MockOptions {
     readonly signedIn?: readonly AccountProviderKind[];
     readonly copilotToken?: boolean;
     readonly claude?: MockClaudeState;
+    /** A real provider in place of the scripted model (the live AI checks, T13): {@link MockAiOptions.model}. */
+    readonly model?: MockAiModel;
   };
 }
 
@@ -1983,6 +1985,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
       signedIn: options.ai?.signedIn ?? [],
       copilotToken: options.ai?.copilotToken === true,
       ...(options.ai?.claude ? { claude: options.ai.claude } : {}),
+      ...(options.ai?.model ? { model: options.ai.model } : {}),
     },
   );
   if (options.ai?.chat || options.ai?.mcp)

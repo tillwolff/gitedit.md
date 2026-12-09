@@ -42,6 +42,8 @@ The renderer entry (`src/renderer/`, owned by the app-services engineer) compose
 | `src/host/git-program.ts` | host `utilityProcess` | the git program chosen in Settings > Git, kept in the host's private store `<userData>/host-data` (key `git-program`); a damaged value reads as none |
 | `src/host/stash-conflicts.ts` | host `utilityProcess` | the conflicts GitEdit's own `stash apply` left (a pull's set-aside changes), kept in `<userData>/host-data` (key `git-stash-conflicts`, at most 64 repositories) so their markers keep git's labels after a restart (B4, FR-GIT-07); a damaged value reads as none |
 | `src/host/ai-provider.ts` | host `utilityProcess` | AI provider requests (FR-AI-29, FR-AI-33): `@anthropic-ai/sdk` configured explicitly over `net.fetch`, the OpenAI-compatible Chat Completions stream (Ollama capabilities through `/api/show`) and OpenAI's Responses API for `api.openai.com`, request fields a server refused left out from then on, the chat models newest first, retries of busy answers with `retry` events, error mapping (no credit is not retried), the connection test |
+| `live-ai/`, `vitest.live-ai.config.ts` | Node (Vitest) | the live AI checks (T13): the app's AI service over the mock repository with this host's `createAiProvider` and a real model; `pnpm test:live-ai`, not part of `pnpm test` (`live-ai/README.md`) |
+| `test/mcp-relay.test.ts` with `GITEDIT_PACKAGED_APP` | Node (Vitest) | the MCP relay of an installed or packaged app instead of the development build (T15, T16; `scripts/packaged-app.mjs`) |
 | `src/host/ai-account-providers.ts` | host `utilityProcess` | GitHub Copilot, Codex and the Claude plan with the user's own account (D-42, D-58): composes the installer, the adapters and their bridges under `userData/ai/` (`runtimes/`, `copilot/`, `codex/`, an empty `work/` folder); `aiAccount`, `aiSignIn` (progress as `ai-account`), `aiSignOut`, `aiForgetSession`, and GitHub Copilot's token from main (`aiUseKey('copilot', …)` → `useToken`) |
 | `src/host/ai-runtime-install.ts`, `src/host/ai-runtimes.json`, `src/host/tar.ts`, `scripts/ai-runtimes.mjs` | host `utilityProcess` | the runtimes are downloaded on first sign-in, never shipped (D-42): the pinned npm tarball per platform (`ai-runtimes.json`, written by `node scripts/ai-runtimes.mjs`), npm's sha512 checked, extracted (own tar reader, no links or paths leaving the folder) into `userData/ai/runtimes/<runtime>/<version>/` (on Windows under `%LOCALAPPDATA%`, out of the roaming profile), older versions removed |
 | `src/host/ai-runtime-bridge.ts`, `src/host/ai-runtime-types.ts` | host `utilityProcess` | the bridge (D-42): one runtime session per conversation; a request's change becomes answered tool calls (the open turn goes on), a new turn, or a new session with the history replayed (only the messages a request added are hashed, `ModelRequest.continues`); streams until the runtime asks for tools or the turn ends; Stop, idle sessions, the connection test |
@@ -363,9 +365,12 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
       tool calls (history and usage carried over), an effort change between turns of a runtime session, Stop at Ultra,
       commit messages and Agent on a selection through Copilot and Codex, an image (Copilot), a draw.io diagram edit
       (Codex); a workspace limit of the Anthropic Console (0 requests per minute) now shows Anthropic's reason
-- [ ] Still open there: a chat in the installed (packaged) app, usage limits reached for real, a long conversation's
-      compaction, a company proxy, Windows on ARM, an install for all users, Smart App Control turned on (Codex's
-      `rg.exe` is unsigned)
+- [x] The installed and packaged app in the live AI checks (T15, T16, `.github/workflows/live-ai.yml`): the Windows
+      installer for the current user and for all users on x64 and arm64, each with the MCP relay and a chat with
+      Anthropic, one behind the system proxy; the packaged macOS and Linux builds start, open a repository and run the
+      MCP relay, Linux also a chat with Ollama. A long conversation's compaction is a scenario of `live-ai/` (T13)
+- [ ] Still checked by hand (docs/RELEASING.md "Live AI checks"): Copilot's and Codex's plan limits reached for real,
+      Smart App Control turned on (Codex's `rg.exe` is unsigned), a proxy that inspects TLS or asks for a sign-in
 - [x] Reconnect renderers after a host crash (B3): main restarts the host with the old grants and tells the windows,
       which reconnect without a reload (`test/proxies.test.ts`, `packages/app/test/real/host-reconnect.test.ts`,
       `apps/e2e/tests/electron/host-restart.spec.ts`)

@@ -46,4 +46,5 @@ FR-AI-38, FR-AI-42, FR-AI-43 (tool side).
       `test/drawio-tools.test.ts`); diagram results name what was repaired and how the input was used
 - [x] The Claude plan through the user's own Claude Code (F45, D-58): `ProviderKind` `claude`, `CLAUDE_CODE_SETUP_PAGE`,
       `CLAUDE_CODE_NOT_INSTALLED`, `CLAUDE_CODE_NOT_SIGNED_IN` (tests in `test/provider.test.ts`)
-- [ ] A prompt evaluation set (FR-AI-15 error texts, refusal paths) run against real models before each release
+- [x] A prompt evaluation set (FR-AI-15 error texts, refusal paths) run against real models before each release (T13):
+      `apps/desktop/live-ai`, `pnpm test:live-ai`, in the beta and release pull request checks (`live-ai.yml`)

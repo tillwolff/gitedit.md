@@ -153,6 +153,9 @@ importers:
       '@axe-core/playwright':
         specifier: 4.14.1
         version: 4.14.1(playwright-core@1.63.0)
+      '@gitedit/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@gitedit/desktop':
         specifier: workspace:*
         version: link:../desktop

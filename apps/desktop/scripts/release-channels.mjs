@@ -40,7 +40,8 @@ export function builderConfig(channel, version, packageVersion) {
     publish: { channel: 'beta' },
     win: { icon: 'build/beta/icon.ico' },
     mac: { icon: 'build/beta/icon.icns' },
-    linux: { icon: 'build/beta/icons' },
+    // Its own command, .desktop file and icons, so the beta's package does not replace production's.
+    linux: { icon: 'build/beta/icons', executableName: 'gitedit-md-beta' },
     nsis: { artifactName: 'GitEdit.md-Beta-Setup.${ext}' },
     dmg: { artifactName: 'GitEdit.md-Beta-${arch}.${ext}' },
     deb: { artifactName: 'gitedit-md-beta_${arch}.${ext}' },
