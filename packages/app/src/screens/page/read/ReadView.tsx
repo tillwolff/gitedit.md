@@ -7,6 +7,7 @@ import { navigate } from '../../../router';
 import type { PagePosition } from '../../../shell/pageModes';
 import { OutlineAside, outlineItems } from './OutlineAside';
 import { PropertiesRow } from './PropertiesRow';
+import { ReadFind } from './ReadFind';
 import { revealInRendered, revealTop, type ReadReveal } from './readReveal';
 import { useScrollSpy } from './scrollSpy';
 import './read.css';
@@ -22,6 +23,8 @@ import './read.css';
  * - `aside`: replaces the outline panel (History's commit list); `null` removes it;
  * - `rev`: images resolve at that revision;
  * - `reveal`: a checks problem to scroll to and highlight (FR-CHECK-06/07, the page screen's "go to problem").
+ *
+ * Mod+F finds text on the page (F49, `ReadFind`), here and in History's old versions.
  */
 export interface ReadLayoutProps {
   readonly result: RenderResult;
@@ -69,6 +72,7 @@ export function ReadLayout({
 }: ReadLayoutProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLElement | null>(null);
+  const article = useRef<HTMLElement>(null);
   const handle = useRef<CommitHandle | null>(null);
   const [version, setVersion] = useState(0);
   const revealed = useRef<{ readonly nonce: number; clear(): void } | null>(null);
@@ -137,11 +141,14 @@ export function ReadLayout({
     <div className="ge-read">
       <div className="ge-read__main">
         {banner}
-        <div ref={scroller} className="ge-read__scroller" data-testid="read-scroller">
-          <article className="ge-read__article">
-            <PropertiesRow frontMatter={result.frontMatter} {...(propertiesOpen ? { defaultOpen: true } : {})} />
-            <Rendered result={result} path={path} rev={rev ?? null} target={target ?? null} onCommit={onCommit} onAnchor={(id) => spy.pin(id)} viewDiagrams />
-          </article>
+        <div className="ge-read__pane">
+          <div ref={scroller} className="ge-read__scroller" data-testid="read-scroller">
+            <article ref={article} className="ge-read__article">
+              <PropertiesRow frontMatter={result.frontMatter} {...(propertiesOpen ? { defaultOpen: true } : {})} />
+              <Rendered result={result} path={path} rev={rev ?? null} target={target ?? null} onCommit={onCommit} onAnchor={(id) => spy.pin(id)} viewDiagrams />
+            </article>
+          </div>
+          <ReadFind article={article} scroller={scroller} />
         </div>
         <span className="ge-visually-hidden" aria-live="polite" aria-atomic="true" data-testid="read-announcer">
           {announcement}

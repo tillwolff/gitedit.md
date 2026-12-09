@@ -21,6 +21,9 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### New
 
+- Press **Ctrl+F** (Cmd+F on a Mac) in Read mode to find text on the page: every match is highlighted, **Enter** and
+  **Shift+Enter** go to the next and previous match, **Esc** closes the find bar. This works in old versions of a page
+  in its history too.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
   repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
