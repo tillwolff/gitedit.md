@@ -39,7 +39,15 @@ import {
   STORE_EXECUTION_ALIAS,
   WEBSITE_URL,
 } from '../src/shared/constants';
-import { builderConfig, PRODUCT_NAMES, STORE_IDENTITY, storeConfig, updateInfoFiles } from '../scripts/release-channels.mjs';
+import {
+  builderConfig,
+  PRODUCT_NAMES,
+  STORE_BUNDLE_NAME,
+  STORE_IDENTITY,
+  storeBundleVersion,
+  storeConfig,
+  updateInfoFiles,
+} from '../scripts/release-channels.mjs';
 import { tempDir } from './helpers';
 
 /** What installer.nsh adds to electron-builder's finish page for the privacy policy (the update check, D-35). */
@@ -686,6 +694,16 @@ describe('release channels (D-41, scripts/release-channels.mjs)', () => {
     expect(extensions).not.toMatch(/<!--(?:(?!-->)[\s\S])*--(?!>)/);
     // electron-builder: letters and digits, each dot-separated part starting with a letter.
     expect(store.appx.applicationId).toMatch(/^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/);
+  });
+
+  it('submits both Store packages as one bundle at the production version (D-59)', () => {
+    // The Store CLI takes .msix, .msixbundle and .msixupload files, one per run.
+    expect(STORE_BUNDLE_NAME).toMatch(/\.msixbundle$/);
+    expect(storeBundleVersion('0.15.0')).toBe('0.15.0.0');
+    expect(storeBundleVersion('12.3.45')).toBe('12.3.45.0');
+    // Betas never go to the Store.
+    expect(() => storeBundleVersion('0.15.0-beta.2')).toThrow(/production/);
+    expect(() => storeBundleVersion('0.15')).toThrow(/production/);
   });
 
   it('sets the AppUserModelID Windows gives the Store package: its family name and application ID (D-53)', () => {

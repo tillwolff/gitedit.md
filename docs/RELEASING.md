@@ -88,10 +88,11 @@ production release.
    4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
    5. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
 
-   Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`) and keeps them as the workflow
-   artifact `microsoft-store-<version>` for 30 days (see [Microsoft Store](#microsoft-store)).
-3. **Check** the run under Actions, the website and the GitHub Release.
-4. **Microsoft Store:** upload the packages in Partner Center (below).
+   Beside these, it builds the Microsoft Store packages and their bundle on Windows (`pnpm build:store`), keeps them
+   as the workflow artifact `microsoft-store-<version>` for 30 days and, after the website deploy, submits the bundle
+   to the Store (see [Microsoft Store](#microsoft-store)).
+3. **Check** the run under Actions, the website and the GitHub Release. The Store version follows after Microsoft's
+   certification.
 
 Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
 a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
@@ -104,7 +105,7 @@ then.
 | `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects but the timed benchmarks), `bench` (the timed benchmarks, one file at a time), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, and the website's smoke test (`e2e:website`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
 | `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
-| `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
+| `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) and their bundle `GitEdit.md-Store.msixbundle` into `apps/desktop/release/`; Windows only, needs the Windows SDK's `makeappx`. `--out <dir>` also copies them there (D-53, D-59). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
 | `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
@@ -159,15 +160,36 @@ GitEdit.md is also in the Microsoft Store (D-53), as product `9PJRSG8ZS5MB` of t
 account in [Partner Center](https://partner.microsoft.com/dashboard/apps-and-games/overview). The Store signs the
 packages and updates the installed copies; betas are not published there.
 
-After each production release:
+After each production release, the Release workflow's job "Submit to the Microsoft Store" (D-59) does the update:
 
-1. Download the artifact `microsoft-store-<version>` from the Release workflow run (Actions › the run › Artifacts)
-   and unzip it: `GitEdit.md-Store-x64.appx` and `GitEdit.md-Store-arm64.appx`.
-2. In Partner Center, open GitEdit.md › Start update (the first time: Start submission), then Packages: upload both
-   files and remove the previous version's.
-3. Store listings, Properties and Age ratings only need changes when the app changes what they describe (a new AI
-   provider, something else to install, new screenshots). Submit to the Store.
-4. Microsoft certifies the update, usually within 1 to 3 business days, and publishes it.
+1. It takes `GitEdit.md-Store.msixbundle` (both packages in one bundle) from the `store` job's artifact.
+2. With Microsoft's Store CLI (`msstore`), it makes a new submission from the last published one (listing, age rating,
+   notes for certification stay), replaces the packages with the bundle, sets it to publish as soon as it passes
+   certification and to Windows 10/11 desktops, and submits it.
+3. Microsoft certifies it, usually within hours to 3 business days, and publishes it. A failed certification shows in
+   Partner Center (GitEdit.md › the submission) and in an email to the developer account, not in the workflow.
+
+Store listings, screenshots, Properties and Age ratings stay manual: change them in Partner Center when the app
+changes what they describe (a new AI provider, something else to install, new screenshots). Do it when no submission
+is in certification, and submit; the workflow's next run starts from that published submission.
+
+**Without the credentials** (or when the job fails) upload by hand: download the artifact `microsoft-store-<version>`
+from the run, open GitEdit.md › Start update in Partner Center, upload `GitEdit.md-Store.msixbundle` under Packages,
+remove the previous version's packages, tick Windows 10/11 Desktop and submit. Re-running the failed job instead also
+works: it replaces a draft that the failed run left.
+
+**Credentials (once, by the owner).** The Store CLI signs in as an Entra ID app with the Manager role in Partner
+Center:
+
+1. Partner Center › Account settings › Tenants: create a tenant (free) or associate an existing one.
+2. In that tenant (Entra admin center › App registrations), register an app, for example "GitEdit.md release". Under
+   Certificates & secrets, create a client secret (at most 24 months; note when it expires).
+3. Partner Center › Account settings › User management › Microsoft Entra applications: add that app with the role
+   Manager.
+4. Secrets of the GitHub environment `production`: `MS_STORE_TENANT_ID` (the tenant's ID), `MS_STORE_CLIENT_ID` (the
+   app's Application (client) ID), `MS_STORE_CLIENT_SECRET` (the secret's value) and `MS_STORE_SELLER_ID` (the Seller ID
+   on Partner Center's Account settings).
+5. Before the secret expires, create a new one and replace `MS_STORE_CLIENT_SECRET`.
 
 What the first submission needs beyond the packages: the privacy policy URL (`https://gitedit.md/privacy`), the
 support contact (contact@gitedit.md), the age rating questionnaire (IARC), the declaration that the app shows live
@@ -199,6 +221,9 @@ Trusted People and install the package; uninstall it before installing from the 
     Release workflow needs it): the private half of an SSH key whose public half is a deploy key with write access
     (Settings › Deploy keys). Create it locally (`ssh-keygen -t ed25519 -N "" -f release-key`), add both halves, then
     delete the files. It must be the repository's only deploy key with write access.
+  - `MS_STORE_TENANT_ID`, `MS_STORE_SELLER_ID`, `MS_STORE_CLIENT_ID`, `MS_STORE_CLIENT_SECRET` (`production` only):
+    the Partner Center app that submits to the Microsoft Store (see [Microsoft Store](#microsoft-store)). Without them
+    the Release workflow only warns.
 - **Environment `live-ai`** (for the [Live AI checks](#live-ai-checks)): no deployment branch restriction (the checks
   run on pull requests, whose ref is not a branch) and no reviewers. Secrets: `GITEDIT_LIVE_ANTHROPIC_API_KEY`
   (required), an Anthropic API key used only for these checks, ideally in its own Console workspace with a monthly
@@ -276,6 +301,10 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
   the old one from `## Next` through a pull request.
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
+- **"Submit to the Microsoft Store" fails:** the website release is done; only the Store update is missing. An
+  authentication error means the client secret expired or the Entra app lost its Manager role (see
+  [Microsoft Store](#microsoft-store)). "In certification" or a pending draft: another submission is still in
+  certification or was started by hand; wait for it, or cancel it in Partner Center, then re-run the failed job.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the
   Railway check.
 - **A release has a bad bug:** there is no rollback, because installed apps never update to an older version. Fix

@@ -70,6 +70,21 @@ export const STORE_MAX_VERSION_TESTED = '10.0.26100.0';
 /** The Store packages' file names (`${arch}`: x64, arm64): what the release workflow keeps for the upload. */
 export const STORE_ARTIFACT_NAME = 'GitEdit.md-Store-${arch}.${ext}';
 
+/**
+ * The bundle of both Store packages (x64 and arm64) that the Release workflow submits to the Store (D-59): one file,
+ * because the Store CLI publishes a single package file per run.
+ */
+export const STORE_BUNDLE_NAME = 'GitEdit.md-Store.msixbundle';
+
+/**
+ * The bundle's version for a production `version` (`x.y.z` -> `x.y.z.0`): the packages' own version, which the Store
+ * requires to grow with every submission. Betas are never published in the Store, so a prerelease version throws.
+ */
+export function storeBundleVersion(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Only production versions go to the Microsoft Store, not ${version}.`);
+  return `${version}.0`;
+}
+
 /** The files the Store packages leave out (see storeConfig). */
 export const STORE_EXCLUDED_FILES = '!**/node_modules/@parcel/watcher-*/**';
 

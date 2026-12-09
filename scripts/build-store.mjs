@@ -1,16 +1,16 @@
-// `pnpm build:store` (D-53): builds GitEdit.md's Microsoft Store packages (AppX, x64 and arm64) into
-// apps/desktop/release, on Windows. The packages are unsigned: the Store signs them when they are submitted. The
-// Release workflow runs this after a production release and keeps the packages as a workflow artifact for the upload in
-// Partner Center (docs/RELEASING.md "Microsoft Store").
+// `pnpm build:store` (D-53, D-59): builds GitEdit.md's Microsoft Store packages (AppX, x64 and arm64) into
+// apps/desktop/release, on Windows, and bundles them into one .msixbundle with the Windows SDK's makeappx. Everything is
+// unsigned: the Store signs it when it is submitted. The Release workflow runs this after a production release and
+// submits the bundle to the Store (docs/RELEASING.md "Microsoft Store").
 //
 //   pnpm build:store                     GitEdit.md at the version in apps/desktop/package.json
-//   pnpm build:store --out <dir>         also copies the packages into <dir>
+//   pnpm build:store --out <dir>         also copies the packages and the bundle into <dir>
 
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { STORE_ARTIFACT_NAME } from '../apps/desktop/scripts/release-channels.mjs';
+import { STORE_ARTIFACT_NAME, STORE_BUNDLE_NAME, storeBundleVersion } from '../apps/desktop/scripts/release-channels.mjs';
 import { RELEASE_DIR } from './lib/installer.mjs';
 import { checkNode, desktopVersion, root, run, runMain } from './lib/run.mjs';
 
@@ -23,6 +23,35 @@ const STORE_ARCHES = ['x64', 'arm64'];
 /** The file name of the Store package for `arch`. */
 function storePackageName(arch) {
   return STORE_ARTIFACT_NAME.replace('${arch}', arch).replace('${ext}', 'appx');
+}
+
+/**
+ * The Windows SDK's makeappx.exe (newest SDK first, the host's processor first), which bundles the packages. GitHub's
+ * Windows runners have the SDK; on another PC, install the Windows SDK.
+ */
+async function findMakeAppx() {
+  const bin = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Windows Kits', '10', 'bin');
+  const versions = existsSync(bin) ? (await readdir(bin)).filter((name) => /^10\.\d+\.\d+\.\d+$/.test(name)) : [];
+  versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  const hosts = process.arch === 'arm64' ? ['arm64', 'x64'] : ['x64'];
+  for (const version of versions) {
+    for (const host of hosts) {
+      const path = join(bin, version, host, 'makeappx.exe');
+      if (existsSync(path)) return path;
+    }
+  }
+  throw new Error(`No makeappx.exe in ${bin}: install the Windows SDK to bundle the Store packages.`);
+}
+
+/** Bundles `packages` into `bundle` at the release's `version` (makeappx bundle; the bundle is unsigned). */
+async function bundlePackages(packages, bundle, version) {
+  const staging = join(RELEASE_DIR, 'store-bundle');
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { recursive: true });
+  for (const path of packages) await copyFile(path, join(staging, basename(path)));
+  await rm(bundle, { force: true });
+  await run(await findMakeAppx(), ['bundle', '/d', staging, '/p', bundle, '/bv', storeBundleVersion(version), '/o']);
+  await rm(staging, { recursive: true, force: true });
 }
 
 runMain('build:store', async () => {
@@ -45,9 +74,11 @@ runMain('build:store', async () => {
     if (!existsSync(path) || (await stat(path)).mtimeMs < started) throw new Error(`electron-builder wrote no ${basename(path)} to ${RELEASE_DIR}.`);
     packages.push(path);
   }
+  const bundle = join(RELEASE_DIR, STORE_BUNDLE_NAME);
+  await bundlePackages(packages, bundle, version);
   if (values.out) await mkdir(values.out, { recursive: true });
   console.log('');
-  for (const path of packages) {
+  for (const path of [...packages, bundle]) {
     if (values.out) await copyFile(path, join(values.out, basename(path)));
     console.log(`[build:store] ${values.out ? join(values.out, basename(path)) : path}`);
   }

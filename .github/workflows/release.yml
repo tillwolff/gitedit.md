@@ -14,7 +14,8 @@
 #   4. Publish: `pnpm ship --from` uploads the installers to the bucket, deploys the website and smoke-tests it.
 #   5. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
 #   Beside them, the Microsoft Store packages (D-53): built on Windows from the release commit and kept as a workflow
-#   artifact for the upload in Partner Center. No secrets; the release does not wait for them.
+#   artifact. After the website deploy, they are submitted to the Store as one bundle (D-59) with the Partner Center
+#   app's credentials (MS_STORE_*); without them the job only warns, and the upload is done by hand.
 #
 # The deploy key (secret RELEASE_DEPLOY_KEY) may push to stable, beta and develop and create release tags without a
 # pull request, but no ruleset lets it delete or force-push a branch or move a tag (D-50). It is only used in the
@@ -152,6 +153,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,12 +162,71 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm build:store --out store-out
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: microsoft-store-${{ needs.commit.outputs.version }}
           path: store-out/
           if-no-files-found: error
           retention-days: 30
+
+  # D-59: the bundle goes to Partner Center as a new submission, made from the last published one (listing, age rating,
+  # notes for certification stay), with only the packages replaced. Microsoft certifies it (hours to 3 business days)
+  # and publishes it right after. Waits for the website deploy, so the Store never has a version the website does not.
+  store-submit:
+    name: Submit to the Microsoft Store
+    needs: [commit, store, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - id: credentials
+        env:
+          CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+          VERSION: ${{ needs.commit.outputs.version }}
+        run: |
+          if [ -z "$CLIENT_SECRET" ]; then
+            echo "::warning::No Microsoft Store credentials in the production environment: upload the artifact microsoft-store-$VERSION in Partner Center by hand (docs/RELEASING.md \"Microsoft Store\")."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.credentials.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.store.outputs.artifact-id }}
+          path: store-out
+      # Installs the Microsoft Store Developer CLI (msstore) at a fixed version.
+      - if: steps.credentials.outputs.ready == 'true'
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+      - if: steps.credentials.outputs.ready == 'true'
+        name: Submit the bundle
+        shell: bash
+        env:
+          # STORE_IDENTITY.storeId and STORE_BUNDLE_NAME in apps/desktop/scripts/release-channels.mjs.
+          STORE_ID: 9PJRSG8ZS5MB
+          BUNDLE: store-out/GitEdit.md-Store.msixbundle
+          TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+          SELLER_ID: ${{ secrets.MS_STORE_SELLER_ID }}
+          CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          msstore settings --enableTelemetry false
+          msstore reconfigure --tenantId "$TENANT_ID" --sellerId "$SELLER_ID" --clientId "$CLIENT_ID" --clientSecret "$CLIENT_SECRET"
+          # A new draft from the last published submission, its packages replaced by the bundle; not committed yet.
+          msstore publish "$BUNDLE" --appId "$STORE_ID" --replacePackages --noCommit
+          # Publish right after certification instead of the first submission's "until I select Publish now", and offer
+          # the app on Windows 10/11 desktops (the submission API's per-device-family availability).
+          msstore submission get "$STORE_ID" | sed -n '/^{/,/^}/p' > draft.json
+          jq '.TargetPublishMode = "Immediate" | .AllowTargetFutureDeviceFamilies.Desktop = true' draft.json > update.json
+          jq -c '{TargetPublishMode, AllowMicrosoftDecideAppAvailabilityToFutureDeviceFamilies, AllowTargetFutureDeviceFamilies, Packages: [.ApplicationPackages[]? | {FileName, FileStatus}]}' update.json
+          msstore submission update "$STORE_ID" --payload update.json
+          msstore submission publish "$STORE_ID"
 
   publish:
     name: Publish

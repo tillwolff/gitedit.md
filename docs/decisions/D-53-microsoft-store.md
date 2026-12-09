@@ -51,6 +51,6 @@ read-only install folder and, for writes under AppData, a private copy that Wind
 - git and Git Credential Manager started by the app run inside the package too. Clone, push, pull and GitHub sign-in
   must be tried on a sideloaded package before the first submission; if the AppData redirect breaks them, the package
   needs the restricted `unvirtualizedResources` capability, which the Store reviews.
-- Every production release needs a manual upload in Partner Center until the upload is automated; Microsoft reviews
-  each version (usually 1 to 3 business days), so Store users get it later than website users.
+- Every production release needed a manual upload in Partner Center; D-59 automates it. Microsoft reviews each version
+  (usually 1 to 3 business days), so Store users get it later than website users.
 - The reserved name lapses if no package is submitted within three months of the reservation (2026-12-07).

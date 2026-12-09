@@ -35,6 +35,8 @@ export declare const STORE_ARTIFACT_NAME: string;
 export declare const STORE_DESCRIPTION: string;
 export declare const STORE_MAX_VERSION_TESTED: string;
 export declare const STORE_EXCLUDED_FILES: string;
+export declare const STORE_BUNDLE_NAME: string;
+export declare function storeBundleVersion(version: string): string;
 
 /** electron-builder's configuration of the Microsoft Store package (D-53). */
 export interface StoreBuilderConfig {
