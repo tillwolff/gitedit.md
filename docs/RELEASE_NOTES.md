@@ -59,6 +59,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 - In the rendered diff, a changed piece of inline code or an inline picture is now filled red where it was removed and
   green where it was added, so a renamed class or command stands out.
+- The app icon is larger on the Windows taskbar, in the Start menu and on the desktop: the page now fills its space
+  like the icons of other apps.
 - Spelling checks a paragraph in another language with that language too: on a German page, an English section is
   spelled as English when English is one of your spelling languages in Settings.
 - Better spelling suggestions for German compound words that miss two letters where the parts meet, such as

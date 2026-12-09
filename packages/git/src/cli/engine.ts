@@ -108,7 +108,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     return { git, exec: makeExec(git.path) };
   };
 
-  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>) => {
+  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>, lockReleases?: () => number) => {
     const env = isBundledGit(gitPath, options.bundledGit) ? gitEnv(options.bundledGit, options.env) : options.env;
     return new GitExecutor({
       runner: options.runner,
@@ -117,6 +117,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
       ...(options.trace ? { trace: options.trace } : {}),
       ...(options.lockRetryDelaysMs ? { lockRetryDelaysMs: options.lockRetryDelaysMs } : {}),
       ...(lockReleased ? { lockReleased } : {}),
+      ...(lockReleases ? { lockReleases } : {}),
     });
   };
 
@@ -266,7 +267,11 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
       ]);
       // The repo wakes its own lock-retry waits; the executor needs the repo, so bind late.
       let repo: CliRepo | null = null;
-      const exec = makeExec(git.path, () => repo?.lockReleased() ?? new Promise<void>(() => {}));
+      const exec = makeExec(
+        git.path,
+        () => repo?.lockReleased() ?? new Promise<void>(() => {}),
+        () => repo?.lockReleases ?? 0,
+      );
       repo = new CliRepo({
         exec,
         location,
