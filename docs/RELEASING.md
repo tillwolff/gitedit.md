@@ -151,7 +151,8 @@ Not automated, so checked by hand before a release that changes these areas:
   outage or an empty balance shows as `auth`, `offline` or `busy` notices: re-run the job later, or top up the key.
 - **By hand:** Actions › Live AI checks › Run workflow (on `develop`), or locally with a key of your own in
   `GITEDIT_LIVE_ANTHROPIC_API_KEY` (see `apps/desktop/live-ai/README.md`). Run it after changing a prompt or a tool
-  description, before the beta.
+  description, before the beta. "Which checks" `installs` runs only the install and packaged-app jobs (after a change
+  to the installer or the packaging); they send a few short chat messages, the prompt scenarios most of the tokens.
 
 ## Microsoft Store
 

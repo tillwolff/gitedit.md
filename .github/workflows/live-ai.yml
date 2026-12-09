@@ -12,6 +12,12 @@ on:
   # input, so no run checks out code from elsewhere with this workflow's caches.
   workflow_call:
   workflow_dispatch:
+    inputs:
+      checks:
+        description: Which checks to run (by hand only; a beta or release runs all)
+        type: choice
+        default: all
+        options: [all, installs]
 
 permissions:
   contents: read
@@ -19,6 +25,8 @@ permissions:
 jobs:
   live-ai:
     name: Live AI checks
+    # Not when only the installs are checked again (inputs.checks is empty when beta-pr.yml or release-pr.yml call this).
+    if: inputs.checks != 'installs'
     runs-on: windows-2025
     environment: live-ai
     timeout-minutes: 60
