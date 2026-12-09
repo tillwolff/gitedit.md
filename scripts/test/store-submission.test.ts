@@ -46,7 +46,12 @@ describe('submissionUpdate', () => {
     // The first submission's Packages page showed "Windows 10/11 Desktop" unticked.
     const unticked = { id: '1', allowTargetFutureDeviceFamilies: { Desktop: false, Mobile: false, Xbox: false, Holographic: false }, applicationPackages: [] };
     expect(submissionUpdate(unticked, NAMES).allowTargetFutureDeviceFamilies).toEqual({ Desktop: true, Mobile: false, Xbox: false, Holographic: false });
-    expect(submissionUpdate({ id: '1', applicationPackages: [] }, NAMES).allowTargetFutureDeviceFamilies).toEqual({ Desktop: true });
+    // The API refuses an update that does not name every family (the 0.15.0 release).
+    const all = { Desktop: true, Mobile: false, Xbox: false, Holographic: false };
+    expect(submissionUpdate({ id: '1', applicationPackages: [] }, NAMES).allowTargetFutureDeviceFamilies).toEqual(all);
+    expect(
+      submissionUpdate({ id: '1', allowTargetFutureDeviceFamilies: { Desktop: true }, applicationPackages: [] }, NAMES).allowTargetFutureDeviceFamilies,
+    ).toEqual(all);
   });
 });
 
