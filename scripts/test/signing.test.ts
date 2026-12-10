@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { base32Decode, certificateArgs, checkSignedCopy, INSTALLER_NAME, parseOtpauth, PUBLISHER, signatureLayout, signingTag, totp } from '../lib/signing.mjs';
+import {
+  base32Decode,
+  certificateArgs,
+  checkSignedCopy,
+  INSTALLER_NAME,
+  parseOtpauth,
+  PUBLISHER,
+  signatureLayout,
+  signingTag,
+  totp,
+  windowsPowerShellEnv,
+} from '../lib/signing.mjs';
 
 /**
  * The check that a signed installer is the built one plus its signature (D-52): what `pnpm sign:release` and the
@@ -136,5 +147,14 @@ describe('certificateArgs', () => {
     expect(certificateArgs('')).toEqual(['/n', PUBLISHER]);
     expect(certificateArgs('ab cd'.repeat(10).replace(/ /g, '') + '')).toEqual(['/sha1', 'ABCD'.repeat(10)]);
     expect(() => certificateArgs('1234')).toThrow('40 hexadecimal');
+  });
+});
+
+describe('windowsPowerShellEnv', () => {
+  // Regression (D-52, Beta release run 48675048923): powershell.exe started from a PowerShell 7 step inherited its
+  // PSModulePath, could not load Get-AuthenticodeSignature and printed empty values.
+  it('leaves out PSModulePath in any letter case and adds the extra variables', () => {
+    const env = windowsPowerShellEnv({ PSModulePath: 'C:\\pwsh7', Path: 'C:\\bin', psmodulepath: 'x' }, { MSI: 'a.msi' });
+    expect(env).toEqual({ Path: 'C:\\bin', MSI: 'a.msi' });
   });
 });

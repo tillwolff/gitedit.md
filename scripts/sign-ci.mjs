@@ -29,7 +29,7 @@ import { parseArgs } from 'node:util';
 import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
 import { loadBuild } from './lib/installer.mjs';
 import { fail, run, runMain, stepper } from './lib/run.mjs';
-import { INSTALLER_NAME, parseOtpauth, PUBLISHER, signFile, signtool, totp } from './lib/signing.mjs';
+import { INSTALLER_NAME, parseOtpauth, PUBLISHER, signFile, signtool, totp, windowsPowerShell } from './lib/signing.mjs';
 
 const step = stepper('sign');
 
@@ -71,16 +71,6 @@ function mask(value) {
   if (value) console.log(`::add-mask::${value}`);
 }
 
-/** Runs a PowerShell script; `env` reaches it as environment variables, so nothing secret is on a command line. */
-function powershell(script, env = {}) {
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-    env: { ...process.env, ...env },
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) fail(`PowerShell failed: ${(result.stderr || result.stdout).trim()}`);
-  return result.stdout.trim();
-}
-
 async function download(url, path) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -107,7 +97,7 @@ async function installSimplySign() {
     if (hash !== SIMPLYSIGN.sha256)
       fail(`The SimplySign installer's SHA-256 is ${hash}, not the pinned ${SIMPLYSIGN.sha256} of version ${SIMPLYSIGN.version}.`);
     const signature = JSON.parse(
-      powershell(
+      windowsPowerShell(
         '$s = Get-AuthenticodeSignature -LiteralPath $env:MSI; @{ status = [string]$s.Status; subject = [string]$s.SignerCertificate.Subject } | ConvertTo-Json -Compress',
         {
           MSI: msi,
@@ -127,7 +117,7 @@ async function installSimplySign() {
 
 /** The usable code signing certificates in the user's store: with a private key, valid now. */
 function certificates() {
-  const json = powershell(
+  const json = windowsPowerShell(
     [
       '$now = Get-Date',
       '$list = @(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.HasPrivateKey -and $_.NotBefore -le $now -and $_.NotAfter -gt $now } | ForEach-Object {',
@@ -180,7 +170,7 @@ async function freshCode(otp, last) {
 
 /** Types the account and the code into SimplySign's login window (the fallback when /autologin does not connect). */
 function typeLogin(email, code) {
-  powershell(
+  windowsPowerShell(
     [
       '$shell = New-Object -ComObject WScript.Shell',
       '$p = Get-Process SimplySignDesktop -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1',
