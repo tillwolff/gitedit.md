@@ -4,6 +4,7 @@
 // fallback on the maintainer's PC; both results are checked (scripts/verify-signed.mjs) before anything is published.
 // Node built-ins only: the signing jobs run without `pnpm install`.
 
+import { spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
@@ -69,6 +70,32 @@ export function checkSignedCopy(unsigned, signed) {
     while (unsigned[i] === signed[i]) i++;
     fail(`the signed file differs from the built installer at byte ${i}`);
   }
+}
+
+/** The environment for Windows PowerShell: `base` without PSModulePath (in any letter case), plus `extra`. */
+export function windowsPowerShellEnv(base, extra = {}) {
+  return { ...Object.fromEntries(Object.entries(base).filter(([name]) => name.toLowerCase() !== 'psmodulepath')), ...extra };
+}
+
+/**
+ * Runs a script in Windows PowerShell 5.1 (powershell.exe) and returns its trimmed output; `env` reaches it as
+ * environment variables, so nothing secret is on a command line. Any error stops the script and fails the call.
+ * PSModulePath is left out: started from PowerShell 7 (a GitHub Actions `run:` step on Windows), it names PowerShell 7's
+ * modules, which Windows PowerShell cannot load, so Get-AuthenticodeSignature and the Cert: drive were missing and
+ * the script printed empty values without failing.
+ */
+export function windowsPowerShell(script, env = {}) {
+  const result = spawnSync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference = 'Stop'\n${script}`],
+    {
+      env: windowsPowerShellEnv(process.env, env),
+      encoding: 'utf8',
+    },
+  );
+  if (result.error) fail(`Could not start Windows PowerShell: ${result.error.message}`);
+  if (result.status !== 0) fail(`Windows PowerShell failed: ${(result.stderr || result.stdout).trim()}`);
+  return result.stdout.trim();
 }
 
 /** signtool.exe of the Windows SDK: on the PATH, else the newest x64 one under Windows Kits (SimplySign's x64 key provider needs x64 signtool). */
