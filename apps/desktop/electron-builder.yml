@@ -80,8 +80,8 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  # Code signing (Q-03, D-47: between the workflow's build and publish jobs) is not set up yet: the installer is
-  # unsigned.
+  # The installer is signed after the build, between the workflow's build and publish jobs (D-52: sign.yml,
+  # scripts/sign-ci.mjs), not by electron-builder.
 nsis:
   artifactName: GitEdit.md-Setup.${ext}
   oneClick: false

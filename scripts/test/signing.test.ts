@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkSignedCopy, INSTALLER_NAME, signatureLayout, signingTag } from '../lib/signing.mjs';
+import { base32Decode, certificateArgs, checkSignedCopy, INSTALLER_NAME, parseOtpauth, PUBLISHER, signatureLayout, signingTag, totp } from '../lib/signing.mjs';
 
 /**
  * The check that a signed installer is the built one plus its signature (D-52): what `pnpm sign:release` and the
@@ -87,5 +87,54 @@ describe('names', () => {
     expect(INSTALLER_NAME.test('GitEdit.md-Setup.exe')).toBe(true);
     expect(INSTALLER_NAME.test('GitEdit.md-Beta-Setup.exe')).toBe(true);
     for (const name of ['../GitEdit.md-Setup.exe', 'GitEdit.md Setup.exe', '.exe', 'GitEdit.md-Setup.zip']) expect(INSTALLER_NAME.test(name)).toBe(false);
+  });
+});
+
+describe('one-time codes (SimplySign login on the runner)', () => {
+  // RFC 6238 appendix B: the SHA-1 key is "12345678901234567890", the SHA-256 key the same digits to 32 bytes.
+  const sha1Key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const sha256Key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA';
+
+  it('decodes base32, ignoring case, spaces and padding', () => {
+    expect(base32Decode(sha1Key).toString('latin1')).toBe('12345678901234567890');
+    expect(base32Decode('gezd gnbv gy3t qojq gezd gnbv gy3t qojq==').toString('latin1')).toBe('12345678901234567890');
+    expect(() => base32Decode('not base32!')).toThrow('not base32');
+    expect(() => base32Decode('')).toThrow('not base32');
+  });
+
+  it('computes the RFC 6238 test codes', () => {
+    const sha1 = { secret: base32Decode(sha1Key), algorithm: 'sha1', digits: 8 };
+    const sha256 = { secret: base32Decode(sha256Key), algorithm: 'sha256', digits: 8 };
+    expect(totp(sha1, Math.floor(59 / 30))).toBe('94287082');
+    expect(totp(sha1, Math.floor(1111111109 / 30))).toBe('07081804');
+    expect(totp(sha256, Math.floor(59 / 30))).toBe('46119246');
+    expect(totp(sha256, Math.floor(2000000000 / 30))).toBe('90698825');
+    expect(totp({ ...sha256, digits: 6 }, Math.floor(59 / 30))).toBe('119246');
+  });
+
+  it('reads an otpauth URI with its algorithm, digits and period', () => {
+    const otp = parseOtpauth(`otpauth://totp/Certum:someone%40example.com?secret=${sha256Key}&issuer=Certum&algorithm=SHA256&digits=6&period=30`);
+    expect(otp).toMatchObject({ base32: sha256Key, algorithm: 'sha256', digits: 6, period: 30 });
+    expect(otp.secret.toString('latin1')).toBe('12345678901234567890123456789012');
+    expect(parseOtpauth(`otpauth://totp/x?secret=${sha1Key}`)).toMatchObject({ algorithm: 'sha1', digits: 6, period: 30 });
+  });
+
+  it('takes a bare base32 secret with SimplySign defaults', () => {
+    expect(parseOtpauth(` ${sha256Key}\n`)).toMatchObject({ base32: sha256Key, algorithm: 'sha256', digits: 6, period: 30 });
+  });
+
+  it('refuses what is not a time-based code', () => {
+    expect(() => parseOtpauth(`otpauth://hotp/x?secret=${sha1Key}&counter=1`)).toThrow('time-based');
+    expect(() => parseOtpauth(`otpauth://totp/x?secret=${sha1Key}&algorithm=MD5`)).toThrow('algorithm');
+    expect(() => parseOtpauth(`otpauth://totp/x?secret=${sha1Key}&digits=4`)).toThrow('digits');
+    expect(() => parseOtpauth('otpauth://totp/x')).toThrow('not base32');
+  });
+});
+
+describe('certificateArgs', () => {
+  it('picks the certificate by thumbprint or by the publisher name', () => {
+    expect(certificateArgs('')).toEqual(['/n', PUBLISHER]);
+    expect(certificateArgs('ab cd'.repeat(10).replace(/ /g, '') + '')).toEqual(['/sha1', 'ABCD'.repeat(10)]);
+    expect(() => certificateArgs('1234')).toThrow('40 hexadecimal');
   });
 });

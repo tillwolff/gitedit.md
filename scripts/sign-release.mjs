@@ -20,7 +20,7 @@
 //    deletes the draft, and the run checks them again (scripts/verify-signed.mjs) before it publishes them.
 
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -28,16 +28,9 @@ import { parseArgs } from 'node:util';
 import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
 import { loadBuild } from './lib/installer.mjs';
 import { fail, git, run, runMain, stepper } from './lib/run.mjs';
-import { checkSignedCopy, INSTALLER_NAME, PUBLISHER, signingTag, TIMESTAMP_URL } from './lib/signing.mjs';
+import { certificateArgs, INSTALLER_NAME, PUBLISHER, signFile, signingTag, signtool, TIMESTAMP_URL } from './lib/signing.mjs';
 
 const step = stepper('sign');
-
-/** Signs `path` in place with the certificate, timestamped, then checks it with `signtool verify` and checkSignedCopy. */
-async function signFile(tool, certificate, product, unsignedPath, path) {
-  await run(tool, ['sign', ...certificate, '/fd', 'sha256', '/tr', TIMESTAMP_URL, '/td', 'sha256', '/d', product, '/du', 'https://gitedit.md', path]);
-  await run(tool, ['verify', '/pa', '/tw', path]);
-  checkSignedCopy(await readFile(unsignedPath), await readFile(path));
-}
 
 /** The workflows that wait for a signature, and the job that waits. */
 const WORKFLOWS = ['.github/workflows/beta.yml', '.github/workflows/release.yml'];
@@ -71,20 +64,6 @@ async function waitingRuns(repo) {
   return waiting;
 }
 
-/** signtool.exe of the Windows SDK: on the PATH, else the newest one under Windows Kits. */
-async function signtool() {
-  const onPath = await run('where.exe', ['signtool'], { capture: true, okCodes: [0, 1] });
-  if (onPath.code === 0) return onPath.stdout.split(/\r?\n/)[0].trim();
-  const kits = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Windows Kits', '10', 'bin');
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  const versions = existsSync(kits) ? (await readdir(kits)).filter((name) => /^\d+\.\d+\.\d+\.\d+$/.test(name)) : [];
-  for (const version of versions.toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
-    const path = join(kits, version, arch, 'signtool.exe');
-    if (existsSync(path)) return path;
-  }
-  fail('signtool.exe was not found. Install the Windows SDK with "Windows SDK Signing Tools for Desktop Apps" (docs/RELEASING.md "Signing a release").');
-}
-
 async function confirm(question) {
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
@@ -100,8 +79,7 @@ async function main() {
     options: { run: { type: 'string' }, thumbprint: { type: 'string' }, 'dry-run': { type: 'boolean', default: false }, try: { type: 'string' } },
   });
   const dryRun = values['dry-run'];
-  if (values.thumbprint && !/^[0-9a-fA-F]{40}$/.test(values.thumbprint)) fail("--thumbprint takes the certificate's SHA-1 thumbprint (40 hex digits).");
-  const certificate = values.thumbprint ? ['/sha1', values.thumbprint] : ['/n', PUBLISHER];
+  const certificate = certificateArgs(values.thumbprint);
 
   if (values.try) {
     step(`Sign a copy of ${values.try} (a try: nothing is uploaded)`);

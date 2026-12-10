@@ -1,14 +1,20 @@
-// Code signing of the Windows installers (D-52): the certificate, and the check that a signed installer is exactly the
-// installer a release built plus its signature. `pnpm sign:release` (scripts/sign-release.mjs) signs on the maintainer's
-// PC; the release workflows check the result (scripts/verify-signed.mjs) before they publish it.
+// Code signing of the Windows installers (D-52): the certificate, signtool, the one-time codes SimplySign logs in with,
+// and the check that a signed installer is exactly the installer a release built plus its signature. The release
+// workflows sign on their own runner (scripts/sign-ci.mjs); `pnpm sign:release` (scripts/sign-release.mjs) is the
+// fallback on the maintainer's PC; both results are checked (scripts/verify-signed.mjs) before anything is published.
+// Node built-ins only: the signing jobs run without `pnpm install`.
 
-import { fail } from './run.mjs';
+import { createHmac } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fail, run } from './run.mjs';
 
 /**
  * The signer Windows shows for the installers: the common name of the maintainer's Certum open source code signing
- * certificate ("Open Source Developer, " and the holder's name).
+ * certificate ("Open Source Developer" and the holder's full name, as Certum issued it).
  */
-export const PUBLISHER = 'Open Source Developer, Till Wolff';
+export const PUBLISHER = 'Open Source Developer Till Jonathan Wolff';
 
 /** Certum's RFC 3161 timestamp server: a timestamped signature stays valid after the certificate expires. */
 export const TIMESTAMP_URL = 'http://time.certum.pl';
@@ -63,4 +69,86 @@ export function checkSignedCopy(unsigned, signed) {
     while (unsigned[i] === signed[i]) i++;
     fail(`the signed file differs from the built installer at byte ${i}`);
   }
+}
+
+/** signtool.exe of the Windows SDK: on the PATH, else the newest x64 one under Windows Kits (SimplySign's x64 key provider needs x64 signtool). */
+export async function signtool() {
+  const onPath = await run('where.exe', ['signtool'], { capture: true, okCodes: [0, 1] });
+  if (onPath.code === 0) return onPath.stdout.split(/\r?\n/)[0].trim();
+  const kits = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Windows Kits', '10', 'bin');
+  const versions = existsSync(kits) ? (await readdir(kits)).filter((name) => /^\d+\.\d+\.\d+\.\d+$/.test(name)) : [];
+  for (const version of versions.toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+    const path = join(kits, version, 'x64', 'signtool.exe');
+    if (existsSync(path)) return path;
+  }
+  fail('signtool.exe was not found. Install the Windows SDK with "Windows SDK Signing Tools for Desktop Apps" (docs/RELEASING.md "Signing a release").');
+}
+
+/** signtool's arguments that pick the certificate: by SHA-1 thumbprint when given, else by the publisher's name. */
+export function certificateArgs(thumbprint) {
+  if (!thumbprint) return ['/n', PUBLISHER];
+  const clean = thumbprint.replace(/\s/g, '').toUpperCase();
+  if (!/^[0-9A-F]{40}$/.test(clean)) fail('A certificate thumbprint is 40 hexadecimal characters (SHA-1).');
+  return ['/sha1', clean];
+}
+
+/** Signs `path` in place, timestamped by Certum, then checks it with `signtool verify` and checkSignedCopy against `unsignedPath`. */
+export async function signFile(tool, certificate, product, unsignedPath, path) {
+  await run(tool, ['sign', ...certificate, '/fd', 'sha256', '/tr', TIMESTAMP_URL, '/td', 'sha256', '/d', product, '/du', 'https://gitedit.md', path]);
+  await run(tool, ['verify', '/pa', '/tw', path]);
+  checkSignedCopy(await readFile(unsignedPath), await readFile(path));
+}
+
+/** RFC 4648 base32 (the secret of an otpauth URI): letters A-Z and digits 2-7, padding and spaces ignored. */
+export function base32Decode(text) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const clean = text.replace(/[\s=-]/g, '').toUpperCase();
+  if (!clean || /[^A-Z2-7]/.test(clean)) fail('The one-time code secret is not base32.');
+  const bytes = [];
+  let bits = 0;
+  let value = 0;
+  for (const char of clean) {
+    value = (value << 5) | alphabet.indexOf(char);
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(bytes);
+}
+
+/**
+ * The settings of an otpauth://totp/ URI (the SimplySign activation QR code), or of a bare base32 secret with the
+ * defaults. Certum's app uses SHA-256 and 6 digits every 30 seconds; the URI says so itself.
+ */
+export function parseOtpauth(text) {
+  const value = text.trim();
+  const defaults = { algorithm: 'sha256', digits: 6, period: 30 };
+  if (!value.toLowerCase().startsWith('otpauth://')) return { ...defaults, base32: value, secret: base32Decode(value) };
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    fail('The one-time code secret is not a valid otpauth:// URI.');
+  }
+  if (url.host.toLowerCase() !== 'totp') fail('The otpauth URI is not a time-based one (otpauth://totp/).');
+  const algorithm = (url.searchParams.get('algorithm') ?? 'SHA1').toLowerCase().replace('-', '');
+  if (!['sha1', 'sha256', 'sha512'].includes(algorithm)) fail(`Unknown one-time code algorithm ${algorithm}.`);
+  const digits = Number(url.searchParams.get('digits') ?? 6);
+  const period = Number(url.searchParams.get('period') ?? 30);
+  if (![6, 7, 8].includes(digits) || !Number.isInteger(period) || period < 15 || period > 120)
+    fail('Unusual one-time code digits or period in the otpauth URI.');
+  const base32 = url.searchParams.get('secret') ?? '';
+  return { base32, secret: base32Decode(base32), algorithm, digits, period };
+}
+
+/** The RFC 6238 one-time code of `secret` for time step `counter` (the Unix time divided by the period). */
+export function totp({ secret, algorithm, digits }, counter) {
+  const message = Buffer.alloc(8);
+  message.writeBigUInt64BE(BigInt(counter));
+  const hash = createHmac(algorithm, secret).update(message).digest();
+  const offset = hash[hash.length - 1] & 0x0f;
+  const code = (hash.readUInt32BE(offset) & 0x7fffffff) % 10 ** digits;
+  return String(code).padStart(digits, '0');
 }
