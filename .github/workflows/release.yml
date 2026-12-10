@@ -10,8 +10,9 @@
 #      stable's scripts on the branch's checkout, and the job that pushes with the deploy key runs only git (D-50). The Beta release workflow skips the merge into beta, so it
 #      starts no beta release.
 #   3. Build: the installer on a GitHub-hosted Windows runner, uploaded as a workflow artifact (no secrets).
-#   4. Sign (sign.yml, D-52): waits until the maintainer has signed the installer on his PC (`pnpm sign:release`), then
-#      checks that it is the built one plus a valid, timestamped signature of the release certificate.
+#   4. Sign (sign.yml, D-52): signs the installer on a Windows runner (if it cannot, waits for `pnpm sign:release` on
+#      the maintainer's PC), then checks that it is the built one plus a valid, timestamped signature of the release
+#      certificate.
 #   5. Publish: `pnpm ship --from` uploads the signed installers to the bucket (blockmaps and update info recomputed),
 #      deploys the website and smoke-tests it.
 #   6. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
@@ -156,6 +157,10 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/sign.yml
+    # The called workflow's sign job sees its environment's secrets (code-signing) only when the caller passes secrets
+    # on: without this they arrive empty. sign.yml hands only the CERTUM_* secrets to
+    # its one signing step; no other step of it reads a secret.
+    secrets: inherit
     with:
       ref: ${{ needs.commit.outputs.sha }}
       build-artifact-id: ${{ needs.build.outputs.artifact-id }}
