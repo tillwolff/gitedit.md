@@ -95,9 +95,15 @@ export interface MainApi extends PingApi {
   installUpdate(): Promise<void>;
   /** (v7) Opens the downloaded installer with the OS (the fallback when installing failed). `NOT_FOUND` without one. */
   openUpdateInstaller(): Promise<void>;
-  /** GitHub device flow lives in main (IMPLEMENTATION 3.10). Deferred: rejects `UNSUPPORTED` in the MVP. */
+  /** The GitHub account (FR-REPO-03): its state only, never a token. */
   accountStatus(provider: string): Promise<AccountStatus>;
-  accountSignIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }): Promise<AccountStatus>;
+  /**
+   * Signs in to GitHub with a personal access token (`pat`), or (v14) in the browser (`device`: GitHub's device flow
+   * in main, IMPLEMENTATION 3.10, F3). The device flow reports `signing-in` with the user code through
+   * `account-changed`, and resolves once the user entered it on GitHub; the signal cancels it. `UNSUPPORTED` when the
+   * build has no GitHub App.
+   */
+  accountSignIn(provider: string, o?: { method: 'device' | 'pat'; token?: string }, signal?: AbortSignal): Promise<AccountStatus>;
   accountSignOut(provider: string): Promise<void>;
   /**
    * (v6) The AI provider's API key (FR-AI-29): main keeps it encrypted with the OS keychain (`safeStorage`) under
@@ -116,6 +122,53 @@ export interface MainApi extends PingApi {
    * builds that cannot be started that way.
    */
   mcpCommand(): Promise<{ path: string; args: string[] } | null>;
+  /**
+   * (v13) The user's setting "Images from other websites" for main's network-level backstop (B7, Q-28, NFR-08): with
+   * `click-to-load`, main lets an `https:` image request of the app through only from a host the user loaded an image
+   * from ({@link MainApi.allowRemoteImages}). Every window sends it when it reads or changes the setting; until one
+   * has, image requests wait for it. `INVALID_ARGUMENT` for another value.
+   */
+  setRemoteImageMode(mode: 'load' | 'click-to-load'): Promise<void>;
+  /**
+   * (v13) Images the user loaded (a placeholder pressed, "Load all images on this page"): their hosts may serve images
+   * for the rest of the session. Sent before the image gets its URL. At most 1000 `http(s)` URLs of at most 8192
+   * characters; `INVALID_ARGUMENT` otherwise.
+   */
+  allowRemoteImages(urls: readonly string[]): Promise<void>;
+  /**
+   * (v11) Print and export (FR-MD-13): the native Save dialog for an export, opened in the user's Documents folder at
+   * `suggestedName` (made a safe file name, with the format's extension). Main keeps the chosen path and returns only an
+   * id and the file name; `null` when the dialog was cancelled. Rejects `INVALID_ARGUMENT` for another format.
+   */
+  chooseExportFile(o: { readonly format: ExportFormatWire; readonly suggestedName: string }): Promise<ExportFileTargetWire | null>;
+  /**
+   * (v11) Writes an export to the file {@link MainApi.chooseExportFile} returned (once; `NOT_FOUND` afterwards or for an
+   * unknown id): the HTML as it is, or a PDF that main renders from it in a hidden window without script, with no
+   * network but `data:` (and `https:` pictures when `remoteImages`, for at most 20 seconds). The file is written next to
+   * the target and renamed into place. `INVALID_ARGUMENT` for a document that is not text, `TOO_LARGE` over 400 Mi
+   * characters, `CANCELLED` when `signal` aborts.
+   */
+  writeExportFile(id: string, doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
+  /** (v11) The system's print dialog for the document, rendered as for a PDF. Resolves when the dialog closes. */
+  printDocument(doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
+}
+
+/** (v11) {@link MainApi.chooseExportFile}. */
+export type ExportFormatWire = 'pdf' | 'html';
+
+/** (v11) A file chosen in the Save dialog: an id for {@link MainApi.writeExportFile}, and its file name to show. */
+export interface ExportFileTargetWire {
+  readonly id: string;
+  readonly name: string;
+  readonly format: ExportFormatWire;
+}
+
+/** (v11) A self-contained HTML document (`@gitedit/render/dom` `buildExportDocument`). */
+export interface ExportDocumentWire {
+  readonly html: string;
+  readonly title: string;
+  /** It keeps pictures from other websites (the user lets them load): the PDF renderer may fetch `https:` images. */
+  readonly remoteImages: boolean;
 }
 
 export interface AppInfo {
@@ -221,4 +274,9 @@ export type MainEvents = Record<string, unknown> & {
    * new state, to every window. The account is one for the whole app, so each window shows what main has.
    */
   'account-changed': AccountStatus;
+  /**
+   * (v12) The host process ended while the app ran (a crash) and main started a new one with the grants of the old one
+   * (B3, NFR-05). The window reconnects: new host ports for itself and its workers, its repositories opened again.
+   */
+  'host-restarted': Record<string, never>;
 };

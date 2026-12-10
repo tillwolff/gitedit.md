@@ -3,7 +3,7 @@ import { ServicesProvider, useObservable, useServices } from './services/context
 import type { AppServices } from './services/types';
 import { navigate, REPOSITORY_SCREENS, useLocation } from './router';
 import { WelcomeScreen } from './screens/welcome/WelcomeScreen';
-import { OverlayHost } from './overlays/Overlays';
+import { OverlayHost } from './overlays/OverlayHost';
 import { RecoveryPrompt } from './overlays/recovery/RecoveryPrompt';
 import { StructureHost } from './dialogs/structure/StructureHost';
 import { BranchDialogHost } from './dialogs/branch/BranchDialogHost';

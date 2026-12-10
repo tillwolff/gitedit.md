@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from 'react';
 import {
   BUILT_IN_NEVER_READ_LABELS,
+  CLAUDE_CODE_SETUP_PAGE,
   endpointProblem,
   GITHUB_TOKEN_PAGE,
   githubTokenProblem,
@@ -284,6 +285,7 @@ function useFocusStaysInRow(row: RefObject<HTMLElement | null>): void {
 
 const PROVIDER_TEXT: Readonly<Record<ProviderKind, string>> = {
   anthropic: 'Claude models with your Anthropic API key. You pay Anthropic for what the key uses.',
+  claude: 'Claude models with your Claude plan (Pro, Max), through Claude Code on this computer. Messages count toward your plan’s usage limits.',
   copilot: 'The models of your GitHub Copilot plan: Claude, GPT and more. Messages use your plan’s AI Credits, by the tokens they send and receive.',
   codex: 'OpenAI’s models with your ChatGPT plan (Plus, Pro, Business and others). Messages count toward your plan’s Codex usage.',
   openai: 'OpenAI’s API (https://api.openai.com/v1), Ollama, LM Studio and other servers that speak the OpenAI API.',
@@ -337,7 +339,7 @@ function ProviderRow({ provider: p, onKey, onToken }: { readonly provider: AiPro
           {p.kind === 'openai' ? <EndpointField /> : null}
           {p.key ? <KeyLine provider={p} onKey={onKey} /> : null}
           {p.token && p.token.status !== 'none' ? <TokenLine provider={p} onToken={onToken} /> : null}
-          {p.account ? <AccountLine provider={p} onToken={onToken} /> : null}
+          {p.account ? p.kind === 'claude' ? <ClaudeAccountLine provider={p} /> : <AccountLine provider={p} onToken={onToken} /> : null}
           {p.ready ? (
             <div className="ge-settings-ai__test">
               <Button
@@ -721,6 +723,89 @@ function AccountLine({ provider: p, onToken }: { readonly provider: AiProviderVi
             : 'Opens ChatGPT in your browser. Codex keeps the sign-in on this computer; GitEdit never sees it.'}
         </span>
       )}
+    </div>
+  );
+}
+
+/**
+ * Claude with the user's Claude plan (F45, D-58): GitEdit.md uses the Claude Code the user installed and signed in to
+ * themselves, and has no sign-in of its own (Anthropic allows no other app to offer one). The line says what Claude Code
+ * is missing (installing it, signing in there) and offers "Check again"; signed in, it says how to sign out there.
+ */
+function ClaudeAccountLine({ provider: p }: { readonly provider: AiProviderView }) {
+  const services = useServices();
+  const run = useSettingsAction();
+  const account = p.account!;
+  const [looking, setLooking] = useState(false);
+  const checkAgain = () => {
+    if (looking) return;
+    setLooking(true);
+    // A failure shows as the account's message again.
+    void services.ai
+      .signIn('claude')
+      .catch(() => {})
+      .finally(() => setLooking(false));
+  };
+  if (p.checking && !looking)
+    return (
+      <div role="status" className="ge-settings-git__status" data-account-line tabIndex={-1} data-testid="ai-checking-claude">
+        <Spinner size={13} label="Looking for Claude Code" />
+        <span>Looking for Claude Code on this computer…</span>
+      </div>
+    );
+  if (account.status === 'signed-in')
+    return (
+      <>
+        <div className="ge-settings-ai__line" data-account-line>
+          <span className="ge-settings-ai__account" data-testid="ai-account-claude">
+            <Icon name="check" size={13} strokeWidth={2.2} />
+            Signed in{account.name ? ` as ${account.name}` : ''}
+            {account.plan ? <span className="ge-settings-ai__account-plan"> · {account.plan}</span> : null}
+          </span>
+          <Button variant="link" hint="Press to look at Claude Code’s sign-in again" isPending={looking} onPress={checkAgain} data-testid="ai-check-claude">
+            Check again
+          </Button>
+          <span className="ge-settings-ai__line-note">
+            Through Claude Code on this computer, with the account you signed in with there. To sign out, run claude auth logout in a terminal.
+          </span>
+        </div>
+        {account.message ? (
+          <span role="status" className="ge-settings-git__status ge-settings-git__status--warning" data-testid="ai-account-message-claude">
+            <Icon name="alert-triangle" size={13} strokeWidth={2.2} />
+            <span>{account.message}</span>
+          </span>
+        ) : null}
+      </>
+    );
+  const missing = account.status === 'unavailable';
+  return (
+    <div className="ge-settings-ai__line" data-account-line data-testid={missing ? 'ai-claude-missing' : 'ai-claude-signed-out'}>
+      <Button
+        size={30}
+        variant="primary"
+        hint="Press to look for Claude Code and its sign-in again"
+        isPending={looking}
+        onPress={checkAgain}
+        data-testid="ai-check-claude"
+      >
+        Check again
+      </Button>
+      {missing ? (
+        <Button
+          size={30}
+          hint={`Press to open ${CLAUDE_CODE_SETUP_PAGE} in your browser`}
+          onPress={() => run(services.system.openExternal(CLAUDE_CODE_SETUP_PAGE))}
+        >
+          How to install Claude Code
+        </Button>
+      ) : null}
+      <span role="status" className="ge-settings-git__status ge-settings-git__status--warning">
+        <Icon name="alert-triangle" size={13} strokeWidth={2.2} />
+        <span>{account.message ?? (missing ? 'Claude Code isn’t installed on this computer.' : 'Claude Code isn’t signed in.')}</span>
+      </span>
+      <span className="ge-settings-ai__line-note">
+        GitEdit.md uses Claude Code on this computer with the Claude account you signed in with there, and never sees your sign-in.
+      </span>
     </div>
   );
 }

@@ -14,7 +14,7 @@ import './repo-menu.css';
  * The page tree panel (design-specs/PageTree.md; FR-TREE-01..15, FR-REPO-04, FR-LINK-01, FR-GIT-01): 280 wide, left
  * edge of every page screen.
  * - Repo header: Git mark + repository menu (PageTree board: "Switch repository…" and "Close repository" close it and
- *   go to Welcome, "Settings" opens Settings), quick open (Ctrl/⌘ P).
+ *   go to Welcome, "Settings" opens Settings; "Find unused files" opens that report, FR-ASSET-09), quick open (Ctrl/⌘ P).
  * - Section header: "Pages" (or the active space when there are several, FR-REPO-07) + docs root, the labels
  *   toggle "Aa" / ".md" (FR-TREE-03; row tooltips always show the other value), "Show images and diagrams"
  *   (FR-TREE-11) and New page (in the folder of the page on screen, FR-TREE-06).
@@ -78,6 +78,7 @@ export function PageTreePanel() {
             width={248}
             onAction={(key) => {
               if (key === 'settings') navigate({ screen: 'settings' });
+              else if (key === 'unused-files') setOverlay('unused-files');
               else if (key === 'switch' || key === 'close') void services.repositories.close().then(() => navigate({ screen: 'welcome' }));
             }}
           >
@@ -86,6 +87,9 @@ export function PageTreePanel() {
             </MenuItem>
             <MenuItem id="settings" icon="settings">
               Settings
+            </MenuItem>
+            <MenuItem id="unused-files" icon="image">
+              Find unused files
             </MenuItem>
             <MenuSeparator />
             <MenuItem id="close" icon="log-out">

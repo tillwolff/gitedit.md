@@ -41,11 +41,16 @@ export function run(command, args, { capture = false, env = process.env, okCodes
  * on this Node, the standalone build (`@pnpm/exe`) sets it to its `pnpm.exe`, which starts directly.
  */
 export function pnpm(args, opts) {
+  return run(...pnpmCommand(args), opts);
+}
+
+/** The command and arguments that run `pnpm <args>` without a shell (see {@link pnpm}). */
+export function pnpmCommand(args) {
   const entry = process.env.npm_execpath;
-  if (entry && /\.[cm]?js$/.test(entry)) return run(process.execPath, [entry, ...args], opts);
-  if (entry && /\.exe$/i.test(entry)) return run(entry, args, opts);
+  if (entry && /\.[cm]?js$/.test(entry)) return [process.execPath, [entry, ...args]];
+  if (entry && /\.exe$/i.test(entry)) return [entry, args];
   if (process.platform === 'win32') fail('Run this script through pnpm (pnpm ship, pnpm test:all, pnpm build:installer).');
-  return run('pnpm', args, opts);
+  return ['pnpm', args];
 }
 
 /** `git <args>`, its output trimmed. */

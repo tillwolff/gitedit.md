@@ -1,4 +1,5 @@
 import { GitEditError, throwIfAborted, type RelPath } from '@gitedit/platform';
+import { trimTrailing, trimTrailingSeparators } from '@gitedit/text';
 
 /** Small helpers shared by the CLI driver modules. DOM-free and Node-free. */
 
@@ -165,12 +166,23 @@ export function sleep(ms: number, signal?: AbortSignal, wake?: Promise<void>): P
 /** Joins a host directory and a relative path with `/` (git accepts forward slashes on Windows). */
 export function joinHost(dir: string, rel: string): string {
   if (rel === '') return dir;
-  return `${dir.replace(/[\\/]+$/, '')}/${rel}`;
+  return `${trimTrailingSeparators(dir)}/${rel}`;
+}
+
+/**
+ * The repository name a clone URL or path ends in: its last segment without trailing separators and without a `.git`
+ * suffix (`https://host/team/docs.git/` -> `docs`, `git@host:docs` -> `docs`). Without a segment it is the input.
+ */
+export function cloneName(url: string): string {
+  const trimmed = trimTrailingSeparators(url);
+  const segment = trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'), trimmed.lastIndexOf(':')) + 1);
+  if (segment === '') return url;
+  return segment.length > 4 && segment.endsWith('.git') ? segment.slice(0, -4) : segment;
 }
 
 /** `/a/b/c` -> `{ parent: '/a/b', name: 'c' }` for host paths with either separator. */
 export function splitHost(abs: string): { parent: string; name: string } {
-  const trimmed = abs.replace(/[\\/]+$/, '');
+  const trimmed = trimTrailingSeparators(abs);
   const i = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
   if (i < 0) return { parent: '.', name: trimmed };
   const parent = trimmed.slice(0, i);
@@ -179,7 +191,7 @@ export function splitHost(abs: string): { parent: string; name: string } {
 
 /** Normalizes a host path for prefix comparisons (forward slashes, no trailing slash, lower-case drive letter). */
 export function hostKey(p: string, caseInsensitive: boolean): string {
-  let s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  let s = trimTrailing(p.replace(/\\/g, '/'), '/');
   if (/^[A-Za-z]:/.test(s)) s = s[0]!.toLowerCase() + s.slice(1);
   return caseInsensitive ? s.toLowerCase() : s;
 }

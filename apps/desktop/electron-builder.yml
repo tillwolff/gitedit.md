@@ -37,6 +37,12 @@ extraResources:
   # dark (D-51); a shortcut cannot take its icon from inside app.asar.
   - from: dist/icons
     to: icons
+  # The git that ships with the app (Q-02): each architecture's app gets its own dugite-native build, staged into
+  # dist/git/<os>-<arch> by scripts/stage-native.mjs (scripts/bundled-git.mjs). Main tells the host where it is; it is
+  # used only when no installed git >= 2.39 is found. Its licence texts are inside it (resources/git, see
+  # THIRD-PARTY-NOTICES.txt).
+  - from: dist/git/${os}-${arch}
+    to: git
 # @parcel/watcher is N-API with prebuilt binaries per platform (@parcel/watcher-<os>-<arch>): nothing to rebuild.
 npmRebuild: false
 asarUnpack:
@@ -52,6 +58,9 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
   grantFileProtocolExtraPrivileges: false
+  # Flipping fuses breaks the Electron binary's signature; an unsigned arm64 Mac build would be killed at start (a real
+  # signing identity signs over this ad-hoc signature).
+  resetAdHocDarwinSignature: true
 # No `protocols:` entry: main does not handle `gitedit://` links yet. Register the scheme only together with a main-side
 # handler that validates the URL and asks before opening or cloning anything (deep links, FR-DIFF-13).
 # Updates (D-35): electron-updater reads latest.yml (Windows) / latest-linux.yml from the website's /updates/. With this
@@ -71,8 +80,8 @@ win:
   target:
     - target: nsis
       arch: [x64, arm64]
-  # Code signing (Q-03, D-47: between the workflow's build and publish jobs) is not set up yet: the installer is
-  # unsigned.
+  # The installer is signed after the build, between the workflow's build and publish jobs (D-52: sign.yml,
+  # scripts/sign-ci.mjs), not by electron-builder.
 nsis:
   artifactName: GitEdit.md-Setup.${ext}
   oneClick: false
@@ -91,6 +100,8 @@ mac:
   hardenedRuntime: true
   notarize: false
 linux:
+  # Not the package name (`@giteditdesktop`): the command people and AI tools' MCP settings run (T16).
+  executableName: gitedit-md
   icon: build/icons
   category: Development
   target:

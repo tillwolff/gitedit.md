@@ -314,11 +314,13 @@ describe('Welcome: dialogs', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('Sign in to GitHub falls back to a token and then shows the login (FR-REPO-03)', async () => {
+  it('Sign in to GitHub shows the browser code, takes a token instead, and then shows the login (FR-REPO-03, F3)', async () => {
     const user = userEvent.setup();
     renderWelcome();
     await user.click(screen.getByRole('button', { name: /Sign in to GitHub/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
+    expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');
     await user.type(token, 'github_pat_test');
     await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));

@@ -1,8 +1,9 @@
-# The checks of a pull request into stable (D-47): every test suite, a Windows installer build and the release
-# check, which applies the release commit the Release workflow will make (release-commit.mjs) and tests the website with
-# it. They run only for the repository owner's pull requests from beta or increment/hotfix/* (D-48) of this
-# repository; the Release branch guard (release-guard.yml) closes every other pull request into stable, so they never
-# start anything for them. "Ready to release" is the required check on stable: it fails unless every job above passed.
+# The checks of a pull request into stable (D-47): every test suite, a Windows installer build, the live AI checks
+# against real models (live-ai.yml, T13) and the release check, which applies the release commit the Release workflow
+# will make (release-commit.mjs) and tests the website with it. They run only for the repository owner's pull requests
+# from beta or increment/hotfix/* (D-48) of this repository; the Release branch guard (release-guard.yml) closes every
+# other pull request into stable, so they never start anything for them. "Ready to release" is the required check on
+# stable: it fails unless every job above passed.
 name: Release PR checks
 
 on:
@@ -27,6 +28,19 @@ jobs:
       (github.event.pull_request.head.ref == 'beta' || startsWith(github.event.pull_request.head.ref, 'increment/hotfix/'))
     uses: ./.github/workflows/tests.yml
 
+  # Not for a hotfix: a provider outage or an empty balance must not hold one up (the beta it came from had them).
+  live-ai:
+    name: Live AI
+    if: >-
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'beta'
+    uses: ./.github/workflows/live-ai.yml
+    # A called workflow sees its job's environment secrets (live-ai) only when the caller passes secrets on: without
+    # this, the keys arrive empty, although a run by hand (workflow_dispatch) has them. The caller has no secrets of
+    # its own (no repository secrets, no environment), so this passes nothing else.
+    secrets: inherit
+
   release-check:
     name: Release check
     if: >-
@@ -50,17 +64,20 @@ jobs:
   ready:
     name: Ready to release
     if: always()
-    needs: [tests, release-check]
+    needs: [tests, live-ai, release-check]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every job passed
         env:
           TESTS: ${{ needs.tests.result }}
+          LIVE_AI: ${{ needs.live-ai.result }}
           RELEASE_CHECK: ${{ needs.release-check.result }}
+          HOTFIX: ${{ startsWith(github.event.pull_request.head.ref, 'increment/hotfix/') }}
         run: |
-          echo "Tests: $TESTS, release check: $RELEASE_CHECK"
-          if [ "$TESTS" != success ] || [ "$RELEASE_CHECK" != success ]; then
-            echo "::error::Not ready to release. Only the owner's pull requests from beta or increment/hotfix/* run the checks."
+          echo "Tests: $TESTS, live AI checks: $LIVE_AI, release check: $RELEASE_CHECK"
+          if [ "$HOTFIX" = true ] && [ "$LIVE_AI" = skipped ]; then LIVE_AI=success; fi
+          if [ "$TESTS" != success ] || [ "$LIVE_AI" != success ] || [ "$RELEASE_CHECK" != success ]; then
+            echo "::error::Not ready to release: a check failed (see the jobs above). Only the owner's pull requests from beta or increment/hotfix/* run the checks."
             exit 1
           fi

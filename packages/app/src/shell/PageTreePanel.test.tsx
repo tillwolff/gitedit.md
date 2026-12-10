@@ -7,7 +7,7 @@ import { createMockServices } from '../services/mock/index';
 import type { AppServices } from '../services/types';
 import { PageTreePanel } from './PageTreePanel';
 
-/** The page tree's repository menu (PageTree board): Switch repository…, Settings, Close repository. */
+/** The page tree's repository menu (PageTree board): Switch repository…, Settings, Find unused files, Close repository. */
 function mount(services: AppServices = createMockServices({ startWithRepository: true, latencyMs: 0 })) {
   render(
     <ServicesProvider services={services}>
@@ -36,7 +36,7 @@ describe('PageTreePanel: repository menu', () => {
     await waitFor(() => expect(screen.getByRole('tooltip').textContent).toBe('Press to switch repository or open settings'));
   });
 
-  it('lists Switch repository…, Settings, a separator and Close repository', async () => {
+  it('lists Switch repository…, Settings, Find unused files, a separator and Close repository', async () => {
     const user = userEvent.setup();
     mount();
     await user.click(repoButton());
@@ -46,10 +46,10 @@ describe('PageTreePanel: repository menu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((i) => i.textContent),
-    ).toEqual(['Switch repository…', 'Settings', 'Close repository']);
+    ).toEqual(['Switch repository…', 'Settings', 'Find unused files', 'Close repository']);
     expect(within(menu).getAllByRole('separator')).toHaveLength(1);
     expect(repoButton().getAttribute('aria-expanded')).toBe('true');
-    expect(Array.from(menu.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon'))).toEqual(['swap', 'settings', 'log-out']);
+    expect(Array.from(menu.querySelectorAll('[data-icon]')).map((i) => i.getAttribute('data-icon'))).toEqual(['swap', 'settings', 'image', 'log-out']);
   });
 
   it('Settings opens Settings and keeps the repository open', async () => {
@@ -61,6 +61,17 @@ describe('PageTreePanel: repository menu', () => {
     expect(route()).toEqual({ screen: 'settings' });
     expect(close).not.toHaveBeenCalled();
     expect(services.repositories.current.get()?.displayName).toBe('acme/platform');
+  });
+
+  it('Find unused files opens the report for the docs root (FR-ASSET-09)', async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(repoButton());
+    await user.click(screen.getByRole('menuitem', { name: 'Find unused files' }));
+    const loc = parseLocation(location.hash);
+    expect(loc.overlay).toBe('unused-files');
+    expect(loc.overlayParams).toEqual({});
+    expect(loc.route).toEqual({ screen: 'page', path: 'docs/guides/deploy.md' });
   });
 
   it.each(['Switch repository…', 'Close repository'])('%s closes the repository and goes to Welcome', async (item) => {

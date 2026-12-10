@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHECKS_CONFIG_PATH, CHECKS_CONFIG_STARTER, PROJECT_DICTIONARY_PATH, PROJECT_DICTIONARY_STARTER } from '@gitedit/checks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFileRead } from '../src/services/checksFiles';
+import { blocksSecrets, withSafetyBlock } from '../src/services/commitChecks';
 
 /**
  * The checks files as Settings → Checks shows them (FR-CHECK-15, FR-CHECK-19): what exists, the project dictionary's
@@ -20,7 +21,7 @@ describe('checksFilesView', () => {
 
   it('missing files: not there, no problems, no words', () => {
     expect(checksFilesView(missing, missing)).toEqual({
-      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [] },
+      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [], commitBlock: [] },
       dictionary: { kind: 'dictionary', path: '.gitedit/dictionary.txt', exists: false, problems: [], words: 0 },
     });
   });
@@ -63,6 +64,7 @@ describe('checksFilesView', () => {
       path: '.gitedit/checks.json',
       exists: true,
       problems: [{ message: 'The file is not readable text, so the checks use the defaults.', line: null }],
+      commitBlock: [],
     });
     expect(v.dictionary).toEqual({
       kind: 'dictionary',
@@ -74,6 +76,23 @@ describe('checksFilesView', () => {
     expect(checksFilesView({ kind: 'unreadable', message: 'Permission denied.' }, missing).config.problems).toEqual([
       { message: 'The file could not be read: Permission denied.', line: null },
     ]);
+  });
+
+  it('gives the rules whose problems stop a commit (commit.block; F32, D-55)', () => {
+    expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
+    expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);
+    expect(checksFilesView(missing, missing).config.commitBlock).toEqual([]);
+  });
+
+  it('the Settings switch "Stop commits with a possible secret" adds or removes only the safety rules (F32, D-55)', () => {
+    expect(blocksSecrets(['safety'])).toBe(true);
+    expect(blocksSecrets(['safety/secret'])).toBe(true);
+    expect(blocksSecrets(['safety/conflict-marker', 'link'])).toBe(false);
+    expect(withSafetyBlock([], true)).toEqual(['safety']);
+    expect(withSafetyBlock(['link'], true)).toEqual(['link', 'safety']);
+    expect(withSafetyBlock(['safety/secret'], true)).toEqual(['safety/secret']);
+    expect(withSafetyBlock(['link', 'safety', 'safety/conflict-marker', 'safety/secret'], false)).toEqual(['link']);
+    expect(withSafetyBlock([], false)).toEqual([]);
   });
 
   it('views are frozen and compare by content', () => {

@@ -12,12 +12,14 @@ Quick open (Ctrl/Cmd+P) matching over page titles, paths and headings (D-19), an
 | `QuickOpenMatch` | `item`, `score`, `highlight` (UTF-16 indices into the title), `ranges` (merged half-open ranges), `pathHighlight`, `matched` (`title` / `path` / `none`) |
 | `parseQuickOpenQuery(raw)` | leading `#` = headings only; trimmed query |
 | `highlightRanges`, `highlightSegments` | indices -> ranges / segments for the HighlightedText component (never splits a surrogate pair) |
-| `createFullTextIndex()` | in-memory full-text index (FR-SRCH-01, D-32): `upsert(doc)`, `remove(path)`, `has`, `paths`, `clear`, `size`, `query(q, filters, { limit, signal })` → `FullTextResults`, `facets()` (tags and statuses with page counts) |
-| `FullTextDocument` | `path`, `title`, plain `text` (blocks on lines), `headings` (`offset` into `text`, `text`, `anchor`), `tags`, `status`; the app builds it with `searchDocument()` |
+| `createFullTextIndex()` | in-memory full-text index (FR-SRCH-01, D-32): `upsert(doc)`, `remove(path)`, `has`, `get` (the document as upserted, for the app's snapshot between sessions), `paths`, `clear`, `size`, `query(q, filters, { limit, languages, signal })` → `FullTextResults`, `facets()` (tags and statuses with page counts) |
+| `FullTextDocument` | `path`, `title`, plain `text` (blocks on lines), `headings` (`offset` into `text`, `text`, `anchor`), `tags`, `status`, `lang` (front matter, picks the stemmer); the app builds it with `searchDocument()` |
 | `SearchHit` | `title` + `titleMarks`, one-line `snippet` + `marks`, `heading` (`text`, `anchor`, `marks`) of the best match, `matches`, `score`, `tags`, `status` |
 | `SearchFilters` | `pathPrefix` (folder or page), `tags` (any of), `status` (any of); case-insensitive |
 | `parseFullTextQuery(raw)` | words (ANDed, each also a prefix), `"phrases"`, multi-token words as phrases, `-exclusions` |
 | `tokenize`, `foldKey` | the tokenizer: regex word runs, `Intl.Segmenter` for Han/Kana/Hangul/Thai, folded keys, offsets into the original text |
+| `src/stem.ts` (internal) | `stemEnglish` / `stemGerman`: the Snowball English (Porter2) and German algorithms, hand-written (BSD-3-Clause notice in `apps/desktop/build/THIRD-PARTY-NOTICES-HEADER.txt`); `test/stem.test.ts` checks samples of the official vocabularies, the full lists matched word for word |
+| `src/fuzzy.ts` (internal) | `typoDistance` (bounded optimal string alignment to the whole key and to its closest start), `maxTypos` |
 
 Semantics (design-specs/QuickOpen.md section 4.2, with fuzzysort scoring instead of the board's toy scorer):
 
@@ -43,6 +45,16 @@ Full-text semantics (`src/fulltext.ts`):
 - Ranking: BM25 (k1 1.2, b 0.75) over the body, plus the title (weight 3) and the headings (weight 1.5). A prefix
   expansion counts 0.4-0.8 of an exact match (at most 64 expansions, the most frequent). A term scores its best
   expansion. Pages whose title has every term rank higher; an exact title match ranks first.
+- Word forms (F36): every unquoted single word also accepts the vocabulary's keys with the same Snowball stem (weight
+  0.7). Stems are computed once per new key (English and German, about 1.5 µs each). A form counts only on pages whose
+  language has that stemmer: the page's front matter `lang` / `language`, else the query's `languages` (the app
+  passes the Settings languages; default English). Languages without a stemmer group nothing.
+- Typos (F36): a word that matches nothing (not itself, no completion, no form in the query's languages) accepts keys
+  within one edit (4-7 letters) or two (8 and more): insertions, deletions, substitutions and swapped neighbours, to
+  the whole key (weight 0.35, two edits 0.21) or to its start while the word is typed (half of that). At most 32, the
+  closest and most frequent first. Words with digits get none. A letter-set filter skips most of the vocabulary
+  before the distance.
+- Phrases (quoted, or multi-token words) and exclusions are never widened by forms or typos.
 - Phrases are checked on per-page term-id sequences (`Uint32Array`), so neither phrases nor snippets re-tokenize for
   matching.
 - Snippets: about 160 characters, the tightest window covering the most distinct terms, cut at word boundaries, `…`
@@ -55,7 +67,11 @@ vocabulary of 20,000 words, 24.6 M characters):
 - Build: about 1.7 s.
 - Queries, including the snippets of the top 50 hits: median 5 ms, p90 about 10 ms. With filters: median 0.5 ms.
 - One page update: about 0.5 ms.
-- Asserted: median < 10 ms, p90 < 30 ms.
+- Asserted: median < 10 ms with `GITEDIT_BENCH_STRICT=1` (< 20 ms otherwise, for loaded CI machines), p90 < 30 ms.
+- Word forms and typos (F36) added about 2 % to the build (the stems of new keys). A query whose word matches
+  nothing scans the vocabulary for typos: about 0.5 ms for 20,000 keys in the cloud container (half that on a
+  laptop); the bench's no-match queries (`karito melan`) now find pages a typo away and cost what any query with hits
+  costs.
 
 ## Layering
 
@@ -71,11 +87,13 @@ NFR-02.
 - [x] `parseQuickOpenQuery`
 - [x] `createQuickOpenIndex` (fuzzysort snapshots, recent pages, headings mode, highlight ranges, create rule)
 - [x] Benchmark: 5,000 pages, < 5 ms per query
-- [ ] Replace the mock scorer in `packages/app/src/services/mock/quickopen.ts` / wire the real `SearchService` (app owner)
+- [x] The real `SearchService` (`packages/app/src/services/real/search.ts`) runs on the workspace worker's
+      `createQuickOpenIndex`; the mock keeps the QuickOpen board's scripted matcher (`mock/quickopen.ts`) on purpose
 - [x] Full-text index (D-32): tokenizer, BM25, prefix / phrase / exclusion queries, section-aware snippets, filters,
       facets; wired through the workspace worker (`fullTextSearch`) to `AppServices.search.fullText`
 - [x] Benchmark: 5,000 pages, < 10 ms per full-text query with snippets
-- [ ] Full-text: stemming or typo tolerance (only prefixes today), persisting the index between sessions
+- [x] Full-text: stemming (English, German) and typo tolerance (F36); persisting the index between sessions is the
+      app's (`packages/app/src/workers/fullTextSnapshot.ts`)
 
 ## Tests
 

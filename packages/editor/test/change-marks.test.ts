@@ -340,4 +340,27 @@ describe('selection actions (FR-AI-32)', () => {
     e.editor.setSelectionActions([]);
     expect(e.parent.querySelector('.ge-ed-toolbar [data-action="agent"]')).toBeNull();
   });
+
+  it('offers the same buttons in Source mode, alone, and reports the source selection (F12)', () => {
+    e = open(MD, { mode: 'source' });
+    const events: EditorEvent[] = [];
+    e.editor.events.subscribe((ev) => events.push(ev));
+    e.editor.setSelectionActions([{ id: 'agent', label: 'Agent', hint: 'Press to let the agent rewrite the selection', icon: 'chat', popup: true }]);
+    const from = MD.indexOf('First');
+    e.editor.setPosition({ selection: { anchor: from + 5, head: from } });
+    const toolbar = e.parent.querySelector<HTMLElement>('.ge-ed-toolbar')!;
+    const button = toolbar.querySelector<HTMLButtonElement>('[data-action="agent"]')!;
+    button.click();
+    expect(events.find((x) => x.type === 'selection-action')).toMatchObject({ id: 'agent', selection: { from, to: from + 5 } });
+    // The formatting buttons are WYSIWYG's: in Source the toolbar holds the app's buttons alone.
+    expect(toolbar.dataset['kind']).toBe('actions');
+    expect(toolbar.getAttribute('aria-label')).toBe('Selection');
+    const shown = [...toolbar.querySelectorAll<HTMLButtonElement>('button')]
+      .filter((b) => !b.hidden)
+      .map((b) => b.dataset['action'] ?? b.getAttribute('aria-label'));
+    expect(shown).toEqual(['agent']);
+    e.editor.setMode('wysiwyg');
+    expect(toolbar.dataset['kind']).toBe('formatting');
+    expect(toolbar.querySelector<HTMLButtonElement>('[aria-label="Bold"]')!.hidden).toBe(false);
+  });
 });

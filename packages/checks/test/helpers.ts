@@ -7,6 +7,7 @@ import {
   type CheckContext,
   type ChecksConfig,
   type ExternalLinkResult,
+  type GrammarResults,
   type Problem,
   type RuleId,
   type SpellingDictionary,
@@ -345,11 +346,13 @@ export interface CtxOptions {
   readonly headings?: Record<string, readonly string[]>;
   readonly config?: ChecksConfig | string;
   readonly spelling?: SpellingEngine | null;
+  readonly grammar?: GrammarResults;
   readonly projectWords?: ReadonlyMap<string, readonly string[]>;
   readonly ignored?: (p: Problem) => boolean;
   readonly external?: ReadonlyMap<string, ExternalLinkResult>;
   readonly inbound?: (page: RelPath) => number;
   readonly pageTitle?: (page: RelPath) => string | undefined;
+  readonly rules?: ReadonlySet<RuleId>;
 }
 
 export function ctxOf(o: CtxOptions = {}): CheckContext {
@@ -360,11 +363,13 @@ export function ctxOf(o: CtxOptions = {}): CheckContext {
     isPage: (p) => p.endsWith('.md'),
     headings: (p) => o.headings?.[p],
     spelling: o.spelling === undefined ? null : o.spelling,
+    ...(o.grammar ? { grammar: o.grammar } : {}),
     projectWords: o.projectWords ?? new Map(),
     ignored: o.ignored ?? (() => false),
     ...(o.external ? { external: o.external } : {}),
     ...(o.inbound ? { inbound: o.inbound } : {}),
     ...(o.pageTitle ? { pageTitle: o.pageTitle } : {}),
+    ...(o.rules ? { rules: o.rules } : {}),
   };
 }
 
@@ -392,6 +397,7 @@ export function onlyRules(...rules: RuleId[]): string {
     rules: Object.fromEntries([
       ['links', 'off'],
       ['spelling', 'off'],
+      ['grammar', 'off'],
       ['structure', 'off'],
       ['accessibility', 'off'],
       ['leftovers', 'off'],

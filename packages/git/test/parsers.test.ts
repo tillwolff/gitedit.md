@@ -439,6 +439,32 @@ describe('classifyGitFailure', () => {
     expect(e.code).toBe('BRANCH_IN_WORKTREE');
     expect(e.details).toMatchObject({ branch: 'docs/x', worktreePath: 'C:/src/my platform' });
   });
+
+  it("marks git's own long-path limit, which core.longpaths lifts (T23)", () => {
+    expect(gitFailure(['checkout', 'main'], 1, 'error: unable to create file docs/a/b.md: Filename too long').details).toMatchObject({
+      reason: 'git-long-paths',
+    });
+  });
+
+  it('names the folder git does not trust as git spells it for safe.directory (T23)', () => {
+    const suggest = (folder: string) =>
+      `fatal: detected dubious ownership in repository at '/srv/docs'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory ${folder}\n`;
+    expect(gitFailure(['status'], 128, suggest('/srv/docs')).details).toMatchObject({ safeDirectory: '/srv/docs' });
+    // Quoted when the path needs it; a network share in git's `%(prefix)/` form.
+    expect(gitFailure(['status'], 128, suggest("'/srv/my docs'")).details).toMatchObject({ safeDirectory: '/srv/my docs' });
+    expect(gitFailure(['status'], 128, suggest("'%(prefix)///server/share/docs'")).details).toMatchObject({ safeDirectory: '%(prefix)///server/share/docs' });
+    // Without git's suggestion: the folder of the first line.
+    expect(gitFailure(['status'], 128, "fatal: detected dubious ownership in repository at 'C:/docs/my repo'\n").details).toMatchObject({
+      safeDirectory: 'C:/docs/my repo',
+    });
+    // git's quoting of `'` and `!` (sq_quote_buf_pretty) is undone, also for a `'` in the first line's folder.
+    expect(gitFailure(['status'], 128, suggest("'/home/bob/it'\\''s'")).details).toMatchObject({ safeDirectory: "/home/bob/it's" });
+    expect(gitFailure(['status'], 128, suggest("'/srv/a'\\!'b'")).details).toMatchObject({ safeDirectory: '/srv/a!b' });
+    expect(gitFailure(['status'], 128, "fatal: detected dubious ownership in repository at '/home/bob/it's'\n").details).toMatchObject({
+      safeDirectory: "/home/bob/it's",
+    });
+    expect(gitFailure(['status'], 128, 'fatal: not a git repository').details?.['safeDirectory']).toBeUndefined();
+  });
 });
 
 describe('branchNameProblem (check-ref-format --branch)', () => {

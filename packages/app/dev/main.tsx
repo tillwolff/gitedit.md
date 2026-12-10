@@ -17,10 +17,12 @@
  * (default: `?latency`, so `?latency=2000` slows the writes too);
  * `?ai=edit|read` turns the chat on for acme/platform with a stored API key and a scripted provider (FR-AI-08..43;
  * `&mcp=edit|read` also lets "Claude Code" connect; `&ai-key=0` starts without a key; `&ai-accounts=copilot,codex` starts
- * signed in to GitHub Copilot and Codex, D-42). `__gitedit.ai` drives the mock
+ * signed in to GitHub Copilot and Codex, D-42; `&ai-claude=missing|signed-out|signed-in` turns the Claude plan on with
+ * Claude Code not installed, not signed in or signed in, D-58). `__gitedit.ai` drives the mock
  * provider and MCP client (`connectClient('Claude Code')`, `failNext('offline')`); `&ai-demo=<state>` plays one AI
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
+ * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
@@ -40,6 +42,7 @@ const CHECKS_FILE_SEEDS: ReadonlyMap<string | null, 'valid' | 'broken'> = new Ma
   ['broken', 'broken'],
 ]);
 const AI_ACCESS = new Set(['off', 'read', 'edit']);
+const CLAUDE_STATES = new Set(['missing', 'signed-out', 'signed-in']);
 const aiParam = params.get('ai');
 const mcpParam = params.get('mcp');
 const services = createMockServices({
@@ -57,6 +60,8 @@ const services = createMockServices({
   seedDiagramDrafts: params.get('drafts') === '1',
   // FR-CHECK-*: the Problems board's pages and a finished run of every check.
   seedProblems: params.get('problems') === '1',
+  // FR-ASSET-09: more files no page links to, for the Unused files report.
+  seedUnusedFiles: params.get('unused') === '1',
   // Settings > Git: the git program the mock host reports.
   ...(GIT_SEEDS.includes(params.get('git') as MockGitProgramSeed) ? { gitProgram: params.get('git') as MockGitProgramSeed } : {}),
   // Settings > Updates and the status bar's "Update to …" (D-35).
@@ -79,7 +84,10 @@ const services = createMockServices({
     ? {
         ai: {
           key: params.get('ai-key') !== '0',
-          signedIn: (params.get('ai-accounts') ?? '').split(',').filter((k): k is 'copilot' | 'codex' => k === 'copilot' || k === 'codex'),
+          signedIn: (params.get('ai-accounts') ?? '')
+            .split(',')
+            .filter((k): k is 'copilot' | 'codex' | 'claude' => k === 'copilot' || k === 'codex' || k === 'claude'),
+          ...(CLAUDE_STATES.has(params.get('ai-claude') ?? '') ? { claude: params.get('ai-claude') as 'missing' | 'signed-out' | 'signed-in' } : {}),
           copilotToken: params.get('ai-copilot-token') === '1',
           ...(AI_ACCESS.has(aiParam ?? '') ? { chat: aiParam as 'off' | 'read' | 'edit' } : {}),
           ...(AI_ACCESS.has(mcpParam ?? '') ? { mcp: mcpParam as 'off' | 'read' | 'edit' } : {}),

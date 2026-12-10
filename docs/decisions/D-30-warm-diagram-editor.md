@@ -24,8 +24,9 @@ calls, reloads, so the instance cannot simply be handed to the next dialog.
   loaded until the next open's `load`, which also clears draw.io's undo history and closes its dialogs. The parking
   host hands focus back if a parked frame takes it anyway. Until its `load` answered, the overlay ignores the
   frame's events, so stale events from the previous diagram are not taken as changes.
-- **Replaced, not reused,** after 50 opens, after a crash, or when the app theme changed (`dark` is a URL parameter;
-  live switching is still Q-36). After a theme change a kept instance is rebooted in the background.
+- **Replaced, not reused,** after 50 opens, after a crash, or when the app theme changed (`dark` is a URL parameter).
+  After a theme change a kept instance is rebooted in the background. An open editor follows a theme change at once
+  (Q-36, `DrawioEditorPool.setDark`, amended 2026-12-07); the pool then knows the theme the instance shows.
 - **Start-up preload, user setting `diagramEditorPreload` (default on)** (amended 2026-10-16; it first booted on idle in
   every shell). Only when the tree has diagram files and draw.io is bundled, and when depends on where the editor's
   frame runs (`DiagramService.editorIsolated`):

@@ -1,7 +1,8 @@
 import type { RelPath } from '@gitedit/platform';
 import type { ParsedDocument } from '@gitedit/markdown';
 import type { ChecksConfig } from './config';
-import type { Problem } from './types';
+import type { GrammarResults } from './grammar';
+import type { Problem, RuleId } from './types';
 
 /**
  * Inputs of a checks run (CONTRACTS 3.5, 3.6). Re-exported from `run.ts`; kept here so the rule modules can use
@@ -46,6 +47,12 @@ export interface SpellingEngine {
   forLanguage(lang: string): SpellingDictionary | null;
   /** Languages used when a page and the repository set none (the user's Settings languages). */
   readonly defaultLanguages: readonly string[];
+  /**
+   * Like {@link forLanguage}, but a language that is not installed is not reported missing: the dictionaries a
+   * paragraph in another language may be checked with (F33). Without it, paragraphs are checked with the page's
+   * languages only.
+   */
+  installed?(lang: string): SpellingDictionary | null;
 }
 
 /** Result of checking one external URL (host side, opt-in network, FR-CHECK-11). */
@@ -76,6 +83,11 @@ export interface CheckContext {
   readonly headings: (page: RelPath) => readonly string[] | undefined;
   /** `null`: spelling off. */
   readonly spelling: SpellingEngine | null;
+  /**
+   * Grammar (FR-CHECK-22): the checker's lints of the page's grammar texts (`grammarInputsOf`), computed before `checkPage`
+   * because the checker is asynchronous. Undefined: grammar is off (the default; Settings "Check grammar").
+   */
+  readonly grammar?: GrammarResults;
   /** Project dictionary (`parseWordList` of `.gitedit/dictionary.txt`): language or `'*'` → words. */
   readonly projectWords: ReadonlyMap<string, readonly string[]>;
   /** Local "ignore once" store. */
@@ -86,4 +98,10 @@ export interface CheckContext {
   readonly inbound?: (page: RelPath) => number;
   /** Page titles (tree titles), used in messages ("Deploy to production has no heading …"); else the path is shown. */
   readonly pageTitle?: (page: RelPath) => string | undefined;
+  /**
+   * Only these rules are checked (the others count as off and cost nothing): `LIVE_RULES` for the checks while typing
+   * (F31, D-57). Undefined: every rule. The result is the full check's problems of these rules, ids included, as long as
+   * the set holds `terms/glossary` whenever it holds `spelling/misspelled` (spelling skips the glossary's words).
+   */
+  readonly rules?: ReadonlySet<RuleId>;
 }

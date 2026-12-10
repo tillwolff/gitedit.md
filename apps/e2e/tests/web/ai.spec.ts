@@ -13,7 +13,7 @@ import { expect, test, type Page } from '@playwright/test';
 test.use({ viewport: { width: 1440, height: 1024 } });
 
 const DEPLOY = 'docs/guides/deploy.md';
-const pageUrl = (mode: 'read' | 'edit', search = 'latency=0&repo=1&ai=edit') => `/?${search}#/page?path=${encodeURIComponent(DEPLOY)}&mode=${mode}`;
+const pageUrl = (mode: 'read' | 'edit' | 'source', search = 'latency=0&repo=1&ai=edit') => `/?${search}#/page?path=${encodeURIComponent(DEPLOY)}&mode=${mode}`;
 const chatIdle = (page: Page) => page.waitForFunction(() => window.__gitedit.services.ai.chat.get().status === 'idle');
 /** The page's text in the mock repository's working tree. */
 const onDisk = (page: Page) => page.evaluate((p) => window.__gitedit.services.mock.pageText(p) ?? '', DEPLOY);
@@ -302,6 +302,32 @@ test('Agent on a selection makes it shorter, as one marked change', async ({ pag
   await expect(page.locator('.ge-ed-changed.is-ai')).not.toHaveCount(0);
   // Written at once, marked as the chat's until a commit (D-36).
   const text = await page.evaluate((p) => window.__gitedit.services.pages.markdown(p), DEPLOY);
+  await expect.poll(() => onDisk(page)).toBe(text);
+});
+
+test('Agent on a selection works in Markdown source too, as one marked change (FR-AI-32)', async ({ page }) => {
+  await page.goto(pageUrl('source'));
+  const line = page.locator('.cm-content').getByText('This guide walks through', { exact: false }).first();
+  await expect(line).toBeVisible({ timeout: 15_000 });
+  const agent = page.getByRole('toolbar', { name: 'Selection' }).getByRole('button', { name: 'Agent' });
+  // Under load the first click or keys can land before the editor is ready: select again until the toolbar shows.
+  await expect(async () => {
+    await line.click();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Shift+End');
+    await expect(agent).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  const before = await onDisk(page);
+  await agent.click();
+  const pop = page.getByRole('dialog', { name: 'Agent: rewrite the selection' });
+  await expect(pop).toBeVisible();
+  await pop.getByRole('button', { name: 'Shorter' }).click();
+  await expect(pop).toHaveCount(0);
+  // Still in Markdown source, the changed line marked in the gutter (AiSourceMarks board).
+  await expect(page.locator('.cm-content')).toBeVisible();
+  await expect(page.locator('.ge-ed-change-bar.is-ai[title^="Changed by"]').first()).toBeVisible();
+  const text = await page.evaluate((p) => window.__gitedit.services.pages.markdown(p), DEPLOY);
+  expect(text).not.toBe(before);
   await expect.poll(() => onDisk(page)).toBe(text);
 });
 

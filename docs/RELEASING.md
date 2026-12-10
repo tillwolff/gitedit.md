@@ -54,18 +54,21 @@ production release.
 ## How a beta release runs
 
 1. **Beta pull request.** The owner opens a pull request from `develop` into `beta` (title: "Beta"). Beta PR checks
-   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`) and build the Windows installer once.
-   "Ready for beta" turns green when both passed.
+   (`.github/workflows/beta-pr.yml`) run every test suite (`pnpm test:all`), build the Windows installer once and run
+   the live AI checks against real models ([Live AI checks](#live-ai-checks)). "Ready for beta" turns green when all
+   of them passed.
 2. **Merge.** Once "Ready for beta" is green, the owner merges with Merge pull request (the `beta` checks ruleset
    keeps the button disabled until then). The Beta release workflow (`beta.yml`) computes the next beta version from
-   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, publishes it like a production release
-   and tags the merge commit `v<version>`. A beta has no version commit and no release notes.
+   the bucket (`pnpm release:version beta`), builds GitEdit.md Beta on Windows, signs the installer (see "Signing a
+   release"), publishes it like a production release and tags the merge commit
+   `v<version>`. A beta has no version commit and no release notes.
 
 ## How a production release runs
 
 1. **Release pull request.** The owner opens a pull request from `beta` into `stable` (title: "Release"). Release
-   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once and run the
-   release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
+   PR checks (`.github/workflows/release-pr.yml`) run every test suite, build the Windows installer once, run the live
+   AI checks ([Live AI checks](#live-ai-checks); not for an `increment/hotfix/*` branch, so a provider outage cannot
+   hold up a hotfix) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
    `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
    (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
@@ -83,16 +86,85 @@ production release.
       it is a merge of the branch's tip and the release that matches git's own merge, the release notes aside (D-50). The merge into `beta` starts no beta: the Beta release workflow skips it;
    3. builds the installer on a GitHub-hosted Windows runner (`pnpm ship --build-only`) and uploads it as a workflow
       artifact;
-   4. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
-   5. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
+   4. signs the installer on a Windows runner (or waits for the owner's PC), then checks the signature (see "Signing a
+      release");
+   5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
+   6. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
 
    Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`), keeps them as the workflow
    artifact `microsoft-store-<version>` for 30 days and, once the website is published, submits them to Partner
    Center (job "Submit to the Microsoft Store"; see [Microsoft Store](#microsoft-store)).
-3. **Check** the run under Actions, the website and the GitHub Release.
-4. **Microsoft Store:** nothing to do; Microsoft certifies the submission (usually within 1 to 3 business days) and
+3. **Sign** the installer only if the run waits for it (the runner could not sign; see "Signing a release").
+4. **Check** the run under Actions, the website and the GitHub Release.
+5. **Microsoft Store:** nothing to do; Microsoft certifies the submission (usually within 1 to 3 business days) and
    publishes it. Partner Center shows its state. Without the `microsoft-store` environment's secrets, upload the
    packages by hand (below).
+
+## Signing a release
+
+The Windows installers are signed with the owner's Certum open source code signing certificate (D-52). Its key stays
+in Certum's cloud (SimplySign). After the build, `sign.yml`'s job "Sign the installer" signs them on a GitHub-hosted
+Windows runner, with no one at hand: it installs Certum's SimplySign Desktop, logs it in with a one-time code computed
+from the SimplySign activation secret, signs with signtool (timestamped by Certum), checks the result and logs out
+(`scripts/sign-ci.mjs`). "Check the signature" then checks each installer again on a fresh runner: the built one plus a
+valid, timestamped signature by "Open Source Developer Till Jonathan Wolff". Only then does the publish job get them.
+
+If the runner cannot sign (no secrets, login or signing failed: the job's warning says why), the run falls back to
+the owner's PC: "Wait for the signed installer" waits up to 4 hours for `pnpm sign:release` (below).
+
+**Setup for signing in the workflow (once, and after a SimplySign reset).** The secrets let anyone who has them sign as
+the owner, so they live only in the `code-signing` environment, which only `beta` and `stable` may use. Never paste
+them anywhere else, and never into a chat.
+
+1. Create the environment and limit it to the release branches (repository admin, `gh` logged in as the owner):
+
+   ```sh
+   gh api -X PUT repos/tillwolff/gitedit.md/environments/code-signing \
+     -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/tillwolff/gitedit.md/environments/code-signing/deployment-branch-policies -f name=beta -f type=branch
+   gh api -X POST repos/tillwolff/gitedit.md/environments/code-signing/deployment-branch-policies -f name=stable -f type=branch
+   ```
+
+2. Get a SimplySign activation QR code whose secret you keep: Certum's "regain access" for the SimplySign account
+   (SimplySign app or Certum's hotline) sends an email with a link and an activation code; the page then shows the QR
+   code. Save it as an image (screenshot) before you scan it, then scan it with the SimplySign app as usual. The QR
+   code holds an `otpauth://totp/...` URI.
+3. Store the secrets without showing them, from the folder with the image (Python with `opencv-python` decodes the QR
+   code):
+
+   ```sh
+   gh secret set CERTUM_EMAIL --env code-signing --repo tillwolff/gitedit.md          # asks for the SimplySign account's email
+   python -c "import cv2; print(cv2.QRCodeDetector().detectAndDecode(cv2.imread('qr.png'))[0], end='')" | gh secret set CERTUM_OTPAUTH --env code-signing --repo tillwolff/gitedit.md
+   ```
+
+   Then delete the image (and empty the recycle bin).
+4. The next release's "Sign the installer" job prints a notice with the certificate's thumbprint. Pin it, so the job
+   signs with no other certificate of the account: `gh variable set CERTUM_THUMBPRINT --env code-signing --body <thumbprint>`.
+
+If the secret may have leaked: reset SimplySign (step 2) at once, store the new secret, and if anything was signed that
+was not built here, have Certum revoke the certificate (their hotline). After a certificate renewal, set the new
+thumbprint. A new SimplySign Desktop version (when the old download goes away) needs its version and SHA-256 in
+`SIMPLYSIGN` in `scripts/sign-ci.mjs`.
+
+**Signing on the PC (fallback).** When the run shows "Waiting for the signed installers", on the signing PC:
+
+1. Log in to SimplySign Desktop with the code from the phone app.
+2. In the repository checkout (`git pull` first, so `pnpm sign:release` is current), run `pnpm sign:release`. It
+   finds the waiting run, downloads its installers, shows channel, version and commit, and signs after you type
+   `sign`: signtool with the certificate, timestamped by Certum, then `signtool verify` and a check that nothing but
+   the signature changed. It uploads the signed installers as a draft release `signing-<run id>`.
+3. The waiting job takes them and deletes the draft; "Check the signature" checks them as above.
+
+`--run <id>` picks a run when several wait, `--thumbprint <sha1>` picks the certificate by thumbprint, `--dry-run`
+does everything but signing and uploading, `--try <file>` signs a copy of a local installer and uploads nothing.
+
+**Setup of the signing PC (once):** Windows, the repository cloned with `pnpm install` done, the GitHub CLI logged in
+as the owner (`gh auth login`), the Windows SDK's signing tools (Visual Studio Installer or the Windows SDK installer,
+feature "Windows SDK Signing Tools for Desktop Apps"; `pnpm sign:release` finds `signtool.exe` there), and Certum's
+SimplySign phone app and SimplySign Desktop with the certificate activated. The certificate appears in the Windows
+certificate store while SimplySign Desktop is logged in. Test the setup without any release: build an installer
+(`pnpm build:installer`) and run `pnpm sign:release --try apps/desktop/release/GitEdit.md-Setup.exe`, which signs a
+copy (`GitEdit.md-Setup.signed.exe`) and checks it; Properties › Digital Signatures then shows the signer.
 
 Releases and betas share one queue, so only one deploys at a time. GitHub keeps only one waiting run per queue: when
 a beta and a release both wait behind a running deploy, the older waiting one is cancelled. Re-run it from Actions
@@ -102,18 +174,59 @@ then.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects), `e2e` (desktop build, Playwright web and electron) and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`. Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
+| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects but the timed benchmarks), `bench` (the timed benchmarks, one file at a time), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, and the website's smoke test (`e2e:website`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
 | `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
 | `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
+| `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
 
 The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `build-installer.mjs`,
 `release-version.mjs`, `railway-check.mjs`, shared parts in `scripts/lib/`), the workflows in `.github/workflows/`,
 the channel settings of the desktop build in `apps/desktop/scripts/release-channels.mjs`, the bucket keys and routes
 in `apps/website/nginx/download.js`.
+
+## Live AI checks
+
+The AI features depend on models that change without any change in GitEdit.md, so every beta and release pull request
+also runs `pnpm test:live-ai` against real models (`.github/workflows/live-ai.yml`, T13, NFR-13): the chat's
+scenarios over the sample repository (`apps/desktop/live-ai`: edits that quote what they replace, recovering from a
+page the user changed meanwhile, never reading `.env`, never writing outside the docs, Ask mode, instructions hidden in
+a page, paging, summarizing a long conversation, the commit message) and the Playwright project `live-ai` against the
+built app (the diagram AI flows). The job summary lists each scenario with its result, attempts, tool calls and tokens;
+a scenario passes when one of two attempts passes. One run uses the app's default Anthropic model and costs about a
+dollar.
+
+The same workflow also checks the app as users get it (T15, T16), with `scripts/packaged-app.mjs` and
+`apps/e2e/tests/live-ai/installed.spec.ts`:
+
+- **Installed on Windows:** the installer a release ships, installed silently (`/S`) for the current user and for all
+  users (Program Files), on Windows x64 and on Windows on ARM; the right architecture's `GitEdit.md.exe` must be where
+  the install puts it. Each install runs the MCP relay test (as AI tools start it) and a chat with Anthropic in the
+  installed app. One of them runs with the system proxy set (as on a company network) and checks that the chat's
+  requests went through it.
+- **Packaged for macOS and Linux** (not shipped yet): the unpacked app starts and opens a repository, and its MCP relay
+  works; on Linux also a chat with a local model (Ollama, pinned in the workflow, no key).
+
+Not automated, so checked by hand before a release that changes these areas:
+
+- **Usage limits of the plans:** GitHub Copilot and ChatGPT (Codex) at their limit show the plan's reason and when it
+  resets (an API key's limit is covered by the Anthropic Console's workspace limits).
+- **Smart App Control on:** only on a freshly installed Windows 11 (it cannot be turned on again once off): install
+  GitEdit.md, sign in to Codex and let it search the repository (its `rg.exe` is unsigned).
+- **A company proxy that inspects TLS or asks for a sign-in:** the chat works once the company's root certificate is in
+  Windows' certificate store, and a proxy sign-in shows a plain error.
+
+- **When it fails:** read the job summary. A scenario that fails twice usually means the model now reacts differently
+  to a prompt or a tool's error text: fix the prompt or the text on `develop` (and re-run by hand, below). A provider
+  outage or an empty balance shows as `auth`, `offline` or `busy` notices: re-run the job later, or top up the key.
+- **By hand:** Actions › Live AI checks › Run workflow (on `develop`), or locally with a key of your own in
+  `GITEDIT_LIVE_ANTHROPIC_API_KEY` (see `apps/desktop/live-ai/README.md`). Run it after changing a prompt or a tool
+  description, before the beta. "Which checks" `installs` runs only the install and packaged-app jobs (after a change
+  to the installer or the packaging); they send a few short chat messages, the prompt scenarios most of the tokens.
 
 ## Microsoft Store
 
@@ -151,9 +264,9 @@ Setup (once, by the owner):
 
 What the first submission needs beyond the packages: the privacy policy URL (`https://gitedit.md/privacy`), the
 support contact (contact@gitedit.md), the age rating questionnaire (IARC), the declaration that the app shows live
-generative AI, a description whose first lines name what must be installed separately (Git for Windows; an AI provider
-account or key) and that GitHub Copilot and Codex download their runtime on sign-in, the reason for `runFullTrust` (a
-desktop editor that runs the user's git and opens local folders), screenshots from the fixture repository, and the
+generative AI, a description whose first lines name what must be installed separately (an AI provider account or key;
+not git, which the app ships since F6) and that GitHub Copilot and Codex download their runtime on sign-in, the reason
+for `runFullTrust` (a desktop editor that runs the user's git and opens local folders), screenshots from the fixture repository, and the
 AGPL-3.0 as the license terms. The name reservation lapses if nothing is submitted by 2027-03-07.
 
 To try a package before submitting it, build it with `pnpm build:store`, sign a copy with a self-signed test
@@ -182,6 +295,13 @@ Trusted People and install the package; uninstall it before installing from the 
 - **Environment `microsoft-store`** (for the [Microsoft Store](#microsoft-store) submission): deployment branch
   `stable` only. Secrets `MS_STORE_TENANT_ID`, `MS_STORE_CLIENT_ID`, `MS_STORE_CLIENT_SECRET` of the Entra
   application Partner Center lists under User management (setup in [Microsoft Store](#microsoft-store)).
+- **Environment `live-ai`** (for the [Live AI checks](#live-ai-checks)): no deployment branch restriction (the checks
+  run on pull requests, whose ref is not a branch) and no reviewers. Secrets: `GITEDIT_LIVE_ANTHROPIC_API_KEY`
+  (required), an Anthropic API key used only for these checks, ideally in its own Console workspace with a monthly
+  spend limit (about $20); optionally `GITEDIT_LIVE_OPENAI_API_KEY` with the variable `GITEDIT_LIVE_OPENAI_MODEL`
+  (an OpenAI model ID), which runs the same scenarios against that model too. Optional variable:
+  `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model). Without the Anthropic key the job fails, and with
+  it "Ready for beta" and "Ready to release".
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
     Release workflow can push its commit and merges, and the owner (for pull requests only).
@@ -218,6 +338,9 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
   `stable` into `beta` and `develop`.
 
+`pnpm ship` from a machine publishes unsigned installers. Once a signed version is out, use it only in an emergency:
+installed apps still accept an unsigned update, but Windows warns before running the installer.
+
 A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
 `stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because
 the owner may bypass its pull request rule only through a pull request (D-50). Set both back to Active right after.
@@ -250,6 +373,15 @@ the owner may bypass its pull request rule only through a pull request (D-50). S
 - **An entry shows up in the next release again:** the back-merge matches entries by their text, so one reworded on
   `develop` after the beta was cut stays under `## Next`. The job's log lists every entry it kept ("kept: ..."); remove
   the old one from `## Next` through a pull request.
+- **"Sign the installer" warns that the runner could not sign:** its log says why (secrets missing, SimplySign did not
+  connect, signtool failed); the run then waits for the PC. Sign there with `pnpm sign:release`, and fix the cause
+  for the next release (a reset SimplySign needs the new `CERTUM_OTPAUTH`, a renewed certificate the new
+  `CERTUM_THUMBPRINT`, a changed SimplySign download the new pin in `scripts/sign-ci.mjs`).
+- **"Wait for the signed installer" timed out** (4 hours): re-run the failed jobs and sign then. A draft
+  `signing-<run id>` left over from an earlier try is replaced by `pnpm sign:release`.
+- **"Check the signature" fails:** the signed file is not the built installer plus a signature, or Windows does not
+  accept the signature (expired certificate, no timestamp, another signer). Read the job's error and fix the cause,
+  then re-run all jobs (re-running only the failed check takes the same files again).
 - **The deploy fails after the upload** (website, smoke test): re-run the failed jobs. Shipping the same version again
   replaces its uploads.
 - **The Railway token no longer works:** create a new one, replace `RAILWAY_TOKEN` in both environments, run the

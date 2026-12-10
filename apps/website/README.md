@@ -7,7 +7,7 @@ the desktop downloads, the link to the web app and the release notes. The app is
 use and open source (AGPL-3.0, D-46): every footer links the source code, and the download section names the licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
 `/download/<platform>[/<version>]` redirects into the Railway bucket that holds the installers of every version
 (D-25, D-31). Deployed together with the installers by `pnpm ship` from a maintainer's machine (D-26). **Status: page,
-OS detection, Docker image, download redirects, Railway IaC and `pnpm ship` done; live at
+OS detection, bundled Geist fonts, Playwright smoke test and axe check, Docker image, download redirects, Railway IaC and `pnpm ship` done; live at
 https://website-production-1a7d.up.railway.app (no custom domain yet) with the Windows installer of every version
 published; macOS and Linux show "Coming soon" until they are shipped from those systems; the web app is shown as
 "coming soon" until `VITE_WEB_APP_URL` is set.**
@@ -17,9 +17,11 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 - Same look as the app (CONTRIBUTING "UI"): black and white. Colour only where the app uses it: the git-status
   badges and the diff lines in the illustrations (the linked-pages map and the agent mock), and the purple of AI
   changes (`--ge-ai`, the dots and bars the app puts on what the agent changed). Token values are copied from `packages/ui/src/tokens.css` under the same `--ge-*` names; the
-  site does not depend on `@gitedit/ui` (or on anything else: the package has no dependencies and uses the root Vite).
+  site does not depend on `@gitedit/ui` (its only dependencies are the two Geist font packages, at build time; it uses the root Vite).
 - Light and dark follow the OS (`light-dark()`, `color-scheme: light dark`); the screenshots switch with it
-  (`<picture>` with a `prefers-color-scheme: dark` source). No network fonts.
+  (`<picture>` with a `prefers-color-scheme: dark` source). No network fonts: Geist and Geist Mono are bundled
+  (`@fontsource-variable/geist` and `geist-mono`, imported by `src/styles.css`; Vite copies their woff2 files into
+  `dist/assets/`, and each subset's `unicode-range` means an English page loads only the Latin files, about 50 KB).
 - No inline styles and no inline scripts (the CSP has `style-src 'self'`): everything is a class in `src/styles.css`.
 - Things that are not built yet (extensions, the marketplace, the "Next for AI" items on `/ai`, macOS and Linux
   builds, the web app) are always marked "Coming soon" (a dashed pill, like an unpublished download), and their mocks are
@@ -33,8 +35,10 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
   "Last updated" date) when the site or the app starts contacting another host, sets a cookie, stores something in the
   browser, adds analytics, or when the hosting, the bucket or the contact address change. The site loads nothing from
   other servers, which the CSP and `test/config.test.ts` enforce.
-- Phone width without horizontal scrolling; semantic landmarks, skip link, visible focus (2px ink outline), link texts
-  that make sense out of context.
+- Accessibility (NFR-11, WCAG 2.2 AA): phone width without horizontal scrolling; semantic landmarks, skip link,
+  visible focus (2px ink outline), link texts that make sense out of context, touch targets of at least 24px, scrolling
+  code blocks reachable with the keyboard (`tabindex="0"`). `pnpm e2e:website` checks every page with axe (see
+  "Smoke test").
 - Search engines (see "Search engines" below): every indexed page names its canonical address on https://gitedit.md
   and has Open Graph tags; no analytics, verification files or other scripts from search engines (Google Search Console
   is verified with a DNS record in Cloudflare instead).
@@ -53,9 +57,9 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 | `src/main.ts` | progressive enhancement on every page: reads `navigator.userAgentData` / the UA string, points the download buttons at the matching build and highlights it in the list |
 | `src/platform.ts` | pure OS / architecture detection, the download ids (`DOWNLOAD_IDS`) and the recommendation (tested) |
 | `src/release-notes.ts` | parser and HTML renderer for `docs/RELEASE_NOTES.md` (used by `vite.config.ts` and the `pnpm ship` preflight; tested) |
-| `vite.config.ts` | dev/preview on **http://127.0.0.1:5319**, build to `dist/`, the build-time config (`resolveSiteConfig`, `renderIndexHtml`) |
+| `vite.config.ts` | dev/preview on **http://127.0.0.1:5319**, build to `dist/`, the build-time config (`resolveSiteConfig`, `renderIndexHtml`); `vite preview` sends nginx.conf's security headers (`nginxSecurityHeaders`) and answers unknown paths with the 404 page, as the image does |
 | `public/` | favicon (`favicon.svg`, copied from `apps/desktop/build`, generated by `build/icons.mjs`) and touch icon (`apple-touch-icon.png`, the page on a black tile: iOS fills a transparent touch icon with black, D-51), and `screenshots/` (see "Screenshots"), and for search engines and link previews `robots.txt`, `sitemap.xml` and `og-image.png` (see "Search engines") |
-| `test/` | Vitest (Node): platform detection, config resolution, HTML rendering, release notes, URL signing and the redirect handler |
+| `test/` | Vitest (Node): platform detection, config resolution, HTML rendering, release notes, URL signing and the redirect handler; the Playwright smoke test is `apps/e2e/tests/website/` (see "Smoke test") |
 | `Dockerfile`, `.dockerignore`, `nginx.conf` | the image: `nginx-unprivileged` serving the prebuilt `dist/` on `$PORT` (default 8080) |
 | `nginx/download.js` | njs module for `/download/<platform>[/<version>]`: presigns a bucket URL and redirects (D-25, D-31); `/updates/v<version>/<installer>` for the desktop updater (D-35, see "Desktop updates"); the same for the beta under `/download/beta/` and `/updates/beta/` (`CHANNELS`, D-41, see "Beta"); `pnpm ship` uses its `presign()`, keys and `updateInfoFor()`; `download.d.ts` types it |
 
@@ -208,6 +212,28 @@ Runtime variables of the container (never in the image), set on Railway as refer
 `.railway/railway.ts`: `DOWNLOADS_BUCKET`, `DOWNLOADS_ENDPOINT` (`https://host`), `DOWNLOADS_REGION`,
 `DOWNLOADS_ACCESS_KEY_ID`, `DOWNLOADS_SECRET_ACCESS_KEY`.
 
+## Smoke test
+
+`pnpm e2e:website` (T20, NFR-11; part of `pnpm test:all` and so of every release check) runs
+`apps/e2e/tests/website/smoke.spec.ts` with `apps/e2e/website.config.ts`: it builds the site into `apps/e2e/out/website`
+with a sample bucket manifest (Windows published, macOS and Linux not) and serves it with `vite preview` on
+a free port (`GITEDIT_WEBSITE_PORT` sets one), which sends nginx.conf's security headers, CSP and Trusted
+Types included, and the 404 page for unknown paths. Every run builds afresh and never reuses a running server. In
+Chromium it checks:
+
+- every page loads with status 200 and no console error, page error, failed request or request to another server
+  (a CSP violation is a console error), and an unknown path gets the 404 page with status 404;
+- axe finds no WCAG 2.0 to 2.2 A or AA violation, in light and dark and at phone width (360px), where no page scrolls
+  sideways; the skip link is the first tab stop and moves the keyboard into the content;
+- the bundled Geist and Geist Mono fonts are used and come from `/assets/`;
+- every link to the site's own pages answers 200 and every anchor, on the same page or another, has its target
+  (`/download/` and `/updates/` are nginx-only and left out);
+- the download buttons point at a Windows visitor's build and say "Coming soon" otherwise, and lead to the download
+  list without JavaScript.
+
+The nginx-only parts (the `/download/` and `/updates/` redirects, caching, gzip) are checked by `pnpm ship`'s smoke test
+against the deployed site.
+
 ## Commands
 
 ```sh
@@ -216,6 +242,7 @@ pnpm --filter @gitedit/website build      # dist/
 pnpm --filter @gitedit/website preview    # serve dist/ on http://127.0.0.1:5319
 pnpm --filter @gitedit/website typecheck
 pnpm vitest run --project website
+pnpm e2e:website                          # Playwright smoke test and axe check of the built site (see "Smoke test")
 VITE_WEB_APP_URL=https://app.example.org pnpm --filter @gitedit/website build
 ```
 
@@ -243,7 +270,7 @@ Railway builds.
   (nginx clears its workers' environment otherwise); `nginx.conf` imports `nginx/download.js` on the QuickJS engine
   (`js_engine qjs`; the classic njs engine rejects the module's syntax). Check changes to the module in the built
   image too: Vitest runs it under Node.
-- Security headers: a strict CSP (`default-src 'none'`, only `'self'` scripts, styles and images, no inline code,
+- Security headers: a strict CSP (`default-src 'none'`, only `'self'` scripts, styles, fonts and images, no inline code,
   `frame-ancestors 'none'`, Trusted Types required with no policy allowed), `nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy`, `Permissions-Policy`, COOP, CORP and HSTS (one year; browsers ignore it over plain HTTP, so local
   runs are unaffected). Keep the CSP in sync when the page gains a resource type (Vite inlining is off,
@@ -274,7 +301,7 @@ pnpm ship:beta --any-branch    # from another branch than the channel's
    still has entries), the beta's from `--version` or the next beta after the published ones; neither older than the newest published version of the channel; the branch matches the channel and the
    working tree is clean (a dry run only warns).
 2. Checks: every suite of `pnpm test:all` (`format:check`, `typecheck`, `lint`, `test`, `e2e`, the `@gitedit/ui` and
-   `@gitedit/editor` Playwright suites), unless they all passed on this commit with a clean working tree.
+   `@gitedit/editor` Playwright suites, the website's smoke test `e2e:website`), unless they all passed on this commit with a clean working tree.
 3. Railway project: first the `installers` bucket (region `ams`), created with `railway bucket create` when it is
    missing; then `railway config plan` on `.railway/railway.ts` and `railway config apply` when it shows changes. A
    plan with destructive changes stops the deploy; apply those yourself after reviewing them. The IaC engine of CLI
@@ -344,10 +371,9 @@ Minimal SEO, kept static so the site loads nothing from other servers:
       "Coming soon" for unpublished platforms, smoke test; version-free `artifactName` per target
 - [ ] Custom domain (in `domains` in `railway.ts`)
 - [ ] Ship the macOS and Linux builds (from a Mac and a Linux machine or VM)
-- [ ] Bundle Geist (the page uses Geist when it is installed locally, else the system UI font): copy the woff2 files
-      from `@fontsource-variable/geist` or reuse `@gitedit/ui/fonts.css` once the dependency question is settled
+- [x] Bundle Geist and Geist Mono (`@fontsource-variable/geist`, `geist-mono`; `font-src 'self'`)
 - [ ] Set `VITE_WEB_APP_URL` once `apps/web` is deployed
-- [ ] Playwright smoke test and axe check (NFR-11)
+- [x] Playwright smoke test and axe check (NFR-11): `pnpm e2e:website`, in `pnpm test:all`
 - [x] `404.html` served by nginx for unknown paths
 - [x] Release notes page built from `docs/RELEASE_NOTES.md` (D-29)
 - [x] AI page (`/ai`) for the shipped AI features (D-34), with screenshots from dev:web; the home page's AI section
@@ -359,4 +385,4 @@ Minimal SEO, kept static so the site loads nothing from other servers:
 - [ ] First beta release (`pnpm ship:beta`), then the Beta box checked on the live site
 - [x] Social preview image (`og:image`)
 - [x] Minimal SEO: canonical addresses, Open Graph tags and preview image, sitemap and robots.txt (see "Search engines")
-- [ ] Submit the sitemap in Google Search Console once the website deploy with it is live
+- [x] Submit the sitemap in Google Search Console once the website deploy with it is live

@@ -5,8 +5,11 @@ import { useObservable, useQuery, useServices } from '../../services/context';
 import { describeError, IDENTITY_COMMANDS, type ErrorGuide } from '../../services/errors';
 import type { ChangesView, CommitOutcomeView } from '../../services/types';
 import { navigate, setOverlay } from '../../router';
-import { commitLabel, commitMeta, commitScope, identityNote } from './model';
+import { commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote } from './model';
 import { operationNoun } from '../merge/model';
+import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
+import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
+import { useProblemsPanelStore } from '../../checks/panel/store';
 import '../../ai/ai.css';
 
 /**
@@ -18,6 +21,11 @@ import '../../ai/ai.css';
  * States: disabled with nothing to commit or an empty message; running (progress from the task, hooks included);
  * committed (sha, files, pushed, hook output); hook failure with the hook's output; lock held by another tool;
  * nothing to commit; protected branch ("Start a change"); missing identity; operation in progress.
+ *
+ * Above the buttons, the summary before a commit (F32, Q-49, D-55): the pages the commit takes are checked in the
+ * background ("2 broken links and 1 possible secret in the pages you are committing", Show problems). It only warns,
+ * unless the repository's `checks.json` lists rules in `commit.block` (Settings → Checks "Stop commits with a possible
+ * secret"): their problems disable Commit. Commit checks the files as they are now first ("Checking pages…").
  */
 export function CommitForm({ changes }: { readonly changes: ChangesView | null }) {
   const services = useServices();
@@ -56,10 +64,28 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const { staged, unstaged, all } = commitScope(changes, git?.operation);
   const running = run.kind === 'running';
   const blocked = git?.operation !== null && git?.operation !== undefined;
-  const canCommit = (staged > 0 || all) && msg.trim() !== '' && !running && !blocked;
+  const checks = useCommitChecks(commitCheckRequest(changes, git?.operation), changes);
+  // A blocking result stays in force while the same files are checked again (Commit checks them anyway).
+  const shownChecks = checks.state.status === 'done' ? checks.state.view : checks.state.status === 'checking' ? checks.state.previous : null;
+  const stoppedByChecks = (shownChecks?.blocking.length ?? 0) > 0;
+  const canCommit = (staged > 0 || all) && msg.trim() !== '' && !running && !blocked && !stoppedByChecks;
 
   const commit = (push: boolean) => {
     if (!canCommit) return;
+    const repoId = services.repositories.current.get()?.id ?? null;
+    setRun({ kind: 'running', push, progress: { phase: 'checks' } });
+    // The files as they are now (a page can change without a new Changes view): problems of the rules the repository
+    // blocks on stop the commit here. A check that was cancelled (the form went away, the files to commit or the
+    // repository changed) stops it too; one that failed does not (the summary only warns, D-55).
+    void checks.checkNow().then((outcome) => {
+      const stop =
+        outcome.kind === 'cancelled' || (outcome.kind === 'done' && outcome.view.blocking.length > 0) || services.repositories.current.get()?.id !== repoId;
+      if (stop) setRun((r) => (r.kind === 'running' && r.progress?.phase === 'checks' ? { kind: 'idle' } : r));
+      else startCommit(push);
+    });
+  };
+
+  const startCommit = (push: boolean) => {
     const task = services.git.commit({ message: msg, signoff: sign, ...(push ? { push: true } : {}), ...(all ? { all: true } : {}) });
     setRun({ kind: 'running', push, progress: task.progress.get() });
     const off = task.progress.subscribe((p) => setRun((r) => (r.kind === 'running' ? { ...r, progress: p } : r)));
@@ -81,6 +107,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
 
   const progressText = (p: TaskProgress | null, push: boolean) => {
     const phase = p?.phase ?? '';
+    if (phase === 'checks') return 'Checking pages…';
     if (phase.startsWith('hook:')) return `Running the ${phase.slice(5)} hook…`;
     if (phase === 'stage') return 'Staging all changes…';
     if (/push/i.test(phase) || /push/i.test(p?.message ?? '')) return 'Pushing…';
@@ -261,16 +288,23 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
                 Copy output
               </Button>
             ) : null}
-            {run.guide.actions.some((a) => a.id === 'copy-identity-commands') ? (
-              <Button
-                variant="link"
-                size={24}
-                hint="Press to copy the commands that set your name and email in git"
-                onPress={() => void services.system.copyText(IDENTITY_COMMANDS)}
-              >
-                Copy the commands
-              </Button>
-            ) : null}
+            {run.guide.actions.map(({ id, label, commands }) =>
+              id === 'copy-commands' && commands !== undefined ? (
+                <Button
+                  key={commands}
+                  variant="link"
+                  size={24}
+                  hint={
+                    commands === IDENTITY_COMMANDS
+                      ? 'Press to copy the commands that set your name and email in git'
+                      : 'Press to copy the command for a terminal'
+                  }
+                  onPress={() => void services.system.copyText(commands)}
+                >
+                  {label}
+                </Button>
+              ) : null,
+            )}
             <Button variant="link" size={24} hint="Press to dismiss this message" onPress={() => setRun({ kind: 'idle' })}>
               Dismiss
             </Button>
@@ -316,6 +350,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
           ) : null}
         </div>
       ) : null}
+      {run.kind !== 'done' ? <CommitChecksNote state={checks.state} /> : null}
       <div className="ge-chg-commit__buttons">
         <Button
           type="submit"
@@ -355,5 +390,68 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The summary before a commit (F32, D-55) under the form's notes: "Checking…" during the first check, then one line
+ * (nothing when the commit takes no page). While the files are checked again the last result stays.
+ */
+function CommitChecksNote({ state }: { readonly state: CommitChecksState }) {
+  const services = useServices();
+  const view = state.status === 'done' ? state.view : state.status === 'checking' ? state.previous : null;
+  if (state.status === 'failed')
+    return (
+      <p className="ge-chg-commit__meta" role="status" data-testid="commit-checks">
+        The pages could not be checked before the commit. {state.message}
+      </p>
+    );
+  if (!view) {
+    if (state.status !== 'checking') return null;
+    return (
+      <p className="ge-chg-commit__meta ge-chg-commit__checking" role="status" data-testid="commit-checks">
+        <Spinner size={11} label="Checking the pages you are committing" />
+        Checking the pages you are committing…
+      </p>
+    );
+  }
+  if (view.pages === 0) return null;
+  const pages = view.pages === 1 ? 'the page' : 'the pages';
+  const show = (
+    <Button
+      variant="link"
+      size={24}
+      hint="Press to check the pages changed on this branch and show their problems"
+      onPress={() => {
+        // The panel lists every page (not only the one on screen) and its Run checks button repeats this scope.
+        const panel = useProblemsPanelStore.getState();
+        panel.setScope('all');
+        panel.setRunScope('branch');
+        startChecks(services, { kind: 'branch' });
+        setProblemsPanelOpen(services, true, { focus: true });
+      }}
+    >
+      Show problems
+    </Button>
+  );
+  if (view.blocking.length > 0)
+    return (
+      <div className="ge-chg-commit__result is-error" role="alert" data-testid="commit-checks-blocked">
+        <strong>Fix {commitChecksSummary(view.blocking)} before you commit</strong>
+        <span>The checks settings of this repository stop commits with this kind of problem.</span>
+        <span className="ge-chg-commit__actions">{show}</span>
+      </div>
+    );
+  if (view.problems.length === 0)
+    return (
+      <p className="ge-chg-commit__meta" role="status" data-testid="commit-checks">
+        Checks found no problems in {view.pages === 1 ? pages : `the ${view.pages} pages`} you are committing.
+      </p>
+    );
+  return (
+    <div className="ge-chg-commit__note is-warning" role="status" data-testid="commit-checks">
+      Checks found {commitChecksSummary(view.problems)} in {pages} you are committing.
+      {show}
+    </div>
   );
 }

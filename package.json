@@ -17,8 +17,10 @@
     "format:check": "oxfmt --check",
     "e2e": "pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e e2e",
     "e2e:web": "pnpm --filter @gitedit/e2e e2e:web",
+    "e2e:website": "pnpm --filter @gitedit/e2e e2e:website",
     "e2e:electron": "pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e e2e:electron",
     "test:all": "node scripts/test-all.mjs",
+    "test:live-ai": "node scripts/live-ai.mjs",
     "build:installer": "node scripts/build-installer.mjs",
     "build:store": "node scripts/build-store.mjs",
     "release:version": "node scripts/release-version.mjs",
@@ -27,6 +29,7 @@
     "ship:production": "node scripts/ship.mjs --channel production",
     "release:commit": "node scripts/release-commit.mjs",
     "railway:check": "node scripts/railway-check.mjs",
+    "sign:release": "node scripts/sign-release.mjs",
     "postinstall": "node scripts/ensure-electron.mjs && node scripts/ensure-dictionaries.mjs"
   },
   "devDependencies": {

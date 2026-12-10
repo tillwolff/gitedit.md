@@ -3,7 +3,7 @@
 The git layer: `GitEngine`/`Repo` interfaces and every result type the app shows, the git CLI driver (desktop; runs
 in the host utility process on a `ProcessRunner` port), status helpers and the `GitProvider` contract (D-11 to
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
-2.52); the GitHub provider is deferred.**
+2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred.**
 
 ## Responsibilities
 
@@ -21,7 +21,7 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 | `src/cli/parsers.ts` | Pure parsers: `parseStatusV2`, `parseRawDiff` (+numstat), `parseLog`, `parseForEachRef`, `parseTags`, `parseLsFilesStage`, `parseLsTree`, `parseMergeTree`, `parsePushPorcelain`, `parseFetchPorcelain`, `parseProgressLine`, `parseStashList`, `parseBlamePorcelain`, `parseGitVersion` |
 | `src/cli/errors.ts` | `classifyGitFailure` (stderr → `ErrorCode`), `gitFailure` (typed error with `details.stderr` ≤ 4 KB, `exitCode`, and `details.reason` where one code has causes that need different help: `CONFIG_INVALID` `identity` for a missing name or email). Fetch, pull and push in a repository without any remote reject `NO_UPSTREAM` with `details.reason: 'no-remote'` |
 | `src/cli/refname.ts` | `branchNameProblem` (`check-ref-format --branch` rules, no spawn) |
-| `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
+| `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `BundledGit`, `bundledGitLayout`, `isBundledGit`, `gitEnv` (the git that ships with the app), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
 | `src/cli/changes.ts` | Change detection logic: `classifyGitDirPath`, `classifyGitDirEvents` (pure), `RepoChangeTracker` (debounce, own-op buffering, fingerprint diff), `toGitDirPath` |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
@@ -41,11 +41,12 @@ const engine = createCliGitEngine({
   runner: createNodeProcessRunner({ loginShellPath: true }),
   openFileSystem: (root) => createNodeFileSystem({ root }), // git dirs, worktree, hooks dir (required by open())
   gitPath: chosen?.path,                                     // optional: the git chosen in Settings, checked by checkChosenGit; wins over PATH
+  bundledGit: bundledGitLayout(gitDir, 'win', 'x64') ?? undefined, // optional: the git that ships with the app, tried last
   os: 'win',                                                 // well-known locations + macOS xcode-select guard
   cwd: app.getPath('userData'),                              // absolute cwd for probe/discover/init/clone
   env: askpassEnv({ ... }),                                  // optional askpass bridge (below)
 });
-const install = await engine.probe();       // { path, version, source, supported, display: 'git 2.52.0 (system)', bundledFallback: 'deferred' }
+const install = await engine.probe();       // { path, version, source, supported, display: 'git 2.52.0 (system)', bundledFallback: 'available' }
 const location = await engine.discover(folder); // null if not a repository
 const repo = await engine.open(location!);  // CliRepo
 repo.onDidChange((e) => ...);               // RepoChange (kinds, snapshot, ownOperation)
@@ -60,10 +61,16 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
 
 - **Finding git:** the program chosen in Settings (`gitPath`; the desktop host checks it with `checkChosenGit` before it
   keeps it, and never takes it from the renderer) → login-shell PATH (`runner.which`) → well-known locations → `/usr/bin/git` on macOS
-  only if `xcode-select -p` succeeds → bundled dugite-native (Q-02: **not shipped**; reported as
-  `bundledFallback: 'deferred'`). The first git ≥ 2.39 wins; older ones are returned with `supported: false` and
-  every repository call fails with `GIT_TOO_OLD`. Capabilities: `version: "git 2.52.0 (system)"`, `lfs` from
-  `git lfs version`.
+  only if `xcode-select -p` succeeds → the git that ships with the app (`bundledGit`, Q-02, F6: dugite-native in the
+  desktop app's `resources/git`; `bundledFallback: 'available'`, or `'deferred'` without one). The first git ≥ 2.39
+  wins; older ones are returned with `supported: false` and every repository call fails with `GIT_TOO_OLD`.
+  Capabilities: `version: "git 2.52.0 (system)"` (`(bundled)` for the bundled one), `lfs` from `git lfs version`.
+- **The bundled git** (`BundledGit { path, env }` from `bundledGitLayout(dir, os, arch)`): `<dir>\cmd\git.exe` on
+  Windows, `<dir>/bin/git` elsewhere, with the environment it needs away from where it was built (exec path,
+  templates; on macOS and Linux its own system config, which includes `/etc/gitconfig`, and on Linux `PREFIX` and its
+  certificates unless the user set `GIT_SSL_CAINFO`). It is recognised by its path (`isBundledGit`, without case on
+  Windows) wherever it comes from, so an engine for one repository that gets it as `gitPath` still reports it as
+  `bundled` and gives every call its environment (`gitEnv`, under the engine's own `env`).
 - **Stable output:** every call gets `-c color.ui=never -c core.quotePath=false -c log.showSignature=false`,
   `LANGUAGE=C LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0`; diff/log calls add `--no-ext-diff --no-textconv`.
   All list output is parsed from NUL-separated formats. Log records are split at `\x1e<oid>\0` after the header's
@@ -94,14 +101,21 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
 - **Locks (FR-GIT-12):** a lock another process holds ("Unable to create '…lock': File exists") is retried after
   100/250/500/1000/2000 ms (early when the watcher reports the lock was deleted), then `LOCKED` (retryable,
   `details.lockPath`, `details.attempts`). This happens in `GitExecutor.raw`, so every write is covered, including the
-  ones that inspect the exit code themselves (commit, merge, stash apply, mv, pull, push). Some commands report a held
-  `index.lock` only as "could not write index" (`stash apply`) or "Unable to write index." (`merge`) (git 2.49 on
+  ones that inspect the exit code themselves (commit, merge, mv, pull, push). Some commands report a held
+  `index.lock` only as "could not write index" (`stash push`) or "Unable to write index." (`merge`) (git 2.49 on
   Windows); `CliRepo` passes a `lockHeld` predicate that counts those as a lock only while `<gitdir>/index.lock` exists,
   since they also mean a full disk or missing permissions. Another tool's `git status` holds the lock for a few
   milliseconds, so it is usually gone by then: when git printed the message of the index refresh it starts with (`stash
-  push` / `stash apply` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again
-  up to twice more (`briefLock`; for `stash apply` only while the working tree and index are unchanged), then fails with
-  git's own message, not `LOCKED`. `stash push` stores its entry before it resets the working tree (which takes the lock
+  push` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again up to twice
+  more (`briefLock`), then fails with git's own message, not `LOCKED`. `stash apply` takes the lock several times (its
+  refresh, its merge, putting the staging back); a lock held after its merge left every change staged, and running it
+  again kept that staging (B13). So it runs once, on a copy of the index (`GIT_INDEX_FILE`), and the entries it changed
+  are written into the index in one `update-index --index-info` afterwards (also after conflicts), which waits for a
+  held lock like every write; when that lock outlasts the retries the changes are back in the files, the index as it
+  was, and the error (`details.reason` `staging-not-recorded`, `details.conflicts`) says so; the entry stays as a copy
+  under a name no flow puts back again. On the copy, the entries of the files the entry changes lose their file
+  times, so git compares them by content (the copy is newer than the real index, so git would trust the file times of
+  an edit saved at the same moment) and refuses one it would overwrite. `stash push` stores its entry before it resets the working tree (which takes the lock
   again), so it never runs again once that entry exists (`unchanged`); GitEdit then finishes the `clean` and the `reset
   --hard` it left. Its `clean` removes only the new files the entry saved and does not run when it saved none (one
   created since is in no entry; a folder git could not remove, such as a terminal's working directory, stays empty).
@@ -174,9 +188,11 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
   `conflicts()` gives the files GitEdit's own `stash apply` left unmerged (a pull's
   `autostash-conflicts`, `stashApply`'s `MERGE_CONFLICT`) the labels git wrote on their marker lines (`markerLabels`:
   `Updated upstream` / `Stashed changes`, followed by `:<path>` when the page was moved on one side), so the app tells
-  git's markers from a page's own examples. Which files those are is kept in memory next to the operation markers
-  (`StashConflictMarker`, the files' stages, dropped once nothing is unmerged); a conflict another tool left with no
-  operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so every marker line in it counts. A file both sides changed
+  git's markers from a page's own examples. Which files those are is a `StashConflictMarker` per git dir (the files'
+  stages, dropped once nothing is unmerged) in the engine's `stashConflicts` (`StashConflictRecords`): a `Map` by
+  default, a store in the host's data folder in the desktop app, so they keep their labels after a restart (B4); a
+  conflict another tool left with no operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so
+  every marker line in it counts. A file both sides changed
   that git cannot combine (an image or another binary file) keeps the pulled version, and the user's is written next
   to it as `name (mine).ext` (`PullResult.copies`), so it is not only in the stash entry; it is read from the
   conflict's "theirs" stage with the path's filters, so a file the pull moved gets its copy at the new path too.
@@ -287,14 +303,18 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [x] Delete branches on the remote: `deleteRemoteBranch` (FR-GIT-04)
 - [x] Delete branches open in other worktrees: `deleteBranch` `removeWorktree` / `forceWorktree` / `withUpstream`, `worktrees`, `worktreeMissing`, `worktreeMain`
 - [x] The `conflict-marker-size` attribute: `conflictMarkerSizes` (`git check-attr`, cached), `conflictMarkerSize`, `mergeTree` hunks in that length
-- [ ] Bundled dugite-native fallback (Q-02; nothing bundled yet)
-- [ ] Persist `startedByGitEdit` markers and the `StashConflictMarker` record in app data (today: engine memory only;
-      after a restart the overlaps a pull left have no `markerLabels`, so every marker line in them counts)
+- [x] Bundled dugite-native fallback (Q-02, F6): `bundledGit`, `bundledGitLayout`; the desktop app ships it in `resources/git`
+- [x] Keep the `StashConflictMarker` records across restarts (B4): `stashConflicts` takes a `StashConflictRecords`
+      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`).
+- [ ] Persist the `OperationMarker`s (today engine memory only). After a restart the app's own merge record
+      (`setMergeOwned`) still makes a merge or a pull's rebase GitEdit started count as `startedByGitEdit`, but the merge's
+      theirs label comes from `MERGE_MSG` (or the incoming commit's branch) instead of the marker.
 - [x] Keep a staged page staged at its new path when the pull moved it (pages, folders, new pages, moves; every pull
       strategy and a stopped pull finished or cancelled)
 - [ ] Consent flows for `safe.directory` / `git lfs install --local` (Q-19; errors are typed, the config writes are
       not offered by this package yet). `core.longpaths` needs none: every call sets it (`GIT_STABLE_CONFIG`)
-- [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and LFS is missing (only `LFS_MISSING` today)
+- [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
+      bundled git has its own)
 - [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
 
 ## Tests

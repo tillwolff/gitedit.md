@@ -6,7 +6,12 @@
  *
  * Query syntax (`parseFullTextQuery`):
  * - Words are ANDed. Every unquoted word also matches as a prefix (`depl` finds `deployment`), ranked below exact
- *   matches, which stands in for stemming.
+ *   matches.
+ * - Every unquoted word also finds its other word forms (F36): `deployed` finds `deploys` and `deploying`, `Häuser`
+ *   finds `Haus`. Keys are grouped by their Snowball stems (`./stem.ts`), English and German; a page uses the
+ *   stemmers of its language (front matter `lang`), else of the query's `languages` (the user's languages).
+ * - A word that occurs nowhere, not even as the start of a word or as another form, matches words one typo away
+ *   (two from 8 letters on; `./fuzzy.ts`): `documnet` finds `document`, `deplyo` finds `deployment`.
  * - `"roll back"` is an exact phrase; a word that tokenizes into several tokens (`roll-back`, `v2.13`) is a phrase too.
  * - `-word` / `-"a phrase"` excludes pages containing it.
  * - Case and diacritics are ignored (`./tokenize.ts`).
@@ -23,6 +28,9 @@
  * caller); offsets are UTF-16.
  */
 import { throwIfAborted } from '@gitedit/platform';
+import { trimTrailing } from '@gitedit/text';
+import { maxTypos, typoDistance } from './fuzzy';
+import { stemEnglish, stemGerman } from './stem';
 import { forEachToken, tokenBounds, tokenize } from './tokenize';
 
 // --- public types ------------------------------------------------------------------------------------------------
@@ -47,6 +55,11 @@ export interface FullTextDocument {
   readonly tags?: readonly string[];
   /** Front matter `status`, as written. */
   readonly status?: string | null;
+  /**
+   * Front matter `lang` (a BCP 47 tag or a list): which stemmers group the page's word forms. Absent or `null`: the
+   * query's `languages`. A language without a stemmer (only English and German have one) groups nothing.
+   */
+  readonly lang?: string | readonly string[] | null;
 }
 
 export interface SearchFilters {
@@ -110,6 +123,8 @@ export interface FullTextFacets {
 export interface FullTextQueryOptions {
   /** Hits to return (default 50). */
   readonly limit?: number;
+  /** Languages of pages without a `lang` (BCP 47 tags; absent or empty: English): their stemmers group word forms. */
+  readonly languages?: readonly string[];
   readonly signal?: AbortSignal;
 }
 
@@ -119,6 +134,8 @@ export interface FullTextIndex {
   remove(path: string): void;
   has(path: string): boolean;
   paths(): IterableIterator<string>;
+  /** The page as it was upserted (for persisting the index between sessions), or `undefined`. */
+  get(path: string): FullTextDocument | undefined;
   clear(): void;
   query(q: string, filters?: SearchFilters, o?: FullTextQueryOptions): FullTextResults;
   facets(): FullTextFacets;
@@ -137,7 +154,7 @@ export interface ParsedFullTextQuery {
   readonly terms: readonly QueryTerm[];
 }
 
-export const FULL_TEXT_DEFAULTS = { limit: 50, snippetLength: 160, maxQueryLength: 256, maxExpansions: 64 } as const;
+export const FULL_TEXT_DEFAULTS = { limit: 50, snippetLength: 160, maxQueryLength: 256, maxExpansions: 64, maxTypoExpansions: 32, languages: ['en'] } as const;
 
 // --- query parsing -------------------------------------------------------------------------------------------------
 
@@ -173,6 +190,34 @@ const TITLE_EXACT_BOOST = 2;
 const REBUILD_DELTA = 1024;
 /** Snippet window in tokens (about 160 characters of prose). */
 const WINDOW_TOKENS = 24;
+/** Another form of the word (same stem) counts this much of an exact match. */
+const STEM_WEIGHT = 0.7;
+/** A word one typo away; two typos count 0.6 of it, a word start half. */
+const TYPO_WEIGHT = 0.35;
+
+/** Language bits: which stemmer conflated a key. 0 = no language restriction. */
+const EN = 1;
+const DE = 2;
+const STEMMERS: readonly { readonly bit: number; readonly stem: (k: string) => string }[] = [
+  { bit: EN, stem: stemEnglish },
+  { bit: DE, stem: stemGerman },
+];
+/** Languages → stemmer bits (primary subtags `en`, `de`; others have no stemmer). */
+function languageMask(langs: readonly string[]): number {
+  let mask = 0;
+  for (const l of langs) {
+    const primary = l.trim().split(/[-_]/)[0]!.toLowerCase();
+    if (primary === 'en') mask |= EN;
+    else if (primary === 'de') mask |= DE;
+  }
+  return mask;
+}
+/** A page's own language bits, or -1 when it sets none (the query's languages apply). */
+function docLanguageMask(lang: FullTextDocument['lang']): number {
+  if (lang === undefined || lang === null) return -1;
+  const list = (typeof lang === 'string' ? [lang] : lang).filter((l) => typeof l === 'string' && l.trim() !== '');
+  return list.length === 0 ? -1 : languageMask(list);
+}
 
 interface Doc {
   /** Dense slot (reused after removal), indexes the per-slot arrays. */
@@ -187,6 +232,9 @@ interface Doc {
   readonly tagKeys: readonly string[];
   readonly status: string | null;
   readonly statusKey: string | null;
+  readonly lang: FullTextDocument['lang'];
+  /** Stemmer bits of the page's own language, -1 for the query's. */
+  readonly langMask: number;
   /** Term ids of the body and title tokens in order (phrases and snippets without re-tokenizing for matching). */
   readonly seq: Uint32Array;
   readonly titleSeq: Uint32Array;
@@ -204,10 +252,30 @@ interface Facet {
   readonly spellings: Map<string, number>;
 }
 
-/** One query term resolved against the vocabulary: per position, the term ids it accepts with their weights. */
+/**
+ * One query term resolved against the vocabulary: per position, the keys it accepts with their weights and language
+ * bits (a key found through a stemmer counts only in pages of that stemmer's language; 0 = every page).
+ */
 interface Resolved {
   readonly term: QueryTerm;
-  readonly positions: readonly { readonly keys: readonly string[]; readonly weights: readonly number[]; readonly ids: ReadonlySet<number> }[];
+  readonly positions: readonly Position[];
+}
+interface Position {
+  readonly keys: readonly string[];
+  readonly weights: readonly number[];
+  readonly masks: readonly number[];
+  /** Ids of the keys that count in every page. */
+  readonly ids: ReadonlySet<number>;
+  /** Ids that count only in pages of some languages → their language bits. */
+  readonly langIds: ReadonlyMap<number, number>;
+}
+
+/** The ids a position accepts in a page with language bits `mask`. */
+function idsIn(pos: Position, mask: number): ReadonlySet<number> {
+  if (pos.langIds.size === 0) return pos.ids;
+  const out = new Set(pos.ids);
+  for (const [id, m] of pos.langIds) if ((m & mask) !== 0) out.add(id);
+  return out;
 }
 
 /** Creates an empty index. Synchronous: callers run it off the main thread (the workspace worker). */
@@ -223,6 +291,8 @@ export function createFullTextIndex(): FullTextIndex {
   const headingPostings: Postings = new Map();
   // Term ids for the per-document sequences; ids of vanished terms are not reused (the vocabulary only grows).
   const termIds = new Map<string, number>();
+  // Stem -> keys, per stemmer, for every key that ever got an id (stale keys are skipped at query time).
+  const stems = STEMMERS.map(() => new Map<string, string[]>());
   const tagFacets = new Map<string, Facet>();
   const statusFacets = new Map<string, Facet>();
   let count = 0;
@@ -231,14 +301,25 @@ export function createFullTextIndex(): FullTextIndex {
   let headingTotal = 0;
   // Prefix lookup: a sorted snapshot of the vocabulary plus the keys added since (stale keys are skipped).
   let sorted: string[] = [];
+  let sortedLetters: Uint32Array | null = null;
   let added = new Set<string>();
   let stale = 0;
+  /** Stemmer bits of pages without a language of their own, for the running query. */
+  let defaultMask = languageMask(FULL_TEXT_DEFAULTS.languages);
+  const maskOf = (d: Doc) => (d.langMask >= 0 ? d.langMask : defaultMask);
 
   const idOf = (k: string): number => {
     let id = termIds.get(k);
     if (id === undefined) {
       id = termIds.size;
       termIds.set(k, id);
+      for (let i = 0; i < STEMMERS.length; i++) {
+        const st = STEMMERS[i]!.stem(k);
+        const m = stems[i]!;
+        const list = m.get(st);
+        if (list) list.push(k);
+        else m.set(st, [k]);
+      }
     }
     return id;
   };
@@ -317,6 +398,7 @@ export function createFullTextIndex(): FullTextIndex {
       facetKey,
     );
     const status = doc.status?.trim() || null;
+    const langMask = docLanguageMask(doc.lang);
     const d: Doc = {
       slot,
       path: doc.path,
@@ -328,6 +410,8 @@ export function createFullTextIndex(): FullTextIndex {
       tagKeys: tags.map(facetKey),
       status,
       statusKey: status === null ? null : facetKey(status),
+      lang: doc.lang ?? null,
+      langMask,
       seq: b.seq,
       titleSeq: t.seq,
       bodyKeys: [...b.tf.keys()],
@@ -365,10 +449,16 @@ export function createFullTextIndex(): FullTextIndex {
       const all = new Set<string>(body.keys());
       for (const k of title.keys()) all.add(k);
       sorted = [...all].sort();
+      sortedLetters = null;
       added = new Set();
       stale = 0;
     }
     return sorted;
+  };
+  /** `letterMask` of every key in the sorted snapshot, made on the first typo search after a rebuild. */
+  const snapshotLetters = (): Uint32Array => {
+    if (sortedLetters === null || sortedLetters.length !== sorted.length) sortedLetters = Uint32Array.from(sorted, letterMask);
+    return sortedLetters;
   };
 
   /** Keys starting with `prefix` (excluding `prefix` itself), most frequent first, at most `maxExpansions`. */
@@ -384,22 +474,80 @@ export function createFullTextIndex(): FullTextIndex {
     return out.sort((a, b) => df(b) - df(a) || a.length - b.length).slice(0, FULL_TEXT_DEFAULTS.maxExpansions);
   };
 
+  const inVocabulary = (k: string) => body.has(k) || title.has(k);
+
+  /** Other forms of `key` (same stem), with the bits of the stemmers that group them. */
+  const wordForms = (key: string): Map<string, number> => {
+    const out = new Map<string, number>();
+    for (let i = 0; i < STEMMERS.length; i++) {
+      const { bit, stem } = STEMMERS[i]!;
+      for (const k of stems[i]!.get(stem(key)) ?? []) if (k !== key && inVocabulary(k)) out.set(k, (out.get(k) ?? 0) | bit);
+    }
+    return out;
+  };
+
+  /** Keys within the typos `key` may have (`maxTypos`), closest and most frequent first. Words with digits get none. */
+  const typos = (key: string): { key: string; weight: number }[] => {
+    const max = maxTypos(key.length);
+    if (max === 0 || DIGIT.test(key)) return [];
+    const found: { key: string; d: number; whole: boolean }[] = [];
+    const seen = new Set<string>();
+    const letters = letterMask(key);
+    // Each letter of the query that the key lacks takes an edit: most keys are ruled out without a distance.
+    const consider = (k: string, kLetters: number) => {
+      if (popcount(letters & ~kLetters) > max || k.length < key.length - max || seen.has(k) || DIGIT.test(k) || !inVocabulary(k)) return;
+      seen.add(k);
+      const m = typoDistance(key, k, max);
+      if (m.word >= 0) found.push({ key: k, d: m.word, whole: true });
+      else if (m.start >= 0) found.push({ key: k, d: m.start, whole: false });
+    };
+    const v = vocabulary();
+    const vl = snapshotLetters();
+    for (let i = 0; i < v.length; i++) consider(v[i]!, vl[i]!);
+    for (const k of added) consider(k, letterMask(k));
+    const df = (k: string) => (body.get(k)?.size ?? 0) + (title.get(k)?.size ?? 0);
+    found.sort((a, b) => a.d - b.d || Number(b.whole) - Number(a.whole) || df(b.key) - df(a.key) || (a.key < b.key ? -1 : 1));
+    return found.slice(0, FULL_TEXT_DEFAULTS.maxTypoExpansions).map((f) => ({ key: f.key, weight: TYPO_WEIGHT * (f.d === 1 ? 1 : 0.6) * (f.whole ? 1 : 0.5) }));
+  };
+
+  /**
+   * The keys a term accepts per position: the word itself; for the last word of an unquoted term its completions
+   * (prefix); for a single unquoted word (not an exclusion) also its other forms, and when none of these occurs,
+   * words a typo away.
+   */
   const resolve = (t: QueryTerm): Resolved => ({
     term: t,
     positions: t.keys.map((key, i) => {
       const keys = [key];
       const weights = [1];
-      if (t.prefix && i === t.keys.length - 1)
-        for (const k of expansions(key)) {
-          keys.push(k);
-          weights.push(0.4 + (0.4 * key.length) / k.length);
+      const masks = [0];
+      const add = (k: string, w: number, m: number) => {
+        keys.push(k);
+        weights.push(w);
+        masks.push(m);
+      };
+      if (t.prefix && i === t.keys.length - 1) for (const k of expansions(key)) add(k, 0.4 + (0.4 * key.length) / k.length, 0);
+      if (t.prefix && !t.exclude && t.keys.length === 1) {
+        // Typos only when nothing matches: not the word, no completion, no form in the query's languages (forms in
+        // other languages count only on pages in those languages, so they do not stand in for a typo elsewhere).
+        let found = keys.length > 1 || inVocabulary(key);
+        for (const [k, m] of wordForms(key)) {
+          add(k, STEM_WEIGHT, m);
+          if ((m & defaultMask) !== 0) found = true;
         }
-      const ids = new Set<number>();
-      for (const k of keys) {
-        const id = termIds.get(k);
-        if (id !== undefined) ids.add(id);
+        if (!found) for (const x of typos(key)) add(x.key, x.weight, 0);
       }
-      return { keys, weights, ids };
+      const ids = new Set<number>();
+      const langIds = new Map<number, number>();
+      for (let ki = 0; ki < keys.length; ki++) {
+        const id = termIds.get(keys[ki]!);
+        if (id === undefined) continue;
+        const m = masks[ki]!;
+        if (m === 0) ids.add(id);
+        else langIds.set(id, (langIds.get(id) ?? 0) | m);
+      }
+      for (const id of ids) langIds.delete(id);
+      return { keys, weights, masks, ids, langIds };
     }),
   });
 
@@ -423,6 +571,9 @@ export function createFullTextIndex(): FullTextIndex {
       for (let ki = 0; ki < pos.keys.length; ki++) {
         const k = pos.keys[ki]!;
         const w = pos.weights[ki]!;
+        const mask = pos.masks[ki]!;
+        // A word form found through a stemmer counts only in pages of that stemmer's language.
+        const skip = (slot: number) => mask !== 0 && (maskOf(slots[slot]!) & mask) === 0;
         const bp = body.get(k);
         const tp = title.get(k);
         const local: number[] = [];
@@ -431,6 +582,7 @@ export function createFullTextIndex(): FullTextIndex {
           const idf = idfOf(bp.size, count);
           for (const [slot, tf] of bp) {
             if ((++i & 8191) === 0) throwIfAborted(signal);
+            if (skip(slot)) continue;
             tmp[slot] = (w * idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * bodyLen[slot]!) / bodyAvg));
             local.push(slot);
           }
@@ -438,6 +590,7 @@ export function createFullTextIndex(): FullTextIndex {
         if (tp) {
           const idf = idfOf(tp.size, count);
           for (const [slot, tf] of tp) {
+            if (skip(slot)) continue;
             if (tmp[slot] === 0) local.push(slot);
             tmp[slot] = tmp[slot]! + (w * TITLE_WEIGHT * idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * titleLen[slot]!) / titleAvg));
             titled[slot] = 1;
@@ -447,6 +600,7 @@ export function createFullTextIndex(): FullTextIndex {
         if (hp) {
           const idf = idfOf(hp.size, count);
           for (const [slot, tf] of hp) {
+            if (skip(slot)) continue;
             if (tmp[slot] === 0) local.push(slot);
             tmp[slot] = tmp[slot]! + (w * HEADING_WEIGHT * idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * headingLen[slot]!) / headingAvg));
           }
@@ -491,10 +645,11 @@ export function createFullTextIndex(): FullTextIndex {
   const containing = (r: Resolved): Set<number> => {
     const out = new Set<number>();
     if (r.positions.length === 1) {
-      for (const k of r.positions[0]!.keys) {
-        for (const slot of body.get(k)?.keys() ?? []) out.add(slot);
-        for (const slot of title.get(k)?.keys() ?? []) out.add(slot);
-      }
+      const pos = r.positions[0]!;
+      pos.keys.forEach((k, ki) => {
+        const mask = pos.masks[ki]!;
+        for (const p of [body.get(k), title.get(k)]) for (const slot of p?.keys() ?? []) if (mask === 0 || (maskOf(slots[slot]!) & mask) !== 0) out.add(slot);
+      });
       return out;
     }
     const { touched } = scoreTerm(r, undefined);
@@ -507,6 +662,7 @@ export function createFullTextIndex(): FullTextIndex {
 
   const query = (raw: string, filters: SearchFilters = {}, o: FullTextQueryOptions = {}): FullTextResults => {
     const limit = Math.max(0, o.limit ?? FULL_TEXT_DEFAULTS.limit);
+    defaultMask = languageMask(o.languages?.length ? o.languages : FULL_TEXT_DEFAULTS.languages);
     const f = normalizeFilters(filters);
     const parsed = parseFullTextQuery(raw);
     const hasFilters = f.path !== '' || f.tags.size > 0 || f.status.size > 0;
@@ -524,7 +680,7 @@ export function createFullTextIndex(): FullTextIndex {
     // Score every term, then walk the rarest term's slots and keep those every other term has.
     const scored = required.map((r) => ({ r, ...scoreTerm(r, o.signal) })).sort((a, b) => a.touched.length - b.touched.length);
     const excluded = new Set<number>();
-    for (const t of parsed.terms) if (t.exclude) for (const slot of containing(resolve({ ...t, exclude: false }))) excluded.add(slot);
+    for (const t of parsed.terms) if (t.exclude) for (const slot of containing(resolve(t))) excluded.add(slot);
     const qkey = required.map((r) => r.term.keys.join(' ')).join(' ');
     const ranked: { d: Doc; score: number }[] = [];
     let i = 0;
@@ -564,7 +720,7 @@ export function createFullTextIndex(): FullTextIndex {
       ranked.push({ d, score });
     }
     ranked.sort((a, b) => b.score - a.score || byTitle(a.d, b.d));
-    const matcher: Matcher = { terms: required };
+    const matcher: Matcher = { terms: required, maskOf };
     const hits = ranked.slice(0, limit).map(({ d, score }) => {
       throwIfAborted(o.signal);
       return makeHit(d, score, matcher);
@@ -577,6 +733,11 @@ export function createFullTextIndex(): FullTextIndex {
     remove,
     has: (path) => byPath.has(path),
     paths: () => byPath.keys(),
+    get(path) {
+      const d = byPath.get(path);
+      if (!d) return undefined;
+      return { path: d.path, title: d.title, text: d.text, headings: d.headings, tags: d.tags, status: d.status, lang: d.lang };
+    },
     clear() {
       slots.length = 0;
       free.length = 0;
@@ -585,6 +746,7 @@ export function createFullTextIndex(): FullTextIndex {
       title.clear();
       headingPostings.clear();
       termIds.clear();
+      for (const m of stems) m.clear();
       tagFacets.clear();
       statusFacets.clear();
       count = 0;
@@ -592,6 +754,7 @@ export function createFullTextIndex(): FullTextIndex {
       titleTotal = 0;
       headingTotal = 0;
       sorted = [];
+      sortedLetters = null;
       added = new Set();
       stale = 0;
     },
@@ -610,6 +773,8 @@ const idfOf = (df: number, n: number) => Math.log(1 + (n - df + 0.5) / (df + 0.5
 interface Matcher {
   /** The required (non-excluded) terms, resolved. */
   readonly terms: readonly Resolved[];
+  /** A page's stemmer bits (its own language, or the query's). */
+  readonly maskOf: (d: Doc) => number;
 }
 
 /** First index in `seq` where phrase `r` starts, or -1. */
@@ -625,11 +790,11 @@ function phraseAt(seq: Uint32Array, r: Resolved, from = 0): number {
 }
 
 /** Token indices matching the query: words anywhere, phrases only where the whole phrase occurs. */
-function matchedTokens(seq: Uint32Array, m: Matcher): { index: number; group: number }[] {
+function matchedTokens(seq: Uint32Array, m: Matcher, mask: number): { index: number; group: number }[] {
   const group = new Int32Array(seq.length).fill(-1);
   m.terms.forEach((r, g) => {
     if (r.positions.length === 1) {
-      const ids = r.positions[0]!.ids;
+      const ids = idsIn(r.positions[0]!, mask);
       for (let i = 0; i < seq.length; i++) if (group[i] === -1 && ids.has(seq[i]!)) group[i] = g;
     } else {
       for (let at = phraseAt(seq, r); at >= 0; at = phraseAt(seq, r, at + 1))
@@ -645,8 +810,9 @@ function makeHit(d: Doc, score: number, m: Matcher | null): SearchHit {
   const len = FULL_TEXT_DEFAULTS.snippetLength;
   const base = { path: d.path, title: d.title, score, tags: d.tags, status: d.status };
   if (m === null) return { ...base, titleMarks: [], ...lead(d.text, len, d.title), heading: null, matches: 0 };
-  const titleMarks = mergeMarks(tokenMarks(d.title, matchedTokens(d.titleSeq, m)));
-  const matched = matchedTokens(d.seq, m);
+  const mask = m.maskOf(d);
+  const titleMarks = mergeMarks(tokenMarks(d.title, matchedTokens(d.titleSeq, m, mask)));
+  const matched = matchedTokens(d.seq, m, mask);
   if (matched.length === 0) return { ...base, titleMarks, ...lead(d.text, len, d.title), heading: null, matches: 0 };
   // Pick the window on token indices (the sequence), then compute character offsets only up to its end.
   let best = { at: 0, distinct: 0, span: Infinity, count: 0 };
@@ -794,13 +960,29 @@ interface NormalizedFilters {
 
 function normalizeFilters(f: SearchFilters): NormalizedFilters {
   return {
-    path: (f.pathPrefix ?? '').replace(/\/+$/, ''),
+    path: trimTrailing(f.pathPrefix ?? '', '/'),
     tags: new Set((f.tags ?? []).map(facetKey)),
     status: new Set((f.status ?? []).map(facetKey)),
   };
 }
 
 const facetKey = (s: string) => s.trim().toLocaleLowerCase();
+const DIGIT = /\p{N}/u;
+
+/** One bit per letter a-z, the other characters share six more bits (a lower bound for edit distances). */
+function letterMask(s: string): number {
+  let m = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    m |= 1 << (c >= 97 && c <= 122 ? c - 97 : 26 + (c % 6));
+  }
+  return m >>> 0;
+}
+function popcount(x: number): number {
+  let n = x - ((x >>> 1) & 0x55555555);
+  n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+  return (((n + (n >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+}
 const keysOf = (s: string) => tokenize(s).map((t) => t.key);
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const byTitle = (a: Doc, b: Doc) => collator.compare(a.title, b.title) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);

@@ -19,6 +19,108 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### New
+
+- Press **Ctrl+F** (Cmd+F on a Mac) in Read mode to find text on the page: every match is highlighted, **Enter** and
+  **Shift+Enter** go to the next and previous match, **Esc** closes the find bar. This works in old versions of a page
+  in its history too.
+- **Claude plan** in **Settings › AI**: chat with the Claude models of your Claude Pro or Max plan through Claude Code
+  on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
+- **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
+  and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
+  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
+- **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
+  repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
+  checks first. Links, grammar and the other checks still wait until you run checks.
+- The diagram editor has **Image shows** for diagrams with several pages: choose which page the diagram's picture shows
+  in pages and on GitHub. The choice is saved in the diagram file.
+- `.gitedit/config.yml` can set how diagram pictures are saved: without a background (`transparent`), with colours that
+  follow dark mode on GitHub (`svgTheme: auto`), and with space around the drawing (`border`).
+- Print a page, or export it as a PDF or as one HTML file that opens anywhere, from the page's **⋯** menu. Right-click a
+  folder in the page tree to export it with every page in it, with a table of contents. Formulas, diagrams and pictures
+  come along inside the file.
+- Before you commit, GitEdit.md checks the pages you are committing and tells you what it found, such as "2 broken
+  links and 1 possible secret", with **Show problems** to see them. Turn on **Stop commits with a possible secret** in
+  **Settings › Checks** to stop such commits for everyone working in the repository.
+- GitEdit.md now brings its own Git. If Git is not installed on your computer, the app uses the one built into it,
+  so you can open, commit, pull and push right away. An installed Git still comes first; **Settings › Git** shows which
+  one is in use.
+- **Download into repo** for an image from another website, also one the AI added: open the image's settings with a
+  double-click or Enter and press **Download into repo**. GitEdit.md saves a copy in your repository, where a pasted
+  image would go, and the page shows the copy from then on, so it keeps working offline and when the other website
+  changes.
+
+- Grammar and style checks for English pages. Turn on **Check grammar and style** in **Settings › Spelling**, and
+  checks also find mistakes such as "a error" or "their" for "they're", with suggestions to fix them. It runs on your
+  computer, and nothing is sent anywhere.
+
+- In a PDF you can now select and copy text, and find words with **Find in PDF** (Ctrl+F, or Cmd+F on a Mac): every
+  match is highlighted, and Enter and Shift+Enter go to the next and previous one.
+
+- **Find unused files** lists the images, diagrams and other files no page links to, so you can delete old screenshots
+  in one go. Open it from the repository menu, or right-click a folder to look only there. Undo brings them back.
+
+- **Copy pages as Markdown**: right-click a folder, or a page with pages below it, in the page tree to copy all those
+  pages as one block of text, each with its path, ready to paste into an AI tool such as ChatGPT or Claude.
+
+- **Agent** on selected text now works in **Markdown source** too: select text and press **Agent** to make it shorter,
+  clearer or fix its grammar, or say what to change.
+
+### Improved
+
+- In the rendered diff, a changed piece of inline code or an inline picture is now filled red where it was removed and
+  green where it was added, so a renamed class or command stands out.
+- The app icon is larger on the Windows taskbar, in the Start menu and on the desktop: the page now fills its space
+  like the icons of other apps.
+- Spelling checks a paragraph in another language with that language too: on a German page, an English section is
+  spelled as English when English is one of your spelling languages in Settings.
+- Better spelling suggestions for German compound words that miss two letters where the parts meet, such as
+  "Geburtag" (Geburtstag) or "Autobahnrastätte" (Autobahnraststätte).
+- Spelling suggestions for long misspelled German compound words appear faster.
+- The diagram editor switches between light and dark at once when the app does, instead of on the next open.
+- The diagram editor warns when a very large diagram's PNG picture had to be made smaller.
+- Search finds other forms of the words you type, in English and German: "deployed" also finds "deploys" and
+  "deploying", "Häuser" finds "Haus". A small typo still finds the word you meant, and the first search after opening
+  a repository answers right away, since GitEdit.md remembers its search index between sessions.
+- Spelling mistakes and other problems inside code blocks, Mermaid diagrams and math are underlined exactly where they
+  are, instead of outlining the whole block.
+
+- Formulas that used to show a math error but display on GitHub now display in GitEdit.md too, such as `\bbox`,
+  `\enclose`, `\cancelto`, chemistry with `\ce` and the `eqnarray` environment, in Read and Edit mode and in changes.
+- More error messages say in plain words what happened and what you can do. When Git needs a setting changed,
+  such as trusting a folder another user account owns, Git LFS or long file paths on Windows, the message explains it
+  and **Copy the command** puts the command for a terminal on your clipboard.
+- The Windows installer is now signed: Windows names "Open Source Developer Till Jonathan Wolff" as its publisher
+  instead of warning about an unknown publisher.
+
+### Fixed
+
+- GitEdit.md installs on Windows on ARM computers: the installer finished but left out the app itself, so it could
+  not start.
+- Signing in to GitHub with a personal access token works: it always said GitHub can’t be reached.
+- **Move to…** no longer does nothing when the page or folder was moved, renamed or deleted while it was open, for
+  example by an Undo just before. It now says so, and you can pick it again in the page tree.
+- A folder of pages that appears in your repository while GitEdit.md is open, for example one you move in, copy in or
+  that an AI tool writes, now shows its pages in the page tree, search and links right away. Before, the pages stayed
+  missing until something else changed, and on Linux later changes in its subfolders could go unnoticed.
+- When a pull could not put all your changes back and you sort out the overlap after restarting GitEdit.md, example
+  conflict lines that belong in a page (such as a code block about Git conflicts) no longer count as unsorted.
+- Editing a diagram whose file was saved compressed by draw.io keeps it compressed, so the first change no longer
+  rewrites the whole file.
+- Undoing a fix, or an edit that removed a problem, brings the problem's underline back right away.
+- An open page now always shows your set-aside changes when they come back soon after they were set aside, for
+  example when a merge you started in GitEdit.md is cancelled in another tool. Before, mostly on Windows, the page
+  could keep showing the file without them although they were back on disk.
+- If GitEdit.md's background process stops unexpectedly, the app starts it again and open windows carry on by
+  themselves: what you type is still saved and changes to your files show up, without reloading the window.
+- Changes that were set aside during a merge or a branch switch no longer come back as staged when another app was
+  looking at the repository at that moment.
+
+### Security
+
+- With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
+  website even by mistake: the desktop app also blocks it at the network level.
+
 ## 0.15.2 (2026-12-09)
 
 ### Fixed

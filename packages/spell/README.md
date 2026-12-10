@@ -31,7 +31,8 @@ tested against the real en-US / en-GB / de-DE / de-AT / de-CH dictionaries.**
 | `src/conv.ts` | ICONV / OCONV tables |
 | `src/suggest.ts` | `suggest()`: case fixes, Hunspell's case variants and edit phases, dashes, n-gram, output case, verification, ranking (`SuggestData`: per-speller lazy data) |
 | `src/suggest-edits.ts` | Candidate generators of the edit phases (swap, long swap, KEY, extra, forgotten, moved, wrong, doubled pair, MAP) in Hunspell's order |
-| `src/suggest-check.ts` | Candidate checks (Hunspell `checkword`); `CompoundFilter`, a cheap superset of the compound check for thousands of candidates |
+| `src/suggest-check.ts` | Candidate checks (Hunspell `checkword`); `CompoundFilter`, a cheap superset of the compound check for thousands of candidates, and the forgotten-pair candidates at part boundaries |
+| `src/suggest-span.ts` | `PartIndex`: an upper bound of the length of a dictionary form that starts like a string (sorted entries, binary search), so most candidates of a long misspelled compound are rejected without a lookup |
 | `src/suggest-ngram.ts` | The n-gram phase (`ngsuggest`, `expand_rootword`) and its scoring functions |
 | `src/suggest-rank.ts` | The final ranking: weighted Damerau-Levenshtein distance (keyboard, REP rules, German confusions, first letter) |
 | `src/suggest-phonetic.ts` | Metaphone (English) and Kölner Phonetik (German) keys, a tie-breaker of the ranking |
@@ -109,7 +110,8 @@ that folding accepts gets none, like any correct word.
    uppercase, REP (anchors `^`/`$`, multi-word replacements checked word by word: `alot` -> `a lot`), MAP, swapped
    neighbours (two swaps for 4-5 letters), long swaps (2-4 apart), KEY neighbours and uppercase letters, extra letter,
    missing TRY letter, moved letter, wrong TRY letter, doubled pair, two words (dictionary word pairs win alone; with a
-   dash when TRY has `a` or `-`; not with NOSPLITSUGS). Candidates are checked like Hunspell's `checkword`:
+   dash when TRY has `a` or `-`; not with NOSPLITSUGS). In the compound pass, a last phase that is not Hunspell's
+   inserts two letters at a part boundary (see the deviations). Candidates are checked like Hunspell's `checkword`:
    case-sensitive, never NOSUGGEST, FORBIDDENWORD, SUBSTANDARD, ONLYINCOMPOUND, NEEDAFFIX roots or hidden all-caps
    homonyms. A **second pass accepts compounds** unless REP, MAP or a case change found something. `ph:` fields of the
    `.dic` become REP rules (and n-gram alternatives), as in Hunspell. No KEY in a German `.aff` means QWERTZ.
@@ -141,9 +143,21 @@ use it, "More suggestions" uses the full mode. A smaller `max` (up to 8) returns
 
 - Compound suggestions have any number of parts (Hunspell: two), so typos in long German compounds are fixed
   (`Bundesverfasungsgericht`); Hunspell's limit of three compound suggestions applies only when the `.aff` sets
-  MAXCPDSUGS. `CompoundFilter` keeps this fast: a superset of the compound check, memoised by string and by position
-  of the shared prefix and suffix, so only a handful of candidates run the real check (a fast-check property asserts
-  that it never changes a verdict).
+  MAXCPDSUGS. `CompoundFilter` keeps this fast: a superset of the compound check that reuses the base word's part
+  boundaries before the edit and its compound rests after it, so only parts that overlap the edit are looked up, and
+  only a handful of candidates run the real check (a fast-check property asserts that it never changes a verdict).
+  `PartIndex` bounds every lookup: a form is at most a prefix's append, a stretch of an entry (its longest common
+  prefix with the sorted entries) and two suffix appends, so `Lebensversicherungsgesellscha…` as one word or one part
+  is rejected by one binary search (another property asserts that no dictionary form is rejected). The bound only
+  applies to strings of 10 or more UTF-16 code units in dictionaries that join words freely (COMPOUNDFLAG, COMPOUNDBEGIN):
+  shorter strings almost always pass, and elsewhere (English has COMPOUNDRULE ordinals only) it costs more than it
+  saves.
+- Two letters forgotten at a compound joint (`Geburtag` -> `Geburtstag`, `Hochzeitag` -> `Hochzeitstag`,
+  `Autobahnrastätte` -> `Autobahnraststätte`, `Kunstoff` -> `Kunststoff`): after the one-edit phases of the compound
+  pass, pairs of the 12 most common TRY letters are inserted where a part can end, keeping only candidates whose parts
+  around the joint pass the filter (a boundary before the pair, after its first letter: the linking `s`, or after
+  both). They may add up to 4 candidates to a full list; the German ranking treats `t` -> `tst` and `st` -> `stst` as
+  specific confusions (0.25), so the joint fix beats one-letter edits that make other compounds (`Gebertag`).
 - Additional candidates: two REP replacements when one finds nothing (`Groesse` -> `Größe`); the capitalised form of a
   lowercase word with the dictionary's capitalisation kept (`strasse` -> `Straße`, `amercia` -> `America`); roots are
   also n-gram-scored with a prefix the misspelling starts with (`dissapear` -> `dis` + `appear`); n-gram guesses that
@@ -168,13 +182,14 @@ English and 222 German realistic misspellings, the last 50 / 40 of each added as
 | --- | --- | --- | --- |
 | en-US full | 95.2 % (258/271) | 99.3 % | 80 % / 92 % |
 | en-US quick | 90.8 % | 93.4 % | – |
-| de-DE full | 95.0 % (211/222) | 97.7 % | 70 % / 88 % |
-| de-DE quick | 94.1 % | 96.8 % | – |
+| de-DE full | 96.4 % (214/222) | 99.1 % | 70 % / 88 % |
+| de-DE quick | 95.5 % | 98.2 % | – |
 
 Held-out sets before they joined the corpus: en-US 92 % / 98 %, de-DE 92.5 % / 100 % (95 % after the one change they
 prompted: a smaller cost for capitalising a lowercase word). Remaining misses are mostly
 ambiguous without word frequencies (`refered`: `refereed` / `referred`, `definatly`: `defiantly` / `definitely`),
-junk-looking but valid splits (`public ally`) and German compounds missing two letters (`Geburtag` -> `Geburtstag`).
+junk-looking but valid splits (`public ally`) and typos inside long German compounds that make another valid compound
+(`Krankenversicherungskate`: `-akte` first).
 
 ## Layering
 
@@ -204,9 +219,14 @@ suggestions 0.02 ms (the first call builds the case index: about 16 ms for de-DE
 word costs exponential time; with it a word is O(n²) part checks, and a 50,000-step budget bounds COMPOUNDRULE.
 
 Suggestions (half of the quality corpus each; Node 24): en-US quick median 1.1-1.3 ms (p95 3 ms), full median
-7-8 ms (p95 12 ms); de-DE quick median 6-7.5 ms (p95 31-36 ms), full median 16-18 ms (p95 40-44 ms), max about
-90 ms for misspelled compounds of 20+ letters (targets: quick median < 15 ms, de-DE full median < 120 ms, p95 <
-250 ms). The first n-gram run of a speller builds its root index (de-DE with the case index: about 60 ms).
+7-8 ms (p95 12 ms); de-DE quick median 6-7.5 ms (p95 31-36 ms), full median 16-18 ms (p95 40-44 ms) (targets:
+quick median < 15 ms, de-DE full median < 120 ms, p95 < 250 ms). The first n-gram run of a speller builds its root
+index (de-DE with the case index: about 60 ms) and its `PartIndex` (the entries sorted once). Misspelled
+compounds of 20+ letters took up to about 90 ms on that laptop; the length bound and the base-aware compound filter
+(B11) halved them: on a Linux cloud container about 2x slower than the laptop, quick suggestions for six 23-31 letter
+compounds went from 130-195 ms to 60-95 ms, the de-DE quick max of the corpus from 133 to 65 ms and the full p95 from
+123 to 68 ms (`test/bench.test.ts` asserts < 50 ms for the six, with the usual slack). Typical words pay a little for
+it: the de-DE quick median of the corpus rose by about 1.5 ms (16 -> 17.5 ms in the container), en-US by about 0.5 ms.
 
 ## TODO
 
@@ -221,10 +241,9 @@ Suggestions (half of the quality corpus each; Node 24): en-US quick median 1.1-1
       two-word splits, compounds of any length, n-gram within `timeBudgetMs`, `ph:`, OCONV, input case kept, final
       ranking; quick mode; golden tests `recieve`, `seperate`, `Rythmus`, `Addresse`, `Strasse`, `Wohnungschlüssel`,
       `definately`, `alot`; quality corpus (493 pairs) and benchmark
-- [ ] Suggestions for German compounds with two missing letters (`Geburtag` -> `Geburtstag`): a compound-aware
-      two-edit search for the part after a valid compound head
-- [ ] Faster compound pass for misspelled compounds of 20+ letters (about 90 ms today, mostly `affixCheck` of
-      compound ends)
+- [x] Suggestions for German compounds with two letters forgotten at a joint (`Geburtag` -> `Geburtstag`, F35)
+- [x] Faster compound pass for misspelled compounds of 20+ letters (`PartIndex` and the base-aware `CompoundFilter`,
+      B11)
 - [ ] PHONE table (`phonet`) if a catalogue dictionary ever ships one
 - [ ] Compact word store for the largest dictionaries (el 830k entries, tr 370k) if memory becomes a problem
 - [x] Swiss mode (`ss` for `ß` in de-CH and de-LI): built on top of this package, in `@gitedit/checks`'

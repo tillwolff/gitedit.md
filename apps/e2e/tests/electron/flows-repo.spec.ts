@@ -119,7 +119,7 @@ test('Read: properties, alert, code copy, internal links, outline and last chang
   await expect(win.locator('.ge-markdown h1').first()).toHaveText('Database failover');
 });
 
-test('Read: Mermaid renders in the gitedit-render:// sandbox, math with KaTeX, broken diagram shows its error', async () => {
+test('Read: Mermaid renders in the gitedit-render:// sandbox, math with KaTeX (MathJax where KaTeX fails), broken diagram shows its error', async () => {
   const { win } = l;
   await go(win, pageRoute('docs/style-guide/examples/diagrams-and-math.md'));
   const ready = win.locator('figure.ge-mermaid--ready');
@@ -127,6 +127,11 @@ test('Read: Mermaid renders in the gitedit-render:// sandbox, math with KaTeX, b
   await expect(ready.first().locator('svg').first()).toBeVisible();
   await expect(win.locator('figure.ge-mermaid--error .ge-mermaid__error')).toHaveText(/Line \d+: Unexpected end of diagram\./);
   expect(await win.locator('.ge-markdown .katex').count()).toBeGreaterThanOrEqual(3);
+  // A formula KaTeX rejects renders with MathJax (F26) under the production CSP: an SVG, no error.
+  const mathjax = win.locator('.ge-markdown .ge-math--inline .ge-mathjax svg');
+  await expect(mathjax).toBeVisible();
+  expect(await mathjax.evaluate((svg) => svg.querySelectorAll('path').length)).toBeGreaterThan(0);
+  await expect(win.locator('.ge-markdown .ge-math-error')).toHaveCount(0);
   const frames = await win.locator('iframe').evaluateAll((els) => els.map((e) => (e as HTMLIFrameElement).src));
   expect(frames).toContain('gitedit-render://mermaid/index.html');
   // Zoom toolbar works on the real figure.

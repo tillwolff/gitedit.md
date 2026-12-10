@@ -1,0 +1,125 @@
+/* "Unused files" (FR-ASSET-09). Not on a board: the structural dialogs' list (1px subtle border, r10, 30+ px rows)
+   with a checkbox per file. Black and white (D-39). */
+
+.ge-unused__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ge-unused__lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-unused__all {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-text-strong);
+}
+.ge-unused__list {
+  margin: 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: 10px;
+}
+.ge-unused__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  font-size: 13px;
+}
+.ge-unused__row:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-unused__check {
+  flex-grow: 1;
+  min-width: 0;
+  align-self: stretch;
+  gap: 10px;
+}
+.ge-unused__check .ge-checkbox__label {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.ge-unused__icon {
+  flex-shrink: 0;
+  color: var(--ge-text-tertiary);
+}
+.ge-unused__name {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ge-unused__file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ge-text-strong);
+}
+.ge-unused__folder {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--ge-font-mono);
+  font-size: 11.5px;
+  color: var(--ge-text-tertiary);
+}
+.ge-unused__size {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ge-text-tertiary);
+}
+.ge-unused__note {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-unused__note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-unused__empty {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ge-text-strong);
+}
+.ge-unused__empty svg {
+  flex-shrink: 0;
+}
+.ge-unused__error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ge-danger);
+}
+.ge-unused__footer-note {
+  font-size: 12.5px;
+  color: var(--ge-text-secondary);
+}

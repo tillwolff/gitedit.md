@@ -11,6 +11,7 @@ The byte <-> text codec and offset helpers. Every read of a text file goes throu
 | `src/edits.ts` | `TextEdit { from, to, insert }`, `normalizeEdits`, `applyEdits`, `invertEdits`, `composeEdits`, `mapOffset` (with `assoc`), `mapRange`, `lengthDelta`, `touchesRange`, `diffToEdit` |
 | `src/offsets.ts` | `LineIndex` (offset <-> line/column), `positionAt`, `formatPosition` ("Ln 12, Col 4"), `gitLineCount` |
 | `src/hash.ts` | `gitBlobOid(bytes)` (cache keys for clean files), `sha256Hex`, `shortOid` |
+| `src/strings.ts` | `trimTrailing(s, chars)`, `trimTrailingSeparators` (linear-time stand-ins for `/x+$/` regexes, CodeQL `js/polynomial-redos`) |
 
 ## Invariants
 
@@ -33,7 +34,7 @@ IMPLEMENTATION 2.5 "Text codec and offsets".
 ## TODO
 
 - [x] Codec, edits, offsets, hashes
-- [x] Property tests (`test/codec.test.ts`, `test/edits.test.ts`)
+- [x] Property tests (`test/codec.test.ts`, `test/edits.test.ts`, `test/strings.test.ts`)
 - [ ] Add legacy charsets only if the fidelity corpus (NFR-01) shows a need; today they are `ENCODING_UNSUPPORTED`
 
 ## Tests

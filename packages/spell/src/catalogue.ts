@@ -69,9 +69,10 @@ const REGION_ALIASES: Readonly<Record<string, string>> = { 'de-LI': 'de-CH' };
  * (`.UTF-8`, `@euro`) are dropped. Returns '' for an empty tag.
  */
 export function normalizeLang(lang: string): string {
-  const base = String(lang ?? '')
-    .trim()
-    .replace(/[.@].*$/, '');
+  const tag = String(lang ?? '').trim();
+  // cut at the first `.` or `@` (an index search: a `[.@].*$` replace takes quadratic time on many dots)
+  const cut = tag.search(/[.@]/);
+  const base = cut < 0 ? tag : tag.slice(0, cut);
   if (base === '') return '';
   const parts = base.split(/[-_]+/).filter((p) => p !== '');
   return parts

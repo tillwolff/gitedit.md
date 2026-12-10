@@ -15,7 +15,8 @@
  *   (normalizeCells), then labelPerimeter and the edge label gap and placement. Best effort, as drawio-mcp's: a page it
  *   cannot prepare comes back as the agent wrote it;
  * - shapes: an index of the sidebar libraries with their exact styles; reference: the bundled AI references;
- * - view: a push message when the page shown or the selection changes (the chat's context chips).
+ * - view: a push message when the page shown or the selection changes (the chat's context chips);
+ * - theme: switches the editor between light and dark at once (Q-36), with draw.io's own EditorUi.setDarkMode.
  *
  * Messages are plain objects { gitedit: 1, id, type, ... } from the parent window only (draw.io ignores non-string
  * messages); answers go to the parent's origin as { gitedit: 1, id, ok, result | error: { code, message } }. Every
@@ -181,6 +182,18 @@
 
   // --- requests -------------------------------------------------------------------------------------------------------
   var HANDLERS = {
+    // Light or dark at once (Q-36, F24): draw.io's own switch (the contrast button), not persisted in its settings. The
+    // diagram, its undo history and the open page stay; UNSUPPORTED where draw.io cannot switch (no light-dark()).
+    theme: function (data) {
+      var u = ui();
+      need(u, 'setDarkMode');
+      var dark = data.dark === true;
+      var Ed = window.Editor;
+      if (!Ed || typeof Ed.isDarkMode !== 'function') throw err('UNSUPPORTED', 'This version of draw.io has no dark mode.');
+      if (Ed.isDarkMode() !== dark) u.setDarkMode(dark);
+      if (Ed.isDarkMode() !== dark) throw err('UNSUPPORTED', 'draw.io cannot switch between light and dark here.');
+      return { dark: dark };
+    },
     hello: function () {
       var u = ge.ui;
       return {
@@ -600,13 +613,26 @@
     return 0;
   }
 
+  /** A label line without its `<…>` tags, to count the characters it shows (a measurement, not a sanitizer). */
+  function withoutTags(line) {
+    var out = '';
+    var from = 0;
+    for (;;) {
+      var open = line.indexOf('<', from);
+      var close = open < 0 ? -1 : line.indexOf('>', open + 1);
+      if (close < 0) return out + line.slice(from);
+      out += line.slice(from, open);
+      from = close + 1;
+    }
+  }
+
   /** Estimated label size: 0.6 em per character (0.64 bold), 1.2 em per line, 2 px spacing on each side. */
   function labelSize(text, style) {
     var size = num(style.fontSize, 11);
     var bold = (num(style.fontStyle, 0) & 1) === 1;
     var lines = String(text).split(/<br\s*\/?>|\n/);
     var longest = 0;
-    for (var i = 0; i < lines.length; i++) longest = Math.max(longest, lines[i].replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').length);
+    for (var i = 0; i < lines.length; i++) longest = Math.max(longest, withoutTags(lines[i]).replace(/&[a-z#0-9]+;/gi, 'x').length);
     return { width: longest * size * (bold ? 0.64 : 0.6) + 4, height: lines.length * size * 1.2 + 4 };
   }
 

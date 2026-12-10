@@ -105,6 +105,9 @@ await copyFile(resolve(root, 'build/ATTRIBUTION.txt'), resolve(root, 'dist/licen
 const viteDir = dirname(createRequire(resolve(root, 'package.json')).resolve('vite/package.json'));
 const rolldownDir = dirname(createRequire(resolve(viteDir, 'package.json')).resolve('rolldown/package.json'));
 const viteLicence = await readFile(resolve(viteDir, 'LICENSE.md'), 'utf8');
+// MathJax's font (F26) ships without a licence file; it is Apache-2.0 like MathJax, whose LICENSE has the text.
+const mathjaxDir = dirname(createRequire(resolve(root, '../../packages/render/package.json')).resolve('@mathjax/src/package.json'));
+const mathjaxLicence = await readFile(resolve(mathjaxDir, 'LICENSE'), 'utf8');
 const notices = await thirdPartyNotices([...moduleIdsOf(results), ...(await sourceMapSources(resolve(root, 'dist'), ['drawio'], resolve(root, '../..')))], {
   extra: [...['@fontsource-variable/geist', '@fontsource-variable/geist-mono'].map((name) => fontDir(name)), viteDir, rolldownDir],
   // Only Vite's own licence: the rest of its LICENSE.md is the dev server's dependencies, which the app does not include.
@@ -114,6 +117,8 @@ const notices = await thirdPartyNotices([...moduleIdsOf(results), ...(await sour
     '@github/copilot-sdk': await readFile(resolve(root, 'build/LICENSE-github-copilot-sdk.txt'), 'utf8'),
     '@headless-tree/core': mitNotice('Copyright (c) Lukas Bach'),
     '@headless-tree/react': mitNotice('Copyright (c) Lukas Bach'),
+    // Apache-2.0 (its package.json); the glyphs are based on New Computer Modern (GUST Font License).
+    '@mathjax/mathjax-newcm-font': `${await readFile(resolve(root, 'build/NOTICE-mathjax-newcm-font.txt'), 'utf8')}\n${mathjaxLicence}`,
     fastdom: mitNotice('Copyright (c) 2016 Wilson Page'),
     format: mitNotice('Copyright 2010 - 2014 Sami Samhuri'),
     'lazy-val': mitNotice('Copyright (c) Vladimir Krivosheev'),
@@ -125,6 +130,11 @@ await writeFile(
   resolve(root, 'dist/licenses/THIRD-PARTY-NOTICES.txt'),
   `${await readFile(resolve(root, 'build/THIRD-PARTY-NOTICES-HEADER.txt'), 'utf8')}\n${notices.text}`,
 );
+// git's licence (GPL-2.0) for the git that ships with the app (resources/git, Q-02; staged by stage-native.mjs): the
+// macOS and Linux builds carry no licence text of their own.
+await copyFile(resolve(root, 'build/LICENSE-git.txt'), resolve(root, 'dist/licenses/git.txt'));
+// Git LFS (MIT) inside it: the archives carry no licence text of its own.
+await copyFile(resolve(root, 'build/LICENSE-git-lfs.txt'), resolve(root, 'dist/licenses/git-lfs.txt'));
 // The built-in English (US) spelling dictionary (dictionary-en, from SCOWL): MIT AND BSD-style terms.
 await copyFile(resolve(root, 'build/LICENSE-dictionary-en.txt'), resolve(root, 'dist/licenses/dictionary-en.txt'));
 console.log(`[build] third-party notices ok (${notices.packages.length} packages)`);

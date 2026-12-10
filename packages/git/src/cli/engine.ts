@@ -1,13 +1,13 @@
 import { GitEditError, isGitEditError, runTask, type FileSystem, type OsId, type ProcessRunner, type Task, type Watcher } from '@gitedit/platform';
 import type { GitEngine, Repo } from '../repo';
 import type { GitCapabilities, GitInstallation, RepoLocation } from '../types';
-import { cliCapabilities, gitFeatures, probeGitInstallation, type ProbedGit } from './discovery';
+import { cliCapabilities, gitEnv, gitFeatures, isBundledGit, probeGitInstallation, type BundledGit, type ProbedGit } from './discovery';
 import { gitFailure } from './errors';
 import { GitExecutor } from './exec';
 import { parseProgressLine } from './parsers';
 import { branchNameProblem } from './refname';
-import { CliRepo, type OperationMarker, type StashConflictMarker } from './repo';
-import { sleep, splitHost, splitLines, utf8 } from './util';
+import { CliRepo, type OperationMarker, type StashConflictMarker, type StashConflictRecords } from './repo';
+import { cloneName, sleep, splitHost, splitLines, utf8 } from './util';
 
 /**
  * The desktop git CLI driver (D-11, IMPLEMENTATION 3.7). Plain TypeScript on a {@link ProcessRunner}; it runs in
@@ -29,8 +29,11 @@ export interface CliGitEngineOptions {
   readonly watcher?: Watcher;
   /** Path from user settings (takes precedence). */
   readonly gitPath?: string;
-  /** Bundled dugite-native git, used when no system git ≥ 2.39 is found (Q-02). Not shipped yet (deferred). */
-  readonly bundledGitPath?: string;
+  /**
+   * The git that ships with the app (dugite-native, Q-02), tried after every installed git; see `bundledGitLayout`.
+   * Pass it to every engine, also one given the bundled path as `gitPath`: its calls need its environment.
+   */
+  readonly bundledGit?: BundledGit;
   /** Extra environment (askpass bridge: `GIT_ASKPASS`, `SSH_ASKPASS`, `GITEDIT_ASKPASS_PIPE`, ...; see `askpassEnv`). */
   readonly env?: Readonly<Record<string, string>>;
   /** Called for every git invocation (debug log; args only, never env). */
@@ -53,8 +56,11 @@ export interface CliGitEngineOptions {
    * changes), so an operation in progress keeps its labels.
    */
   readonly markers?: Map<string, OperationMarker>;
-  /** The conflicts GitEdit's own `stash apply` left (their markers' labels), keyed by git dir; shared like `markers`. */
-  readonly stashConflicts?: Map<string, StashConflictMarker>;
+  /**
+   * The conflicts GitEdit's own `stash apply` left (their markers' labels), keyed by git dir; shared like `markers`.
+   * Default: a `Map` per engine. The desktop host passes one kept in its data folder, so they outlive a restart (B4).
+   */
+  readonly stashConflicts?: StashConflictRecords;
 }
 
 /** The engine returned by {@link createCliGitEngine}; `open()` resolves to a {@link CliRepo}. */
@@ -71,7 +77,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
   }
   const cwd = options.cwd ?? '.';
   const markers = options.markers ?? new Map<string, OperationMarker>();
-  const stashConflicts = options.stashConflicts ?? new Map<string, StashConflictMarker>();
+  const stashConflicts: StashConflictRecords = options.stashConflicts ?? new Map<string, StashConflictMarker>();
   let probed: Promise<ProbedGit> | null = null;
   let caps: Promise<GitCapabilities> | null = null;
 
@@ -79,7 +85,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     probed ??= probeGitInstallation({
       runner: options.runner,
       ...(options.gitPath ? { gitPath: options.gitPath } : {}),
-      ...(options.bundledGitPath ? { bundledGitPath: options.bundledGitPath } : {}),
+      ...(options.bundledGit ? { bundledGit: options.bundledGit } : {}),
       ...(options.os ? { os: options.os } : {}),
       ...(options.env ? { env: options.env } : {}),
       ...(options.wellKnownPaths ? { wellKnown: options.wellKnownPaths } : {}),
@@ -102,15 +108,18 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     return { git, exec: makeExec(git.path) };
   };
 
-  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>) =>
-    new GitExecutor({
+  const makeExec = (gitPath: string, lockReleased?: () => Promise<void>, lockReleases?: () => number) => {
+    const env = isBundledGit(gitPath, options.bundledGit) ? gitEnv(options.bundledGit, options.env) : options.env;
+    return new GitExecutor({
       runner: options.runner,
       gitPath,
-      ...(options.env ? { env: options.env } : {}),
+      ...(env ? { env } : {}),
       ...(options.trace ? { trace: options.trace } : {}),
       ...(options.lockRetryDelaysMs ? { lockRetryDelaysMs: options.lockRetryDelaysMs } : {}),
       ...(lockReleased ? { lockReleased } : {}),
+      ...(lockReleases ? { lockReleases } : {}),
     });
+  };
 
   const capabilities = (): Promise<GitCapabilities> => {
     caps ??= (async () => {
@@ -191,7 +200,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     },
 
     clone(url, absDest, o = {}): Task<RepoLocation> {
-      const name = /([^/\\:]+?)(?:\.git)?[/\\]*$/.exec(url)?.[1] ?? url;
+      const name = cloneName(url);
       return runTask(
         `Cloning ${name}`,
         async (ctx) => {
@@ -258,7 +267,11 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
       ]);
       // The repo wakes its own lock-retry waits; the executor needs the repo, so bind late.
       let repo: CliRepo | null = null;
-      const exec = makeExec(git.path, () => repo?.lockReleased() ?? new Promise<void>(() => {}));
+      const exec = makeExec(
+        git.path,
+        () => repo?.lockReleased() ?? new Promise<void>(() => {}),
+        () => repo?.lockReleases ?? 0,
+      );
       repo = new CliRepo({
         exec,
         location,

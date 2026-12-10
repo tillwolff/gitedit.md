@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { parse } from '@gitedit/markdown';
-import { checkPage, externalUrlsOf, hash53, parseChecksConfig, problemId, RULES, type Problem } from '../src/index';
+import { checkPage, externalUrlsOf, hash53, LIVE_RULES, parseChecksConfig, problemId, RULES, type Problem } from '../src/index';
 import { ctxOf, fakeEngine, only } from './helpers';
 
 /** Running checks on a page (CONTRACTS 3.5; FR-CHECK-01, FR-CHECK-02, FR-CHECK-19). */
@@ -148,8 +148,72 @@ describe('checkPage', () => {
     for (const r of RULES) {
       expect(r.title.length).toBeGreaterThan(3);
       expect(r.description).toMatch(/\.$/);
-      expect(r.id).toMatch(/^(link|spelling|terms|structure|a11y|safety|leftovers)\/[a-z0-9-]+$/);
+      expect(r.id).toMatch(/^(link|spelling|terms|grammar|structure|a11y|safety|leftovers)\/[a-z0-9-]+$/);
     }
+  });
+});
+
+describe('checkPage with a rule set (checks while typing, F31)', () => {
+  const LIVE = new Set(LIVE_RULES);
+  const SECRET = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+  const piece = fc.constantFrom(
+    'the the ',
+    'pipline ',
+    'Github ',
+    '[x](missing.md) ',
+    '  \n',
+    '\n\n# H\n\n',
+    '### H3\n',
+    'TODO ',
+    '![](a.png) ',
+    'word ',
+    '\n<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> topic\n',
+    `token ${SECRET} `,
+    '\n```js\nteh code\n```\n',
+  );
+
+  it('LIVE_RULES are catalogue rules that read only the page: spelling, the glossary and safety, no grammar or links', () => {
+    const ids = new Set<string>(RULES.map((r) => r.id));
+    for (const r of LIVE_RULES) expect(ids.has(r)).toBe(true);
+    expect([...LIVE_RULES].sort()).toEqual([
+      'safety/conflict-marker',
+      'safety/secret',
+      'spelling/dictionary-missing',
+      'spelling/misspelled',
+      'spelling/repeated-word',
+      'terms/glossary',
+    ]);
+  });
+
+  it('reports exactly the full check’s problems of those rules, ids included', () => {
+    const full = run();
+    const live = run(PAGE, { rules: LIVE });
+    expect(live.map((p) => p.rule)).toEqual(['spelling/repeated-word', 'spelling/misspelled', 'terms/glossary']);
+    expect(live).toEqual(full.filter((p) => LIVE.has(p.rule)));
+    expect(run(PAGE, { rules: new Set(['structure/heading-skip'] as const) }).map((p) => p.rule)).toEqual(['structure/heading-skip']);
+    expect(run(PAGE, { rules: new Set() })).toEqual([]);
+  });
+
+  it('property: for any text, the live rules give the full check filtered to them', () => {
+    fc.assert(
+      fc.property(
+        fc.array(piece, { maxLength: 16 }).map((a) => a.join('')),
+        (text) => {
+          expect(run(text, { rules: LIVE })).toEqual(run(text).filter((p) => LIVE.has(p.rule)));
+        },
+      ),
+      { numRuns: 150 },
+    );
+  });
+
+  it('settings still apply: a rule turned off stays off, front matter cannot add a rule outside the set', () => {
+    const off = run(PAGE, {
+      rules: LIVE,
+      config: JSON.stringify({ terminology: [{ use: 'GitHub', avoid: ['Github'] }], rules: { 'spelling/repeated-word': 'off' } }),
+    });
+    expect(off.map((p) => p.rule)).toEqual(['spelling/misspelled', 'terms/glossary']);
+    const fm = run(PAGE.replace('title: Deploy guide', 'title: Deploy guide\nchecks:\n  rules:\n    structure/heading-skip: error'), { rules: LIVE });
+    expect(fm.some((p) => p.category === 'structure')).toBe(false);
   });
 });
 

@@ -499,6 +499,18 @@ describe('Read mode selection → Markdown range (FR-AI-44)', () => {
       expect(readSelectionIn(article2)?.shown).toBe('it:\nx2\nthe x');
     });
 
+    it('a MathJax formula (F26: KaTeX rejects it) shows its MathML text, without the TeX, and is placed whole', async () => {
+      const page = 'Boxed $\\bbox[2px]{y}$ here.\n';
+      const article = await renderMath(page);
+      const formula = article.querySelector('.ge-math')!;
+      expect(formula.querySelector('.ge-mathjax svg')).not.toBeNull();
+      const here = textIn(article, 'here');
+      const range = selectRange(formula, 0, here.node, here.offset + 'here'.length);
+      expect(readSelectionIn(article)?.shown).toBe('y here');
+      const r = sourceRangeOf(range, page)!;
+      expect(page.slice(r.from, r.to)).toBe('$\\bbox[2px]{y}$ here');
+    });
+
     it('a short word right after or before an inline formula: just that word', async () => {
       for (const [page, shownAround, mdAround, word] of [
         ['The energy $E$ is low.\n', ' is low', '$ is low', 'is'],

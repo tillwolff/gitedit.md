@@ -269,6 +269,18 @@ export interface HostApi extends PingApi {
     signal?: AbortSignal,
   ): Promise<ExternalLinkCheck[]>;
 
+  // --- assets (v12) -----------------------------------------------------------------------------------------------
+  /**
+   * (v12) "Download into repo" for an image a page shows by web address (F15, FR-ASSET-01): one `GET` of an `http(s)`
+   * URL (no user info, at most 8192 characters) without cookies or credentials, following at most 10 redirects. Public
+   * internet addresses only, like {@link HostApi.checkExternalLinks}: the address and every redirect target are checked
+   * before they are requested (`PERMISSION_DENIED` for this computer or a private network). The bytes must be an image
+   * (PNG, JPEG, GIF, WebP, AVIF, SVG, BMP or ICO; `INVALID_ARGUMENT` otherwise or beyond 25 MB); `mime` comes from
+   * the bytes, `fileName` from the address (`logo.png`). `NETWORK` (offline, no answer, an HTTP error), `TIMEOUT`
+   * (one minute in all), `CANCELLED`. The renderer stores the bytes as an asset itself (`insertAsset`).
+   */
+  downloadImage(url: string, signal?: AbortSignal): Promise<DownloadedImageWire>;
+
   // --- AI (v5; FR-AI-08 to FR-AI-43, D-34) -----------------------------------------------------------------------
   /**
    * One streamed model request with the API key main handed over ({@link HostMainApi.aiUseKey}); the key never
@@ -331,14 +343,14 @@ export interface HostApi extends PingApi {
 
 /** (v5) Structural copies of `@gitedit/ai`'s provider types (this package does not depend on it); (v6) four providers (D-42). */
 export interface AiProviderConfigWire {
-  readonly kind: 'anthropic' | 'openai' | 'copilot' | 'codex';
+  readonly kind: 'anthropic' | 'openai' | 'copilot' | 'codex' | 'claude';
   readonly endpoint: string | null;
   readonly model: string;
 }
 /** (v6) Providers with an API key, and GitHub Copilot's token, which the user can enter instead of signing in (D-42). */
 export type AiKeyProviderWire = 'anthropic' | 'openai' | 'copilot';
 /** (v6) Providers with the user's account (D-42). */
-export type AiAccountProviderWire = 'copilot' | 'codex';
+export type AiAccountProviderWire = 'copilot' | 'codex' | 'claude';
 /** (v6) The app's `AiAccountView`. */
 export interface AiAccountWire {
   readonly status: 'unavailable' | 'signed-out' | 'signing-in' | 'signed-in';
@@ -426,6 +438,15 @@ export interface DictionaryState {
   readonly bundled: boolean;
   /** Download size (both files) from the catalogue. */
   readonly bytes: number;
+}
+
+/** An image fetched by {@link HostApi.downloadImage} (v12). */
+export interface DownloadedImageWire {
+  readonly bytes: Bytes;
+  readonly mime: string;
+  readonly fileName: string;
+  /** Where the image came from in the end (after redirects). */
+  readonly url: string;
 }
 
 /** Result of checking one external URL ({@link HostApi.checkExternalLinks}); the shape of `@gitedit/checks`' `ExternalLinkResult`. */
@@ -585,6 +606,6 @@ export interface HostMainPortMessage {
 }
 
 /** Version of this contract; bumped on additive changes (see the README, "HostApi changes"). */
-export const HOST_API_VERSION = 11;
+export const HOST_API_VERSION = 12;
 
 export type { AccountStatus };

@@ -1,5 +1,6 @@
 import { comparePathKey, Emitter, GitEditError, ValueStore, type AppDataStore, type FsCaps, type Observable, type RepoId, type Task } from '@gitedit/platform';
 import type { GitCapabilities, RepoLocation } from '@gitedit/git';
+import { trimTrailing } from '@gitedit/text';
 import { applyTreePatch, type ResolvedConfig, type TreeSnapshot } from '@gitedit/workspace';
 import type { RemoteApi } from '@gitedit/rpc';
 import { createHostAppData } from '../../workers/hostPorts';
@@ -141,6 +142,8 @@ export const DEFAULT_SETTINGS: UserSettings = Object.freeze({
   chatWidth: 380,
   fontScale: 100,
   spellcheck: { enabled: true, languages: ['en-US'] },
+  grammar: { enabled: false },
+  checksWhileTyping: false,
   remoteImages: 'load',
   diagramImagePage: 'first',
   diagramEditorPreload: true,
@@ -458,7 +461,7 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
 
 /** Home-abbreviated display path. Without a known home folder, the usual user-folder prefixes are abbreviated. */
 export function abbreviatePath(absPath: string, home: string | null): string {
-  const norm = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '');
+  const norm = (s: string) => trimTrailing(s.replace(/\\/g, '/'), '/');
   const p = norm(absPath);
   let h = home ? norm(home) : null;
   if (!h) {

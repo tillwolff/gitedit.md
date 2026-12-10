@@ -1,18 +1,20 @@
 # @gitedit/render
 
 The rendering pipeline: mdast -> hast -> sanitized per-block HTML with a block cache, GitHub sanitize schema,
-syntax highlighting (Shiki), math (KaTeX) and Mermaid in a cross-origin sandbox iframe (D-09, D-16). Read mode,
-the Source split preview, rendered diffs and time travel all use it. **Status: implemented** (pipeline, DOM commit,
-Mermaid host + sandbox page, diagram zoom, styles); export (FR-MD-13) is not started.
+syntax highlighting (Shiki), math (KaTeX, MathJax for what KaTeX rejects) and Mermaid in a cross-origin sandbox
+iframe (D-09, D-16). Read mode, the Source split preview, rendered diffs and time travel all use it. **Status:
+implemented** (pipeline, DOM commit, Mermaid host + sandbox page, diagram zoom, styles, print and export (FR-MD-13),
+MathJax fallback).
 
 ## Entry points
 
 | Entry | Realm | What it holds |
 | --- | --- | --- |
 | `.` | markdown worker (DOM-free) | `createPageRenderer` (render, renderFragment, clearCache, prewarm, stats), `createShikiHighlighter`, `createKatexRenderer`, `GITHUB_SANITIZE_SCHEMA`, `GFM_TAGFILTER`, `tagfilter`, Mermaid config/theme/protocol/error normalization (`mermaidConfig`, `MERMAID_VERSION`, `normalizeMermaidError`, `describeMermaid`), link/asset helpers (`defaultClassifyLink`, `gitEditAssetUrl`, `normalizeUri`), `frontMatterView`, `replaceEmoji`, git's conflict regions (`shownConflicts`, `parseAroundConflicts`, `conflictHtml`, `insideConflict`, `CONFLICT_NOTES`, `CONFLICT_LABELS`; for fixture renderers), types |
-| `./dom` | renderer main thread | `commitBlocks` (keyed per-block commit, links, Copy, anchors, Mermaid figures, images from other websites), `htmlPolicy` (the one `gitedit-html` Trusted Types policy), `createMermaidHost`, `attachDiagramZoom`, `mountMermaidFigure`, `findAnchorTarget`, `purifySvg`/`purifyToFragment` (DOMPurify second pass), `RemoteImageGate` + `holdRemoteImages`/`applyRemoteImages`/`placeLoadAll`/`remoteImageKey` (click-to-load, Q-28) |
+| `./dom` | renderer main thread | `commitBlocks` (keyed per-block commit, links, Copy, anchors, Mermaid figures, images from other websites), `htmlPolicy` (the one `gitedit-html` Trusted Types policy), `createMermaidHost`, `attachDiagramZoom`, `mountMermaidFigure`, `findAnchorTarget`, `purifySvg`/`purifyToFragment` (DOMPurify second pass), `RemoteImageGate` + `holdRemoteImages`/`applyRemoteImages`/`placeLoadAll`/`remoteImageKey` (click-to-load, Q-28), `buildExportDocument` + `exportCss`/`exportCssFonts` (print and export, FR-MD-13) |
 | `./conflicts` | editor (DOM-free module) | git's conflict regions alone (`conflictHast`, `conflictHtml`, `regionOfText`, `CONFLICT_NOTES`, `CONFLICT_LABELS`): Edit's conflict block builds its DOM from them without the pipeline |
 | `./sandbox` | `gitedit-render://mermaid/` iframe | `startMermaidSandbox` (Mermaid 11.17.2, `securityLevel: 'strict'`, DOMPurify, errors as `{ line, column, message }`) |
+| `./export.css` | renderer (inlined into exports) | what an exported page adds to `styles.css`: the reading column, the folder's table of contents, paper rules (each page on a new sheet, nothing split or scrolled) |
 | `./styles.css` | renderer | rendered-page styles (Main.md §2.4, Source.md §2.5 `.ge-markdown--preview`, PipelineDiagram.md), KaTeX CSS; light/dark through the `@gitedit/ui` tokens |
 | `./vite.sandbox.config` | build (Node) | `sandboxViteConfig({ outDir, appOrigins })` for the sandbox page build |
 
@@ -45,8 +47,20 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   on the page. `mono` (the board's monochrome highlighting; colour only for `diff` blocks) and `github` (Shiki's
   `github-light` / `github-dark` as literal colours, `color: light-dark(...)` + `--shiki-light/dark`) via
   `createShikiHighlighter({ palette })`.
-- **Math**: KaTeX 0.18, `trust: false`, `maxExpand: 1000`, HTML + MathML; invalid TeX renders inline in the error
-  colour and adds a `math-syntax` diagnostic with the page line. GitHub's delimiter rules come from
+- **Math**: KaTeX 0.19, `trust: false`, `maxExpand: 1000`, HTML + MathML. A formula KaTeX rejects is tried with
+  **MathJax 4** (`mathjax.ts`, F26; GitHub renders math with MathJax), loaded on first use only
+  (`MathRenderer.renderFallback`, memoized): SVG with the glyph paths inline (`fontCache: 'none'`, sized in em like
+  KaTeX) plus MathML with the TeX as annotation for screen readers (`.ge-mathjax__mathml`), on MathJax's lite DOM
+  adaptor (no DOM in the worker). The font's extra glyph ranges are static dynamic imports, so they are chunks of the
+  bundle and nothing else can be loaded. Safety like `trust: false`: no `html`, `action`, `require`, `autoload`,
+  `setoptions` or `texhtml` package (no `\href`, `\class`, `\style`, `\require`, raw HTML), `maxMacros: 1000`, a size
+  limit, and the markup is written from allow lists (known SVG/MathML elements and presentation attributes only; no
+  `id`, `class`, link or event handler; styles cut to layout properties; no value with `url(`), and the picture is
+  clipped half an em around its box with no pointer events, so a formula cannot draw over the page. Each formula gets
+  its own TeX input (labels and `\newcommand`s do not carry over); rules are drawn in the text colour like KaTeX's;
+  only MathJax's verdicts are memoized (a chunk that failed to load is tried again). Invalid TeX (both
+  rejected) renders inline in the error colour with KaTeX's message and adds a `math-syntax` diagnostic with the page
+  line. GitHub's delimiter rules come from
   `@gitedit/markdown`. Every formula, inline ones too, carries the `data-src` offsets of its `$...$` / `$$...$$`
   source (Read places a selection in a formula by them).
 - **Links**: `RenderHooks.classifyLink(fromPage, href)` gets the rendered (`normalizeUri`) href; `#x` is always
@@ -114,6 +128,38 @@ syntax errors inline as "Line N: message" (page line). The theme follows the con
 `htmlPolicy()` creates `gitedit-html` once (kept on `globalThis` for HMR); `@gitedit/app`'s `trustedHtml()` delegates
 to it. DOMPurify is given this policy (`TRUSTED_TYPES_POLICY`) so it never creates its own.
 
+## Print and export (FR-MD-13)
+
+```ts
+import { buildExportDocument, exportCss } from '@gitedit/render/dom';
+const doc = await buildExportDocument({ title, pages: [{ path, title, blocks }], css: exportCss(appCss, fonts), hooks });
+// doc.html: '<!DOCTYPE html>…', doc.remoteImages: whether a picture from another website stayed in it
+```
+
+One self-contained HTML file of rendered pages, with no script and nothing that loads from elsewhere: it is what the
+app saves as HTML, and what the desktop prints and turns into a PDF (`apps/desktop/src/main/documents.ts`).
+
+- Built in an inert document (`createHTMLDocument`), so nothing is requested while it is put together; blocks enter it
+  as in the DOM commit (a template through `htmlPolicy()`, DOMPurify for raw HTML, `holdRemoteImages`).
+- App chrome goes: heading permalinks, Copy buttons, the diagram toolbar and caption, source offsets.
+- Repository pictures become `data:` URLs (`hooks.image`; unreadable ones show their alt text). A picture from another
+  website stays one only where `hooks.remoteImage` says so (the app: as Read mode shows the page with the "Images from
+  other websites" setting) and only over `https:`; else it becomes a link to it ("Logo (image from cdn.example)").
+- Mermaid: the SVG from `hooks.mermaid` (light theme), sanitized again by `purifySvg`, in a declarative shadow root
+  (`<template shadowrootmode="open">`) so its `<style>` stays inside; a diagram that fails shows its source and the
+  error.
+- Links: between exported pages they point at the page (`#page-2`) or the heading inside the file; anchors resolve to
+  their real ids; links to pages, files and anchors outside the export keep their text without a link
+  (`.ge-export-unlinked`). With more than one page, a table of contents comes first and every id is prefixed per
+  page (`p2-…`).
+- `<meta>` CSP: `default-src 'none'`, inline styles, `data:` images and fonts (plus the origins of the `https:`
+  images that stayed, `exportCsp(origins)`).
+- `exportCss(css, fonts)`: `light-dark()` resolved to the light value, `@import`s and other `url()`s dropped, the
+  `@font-face` rules whose WOFF2 fonts are given embedded (KaTeX's, fetched by the app only when a page has a formula)
+  and the others left out. It reads the stylesheet in one pass, without regular expressions that could backtrack.
+  Geist is not embedded (it would add about 100 KB to every file): body text uses Geist where it is installed, else
+  the system font.
+
 ## Mermaid sandbox: what the desktop main process must serve
 
 1. Build: `await build(sandboxViteConfig({ outDir: resolve(root, 'dist/render-sandbox') }))` in
@@ -137,7 +183,8 @@ to it. DOMPurify is given this policy (`TRUSTED_TYPES_POLICY`) so it never creat
 ## Layering
 
 - Root entry: DOM-free (markdown worker). Depends on `@gitedit/markdown`, `@gitedit/text`, `@gitedit/platform`,
-  unified/hast packages, `shiki`, `katex`, `gemoji`, `github-slugger`.
+  unified/hast packages, `shiki`, `katex`, `@mathjax/src` and `@mathjax/mathjax-newcm-font` (lazy chunk), `gemoji`,
+  `github-slugger`.
 - `./dom` uses the DOM, `dompurify` and `@panzoom/panzoom` (imported from its ES build path and typed by a cast: its `main` is UMD under
   `"type": "module"`); no `react`.
 - Mermaid (pinned 11.17.2, GitHub's version, Q-30) only runs inside the sandbox page.
@@ -149,7 +196,7 @@ line numbers, theme, zoom/pan/full screen), FR-MD-05 (math), FR-MD-06 (highlight
 classification and clicks), FR-MD-08 (relative images incl. `.drawio.svg`/`.drawio.png`), FR-MD-09 (sanitizing),
 FR-MD-10 (outline, anchor scrolling), FR-MD-11 (unknown syntax literal), FR-MD-12 (extensions), NFR-03, NFR-07,
 NFR-08 and Q-28 (images from other websites: click to load); FR-GIT-03 / FR-GIT-07 (a page holding git's markers).
-Later: FR-MD-13 (export). Design: design-specs/Main.md, PipelineDiagram.md, Source.md §2.5.
+FR-MD-13 (print and export). Design: design-specs/Main.md, PipelineDiagram.md, Source.md §2.5.
 
 ## Performance (NFR-03)
 
@@ -177,27 +224,39 @@ markdown worker starts. In Chromium (browser check) the Main board page renders 
 - [x] `Rendered.tsx` (app owner): `commitBlocks` + one `createMermaidHost` per window (`services/real/pages.ts`)
 - [x] Desktop (desktop owner): the sandbox built with `sandboxViteConfig` (`apps/desktop/scripts/build.mjs`) and served
       by `handleRenderProtocol`
-- [ ] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5), plain `.drawio` viewer, export (FR-MD-13)
+- [x] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5, F26): `mathjax.ts`, Read, the preview,
+      rendered diffs and the editor's formulas (the app's editor host renders them in the background)
+- [x] Plain `.drawio` viewer: in the app (the diagram viewer screen and the page previews over `@gitedit/drawio`'s
+      `DrawioRenderer`), not in this package
+- [x] Print and export (FR-MD-13): `buildExportDocument` (one self-contained HTML file of one page or a folder), the
+      app's menu items and the desktop's Save dialog, PDF and print in main
 - [x] Remote-image privacy setting (Q-28): `data-remote-src` in the pipeline, `RemoteImageGate` in the DOM commit
 - [x] git's conflict regions shown as their lines in Read and the split preview (FR-GIT-03, FR-GIT-07; `conflicts.ts`)
 - [x] Leftover marker lines of a file git reports as conflicted (`RenderRequest.conflicted`), and the region markup for
       Edit (`./conflicts`: `conflictHast`, `regionOfText`; FR-GIT-03, FR-GIT-07)
-- [ ] A network-level backstop for "Click to load" on desktop (today the renderer CSP allows `https:` images; the DOM
-      commit is what holds them back)
+- [x] A network-level backstop for "Click to load" on desktop (B7): main's request filter lets an `https:` image of
+      the app through only from a host the user loaded an image from (`@gitedit/platform-electron/main`
+      `createRemoteImageBackstop`); the gate is asked before the DOM commit's own memory, so it hears of every image
+      that loads
 
 ## Tests
 
-`pnpm vitest run --project render` (Node; `dom.test.ts` and `sandbox.test.ts` run in jsdom): sanitizer XSS vectors,
+`pnpm vitest run --project render` (Node; `dom.test.ts`, `sandbox.test.ts` and `export.test.ts` run in jsdom): sanitizer XSS vectors,
 GitHub parity on the prototype fixtures (`test/fixtures/github*.html` are GitHub's real output), git's conflict regions
 (`conflicts.test.ts`: lines and offsets, the page around them as without them, lists, fences and raw HTML a region
 cuts, examples in code, front matter, diff3, empty versions, lone markers, escaping, cache), math and errors,
-Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
+the MathJax fallback (`mathjax.test.ts`: what KaTeX rejects renders, both rejecting keeps KaTeX's error, font
+ranges from the bundle only, no links/classes/styles/remote URLs in the output, macro and size limits, no state between
+formulas, the allow-list writer; `math-fallback.test.ts`: what is memoized), Shiki lazy grammars, alerts/emoji/anchors/footnotes, links and assets, cache behaviour, the NFR-03 benchmark, Mermaid
 error normalization and the sandbox protocol, DOM commit, zoom, Trusted Types policy, images from other websites (no
 remote `src`/`srcset` in pipeline output for Markdown, raw HTML, pictures and linked images; the DOM commit holds
 back remote URLs in any HTML, placeholders, pressing one / "Load all", gates switching both ways, URL classification,
 gate keys as the browser resolves them (non-ASCII, spaces, entities, `https:host`), picture sources and `srcset`s on
 another host staying held), and no remote URL in Mermaid SVG or its CSS (`themeCSS`, `@import`, `image-set()`,
-escaped `url(`, `style` and presentation attributes, `<image>` / `<feImage>` / `<use>` hrefs) in both sanitizers.
+escaped `url(`, `style` and presentation attributes, `<image>` / `<feImage>` / `<use>` hrefs) in both sanitizers;
+print and export (`export.test.ts`: no script or app URL in the file, pictures inline, images from other websites as
+links or kept, diagrams in a shadow root or as source and error, links inside the file and unlinked ones, a folder's
+contents and per-page ids, `light-dark()` and fonts in the CSS).
 
 Browser check (Chromium via Playwright, CSP with Trusted Types enforced, sandbox on a second origin):
 `node packages/render/test/browser/check.mjs [outDir]` writes screenshots and `report.json`.

@@ -258,6 +258,10 @@ test('rename a page file: preview, links rewritten on disk, undo restores everyt
   expect(readFileSync(join(l.repo, 'docs/guides/local-development.md'), 'utf8')).toContain('[Testing](testing-guide.md)');
   await undo.click();
   await eventually(() => expect(l.git('status', '--porcelain')).toBe(''));
+  // The app has taken the undo in too: the tree shows the page at its old name again. Regression: the next test opened
+  // Move for the renamed node, which the tree dropped right then (the disk was already back).
+  await expect(win.getByRole('treeitem', { name: 'testing.md' })).toBeVisible({ timeout: 15_000 });
+  await expect(win.getByRole('treeitem', { name: 'testing-guide.md' })).toHaveCount(0);
   await win.getByRole('button', { name: 'Show page titles' }).click();
 });
 
@@ -277,6 +281,8 @@ test('move a page to another folder from the tree menu: links rewritten, undo', 
   expect(readFileSync(join(l.repo, 'docs/guides/deploy.md'), 'utf8')).toContain('(../runbooks/testing.md#smoke-tests)');
   await win.getByRole('button', { name: 'Undo', exact: true }).first().click();
   await eventually(() => expect(l.git('status', '--porcelain')).toBe(''));
-  await expect(win.getByRole('treeitem', { name: 'Testing' })).toBeVisible();
+  // Back in guides in the tree too (the moved row is titled Testing as well), so a later test starts from there.
+  await expect(win.locator('[data-node-id="docs/guides/testing.md"]')).toBeVisible({ timeout: 15_000 });
+  await expect(win.locator('[data-node-id="docs/runbooks/testing.md"]')).toHaveCount(0);
   expect(unexpectedErrors(l.errors)).toEqual([]);
 });

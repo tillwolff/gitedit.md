@@ -443,6 +443,39 @@ describe('openWorkspace over in-memory ports (IMPLEMENTATION 4 "Open a repositor
   });
 });
 
+describe('an open page whose own write is taken back and then put back (FR-REPO-09, D-36)', () => {
+  it('reports the bytes of its own write when they come back after the disk moved past them, also after an overflow', async () => {
+    // Regression (Windows, merge-services "puts the set-aside work back"): the page wrote its edit, a stash push took it
+    // out, and the watcher reported that only as a rescan naming no paths (an overflow). The open-file check saw the
+    // change, but the write's echo entry stayed for its 5 s, so the stash put back within that time, the same bytes,
+    // was taken for the write's echo: the page never learned that its edit was back.
+    const PATH = 'docs/guides/local-development.md';
+    const { fs, git } = await boardRepo({ changes: false });
+    const watcher = createMemoryWatcher(); // events only as the test sends them
+    const ws = await openWorkspace({ repoId: 'r1', fs, git, watcher, appData: createMemoryAppData() }, { overrides: {}, watch: { debounceMs: 10 } });
+    await ws.idle();
+    const reactions: OpenFileReaction[] = [];
+    ws.openFileReactions.subscribe((r) => reactions.push(r));
+    const before = await ws.readFile(PATH);
+    const edited = `${before.text}\nMy edit.\n`;
+    const written = await ws.saveFile(PATH, edited, { encoding: before.encoding, expectOid: before.oid });
+    let state = { oid: written.oid };
+    ws.trackOpenFile(PATH, () => state);
+    // Set aside: the file is as before; the watcher lost the events.
+    fs.writeText(PATH, before.text);
+    watcher.emit([{ type: 'overflow' }]);
+    await settle(ws);
+    expect(reactions).toEqual([{ kind: 'changed', path: PATH, diskOid: before.oid }]);
+    state = { oid: before.oid };
+    // Put back within the write's 5 s: its bytes again.
+    fs.writeText(PATH, edited);
+    watcher.emit([{ type: 'update', path: PATH }]);
+    await settle(ws);
+    expect(reactions.at(-1)).toEqual({ kind: 'changed', path: PATH, diskOid: written.oid });
+    ws.dispose();
+  });
+});
+
 /**
  * D-36 writes every 0.5-2 s while the user types. Regressions of the slow-disk audit: what a write costs after it
  * landed (no git status or tree rebuild when nothing in the tree changed, refreshes coalesced), echoes of writes and

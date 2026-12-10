@@ -64,6 +64,11 @@ export interface ChecksConfig {
   };
   readonly frontMatter: { readonly required: readonly string[] };
   readonly externalLinks: { readonly ignoreDomains: readonly string[]; readonly cacheHours: number; readonly timeoutSeconds: number };
+  /**
+   * The summary before a commit (F32, Q-49, D-55). `block`: rule keys (ids, id prefixes such as `safety`, or
+   * categories) whose problems stop a commit of the pages they are on; empty (the default): the summary only warns.
+   */
+  readonly commit: { readonly block: readonly string[] };
 }
 
 export interface ConfigDiagnostic {
@@ -96,6 +101,7 @@ export const DEFAULT_CHECKS_CONFIG: ChecksConfig = deepFreeze({
   spelling: { ignoreAllCaps: true, ignoreIdentifiers: true, frontMatterKeys: ['title', 'description', 'summary'] },
   frontMatter: { required: [] },
   externalLinks: { ignoreDomains: ['localhost', '127.0.0.1', 'example.com', 'example.org', 'example.net'], cacheHours: 24, timeoutSeconds: 10 },
+  commit: { block: [] },
 });
 
 const RULE_IDS: ReadonlySet<string> = new Set(RULES.map((r) => r.id));
@@ -241,7 +247,12 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
     report(r, 'error', '', 'Expected an object ({ … }) at the top level; using the defaults.', root.from);
     return { config: deepFreeze(base), diagnostics };
   }
-  unknownKeys(r, root, ['$schema', 'version', 'language', 'rules', 'ignore', 'overrides', 'terminology', 'spelling', 'frontMatter', 'externalLinks'], []);
+  unknownKeys(
+    r,
+    root,
+    ['$schema', 'version', 'language', 'rules', 'ignore', 'overrides', 'terminology', 'spelling', 'frontMatter', 'externalLinks', 'commit'],
+    [],
+  );
 
   const version = lastMember(root, 'version')?.value;
   if (version && !(version.type === 'number' && version.value === 1))
@@ -342,7 +353,25 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
     };
   }
 
-  const config: ChecksConfig = { version: 1, exists: true, language, rules, ignore, overrides, terminology, spelling, frontMatter, externalLinks };
+  let commit = DEFAULT_CHECKS_CONFIG.commit;
+  const cm = lastMember(root, 'commit')?.value;
+  if (cm && cm.type !== 'object') report(r, 'warning', '/commit', 'Expected an object; using the defaults.', cm.from);
+  else if (cm) {
+    unknownKeys(r, cm, ['block'], ['commit']);
+    const node = lastMember(cm, 'block')?.value;
+    const items = node?.type === 'array' ? (node.items ?? []) : node?.type === 'string' ? [node] : [];
+    if (node && items.length === 0 && node.type !== 'array') report(r, 'warning', '/commit/block', 'Expected a list of rules; using the default.', node.from);
+    const block: string[] = [];
+    items.forEach((item, i) => {
+      const pointer = node?.type === 'array' ? `/commit/block/${i}` : '/commit/block';
+      if (item.type !== 'string') report(r, 'warning', pointer, 'Expected a rule, such as "safety"; this entry is ignored.', item.from);
+      else if (!isRuleKey(item.value as string)) report(r, 'warning', pointer, `Unknown rule “${item.value as string}”; it is ignored.`, item.from);
+      else if (!block.includes(item.value as string)) block.push(item.value as string);
+    });
+    commit = { block };
+  }
+
+  const config: ChecksConfig = { version: 1, exists: true, language, rules, ignore, overrides, terminology, spelling, frontMatter, externalLinks, commit };
   return { config: deepFreeze(config), diagnostics };
 }
 
@@ -420,6 +449,17 @@ export function effectiveSeverity(config: ChecksConfig, rule: RuleId, page: RelP
     if (s) return s;
   }
   return lookup(config.rules, rule, info.category) ?? info.severity;
+}
+
+/** Whether a `rules`-style key (rule id, id prefix such as `safety`, or category) covers `rule`. */
+export function ruleMatchesKey(rule: RuleId, key: string): boolean {
+  if (rule === key || prefixOf(rule) === key) return true;
+  return RULE_IDS.has(rule) && ruleInfo(rule).category === key;
+}
+
+/** Whether a problem of `rule` stops a commit of its page (`commit.block` in `.gitedit/checks.json`; F32, D-55). */
+export function blocksCommit(config: Pick<ChecksConfig, 'commit'>, rule: RuleId): boolean {
+  return config.commit.block.some((key) => ruleMatchesKey(rule, key));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -664,6 +704,41 @@ export function addRuleOverride(text: string | null, page: RelPath, rule: RuleId
     if (effectiveSeverity(parseChecksConfig(out).config, rule, page) === 'off') return out;
   }
   return applyEdits(text, itemEdits(text, overrides.value, entry, unit));
+}
+
+/**
+ * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `commit.block` in `.gitedit/checks.json` set to
+ * `keys` (`["safety"]` to stop commits, `[]` to only warn). The list replaces the old value in place; a missing
+ * `commit` object or `block` key is added. Clearing a list the file does not have changes nothing (a missing file
+ * stays missing: `null`). Throws `CONFIG_INVALID` for files it cannot edit.
+ */
+export function setCommitBlock(text: string | null, keys: readonly string[]): string | null {
+  for (const key of keys) if (!isRuleKey(key)) throw new GitEditError('INVALID_ARGUMENT', `Unknown rule "${key}".`, { details: { rule: key } });
+  const list = [...new Set(keys)];
+  if (text === null || text.trim() === '') return list.length === 0 ? text : newFile({ version: 1, commit: { block: list } });
+  const root = parseForWrite(text);
+  const unit = indentUnit(text, root);
+  const commit = lastMember(root, 'commit');
+  let edits: TextEdit[];
+  if (!commit) {
+    if (list.length === 0) return text;
+    edits = memberEdits(text, root, 'commit', { block: list }, unit);
+  } else if (commit.value.type !== 'object') {
+    edits = [{ from: commit.value.from, to: commit.value.to, insert: renderJson({ block: list }, lineIndent(text, commit.keyFrom), unit) }];
+  } else {
+    const block = lastMember(commit.value, 'block');
+    if (!block) {
+      if (list.length === 0) return text;
+      edits = memberEdits(text, commit.value, 'block', list, unit);
+    } else {
+      const old = block.value;
+      const same =
+        old.type === 'array' && (old.items ?? []).length === list.length && (old.items ?? []).every((it, i) => it.type === 'string' && it.value === list[i]);
+      if (same) return text;
+      edits = [{ from: old.from, to: old.to, insert: renderCompact(list) }];
+    }
+  }
+  return applyEdits(text, edits);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

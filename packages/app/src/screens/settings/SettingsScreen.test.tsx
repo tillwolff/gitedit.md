@@ -268,6 +268,28 @@ describe('Settings: Spelling', () => {
     expect(screen.getByRole('button', { name: 'Edit words…' })).toBeTruthy();
   });
 
+  it('turns grammar on and off (off by default)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: spelling });
+    expect(settingsOf(s).grammar).toEqual({ enabled: false });
+    expect(screen.getByText(/English pages only/)).toBeTruthy();
+    await user.click(toggle('Check grammar and style'));
+    expect(settingsOf(s).grammar).toEqual({ enabled: true });
+    await user.click(toggle('Check grammar and style'));
+    expect(settingsOf(s).grammar).toEqual({ enabled: false });
+  });
+
+  it('turns the checks while typing on and off (off by default)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: spelling });
+    expect(settingsOf(s).checksWhileTyping).toBe(false);
+    expect(screen.getByText(/a moment after you stop typing/)).toBeTruthy();
+    await user.click(toggle('Check while typing'));
+    expect(settingsOf(s).checksWhileTyping).toBe(true);
+    await user.click(toggle('Check while typing'));
+    expect(settingsOf(s).checksWhileTyping).toBe(false);
+  });
+
   it('shows the languages as chips by name and removes one', async () => {
     const user = userEvent.setup();
     const s = mount({ route: spelling });
@@ -522,8 +544,33 @@ describe('Settings: Checks', () => {
     await user.click(sw);
     expect(s.checks.externalLinks.get()).toBe(true);
     await waitFor(() => expect(toggle('Check links to other websites').checked).toBe(true));
-    expect(screen.getAllByText('Shared in the repository')).toHaveLength(2);
+    expect(screen.getAllByText('Shared in the repository')).toHaveLength(3);
     expect(screen.getByText('This computer')).toBeTruthy();
+  });
+
+  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (F32, D-55)', async () => {
+    const user = userEvent.setup();
+    const s = mount({ route: { screen: 'settings', section: 'checks' }, mock: { startWithRepository: true } });
+    const name = 'Stop commits with a possible secret';
+    await waitFor(() => expect(toggle(name).disabled).toBe(false));
+    expect(toggle(name).checked).toBe(false);
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(true));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: ['safety'] } });
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(false));
+    expect(JSON.parse(s.mock.repoFile('.gitedit/checks.json')!)).toEqual({ version: 1, commit: { block: [] } });
+
+    // A list of the repository's own: the switch follows secrets only and leaves the other rules in it.
+    s.mock.writeRepoFile('.gitedit/checks.json', '{ "commit": { "block": ["link/broken-internal"] } }\n');
+    await waitFor(() => expect(s.checks.files.get()?.config.commitBlock).toEqual(['link/broken-internal']));
+    expect(toggle(name).checked).toBe(false);
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(true));
+    expect(s.mock.repoFile('.gitedit/checks.json')).toBe('{ "commit": { "block": ["link/broken-internal", "safety"] } }\n');
+    await user.click(toggle(name));
+    await waitFor(() => expect(toggle(name).checked).toBe(false));
+    expect(s.mock.repoFile('.gitedit/checks.json')).toBe('{ "commit": { "block": ["link/broken-internal"] } }\n');
   });
 
   const checksRoute: Route = { screen: 'settings', section: 'checks' };
@@ -987,12 +1034,14 @@ describe('Settings: Accounts', () => {
     expect(screen.getByText('Not signed in. Sign in to push and open pull requests without typing a password.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Sign in to GitHub' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
-    // The mock has no browser sign-in: the dialog offers a token.
+    // The browser sign-in shows its code (F3); the user takes a token instead.
+    expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');
     await user.type(token, 'ghp_test');
     await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(s.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller' });
+    expect(s.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
     expect(screen.getByText('Signed in as maria-keller. GitEdit uses this account to push and to open pull requests.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Sign out…' })).toBeTruthy();
   });

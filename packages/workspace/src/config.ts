@@ -60,6 +60,15 @@ export interface RepoConfig {
   readonly diagrams: {
     readonly defaultFormat: DiagramFormat;
     readonly exportPage: number;
+    /** Images of `.drawio.svg` / `.drawio.png` without a background, not even the page's own colour (FR-DIO-09). */
+    readonly transparent: boolean;
+    /**
+     * Colours of `.drawio.svg` images (FR-DIO-09, Q-36): `light`, `dark`, or `auto` (draw.io's adaptive colours, which
+     * follow the reader's colour scheme, e.g. GitHub's dark mode). Never follows the app's theme. PNGs are always light.
+     */
+    readonly svgTheme: 'light' | 'dark' | 'auto';
+    /** Empty space around the drawing in images, in px (FR-DIO-09). */
+    readonly border: number;
   };
   readonly markdown: {
     readonly bullet: '-' | '*' | '+';
@@ -106,7 +115,7 @@ export const DEFAULT_REPO_CONFIG: RepoConfig = deepFreeze({
     maxImageWidth: 2000,
     warnSizeKB: 1024,
   },
-  diagrams: { defaultFormat: 'drawio.png', exportPage: 0 },
+  diagrams: { defaultFormat: 'drawio.png', exportPage: 0, transparent: false, svgTheme: 'light', border: 0 },
   markdown: { bullet: '-', emphasis: '_', strong: '**', headingStyle: 'atx', lineWrap: 'preserve', frontMatterSchema: '.gitedit/frontmatter.schema.json' },
   git: { protectedBranches: ['main'], branchPrefix: 'docs/', commitTemplate: 'docs: {summary}', pullStrategy: 'rebase' },
   ai: { llmsTxt: { enabled: true, path: 'llms.txt', full: false } },
@@ -292,6 +301,8 @@ const CHECKS: Readonly<Record<string, Check>> = {
   '/assets/warnSizeKB': nonNegativeInt,
   '/diagrams/defaultFormat': oneOf('drawio', 'drawio.svg', 'drawio.png'),
   '/diagrams/exportPage': nonNegativeInt,
+  '/diagrams/svgTheme': oneOf('light', 'dark', 'auto'),
+  '/diagrams/border': nonNegativeInt,
   '/markdown/bullet': oneOf('-', '*', '+'),
   '/markdown/emphasis': oneOf('_', '*'),
   '/markdown/strong': oneOf('**', '__'),

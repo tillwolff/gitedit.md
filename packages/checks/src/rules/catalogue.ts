@@ -1,4 +1,4 @@
-import type { RuleInfo } from '../types';
+import type { RuleId, RuleInfo } from '../types';
 
 /**
  * The rule catalogue (FR-CHECK-10..18, CONTRACTS 3.2): id, category, default severity, autofix capability and the
@@ -130,6 +130,39 @@ export const RULES = [
     autofix: true,
     title: 'Project terminology',
     description: 'A term is written differently from the project glossary in .gitedit/checks.json (for example “Github” instead of “GitHub”).',
+  },
+  // Grammar and style (FR-CHECK-22, D-56): English pages, when "Check grammar" is on in Settings
+  {
+    id: 'grammar/grammar',
+    category: 'grammar',
+    severity: 'warning',
+    autofix: false,
+    title: 'Grammar',
+    description: 'A sentence that is probably not grammatical, such as “a apple” or “they has”.',
+  },
+  {
+    id: 'grammar/word-choice',
+    category: 'grammar',
+    severity: 'warning',
+    autofix: false,
+    title: 'Word choice',
+    description: 'A word that is easily confused with another, such as “their” for “they’re” or “loose” for “lose”.',
+  },
+  {
+    id: 'grammar/punctuation',
+    category: 'grammar',
+    severity: 'info',
+    autofix: false,
+    title: 'Punctuation and capitals',
+    description: 'Punctuation or a capital letter that is probably wrong, such as “its” for “it’s” or a missing comma.',
+  },
+  {
+    id: 'grammar/style',
+    category: 'grammar',
+    severity: 'info',
+    autofix: false,
+    title: 'Style',
+    description: 'Wording that could be shorter or clearer, such as “and also” or a repeated phrase.',
   },
   // Structure and Markdown hygiene (FR-CHECK-16)
   {
@@ -272,3 +305,18 @@ export const RULES = [
     description: 'Placeholder text such as “Lorem ipsum”, “TBD”, “xxx” or a “TODO:” heading.',
   },
 ] as const satisfies readonly RuleInfo[];
+
+/**
+ * The rules checked while typing (F31, FR-CHECK-23, D-57; Settings › Spelling "Check while typing"): misspelled and repeated words,
+ * the glossary, missing dictionaries, conflict markers and possible secrets. Each reads only the page's own text (no
+ * other page, no file list, no network) and costs little, so the page being edited can be checked again after every
+ * pause in typing (`CheckContext.rules`). Grammar is left out: Harper takes far longer per page.
+ */
+export const LIVE_RULES: readonly RuleId[] = Object.freeze([
+  'spelling/misspelled',
+  'spelling/repeated-word',
+  'spelling/dictionary-missing',
+  'terms/glossary',
+  'safety/conflict-marker',
+  'safety/secret',
+] as const satisfies readonly RuleId[]);

@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { base32Decode, certificateArgs, checkSignedCopy, INSTALLER_NAME, parseOtpauth, PUBLISHER, signatureLayout, signingTag, totp } from '../lib/signing.mjs';
+
+/**
+ * The check that a signed installer is the built one plus its signature (D-52): what `pnpm sign:release` and the
+ * release workflows' "Check the signature" job run before anything is published.
+ */
+
+const PE = 0x80;
+
+/** A minimal Windows program: MZ header, PE header, an optional header (PE32 or PE32+) with 16 directories, then `body` bytes. */
+function program(kind: 'pe32' | 'pe32+' = 'pe32', body = 1001): Buffer {
+  const optional = PE + 24;
+  const headers = optional + (kind === 'pe32' ? 96 : 112) + 16 * 8;
+  const bytes = Buffer.alloc(headers + body);
+  bytes.write('MZ', 0, 'latin1');
+  bytes.writeUInt32LE(PE, 0x3c);
+  bytes.writeUInt32LE(0x4550, PE);
+  bytes.writeUInt16LE(kind === 'pe32' ? 0x10b : 0x20b, optional);
+  bytes.writeUInt32LE(16, optional + (kind === 'pe32' ? 92 : 108));
+  for (let i = headers; i < bytes.length; i++) bytes[i] = (i * 31) % 251;
+  return bytes;
+}
+
+/** What signtool does: the checksum and the certificate table entry set, zero padding to 8 bytes, the table appended. */
+function sign(unsigned: Buffer, tableSize = 1576): Buffer {
+  const { checksum, entry } = signatureLayout(unsigned);
+  const offset = Math.ceil(unsigned.length / 8) * 8;
+  const signed = Buffer.concat([unsigned, Buffer.alloc(offset - unsigned.length), Buffer.alloc(tableSize, 0x5a)]);
+  signed.writeUInt32LE(0x1234abcd, checksum);
+  signed.writeUInt32LE(offset, entry);
+  signed.writeUInt32LE(tableSize, entry + 4);
+  return signed;
+}
+
+describe('signatureLayout', () => {
+  it('finds the checksum and the certificate table entry of PE32 and PE32+ programs', () => {
+    expect(signatureLayout(program('pe32'))).toEqual({ checksum: PE + 24 + 64, entry: PE + 24 + 96 + 32, offset: 0, size: 0 });
+    expect(signatureLayout(program('pe32+'))).toEqual({ checksum: PE + 24 + 64, entry: PE + 24 + 112 + 32, offset: 0, size: 0 });
+    const signed = sign(program());
+    expect(signatureLayout(signed)).toEqual({ ...signatureLayout(program()), offset: Math.ceil(program().length / 8) * 8, size: 1576 });
+  });
+
+  it('rejects what is not a Windows program', () => {
+    expect(() => signatureLayout(Buffer.from('not a program at all, just some text that is long enough to have a header'))).toThrow(/no MZ header/);
+    const noPe = program();
+    noPe.writeUInt32LE(0, PE);
+    expect(() => signatureLayout(noPe)).toThrow(/no PE header/);
+  });
+});
+
+describe('checkSignedCopy', () => {
+  it('accepts the built installer plus a signature, whatever the alignment', () => {
+    for (const body of [1000, 1001, 1007])
+      for (const kind of ['pe32', 'pe32+'] as const) {
+        const unsigned = program(kind, body);
+        expect(() => checkSignedCopy(unsigned, sign(unsigned))).not.toThrow();
+      }
+  });
+
+  it('rejects a signed file whose content changed anywhere', () => {
+    const unsigned = program();
+    for (const at of [2, PE + 30, unsigned.length - 1]) {
+      const signed = sign(unsigned);
+      signed[at] ^= 1;
+      expect(() => checkSignedCopy(unsigned, signed)).toThrow(/differs from the built installer at byte/);
+    }
+  });
+
+  it('rejects an unsigned file, an installer that was already signed, and data around the signature', () => {
+    const unsigned = program();
+    expect(() => checkSignedCopy(unsigned, Buffer.from(unsigned))).toThrow(/not signed/);
+    expect(() => checkSignedCopy(sign(unsigned), sign(unsigned))).toThrow(/already signed/);
+    expect(() => checkSignedCopy(unsigned, Buffer.concat([sign(unsigned), Buffer.from([0])]))).toThrow(/data after its signature/);
+    const padded = sign(unsigned);
+    padded[unsigned.length] = 1;
+    expect(() => checkSignedCopy(unsigned, padded)).toThrow(/between the installer and its signature/);
+    const appended = Buffer.concat([unsigned, Buffer.alloc(64, 7)]);
+    expect(() => checkSignedCopy(unsigned, sign(appended))).toThrow(/does not start right after the built installer/);
+  });
+});
+
+describe('names', () => {
+  it('ties the draft release to its workflow run and accepts only plain installer names', () => {
+    expect(signingTag(47689798285)).toBe('signing-47689798285');
+    expect(() => signingTag('1; rm -rf /')).toThrow(/Not a workflow run id/);
+    expect(INSTALLER_NAME.test('GitEdit.md-Setup.exe')).toBe(true);
+    expect(INSTALLER_NAME.test('GitEdit.md-Beta-Setup.exe')).toBe(true);
+    for (const name of ['../GitEdit.md-Setup.exe', 'GitEdit.md Setup.exe', '.exe', 'GitEdit.md-Setup.zip']) expect(INSTALLER_NAME.test(name)).toBe(false);
+  });
+});
+
+describe('one-time codes (SimplySign login on the runner)', () => {
+  // RFC 6238 appendix B: the SHA-1 key is "12345678901234567890", the SHA-256 key the same digits to 32 bytes.
+  const sha1Key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+  const sha256Key = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA';
+
+  it('decodes base32, ignoring case, spaces and padding', () => {
+    expect(base32Decode(sha1Key).toString('latin1')).toBe('12345678901234567890');
+    expect(base32Decode('gezd gnbv gy3t qojq gezd gnbv gy3t qojq==').toString('latin1')).toBe('12345678901234567890');
+    expect(() => base32Decode('not base32!')).toThrow('not base32');
+    expect(() => base32Decode('')).toThrow('not base32');
+  });
+
+  it('computes the RFC 6238 test codes', () => {
+    const sha1 = { secret: base32Decode(sha1Key), algorithm: 'sha1', digits: 8 };
+    const sha256 = { secret: base32Decode(sha256Key), algorithm: 'sha256', digits: 8 };
+    expect(totp(sha1, Math.floor(59 / 30))).toBe('94287082');
+    expect(totp(sha1, Math.floor(1111111109 / 30))).toBe('07081804');
+    expect(totp(sha256, Math.floor(59 / 30))).toBe('46119246');
+    expect(totp(sha256, Math.floor(2000000000 / 30))).toBe('90698825');
+    expect(totp({ ...sha256, digits: 6 }, Math.floor(59 / 30))).toBe('119246');
+  });
+
+  it('reads an otpauth URI with its algorithm, digits and period', () => {
+    const otp = parseOtpauth(`otpauth://totp/Certum:someone%40example.com?secret=${sha256Key}&issuer=Certum&algorithm=SHA256&digits=6&period=30`);
+    expect(otp).toMatchObject({ base32: sha256Key, algorithm: 'sha256', digits: 6, period: 30 });
+    expect(otp.secret.toString('latin1')).toBe('12345678901234567890123456789012');
+    expect(parseOtpauth(`otpauth://totp/x?secret=${sha1Key}`)).toMatchObject({ algorithm: 'sha1', digits: 6, period: 30 });
+  });
+
+  it('takes a bare base32 secret with SimplySign defaults', () => {
+    expect(parseOtpauth(` ${sha256Key}\n`)).toMatchObject({ base32: sha256Key, algorithm: 'sha256', digits: 6, period: 30 });
+  });
+
+  it('refuses what is not a time-based code', () => {
+    expect(() => parseOtpauth(`otpauth://hotp/x?secret=${sha1Key}&counter=1`)).toThrow('time-based');
+    expect(() => parseOtpauth(`otpauth://totp/x?secret=${sha1Key}&algorithm=MD5`)).toThrow('algorithm');
+    expect(() => parseOtpauth(`otpauth://totp/x?secret=${sha1Key}&digits=4`)).toThrow('digits');
+    expect(() => parseOtpauth('otpauth://totp/x')).toThrow('not base32');
+  });
+});
+
+describe('certificateArgs', () => {
+  it('picks the certificate by thumbprint or by the publisher name', () => {
+    expect(certificateArgs('')).toEqual(['/n', PUBLISHER]);
+    expect(certificateArgs('ab cd'.repeat(10).replace(/ /g, '') + '')).toEqual(['/sha1', 'ABCD'.repeat(10)]);
+    expect(() => certificateArgs('1234')).toThrow('40 hexadecimal');
+  });
+});

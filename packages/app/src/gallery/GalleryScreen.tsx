@@ -110,7 +110,7 @@ export const DESIGNED_STATES: readonly {
   // `?repo=1&files=1` (the Q3 review page and its sample files); the merge state also `merge-assets=1`.
   ...(
     [
-      ['FilePdf', 'File · PDF (pdf.js pages, zoom)', 'q3-report.pdf'],
+      ['FilePdf', 'File · PDF (pdf.js pages, selectable text, find, zoom)', 'q3-report.pdf'],
       ['FileWord', 'File · Word document (viewer frame, docx-preview)', 'summary.docx'],
       ['FileExcel', 'File · Excel workbook (sheet tabs)', 'budget.xlsx'],
       ['FileSlides', 'File · PowerPoint slides (viewer frame, pptx-renderer)', 'kickoff.pptx'],
@@ -141,6 +141,20 @@ export const DESIGNED_STATES: readonly {
     title: 'Merge · a workbook changed on both branches (start the merge from the status bar)',
     location: { route: { screen: 'merge', path: 'docs/reports/q3-review.assets/budget.xlsx' }, overlay: null },
     search: 'latency=0&repo=1&files=1&merge-assets=1',
+  },
+  // Not on a board (FR-ASSET-09): the files no page links to, from the repository menu or a folder's context menu.
+  // dev:web `?unused=1` adds five of them to the deploy page's unused `pipeline.png`.
+  {
+    board: 'UnusedFiles',
+    title: 'Unused files · report with bulk delete (repository menu)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files' },
+    search: 'latency=0&repo=1&unused=1',
+  },
+  {
+    board: 'UnusedFilesNone',
+    title: 'Unused files · a folder whose files are all used',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files', overlayParams: { folder: 'docs/architecture' } },
+    search: 'latency=0&repo=1',
   },
   // Not on a board (D-28, D-36: drafts that earlier versions kept). They need dev:web with `?repo=1&drafts=1`; without
   // them the empty state shows.
@@ -306,6 +320,24 @@ export const DESIGNED_STATES: readonly {
     title: 'Settings · AI, several providers (Copilot signed in, Codex signing in)',
     location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
     search: 'latency=0&repo=1&ai=edit&ai-accounts=copilot&ai-demo=signin-codex',
+  },
+  {
+    board: 'SettingsAIClaude',
+    title: 'Settings · AI, Claude plan: Claude Code on this computer is not signed in',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-out',
+  },
+  {
+    board: 'SettingsAIClaudeMissing',
+    title: 'Settings · AI, Claude plan: Claude Code is not installed',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=missing',
+  },
+  {
+    board: 'SettingsAIClaudeSignedIn',
+    title: 'Settings · AI, Claude plan signed in through Claude Code (Max)',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-in',
   },
   {
     board: 'SettingsAICopilotToken',

@@ -23,7 +23,9 @@ export type Overlay =
   | 'tree-menu'
   | 'diagram'
   | 'diagram-view'
-  | 'recovery';
+  | 'recovery'
+  /** "Unused files" (FR-ASSET-09); `o.folder` limits it to a folder (default: the docs root). */
+  | 'unused-files';
 
 export type Route =
   | { readonly screen: 'welcome' }
@@ -125,6 +127,7 @@ const OVERLAYS = new Set<Overlay>([
   'diagram',
   'diagram-view',
   'recovery',
+  'unused-files',
 ]);
 
 export function parseLocation(hash: string): Location {

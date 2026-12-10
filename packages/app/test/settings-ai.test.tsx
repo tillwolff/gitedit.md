@@ -8,6 +8,7 @@ import { groupActivity } from '../src/screens/settings/AiSection';
 import type { AiActivityEntry } from '../src/services/types';
 import { ServicesProvider } from '../src/services/context';
 import { createMockServices, type MockAppServices } from '../src/services/mock';
+import type { MockClaudeState } from '../src/services/mock/ai';
 
 /**
  * Settings > AI, Chat in GitEdit (SettingsAI board; FR-AI-29, D-42): the providers' rows (an account's check, sign-in
@@ -21,11 +22,13 @@ afterEach(() => {
   services = null;
 });
 
-function mount(ai: { readonly key?: boolean; readonly signedIn?: readonly ('copilot' | 'codex')[] } = {}): MockAppServices {
+function mount(
+  ai: { readonly key?: boolean; readonly signedIn?: readonly ('copilot' | 'codex' | 'claude')[]; readonly claude?: MockClaudeState } = {},
+): MockAppServices {
   services = createMockServices({
     startWithRepository: true,
     latencyMs: 0,
-    ai: { key: ai.key ?? true, chat: 'read', ...(ai.signedIn ? { signedIn: ai.signedIn } : {}) },
+    ai: { key: ai.key ?? true, chat: 'read', ...(ai.signedIn ? { signedIn: ai.signedIn } : {}), ...(ai.claude ? { claude: ai.claude } : {}) },
   });
   render(
     <ServicesProvider services={services}>
@@ -332,5 +335,49 @@ describe('Settings > AI: Report an AI answer (Microsoft Store policy 11.16, D-53
     vi.spyOn(s.system, 'openExternal').mockRejectedValue(new GitEditError('INTERNAL', 'No handler.'));
     await userEvent.click(screen.getByRole('button', { name: 'Write an email' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Your email app could not be opened. Write to contact@gitedit.md.');
+  });
+});
+
+describe('Settings > AI: the Claude plan through Claude Code (F45, D-58)', () => {
+  it('offers no sign-in of its own: it says what Claude Code needs, and Check again finds the sign-in made there', async () => {
+    const s = mount({ claude: 'signed-out' });
+    await until(() => view(s, 'claude').account?.status === 'signed-out' && !view(s, 'claude').checking);
+    const r = row('claude');
+    expect(within(r).queryByRole('button', { name: /Sign in/ })).toBeNull();
+    expect(r.textContent).toContain('Claude Code isn’t signed in. Open a terminal, run claude and sign in with your Claude account, then press Check again.');
+    expect(r.textContent).toContain('never sees your sign-in');
+    // Checking before signing in in Claude Code says so again.
+    await userEvent.click(within(r).getByRole('button', { name: 'Check again' }));
+    await until(() => !view(s, 'claude').checking && view(s, 'claude').account?.status === 'signed-out');
+    expect(view(s, 'claude').ready).toBe(false);
+
+    act(() => s.mock.ai.setClaude('signed-in'));
+    await userEvent.click(within(r).getByRole('button', { name: 'Check again' }));
+    await until(() => view(s, 'claude').account?.status === 'signed-in');
+    await until(() => (view(s, 'claude').models?.length ?? 0) > 0);
+    expect(within(row('claude')).getByTestId('ai-account-claude').textContent).toBe('Signed in as maria@example.com · Max');
+    // No Sign out: GitEdit.md does not sign out of Claude Code; the row says how.
+    expect(within(row('claude')).queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(row('claude').textContent).toContain('claude auth logout');
+  });
+
+  it('points to the install page when Claude Code is not on this computer', async () => {
+    const s = mount({ claude: 'missing' });
+    await until(() => view(s, 'claude').account?.status === 'unavailable');
+    const r = row('claude');
+    expect(within(r).getByTestId('ai-claude-missing').textContent).toContain('Claude Code isn’t installed on this computer.');
+    const open = vi.spyOn(s.system, 'openExternal');
+    await userEvent.click(within(r).getByRole('button', { name: 'How to install Claude Code' }));
+    expect(open).toHaveBeenCalledWith('https://code.claude.com/docs/en/setup');
+    act(() => s.mock.ai.setClaude('signed-in'));
+    await userEvent.click(within(r).getByRole('button', { name: 'Check again' }));
+    await until(() => view(s, 'claude').account?.status === 'signed-in');
+  });
+
+  it('lists the plan’s models next to the other providers once signed in', async () => {
+    const s = mount({ signedIn: ['claude'] });
+    await until(() => (view(s, 'claude').models?.length ?? 0) > 0);
+    expect(view(s, 'claude').models!.map((m) => m.id)).toContain('claude-opus-5-5');
+    expect(s.ai.models.get().some((o) => o.ref.provider === 'claude' && o.ref.id === 'claude-opus-5-5')).toBe(true);
   });
 });

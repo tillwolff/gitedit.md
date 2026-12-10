@@ -378,12 +378,16 @@ const ALERT_TITLE: Readonly<Record<string, string>> = { NOTE: 'Note', TIP: 'Tip'
 
 // ---------------------------------------------------------------------------------------------------------- runs
 
-/** Word/inline runs with the board's segment styles; the old side drops insertions, the new side deletions. */
+/**
+ * Word/inline runs with the board's segment styles; the old side drops insertions, the new side deletions. A changed
+ * inline code span or image chip (`ge-dv-seg--box`) is tinted as a whole instead of showing the tint only around its
+ * edges (FR-DIFF-05, F50).
+ */
 export function Runs({ runs, side, path }: { readonly runs: readonly DiffRun[]; readonly side: Side; readonly path: RepoPath }) {
   return (
     <>
       {runsForSide(runs, side).map((r, i) => (
-        <span key={i} className={cx('ge-dv-seg', r.op && `ge-dv-seg--${r.op}`)}>
+        <span key={i} className={cx('ge-dv-seg', r.op && `ge-dv-seg--${r.op}`, r.op && (r.kind === 'code' || r.kind === 'image') && 'ge-dv-seg--box')}>
           {r.op ? <VisuallyHidden>{srRunText(r)}</VisuallyHidden> : null}
           <RunContent run={r} path={path} />
         </span>

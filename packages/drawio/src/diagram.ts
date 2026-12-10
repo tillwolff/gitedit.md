@@ -1,7 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
-import { decompressDiagram, toUtf8, utf8 } from './bytes';
+import { compressDiagram, decompressDiagram, toUtf8, utf8 } from './bytes';
 import { isPng, pngSize, readPngDiagram, writePngDiagram } from './png';
-import { attr, childElements, decodeEntities, escapeAttr, parseXml, prettyXml, textOf, type XmlElement } from './xml';
+import { attr, childElements, decodeEntities, escapeAttr, parseXml, prettyXml, serializeXml, textOf, type XmlElement } from './xml';
 
 /** The three draw.io file formats (REQUIREMENTS §8). */
 export type DiagramFormat = 'drawio' | 'drawio.svg' | 'drawio.png';
@@ -59,18 +59,28 @@ export function svgRootTag(svg: string): { start: number; end: number; attrs: Ma
   const m = /<svg[\s>/]/.exec(svg);
   if (!m) return null;
   const attrs = new Map<string, { value: string; start: number; end: number }>();
-  const re = /\s*([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+  // Scanned by hand: a regex with leading `\s*` and a name run backtracks polynomially on long runs of either.
+  const skipSpace = (k: number): number => {
+    while (k < svg.length && /\s/.test(svg[k]!)) k++;
+    return k;
+  };
   let i = m.index + 4;
   for (;;) {
-    re.lastIndex = i;
-    const a = re.exec(svg);
-    if (!a) break;
-    const value = a[2] ?? a[3] ?? '';
-    const end = re.lastIndex - 1;
-    attrs.set(a[1]!, { value, start: end - value.length, end });
-    i = re.lastIndex;
+    const nameStart = skipSpace(i);
+    if (!/[A-Za-z_:]/.test(svg[nameStart] ?? '')) break;
+    let nameEnd = nameStart + 1;
+    while (nameEnd < svg.length && /[\w:.-]/.test(svg[nameEnd]!)) nameEnd++;
+    const eq = skipSpace(nameEnd);
+    if (svg[eq] !== '=') break;
+    const open = skipSpace(eq + 1);
+    const quote = svg[open];
+    if (quote !== '"' && quote !== "'") break;
+    const end = svg.indexOf(quote, open + 1);
+    if (end < 0) break;
+    attrs.set(svg.slice(nameStart, nameEnd), { value: svg.slice(open + 1, end), start: open + 1, end });
+    i = end + 1;
   }
-  while (i < svg.length && /\s/.test(svg[i]!)) i++;
+  i = skipSpace(i);
   if (svg[i] === '/') i++;
   if (svg[i] !== '>') return null;
   return { start: m.index, end: i + 1, attrs };
@@ -99,6 +109,29 @@ export function diagramPages(xml: string): DiagramPageInfo[] {
     const model = childElements(el, 'mxGraphModel')[0];
     return { id: attr(el, 'id'), name: attr(el, 'name'), background: model ? backgroundOf(model) : null };
   });
+}
+
+/**
+ * `mxfile` attribute of GitEdit.md (F22, FR-DIO-07): the id of the page the image of a `.drawio.svg` / `.drawio.png`
+ * shows, chosen in the diagram editor for this file. draw.io does not know it and leaves it out when it saves; the
+ * normalizer keeps it on every write ({@link DiagramSaveInput.imagePageId}). Without it the image shows the export page
+ * of the settings (`diagrams.exportPage`, or the page open when saving).
+ */
+export const IMAGE_PAGE_ATTR = 'gitedit-image-page';
+
+/**
+ * The page chosen for the image of this diagram ({@link IMAGE_PAGE_ATTR}): its id, when the file names one of its own
+ * pages; `null` otherwise (none chosen, the page was deleted, or the XML cannot be read).
+ */
+export function diagramImagePageId(xml: string): string | null {
+  try {
+    const root = parseXml(xml).root;
+    if (root.name !== 'mxfile') return null;
+    const id = attr(root, IMAGE_PAGE_ATTR);
+    return id !== null && childElements(root, 'diagram').some((d) => attr(d, 'id') === id) ? id : null;
+  } catch {
+    return null;
+  }
 }
 
 function backgroundOf(model: XmlElement): string | null {
@@ -193,8 +226,11 @@ function canonicalPage(p: ParsedFile['pages'][number]): string {
   return head.slice(0, -'</diagram>'.length) + (p.model ? canonicalElement(p.model, VOLATILE_MODEL) : '') + '</diagram>';
 }
 
+/** What the canonical form leaves out of `mxfile`: volatile attributes and GitEdit's image page (compared on its own). */
+const CANONICAL_FILE_DROP = new Set([...VOLATILE_FILE, IMAGE_PAGE_ATTR]);
+
 function canonicalFile(f: ParsedFile): string {
-  const head = canonicalElement({ ...f.root, children: [] }, VOLATILE_FILE);
+  const head = canonicalElement({ ...f.root, children: [] }, CANONICAL_FILE_DROP);
   return head.slice(0, -'</mxfile>'.length) + f.pages.map(canonicalPage).join('') + '</mxfile>';
 }
 
@@ -225,6 +261,12 @@ export interface DiagramSaveInput {
    * empty page legitimately exports as a 1×1 image.
    */
   readonly imagePage?: number;
+  /**
+   * The page chosen for the image of this file (F22, {@link IMAGE_PAGE_ATTR}): a page id to store, `null` to remove
+   * the choice. Without it the choice stays as it is (the XML's own, else the baseline's). A choice that names no page
+   * of the diagram (the page was deleted) is dropped. Changing it alone is a change, written like any other.
+   */
+  readonly imagePageId?: string | null;
 }
 
 export interface DiagramSaveOutput {
@@ -241,13 +283,17 @@ export interface DiagramSaveOutput {
  * 1. No-op saves write nothing (canonical forms equal).
  * 2. `mxfile` volatile attributes keep the baseline's values (`host`, `agent`, `version`, …); new files get
  *    `host="GitEdit"` only. `mxGraphModel@dx/dy` keep the baseline's values or are dropped.
- * 3. Pages that did not change are spliced back verbatim (compressed pages stay compressed); changed pages are
- *    written as pretty, uncompressed XML.
+ * 3. Pages that did not change are spliced back verbatim (compressed pages stay compressed). Changed pages are
+ *    written as pretty, uncompressed XML, unless the page was compressed before: then it is compressed again, as
+ *    draw.io compresses it (Q-37: existing compressed files stay compressed). A new page in a file whose pages are all
+ *    compressed is compressed too; new files are uncompressed.
  * 4. `.drawio.svg`: draw.io's SVG with `content` replaced by the normalized XML (newlines as `&#10;`), the random
  *    `ge-svg-…` id replaced by a stable one, and the baseline's XML declaration / DOCTYPE kept.
  * 5. `.drawio.png`: the exported image (validated: not draw.io's 1×1 blank unless the image's page is empty) with the
  *    `mxfile` chunk rewritten. The pixels are kept as exported (scale 1, no `pHYs`; D-27).
  * 6. `.drawio`: the pretty XML, with the baseline's line endings, BOM and final newline.
+ * 7. GitEdit's image page (`gitedit-image-page`, F22) is kept from the baseline when draw.io left it out, set or removed
+ *    by `imagePageId`, and dropped when its page is gone.
  */
 export async function normalizeDiagramSave(input: DiagramSaveInput): Promise<DiagramSaveOutput> {
   const baselineXml = input.baseline ? await extractDiagramXml(input.baseline, input.format) : null;
@@ -260,8 +306,12 @@ export async function normalizeDiagramSave(input: DiagramSaveInput): Promise<Dia
       base = null; // An unreadable baseline is replaced as a whole.
     }
   }
-  if (base && canonicalFile(base) === canonicalFile(next)) return { bytes: null, xml: baselineXml! };
-  const xml = await mxfileText(next, base);
+  const pageIds = new Set(next.pages.map((p) => p.id).filter((id) => id !== null));
+  const chosen = input.imagePageId !== undefined ? input.imagePageId : (attr(next.root, IMAGE_PAGE_ATTR) ?? (base ? attr(base.root, IMAGE_PAGE_ATTR) : null));
+  const imagePageId = chosen !== null && pageIds.has(chosen) ? chosen : null;
+  const baseImagePage = base ? attr(base.root, IMAGE_PAGE_ATTR) : null;
+  if (base && canonicalFile(base) === canonicalFile(next) && baseImagePage === imagePageId) return { bytes: null, xml: baselineXml! };
+  const xml = await mxfileText(next, base, imagePageId);
   switch (input.format) {
     case 'drawio':
       return { bytes: textBytesLike(xml, input.baseline), xml };
@@ -273,29 +323,44 @@ export async function normalizeDiagramSave(input: DiagramSaveInput): Promise<Dia
 }
 
 /** The `mxfile` text to store (rules 2 and 3). */
-async function mxfileText(next: ParsedFile, base: ParsedFile | null): Promise<string> {
+async function mxfileText(next: ParsedFile, base: ParsedFile | null, imagePageId: string | null): Promise<string> {
   const basePages = new Map<string, ParsedFile['pages'][number]>();
   for (const p of base?.pages ?? []) if (p.id !== null) basePages.set(p.id, p);
+  // Q-37: a file whose pages are all compressed keeps writing compressed pages (new pages included).
+  const baseCompressed = !!base && base.pages.length > 0 && base.pages.every((p) => p.compressed || p.model === null);
+  const baseHasCompressed = !!base && base.pages.some((p) => p.compressed);
+  const compress = (old: ParsedFile['pages'][number] | undefined): boolean => (old ? old.compressed : baseCompressed && baseHasCompressed);
+  // Decided before the attributes are copied: `compressed="true"` stays only while every written page is compressed.
+  const written = next.pages.map((p) => {
+    const old = p.id !== null ? basePages.get(p.id) : undefined;
+    const same = !!old && canonicalPage(old) === canonicalPage(p);
+    return { p, old, same, compressed: same ? old!.compressed : !!p.model && compress(old) };
+  });
+  const allCompressed = written.length > 0 && written.every((w) => w.compressed || w.p.model === null);
   const fileAttrs: (readonly [string, string])[] = [];
   const nextAttrs = new Map(next.root.attrs);
   if (base) {
     for (const [k, v] of base.root.attrs) {
       if (k === 'pages') fileAttrs.push([k, String(next.pages.length)]);
-      else if (k === 'compressed') continue;
-      else if (VOLATILE_FILE.has(k)) fileAttrs.push([k, v]);
+      else if (k === IMAGE_PAGE_ATTR) {
+        if (imagePageId !== null) fileAttrs.push([k, imagePageId]);
+      } else if (k === 'compressed') {
+        if ((v === 'true') === allCompressed) fileAttrs.push([k, v]);
+      } else if (VOLATILE_FILE.has(k)) fileAttrs.push([k, v]);
       else if (nextAttrs.has(k)) fileAttrs.push([k, nextAttrs.get(k)!]);
     }
     const seen = new Set(base.root.attrs.map(([k]) => k));
-    for (const [k, v] of next.root.attrs) if (!seen.has(k) && !VOLATILE_FILE.has(k)) fileAttrs.push([k, v]);
+    for (const [k, v] of next.root.attrs) if (!seen.has(k) && !VOLATILE_FILE.has(k) && k !== IMAGE_PAGE_ATTR) fileAttrs.push([k, v]);
   } else {
     fileAttrs.push(['host', 'GitEdit']);
-    for (const [k, v] of next.root.attrs) if (!VOLATILE_FILE.has(k)) fileAttrs.push([k, v]);
+    for (const [k, v] of next.root.attrs) if (!VOLATILE_FILE.has(k) && k !== IMAGE_PAGE_ATTR) fileAttrs.push([k, v]);
   }
+  // The image page goes last when it is new (an existing one keeps its place).
+  if (imagePageId !== null && !fileAttrs.some(([k]) => k === IMAGE_PAGE_ATTR)) fileAttrs.push([IMAGE_PAGE_ATTR, imagePageId]);
   const verbatim = new Map<XmlElement, string>();
   const pages: XmlElement[] = [];
-  for (const p of next.pages) {
-    const old = p.id !== null ? basePages.get(p.id) : undefined;
-    if (old && canonicalPage(old) === canonicalPage(p)) {
+  for (const { p, old, same, compressed } of written) {
+    if (old && same) {
       // LF like the rest of the text (XML reads CRLF as LF): `textBytesLike` restores the baseline's CRLF once.
       verbatim.set(p.el, base!.src.slice(old.el.start, old.el.end).replace(/\r\n/g, '\n'));
       pages.push(p.el);
@@ -310,6 +375,11 @@ async function mxfileText(next: ParsedFile, base: ParsedFile | null): Promise<st
         else if (keep.has(k)) attrs.push([k, keep.get(k)!]);
       }
       model = { ...model, attrs };
+    }
+    if (model && compressed) {
+      // draw.io's `Graph.compress` of the model as one line (`mxUtils.getXml`), the page element keeping its attributes.
+      pages.push({ ...p.el, children: [{ kind: 'text', text: await compressDiagram(serializeXml(model)) }] });
+      continue;
     }
     pages.push({ ...p.el, children: model ? [model] : p.compressed ? [] : p.el.children });
   }

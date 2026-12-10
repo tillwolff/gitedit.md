@@ -4,6 +4,7 @@ import {
   canonicalDiagramXml,
   compressDiagram,
   decompressDiagram,
+  diagramImagePageId,
   diagramFormatOf,
   extractDiagramXml,
   isPng,
@@ -52,6 +53,24 @@ describe('extractDiagramXml (FR-DIO-01)', () => {
   it('round-trips draw.io page compression', async () => {
     const xml = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0" value="ä &amp; €"/></root></mxGraphModel>';
     expect(await decompressDiagram(await compressDiagram(xml))).toBe(xml);
+  });
+});
+
+describe('svgRootTag', () => {
+  it('reads the root tag attributes in either quotes with their raw offsets, and long runs parse in linear time (CodeQL js/polynomial-redos)', () => {
+    const svg = `<?xml version="1.0"?>\n<svg a = "1"\n\tb='2 "x"'c:d="3" />rest`;
+    const root = svgRootTag(svg)!;
+    expect([...root.attrs].map(([k, v]) => [k, v.value, svg.slice(v.start, v.end)])).toEqual([
+      ['a', '1', '1'],
+      ['b', '2 "x"', '2 "x"'],
+      ['c:d', '3', '3'],
+    ]);
+    expect(svg.slice(root.start, root.end)).toBe(`<svg a = "1"\n\tb='2 "x"'c:d="3" />`);
+    expect(svgRootTag('<svg a="1" b>')).toBeNull();
+    const tabs = '\t'.repeat(200_000);
+    const colons = ':'.repeat(200_000);
+    for (const bad of [`<svg${tabs}`, `<svg ${colons}`, `<svg ${colons}=`, `<svg a=${tabs}`]) expect(svgRootTag(bad)).toBeNull();
+    expect(svgRootTag(`<svg${tabs}a="1"${tabs}>`)!.attrs.get('a')!.value).toBe('1');
   });
 });
 
@@ -127,6 +146,64 @@ describe('normalizeDiagramSave (DrawioNormalizer, FR-DIO-02)', () => {
     expect(out).toContain('<mxGraphModel dx="5" dy="6">');
     expect(out).toContain('<mxCell id="1" parent="0" />');
     expect(out.endsWith('</mxfile>\n')).toBe(true);
+  });
+
+  it('keeps a compressed file compressed: changed and new pages are compressed again (B5, Q-37)', async () => {
+    const model = (value: string) =>
+      `<mxGraphModel dx="5" dy="6" grid="1"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="a" value="${value}" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>`;
+    const baselineXml = `<mxfile host="Electron" agent="x" version="24" compressed="true"><diagram id="p1" name="One">${await compressDiagram(model('A'))}</diagram><diagram id="p2" name="Two">${await compressDiagram(model('B'))}</diagram></mxfile>`;
+    const page2 = baselineXml.match(/<diagram id="p2"[\s\S]*?<\/diagram>/)![0];
+    // What draw.io's editor hands back: every page uncompressed, page 1 edited, a new page 3.
+    const edited = `<mxfile host="127.0.0.1" compressed="false"><diagram id="p1" name="One">${model('A2').replace(' dx="5" dy="6"', ' dx="100" dy="100"')}</diagram><diagram id="p2" name="Two">${model('B')}</diagram><diagram id="p3" name="Three">${model('C')}</diagram></mxfile>`;
+    const r = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: new TextEncoder().encode(baselineXml), xml: edited });
+    const out = utf8(r.bytes!);
+    expect(out).toContain('<mxfile host="Electron" agent="x" version="24" compressed="true">');
+    expect(out).toContain(page2); // unchanged: byte for byte
+    expect(out).not.toContain('<mxGraphModel');
+    const pages = [...out.matchAll(/<diagram id="(p\d)" name="\w+">([A-Za-z0-9+/=]+)<\/diagram>/g)];
+    expect(pages.map((m) => m[1])).toEqual(['p1', 'p2', 'p3']);
+    expect(await decompressDiagram(pages[0]![2]!)).toContain('value="A2"');
+    // The viewport attributes keep the baseline's values, as for uncompressed pages.
+    expect(await decompressDiagram(pages[0]![2]!)).toContain('dx="5" dy="6"');
+    expect(await decompressDiagram(pages[2]![2]!)).toContain('value="C"');
+    expect(await canonicalDiagramXml(r.xml)).toBe(await canonicalDiagramXml(edited));
+    // Writing the same diagram again is a no-op.
+    expect((await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: r.bytes, xml: edited })).bytes).toBeNull();
+  });
+
+  it('writes the changed page of a mixed file the way it was, and drops compressed="true" once a page is uncompressed', async () => {
+    const model = (value: string) => `<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0" value="${value}"/></root></mxGraphModel>`;
+    const baselineXml = `<mxfile compressed="true"><diagram id="p1" name="One">${await compressDiagram(model('A'))}</diagram><diagram id="p2" name="Two">${model('B')}</diagram></mxfile>`;
+    const edited = `<mxfile><diagram id="p1" name="One">${model('A2')}</diagram><diagram id="p2" name="Two">${model('B2')}</diagram><diagram id="p3" name="Three">${model('C')}</diagram></mxfile>`;
+    const r = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: new TextEncoder().encode(baselineXml), xml: edited });
+    const out = utf8(r.bytes!);
+    expect(out).toMatch(/<diagram id="p1" name="One">[A-Za-z0-9+/=]+<\/diagram>/);
+    expect(out).toContain('value="B2"');
+    expect(out).toContain('value="C"'); // a new page of a file that is not all compressed stays readable
+    expect(out).not.toContain('compressed=');
+  });
+
+  it('keeps the image page chosen for the file, which draw.io leaves out; choosing another one is a change (F22)', async () => {
+    const two = (a: string) =>
+      `<mxfile host="x"><diagram id="p1" name="One"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0" value="${a}"/></root></mxGraphModel></diagram><diagram id="p2" name="Two"><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>`;
+    const enc = (x: string) => new TextEncoder().encode(x);
+    // Chosen: stored on the mxfile element.
+    const chosen = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: enc(two('A')), xml: two('A'), imagePageId: 'p2' });
+    expect(utf8(chosen.bytes!)).toContain('<mxfile host="x" gitedit-image-page="p2">');
+    expect(diagramImagePageId(chosen.xml)).toBe('p2');
+    // draw.io's next save has no such attribute: kept; the same choice again writes nothing.
+    expect((await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: chosen.bytes, xml: two('A') })).bytes).toBeNull();
+    expect((await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: chosen.bytes, xml: two('A'), imagePageId: 'p2' })).bytes).toBeNull();
+    const edit = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: chosen.bytes, xml: two('B') });
+    expect(utf8(edit.bytes!)).toContain('gitedit-image-page="p2"');
+    // Removed with null; a page that no longer exists drops it.
+    const removed = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: chosen.bytes, xml: two('A'), imagePageId: null });
+    expect(utf8(removed.bytes!)).not.toContain('gitedit-image-page');
+    const onePage = two('A').replace(/<diagram id="p2"[\s\S]*?<\/diagram>/, '');
+    const gone = await normalizeDiagramSave({ format: 'drawio', path: 'a.drawio', baseline: chosen.bytes, xml: onePage });
+    expect(utf8(gone.bytes!)).not.toContain('gitedit-image-page');
+    expect(diagramImagePageId(two('A').replace('<mxfile host="x">', '<mxfile gitedit-image-page="p9">'))).toBeNull();
+    expect(diagramImagePageId('not xml')).toBeNull();
   });
 
   it('.drawio keeps CRLF line endings and the BOM of the baseline', async () => {

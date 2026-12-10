@@ -311,6 +311,21 @@
   border-radius: 5px;
   background: var(--ge-surface-code);
 }
+/* A changed code span or image chip: the box itself takes the word tint (F50), not a thin rim around it. */
+.ge-dv-seg--box {
+  padding: 0;
+  background: none;
+}
+.ge-dv-seg--add.ge-dv-seg--box code,
+.ge-dv-seg--add.ge-dv-seg--box .ge-dv-code {
+  background: var(--ge-diff-add-word);
+  border-color: var(--ge-diff-add-word);
+}
+.ge-dv-seg--del.ge-dv-seg--box code,
+.ge-dv-seg--del.ge-dv-seg--box .ge-dv-code {
+  background: var(--ge-diff-del-word);
+  border-color: var(--ge-diff-del-word);
+}
 .ge-dv-seg strong {
   font-weight: 600;
   color: var(--ge-ink);

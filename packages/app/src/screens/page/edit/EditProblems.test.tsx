@@ -8,7 +8,7 @@ import type { ProblemView } from '../../../services/types';
 import { navigate, parseLocation, useLocation } from '../../../router';
 import { useUiStore } from '../../../store';
 import { CommandLayer } from '../../../shell/CommandLayer';
-import { OverlayHost } from '../../../overlays/Overlays';
+import { OverlayHost } from '../../../overlays/OverlayHost';
 import { StructureHost } from '../../../dialogs/structure/StructureHost';
 import { structureToasts } from '../../../dialogs/structure/flow';
 import { revealProblem, useRevealStore } from '../../../checks/reveal';

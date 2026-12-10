@@ -1,5 +1,5 @@
 import { tokenize, type WordToken } from '@gitedit/spell';
-import type { SpellingDictionary } from '../context';
+import type { SpellingDictionary, SpellingEngine } from '../context';
 import { normalizeLangTag, type ChecksConfig } from '../config';
 import { isVerbatim, runSourceRange, type ProseRun } from '../prose';
 import type { Fix, ProblemAction } from '../types';
@@ -326,6 +326,133 @@ export function checkSpelling(pc: PageContext, glossaryRanges: readonly { from: 
   }
   if (!wantWords || dicts.length === 0) return out;
 
+  const opts: TokenOptions = pc.config.spelling;
+  const budget = { suggested: 0 };
+  const page = spellingSet(pc, langs, dicts, budget);
+  // F33: other installed languages a paragraph may be written in (the user's languages, the repository's language)
+  const alternates = alternateDictionaries(pc, engine, langs, dicts);
+  const alone = new Map<SpellingDictionary, SpellingSet>();
+  const unions = new Map<SpellingDictionary, SpellingSet>();
+  const setOf = (cache: Map<SpellingDictionary, SpellingSet>, d: SpellingDictionary, ls: readonly string[], ds: readonly SpellingDictionary[]): SpellingSet => {
+    let set = cache.get(d);
+    if (!set) cache.set(d, (set = spellingSet(pc, ls, ds, budget)));
+    return set;
+  };
+  const overlapsGlossary = rangeSet(glossaryRanges);
+
+  for (const block of pc.prose) {
+    const words: { run: ProseRun; t: WordToken; p: TokenParts }[] = [];
+    const misses: typeof words = [];
+    for (const run of block.runs) {
+      for (const t of tokenize(run.text, { wordChars: page.wordChars })) {
+        if (page.foreign.test(t.word)) continue;
+        const p = page.partsOf(t);
+        if (!checkable(run.text, t, p, opts)) continue;
+        words.push({ run, t, p });
+        if (!page.correct(run, t, p)) misses.push({ run, t, p });
+      }
+    }
+    if (misses.length === 0) continue;
+    // A paragraph in another language: when an alternate language alone accepts more of its words than the page's
+    // languages do, the paragraph is checked with both (it may still quote words of the page's language).
+    let set = page;
+    if (misses.length >= MIN_DETECTED && alternates.length > 0) {
+      let best = words.length - misses.length;
+      for (const d of alternates) {
+        const own = d.lang.split(',');
+        const a = setOf(alone, d, own, [d]);
+        let accepted = 0;
+        for (const w of words) if (a.correct(w.run, w.t, a.partsOf(w.t))) accepted++;
+        if (accepted > best) {
+          best = accepted;
+          set = setOf(unions, d, [...langs, ...own], [...dicts, d]);
+        }
+      }
+    }
+    for (const { run, t, p: pageParts } of misses) {
+      const p = set === page ? pageParts : set.partsOf(t);
+      if (set !== page && set.correct(run, t, p)) continue;
+      for (const s of set.rejected(p)) {
+        const range = runSourceRange(run, s.from, s.to);
+        if (overlapsGlossary(range.from, range.to)) continue;
+        const fixes: Fix[] = [];
+        if (isVerbatim(pc.text, run, s.from, s.to)) {
+          const edit = (insert: string) => [{ from: range.from, to: range.to, insert }];
+          const forced = [...new Set(set.dicts.map((d) => d.forcedCase(s.word)).filter((f): f is string => f !== null && f !== s.word))];
+          if (forced.length === 1) fixes.push({ label: forced[0]!, edits: edit(forced[0]!), autofix: safeCaseFix(run.text, s, forced[0]!) });
+          // An abbreviation's dictionary entry carries its dot (`usw.`): ask with the dot, insert without it.
+          const dotted = s === p.base && p.base === p.core && p.trail === '.';
+          for (const raw of set.suggest(dotted ? `${s.word}.` : s.word)) {
+            if (fixes.length >= MAX_FIXES) break;
+            const sug = dotted && raw.endsWith('.') ? raw.slice(0, -1) : raw;
+            if (sug !== s.word && sug.trim() !== '' && !fixes.some((f) => f.label === sug)) fixes.push({ label: sug, edits: edit(sug), autofix: false });
+          }
+        }
+        out.push({
+          rule: 'spelling/misspelled',
+          ...range,
+          message: `Possible misspelling: “${s.word}” (${set.names})`,
+          fixes,
+          actions: SPELLING_ACTIONS,
+          data: { word: s.word, lang: set.langData },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Words of a paragraph the page's languages must reject before another language is considered for it (F33). */
+const MIN_DETECTED = 2;
+
+/**
+ * Languages a paragraph of a page may be written in besides the page's own (F33, Q-46): the user's Settings languages
+ * and the repository's `language`, when the page's languages do not include them. Only installed dictionaries are
+ * used, and a missing one is never reported; the worker loads them with the page's (`prepare`).
+ */
+export function alternatePageLanguages(
+  frontMatter: Readonly<Record<string, unknown>> | null | undefined,
+  config: ChecksConfig,
+  defaults: readonly string[],
+): string[] {
+  const own = new Set(resolvePageLanguages(frontMatter, config, defaults));
+  const out: string[] = [];
+  for (const l of [...defaults, ...(config.language ? [config.language] : [])]) {
+    const tag = normalizeLangTag(l);
+    if (tag !== null && !own.has(tag) && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+function alternateDictionaries(pc: PageContext, engine: SpellingEngine, langs: readonly string[], dicts: readonly SpellingDictionary[]): SpellingDictionary[] {
+  if (!engine.installed) return [];
+  const own = new Set(dicts.flatMap((d) => d.lang.split(',')));
+  const out: SpellingDictionary[] = [];
+  for (const tag of alternatePageLanguages(pc.frontMatter, pc.config, engine.defaultLanguages)) {
+    if (langs.includes(tag)) continue;
+    const d = engine.installed(tag);
+    if (d && !dicts.includes(d) && !out.includes(d) && !d.lang.split(',').every((l) => own.has(l))) out.push(d);
+  }
+  return out;
+}
+
+/** The spelling of one set of dictionaries on a page: verdicts, rejected parts and suggestions, cached per word. */
+interface SpellingSet {
+  readonly dicts: readonly SpellingDictionary[];
+  readonly wordChars: string;
+  /** A letter of a script none of the languages is written in. */
+  readonly foreign: RegExp;
+  /** Message text (`German, English`) and `Problem.data.lang` (`de-DE,en-US`). */
+  readonly names: string;
+  readonly langData: string;
+  partsOf(t: WordToken): TokenParts;
+  correct(run: ProseRun, t: WordToken, p: TokenParts): boolean;
+  /** The words to report for a rejected token: the rejected parts of a hyphenated compound, else the word itself. */
+  rejected(p: TokenParts): Span[];
+  suggest(word: string): readonly string[];
+}
+
+function spellingSet(pc: PageContext, langs: readonly string[], dicts: readonly SpellingDictionary[], budget: { suggested: number }): SpellingSet {
   const dictLangs = dicts.flatMap((d) => d.lang.split(','));
   const foreign = foreignLetter(dictLangs);
   const primaries = new Set([...langs, ...dictLangs].map((l) => l.split('-')[0]!.toLowerCase()));
@@ -333,8 +460,6 @@ export function checkSpelling(pc: PageContext, glossaryRanges: readonly { from: 
   const clitics = new Set([...primaries].flatMap((l) => CLITICS[l] ?? []).concat(CLITICS['*']!));
   const prefixes = new Set([...primaries].flatMap((l) => [...(HYPHEN_PREFIXES[l] ?? [])]));
   const inProject = projectMatcher(projectWordSet(pc, [...langs, ...dictLangs]));
-  const names = [...new Set(dicts.map((d) => languageName(d.lang)))].join(', ');
-  const langData = dicts.map((d) => d.lang).join(',');
   const verdicts = new Map<string, boolean>();
   const suggestions = new Map<string, readonly string[]>();
   const opts: TokenOptions = pc.config.spelling;
@@ -344,92 +469,60 @@ export function checkSpelling(pc: PageContext, glossaryRanges: readonly { from: 
   const partOk = (w: string, beforeHyphen: boolean): boolean => !plainWord(w, opts) || accepts(w) || (beforeHyphen && prefixes.has(w.toLowerCase()));
   const hyphenAfter = (s: Span, part: Span): boolean => s.word[part.to - s.from] === '-';
 
-  const correct = (run: ProseRun, t: WordToken, p: TokenParts): boolean => {
-    const next = run.text[t.to] ?? '';
-    const hyphenWord = next === '-' && /\p{L}/u.test(run.text[t.to + 1] ?? '');
-    const key = `${t.word}\u0000${next === '.' ? '.' : ''}${hyphenWord ? '-' : ''}`;
-    let ok = verdicts.get(key);
-    if (ok !== undefined) return ok;
-    ok =
-      accepts(t.word) ||
-      // A dot or hyphen the dictionary does not know (sentence end, `Haus-` in "Haus- und Gartenarbeit").
-      (p.core.word !== t.word && accepts(p.core.word)) ||
-      // A compound tail (`-laken` in "Bettdecken und -laken") is the noun in lower case.
-      (p.lead && accepts(capitalize(p.core.word))) ||
-      // Abbreviations when `.` is not a word character (English `etc.`); truncated words before a hyphen.
-      (p.trail === '' && (next === '.' || next === '-') && accepts(p.core.word + next)) ||
-      // Clitics: `geht’s`, `Electron's`.
-      (p.base !== p.core && accepts(p.base.word)) ||
-      // English prefixes: `pre-commit`, `re-run`.
-      (hyphenWord && p.trail === '' && prefixes.has(p.core.word.toLowerCase()));
-    // BREAK: words joined by `-` or `.` are correct when every part is.
-    if (!ok && /[-.]/.test(p.base.word)) {
-      const parts = joinedParts(p.base);
-      ok = parts.length > 1 && parts.every((part) => partOk(part.word, hyphenAfter(p.base, part)));
-    }
-    verdicts.set(key, ok);
-    return ok;
-  };
-
-  /** The words to report for a rejected token: the rejected parts of a hyphenated compound, else the word itself. */
-  const rejected = (p: TokenParts): Span[] => {
-    if (p.base.word.includes('-')) {
-      const parts = joinedParts(p.base);
-      const bad = parts.filter((part) => !partOk(part.word, hyphenAfter(p.base, part)));
-      if (parts.length > 1 && bad.length > 0) return bad;
-    }
-    return [p.base];
-  };
-
-  const suggest = (word: string): readonly string[] => {
-    let list = suggestions.get(word);
-    if (list === undefined) {
-      if (suggestions.size >= MAX_SUGGESTED_WORDS) return [];
-      const merged: string[] = [];
-      for (const d of dicts) for (const s of d.suggest(word, MAX_FIXES)) if (!merged.includes(s)) merged.push(s);
-      list = merged;
-      suggestions.set(word, list);
-    }
-    return list;
-  };
-
-  const overlapsGlossary = rangeSet(glossaryRanges);
-
-  for (const block of pc.prose) {
-    for (const run of block.runs) {
-      for (const t of tokenize(run.text, { wordChars })) {
-        if (foreign.test(t.word)) continue;
-        const p = partsOf(t, clitics);
-        if (!checkable(run.text, t, p, opts) || correct(run, t, p)) continue;
-        for (const s of rejected(p)) {
-          const range = runSourceRange(run, s.from, s.to);
-          if (overlapsGlossary(range.from, range.to)) continue;
-          const fixes: Fix[] = [];
-          if (isVerbatim(pc.text, run, s.from, s.to)) {
-            const edit = (insert: string) => [{ from: range.from, to: range.to, insert }];
-            const forced = [...new Set(dicts.map((d) => d.forcedCase(s.word)).filter((f): f is string => f !== null && f !== s.word))];
-            if (forced.length === 1) fixes.push({ label: forced[0]!, edits: edit(forced[0]!), autofix: safeCaseFix(run.text, s, forced[0]!) });
-            // An abbreviation's dictionary entry carries its dot (`usw.`): ask with the dot, insert without it.
-            const dotted = s === p.base && p.base === p.core && p.trail === '.';
-            for (const raw of suggest(dotted ? `${s.word}.` : s.word)) {
-              if (fixes.length >= MAX_FIXES) break;
-              const sug = dotted && raw.endsWith('.') ? raw.slice(0, -1) : raw;
-              if (sug !== s.word && sug.trim() !== '' && !fixes.some((f) => f.label === sug)) fixes.push({ label: sug, edits: edit(sug), autofix: false });
-            }
-          }
-          out.push({
-            rule: 'spelling/misspelled',
-            ...range,
-            message: `Possible misspelling: “${s.word}” (${names})`,
-            fixes,
-            actions: SPELLING_ACTIONS,
-            data: { word: s.word, lang: langData },
-          });
-        }
+  return {
+    dicts,
+    wordChars,
+    foreign,
+    names: [...new Set(dicts.map((d) => languageName(d.lang)))].join(', '),
+    langData: dicts.map((d) => d.lang).join(','),
+    partsOf: (t) => partsOf(t, clitics),
+    correct(run, t, p) {
+      const next = run.text[t.to] ?? '';
+      const hyphenWord = next === '-' && /\p{L}/u.test(run.text[t.to + 1] ?? '');
+      const key = `${t.word}\u0000${next === '.' ? '.' : ''}${hyphenWord ? '-' : ''}`;
+      let ok = verdicts.get(key);
+      if (ok !== undefined) return ok;
+      ok =
+        accepts(t.word) ||
+        // A dot or hyphen the dictionary does not know (sentence end, `Haus-` in "Haus- und Gartenarbeit").
+        (p.core.word !== t.word && accepts(p.core.word)) ||
+        // A compound tail (`-laken` in "Bettdecken und -laken") is the noun in lower case.
+        (p.lead && accepts(capitalize(p.core.word))) ||
+        // Abbreviations when `.` is not a word character (English `etc.`); truncated words before a hyphen.
+        (p.trail === '' && (next === '.' || next === '-') && accepts(p.core.word + next)) ||
+        // Clitics: `geht’s`, `Electron's`.
+        (p.base !== p.core && accepts(p.base.word)) ||
+        // English prefixes: `pre-commit`, `re-run`.
+        (hyphenWord && p.trail === '' && prefixes.has(p.core.word.toLowerCase()));
+      // BREAK: words joined by `-` or `.` are correct when every part is.
+      if (!ok && /[-.]/.test(p.base.word)) {
+        const parts = joinedParts(p.base);
+        ok = parts.length > 1 && parts.every((part) => partOk(part.word, hyphenAfter(p.base, part)));
       }
-    }
-  }
-  return out;
+      verdicts.set(key, ok);
+      return ok;
+    },
+    rejected(p) {
+      if (p.base.word.includes('-')) {
+        const parts = joinedParts(p.base);
+        const bad = parts.filter((part) => !partOk(part.word, hyphenAfter(p.base, part)));
+        if (parts.length > 1 && bad.length > 0) return bad;
+      }
+      return [p.base];
+    },
+    suggest(word) {
+      let list = suggestions.get(word);
+      if (list === undefined) {
+        if (budget.suggested >= MAX_SUGGESTED_WORDS) return [];
+        budget.suggested++;
+        const merged: string[] = [];
+        for (const d of dicts) for (const s of d.suggest(word, MAX_FIXES)) if (!merged.includes(s)) merged.push(s);
+        list = merged;
+        suggestions.set(word, list);
+      }
+      return list;
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
