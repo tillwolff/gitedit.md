@@ -7,7 +7,7 @@ import { GitExecutor } from './exec';
 import { parseProgressLine } from './parsers';
 import { branchNameProblem } from './refname';
 import { CliRepo, type OperationMarker, type StashConflictMarker, type StashConflictRecords } from './repo';
-import { sleep, splitHost, splitLines, utf8 } from './util';
+import { cloneName, sleep, splitHost, splitLines, utf8 } from './util';
 
 /**
  * The desktop git CLI driver (D-11, IMPLEMENTATION 3.7). Plain TypeScript on a {@link ProcessRunner}; it runs in
@@ -200,7 +200,7 @@ export function createCliGitEngine(options: CliGitEngineOptions): CliGitEngine {
     },
 
     clone(url, absDest, o = {}): Task<RepoLocation> {
-      const name = /([^/\\:]+?)(?:\.git)?[/\\]*$/.exec(url)?.[1] ?? url;
+      const name = cloneName(url);
       return runTask(
         `Cloning ${name}`,
         async (ctx) => {

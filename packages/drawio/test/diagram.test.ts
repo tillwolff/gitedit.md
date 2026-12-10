@@ -56,6 +56,24 @@ describe('extractDiagramXml (FR-DIO-01)', () => {
   });
 });
 
+describe('svgRootTag', () => {
+  it('reads the root tag attributes in either quotes with their raw offsets, and long runs parse in linear time (CodeQL js/polynomial-redos)', () => {
+    const svg = `<?xml version="1.0"?>\n<svg a = "1"\n\tb='2 "x"'c:d="3" />rest`;
+    const root = svgRootTag(svg)!;
+    expect([...root.attrs].map(([k, v]) => [k, v.value, svg.slice(v.start, v.end)])).toEqual([
+      ['a', '1', '1'],
+      ['b', '2 "x"', '2 "x"'],
+      ['c:d', '3', '3'],
+    ]);
+    expect(svg.slice(root.start, root.end)).toBe(`<svg a = "1"\n\tb='2 "x"'c:d="3" />`);
+    expect(svgRootTag('<svg a="1" b>')).toBeNull();
+    const tabs = '\t'.repeat(200_000);
+    const colons = ':'.repeat(200_000);
+    for (const bad of [`<svg${tabs}`, `<svg ${colons}`, `<svg ${colons}=`, `<svg a=${tabs}`]) expect(svgRootTag(bad)).toBeNull();
+    expect(svgRootTag(`<svg${tabs}a="1"${tabs}>`)!.attrs.get('a')!.value).toBe('1');
+  });
+});
+
 describe('canonicalDiagramXml (dirty tracking)', () => {
   it('ignores volatile attributes, attribute order and formatting', async () => {
     const a =

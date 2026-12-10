@@ -59,18 +59,28 @@ export function svgRootTag(svg: string): { start: number; end: number; attrs: Ma
   const m = /<svg[\s>/]/.exec(svg);
   if (!m) return null;
   const attrs = new Map<string, { value: string; start: number; end: number }>();
-  const re = /\s*([A-Za-z_:][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/y;
+  // Scanned by hand: a regex with leading `\s*` and a name run backtracks polynomially on long runs of either.
+  const skipSpace = (k: number): number => {
+    while (k < svg.length && /\s/.test(svg[k]!)) k++;
+    return k;
+  };
   let i = m.index + 4;
   for (;;) {
-    re.lastIndex = i;
-    const a = re.exec(svg);
-    if (!a) break;
-    const value = a[2] ?? a[3] ?? '';
-    const end = re.lastIndex - 1;
-    attrs.set(a[1]!, { value, start: end - value.length, end });
-    i = re.lastIndex;
+    const nameStart = skipSpace(i);
+    if (!/[A-Za-z_:]/.test(svg[nameStart] ?? '')) break;
+    let nameEnd = nameStart + 1;
+    while (nameEnd < svg.length && /[\w:.-]/.test(svg[nameEnd]!)) nameEnd++;
+    const eq = skipSpace(nameEnd);
+    if (svg[eq] !== '=') break;
+    const open = skipSpace(eq + 1);
+    const quote = svg[open];
+    if (quote !== '"' && quote !== "'") break;
+    const end = svg.indexOf(quote, open + 1);
+    if (end < 0) break;
+    attrs.set(svg.slice(nameStart, nameEnd), { value: svg.slice(open + 1, end), start: open + 1, end });
+    i = end + 1;
   }
-  while (i < svg.length && /\s/.test(svg[i]!)) i++;
+  i = skipSpace(i);
   if (svg[i] === '/') i++;
   if (svg[i] !== '>') return null;
   return { start: m.index, end: i + 1, attrs };

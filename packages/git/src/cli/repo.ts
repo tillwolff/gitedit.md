@@ -907,7 +907,7 @@ export class CliRepo implements Repo {
   }
 
   async config(key: string): Promise<string | null> {
-    if (!/^[A-Za-z0-9][\w.-]*(?:\.[^\n\0]*)?$/.test(key) || key.startsWith('-'))
+    if (!/^[A-Za-z0-9][\w-]*(?:\.[^\n\0]*)?$/.test(key) || key.startsWith('-'))
       throw new GitEditError('INVALID_ARGUMENT', `"${key}" is not a valid config key.`);
     const r = await this.#git(['config', '--get', '--end-of-options', key], { okExit: [0, 1] });
     return r.exitCode === 0 ? utf8(r.stdout).replace(/\n$/, '') : null;

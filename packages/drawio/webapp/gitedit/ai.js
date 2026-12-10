@@ -613,13 +613,26 @@
     return 0;
   }
 
+  /** A label line without its `<…>` tags, to count the characters it shows (a measurement, not a sanitizer). */
+  function withoutTags(line) {
+    var out = '';
+    var from = 0;
+    for (;;) {
+      var open = line.indexOf('<', from);
+      var close = open < 0 ? -1 : line.indexOf('>', open + 1);
+      if (close < 0) return out + line.slice(from);
+      out += line.slice(from, open);
+      from = close + 1;
+    }
+  }
+
   /** Estimated label size: 0.6 em per character (0.64 bold), 1.2 em per line, 2 px spacing on each side. */
   function labelSize(text, style) {
     var size = num(style.fontSize, 11);
     var bold = (num(style.fontStyle, 0) & 1) === 1;
     var lines = String(text).split(/<br\s*\/?>|\n/);
     var longest = 0;
-    for (var i = 0; i < lines.length; i++) longest = Math.max(longest, lines[i].replace(/<[^>]*>/g, '').replace(/&[a-z#0-9]+;/gi, 'x').length);
+    for (var i = 0; i < lines.length; i++) longest = Math.max(longest, withoutTags(lines[i]).replace(/&[a-z#0-9]+;/gi, 'x').length);
     return { width: longest * size * (bold ? 0.64 : 0.6) + 4, height: lines.length * size * 1.2 + 4 };
   }
 
