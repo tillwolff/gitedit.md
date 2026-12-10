@@ -29,6 +29,7 @@
     "ship:production": "node scripts/ship.mjs --channel production",
     "release:commit": "node scripts/release-commit.mjs",
     "railway:check": "node scripts/railway-check.mjs",
+    "sign:release": "node scripts/sign-release.mjs",
     "postinstall": "node scripts/ensure-electron.mjs && node scripts/ensure-dictionaries.mjs"
   },
   "devDependencies": {

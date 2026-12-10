@@ -222,16 +222,18 @@ describe('renderIndexHtml', () => {
     expect(pageHtml('../code-signing-policy.html')).toContain('<a href="/code-signing-policy" aria-current="page">Code signing policy</a>');
   });
 
-  // The code signing policy: until a certificate is issued, it only says that the installers are not signed yet and names no
-  // signing service; the home page's download section links it.
-  it('has a code signing policy that says the installers are not signed yet', () => {
+  // The code signing policy (D-52): it names Certum, the publisher Windows shows and the roles; the home page's download
+  // section links it.
+  it('has a code signing policy that names the certificate, the publisher and the roles', () => {
     const policy = pageHtml('../code-signing-policy.html').replace(/\s+/g, ' ');
-    expect(policy).toContain('are not signed yet');
-    expect(policy).not.toMatch(/SignPath|Certum/);
+    expect(policy).toContain('<a href="https://www.certum.eu">Certum</a>');
+    expect(policy).toContain('"Open Source Developer Till Jonathan Wolff"');
+    expect(policy).toContain('Approvers:');
+    expect(policy).not.toMatch(/SignPath|not signed yet/);
     expect(policy).toContain('<a href="/privacy">privacy policy</a>');
     const downloadSection = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0].replace(/\s+/g, ' ') ?? '';
-    expect(downloadSection).toContain('not signed yet');
-    expect(downloadSection).not.toMatch(/SignPath|Certum/);
+    expect(downloadSection).toContain('signed with an open source code signing certificate from Certum');
+    expect(downloadSection).not.toMatch(/SignPath|not signed yet/);
     expect(downloadSection).toContain('<a href="/code-signing-policy">code signing policy</a>');
   });
 

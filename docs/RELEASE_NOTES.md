@@ -90,6 +90,8 @@ How to keep it (CLAUDE.md "Release notes"):
 - More error messages say in plain words what happened and what you can do. When Git needs a setting changed,
   such as trusting a folder another user account owns, Git LFS or long file paths on Windows, the message explains it
   and **Copy the command** puts the command for a terminal on your clipboard.
+- The Windows installer is now signed: Windows names "Open Source Developer Till Jonathan Wolff" as its publisher
+  instead of warning about an unknown publisher.
 
 ### Fixed
 
