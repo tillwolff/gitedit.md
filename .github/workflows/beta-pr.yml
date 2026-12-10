@@ -34,6 +34,10 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'develop'
     uses: ./.github/workflows/live-ai.yml
+    # A called workflow sees its job's environment secrets (live-ai) only when the caller passes secrets on: without
+    # this, the keys arrive empty, although a run by hand (workflow_dispatch) has them. The caller has no secrets of
+    # its own (no repository secrets, no environment), so this passes nothing else.
+    secrets: inherit
 
   ready:
     name: Ready for beta
