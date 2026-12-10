@@ -2,8 +2,8 @@
 # (its tests ran on that pull request, beta-pr.yml). docs/RELEASING.md describes it. Betas have no release notes and no
 # version commit: the version is the next beta after the published ones (pnpm release:version beta), set at build time.
 # The Release workflow's merge of stable back into beta starts no beta: the version job skips it.
-# Between build and publish, sign.yml waits until the maintainer has signed the installer (`pnpm sign:release`, D-52)
-# and checks the signature.
+# Between build and publish, sign.yml signs the installer on a Windows runner (D-52; if it cannot, it waits for
+# `pnpm sign:release` on the maintainer's PC) and checks the signature.
 #
 # Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version and the publish
 # step). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
@@ -86,6 +86,10 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/sign.yml
+    # The called workflow's sign job sees its environment's secrets (code-signing) only when the caller passes secrets
+    # on: without this they arrive empty. sign.yml hands only the CERTUM_* secrets to
+    # its one signing step; no other step of it reads a secret.
+    secrets: inherit
     with:
       ref: ${{ github.sha }}
       build-artifact-id: ${{ needs.build.outputs.artifact-id }}
