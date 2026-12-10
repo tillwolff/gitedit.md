@@ -1,4 +1,5 @@
 import { Emitter, type Disposable, type FileSystem, type RelPath, type WatchEvent, type Watcher } from '@gitedit/platform';
+import { trimTrailing } from '@gitedit/text';
 import picomatch from 'picomatch';
 import type { WatchPipeline, WatchPipelineOptions, WorkspaceChange } from '../watch';
 import { ECHO_DELETED } from './constants';
@@ -11,7 +12,7 @@ export function createWatchPipelineImpl(ports: { watcher: Watcher; fs?: FileSyst
   const debounceMs = options.debounceMs ?? 120;
   const maxWaitMs = options.maxWaitMs ?? 1000;
   const stormThreshold = options.stormThreshold ?? 200;
-  const gitDir = (options.gitDirPrefix ?? '.git').replace(/\/+$/, '');
+  const gitDir = trimTrailing(options.gitDirPrefix ?? '.git', '/');
   const ignored = options.ignore.length ? picomatch(options.ignore as string[], { dot: true }) : () => false;
   const now = options.now ?? Date.now;
   const changes = new Emitter<readonly WorkspaceChange[]>();

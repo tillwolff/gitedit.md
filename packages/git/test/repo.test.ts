@@ -437,5 +437,7 @@ describe('commits (FR-GIT-02, FR-GIT-15)', () => {
     expect(await repo.config('pull.rebase')).toBe('true');
     expect(await repo.config('no.such')).toBeNull();
     await expect(repo.config('--global')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    // A key the check rejects takes linear time, not quadratic (CodeQL js/polynomial-redos).
+    await expect(repo.config(`0.${'.'.repeat(200_000)}\n`)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });

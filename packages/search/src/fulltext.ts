@@ -28,6 +28,7 @@
  * caller); offsets are UTF-16.
  */
 import { throwIfAborted } from '@gitedit/platform';
+import { trimTrailing } from '@gitedit/text';
 import { maxTypos, typoDistance } from './fuzzy';
 import { stemEnglish, stemGerman } from './stem';
 import { forEachToken, tokenBounds, tokenize } from './tokenize';
@@ -959,7 +960,7 @@ interface NormalizedFilters {
 
 function normalizeFilters(f: SearchFilters): NormalizedFilters {
   return {
-    path: (f.pathPrefix ?? '').replace(/\/+$/, ''),
+    path: trimTrailing(f.pathPrefix ?? '', '/'),
     tags: new Set((f.tags ?? []).map(facetKey)),
     status: new Set((f.status ?? []).map(facetKey)),
   };

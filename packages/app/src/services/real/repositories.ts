@@ -13,6 +13,7 @@ import {
   type TreeSnapshot,
   type UserRepoOverrides,
 } from '@gitedit/workspace';
+import { trimTrailing, trimTrailingSeparators } from '@gitedit/text';
 import { fullTextSnapshotKey } from '../../workers/fullTextSnapshot';
 import type { AppHostClient, HostFolderInspection } from '../../workers/host';
 import type { CloneUrlCheck, CurrentRepository, OpenResult, RecentRepository, RepositoryService, SetupContext } from '../types';
@@ -335,12 +336,12 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
       return { ok: true, transport, displayName: name };
     },
     async suggestCloneDestination(url) {
-      const name = (url.trim().replace(/\/+$/, '').split(/[/:]/).pop() ?? 'repository').replace(/\.git$/i, '') || 'repository';
+      const name = (trimTrailing(url.trim(), '/').split(/[/:]/).pop() ?? 'repository').replace(/\.git$/i, '') || 'repository';
       const home = deps.homeDir ?? null;
       const sep = (home ?? recentStore.get()[0]?.absPath ?? '').includes('\\') ? '\\' : '/';
-      if (home) return `${home.replace(/[\\/]+$/, '')}${sep}src${sep}${name}`;
+      if (home) return `${trimTrailingSeparators(home)}${sep}src${sep}${name}`;
       const last = recentStore.get()[0]?.absPath;
-      if (last) return `${last.replace(/[\\/]+[^\\/]+[\\/]*$/, '')}${sep}${name}`;
+      if (last) return `${hostParent(last)}${sep}${name}`;
       // No known parent folder: the user chooses one (never a path relative to the host working directory).
       return '';
     },
@@ -472,7 +473,7 @@ function currentView(ctx: RealContext, r: OpenRepositoryState, c: ResolvedConfig
 /** Grouping key of a recent record: its repository's shared git dir (worktrees share it), else the record itself. */
 function repositoryKey(r: RecentRepositoryRecord): string {
   if (!r.commonDir) return `id:${r.id}`;
-  const p = r.commonDir.replace(/\\/g, '/').replace(/\/+$/, '');
+  const p = trimTrailing(r.commonDir.replace(/\\/g, '/'), '/');
   return `dir:${/^[a-z]:\//i.test(p) ? p.toLowerCase() : p}`;
 }
 
@@ -494,8 +495,15 @@ function sameRepository(list: readonly RecentRepositoryRecord[], rec: RecentRepo
 }
 
 function sameRoot(a: string, b: string): boolean {
-  const n = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '');
+  const n = (s: string) => trimTrailing(s.replace(/\\/g, '/'), '/');
   const x = n(a);
   const y = n(b);
   return /^[a-z]:\//i.test(x) ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+/** The folder a host path is in (`C:\docs\repo\` -> `C:\docs`); the path itself when it has no separator. */
+function hostParent(path: string): string {
+  const trimmed = trimTrailingSeparators(path);
+  const i = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+  return i < 0 ? path : trimTrailingSeparators(trimmed.slice(0, i));
 }
