@@ -3,6 +3,7 @@ import {
   base32Decode,
   certificateArgs,
   checkSignedCopy,
+  encodePowerShell,
   INSTALLER_NAME,
   parseOtpauth,
   PUBLISHER,
@@ -156,5 +157,13 @@ describe('windowsPowerShellEnv', () => {
   it('leaves out PSModulePath in any letter case and adds the extra variables', () => {
     const env = windowsPowerShellEnv({ PSModulePath: 'C:\\pwsh7', Path: 'C:\\bin', psmodulepath: 'x' }, { MSI: 'a.msi' });
     expect(env).toEqual({ Path: 'C:\\bin', MSI: 'a.msi' });
+  });
+});
+
+describe('encodePowerShell', () => {
+  it('is base64 of UTF-16LE, as powershell.exe -EncodedCommand expects', () => {
+    // [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes('dir "a b"'))
+    expect(encodePowerShell('dir "a b"')).toBe('ZABpAHIAIAAiAGEAIABiACIA');
+    expect(Buffer.from(encodePowerShell("a\n'b'"), 'base64').toString('utf16le')).toBe("a\n'b'");
   });
 });

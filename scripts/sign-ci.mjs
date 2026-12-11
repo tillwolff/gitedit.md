@@ -115,12 +115,12 @@ async function installSimplySign() {
   console.log(`[sign] SimplySign Desktop ${SIMPLYSIGN.version} is installed.`);
 }
 
-/** The usable code signing certificates in the user's store: with a private key, valid now. */
+/** The code signing certificates in the user's store that are valid now (signtool fails if SimplySign has no key for one). */
 function certificates() {
   const json = windowsPowerShell(
     [
       '$now = Get-Date',
-      '$list = @(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.HasPrivateKey -and $_.NotBefore -le $now -and $_.NotAfter -gt $now } | ForEach-Object {',
+      '$list = @(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.NotBefore -le $now -and $_.NotAfter -gt $now } | ForEach-Object {',
       '  [pscustomobject]@{ thumbprint = $_.Thumbprint; issuer = $_.Issuer; notAfter = $_.NotAfter.ToString("yyyy-MM-dd");',
       '    name = $_.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false);',
       '    usages = @($_.EnhancedKeyUsageList | ForEach-Object { [string]$_.ObjectId }) } })',
@@ -140,13 +140,97 @@ function signingCertificate(thumbprint) {
   return ours[0] ?? null;
 }
 
+/**
+ * C# for SimplySign Desktop's top-level windows (Windows PowerShell's Add-Type): their titles, sizes and the text of
+ * their controls, closing one (WM_CLOSE, like its title bar's close button) and bringing one to the front.
+ */
+const WINDOWS_TYPE = `
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class SimplySignWindows {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public class Window { public IntPtr Handle; public string Title; public int Width; public int Height; public string Text; }
+  static string TextOf(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
+  public static List<Window> Of(uint[] pids) {
+    var ids = new HashSet<uint>(pids);
+    var list = new List<Window>();
+    EnumWindows((h, l) => {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (ids.Contains(pid) && IsWindowVisible(h)) {
+        RECT r;
+        GetWindowRect(h, out r);
+        var text = new StringBuilder();
+        EnumChildWindows(h, (c, l2) => { text.Append(TextOf(c)).Append(' '); return true; }, IntPtr.Zero);
+        list.Add(new Window { Handle = h, Title = TextOf(h), Width = r.Right - r.Left, Height = r.Bottom - r.Top, Text = text.ToString() });
+      }
+      return true;
+    }, IntPtr.Zero);
+    return list;
+  }
+  public static void Close(IntPtr h) { PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); }
+  public static bool Focus(IntPtr h) { ShowWindow(h, 9); return SetForegroundWindow(h); }
+}`;
+
+/**
+ * PowerShell that defines $windows (SimplySign Desktop's visible windows, largest first) after closing the ones that
+ * offer an update (SimplySign may ask on start whether to update; its default answer is yes, and an update would
+ * replace the checked installation). $closed counts them. Best effort: the log lists the windows when a login fails.
+ */
+const WINDOWS_SCRIPT = [
+  `Add-Type -TypeDefinition @'${WINDOWS_TYPE}\n'@`,
+  '$ids = [uint32[]]@(Get-Process SimplySignDesktop -ErrorAction SilentlyContinue | ForEach-Object { [uint32]$_.Id })',
+  '$closed = 0',
+  // An update prompt is the only window, or one smaller than the largest (the login window, whose links may say "update").
+  '$all = @([SimplySignWindows]::Of($ids) | Sort-Object { $_.Width * $_.Height } -Descending)',
+  '$prompts = @(if ($all.Count -eq 1) { $all } else { $all | Select-Object -Skip 1 }) | Where-Object { ($_.Title + " " + $_.Text) -match "update|new version|aktualiz|nowa wersja" }',
+  'foreach ($w in $prompts) { [SimplySignWindows]::Close($w.Handle); $closed++ }',
+  'if ($closed) { Start-Sleep -Milliseconds 800 }',
+  // A dialog that ignores WM_CLOSE gets Escape, which answers no.
+  'foreach ($w in @([SimplySignWindows]::Of($ids) | Where-Object { $h = $_.Handle; $prompts | Where-Object { $_.Handle -eq $h } })) {',
+  '  $shell = New-Object -ComObject WScript.Shell; $shell.SendKeys("%"); [void][SimplySignWindows]::Focus($w.Handle); Start-Sleep -Milliseconds 300; $shell.SendKeys("{ESC}")',
+  '}',
+  '$windows = @([SimplySignWindows]::Of($ids) | Sort-Object { $_.Width * $_.Height } -Descending)',
+].join('\n');
+
+/** Closes SimplySign's update prompts; returns its remaining windows' titles and sizes (no control text: it can hold the email). */
+function simplySignWindows() {
+  try {
+    const json = windowsPowerShell(
+      `${WINDOWS_SCRIPT}\n@{ closed = $closed; windows = @($windows | ForEach-Object { "$($_.Title) ($($_.Width)x$($_.Height))" }) } | ConvertTo-Json -Compress`,
+    );
+    const { closed, windows } = JSON.parse(json);
+    if (closed) console.log(`[sign] Closed ${closed} SimplySign update prompt(s).`);
+    return windows ?? [];
+  } catch (error) {
+    console.log(`[sign] Could not list the SimplySign windows: ${error.message}`);
+    return [];
+  }
+}
+
+/** Waits up to `seconds` for the certificate, closing update prompts on the way; logs SimplySign's windows if none came. */
 async function waitForCertificate(thumbprint, seconds) {
   const until = Date.now() + seconds * 1000;
+  let nextWindowCheck = 0;
   do {
     const certificate = signingCertificate(thumbprint);
     if (certificate) return certificate;
+    if (Date.now() >= nextWindowCheck) {
+      simplySignWindows();
+      nextWindowCheck = Date.now() + 10_000;
+    }
     await sleep(2000);
   } while (Date.now() < until);
+  console.log(`[sign] No certificate after ${seconds} s. SimplySign windows: ${simplySignWindows().join(', ') || 'none'}.`);
   return null;
 }
 
@@ -168,14 +252,18 @@ async function freshCode(otp, last) {
   }
 }
 
-/** Types the account and the code into SimplySign's login window (the fallback when /autologin does not connect). */
+/**
+ * Types the account and the code into SimplySign's login window (the fallback when /autologin does not connect): its
+ * largest window once update prompts are closed. Pastes instead of typing, which can drop characters.
+ */
 function typeLogin(email, code) {
   windowsPowerShell(
     [
+      WINDOWS_SCRIPT,
+      'if (-not $windows.Count) { throw "SimplySign shows no window." }',
       '$shell = New-Object -ComObject WScript.Shell',
-      '$p = Get-Process SimplySignDesktop -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1',
-      'if (-not $p) { throw "SimplySign shows no login window." }',
-      '[void]$shell.AppActivate($p.Id); Start-Sleep -Milliseconds 500',
+      // A key press first lets this process bring another program's window to the front.
+      '$shell.SendKeys("%"); [void][SimplySignWindows]::Focus($windows[0].Handle); Start-Sleep -Milliseconds 700',
       'Set-Clipboard -Value $env:SS_EMAIL; $shell.SendKeys("^a"); $shell.SendKeys("^v"); Start-Sleep -Milliseconds 300',
       '$shell.SendKeys("{TAB}"); Start-Sleep -Milliseconds 300',
       'Set-Clipboard -Value $env:SS_CODE; $shell.SendKeys("^a"); $shell.SendKeys("^v"); Start-Sleep -Milliseconds 300',
@@ -196,9 +284,11 @@ async function login(email, otp, thumbprint) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const { code, counter } = await freshCode(otp, last);
     last = counter;
+    if (attempt > 1) stopSimplySign();
     console.log(`[sign] Logging in to SimplySign (attempt ${attempt}).`);
     spawn(SIMPLYSIGN_EXE, ['/autologin', email, code], { detached: true, stdio: 'ignore' }).unref();
-    const certificate = await waitForCertificate(thumbprint, 45);
+    // Connecting and registering the certificate can take a while (other projects wait up to 3 minutes).
+    const certificate = await waitForCertificate(thumbprint, 120);
     if (certificate) return certificate;
   }
   // Fallback: the login window, filled in by keystrokes.
@@ -207,7 +297,7 @@ async function login(email, otp, thumbprint) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     console.log(`[sign] Logging in through the SimplySign window (attempt ${attempt}).`);
     spawn(SIMPLYSIGN_EXE, [], { detached: true, stdio: 'ignore' }).unref();
-    await sleep(8000);
+    await sleep(10_000);
     const { code, counter } = await freshCode(otp, last);
     last = counter;
     try {
@@ -215,7 +305,7 @@ async function login(email, otp, thumbprint) {
     } catch (error) {
       console.log(`[sign] ${error.message}`);
     }
-    const certificate = await waitForCertificate(thumbprint, 45);
+    const certificate = await waitForCertificate(thumbprint, 120);
     if (certificate) return certificate;
     stopSimplySign();
   }
