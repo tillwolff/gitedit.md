@@ -8,13 +8,12 @@
 // Then it puts the signed installers into the build folder, which `pnpm ship --from` publishes (it recomputes the
 // blockmaps and update info from them).
 
-import { spawnSync } from 'node:child_process';
 import { copyFile, readdir, readFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadBuild } from './lib/installer.mjs';
 import { fail, runMain } from './lib/run.mjs';
-import { checkSignedCopy, INSTALLER_NAME, PUBLISHER } from './lib/signing.mjs';
+import { checkSignedCopy, INSTALLER_NAME, PUBLISHER, windowsPowerShell } from './lib/signing.mjs';
 
 /** Windows' own verdict on the file's Authenticode signature (PowerShell's Get-AuthenticodeSignature). */
 function authenticode(path) {
@@ -23,12 +22,8 @@ function authenticode(path) {
     '$signer = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { $null }',
     '[pscustomobject]@{ status = [string]$s.Status; message = $s.StatusMessage; signer = $signer; timestamped = [bool]$s.TimeStamperCertificate } | ConvertTo-Json -Compress',
   ].join('; ');
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-    env: { ...process.env, SIGNED_FILE: path },
-    encoding: 'utf8',
-  });
-  if (result.status !== 0) fail(`Get-AuthenticodeSignature failed for ${path}:\n${result.stderr || result.stdout}`);
-  return JSON.parse(result.stdout.trim());
+  const output = windowsPowerShell(script, { SIGNED_FILE: path });
+  return JSON.parse(output);
 }
 
 async function main() {
