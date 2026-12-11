@@ -118,6 +118,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Security
 
+- Updates on Windows install only when they are signed by GitEdit.md's publisher, so a changed or unsigned download
+  is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
 

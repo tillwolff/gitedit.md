@@ -64,7 +64,8 @@ the maintainer is a private person in the EU. The options checked (2026-12-06):
   downloads of that certificate. The certificate is valid for a year (until 2027-12-10) and has to be renewed; then
   `CERTUM_THUMBPRINT` changes.
 - The certificate may not be used for software that is sold; GitEdit.md is free.
-- Electron-updater does not check the publisher yet. Once the first signed version is out,
-  `win.signtoolOptions.publisherName` is set, so installed apps refuse an update not signed by it; from then on every
-  release must be signed (a later certificate change needs one release that lists both names).
+- Electron-updater checks the publisher: since the first signed version (0.16.0-beta.1) was out,
+  `win.signtoolOptions.publisherName` is set, so apps built with it refuse an update not signed by it; every release
+  must be signed (a later certificate change needs one release that lists both names). Older versions, built
+  without it, still accept any update whose checksum matches.
 - The `/code-signing-policy` page and the README describe this process and are kept in sync with it.
