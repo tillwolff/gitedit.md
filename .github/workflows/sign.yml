@@ -42,7 +42,7 @@ jobs:
   sign:
     name: Sign the installer
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     environment: code-signing
     permissions:
       contents: read
@@ -63,7 +63,7 @@ jobs:
           path: ship-out
       - id: sign
         # A login or a signtool call that waits for input (a PIN window nobody sees) ends here; the wait job takes over.
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: node scripts/sign-ci.mjs --build ship-out --out signed
         env:
           CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}

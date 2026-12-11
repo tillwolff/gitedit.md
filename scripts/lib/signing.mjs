@@ -72,6 +72,14 @@ export function checkSignedCopy(unsigned, signed) {
   }
 }
 
+/**
+ * A script as powershell.exe's -EncodedCommand takes it (base64 of UTF-16LE), so its quotes and line breaks reach
+ * PowerShell unchanged, whatever the command line's quoting rules.
+ */
+export function encodePowerShell(script) {
+  return Buffer.from(script, 'utf16le').toString('base64');
+}
+
 /** The environment for Windows PowerShell: `base` without PSModulePath (in any letter case), plus `extra`. */
 export function windowsPowerShellEnv(base, extra = {}) {
   return { ...Object.fromEntries(Object.entries(base).filter(([name]) => name.toLowerCase() !== 'psmodulepath')), ...extra };
@@ -79,7 +87,8 @@ export function windowsPowerShellEnv(base, extra = {}) {
 
 /**
  * Runs a script in Windows PowerShell 5.1 (powershell.exe) and returns its trimmed output; `env` reaches it as
- * environment variables, so nothing secret is on a command line. Any error stops the script and fails the call.
+ * environment variables, so nothing secret is on a command line (the script is passed encoded). Any error stops the
+ * script and fails the call.
  * PSModulePath is left out: started from PowerShell 7 (a GitHub Actions `run:` step on Windows), it names PowerShell 7's
  * modules, which Windows PowerShell cannot load, so Get-AuthenticodeSignature and the Cert: drive were missing and
  * the script printed empty values without failing.
@@ -87,7 +96,7 @@ export function windowsPowerShellEnv(base, extra = {}) {
 export function windowsPowerShell(script, env = {}) {
   const result = spawnSync(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference = 'Stop'\n${script}`],
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodePowerShell(`$ErrorActionPreference = 'Stop'\n${script}`)],
     {
       env: windowsPowerShellEnv(process.env, env),
       encoding: 'utf8',
