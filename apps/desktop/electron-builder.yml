@@ -82,6 +82,12 @@ win:
       arch: [x64, arm64]
   # The installer is signed after the build, between the workflow's build and publish jobs (D-52: sign.yml,
   # scripts/sign-ci.mjs), not by electron-builder.
+  signtoolOptions:
+    # Written into resources/app-update.yml: electron-updater installs a Windows update only when its installer is
+    # validly signed with a certificate of this common name (D-52; PUBLISHER in scripts/lib/signing.mjs, a test checks
+    # it), so every release from now on must be signed. This only names the signer: electron-builder signs nothing
+    # without a certificate. A new certificate with another name needs one release that lists both names.
+    publisherName: Open Source Developer Till Jonathan Wolff
 nsis:
   artifactName: GitEdit.md-Setup.${ext}
   oneClick: false

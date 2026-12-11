@@ -338,8 +338,12 @@ and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install c
   `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
   `stable` into `beta` and `develop`.
 
-`pnpm ship` from a machine publishes unsigned installers. Once a signed version is out, use it only in an emergency:
-installed apps still accept an unsigned update, but Windows warns before running the installer.
+`pnpm ship` from a machine publishes unsigned installers, and installed apps refuse an unsigned update (they check
+the publisher, D-52). So sign them on the signing PC before publishing: `pnpm ship:beta --build-only --version <v> --out
+<dir>` (or `pnpm ship:production --build-only --out <dir>`), then for each installer in `<dir>`
+`pnpm sign:release --try <dir>/<installer>.exe` and move the `.signed.exe` it writes over the installer, then
+`pnpm ship:beta --from <dir>` (or `pnpm ship:production --from <dir>`), which recomputes the update info from the
+signed files.
 
 A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
 `stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because

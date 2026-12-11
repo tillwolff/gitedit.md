@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import {
   base32Decode,
@@ -148,6 +149,18 @@ describe('certificateArgs', () => {
     expect(certificateArgs('')).toEqual(['/n', PUBLISHER]);
     expect(certificateArgs('ab cd'.repeat(10).replace(/ /g, '') + '')).toEqual(['/sha1', 'ABCD'.repeat(10)]);
     expect(() => certificateArgs('1234')).toThrow('40 hexadecimal');
+  });
+});
+
+describe('the publisher installed apps check updates against', () => {
+  it('is the signer of the installers, so electron-updater accepts only installers this certificate signed (D-52)', async () => {
+    // electron-builder writes it into resources/app-update.yml; electron-updater compares it with the common name of
+    // the downloaded installer's valid signature and refuses the update on a mismatch or no signature.
+    const yml = await readFile(new URL('../../apps/desktop/electron-builder.yml', import.meta.url), 'utf8');
+    const win = yml.match(/^win:\n((?: {2}.*\n|\n)+)/m)?.[1] ?? '';
+    expect(win.match(/^ {2}signtoolOptions:\n(?: {4}#.*\n)* {4}publisherName: (.+)$/m)?.[1]).toBe(PUBLISHER);
+    // It only names the signer: no certificate, so electron-builder still signs nothing itself.
+    expect(win).not.toMatch(/certificate(File|SubjectName|Sha1)|azureSignOptions/);
   });
 });
 

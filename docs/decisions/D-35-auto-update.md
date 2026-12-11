@@ -71,8 +71,8 @@ lost when the app quits).
   the website.
 - The website must keep serving `/updates/` at the URL baked into every installed app (`WEBSITE_URL`) for as long as
   old versions are in use, also after it moves to a custom domain.
-- The update info is as trustworthy as the website's TLS and the bucket: nothing is signed yet. With code signing,
-  electron-updater also checks the Windows installer's publisher (`publisherName`).
+- The update info is as trustworthy as the website's TLS and the bucket. Since code signing (D-52), electron-updater
+  also checks the Windows installer's publisher (`publisherName`).
 - A new dependency (`electron-updater` and its dependencies `builder-util-runtime`, `fs-extra`, `js-yaml`, `lazy-val`,
   `lodash.escaperegexp`, `lodash.isequal`, `semver`, `tiny-typed-emitter`), all from the electron-builder project or
   widely used.

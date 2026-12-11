@@ -396,7 +396,9 @@ IMPLEMENTATION 2.3, 2.6, 3.1, 3.7, 3.11, 3.12, 3.14.
 - [x] Auto-update with electron-updater (D-35): generic provider on the website's `/updates/` (published by `pnpm ship`),
       automatic checks (Settings > Updates), "Restart to update" after the windows wrote their pending edits; Windows (NSIS)
       and Linux (deb, rpm) (`test/updater.test.ts`)
-- [ ] macOS updates: code signing and a `zip` target (Q-03); then `publisherName` for Windows as well
+- [x] Windows updates install only when the installer is signed by the publisher (`win.signtoolOptions.publisherName`,
+      D-52; `scripts/test/signing.test.ts`)
+- [ ] macOS updates: code signing and a `zip` target (Q-03)
 
 ## Tests
 
