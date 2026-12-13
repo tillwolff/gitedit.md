@@ -49,7 +49,9 @@ the maintainer is a private person in the EU. The options checked (2026-12-06):
   as valid, timestamped and made by `PUBLISHER`. A changed file, another certificate or a missing timestamp stops the
   release.
 - `pnpm ship --from` recomputes the blockmaps and update info from the signed installers (D-47), so updates keep
-  working.
+  working. It refuses Windows installers that are not signed by `PUBLISHER` with a timestamp (read from the file, on
+  Windows also Windows' verdict), and on Windows it refuses a whole run, which would publish its build unsigned
+  (added 2026-12-13, T34): the fallback from a machine builds with `--build-only`, signs, then publishes with `--from`.
 
 ## Consequences
 

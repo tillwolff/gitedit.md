@@ -13,18 +13,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadBuild } from './lib/installer.mjs';
 import { fail, runMain } from './lib/run.mjs';
-import { checkSignedCopy, INSTALLER_NAME, PUBLISHER, windowsPowerShell } from './lib/signing.mjs';
-
-/** Windows' own verdict on the file's Authenticode signature (PowerShell's Get-AuthenticodeSignature). */
-function authenticode(path) {
-  const script = [
-    '$s = Get-AuthenticodeSignature -LiteralPath $env:SIGNED_FILE',
-    '$signer = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { $null }',
-    '[pscustomobject]@{ status = [string]$s.Status; message = $s.StatusMessage; signer = $signer; timestamped = [bool]$s.TimeStamperCertificate } | ConvertTo-Json -Compress',
-  ].join('; ');
-  const output = windowsPowerShell(script, { SIGNED_FILE: path });
-  return JSON.parse(output);
-}
+import { authenticode, authenticodeProblem, checkSignedCopy, INSTALLER_NAME } from './lib/signing.mjs';
 
 async function main() {
   if (process.platform !== 'win32') fail('This check needs Windows (Get-AuthenticodeSignature).');
@@ -46,9 +35,8 @@ async function main() {
       fail(`${name}: ${error.message}.`);
     }
     const verdict = authenticode(signed);
-    if (verdict.status !== 'Valid') fail(`${name}: Windows does not accept the signature (${verdict.status}: ${verdict.message}).`);
-    if (verdict.signer !== PUBLISHER) fail(`${name}: signed by "${verdict.signer}", not "${PUBLISHER}".`);
-    if (!verdict.timestamped) fail(`${name}: the signature has no timestamp, so it would stop being valid when the certificate expires.`);
+    const problem = authenticodeProblem(verdict);
+    if (problem) fail(`${name}: ${problem}.`);
     console.log(`[verify-signed] ${name}: the built installer, signed by "${verdict.signer}", timestamped.`);
   }
   for (const name of expected) await copyFile(join(signedDir, name), join(resolve(values.build), name));

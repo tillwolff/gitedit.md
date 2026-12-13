@@ -284,7 +284,8 @@ Railway builds.
 call it in two halves: `--build-only --out <dir>` builds the installers on a Windows runner without credentials,
 `--from <dir>` publishes them with the Railway token (steps 3 and 5 to 8 below; the update info and blockmaps are
 recomputed from the installers first, so a code-signed installer still updates). Run whole on a maintainer's machine,
-it does everything, as the fallback. Pushes to GitHub deploy nothing by themselves. The release process around it,
+it does everything, as the fallback, but Windows installers are published only signed (D-52): on Windows a whole run is
+refused, so the fallback there is the same two halves with the installers signed in between. Pushes to GitHub deploy nothing by themselves. The release process around it,
 branches and versions included, is [docs/RELEASING.md](../../docs/RELEASING.md).
 
 ```sh

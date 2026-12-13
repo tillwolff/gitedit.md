@@ -179,7 +179,7 @@ then.
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
-| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. It publishes Windows installers only signed by the publisher (D-52): on Windows the whole run is refused, `--from` checks the signatures. Details: [the website README](../apps/website/README.md#deploy). |
 | `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
 | `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
@@ -332,18 +332,22 @@ When GitHub Actions cannot release, the owner can release from a Windows PC with
 (`railway login`, `railway link`, project `gitedit.md`), Node and pnpm as in the root `package.json`, `pnpm install`
 and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install chromium`):
 
-- **Beta:** on an up-to-date `beta`, `pnpm ship:beta` (it computes the version), then
-  `git push origin v<version>`.
-- **Production:** on `stable` with the release commit (`pnpm release:commit apply`, commit
-  `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
-  `stable` into `beta` and `develop`.
+Installed apps refuse an update that is not signed by the publisher (D-52), so `pnpm ship` publishes Windows
+installers only signed: on Windows it refuses to build and publish in one go, and it refuses `--from` installers that are
+not signed by "Open Source Developer Till Jonathan Wolff" with a timestamp (on Windows also Windows' own check of the
+signature). A `--dry-run` only warns. So build, sign on the signing PC (see "Signing a release"), then publish:
 
-`pnpm ship` from a machine publishes unsigned installers, and installed apps refuse an unsigned update (they check
-the publisher, D-52). So sign them on the signing PC before publishing: `pnpm ship:beta --build-only --version <v> --out
-<dir>` (or `pnpm ship:production --build-only --out <dir>`), then for each installer in `<dir>`
-`pnpm sign:release --try <dir>/<installer>.exe` and move the `.signed.exe` it writes over the installer, then
-`pnpm ship:beta --from <dir>` (or `pnpm ship:production --from <dir>`), which recomputes the update info from the
-signed files.
+1. Build: `pnpm ship:beta --build-only --version <v> --out <dir>` (the version from `pnpm release:version beta`), or
+   `pnpm ship:production --build-only --out <dir>`.
+2. Sign: for each installer in `<dir>`, `pnpm sign:release --try <dir>/<installer>.exe`, and move the `.signed.exe` it
+   writes over the installer.
+3. Publish: `pnpm ship:beta --from <dir>` (or `pnpm ship:production --from <dir>`), which recomputes the update info
+   from the signed files.
+
+- **Beta:** on an up-to-date `beta`, the three steps above, then `git push origin v<version>`.
+- **Production:** on `stable` with the release commit (`pnpm release:commit apply`, commit
+  `chore(desktop): release <version>`), the three steps above, push `stable` and the tag, then merge
+  `stable` into `beta` and `develop`.
 
 A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
 `stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because
