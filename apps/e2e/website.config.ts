@@ -52,6 +52,7 @@ export default defineConfig({
     env: {
       VITE_DOWNLOAD_BASE_URL: '/download/',
       VITE_WEB_APP_URL: '',
+      VITE_WEB_DEMO_URL: '',
       VITE_DOWNLOADS: JSON.stringify(WEBSITE_DOWNLOADS),
       VITE_BETA_DOWNLOADS: JSON.stringify({ versions: {} }),
     },

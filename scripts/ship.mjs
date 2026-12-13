@@ -67,6 +67,7 @@ import { parseArgs } from 'node:util';
 import { PRODUCT_NAMES } from '../apps/desktop/scripts/release-channels.mjs';
 import download from '../apps/website/nginx/download.js';
 import { parseReleaseNotes } from '../apps/website/src/release-notes.ts';
+import { resolveWebLinks } from '../apps/website/src/site-urls.ts';
 import { buildInstaller, finalizeBuild, loadBuild, saveBuild } from './lib/installer.mjs';
 import {
   BUCKET,
@@ -327,6 +328,14 @@ async function main() {
       fail(`${values.from} was built from ${record.commit.slice(0, 7)}, but this checkout is ${state.short}: the website must come from the same commit.`);
     if (values.version && values.version !== record.version) fail(`${values.from} holds ${record.version}, not ${values.version}.`);
     console.log(`[ship] installers of ${record.version} from ${values.from} (built from ${state.short})`);
+  }
+  // The website's links to the web app and its demo (repository variables on GitHub): checked here, before anything is
+  // uploaded, so a mistyped one cannot stop the website build after the installers are published.
+  try {
+    const links = resolveWebLinks(process.env);
+    console.log(`[ship] web app: ${links.webAppUrl || 'coming soon'}, demo: ${links.webDemoUrl || 'not shown'}`);
+  } catch (error) {
+    fail(`${error.message} (the website's link, VITE_WEB_APP_URL or VITE_WEB_DEMO_URL; on GitHub the repository variable without VITE_)`);
   }
   const project = await railwayProject();
   console.log(`[ship] Railway project ${project.name} (${project.id}), CLI ${railwayPath()}`);
