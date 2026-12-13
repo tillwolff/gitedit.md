@@ -1,0 +1,461 @@
+import picomatch from 'picomatch';
+import {
+  GitEditError,
+  notImplemented,
+  type AppDataStore,
+  type FileKind,
+  type FileSystem,
+  type FsCaps,
+  type RelPath,
+  type RepoId,
+  type WatchEvent,
+} from '@gitedit/platform';
+import {
+  createOpfsFileSystem,
+  OPFS_CAPS,
+  requestWriterLock,
+  type LockManagerLike,
+  type OpfsDirectoryHandle,
+  type TabChannel,
+  type WriterLock,
+} from '@gitedit/platform-web';
+import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
+import type { GitCapabilities, RepoLocation } from '@gitedit/git';
+import type { AppHostApi, AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
+import { Cursors } from './cursors';
+import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
+
+/**
+ * The repo worker's host (web plan: "Files"; IMPLEMENTATION 2.3 on the web): the {@link AppHostApi} the shared app
+ * talks to, over the Origin Private File System, IndexedDB, Web Locks and BroadcastChannel instead of the desktop's
+ * Node host. One per tab, in a dedicated worker, so that file bytes never cross the page's main thread. Every
+ * connection (the page, the workspace worker) gets its own RPC endpoint; events go to the connection they belong to,
+ * like on the desktop.
+ *
+ * This is the skeleton for files: repositories under `/repos/<name>` open, their working trees read, write, walk and
+ * watch, app data and drafts persist. Git (isomorphic-git), creating and cloning repositories, dictionaries and the
+ * checks that need the network come next; until then they fail with `NOT_IMPLEMENTED`, and what the web app will never
+ * do (a git program, the system's file dialog) with `UNSUPPORTED`.
+ *
+ * Writing:
+ * - Only one tab writes a repository: the first write takes the repository's Web Lock (`requestWriterLock`) and keeps
+ *   it while the repository is open here. When another tab holds it, writes fail with `LOCKED` (retryable), reads work.
+ * - Paths inside `.git` are refused with `OUTSIDE_WORKSPACE` (only git may change it), as on the desktop.
+ * - OPFS has no watcher: the host reports its own writes to every watch on the repository (the workspace suppresses its
+ *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
+ *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
+ */
+
+export interface RepoHostOptions {
+  /** This origin's OPFS root (`opfsRoot()`); repositories are its `repos/<name>` folders. */
+  readonly root: OpfsDirectoryHandle;
+  readonly appData: AppDataStore;
+  readonly tabs: TabChannel;
+  /** Default `navigator.locks`. */
+  readonly locks?: LockManagerLike;
+}
+
+export interface RepoHost {
+  /** Serves one connection; it ends when the endpoint closes or {@link RepoHost.dispose} runs. */
+  connect(endpoint: RpcEndpoint): Rpc<Record<string, never>, Record<string, never>, AppHostEvents>;
+  /** Open repositories (tests). */
+  openRepositoryIds(): RepoId[];
+  dispose(): Promise<void>;
+}
+
+/** What git can do on the web so far: nothing yet (isomorphic-git comes next), so the app treats it as read-only. */
+export const WEB_GIT_CAPS: GitCapabilities = {
+  engine: 'web-isogit',
+  version: 'isomorphic-git (not loaded yet)',
+  objectFormats: ['sha1'],
+  transports: ['https'],
+  hooks: false,
+  credentialHelpers: false,
+  signing: { gpg: false, ssh: false, x509: false, providerVerified: true },
+  attributes: 'eol+lfs',
+  lfs: 'none',
+  partialClone: false,
+  sparseCones: false,
+  lazyHistory: false,
+  rebase: 'linear-cherry-pick',
+  blame: 'provider',
+  renames: 'builtin',
+  externalWriters: false,
+  readOnlyReason: 'Git is not available in the web app yet.',
+};
+
+interface Watch {
+  readonly conn: Conn;
+  readonly ignored: (path: string) => boolean;
+}
+
+interface RepoEntry {
+  readonly id: RepoId;
+  readonly location: RepoLocation;
+  readonly fs: FileSystem;
+  readonly openers: Set<number>;
+  readonly watches: Map<string, Watch>;
+  lock: WriterLock | null;
+  locking: Promise<WriterLock | null> | null;
+}
+
+interface Conn {
+  readonly id: number;
+  /** Set right after the connection's API is made (the API reads it only when called). */
+  rpc: Rpc<Record<string, never>, Record<string, never>, AppHostEvents>;
+  readonly opened: Set<RepoId>;
+  readonly watches: Set<string>;
+}
+
+/** picomatch globs relative to the root; folders also match as `dir/` (the desktop host's rule). */
+function ignoreMatcher(globs: readonly string[] | undefined): (path: string, kind?: FileKind) => boolean {
+  const valid = (globs ?? []).filter((g) => typeof g === 'string' && g !== '');
+  const isMatch = valid.length > 0 ? picomatch(valid as string[], { dot: true, windows: false }) : () => false;
+  return (p, kind) => p === '.git' || hasGitSegment(p) || isMatch(p) || (kind === 'dir' && isMatch(`${p}/`));
+}
+
+/** Methods whose second argument (and, for `fsRename`, third) are working-tree paths or lists of them. */
+const PATH_METHODS = new Set([
+  'fsStat',
+  'fsStatMany',
+  'fsReadFile',
+  'fsReadMany',
+  'fsWriteFile',
+  'fsReadDir',
+  'fsWalk',
+  'fsMkdir',
+  'fsRename',
+  'fsRemove',
+  'fsTrueCase',
+]);
+
+function validate(method: string, args: unknown[]): void {
+  if (!PATH_METHODS.has(method)) return;
+  if (typeof args[0] !== 'string') throw new GitEditError('INVALID_ARGUMENT', `${method}: the repository id is missing.`);
+  const paths = method === 'fsRename' ? [args[1], args[2]] : Array.isArray(args[1]) ? args[1] : [args[1]];
+  for (const p of paths) {
+    if (typeof p !== 'string') throw new GitEditError('INVALID_PATH', `${method}: "${String(p)}" is not a repository-relative path.`);
+    requireWorkingTreePath(p, method);
+  }
+}
+
+export function createRepoHost(o: RepoHostOptions): RepoHost {
+  const repos = new Map<RepoId, RepoEntry>();
+  const opening = new Map<RepoId, Promise<RepoEntry>>();
+  const conns = new Map<number, Conn>();
+  const cursors = new Cursors();
+  let nextConn = 1;
+  let disposed = false;
+
+  const lockedError = () =>
+    new GitEditError('LOCKED', 'This repository is open for editing in another tab. Close it there, then try again.', { retryable: true });
+
+  /** Delivers changes to the watches on `entry` (each with its own ignore globs). */
+  function deliver(entry: RepoEntry, events: readonly WatchEvent[]): void {
+    for (const [watchId, w] of entry.watches) {
+      const batch = events.filter((e) => e.type === 'overflow' || !w.ignored(e.path));
+      if (batch.length > 0 && !w.conn.rpc.closed) w.conn.rpc.emit('fs-events', { watchId, repoId: entry.id, events: batch });
+    }
+  }
+
+  /** This tab changed files: its own watches and the other tabs hear of it. */
+  function changed(entry: RepoEntry, events: readonly WatchEvent[]): void {
+    if (events.length === 0) return;
+    deliver(entry, events);
+    o.tabs.post({ type: 'fs-changed', repoId: entry.id, events });
+  }
+
+  const offTabs = o.tabs.subscribe((m) => {
+    if (m.type === 'fs-changed') {
+      const entry = repos.get(m.repoId);
+      if (entry) deliver(entry, m.events);
+    } else {
+      for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('app-data-changed', { key: m.key });
+    }
+  });
+
+  /** Takes the repository's writer lock on the first write; `LOCKED` while another tab holds it. */
+  async function requireWriter(entry: RepoEntry): Promise<void> {
+    if (entry.lock) return;
+    entry.locking ??= requestWriterLock(entry.id, o.locks ? { locks: o.locks } : {}).finally(() => {
+      entry.locking = null;
+    });
+    const lock = await entry.locking;
+    if (!repos.has(entry.id)) {
+      lock?.release();
+      throw new GitEditError('NO_REPOSITORY', 'The repository was closed.');
+    }
+    if (!lock) throw lockedError();
+    if (entry.lock && entry.lock !== lock) lock.release();
+    else entry.lock = lock;
+  }
+
+  async function repoFolder(name: string): Promise<OpfsDirectoryHandle | null> {
+    try {
+      const repos = await o.root.getDirectoryHandle(REPOS_DIR);
+      return await repos.getDirectoryHandle(name);
+    } catch {
+      return null;
+    }
+  }
+
+  async function hasGitFolder(dir: OpfsDirectoryHandle): Promise<boolean> {
+    try {
+      await dir.getDirectoryHandle('.git');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  const locationOf = (root: string): RepoLocation => ({
+    root,
+    gitDir: `${root}/.git`,
+    commonDir: `${root}/.git`,
+    isBare: false,
+    isLinkedWorktree: false,
+    objectFormat: 'sha1',
+  });
+
+  async function inspectFolder(absPath: string): Promise<HostFolderInspection> {
+    const name = repoNameOf(absPath);
+    const base: HostFolderInspection = {
+      absPath,
+      exists: false,
+      isDirectory: false,
+      repository: null,
+      displayName: name ?? absPath,
+      originUrl: null,
+      hasRepoConfig: false,
+    };
+    const dir = name === null ? null : await repoFolder(name);
+    if (!dir || name === null) return base;
+    const root = repoRootPath(name);
+    if (!(await hasGitFolder(dir))) return { ...base, absPath: root, exists: true, isDirectory: true };
+    let hasRepoConfig = false;
+    try {
+      const fs = createOpfsFileSystem(dir);
+      const text = new TextDecoder().decode(await fs.readFile('.gitedit/config.yml' as RelPath)).replace(/^﻿/, '');
+      hasRepoConfig = /^spaces\s*:/m.test(text);
+    } catch {
+      hasRepoConfig = false;
+    }
+    // The origin URL comes from git's config once isomorphic-git reads it.
+    return { ...base, absPath: root, exists: true, isDirectory: true, repository: locationOf(root), hasRepoConfig };
+  }
+
+  async function openEntry(name: string): Promise<RepoEntry> {
+    const root = repoRootPath(name);
+    const id = await repoIdOf(root);
+    const open = repos.get(id);
+    if (open) return open;
+    let pending = opening.get(id);
+    if (!pending) {
+      pending = (async () => {
+        const dir = await repoFolder(name);
+        if (!dir || !(await hasGitFolder(dir))) throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
+        const entry: RepoEntry = {
+          id,
+          location: locationOf(root),
+          fs: createOpfsFileSystem(dir),
+          openers: new Set(),
+          watches: new Map(),
+          lock: null,
+          locking: null,
+        };
+        repos.set(id, entry);
+        return entry;
+      })().finally(() => opening.delete(id));
+      opening.set(id, pending);
+    }
+    return pending;
+  }
+
+  function release(entry: RepoEntry, conn: Conn): void {
+    entry.openers.delete(conn.id);
+    conn.opened.delete(entry.id);
+    for (const [watchId, w] of entry.watches)
+      if (w.conn === conn) {
+        entry.watches.delete(watchId);
+        conn.watches.delete(watchId);
+      }
+    if (entry.openers.size === 0) {
+      repos.delete(entry.id);
+      entry.lock?.release();
+      entry.lock = null;
+    }
+  }
+
+  function getRepo(repoId: RepoId, conn: Conn): RepoEntry {
+    const entry = repos.get(repoId);
+    if (!entry || !conn.opened.has(repoId)) throw new GitEditError('NO_REPOSITORY', 'This repository is not open.', { details: { repoId } });
+    return entry;
+  }
+
+  const unsupported = (what: string): never => {
+    throw new GitEditError('UNSUPPORTED', `${what} is not available in the web app.`, { details: { what } });
+  };
+
+  function apiFor(conn: Conn): AppHostApi {
+    return {
+      ...createPingHandler('repo-host'),
+
+      // repositories
+      probeGit: async () => unsupported('A git program'),
+      gitProgram: async () => unsupported('Choosing a git program'),
+      useAutomaticGit: async () => unsupported('Choosing a git program'),
+      inspectFolder: async (absPath) => inspectFolder(absPath),
+      initRepository: async () => notImplemented('web.initRepository'),
+      cloneRepository: async () => notImplemented('web.cloneRepository'),
+      async openRepository(absRoot) {
+        const name = repoNameOf(absRoot);
+        if (name === null) throw new GitEditError('NOT_A_REPOSITORY', 'The web app opens only its own repositories.', { details: { path: absRoot } });
+        const entry = await openEntry(name);
+        if (disposed || conn.rpc.closed) {
+          if (entry.openers.size === 0) repos.delete(entry.id);
+          throw new GitEditError('RPC_CLOSED', 'The connection closed while the repository opened.');
+        }
+        entry.openers.add(conn.id);
+        conn.opened.add(entry.id);
+        const fsCaps: FsCaps = OPFS_CAPS;
+        return { repoId: entry.id, location: entry.location, caps: WEB_GIT_CAPS, fsCaps };
+      },
+      async closeRepository(repoId) {
+        const entry = repos.get(repoId);
+        if (entry && conn.opened.has(repoId)) release(entry, conn);
+      },
+
+      // file system
+      fsStat: async (repoId, path) => getRepo(repoId, conn).fs.stat(path),
+      fsStatMany: async (repoId, paths) => getRepo(repoId, conn).fs.statMany(paths),
+      fsReadFile: async (repoId, path, opts) => getRepo(repoId, conn).fs.readFile(path, opts?.signal ? { signal: opts.signal } : undefined),
+      fsReadMany: async (repoId, paths, opts) => [...(await getRepo(repoId, conn).fs.readMany(paths, opts)).entries()],
+      async fsWriteFile(repoId, path, bytes, opts) {
+        const entry = getRepo(repoId, conn);
+        await requireWriter(entry);
+        const before = await entry.fs.stat(path);
+        const st = await entry.fs.writeFile(path, bytes, opts);
+        changed(entry, [{ type: before ? 'update' : 'create', path }]);
+        return st;
+      },
+      fsReadDir: async (repoId, path) => getRepo(repoId, conn).fs.readDir(path),
+      async fsWalk(repoId, path, opts) {
+        const fs = getRepo(repoId, conn).fs;
+        const ignored = ignoreMatcher(opts.ignore);
+        const r = await cursors.page(conn.id, opts.cursor, () => fs.walk(path, { ignore: (p, kind) => ignored(p, kind) }), opts.limit);
+        return { paths: r.items, cursor: r.cursor };
+      },
+      async fsMkdir(repoId, path, opts) {
+        const entry = getRepo(repoId, conn);
+        await requireWriter(entry);
+        const before = await entry.fs.stat(path);
+        await entry.fs.mkdir(path, opts);
+        if (!before) changed(entry, [{ type: 'create', path }]);
+      },
+      async fsRename(repoId, from, to, opts) {
+        const entry = getRepo(repoId, conn);
+        await requireWriter(entry);
+        const [src, dest] = await entry.fs.statMany([from, to]);
+        await entry.fs.rename(from, to, opts);
+        changed(
+          entry,
+          src?.kind === 'dir' || dest?.kind === 'dir'
+            ? [{ type: 'overflow' }]
+            : [
+                { type: 'delete', path: from },
+                { type: dest ? 'update' : 'create', path: to },
+              ],
+        );
+      },
+      async fsRemove(repoId, path, opts) {
+        const entry = getRepo(repoId, conn);
+        await requireWriter(entry);
+        const before = await entry.fs.stat(path);
+        // OPFS has no trash; deleted pages stay in git history.
+        await entry.fs.remove(path, { recursive: opts?.recursive === true });
+        if (before) changed(entry, before.kind === 'dir' ? [{ type: 'overflow' }] : [{ type: 'delete', path }]);
+      },
+      fsTrueCase: async (repoId, path) => getRepo(repoId, conn).fs.trueCase(path),
+      async watchStart(repoId, opts) {
+        const entry = getRepo(repoId, conn);
+        const watchId = crypto.randomUUID();
+        entry.watches.set(watchId, { conn, ignored: ignoreMatcher(opts.ignore) });
+        conn.watches.add(watchId);
+        return { watchId };
+      },
+      async watchStop(watchId) {
+        if (!conn.watches.delete(watchId)) return;
+        for (const entry of repos.values()) entry.watches.delete(watchId);
+      },
+
+      // git: isomorphic-git comes next
+      gitSnapshot: async () => notImplemented('web.gitSnapshot'),
+      gitStatus: async () => notImplemented('web.gitStatus'),
+      gitMove: async () => notImplemented('web.gitMove'),
+      gitRecordMoves: async () => notImplemented('web.gitRecordMoves'),
+      gitIndexEntries: async () => notImplemented('web.gitIndexEntries'),
+      gitResolve: async () => notImplemented('web.gitResolve'),
+      gitReadBlob: async () => notImplemented('web.gitReadBlob'),
+      gitReadBlobs: async () => notImplemented('web.gitReadBlobs'),
+      gitLog: async () => notImplemented('web.gitLog'),
+      gitDiffTrees: async () => notImplemented('web.gitDiffTrees'),
+      gitConflictMarkerSizes: async () => notImplemented('web.gitConflictMarkerSizes'),
+
+      // app data: the other tabs read a key again when this one wrote it (the desktop's v9 rule between windows)
+      appDataGet: async (key) => o.appData.get(key),
+      async appDataSet(key, value) {
+        await o.appData.set(key, value);
+        o.tabs.post({ type: 'app-data-changed', key });
+      },
+      async appDataDelete(key) {
+        await o.appData.delete(key);
+        o.tabs.post({ type: 'app-data-changed', key });
+      },
+      appDataKeys: async (prefix) => o.appData.keys(prefix),
+      draftGet: async (repoId, path) => o.appData.drafts.get(repoId, path),
+      draftPut: async (draft) => o.appData.drafts.put(draft),
+      draftDelete: async (repoId, path) => o.appData.drafts.delete(repoId, path),
+      draftList: async (repoId) => o.appData.drafts.list(repoId),
+      // The page reads a chosen file itself (a `File`); there is no system dialog behind a path.
+      readPickedFile: async () => unsupported('Reading a chosen file by its path'),
+
+      // checks and assets
+      dictionaryList: async () => notImplemented('web.dictionaryList'),
+      dictionaryInstall: async () => notImplemented('web.dictionaryInstall'),
+      dictionaryRemove: async () => notImplemented('web.dictionaryRemove'),
+      dictionaryRead: async () => notImplemented('web.dictionaryRead'),
+      // Other sites do not answer a web page's requests (CORS), so neither can work from the browser.
+      checkExternalLinks: async () => unsupported('Checking external links'),
+      downloadImage: async () => unsupported('Downloading images from other websites'),
+    };
+  }
+
+  return {
+    connect(endpoint) {
+      if (disposed) throw new GitEditError('RPC_CLOSED', 'The repo worker is shutting down.');
+      const id = nextConn++;
+      const conn: Conn = { id, rpc: undefined as unknown as Conn['rpc'], opened: new Set(), watches: new Set() };
+      const rpc = createRpc<Record<string, never>, AppHostApi, Record<string, never>, AppHostEvents>(endpoint, apiFor(conn), { name: 'repo-host', validate });
+      conn.rpc = rpc;
+      conns.set(id, conn);
+      rpc.onClose(() => {
+        conns.delete(id);
+        cursors.dropOwner(id);
+        for (const repoId of conn.opened) {
+          const entry = repos.get(repoId);
+          if (entry) release(entry, conn);
+        }
+      });
+      return rpc;
+    },
+    openRepositoryIds: () => [...repos.keys()],
+    async dispose() {
+      disposed = true;
+      offTabs();
+      for (const c of conns.values()) c.rpc.close();
+      for (const entry of repos.values()) entry.lock?.release();
+      repos.clear();
+      cursors.dispose();
+    },
+  };
+}

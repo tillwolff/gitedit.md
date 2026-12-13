@@ -2,8 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 /**
  * The web app (apps/web) built and served like its Docker image, under nginx.conf's CSP with Trusted Types enforced:
- * Welcome at `/`, the website's demo link `/demo` (F48), and the service worker that keeps the app working offline
- * after one visit. Every test fails on a CSP violation or an uncaught error.
+ * Welcome at `/` with the repo worker running, the website's demo link `/demo` (F48), and the service worker that keeps
+ * the app working offline after one visit. Every test fails on a CSP violation or an uncaught error.
  */
 
 /** Collects CSP violations and uncaught errors of the page; `check()` fails the test when there were any. */
@@ -26,6 +26,8 @@ test('Welcome opens at the root under the enforced CSP', async ({ page }) => {
   expect(csp).toContain("require-trusted-types-for 'script'");
   await expect(page.getByRole('button', { name: /Open folder/ })).toBeVisible();
   await expect(page.getByText('Recent repositories')).toBeVisible();
+  // The repo worker started under the CSP (worker-src, the gitedit-worker policy) and opened OPFS and IndexedDB.
+  await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
   problems.check();
   // Trusted Types are enforced: a plain string never becomes HTML (this reports the one violation the test expects).
   const sink = await page.evaluate(() => {
@@ -45,6 +47,8 @@ test('/demo opens the sample repository on its deploy guide', async ({ page }) =
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
   await expect(page.getByRole('button', { name: /acme\/platform/ }).first()).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/demo');
+  // The demo never touches the browser's storage.
+  await expect(page.locator('html')).not.toHaveAttribute('data-repo-worker', /.*/);
   problems.check();
 });
 

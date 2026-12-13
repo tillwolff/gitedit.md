@@ -1,0 +1,59 @@
+import type { RepoId, WatchEvent } from '@gitedit/platform';
+
+/**
+ * What one tab tells the others of the same origin (web plan: "other tabs follow through BroadcastChannel"): files the
+ * writer changed, so their open pages and trees reload them, and app data keys, so they read settings again instead of
+ * writing their older copy over them (the desktop's `app-data-changed`, HostApi v9).
+ */
+export type TabMessage =
+  /** The writer's changes as watch events (`overflow`: rescan, e.g. after a folder moved). */
+  | { readonly type: 'fs-changed'; readonly repoId: RepoId; readonly events: readonly WatchEvent[] }
+  | { readonly type: 'app-data-changed'; readonly key: string };
+
+export const TAB_CHANNEL = 'gitedit-tabs';
+
+/** The part of `BroadcastChannel` this uses. */
+export interface BroadcastChannelLike {
+  postMessage(message: unknown): void;
+  addEventListener(type: 'message', listener: (e: { readonly data: unknown }) => void): void;
+  removeEventListener(type: 'message', listener: (e: { readonly data: unknown }) => void): void;
+  close(): void;
+}
+
+export interface TabChannel {
+  post(message: TabMessage): void;
+  /** Messages of the other tabs (never this tab's own); returns the unsubscribe. */
+  subscribe(listener: (message: TabMessage) => void): () => void;
+  close(): void;
+}
+
+/** Whether `data` is a {@link TabMessage} (another origin cannot post here, but an older version of the app can). */
+export function isTabMessage(data: unknown): data is TabMessage {
+  if (typeof data !== 'object' || data === null) return false;
+  const m = data as Record<string, unknown>;
+  if (m['type'] === 'fs-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['events']) && m['events'].every(isWatchEvent);
+  if (m['type'] === 'app-data-changed') return typeof m['key'] === 'string';
+  return false;
+}
+
+function isWatchEvent(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null) return false;
+  const v = e as Record<string, unknown>;
+  if (v['type'] === 'overflow') return true;
+  return (v['type'] === 'create' || v['type'] === 'update' || v['type'] === 'delete') && typeof v['path'] === 'string';
+}
+
+export function openTabChannel(create: (name: string) => BroadcastChannelLike = (name) => new BroadcastChannel(name)): TabChannel {
+  const channel = create(TAB_CHANNEL);
+  return {
+    post: (message) => channel.postMessage(message),
+    subscribe(listener) {
+      const l = (e: { readonly data: unknown }) => {
+        if (isTabMessage(e.data)) listener(e.data);
+      };
+      channel.addEventListener('message', l);
+      return () => channel.removeEventListener('message', l);
+    },
+    close: () => channel.close(),
+  };
+}

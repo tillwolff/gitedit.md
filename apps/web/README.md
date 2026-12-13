@@ -6,12 +6,18 @@ offline, and the security headers (CSP with Trusted Types) of the Docker image t
 
 The plan for the web version is the "GitEdit.md on the web" document (13 Dec 2026): a fully client-side app with
 repositories in the browser's own storage (OPFS), in-browser git over our own encrypted relay, no GitEdit account and
-no AI features. This app is its shell; `packages/platform-web` and the repo worker (a `HostApi` over OPFS) come next.
+no AI features. This app is its shell, with the repo worker (a `HostApi` over OPFS, `src/repo/`) that the real services
+will use.
 
 ## Status
 
 - Runs the shared app on the **mock services** (the ones `pnpm dev:web` uses): nothing leaves the browser and nothing
-  is stored but recovery drafts in `sessionStorage`. The real services come with the repo worker.
+  is stored but recovery drafts in `sessionStorage`. The real services come with git in the repo worker.
+- The **repo worker** (`src/repo/`) serves the app's host API for files: repositories under `/repos/<name>` in OPFS
+  open, read, write, walk and watch; app data and drafts live in IndexedDB; one tab at a time writes a repository
+  (Web Locks) and the others follow over BroadcastChannel. Outside the demo the tab starts it and checks that it
+  answers (`data-repo-worker` on `<html>`), but the app does not use it yet. Git, creating and cloning repositories
+  answer `NOT_IMPLEMENTED`; a git program, link checks and image downloads from other sites `UNSUPPORTED`.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
   website's "Try the demo" link (F48). `/demo/<name>` is kept for more demos and opens the default one for now.
 - Not deployed yet: the Railway service and the web deploy jobs come with the web plan's "Ship" phase.
@@ -23,7 +29,7 @@ pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (n
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it, then the Playwright smoke test (apps/e2e/webapp.config.ts)
-pnpm vitest run --project web           # unit tests: routes, the service worker's plan, the precache list, nginx.conf
+pnpm vitest run --project web           # unit tests: routes, the service worker's plan, the precache list, nginx.conf, the repo worker
 ```
 
 `GITEDIT_WEBAPP_PORT` sets another dev and preview port. Docker image (the prebuilt `dist/` served by unprivileged
@@ -42,26 +48,32 @@ docker run --rm -p 8080:8080 gitedit-web
 | `index.html`, `src/main.tsx` | The entry: picks the start from the path (`src/route.ts`), creates the services, renders `App`, registers the service worker in production builds. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, nothing else touched. No user data in its caches. |
-| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets and Geist. Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
+| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; `vite preview` sends nginx.conf's headers. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
+| `src/repo/host.ts` | The repo worker's host: `AppHostApi` (the part of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, later the workspace worker) gets its own RPC endpoint and its own events; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
+| `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
+| `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `public/` | Manifest, icons. |
 
 ## Layering
 
-An app (composition root): it may import every package. The shared app stays shell-agnostic; anything browser
-specific (storage, locks, the repo worker) goes into `packages/platform-web` once it exists, not into `@gitedit/app`.
+An app (composition root): it may import every package. The shared app stays shell-agnostic: the browser's storage
+APIs are wrapped in `packages/platform-web` (PAL implementations, browser APIs only), and the host logic on top of them
+(which repository, which connection, which lock) is the repo worker here, as the desktop's is `apps/desktop/src/host`.
 
 ## Requirements and decisions
 
-NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11), NFR-08, D-21 (layout), D-22 (Docker image), F48 (the website's demo).
+NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-05 (drafts in IndexedDB), D-21 (layout),
+D-22 (Docker image), F48 (the website's demo).
 
 ## TODO
 
 - [x] Vite entry on the mock services, `/demo`
 - [x] Manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image
 - [x] Playwright smoke test under the enforced CSP (`pnpm e2e:webapp`, in `pnpm test:all`)
-- [ ] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi`
+- [x] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi` for files
+- [ ] Git in the repo worker (isomorphic-git): the rest of `AppHostApi`, creating and cloning repositories
 - [ ] Real services over the repo worker; the demo repository seeded into OPFS
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [ ] "Reload to update" prompt, first-load budget, Firefox and WebKit in the Playwright suite
