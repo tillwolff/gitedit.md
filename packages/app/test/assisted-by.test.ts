@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { assistedByName, commitAiNames, withAssistedBy } from '../src/screens/changes/model';
+import type { ChangeMarksSummary, ChangesView } from '../src/services/types';
+
+/** The `Assisted-by:` trailers of a commit that holds AI changes (FR-AI-45, D-59). */
+describe('withAssistedBy', () => {
+  it('starts a trailer block after a blank line, never in the subject', () => {
+    expect(withAssistedBy('docs: fix typo', ['GitEdit.md'])).toBe('docs: fix typo\n\nAssisted-by: GitEdit.md');
+    expect(withAssistedBy('Update the guide\n\nExplains the deploy steps.\n', ['Claude Code'])).toBe(
+      'Update the guide\n\nExplains the deploy steps.\n\nAssisted-by: Claude Code',
+    );
+    // A body whose last paragraph is prose with a colon in it is not a trailer block.
+    expect(withAssistedBy('Subject\n\nNote: this changes\nthe order', ['GitEdit.md'])).toBe(
+      'Subject\n\nNote: this changes\nthe order\n\nAssisted-by: GitEdit.md',
+    );
+  });
+
+  it('joins an existing trailer block and does not repeat a trailer the message has', () => {
+    expect(withAssistedBy('Subject\n\nBody\n\nRefs: #12\nCo-authored-by: Ana <ana@example.com>', ['GitEdit.md', 'Cursor'])).toBe(
+      'Subject\n\nBody\n\nRefs: #12\nCo-authored-by: Ana <ana@example.com>\nAssisted-by: GitEdit.md\nAssisted-by: Cursor',
+    );
+    expect(withAssistedBy('Subject\n\nassisted-by: gitedit.md', ['GitEdit.md'])).toBe('Subject\n\nassisted-by: gitedit.md');
+  });
+
+  it('leaves the message alone without names or without text', () => {
+    expect(withAssistedBy('Subject', [])).toBe('Subject');
+    expect(withAssistedBy('  \n', ['GitEdit.md'])).toBe('  \n');
+  });
+});
+
+describe('commitAiNames', () => {
+  const entry = (path: string) => ({ path, status: 'M', isAsset: false });
+  const changes = (staged: readonly string[], unstaged: readonly string[]): ChangesView =>
+    ({ groups: { staged: staged.map(entry), unstaged: unstaged.map(entry), conflicted: [] } }) as unknown as ChangesView;
+  const marks: ChangeMarksSummary = new Map([
+    ['docs/a.md', { ai: 'Chat', external: false }],
+    ['docs/b.md', { ai: 'Zed', external: false }],
+    ['docs/c.md', { ai: 'Claude Code', external: true }],
+    ['docs/d.md', { ai: null, external: true }],
+  ]);
+
+  it('names the AIs of the files the commit takes: the staged ones, or with nothing staged every changed one', () => {
+    expect(commitAiNames(changes(['docs/b.md', 'docs/d.md'], ['docs/a.md']), null, marks)).toEqual(['Zed']);
+    expect(commitAiNames(changes([], ['docs/c.md', 'docs/b.md', 'docs/a.md', 'docs/d.md']), null, marks)).toEqual(['GitEdit.md', 'Claude Code', 'Zed']);
+  });
+
+  it('names nothing for changes made outside GitEdit.md or without marks', () => {
+    expect(commitAiNames(changes(['docs/d.md', 'docs/e.md'], []), null, marks)).toEqual([]);
+    expect(commitAiNames(null, null, marks)).toEqual([]);
+  });
+
+  it('keeps an MCP client name on one line', () => {
+    expect(assistedByName('Chat')).toBe('GitEdit.md');
+    expect(assistedByName('Evil\nSigned-off-by: x')).toBe('Evil Signed-off-by: x');
+    expect(assistedByName('\u0007')).toBe('AI');
+  });
+});

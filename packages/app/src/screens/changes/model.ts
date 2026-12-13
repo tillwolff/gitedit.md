@@ -4,6 +4,7 @@ import type { TreeNodeKind } from '@gitedit/ui';
 import type {
   ChangeEntry,
   ChangeGroup,
+  ChangeMarksSummary,
   ChangesView,
   CommitCheckRequest,
   CommitContextView,
@@ -106,11 +107,70 @@ export function commitScope(
  */
 export function commitCheckRequest(changes: ChangesView | null, operation: GitStateView['operation'] | undefined): CommitCheckRequest | null {
   if (!changes) return null;
-  const { staged, all } = commitScope(changes, operation);
-  const rows =
-    staged > 0 ? changes.groups.staged : all ? [...changes.groups.unstaged.filter(commitsSomething), ...(operation ? [] : changes.groups.conflicted)] : [];
-  const paths = [...new Set(rows.filter((e) => e.status !== 'D' && !e.isAsset && !e.linkedRepository).map((e) => e.path))].sort();
+  const { staged } = commitScope(changes, operation);
+  const paths = [
+    ...new Set(
+      commitRows(changes, operation)
+        .filter((e) => e.status !== 'D' && !e.isAsset && !e.linkedRepository)
+        .map((e) => e.path),
+    ),
+  ].sort();
   return paths.length > 0 ? { paths, staged: staged > 0 } : null;
+}
+
+/** The rows {@link commitScope} commits: the staged ones, or with nothing staged every unstaged one ("Commit all"). */
+function commitRows(changes: ChangesView, operation: GitStateView['operation'] | undefined): readonly ChangeEntry[] {
+  const { staged, all } = commitScope(changes, operation);
+  return staged > 0 ? changes.groups.staged : all ? [...changes.groups.unstaged.filter(commitsSomething), ...(operation ? [] : changes.groups.conflicted)] : [];
+}
+
+/**
+ * The AIs whose changes the commit holds (FR-AI-45, D-59): of each file {@link commitScope} commits, the AI that made
+ * the last change still marked there (FR-AI-27), as its trailer names it ({@link assistedByName}). The in-app chat comes
+ * first, then MCP clients by name. Marks are per file: a staged file counts when its marks lie in edits not staged yet,
+ * so the trailer may say a little too much, never too little.
+ */
+export function commitAiNames(changes: ChangesView | null, operation: GitStateView['operation'] | undefined, marks: ChangeMarksSummary): readonly string[] {
+  if (!changes || marks.size === 0) return [];
+  const names = new Set<string>();
+  for (const e of commitRows(changes, operation)) {
+    const by = marks.get(e.path)?.ai;
+    if (by) names.add(assistedByName(by));
+  }
+  return [...names].sort((a, b) => (a === CHAT_TRAILER_NAME ? -1 : b === CHAT_TRAILER_NAME ? 1 : a.localeCompare(b)));
+}
+
+/** How the trailer names the in-app chat, whose marks say `Chat`. */
+const CHAT_TRAILER_NAME = 'GitEdit.md';
+
+/** The name an AI change mark's author gets in the trailer: `Chat` is GitEdit.md's own chat, MCP clients keep theirs. */
+export function assistedByName(by: string): string {
+  // A client's name is its own text: one line, no control characters, so it stays one trailer.
+  const name = by === 'Chat' ? CHAT_TRAILER_NAME : by.replace(/\p{Cc}+/gu, ' ').trim();
+  return name || 'AI';
+}
+
+/** `Token: value` (git's trailer shape), also `Signed-off-by` and `Co-authored-by`. */
+const TRAILER_LINE = /^[A-Za-z0-9][A-Za-z0-9-]*:\s+\S/;
+
+/**
+ * The commit message with an `Assisted-by: <name>` trailer per AI (FR-AI-45, D-59). The trailers join the message's
+ * trailer block when its last paragraph is one (never the subject: `docs: fix typo` looks like a trailer), else start a
+ * new paragraph after a blank line. A trailer the message already has is not repeated. `--signoff` adds its own line
+ * to the same block after these.
+ */
+export function withAssistedBy(message: string, names: readonly string[]): string {
+  const text = message.replace(/\s+$/, '');
+  if (!names.length || !text.trim()) return message;
+  const lines = text.split('\n');
+  const have = new Set(lines.map((l) => l.trim().toLowerCase()));
+  const add = [...new Set(names)].map((n) => `Assisted-by: ${n}`).filter((l) => !have.has(l.toLowerCase()));
+  if (!add.length) return message;
+  const lastBlank = lines.findLastIndex((l) => l.trim() === '');
+  const lastParagraph = lastBlank < 0 ? [] : lines.slice(lastBlank + 1);
+  const firstText = lines.findIndex((l) => l.trim() !== '');
+  const inBlock = lastBlank > firstText && lastParagraph.length > 0 && lastParagraph.every((l) => TRAILER_LINE.test(l));
+  return `${text}${inBlock ? '\n' : '\n\n'}${add.join('\n')}`;
 }
 
 /** The summary's groups, in the order they are named: what matters most first. */

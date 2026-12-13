@@ -26,6 +26,7 @@ export const DEFAULT_AI_SETTINGS: AiUserSettings = Object.freeze({
   models: Object.freeze({}),
   chatMode: 'edit',
   tokenBudget: 200_000,
+  assistedBy: true,
 });
 
 export const DEFAULT_AI_REPO_SETTINGS: AiRepoSettings = Object.freeze({
@@ -69,6 +70,7 @@ export function normalizeAiSettings(raw: unknown): AiUserSettings {
     models: byModel(v['models'], (x): x is boolean => typeof x === 'boolean'),
     chatMode: v['chatMode'] === 'ask' ? 'ask' : 'edit',
     tokenBudget: typeof v['tokenBudget'] === 'number' && Number.isFinite(v['tokenBudget']) && v['tokenBudget'] >= 0 ? v['tokenBudget'] : d.tokenBudget,
+    assistedBy: typeof v['assistedBy'] === 'boolean' ? v['assistedBy'] : d.assistedBy,
   };
 }
 

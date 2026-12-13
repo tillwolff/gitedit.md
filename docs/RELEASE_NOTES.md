@@ -66,6 +66,10 @@ How to keep it (CLAUDE.md "Release notes"):
 - **Agent** on selected text now works in **Markdown source** too: select text and press **Agent** to make it shorter,
   clearer or fix its grammar, or say what to change.
 
+- When a commit holds changes the agent or your AI tools made, GitEdit.md adds a line such as **Assisted-by: GitEdit.md**
+  to the commit message, so the history shows where AI helped. Uncheck **Add Assisted-by** next to Commit to leave it
+  out once, or turn off **Note AI help in commits** in **Settings › AI**.
+
 ### Improved
 
 - In the rendered diff, a changed piece of inline code or an inline picture is now filled red where it was removed and

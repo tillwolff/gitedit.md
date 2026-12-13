@@ -567,6 +567,12 @@ export interface AiUserSettings {
   readonly chatMode: AiChatMode;
   /** Most tokens one request may use (FR-AI-33); 0 = no budget. */
   readonly tokenBudget: number;
+  /**
+   * Settings > AI "Note AI help in commits" (FR-AI-45, D-59): a commit that holds changes still marked as AI changes
+   * gets an `Assisted-by:` trailer per AI by default. The commit form's checkbox can leave it out for one commit. On by
+   * default.
+   */
+  readonly assistedBy: boolean;
 }
 
 /** See {@link UserSettings.diagramImagePage}. */
