@@ -27,10 +27,15 @@ export const writerLockName = (repoId: string): string => `gitedit:repo-writer:$
 
 /**
  * Takes the writer lock of `repoId`. `wait: false` (the default) resolves with `null` at once when another tab holds
- * it; `wait: true` queues until it is free (cancel with `signal`: `CANCELLED`). `UNSUPPORTED` without Web Locks.
+ * it; `wait: true` queues until it is free (cancel with `signal`: `CANCELLED`). `UNSUPPORTED` without Web Locks (`locks`: default
+ * `navigator.locks`, `null` for none).
  */
-export async function requestWriterLock(repoId: string, o: { wait?: boolean; signal?: AbortSignal; locks?: LockManagerLike } = {}): Promise<WriterLock | null> {
-  const locks = o.locks ?? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+export async function requestWriterLock(
+  repoId: string,
+  o: { wait?: boolean; signal?: AbortSignal; locks?: LockManagerLike | null } = {},
+): Promise<WriterLock | null> {
+  // `locks: null` stands for a browser without Web Locks (tests: Node 24 has `navigator.locks` of its own).
+  const locks = o.locks === undefined ? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks : o.locks;
   if (!locks) throw new GitEditError('UNSUPPORTED', 'This browser cannot coordinate tabs (no Web Locks).');
   const name = writerLockName(repoId);
   let release!: () => void;
