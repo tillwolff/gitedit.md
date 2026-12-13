@@ -12,7 +12,7 @@
 //   --version <v>   the beta's version (needed with --build-only, which does not read the bucket)
 //   --build-only --out <dir>
 //                   steps 1 (without Railway), 2 and 4 only: the installers, their update info and build.json in <dir>
-//   --from <dir>    the installers of a --build-only run (maybe code signed since) instead of building: their
+//   --from <dir>    the installers of a --build-only run (code signed since, D-52) instead of building: their
 //                   blockmaps and update info are recomputed from the files, then steps 3 and 5 to 8
 //   --no-tag        leave out step 8 (the Release workflow tags with its own key)
 //
@@ -22,7 +22,10 @@
 //      docs/RELEASING.md's release commit set and docs/RELEASE_NOTES.md must have a section for (D-29); the beta ships
 //      --version, or the next beta (`pnpm release:version beta`). Neither may be older than the channel's newest
 //      published version. Production ships from `stable`, the beta from `beta`, both from a clean working tree (D-41,
-//      D-47; the Release and Beta release workflows pass --any-branch).
+//      D-47; the Release and Beta release workflows pass --any-branch). Windows installers are published only signed
+//      by the publisher (D-52, T34; installed apps refuse any other update): the ones of --from must be, and on Windows
+//      a run without --from is refused, since it would publish the installer it builds, unsigned (sign between
+//      --build-only and --from, docs/RELEASING.md "Releasing from a machine"). A dry run only warns.
 //   2. Checks: every suite of `pnpm test:all` (scripts/lib/tests.mjs: format, typecheck, lint, Vitest, Playwright e2e
 //      and the package suites), unless all of them passed on this very commit.
 //   3. Railway project: the bucket is created with `railway bucket create` when it is missing (IaC cannot deploy
@@ -93,6 +96,7 @@ import {
   versionOfBranch,
 } from './lib/release.mjs';
 import { checkNode, desktopVersion, fail, git, gitState, pnpm, root, run, runMain, stepper } from './lib/run.mjs';
+import { installerSignatureProblems } from './lib/signing.mjs';
 import { ensureTestsPass, seconds } from './lib/tests.mjs';
 
 const website = join(root, 'apps/website');
@@ -104,6 +108,11 @@ const VERSIONS_FILES = { production: 'nginx/versions.json', beta: 'nginx/beta-ve
 
 const USAGE =
   'pnpm ship --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch] [--version <v>] [--build-only --out <dir> | --from <dir>] [--no-tag] (or pnpm ship:production, pnpm ship:beta)';
+
+/** How to publish signed Windows installers from a machine (D-52, T34). */
+const SIGN_FIRST =
+  'Installed apps refuse an update that is not signed by the publisher: build with --build-only --out <dir>, sign the installers with ' +
+  'pnpm sign:release --try, then publish them with --from <dir> (docs/RELEASING.md "Releasing from a machine").';
 
 /** The environment without the Railway token, for the builds this script starts (no build step needs it). */
 const withoutRailway = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('RAILWAY_')));
@@ -342,6 +351,10 @@ async function main() {
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   if (state.dirty && values['allow-dirty'])
     console.log('[ship] warning: the working tree has uncommitted changes; they are deployed as they are and nothing is tagged.');
+  // Installed apps refuse an update that is not signed by the publisher (D-52, T34).
+  const unsignedProblems = built ? await installerSignatureProblems(built.installers) : [];
+  if (!built && process.platform === 'win32') unsignedProblems.push('Without --from, pnpm ship would publish the Windows installer it builds unsigned.');
+  if (unsignedProblems.length > 0) problems.push(...unsignedProblems.slice(0, -1), `${unsignedProblems.at(-1)} ${SIGN_FIRST}`);
   for (const text of problems) console.log(`[ship] ${dryRun ? 'warning' : 'error'}: ${text}`);
   if (problems.length > 0 && !dryRun) fail(problems.length === 1 ? problems[0] : 'See the errors above.');
 
@@ -365,7 +378,13 @@ async function main() {
     ({ installers, updateInfo } = built);
     const changed = await finalizeBuild(built);
     console.log(`[ship] blockmaps and update info recomputed from the installers${changed.length > 0 ? `; changed: ${changed.join(', ')}` : ', unchanged'}`);
-  } else ({ installers, updateInfo } = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined, env: withoutRailway(process.env) }));
+  } else {
+    ({ installers, updateInfo } = await buildInstaller({ channel, version: channel === 'beta' ? version : undefined, env: withoutRailway(process.env) }));
+    // Only reached on Windows in a dry run (preflight refuses the rest), unless a build elsewhere wrote a Windows installer.
+    const unsigned = await installerSignatureProblems(installers);
+    for (const text of unsigned) console.log(`[ship] ${dryRun ? 'warning' : 'error'}: ${text}`);
+    if (unsigned.length > 0 && !dryRun) fail(`The installers are not signed. ${SIGN_FIRST}`);
+  }
 
   step(`Bucket "${BUCKET}": ${channel === 'beta' ? 'beta/' : ''}v${version}/`);
   const { prefix, updateInfo: feeds } = download.CHANNELS[channel];

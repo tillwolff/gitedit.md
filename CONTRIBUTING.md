@@ -45,7 +45,7 @@ no build step between packages.
 | `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
-| `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); run whole from a maintainer's machine, it is the fallback. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
+| `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); from a maintainer's machine it is the fallback, in the same two halves with the installers signed in between (it refuses to publish unsigned Windows installers). `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
 
 Playwright needs its Chromium once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
 

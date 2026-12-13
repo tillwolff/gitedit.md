@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fail, run } from './run.mjs';
 
 /**
@@ -70,6 +70,75 @@ export function checkSignedCopy(unsigned, signed) {
     while (unsigned[i] === signed[i]) i++;
     fail(`the signed file differs from the built installer at byte ${i}`);
   }
+}
+
+/** DER of the OID 1.3.6.1.4.1.311.3.3.1 (szOID_RFC3161_counterSign): where `signtool /tr` puts the RFC 3161 timestamp. */
+const RFC3161_TIMESTAMP_OID = Buffer.from([0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x03, 0x03, 0x01]);
+/** DER of the OID 1.2.840.113549.1.9.6 (countersignature): the older Authenticode timestamp of `signtool /t`. */
+const COUNTERSIGNATURE_OID = Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x06]);
+
+/**
+ * Why the Windows program `bytes` is not signed as a release must be (D-52, T34), read from the file alone, or `null`:
+ * a certificate table at the end of the file holding a PKCS #7 Authenticode signature (WIN_CERTIFICATE revision 2.0,
+ * type PKCS_SIGNED_DATA) whose certificates name `PUBLISHER` and that carries a timestamp. It does not check the
+ * cryptography (whether the signature matches the file and the certificate chain is trusted): that is Windows' check,
+ * `authenticodeProblem()`, which `pnpm ship` adds on Windows and the release workflows run before publishing
+ * (scripts/verify-signed.mjs). This one also runs on Linux, where the workflows publish.
+ */
+export function signatureProblem(bytes) {
+  let layout;
+  try {
+    layout = signatureLayout(bytes);
+  } catch (error) {
+    return error.message;
+  }
+  const { offset, size } = layout;
+  if (size === 0) return 'it is not signed';
+  if (offset + size > bytes.length || size < 8) return 'its certificate table lies outside the file';
+  const length = bytes.readUInt32LE(offset);
+  if (length < 8 || length > size) return 'its certificate table is damaged';
+  if (bytes.readUInt16LE(offset + 4) !== 0x0200 || bytes.readUInt16LE(offset + 6) !== 0x0002) return 'its certificate table holds no Authenticode signature';
+  const signature = bytes.subarray(offset + 8, offset + length);
+  if (!signature.includes(Buffer.from(PUBLISHER, 'utf8'))) return `it is not signed by "${PUBLISHER}"`;
+  if (!signature.includes(RFC3161_TIMESTAMP_OID) && !signature.includes(COUNTERSIGNATURE_OID))
+    return 'its signature has no timestamp, so it would stop being valid when the certificate expires';
+  return null;
+}
+
+/**
+ * Why Windows' verdict on a signed installer (`authenticode()`) does not let a release publish it, or `null`: the
+ * signature must be valid, made by `PUBLISHER` and timestamped (D-52).
+ */
+export function authenticodeProblem({ status, message, signer, timestamped }) {
+  if (status !== 'Valid') return `Windows does not accept the signature (${status}: ${message})`;
+  if (signer !== PUBLISHER) return `it is signed by "${signer}", not "${PUBLISHER}"`;
+  if (!timestamped) return 'its signature has no timestamp, so it would stop being valid when the certificate expires';
+  return null;
+}
+
+/** Windows' own verdict on the file's Authenticode signature (PowerShell's Get-AuthenticodeSignature); Windows only. */
+export function authenticode(path) {
+  const script = [
+    '$s = Get-AuthenticodeSignature -LiteralPath $env:SIGNED_FILE',
+    '$signer = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false) } else { $null }',
+    '[pscustomobject]@{ status = [string]$s.Status; message = $s.StatusMessage; signer = $signer; timestamped = [bool]$s.TimeStamperCertificate } | ConvertTo-Json -Compress',
+  ].join('; ');
+  return JSON.parse(windowsPowerShell(script, { SIGNED_FILE: path }));
+}
+
+/**
+ * Why the Windows installers among `installers` (`[{ path }]`, any `.exe`) may not be published, one text per problem
+ * (D-52, T34): installed apps refuse an update that is not signed by `PUBLISHER`. Checks the file (`signatureProblem()`)
+ * and, on Windows, Windows' verdict (`authenticodeProblem()`). The other platforms' installers are not code signed.
+ */
+export async function installerSignatureProblems(installers) {
+  const problems = [];
+  for (const { path } of installers) {
+    if (!path.toLowerCase().endsWith('.exe')) continue;
+    const problem = signatureProblem(await readFile(path)) ?? (process.platform === 'win32' ? authenticodeProblem(authenticode(path)) : null);
+    if (problem) problems.push(`${basename(path)}: ${problem}.`);
+  }
+  return problems;
 }
 
 /**

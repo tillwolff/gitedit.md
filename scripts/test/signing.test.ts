@@ -1,14 +1,19 @@
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  authenticodeProblem,
   base32Decode,
   certificateArgs,
   checkSignedCopy,
   encodePowerShell,
   INSTALLER_NAME,
+  installerSignatureProblems,
   parseOtpauth,
   PUBLISHER,
   signatureLayout,
+  signatureProblem,
   signingTag,
   totp,
   windowsPowerShellEnv,
@@ -35,15 +40,43 @@ function program(kind: 'pe32' | 'pe32+' = 'pe32', body = 1001): Buffer {
   return bytes;
 }
 
-/** What signtool does: the checksum and the certificate table entry set, zero padding to 8 bytes, the table appended. */
-function sign(unsigned: Buffer, tableSize = 1576): Buffer {
+/**
+ * What signtool does: the checksum and the certificate table entry set, zero padding to 8 bytes, the table appended
+ * (`table`: its bytes, or a size for filler bytes that are no signature).
+ */
+function sign(unsigned: Buffer, table: number | Buffer = 1576): Buffer {
   const { checksum, entry } = signatureLayout(unsigned);
   const offset = Math.ceil(unsigned.length / 8) * 8;
-  const signed = Buffer.concat([unsigned, Buffer.alloc(offset - unsigned.length), Buffer.alloc(tableSize, 0x5a)]);
+  const bytes = typeof table === 'number' ? Buffer.alloc(table, 0x5a) : table;
+  const signed = Buffer.concat([unsigned, Buffer.alloc(offset - unsigned.length), bytes]);
   signed.writeUInt32LE(0x1234abcd, checksum);
   signed.writeUInt32LE(offset, entry);
-  signed.writeUInt32LE(tableSize, entry + 4);
+  signed.writeUInt32LE(bytes.length, entry + 4);
   return signed;
+}
+
+/** DER of the OIDs a timestamp is filed under: RFC 3161 (`signtool /tr`) and the older countersignature (`signtool /t`). */
+const RFC3161_OID = Buffer.from('060a2b060104018237030301', 'hex');
+const COUNTERSIGNATURE_OID = Buffer.from('06092a864886f70d010906', 'hex');
+
+/**
+ * A certificate table as signtool writes it: WIN_CERTIFICATE (length, revision 2.0, type PKCS_SIGNED_DATA) around
+ * stand-in PKCS #7 bytes holding the signer's name and, unless `timestamp` is null, a timestamp's OID; padded to 8 bytes.
+ */
+function authenticodeTable({ signer = PUBLISHER, timestamp = RFC3161_OID as Buffer | null, revision = 0x0200, type = 0x0002 } = {}): Buffer {
+  const content = Buffer.concat([
+    Buffer.from('3082', 'hex'),
+    Buffer.alloc(40, 0x11),
+    Buffer.from(`CN=${signer}`, 'utf8'),
+    timestamp ?? Buffer.alloc(0),
+    Buffer.alloc(33, 0x22),
+  ]);
+  const header = Buffer.alloc(8);
+  header.writeUInt32LE(8 + content.length, 0);
+  header.writeUInt16LE(revision, 4);
+  header.writeUInt16LE(type, 6);
+  const table = Buffer.concat([header, content]);
+  return Buffer.concat([table, Buffer.alloc((8 - (table.length % 8)) % 8)]);
 }
 
 describe('signatureLayout', () => {
@@ -90,6 +123,66 @@ describe('checkSignedCopy', () => {
     expect(() => checkSignedCopy(unsigned, padded)).toThrow(/between the installer and its signature/);
     const appended = Buffer.concat([unsigned, Buffer.alloc(64, 7)]);
     expect(() => checkSignedCopy(unsigned, sign(appended))).toThrow(/does not start right after the built installer/);
+  });
+});
+
+describe('signatureProblem (pnpm ship publishes only signed Windows installers, T34)', () => {
+  it('accepts an installer signed by the publisher with a timestamp, in either form', () => {
+    expect(signatureProblem(sign(program(), authenticodeTable()))).toBeNull();
+    expect(signatureProblem(sign(program('pe32+'), authenticodeTable({ timestamp: COUNTERSIGNATURE_OID })))).toBeNull();
+  });
+
+  it('refuses an unsigned installer and what is not a Windows program', () => {
+    expect(signatureProblem(program())).toBe('it is not signed');
+    expect(signatureProblem(Buffer.from('#!/bin/sh\necho this is no installer, but long enough to have a header of sorts\n'))).toMatch(/not a Windows program/);
+  });
+
+  it('refuses another signer and a signature without a timestamp', () => {
+    expect(signatureProblem(sign(program(), authenticodeTable({ signer: 'Someone Else' })))).toBe(`it is not signed by "${PUBLISHER}"`);
+    expect(signatureProblem(sign(program(), authenticodeTable({ timestamp: null })))).toMatch(/has no timestamp/);
+  });
+
+  it('refuses a certificate table that holds no Authenticode signature or lies outside the file', () => {
+    expect(signatureProblem(sign(program()))).toBe('its certificate table is damaged');
+    expect(signatureProblem(sign(program(), authenticodeTable({ revision: 0x0100 })))).toBe('its certificate table holds no Authenticode signature');
+    expect(signatureProblem(sign(program(), authenticodeTable({ type: 0x0001 })))).toBe('its certificate table holds no Authenticode signature');
+    const cut = sign(program(), authenticodeTable());
+    expect(signatureProblem(cut.subarray(0, cut.length - 8))).toBe('its certificate table lies outside the file');
+    const long = sign(program(), authenticodeTable());
+    long.writeUInt32LE(0xffff, signatureLayout(long).offset);
+    expect(signatureProblem(long)).toBe('its certificate table is damaged');
+  });
+});
+
+describe("authenticodeProblem (Windows' verdict)", () => {
+  const valid = { status: 'Valid', message: 'Signature verified.', signer: PUBLISHER, timestamped: true };
+
+  it('accepts a valid, timestamped signature by the publisher', () => {
+    expect(authenticodeProblem(valid)).toBeNull();
+  });
+
+  it('refuses a signature Windows rejects, another signer and a missing timestamp', () => {
+    expect(authenticodeProblem({ ...valid, status: 'HashMismatch', message: 'The hash does not match.' })).toBe(
+      'Windows does not accept the signature (HashMismatch: The hash does not match.)',
+    );
+    expect(authenticodeProblem({ ...valid, signer: 'Someone Else' })).toBe(`it is signed by "Someone Else", not "${PUBLISHER}"`);
+    expect(authenticodeProblem({ ...valid, timestamped: false })).toMatch(/has no timestamp/);
+  });
+});
+
+describe('installerSignatureProblems', () => {
+  it("names each unsigned Windows installer and leaves the other platforms' installers alone", async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gitedit-signing-'));
+    try {
+      const exe = join(dir, 'GitEdit.md-Setup.exe');
+      const deb = join(dir, 'gitedit-md_amd64.deb');
+      await writeFile(exe, program());
+      await writeFile(deb, 'not a Windows program');
+      expect(await installerSignatureProblems([{ path: exe }, { path: deb }])).toEqual(['GitEdit.md-Setup.exe: it is not signed.']);
+      expect(await installerSignatureProblems([{ path: deb }])).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

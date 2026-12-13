@@ -100,8 +100,10 @@ released.
   `live-ai` environments and go only to the steps that need them. Never echo a secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
   out or run a pull request's code in a `pull_request_target` workflow.
 - **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project
-  (docs/RELEASING.md "Releasing from a machine"). `pnpm ship` refuses another branch than the channel's or
-  uncommitted changes, and runs `pnpm test:all` unless it already passed on that commit.
+  (docs/RELEASING.md "Releasing from a machine"), in two halves with the installers signed in between: `--build-only`,
+  `pnpm sign:release --try`, then `--from`; it refuses to publish unsigned Windows installers (T34). `pnpm ship`
+  refuses another branch than the channel's or uncommitted changes, and runs `pnpm test:all` unless it already passed
+  on that commit.
 
 **Release notes** (`docs/RELEASE_NOTES.md`, D-29). They are for end users: the website's `/release-notes` page is
 built from that file.
