@@ -116,8 +116,10 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
         });
         return;
       }
-      if (url.pathname === '/redirect') {
-        res.writeHead(302, { location: url.searchParams.get('to') ?? '/', 'content-length': '0' });
+      // Fixed redirect targets only (no target from the request): to the same origin, and to another origin.
+      if (url.pathname === '/redirect-same' || url.pathname === '/redirect-cross') {
+        const location = url.pathname === '/redirect-same' ? '/echo-json' : `https://valid.test:${req.socket.localPort}/echo-json`;
+        res.writeHead(302, { location, 'content-length': '0' });
         res.end();
         return;
       }

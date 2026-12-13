@@ -322,9 +322,9 @@ describe('relay and TLS client against a local git server', () => {
 
   it('keeps credentials on same-origin redirects and drops them on cross-origin ones', async () => {
     const auth = { Authorization: 'Basic c2VjcmV0' };
-    const same = await http.fetch(url('git.test', `/redirect?to=${encodeURIComponent('/echo-json')}`), { headers: auth });
+    const same = await http.fetch(url('git.test', '/redirect-same'), { headers: auth });
     expect(((await same.json()) as { auth: string | null }).auth).toBe('Basic c2VjcmV0');
-    const cross = await http.fetch(url('git.test', `/redirect?to=${encodeURIComponent(url('valid.test', '/echo-json'))}`), { headers: auth });
+    const cross = await http.fetch(url('git.test', '/redirect-cross'), { headers: auth });
     expect(((await cross.json()) as { auth: string | null }).auth).toBeNull();
   });
 
