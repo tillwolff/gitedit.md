@@ -302,6 +302,11 @@ Trusted People and install the package; uninstall it before installing from the 
   (an OpenAI model ID), which runs the same scenarios against that model too. Optional variable:
   `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model). Without the Anthropic key the job fails, and with
   it "Ready for beta" and "Ready to release".
+- **Repository variables** (Settings › Secrets and variables › Actions › Variables, optional): `WEB_APP_URL` (such as
+  `https://app.gitedit.md/`) and `WEB_DEMO_URL` (such as `https://app.gitedit.md/demo`), the website's links to the
+  web app and its demo. Both release workflows pass them to the website build (`VITE_WEB_APP_URL`,
+  `VITE_WEB_DEMO_URL`); while one is not set, the website says "Web version coming soon" or leaves the demo out. Set
+  them once the web app (and its demo) is deployed; the next beta or release deploys the website with the links.
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
     Release workflow can push its commit and merges, and the owner (for pull requests only).
