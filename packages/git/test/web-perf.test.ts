@@ -85,7 +85,7 @@ describe.runIf(enabled)('web git spike measurements', () => {
     const cache = {};
     const webRuns: number[] = [];
     for (let i = 0; i < 3; i++) webRuns.push((await time(() => webStatus({ fs, dir: '/', cache })))[1]);
-    report.webStatusMs = webRuns; // the first run hashes every file: git's index stats never match the port's
+    report.webStatusMs = webRuns; // every run hashes every file: git's index stats never match the port's, and webStatus does not refresh them
     expect(await webStatus({ fs, dir: '/', cache })).toHaveLength((await repo.status()).length);
     repo.dispose();
 

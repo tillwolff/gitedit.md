@@ -6,15 +6,14 @@
  * Tests named "gap:" pin down where isomorphic-git differs from git today, so that a fix in the web engine (or in
  * isomorphic-git) shows up as a failing test to update. The findings are summarised in docs/specs/web-git-parity.md.
  */
-import { execFileSync } from 'node:child_process';
-import { chmodSync, rmSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as iso from 'isomorphic-git';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CliRepo, StatusEntry } from '../src/index';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
-import { webStage } from '../src/web/stage';
+import { restoreIndexModes, webStage } from '../src/web/stage';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
 import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, isWindows, openRepo, tempDir, writeFiles } from './helpers/node';
@@ -30,6 +29,11 @@ async function fixture(state: 'changes' | 'clean' | 'merge-ready' | 'merging', o
   const mod = (await import(/* @vite-ignore */ fixtureModule)) as { createFixture(dest: string, o: object): Promise<Manifest> };
   return mod.createFixture(nodePath.join(tempDir('gefx-'), 'f'), { state, force: true, quiet: true, ...o });
 }
+
+// Every test, also one run alone with -t, uses the isolated git config (no signing, autocrlf, hooks of the developer).
+beforeAll(() => {
+  isolatedGitEnv();
+});
 
 const repos: CliRepo[] = [];
 afterAll(async () => {
@@ -120,7 +124,7 @@ describe('status', () => {
     // deleted from the index, still on disk
     git(dir, ['rm', '-q', '--cached', 'c.md']);
     // deleted on disk only
-    execFileSync(isWindows ? 'cmd' : 'rm', isWindows ? ['/c', 'del', 'd.md'] : ['d.md'], { cwd: dir });
+    rmSync(nodePath.join(dir, 'd.md'));
     // staged deletion
     git(dir, ['rm', '-q', 'e.md']);
     // added, then edited
@@ -130,7 +134,7 @@ describe('status', () => {
     // added, then deleted from disk
     writeFiles(dir, { 'gone.md': 'gone\n' });
     git(dir, ['add', 'gone.md']);
-    execFileSync(isWindows ? 'cmd' : 'rm', isWindows ? ['/c', 'del', 'gone.md'] : ['gone.md'], { cwd: dir });
+    rmSync(nodePath.join(dir, 'gone.md'));
     // renames: an edited one and an exact one, staged
     git(dir, ['mv', 'move/old.md', 'move/new-name.md']);
     writeFiles(dir, { 'move/new-name.md': lines(30, 'm').replace('m line 3 ', 'm line three ') });
@@ -179,6 +183,54 @@ describe('status', () => {
     const { expected, actual } = await bothStatuses(dir);
     expect(expected.map((e) => e.conflict)).toEqual(['both-added', 'both-modified', 'deleted-by-us', 'deleted-by-them']);
     expect(actual).toEqual(expected);
+  });
+
+  it('matches git for intent-to-add files, sparse-checkout (skip-worktree) entries and nested repositories', async () => {
+    const dir = tempDir('gestatus-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'a.md': 'a\n', 'outside/b.md': 'b\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    writeFiles(dir, { 'later.md': 'later\n' });
+    git(dir, ['add', '-N', 'later.md']);
+    git(dir, ['update-index', '--skip-worktree', 'outside/b.md']);
+    rmSync(nodePath.join(dir, 'outside/b.md'));
+    const inner = nodePath.join(dir, 'vendor', 'lib');
+    writeFiles(dir, { 'vendor/lib/x.md': 'x\n' });
+    git(inner, ['init', '-q', '-b', 'main']);
+    const { expected, actual } = await bothStatuses(dir);
+    expect(expected.map((e) => e.path)).toEqual(['later.md', 'vendor/lib']);
+    expect(actual).toEqual(expected);
+    // The CLI engine also says the folder is a repository of its own.
+    const web = await webStatus({ fs: await isoFs(dir), dir: '/' });
+    expect(web.find((e) => e.path === 'vendor/lib')?.nestedRepository).toBe(true);
+  });
+
+  it('lists ignored files on request, and never the .git folder', async () => {
+    const dir = tempDir('gestatus-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { '.gitignore': 'build/\n*.log\n', 'a.md': 'a\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    writeFiles(dir, { 'build/out.md': 'x\n', 'debug.log': 'x\n', 'new.md': 'n\n' });
+    const web = await webStatus({ fs: await isoFs(dir), dir: '/', ignored: true });
+    expect(web.map((e) => `${e.kind} ${e.path}`)).toEqual(['untracked new.md', 'ignored build/out.md', 'ignored debug.log']);
+  });
+
+  it('never rewrites the index, so an executable file stays executable (core.fileMode=false)', async () => {
+    const dir = tempDir('geexec-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    git(dir, ['config', 'core.fileMode', 'false']);
+    writeFiles(dir, { 'deploy.sh': '#!/bin/sh\necho hi\n' });
+    git(dir, ['add', '--chmod=+x', 'deploy.sh']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    writeFiles(dir, { 'deploy.sh': '#!/bin/sh\necho hi\n' }); // new mtime, same content
+    const fs = await isoFs(dir);
+    const before = readFileSync(nodePath.join(dir, '.git', 'index'));
+    expect(await webStatus({ fs, dir: '/' })).toEqual([]);
+    expect(await webStatus({ fs, dir: '/' })).toEqual([]);
+    expect(readFileSync(nodePath.join(dir, '.git', 'index'))).toEqual(before);
+    expect(git(dir, ['ls-files', '-s', 'deploy.sh']).slice(0, 6)).toBe('100755');
   });
 
   it('gap: .gitattributes line endings are not applied (CRLF in the worktree of an LF file shows as modified)', async () => {
@@ -268,6 +320,65 @@ describe('clone, commit, push over smart HTTP (in-process git http-backend)', ()
     await webStage({ fs, dir: '/', paths: ['deploy.sh', 'new.md', 'gone.md'] });
     expect(git(dir, ['ls-files', '-s', 'deploy.sh']).slice(0, 6)).toBe('100755');
     expect(git(dir, ['status', '--porcelain'])).toBe(['M  deploy.sh', 'D  gone.md', 'A  new.md'].join('\n'));
+    // A status afterwards keeps it (isomorphic-git's index refresh would record 100644 again).
+    await webStatus({ fs, dir: '/' });
+    await webStatus({ fs, dir: '/' });
+    expect(git(dir, ['ls-files', '-s', 'deploy.sh']).slice(0, 6)).toBe('100755');
+  });
+
+  it('stages an executable file with core.autocrlf=true: the index names the blob isomorphic-git stored', async () => {
+    const dir = tempDir('geexec-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'deploy.sh': '#!/bin/sh\necho hi\n' });
+    git(dir, ['add', '--chmod=+x', 'deploy.sh']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    git(dir, ['config', 'core.autocrlf', 'true']);
+    writeFiles(dir, { 'deploy.sh': '#!/bin/sh\r\necho hello\r\n' });
+    await webStage({ fs: await isoFs(dir), dir: '/', paths: ['deploy.sh'] });
+    const [mode, oid] = git(dir, ['ls-files', '-s', 'deploy.sh']).split(' ');
+    expect(mode).toBe('100755');
+    expect(git(dir, ['cat-file', '-p', oid!])).toBe('#!/bin/sh\necho hello');
+  });
+
+  it('refuses to stage a folder (isomorphic-git would drop every file under it from the index)', async () => {
+    const dir = tempDir('gestage-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'docs/a.md': 'a\n' });
+    git(dir, ['add', '-A']);
+    await expect(webStage({ fs: await isoFs(dir), dir: '/', paths: ['docs'] })).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    expect(git(dir, ['ls-files'])).toBe('docs/a.md');
+  });
+
+  it('keeps symlinks as links in the index after a clone (restoreIndexModes)', async () => {
+    const root = tempDir('gelink-');
+    const work = nodePath.join(root, 'work');
+    git(root, ['init', '-q', '-b', 'main', work]);
+    writeFiles(work, { 'docs/guide.md': '# Guide\n' });
+    git(work, ['add', '-A']);
+    const target = git(work, ['hash-object', '-w', '--stdin'], { input: 'docs/guide.md' });
+    git(work, ['update-index', '--add', '--cacheinfo', `120000,${target},link.md`]);
+    git(work, ['commit', '-q', '-m', 'link']);
+    git(root, ['clone', '-q', '--bare', work, nodePath.join(root, 'srv', 'repo.git')]);
+    const http = createHttpBackend(nodePath.join(root, 'srv'), isolatedGitEnv());
+    const dir = tempDir('geiso-');
+    const fs = await isoFs(dir);
+    await iso.clone({ fs, http, dir: '/', url: http.url('repo.git') });
+    expect(git(dir, ['ls-files', '-s', 'link.md']).slice(0, 6)).toBe('100644'); // isomorphic-git's own checkout
+    await restoreIndexModes({ fs, dir: '/' });
+    expect(git(dir, ['ls-files', '-s', 'link.md']).slice(0, 6)).toBe('120000');
+    expect(await webStatus({ fs, dir: '/' })).toEqual([]);
+  });
+
+  it('resolves a ref whose name is also a folder of refs (EISDIR from the adapter)', async () => {
+    const dir = tempDir('geref-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'a.md': 'a\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    git(dir, ['branch', 'docs/x']);
+    const fs = await isoFs(dir);
+    await expect(iso.resolveRef({ fs, dir: '/', ref: 'docs' })).rejects.toBeInstanceOf(iso.Errors.NotFoundError);
+    expect(await iso.resolveRef({ fs, dir: '/', ref: 'docs/x' })).toBe(git(dir, ['rev-parse', 'HEAD']));
   });
 });
 

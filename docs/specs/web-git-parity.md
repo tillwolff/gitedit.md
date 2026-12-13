@@ -10,9 +10,9 @@ encrypted relay.
 
 | Where | What |
 | --- | --- |
-| `packages/git/src/web/` (`@gitedit/git/web`) | `createIsoGitFs` (isomorphic-git's fs client over `FileSystem`), `detectRenames` and `estimateSimilarity` (a port of git's diffcore-rename and diffcore-delta), `webStatus` (`StatusEntry[]` as the CLI engine returns them, with renames and conflicts), `webStage` (keeps executable bits), `readIndexEntries` / `readIndexConflicts` (index v2 to v4) |
-| `packages/git/test/web-parity.test.ts` | Both engines on the same `tools/fixture-repo` repositories: status (5 scenarios), clone, commit, push, merge |
-| `packages/git/test/web-renames.test.ts` | `detectRenames` against `git diff -M` on a generated commit with 24 renames of every kind |
+| `packages/git/src/web/` (`@gitedit/git/web`) | `createIsoGitFs` (isomorphic-git's fs client over `FileSystem`), `detectRenames` and `estimateSimilarity` (a port of git's diffcore-rename and diffcore-delta), `webStatus` (`StatusEntry[]` as the CLI engine returns them, with renames, conflicts, intent-to-add, skip-worktree and nested repositories; it never writes the index), `webStage` and `restoreIndexModes` (keep executable bits and symlinks in the index), `readIndexEntries` / `readIndexConflicts` (index v2 to v4 with extended flags) |
+| `packages/git/test/web-parity.test.ts` | Both engines on the same `tools/fixture-repo` repositories and small repositories: status, staging, clone, commit, push, merge |
+| `packages/git/test/web-renames.test.ts` | `detectRenames` against `git diff -M` on a generated commit with 24 renames of every kind, also at `-M70%`, `-M100%` and with a rename limit |
 | `packages/git/test/web-perf.test.ts` | Opt-in timings and memory (`GITEDIT_PERF=1`) |
 | `packages/git/test/helpers/http-backend.ts` | The in-process smart-HTTP transport (an isomorphic-git `HttpClient` that runs `git http-backend`) |
 
@@ -20,15 +20,15 @@ isomorphic-git is a dependency of `@gitedit/git` only through the `./web` entry,
 
 ## Parity: what matches git, and what had to be fixed
 
-Everything below is compared with real git on the same repository; every row is a test.
+Everything below is compared with real git on the same repository by the tests.
 
 | Area | Result |
 | --- | --- |
 | Clone over smart HTTP | Same refs and the same tree as `git clone`; `git status` is clean and `git fsck --strict` passes on the result. Two requests (protocol v1). |
 | Commit | Byte-identical commit (same object id) as git for the same change, author, time and message. |
 | Push | `git fsck --strict` passes on the remote; the branch points at the pushed commit. |
-| Status | Identical `StatusEntry` lists, blob ids included, on the Changes board fixture, with `--all-statuses` (M, A, D, R), on every index/worktree combination (staged and unstaged edits, staged edit reverted on disk, deleted from the index but still on disk, added then edited, added then deleted, exact and edited renames, untracked, ignored folders and files), on an unborn branch, during a merge and for every conflict kind (UU, AA, DU, UD). |
-| Rename detection | Identical pairs and scores to `git diff -M` (git 2.33+ rules: exact, same file name at 75%, then the 4-candidates-per-file matrix at 50%, `diff.renameLimit` 1000), including CRLF, binary and empty files. |
+| Status | Identical `StatusEntry` lists, blob ids included, on the Changes board fixture, with `--all-statuses` (M, A, D, R), on every index/worktree combination (staged and unstaged edits, staged edit reverted on disk, deleted from the index but still on disk, added then edited, added then deleted, exact and edited renames, untracked, ignored folders and files), on an unborn branch, during a merge, for every conflict kind (UU, AA, DU, UD), for intent-to-add files, skip-worktree entries and nested repositories. |
+| Rename detection | Identical pairs and scores to `git diff -M` (git 2.33+ rules: exact, same file name at 75%, then the 4-candidates-per-file matrix at 50%), including CRLF, binary and empty files; also at `-M70%`, `-M100%` and with a rename limit (`-l`). |
 | Merge (dry run) | Same conflicted files as `git merge-tree` on the Merge board fixture; same tree id for a clean merge. |
 
 Fixed in the web layer, because isomorphic-git gets them wrong:
@@ -38,17 +38,26 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
    the size), and a CRLF's CR is skipped in text files but still counts in the size.
 2. **Conflicts are invisible.** isomorphic-git's index walker returns the stage 1 (merge base) blob of a conflicted
    file as if it were staged, so it shows as "modified". `webStatus` reads stages 1 to 3 from the index file itself.
-3. **Executable bits are lost.** OPFS and the `FileSystem` port have no executable bit, and isomorphic-git's `add`
-   then records every file as `100644`. `webStage` keeps the mode the index had (git's `core.fileMode=false`).
-4. **Adapter details** isomorphic-git relies on: Node-style error codes (`ENOENT`, `EEXIST`, `ENOTEMPTY`), `EEXIST`
-   when its parallel checkout creates the same folder twice, and `readlink`/`symlink` being present (a symlink is
-   checked out as a file holding its target, as git does without symlink support).
+3. **Executable bits and symlinks are lost.** OPFS and the `FileSystem` port have neither, and isomorphic-git takes
+   index modes from the file system: its `add` records every file as `100644`, its status walk does the same when it
+   refreshes an entry whose file times changed (in repositories with `core.fileMode=false`, which isomorphic-git's own
+   `init` and `clone` set), and its checkout records a symlink (written as a file holding its target) as a plain file.
+   `webStatus` never writes the index, `webStage` keeps the mode the index had, and `restoreIndexModes` sets the
+   commit's modes after a checkout. Entries fixed this way have no file times, so status hashes those few files each
+   time.
+4. **Index flags and nested repositories.** isomorphic-git ignores intent-to-add (`git add -N`) and skip-worktree
+   (sparse checkout, which the sparse layer will use) and walks into a repository inside the worktree; `webStatus`
+   handles all three as git does.
+5. **Adapter details** isomorphic-git relies on: Node-style error codes (`ENOENT`, `EEXIST`, `EISDIR` for a ref name
+   that is also a folder of refs, `ENOTEMPTY`), `EEXIST` when its parallel checkout creates the same folder twice, and
+   `readlink`/`symlink` being present. Staging a folder is refused: isomorphic-git's `remove` would drop every file
+   under it from the index.
 
 ## Gaps that remain
 
 | Gap | Effect | Fix |
 | --- | --- | --- |
-| `.gitattributes` clean filters (`text`, `eol`) and `core.autocrlf` | A file committed with LF that has CRLF on disk shows as modified (tested). On OPFS only GitEdit writes files and it keeps line endings, so this matters for imported files and local folder mode. | Normalise on hashing in `webStatus`/`webStage` from `.gitattributes`, as the plan says for local folder mode. |
+| `.gitattributes` clean filters (`text`, `eol`) and global or system git config | isomorphic-git applies `core.autocrlf` from the repository's own config only. A file committed with LF that has CRLF on disk under `* text=auto` shows as modified (tested). On OPFS only GitEdit writes files and it keeps line endings, so this matters for imported files and local folder mode. | Normalise on hashing in `webStatus`/`webStage` from `.gitattributes`, as the plan says for local folder mode. |
 | Merge without rename detection | A page renamed on one branch and edited on the other is a delete/modify conflict on the web, but merges cleanly with git (tested). The fixture's history has exactly this rename (`guides/setup.md` to `guides/local-development.md`). | Our own merge on top of `detectRenames` (match renames between base and each side, then merge the paired blobs with isomorphic-git's `mergeFile`). Needed before the Merge screen ships on the web. |
 | Fetch speaks protocol v1 without `filter` | No partial or sparse clone; every clone downloads everything. | The spec's own sparse layer (protocol v2, `filter`, `want <tree>`), unchanged by this spike. |
 | Whole packs in memory | See the measurements: memory is about 6 times the pack size while cloning, and reading one small file loads its whole pack. | A pack size limit (read-only above it), the sparse clone (smaller packs), and a pack reader that reads objects by offset from OPFS instead of loading the file. |
@@ -56,6 +65,8 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
 | `Buffer` | isomorphic-git uses Node's `Buffer` as a global; the browser bundle needs the `buffer` polyfill set on `globalThis` before the first call. | In the repo worker's entry. |
 | No blame, rebase, `merge-tree` | As the plan says. Blame comes from GitHub's API; rebase needs our own linear cherry-pick. | Unchanged. |
 | Unicode spelling | The adapter turns every path into NFC (`toRelPath`); a repository with NFD names (committed on macOS) would not match its index. | Keep git's spelling inside the adapter, as the CLI engine does (`#spell`). |
+| Index written by desktop git | `webStatus` does not refresh file times (that refresh is what drops modes), so on an index desktop git wrote (local folder mode) every status hashes every file: 2.2 to 2.5 s on 5,000 pages in Node. OPFS repositories are written by isomorphic-git, whose index matches. | Our own index refresh that keeps modes (or a patch to isomorphic-git's `insert`), with `index.lock` for local folder mode. |
+| Errors | isomorphic-git and the adapter throw their own errors, not `GitEditError`. | The web engine wraps them in `ErrorCode`s with guided actions, as the CLI engine's `classifyGitFailure`. |
 
 ## Measurements
 
@@ -68,7 +79,7 @@ local HTTP. Numbers are from single runs and show orders of magnitude; memory is
 
 | | git CLI | isomorphic-git, Node | isomorphic-git, Chromium OPFS |
 | --- | --- | --- | --- |
-| Status | 13 to 16 ms | 2.1 s first (git's index never matches the port's stats, so every file is hashed), then 0.55 s | 1.1 to 1.7 s |
+| Status | 13 to 21 ms | 2.2 to 2.5 s on git's index (never matches the port's stats, so every file is hashed); 0.54 to 0.58 s on an index isomorphic-git wrote | 1.1 to 1.7 s (index isomorphic-git wrote) |
 | Clone | 0.28 s | 7.5 s | 23 s: fetch 0.9 s, checkout 22.5 s (about 4 ms per file) |
 | Commit one edited page | | | add 55 ms, commit 2.1 s |
 | Memory | | | Chromium about 600 MB above idle during clone and status |

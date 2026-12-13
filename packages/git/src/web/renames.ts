@@ -110,6 +110,10 @@ function scoreCompare(a: Scored, b: Scored): number {
   return b.score - a.score;
 }
 
+/**
+ * Pairs deleted with added files as `git diff -M<minSimilarity>` does (without copies). Destinations come back in path
+ * order; `limited` says inexact detection was skipped (git prints "inexact rename detection was skipped").
+ */
 export async function detectRenames(
   deleted: readonly RenameCandidate[],
   added: readonly RenameCandidate[],
@@ -168,6 +172,8 @@ export async function detectRenames(
     if (best) record(d, best, MAX_SCORE);
   }
   srcs = srcs.filter((s) => !s.used);
+  // git: with -M100% only exact renames count.
+  if (minScore >= MAX_SCORE) return { pairs: dsts.flatMap((d) => (d.pair ? [d.pair] : [])), limited: false };
 
   // 2. Unique file names (find_basename_matches), at least halfway between the minimum and 100%.
   const minBasenameScore = minScore + Math.floor(0.5 * (MAX_SCORE - minScore));

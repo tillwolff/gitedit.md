@@ -8,5 +8,5 @@ export { createIsoGitFs, type IsoGitFs, type IsoGitStat } from './fs';
 export { conflictKindOfStages, readIndexConflicts, readIndexEntries, type IndexConflict, type IndexEntry } from './index-file';
 export { comparePathBytes, detectRenames, type DetectRenamesOptions, type DetectRenamesResult, type RenameCandidate, type RenamePair } from './renames';
 export { copiedBytes, estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SimilaritySide, type SpanHash } from './similarity';
-export { webStage, type WebStageOptions } from './stage';
+export { restoreIndexModes, webStage, type WebStageOptions } from './stage';
 export { webStatus, type WebStatusOptions } from './status';

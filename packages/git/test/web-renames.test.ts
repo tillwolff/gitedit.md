@@ -5,11 +5,10 @@
  * same-name moves, edits around the 50% and 75% thresholds, CRLF, binary files, empty files and the 4-candidate cap.
  */
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { detectRenames, type RenameCandidate } from '../src/web/renames';
 import { estimateSimilarity, MAX_SCORE, spanHash } from '../src/web/similarity';
 import { cleanupTempDirs, git, isolatedGitEnv, tempDir, writeFiles } from './helpers/node';
-import { afterAll } from 'vitest';
 
 afterAll(cleanupTempDirs);
 
@@ -37,13 +36,13 @@ function mutate(r: () => number, lines: string[], fraction: number): string[] {
   return lines.map((l) => (r() < fraction ? makeText(r, 1)[0]! : l));
 }
 
-export interface RenameScenario {
+interface RenameScenario {
   before: Record<string, string | Uint8Array>;
   after: Record<string, string | Uint8Array>;
 }
 
 /** A commit pair with many kinds of renames (fixed seed: every run builds the same files). */
-export function renameScenario(seed = 20261213): RenameScenario {
+function renameScenario(seed = 20261213): RenameScenario {
   const r = rng(seed);
   const before: Record<string, string | Uint8Array> = {};
   const after: Record<string, string | Uint8Array> = {};
@@ -54,7 +53,7 @@ export function renameScenario(seed = 20261213): RenameScenario {
     before[src] = join(lines);
     const kind = i % 8;
     // Edits from 0% to 90% of the lines, so scores land on both sides of 50% and 75%.
-    const fraction = [0, 0.1, 0.3, 0.45, 0.55, 0.7, 0.9, 0.2][i % 8]!;
+    const fraction = [0, 0.1, 0.3, 0.45, 0.55, 0.7, 0.9, 0.2][(i * 3) % 8]!; // not i % 8: every kind gets several fractions
     const edited = mutate(r, lines, fraction);
     if (kind === 0) after[`docs/moved/page-${i}.md`] = join(edited); // same name, other folder
     else if (kind === 1) after[`docs/area-${i % 5}/renamed-${i}.md`] = join(edited);
@@ -90,8 +89,8 @@ export function renameScenario(seed = 20261213): RenameScenario {
 }
 
 /** `git diff -M --raw` between two commits as `from -> to score` lines. */
-function gitRenames(dir: string, a: string, b: string): string[] {
-  const out = git(dir, ['diff', '--raw', '-z', '-M', '--no-abbrev', a, b]);
+function gitRenames(dir: string, a: string, b: string, flags: string[] = ['-M']): string[] {
+  const out = git(dir, ['diff', '--raw', '-z', ...flags, '--no-abbrev', a, b]);
   const f = out.split('\0');
   const lines: string[] = [];
   for (let i = 0; i < f.length - 1;) {
@@ -106,7 +105,7 @@ function gitRenames(dir: string, a: string, b: string): string[] {
   return lines.sort();
 }
 
-function candidates(dir: string, rev: string, status: 'D' | 'A', a: string, b: string): RenameCandidate[] {
+function candidates(dir: string, status: 'D' | 'A', a: string, b: string): RenameCandidate[] {
   const out = git(dir, ['diff', '--raw', '-z', '--no-renames', '--no-abbrev', `--diff-filter=${status}`, a, b]);
   const f = out.split('\0');
   const list: RenameCandidate[] = [];
@@ -121,12 +120,11 @@ function candidates(dir: string, rev: string, status: 'D' | 'A', a: string, b: s
       read: async () => new Uint8Array(execFileSync('git', ['cat-file', 'blob', oid], { cwd: dir })),
     });
   }
-  void rev;
   return list;
 }
 
 describe('rename detection matches git (diffcore-rename)', () => {
-  it('pairs the same files with the same scores on a generated scenario', async () => {
+  function scenarioRepo(): string {
     isolatedGitEnv();
     const { before, after } = renameScenario();
     const dir = tempDir('gerename-');
@@ -138,11 +136,29 @@ describe('rename detection matches git (diffcore-rename)', () => {
     writeFiles(dir, after);
     git(dir, ['add', '-A']);
     git(dir, ['commit', '-q', '-m', 'after']);
+    return dir;
+  }
+
+  async function ours(dir: string, o: Parameters<typeof detectRenames>[2] = {}) {
+    const r = await detectRenames(candidates(dir, 'D', 'HEAD~', 'HEAD'), candidates(dir, 'A', 'HEAD~', 'HEAD'), o);
+    return { limited: r.limited, lines: r.pairs.map((p) => `${p.from} -> ${p.to} ${p.similarity}`).sort() };
+  }
+
+  it('pairs the same files with the same scores on a generated scenario', async () => {
+    const dir = scenarioRepo();
     const expected = gitRenames(dir, 'HEAD~', 'HEAD');
-    const { pairs } = await detectRenames(candidates(dir, 'HEAD~', 'D', 'HEAD~', 'HEAD'), candidates(dir, 'HEAD', 'A', 'HEAD~', 'HEAD'));
-    const actual = pairs.map((p) => `${p.from} -> ${p.to} ${p.similarity}`).sort();
     expect(expected.length).toBeGreaterThan(20);
-    expect(actual).toEqual(expected);
+    expect((await ours(dir)).lines).toEqual(expected);
+  });
+
+  it('matches git with other thresholds, -M100% (exact only) and a rename limit', async () => {
+    const dir = scenarioRepo();
+    expect((await ours(dir, { minSimilarity: 70 })).lines).toEqual(gitRenames(dir, 'HEAD~', 'HEAD', ['-M70%']));
+    expect((await ours(dir, { minSimilarity: 100 })).lines).toEqual(gitRenames(dir, 'HEAD~', 'HEAD', ['-M100%']));
+    // -l5: 25 sources times 25 destinations left after the exact and same-name steps is over 5 * 5.
+    const limited = await ours(dir, { limit: 5 });
+    expect(limited.limited).toBe(true);
+    expect(limited.lines).toEqual(gitRenames(dir, 'HEAD~', 'HEAD', ['-M', '-l5']));
   });
 
   it('scores CRLF-only changes and binary files as git does', async () => {

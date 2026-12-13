@@ -80,6 +80,7 @@ export function createHttpBackend(projectRoot: string, env: Record<string, strin
       const err: Buffer[] = [];
       child.stdout.on('data', (d: Buffer) => out.push(d));
       child.stderr.on('data', (d: Buffer) => err.push(d));
+      child.stdin.on('error', () => {}); // EPIPE when http-backend exits before reading the body: its output says why
       child.stdin.end(body);
       const code = await new Promise<number>((resolve, reject) => {
         child.on('error', reject);

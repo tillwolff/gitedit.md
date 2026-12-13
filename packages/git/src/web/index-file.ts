@@ -16,6 +16,10 @@ export interface IndexEntry {
   readonly oid: Oid;
   /** git file mode as an octal string (`100644`, `100755`, `120000`, `160000`). */
   readonly mode: string;
+  /** Outside the sparse checkout (`skip-worktree`): git does not compare it with the worktree. */
+  readonly skipWorktree: boolean;
+  /** Added with `git add -N`: tracked, but nothing staged yet. */
+  readonly intentToAdd: boolean;
 }
 
 export interface IndexConflict {
@@ -60,8 +64,10 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
     const oid = hex(data.subarray(off + 40, off + 60));
     const flags = view.getUint16(off + 60);
     off += 62;
+    let extended = 0;
     if (flags & 0x4000) {
-      if (version < 3) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      if (version < 3 || off + 2 > data.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      extended = view.getUint16(off);
       off += 2;
     }
     let name: Uint8Array;
@@ -74,6 +80,7 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
         strip = ((strip + 1) << 7) | (c & 127);
       }
       const end = data.indexOf(0, off);
+      if (end < 0 || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
       const keep = prev.subarray(0, prev.length - strip);
       name = new Uint8Array(keep.length + (end - off));
       name.set(keep);
@@ -81,12 +88,20 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
       off = end + 1;
     } else {
       const end = data.indexOf(0, off);
+      if (end < 0) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
       name = data.subarray(off, end);
       // Entries are padded with 1 to 8 NULs to a multiple of 8 bytes.
       off = start + ((off - start + name.length + 8) & ~7);
     }
     prev = name;
-    out.push({ path: decoder.decode(name) as RelPath, stage: ((flags >> 12) & 3) as 0 | 1 | 2 | 3, oid, mode: mode.toString(8).padStart(6, '0') });
+    out.push({
+      path: decoder.decode(name) as RelPath,
+      stage: ((flags >> 12) & 3) as 0 | 1 | 2 | 3,
+      oid,
+      mode: mode.toString(8).padStart(6, '0'),
+      skipWorktree: (extended & 0x4000) !== 0,
+      intentToAdd: (extended & 0x2000) !== 0,
+    });
   }
   return out;
 }

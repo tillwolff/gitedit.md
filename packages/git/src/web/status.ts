@@ -5,17 +5,18 @@
  * "deleted in the index but still on disk" pair, renames), so this walks HEAD, the worktree and the index itself and
  * adds git's rename detection ({@link detectRenames}) between HEAD and the index, as `git status` does.
  *
- * Conflicted index entries (stages 1 to 3) are read from the index file itself ({@link readIndexConflicts}), since
+ * Conflicted index entries (stages 1 to 3) are read from the index file itself ({@link readIndexEntries}), since
  * isomorphic-git's walker returns one of their stages as if it were staged.
  *
- * Not covered: the `.gitattributes` clean filters (`text`, `eol`). A file checked in with LF whose worktree copy has
- * CRLF shows as modified, where git shows nothing (a known gap in the parity tests).
+ * Not covered: the `.gitattributes` clean filters (`text`, `eol`; isomorphic-git applies only `core.autocrlf` from the
+ * repository's own config). A file checked in with LF whose worktree copy has CRLF shows as modified, where git shows
+ * nothing (a known gap in the parity tests).
  */
 import * as iso from 'isomorphic-git';
 import type { RelPath } from '@gitedit/platform';
 import type { FileState, StatusEntry } from '../types';
 import type { IsoGitFs } from './fs';
-import { readIndexConflicts } from './index-file';
+import { conflictKindOfStages, readIndexEntries } from './index-file';
 import { comparePathBytes, detectRenames, type RenameCandidate } from './renames';
 import type { SpanHash } from './similarity';
 
@@ -49,32 +50,64 @@ const ZERO = '0000000000000000000000000000000000000000';
 const modeString = (m: number | undefined) => (m === undefined ? '000000' : m.toString(8).padStart(6, '0'));
 const isLink = (m: number | undefined) => m === 0o120000;
 
+/**
+ * The repository's status as the CLI engine's `Repo.status()` returns it: changed and renamed files, then conflicted,
+ * untracked and (with `ignored`) ignored ones, each in git's path order. Read-only: unlike isomorphic-git's own walk it
+ * never rewrites the index (its refresh would record every file as `100644` on a file system without modes).
+ */
 export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   const { fs, dir } = o;
-  const gitdir = o.gitdir ?? `${dir.replace(/\/$/, '')}/.git`;
+  const base = dir.replace(/\/$/, '');
+  const gitdir = o.gitdir ?? `${base}/.git`;
   const cache = o.cache ?? {};
   let headRef: string | null = null;
   try {
     headRef = await iso.resolveRef({ fs, dir, gitdir, ref: 'HEAD' });
-  } catch {
+  } catch (e) {
+    if (!(e instanceof iso.Errors.NotFoundError)) throw e;
     headRef = null; // unborn branch: every index entry is added
   }
-  const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR(), iso.STAGE()] : [iso.WORKDIR(), iso.STAGE()];
+  // One read of the index for what isomorphic-git's walker hides: conflict stages and the extended flags.
+  const indexBytes = await fs.promises.readFile(`${gitdir}/index`).catch((e: { code?: string }) => {
+    if (e.code === 'ENOENT') return new Uint8Array();
+    throw e;
+  });
+  const entries = readIndexEntries(typeof indexBytes === 'string' ? new TextEncoder().encode(indexBytes) : indexBytes);
+  const stages = new Map<string, { 1?: string; 2?: string; 3?: string }>();
+  const flags = new Map<string, { skipWorktree: boolean; intentToAdd: boolean }>();
+  for (const e of entries) {
+    if (e.stage === 0) {
+      if (e.skipWorktree || e.intentToAdd) flags.set(e.path, e);
+    } else stages.set(e.path, { ...stages.get(e.path), [e.stage]: e.oid });
+  }
+  const nested: RelPath[] = [];
+  const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR({ refresh: false }), iso.STAGE()] : [iso.WORKDIR({ refresh: false }), iso.STAGE()];
   const rows = (await iso.walk({
     fs,
     dir,
     gitdir,
     cache,
     trees,
-    map: async (filepath, entries) => {
+    map: async (filepath, walked) => {
       if (filepath === '.') return undefined;
-      const [head, workdir, stage] = headRef ? entries : [null, ...entries];
+      if (filepath === '.git' || filepath.endsWith('/.git')) return null;
+      const [head, workdir, stage] = headRef ? walked : [null, ...walked];
       const [ht, wt, st] = await Promise.all([head?.type(), workdir?.type(), stage?.type()]);
       if (ht === 'commit' || st === 'commit') return null; // submodules: not supported on the web
       const blob = ht === 'blob' || wt === 'blob' || st === 'blob';
       if (!blob) {
-        // A folder: walk into it unless it is ignored and nothing in it is tracked.
-        if (wt === 'tree' && !ht && !st && !o.ignored && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) return null;
+        if (wt === 'tree' && !ht && !st) {
+          // A folder nothing in HEAD or the index lives in: skip it when ignored; a repository of its own is one entry.
+          if (!o.ignored && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) return null;
+          const repo = await fs.promises.stat(`${base}/${filepath}/.git`).then(
+            () => true,
+            () => false,
+          );
+          if (repo) {
+            nested.push(filepath as RelPath);
+            return null;
+          }
+        }
         return undefined;
       }
       const row: Row = { path: filepath as RelPath };
@@ -90,7 +123,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
         if (!row.headOid && !row.stageOid && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) {
           if (!o.ignored) return null;
           row.ignored = true;
-        } else {
+        } else if (!flags.get(filepath)?.skipWorktree) {
           row.workdirOid = await workdir!.oid();
           row.workdirMode = await workdir!.mode();
         }
@@ -99,20 +132,22 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
     },
   })) as Row[] | undefined;
 
-  const indexBytes = await fs.promises.readFile(`${gitdir}/index`).catch(() => new Uint8Array());
-  const conflicts = readIndexConflicts(typeof indexBytes === 'string' ? new TextEncoder().encode(indexBytes) : indexBytes);
-  const conflicted = new Set<string>(conflicts.map((c) => c.path));
-
-  const unmerged: StatusEntry[] = conflicts.map((c) => ({ path: c.path, kind: 'unmerged', index: 'unmerged', worktree: 'unmerged', conflict: c.kind }));
+  const unmerged: StatusEntry[] = [...stages].map(([path, s]) => ({
+    path: path as RelPath,
+    kind: 'unmerged',
+    index: 'unmerged',
+    worktree: 'unmerged',
+    conflict: conflictKindOfStages(s),
+  }));
   const tracked: StatusEntry[] = [];
-  const untracked: StatusEntry[] = [];
+  const untracked: StatusEntry[] = nested.map((path) => ({ path, kind: 'untracked', index: 'unmodified', worktree: 'added', nestedRepository: true }));
   const ignored: StatusEntry[] = [];
   const deleted: (RenameCandidate & { entry: StatusEntry })[] = [];
   const added: (RenameCandidate & { entry: StatusEntry })[] = [];
   const read = (oid: string) => async () => (await iso.readBlob({ fs, dir, gitdir, oid, cache })).blob;
 
   for (const r of flatten(rows)) {
-    if (conflicted.has(r.path)) continue;
+    if (stages.has(r.path)) continue;
     if (r.ignored) {
       ignored.push({ path: r.path, kind: 'ignored', index: 'unmodified', worktree: 'unmodified' });
       continue;
@@ -121,12 +156,20 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
       if (r.workdirOid) untracked.push({ path: r.path, kind: 'untracked', index: 'unmodified', worktree: 'added' });
       continue;
     }
+    const f = flags.get(r.path);
+    if (f?.intentToAdd && !r.headOid) {
+      // `git add -N`: tracked, nothing staged; git shows it as added in the worktree.
+      tracked.push({ path: r.path, kind: 'tracked', index: 'unmodified', worktree: r.workdirOid ? 'added' : 'deleted', headOid: ZERO, indexOid: ZERO });
+      continue;
+    }
     let index: FileState = 'unmodified';
     if (r.headOid && !r.stageOid) index = 'deleted';
     else if (!r.headOid && r.stageOid) index = 'added';
     else if (r.headOid !== r.stageOid || r.headMode !== r.stageMode) index = isLink(r.headMode) !== isLink(r.stageMode) ? 'type-changed' : 'modified';
     let worktree: FileState = 'unmodified';
-    if (r.stageOid) {
+    if (r.stageOid && f?.skipWorktree) {
+      // Outside the sparse checkout: git does not look at the worktree.
+    } else if (r.stageOid) {
       if (!r.workdirOid) worktree = 'deleted';
       else if (r.workdirOid !== r.stageOid || (o.execBit && r.workdirMode !== r.stageMode)) worktree = 'modified';
     } else if (r.workdirOid) {

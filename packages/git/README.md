@@ -28,9 +28,9 @@ first building blocks (`./web`, isomorphic-git), parity-tested against the CLI e
 | `src/web/fs.ts` | `createIsoGitFs`: isomorphic-git's fs client over a platform `FileSystem` (OPFS on the web); Node error codes, no modes or symlinks |
 | `src/web/similarity.ts` | git's similarity estimate (diffcore-delta: chunk hashes, `estimateSimilarity`, `MAX_SCORE`) |
 | `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
-| `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, untracked, ignored) |
-| `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits on a file system without them |
-| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4), for stages and modes isomorphic-git hides |
+| `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
+| `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4, extended flags), for what isomorphic-git hides |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
@@ -328,11 +328,11 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
       ([report](../../docs/specs/web-git-parity.md))
 - [ ] Web engine: merge with rename detection (isomorphic-git's merge conflicts on a rename plus an edit), `.gitattributes`
-      line endings in status and staging, trees rebuilt only along changed paths on commit, pack size limit, sparse
-      partial clone (protocol v2 `filter`), NFD file names
+      line endings in status and staging, an index refresh that keeps modes, trees rebuilt only along changed paths on
+      commit, pack size limit, sparse partial clone (protocol v2 `filter`), NFD file names, `GitEditError` wrapping
 
 ## Tests
 
-`pnpm vitest run --project git` (301 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
+`pnpm vitest run --project git` (about 320 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
 global config and no system config). `test/helpers/node.ts` holds the Node `ProcessRunner`/`FileSystem` used by the
 tests; `test/helpers/http-backend.ts` an in-process smart-HTTP transport (`git http-backend`) for isomorphic-git.

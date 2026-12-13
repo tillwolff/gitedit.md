@@ -6,8 +6,10 @@
  *
  * What the port cannot give isomorphic-git, and what that means (measured in `test/web-parity.test.ts`):
  * - No file modes: every file is `100644`. {@link FileSystem} has no executable bit and OPFS has none either, so
- *   isomorphic-git's `add` would turn an executable file into a plain one; `webStage` keeps the index's mode instead.
- * - No symlinks: a link checked out becomes a file holding its target, as git does with `core.symlinks=false`.
+ *   isomorphic-git's `add`, and its status walk when it refreshes the index, would turn an executable file into a
+ *   plain one. `webStage` keeps the index's mode instead, and `webStatus` never refreshes the index.
+ * - No symlinks: a link checked out becomes a file holding its target, as git does with `core.symlinks=false`; but
+ *   isomorphic-git then records it as a plain file in the index, so call `restoreIndexModes` after a checkout.
  * - Times in whole milliseconds and no ctime, uid, gid or dev: an index written by desktop git never matches these
  *   stats, so the first status after opening a folder hashes every file (OPFS repositories are written by
  *   isomorphic-git itself, whose index matches).
@@ -47,13 +49,14 @@ export interface IsoGitStat {
 }
 
 /** Node-style error codes, which isomorphic-git checks (`err.code === 'ENOENT'`). */
-function nodeError(code: 'ENOENT' | 'EEXIST' | 'ENOTDIR' | 'ENOTEMPTY' | 'EINVAL' | 'EIO', path: string, cause?: unknown): Error {
+function nodeError(code: 'ENOENT' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ENOTEMPTY' | 'EINVAL' | 'EIO', path: string, cause?: unknown): Error {
   const e = new Error(`${code}: ${path}`, cause === undefined ? undefined : { cause }) as Error & { code: string };
   e.code = code;
   return e;
 }
 
 function rethrow(e: unknown, path: string): never {
+  if (typeof (e as { code?: unknown }).code === 'string' && /^E[A-Z]+$/.test((e as { code: string }).code)) throw e; // already Node-style
   if (e instanceof GitEditError) {
     if (e.code === 'NOT_FOUND') throw nodeError('ENOENT', path, e);
     if (e.code === 'ALREADY_EXISTS') throw nodeError('EEXIST', path, e);
@@ -91,6 +94,10 @@ function wantsText(o?: { encoding?: string } | string): boolean {
   return o === 'utf8' || (typeof o === 'object' && o?.encoding === 'utf8');
 }
 
+/**
+ * isomorphic-git's file system client over `fs`: pass it as isomorphic-git's `fs` with `dir: '/'`. Errors come out as
+ * Node-style errors with the codes isomorphic-git checks; paths are repository-relative (`/docs/a.md` is `docs/a.md`).
+ */
 export function createIsoGitFs(fs: FileSystem): IsoGitFs {
   const stat = async (path: string) => {
     let s: FileStat | null;
@@ -106,7 +113,10 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
     promises: {
       async readFile(path, o) {
         try {
-          const bytes = await fs.readFile(rel(path));
+          const p = rel(path);
+          // isomorphic-git probes refs that may be folders (`refs/heads/docs` next to `docs/x`) and expects EISDIR.
+          if ((await fs.stat(p))?.kind === 'dir') throw nodeError('EISDIR', path);
+          const bytes = await fs.readFile(p);
           return wantsText(o) ? fromUtf8.decode(bytes) : bytes;
         } catch (e) {
           return rethrow(e, path);
@@ -133,12 +143,16 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
           if (s.kind !== 'dir') throw nodeError('ENOTDIR', path);
           return (await fs.readDir(rel(path))).map((e) => e.name);
         } catch (e) {
-          if ((e as { code?: unknown }).code === 'ENOENT' || (e as { code?: unknown }).code === 'ENOTDIR') throw e;
           return rethrow(e, path);
         }
       },
       async mkdir(path) {
-        const p = rel(path);
+        let p: RelPath;
+        try {
+          p = rel(path);
+        } catch (e) {
+          return rethrow(e, path);
+        }
         const s = await fs.stat(p).catch(() => null);
         if (s) throw nodeError('EEXIST', path);
         const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
@@ -152,12 +166,11 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
         }
       },
       async rmdir(path) {
-        const p = rel(path);
         try {
+          const p = rel(path);
           if ((await fs.readDir(p)).length > 0) throw nodeError('ENOTEMPTY', path);
           await fs.remove(p);
         } catch (e) {
-          if ((e as { code?: unknown }).code === 'ENOTEMPTY') throw e;
           rethrow(e, path);
         }
       },
