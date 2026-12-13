@@ -43,7 +43,8 @@ reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
 - [x] rustls in WebAssembly, relay protocol, flow control, HTTP/1.1 client, isomorphic-git plugin, sign-in fetch
 - [x] Tests: HTTP parser properties (`test/http1.test.ts`); clone, push, bad certificates and flow control through the
       relay (`apps/relay/test/relay.test.ts`)
-- [ ] Live spike on the maintainer's PC: github.com clone, device flow sign-in and push, badssl.com
+- [x] Live spike on the maintainer's PC: github.com clone, badssl.com, device code (2026-12-13)
+- [ ] A completed device flow sign-in and a push to github.com through the relay
 - [ ] Browsers: the same flow in Chromium, Firefox and WebKit (Playwright), memory on a 5,000-page repository
 - [ ] HTTP keep-alive (one TLS handshake per request today)
 - [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)

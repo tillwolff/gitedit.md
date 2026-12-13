@@ -43,7 +43,7 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
 ## TODO
 
 - [x] Relay with hardening, flow control and drain; tests
-- [ ] Live spike results from the maintainer's PC (D-60)
+- [x] Live spike results from the maintainer's PC (D-60)
 - [ ] Dockerfile and a Railway service in `.railway/railway.ts` (phase 2), web deploys in the beta and release workflows
 - [ ] Optional proof-of-work before a connection against scripted abuse; a coarser second rate-limit level (IPv6 /48)
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)
