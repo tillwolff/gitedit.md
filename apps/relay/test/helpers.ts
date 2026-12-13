@@ -87,6 +87,7 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
     {
       cert: readFileSync(join(FIXTURES, 'valid.pem')),
       key: readFileSync(join(FIXTURES, 'valid.key')),
+      ALPNProtocols: ['http/1.1'],
       SNICallback: (servername, cb) => cb(null, contexts[servername] ?? contexts['valid.test']),
     },
     (req, res) => {

@@ -24,6 +24,8 @@ export interface RelayRequest {
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: Uint8Array;
   readonly signal?: AbortSignal;
+  /** Follow redirects (default `true`, GET and HEAD only); `false` returns the 3xx answer itself. */
+  readonly followRedirects?: boolean;
 }
 
 /** isomorphic-git's `GitHttpRequest` / `GitHttpResponse` (structural, so isomorphic-git stays out of this package). */
@@ -106,7 +108,12 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
         throw error;
       }
       const location = response.headers.location;
-      if ((method === 'GET' || method === 'HEAD') && [301, 302, 303, 307, 308].includes(response.status) && location !== undefined) {
+      if (
+        req.followRedirects !== false &&
+        (method === 'GET' || method === 'HEAD') &&
+        [301, 302, 303, 307, 308].includes(response.status) &&
+        location !== undefined
+      ) {
         await drain(response.body);
         if (redirects >= MAX_REDIRECTS) throw new GitEditError('NETWORK', 'Too many redirects.', { retryable: false });
         const next = checkUrl(new URL(location, url).toString());
