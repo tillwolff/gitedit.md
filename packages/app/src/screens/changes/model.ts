@@ -171,10 +171,13 @@ function isTrailerBlock(lines: readonly string[]): boolean {
   let recognized = false;
   let afterTrailer = false;
   for (const l of lines) {
-    if (l.startsWith('#')) continue;
+    if (l.startsWith('#')) {
+      afterTrailer = false;
+      continue;
+    }
+    // A continuation belongs to the trailer above it and counts as neither; elsewhere it is text.
     if (/^\s/.test(l)) {
-      if (afterTrailer) trailers++;
-      else others++;
+      if (!afterTrailer) others++;
     } else if (l.startsWith('Signed-off-by: ') || l.startsWith('(cherry picked from commit ')) {
       trailers++;
       recognized = true;
@@ -200,7 +203,7 @@ function trailerKey(line: string): string | null {
  * The commit message with an `Assisted-by: <name>` trailer per AI (FR-AI-45, D-59), placed as
  * `git interpret-trailers` would: in the message's trailer block when its last paragraph is one by git's rule
  * ({@link isTrailerBlock}; never the subject: `docs: fix typo` looks like a trailer), else in a new paragraph after a
- * blank line; before trailing comment lines, which git drops. A trailer the message already has is not repeated.
+ * blank line; before trailing comment lines, where `--signoff` puts its line too. A trailer the message already has is not repeated.
  * `--signoff` adds its own line to the same block after these.
  */
 export function withAssistedBy(message: string, names: readonly string[]): string {
@@ -208,10 +211,18 @@ export function withAssistedBy(message: string, names: readonly string[]): strin
   const lines = message.replace(/\s+$/, '').split('\n');
   let end = lines.length;
   while (end > 0 && (lines[end - 1]!.startsWith('#') || lines[end - 1]!.trim() === '')) end--;
-  if (end === 0) return message;
+  // Only comment-like lines (`#123 Fix login`): the app commits with whitespace clean-up, so git keeps them as text.
+  if (end === 0) end = lines.length;
   const body = lines.slice(0, end);
   const have = new Set(body.map(trailerKey));
-  const add = [...new Set(names)].map((n) => `Assisted-by: ${n}`).filter((l) => !have.has(trailerKey(l)));
+  const add: string[] = [];
+  for (const n of names) {
+    const line = `Assisted-by: ${n}`;
+    const key = trailerKey(line);
+    if (have.has(key)) continue;
+    have.add(key);
+    add.push(line);
+  }
   if (!add.length) return message;
   const lastBlank = body.findLastIndex((l) => l.trim() === '');
   const firstText = body.findIndex((l) => l.trim() !== '');

@@ -30,6 +30,11 @@ describe('withAssistedBy', () => {
     // Comment lines at the end stay last (git drops them); the trailer goes above them, as git interpret-trailers puts it.
     expect(withAssistedBy('Subject\n\nRefs: 1\n# a comment', ['GitEdit.md'])).toBe('Subject\n\nRefs: 1\nAssisted-by: GitEdit.md\n# a comment');
     expect(withAssistedBy('Subject\n\n# Please enter the message', ['GitEdit.md'])).toBe('Subject\n\nAssisted-by: GitEdit.md\n\n# Please enter the message');
+    // Continuation lines count as neither trailer nor text, and a comment ends a continuation (as git counts them).
+    expect(withAssistedBy('Subject\n\np\np\np\np\nSigned-off-by: A\n  c\n  c', ['X'])).toBe(
+      'Subject\n\np\np\np\np\nSigned-off-by: A\n  c\n  c\n\nAssisted-by: X',
+    );
+    expect(withAssistedBy('Subject\n\nRefs: 1\n# c\n  cont', ['X'])).toBe('Subject\n\nRefs: 1\n# c\n  cont\n\nAssisted-by: X');
     // Without Signed-off-by, a paragraph with prose in it is no trailer block.
     expect(withAssistedBy('Subject\n\nBody\nRefs: #1', ['GitEdit.md'])).toBe('Subject\n\nBody\nRefs: #1\n\nAssisted-by: GitEdit.md');
     // The same trailer written another way is not added again.
@@ -39,7 +44,9 @@ describe('withAssistedBy', () => {
   it('leaves the message alone without names or without text', () => {
     expect(withAssistedBy('Subject', [])).toBe('Subject');
     expect(withAssistedBy('  \n', ['GitEdit.md'])).toBe('  \n');
-    expect(withAssistedBy('# only a comment', ['GitEdit.md'])).toBe('# only a comment');
+    // Regression: a subject starting with # (kept by git's whitespace clean-up) still gets its trailer.
+    expect(withAssistedBy('#123 Fix login', ['GitEdit.md'])).toBe('#123 Fix login\n\nAssisted-by: GitEdit.md');
+    expect(withAssistedBy('Subject', ['Zed', 'zed'])).toBe('Subject\n\nAssisted-by: Zed');
   });
 });
 
