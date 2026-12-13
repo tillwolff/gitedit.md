@@ -2,14 +2,15 @@
   "name": "@gitedit/e2e",
   "version": "0.0.0",
   "private": true,
-  "description": "Playwright suites: dev:web shell, the Electron smoke test and the website smoke test.",
+  "description": "Playwright suites: dev:web shell, the Electron smoke test, the website smoke test and the web app smoke test.",
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "e2e": "playwright test --project=web --project=electron",
     "e2e:web": "playwright test --project=web",
     "e2e:electron": "playwright test --project=electron",
-    "e2e:website": "playwright test -c website.config.ts"
+    "e2e:website": "playwright test -c website.config.ts",
+    "e2e:webapp": "playwright test -c webapp.config.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

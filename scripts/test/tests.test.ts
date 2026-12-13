@@ -13,14 +13,14 @@ describe('planPhases', () => {
   it('builds the desktop app with the quick checks, runs the test lanes side by side, and the timed suites alone at the end', () => {
     expect(labels(planPhases(stepsOf()))).toEqual([
       [['format'], ['typecheck'], ['lint'], ['e2e build']],
-      [['test'], ['e2e'], ['e2e:ui', 'e2e:website']],
+      [['test'], ['e2e'], ['e2e:ui', 'e2e:website', 'e2e:webapp']],
       [['bench', 'e2e:editor']],
     ]);
   });
 
   it('runs every step one after the other in suite order with serial', () => {
     expect(labels(planPhases(stepsOf(), { serial: true }))).toEqual([
-      [['format', 'typecheck', 'lint', 'test', 'bench', 'e2e build', 'e2e', 'e2e:ui', 'e2e:editor', 'e2e:website']],
+      [['format', 'typecheck', 'lint', 'test', 'bench', 'e2e build', 'e2e', 'e2e:ui', 'e2e:editor', 'e2e:website', 'e2e:webapp']],
     ]);
   });
 
@@ -60,8 +60,8 @@ describe('runPlan', () => {
   it('runs every step and reports each one', async () => {
     const { ran, runStep } = runner();
     const results = await runPlan(planPhases(stepsOf()), runStep, { now: () => 0 });
-    expect(ran).toHaveLength(10);
-    expect(results.map((result) => result.status)).toEqual(Array(10).fill('passed'));
+    expect(ran).toHaveLength(11);
+    expect(results.map((result) => result.status)).toEqual(Array(11).fill('passed'));
     expect(results.map((result) => result.label)).toEqual([
       'format',
       'typecheck',
@@ -71,6 +71,7 @@ describe('runPlan', () => {
       'e2e',
       'e2e:ui',
       'e2e:website',
+      'e2e:webapp',
       'bench',
       'e2e:editor',
     ]);
@@ -141,6 +142,7 @@ describe('workerCounts', () => {
       e2e: ['--workers=6'],
       'e2e:ui': ['--workers=3'],
       'e2e:website': ['--workers=3'],
+      'e2e:webapp': ['--workers=3'],
       bench: [],
       lint: [],
     });
