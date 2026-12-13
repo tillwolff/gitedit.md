@@ -3,7 +3,9 @@
 The git layer: `GitEngine`/`Repo` interfaces and every result type the app shows, the git CLI driver (desktop; runs
 in the host utility process on a `ProcessRunner` port), status helpers and the `GitProvider` contract (D-11 to
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
-2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred.**
+2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
+first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
+([web git parity spike](../../docs/specs/web-git-parity.md)); the engine itself is not written yet.**
 
 ## Responsibilities
 
@@ -23,11 +25,18 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 | `src/cli/refname.ts` | `branchNameProblem` (`check-ref-format --branch` rules, no spawn) |
 | `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `BundledGit`, `bundledGitLayout`, `isBundledGit`, `gitEnv` (the git that ships with the app), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
 | `src/cli/changes.ts` | Change detection logic: `classifyGitDirPath`, `classifyGitDirEvents` (pure), `RepoChangeTracker` (debounce, own-op buffering, fingerprint diff), `toGitDirPath` |
+| `src/web/fs.ts` | `createIsoGitFs`: isomorphic-git's fs client over a platform `FileSystem` (OPFS on the web); Node error codes, no modes or symlinks |
+| `src/web/similarity.ts` | git's similarity estimate (diffcore-delta: chunk hashes, `estimateSimilarity`, `MAX_SCORE`) |
+| `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
+| `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, untracked, ignored) |
+| `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits on a file system without them |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4), for stages and modes isomorphic-git hides |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
 
-Depends on `@gitedit/platform` and `@gitedit/text`. DOM-free and Node-free: the CLI driver only talks to a
+Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `isomorphic-git` (pinned; it needs a `Buffer`
+polyfill on `globalThis` in browsers). DOM-free and Node-free: the CLI driver only talks to a
 `ProcessRunner` and `FileSystem`s opened on host directories (git dirs, worktree), so it unit-tests with fake runners
 and runs in the host. Only `test/` imports `node:*`.
 
@@ -316,9 +325,14 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
       bundled git has its own)
 - [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
+- [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
+      ([report](../../docs/specs/web-git-parity.md))
+- [ ] Web engine: merge with rename detection (isomorphic-git's merge conflicts on a rename plus an edit), `.gitattributes`
+      line endings in status and staging, trees rebuilt only along changed paths on commit, pack size limit, sparse
+      partial clone (protocol v2 `filter`), NFD file names
 
 ## Tests
 
-`pnpm vitest run --project git` (224 tests plus the opt-in perf test, ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
+`pnpm vitest run --project git` (301 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
 global config and no system config). `test/helpers/node.ts` holds the Node `ProcessRunner`/`FileSystem` used by the
-tests.
+tests; `test/helpers/http-backend.ts` an in-process smart-HTTP transport (`git http-backend`) for isomorphic-git.

@@ -1,0 +1,178 @@
+/**
+ * isomorphic-git's file system client over the platform {@link FileSystem} port (D-12): the web engine keeps the
+ * repository (worktree and `.git`) in a FileSystem that `@gitedit/platform-web` opens on OPFS, and the parity tests
+ * open the same adapter on a Node FileSystem. isomorphic-git is called with `dir: '/'`; every path it passes is
+ * `/<RelPath>`.
+ *
+ * What the port cannot give isomorphic-git, and what that means (measured in `test/web-parity.test.ts`):
+ * - No file modes: every file is `100644`. {@link FileSystem} has no executable bit and OPFS has none either, so
+ *   isomorphic-git's `add` would turn an executable file into a plain one; `webStage` keeps the index's mode instead.
+ * - No symlinks: a link checked out becomes a file holding its target, as git does with `core.symlinks=false`.
+ * - Times in whole milliseconds and no ctime, uid, gid or dev: an index written by desktop git never matches these
+ *   stats, so the first status after opening a folder hashes every file (OPFS repositories are written by
+ *   isomorphic-git itself, whose index matches).
+ */
+import { GitEditError, toRelPath, type FileStat, type FileSystem, type RelPath } from '@gitedit/platform';
+
+/** The subset of Node's `fs.promises` that isomorphic-git calls (its `PromiseFsClient`). */
+export interface IsoGitFs {
+  promises: {
+    readFile(path: string, o?: { encoding?: string } | string): Promise<Uint8Array | string>;
+    writeFile(path: string, data: Uint8Array | string, o?: { encoding?: string; mode?: number } | string): Promise<void>;
+    unlink(path: string): Promise<void>;
+    readdir(path: string): Promise<string[]>;
+    mkdir(path: string, o?: unknown): Promise<void>;
+    rmdir(path: string): Promise<void>;
+    stat(path: string): Promise<IsoGitStat>;
+    lstat(path: string): Promise<IsoGitStat>;
+    readlink(path: string): Promise<string>;
+    symlink(target: string, path: string): Promise<void>;
+  };
+}
+
+/** What isomorphic-git reads from a stat (Node's `fs.Stats` shape). */
+export interface IsoGitStat {
+  type: 'file' | 'dir';
+  mode: number;
+  size: number;
+  ino: number;
+  mtimeMs: number;
+  ctimeMs: number;
+  uid: number;
+  gid: number;
+  dev: number;
+  isFile(): boolean;
+  isDirectory(): boolean;
+  isSymbolicLink(): boolean;
+}
+
+/** Node-style error codes, which isomorphic-git checks (`err.code === 'ENOENT'`). */
+function nodeError(code: 'ENOENT' | 'EEXIST' | 'ENOTDIR' | 'ENOTEMPTY' | 'EINVAL' | 'EIO', path: string, cause?: unknown): Error {
+  const e = new Error(`${code}: ${path}`, cause === undefined ? undefined : { cause }) as Error & { code: string };
+  e.code = code;
+  return e;
+}
+
+function rethrow(e: unknown, path: string): never {
+  if (e instanceof GitEditError) {
+    if (e.code === 'NOT_FOUND') throw nodeError('ENOENT', path, e);
+    if (e.code === 'ALREADY_EXISTS') throw nodeError('EEXIST', path, e);
+  }
+  throw nodeError('EIO', path, e);
+}
+
+function rel(path: string): RelPath {
+  const p = path.replace(/^\/+/, '').replace(/\/+$/, '');
+  return p === '' || p === '.' ? ('' as RelPath) : toRelPath(p);
+}
+
+function toStat(s: FileStat): IsoGitStat {
+  const dir = s.kind === 'dir';
+  return {
+    type: dir ? 'dir' : 'file',
+    mode: dir ? 0o40000 : 0o100644,
+    size: s.size,
+    ino: s.ino ?? 0,
+    mtimeMs: s.mtimeMs,
+    ctimeMs: s.mtimeMs,
+    uid: 0,
+    gid: 0,
+    dev: 0,
+    isFile: () => !dir,
+    isDirectory: () => dir,
+    isSymbolicLink: () => false,
+  };
+}
+
+const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
+
+function wantsText(o?: { encoding?: string } | string): boolean {
+  return o === 'utf8' || (typeof o === 'object' && o?.encoding === 'utf8');
+}
+
+export function createIsoGitFs(fs: FileSystem): IsoGitFs {
+  const stat = async (path: string) => {
+    let s: FileStat | null;
+    try {
+      s = await fs.stat(rel(path));
+    } catch (e) {
+      return rethrow(e, path);
+    }
+    if (!s) throw nodeError('ENOENT', path);
+    return toStat(s);
+  };
+  return {
+    promises: {
+      async readFile(path, o) {
+        try {
+          const bytes = await fs.readFile(rel(path));
+          return wantsText(o) ? fromUtf8.decode(bytes) : bytes;
+        } catch (e) {
+          return rethrow(e, path);
+        }
+      },
+      async writeFile(path, data) {
+        try {
+          await fs.writeFile(rel(path), typeof data === 'string' ? utf8.encode(data) : data);
+        } catch (e) {
+          rethrow(e, path);
+        }
+      },
+      async unlink(path) {
+        try {
+          await fs.remove(rel(path));
+        } catch (e) {
+          rethrow(e, path);
+        }
+      },
+      async readdir(path) {
+        try {
+          const s = await fs.stat(rel(path));
+          if (!s) throw nodeError('ENOENT', path);
+          if (s.kind !== 'dir') throw nodeError('ENOTDIR', path);
+          return (await fs.readDir(rel(path))).map((e) => e.name);
+        } catch (e) {
+          if ((e as { code?: unknown }).code === 'ENOENT' || (e as { code?: unknown }).code === 'ENOTDIR') throw e;
+          return rethrow(e, path);
+        }
+      },
+      async mkdir(path) {
+        const p = rel(path);
+        const s = await fs.stat(p).catch(() => null);
+        if (s) throw nodeError('EEXIST', path);
+        const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
+        if (parent !== '' && !(await fs.stat(parent as RelPath).catch(() => null))) throw nodeError('ENOENT', path);
+        try {
+          await fs.mkdir(p);
+        } catch (e) {
+          // isomorphic-git's checkout creates folders in parallel: another call may have made it in the meantime.
+          if ((await fs.stat(p).catch(() => null))?.kind === 'dir') throw nodeError('EEXIST', path, e);
+          rethrow(e, path);
+        }
+      },
+      async rmdir(path) {
+        const p = rel(path);
+        try {
+          if ((await fs.readDir(p)).length > 0) throw nodeError('ENOTEMPTY', path);
+          await fs.remove(p);
+        } catch (e) {
+          if ((e as { code?: unknown }).code === 'ENOTEMPTY') throw e;
+          rethrow(e, path);
+        }
+      },
+      stat,
+      lstat: stat,
+      readlink(path) {
+        return Promise.reject(nodeError('EINVAL', path)); // nothing is a link here
+      },
+      async symlink(target, path) {
+        try {
+          await fs.writeFile(rel(path), utf8.encode(target));
+        } catch (e) {
+          rethrow(e, path);
+        }
+      },
+    },
+  };
+}

@@ -2,11 +2,12 @@
   "name": "@gitedit/git",
   "version": "0.0.0",
   "private": true,
-  "description": "GitEngine / Repo interfaces, result types, CLI driver on a ProcessRunner port, GitProvider types.",
+  "description": "GitEngine / Repo interfaces, result types, CLI driver on a ProcessRunner port, GitProvider types; web engine building blocks on isomorphic-git (./web).",
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./web": "./src/web/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@gitedit/platform": "workspace:*",
-    "@gitedit/text": "workspace:*"
+    "@gitedit/text": "workspace:*",
+    "isomorphic-git": "1.45.10"
   }
 }
