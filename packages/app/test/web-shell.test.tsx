@@ -1,0 +1,179 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ValueStore } from '@gitedit/platform';
+import { AgentHeaderButton, useAgentCommand } from '../src/ai/entry';
+import { CommitForm } from '../src/screens/changes/CommitForm';
+import { SettingsScreen } from '../src/screens/settings/SettingsScreen';
+import { ServicesProvider } from '../src/services/context';
+import { createMockServices, type MockAppServices } from '../src/services/mock';
+import type { ChangesView, WebShellService } from '../src/services/types';
+import { commands, installKeyboardShortcuts } from '../src/shell/commands';
+import { DemoBanner } from '../src/web/DemoBanner';
+import { AI_PAGE_URL, DESKTOP_DOWNLOAD_URL, useAgentInviteStore } from '../src/web/invites';
+import { RELEASE_NOTES_URL, WebUpdatePrompt } from '../src/web/UpdatePrompt';
+
+/**
+ * The shared app as the web app runs it (apps/web; `AppInfoService.web`): no AI, the desktop app's invitations where
+ * the desktop has a feature the web leaves out (WebDesktopInvite), Settings > AI (WebSettingsAI), the demo banner
+ * (WebEditorDemo) and "Reload to update" (WebEditorUpdate).
+ */
+let services: MockAppServices | null = null;
+
+beforeEach(() => useAgentInviteStore.setState({ open: false }));
+afterEach(() => {
+  cleanup();
+  services?.dispose();
+  services = null;
+});
+
+function webShell(o: { demo?: boolean; updateReady?: boolean } = {}): WebShellService & { readonly ready: ValueStore<boolean> } {
+  const ready = new ValueStore(o.updateReady ?? false);
+  return { demo: o.demo ?? false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), updateReady: ready, reloadToUpdate: vi.fn(), ready };
+}
+
+function mount(node: React.ReactNode, web: WebShellService | null = webShell()): MockAppServices {
+  services = createMockServices({ startWithRepository: true, latencyMs: 0, ...(web ? { web } : {}) });
+  render(<ServicesProvider services={services}>{node}</ServicesProvider>);
+  return services;
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await act(() => new Promise((r) => setTimeout(r, 5)));
+  expect(done()).toBe(true);
+}
+
+describe('mock services as the web app', () => {
+  it('report the web shell, without a git program or app updates', () => {
+    const web = webShell();
+    services = createMockServices({ latencyMs: 0, web });
+    expect(services.app.info.shell).toBe('web');
+    expect(services.app.web).toBe(web);
+    expect(services.app.gitProgram).toBeUndefined();
+    expect(services.app.updates).toBeUndefined();
+    expect(services.app.info.capabilities.nativeFolderDialog).toBe(false);
+  });
+
+  it('without `web` stay the mock shell', () => {
+    services = createMockServices({ latencyMs: 0 });
+    expect(services.app.info.shell).toBe('mock');
+    expect(services.app.web).toBeUndefined();
+    expect(services.app.updates).toBeDefined();
+  });
+});
+
+describe('the agent on the web (WebDesktopInvite ai)', () => {
+  it('the page header button opens the invitation, whose buttons open the website', async () => {
+    const s = mount(<AgentHeaderButton />);
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue(undefined);
+    await userEvent.click(screen.getByTestId('agent-button'));
+    const invite = await screen.findByTestId('desktop-invite-ai');
+    expect(invite.textContent).toContain('The agent works in the desktop app');
+    await userEvent.click(screen.getByRole('button', { name: 'Get the desktop app' }));
+    expect(open).toHaveBeenCalledWith(DESKTOP_DOWNLOAD_URL);
+    await userEvent.click(screen.getByRole('link', { name: 'What AI can do' }));
+    expect(open).toHaveBeenCalledWith(AI_PAGE_URL);
+  });
+
+  it('Ctrl L opens and closes the invitation', async () => {
+    const keys = installKeyboardShortcuts(window, 'linux', commands);
+    function Shortcut() {
+      useAgentCommand();
+      return null;
+    }
+    try {
+      mount(
+        <>
+          <Shortcut />
+          <AgentHeaderButton />
+        </>,
+      );
+      const ctrlL = () => act(() => void fireEvent.keyDown(document.body, { key: 'l', code: 'KeyL', ctrlKey: true }));
+      await ctrlL();
+      expect(useAgentInviteStore.getState().open).toBe(true);
+      await screen.findByTestId('desktop-invite-ai');
+      await ctrlL();
+      expect(useAgentInviteStore.getState().open).toBe(false);
+    } finally {
+      keys.dispose();
+    }
+  });
+});
+
+describe('Suggest on the web (WebDesktopInvite commit)', () => {
+  const changes = { groups: { staged: [{ path: 'docs/a.md', status: 'M', isAsset: false }], unstaged: [], conflicted: [] } } as unknown as ChangesView;
+
+  it('shows Suggest while there are changes, and it opens the invitation', async () => {
+    mount(<CommitForm changes={changes} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Suggest' }));
+    expect((await screen.findByTestId('desktop-invite-commit')).textContent).toContain('Suggested commit messages are in the desktop app');
+  });
+
+  it('the desktop shell without AI shows no Suggest', async () => {
+    mount(<CommitForm changes={changes} />, null);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByRole('button', { name: 'Suggest' })).toBeNull();
+  });
+});
+
+describe('Settings on the web', () => {
+  it('Checks: links to other websites are off, and "Why not here?" says why (WebDesktopInvite links)', async () => {
+    mount(<SettingsScreen section="checks" dialog={null} />);
+    const toggle = await screen.findByRole('switch', { name: /Check links to other websites/ });
+    expect(toggle.hasAttribute('disabled') || toggle.closest('[data-disabled]') !== null).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Why not here?' }));
+    expect((await screen.findByTestId('desktop-invite-links')).textContent).toContain('Links to other websites are checked in the desktop app');
+  });
+
+  it('AI: what the desktop app adds, instead of providers (WebSettingsAI)', async () => {
+    const s = mount(<SettingsScreen section="ai" dialog={null} tab="chat" />);
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue(undefined);
+    expect(await screen.findByText(/On the web, GitEdit.md sends nothing to AI services/)).toBeTruthy();
+    expect(screen.getByText('Claude Code, Cursor and other MCP tools')).toBeTruthy();
+    expect(screen.queryByTestId('ai-provider-anthropic')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Get the desktop app' }));
+    expect(open).toHaveBeenCalledWith(DESKTOP_DOWNLOAD_URL);
+  });
+
+  it('lists neither Git nor Updates', async () => {
+    mount(<SettingsScreen section="appearance" dialog={null} />);
+    await screen.findByRole('heading', { name: 'Appearance' });
+    expect(screen.queryByRole('link', { name: 'Git' }) ?? screen.queryByRole('button', { name: 'Git' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Updates' }) ?? screen.queryByRole('button', { name: 'Updates' })).toBeNull();
+  });
+});
+
+describe('the demo banner (WebEditorDemo)', () => {
+  it('Start over and Open your own repository go to the shell', async () => {
+    const web = webShell({ demo: true });
+    mount(<DemoBanner web={web} />, web);
+    expect(screen.getByRole('status').textContent).toContain('It lives only in this browser and has nowhere to push.');
+    await userEvent.click(screen.getByRole('button', { name: 'Start over' }));
+    expect(web.startOverDemo).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Open your own repository' }));
+    expect(web.leaveDemo).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Reload to update (WebEditorUpdate)', () => {
+  it('shows once an update waits; Reload to update asks the shell, Later hides it', async () => {
+    const web = webShell();
+    const s = mount(<WebUpdatePrompt />, web);
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue(undefined);
+    expect(screen.queryByTestId('web-update')).toBeNull();
+    act(() => web.ready.set(true));
+    expect(screen.getByTestId('web-update').textContent).toContain('A new version of GitEdit.md is ready');
+    await userEvent.click(screen.getByRole('link', { name: 'What’s new' }));
+    expect(open).toHaveBeenCalledWith(RELEASE_NOTES_URL);
+    await userEvent.click(screen.getByRole('button', { name: 'Reload to update' }));
+    expect(web.reloadToUpdate).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByTestId('web-update')).toBeNull();
+  });
+
+  it('the desktop shell has none', async () => {
+    mount(<WebUpdatePrompt />, null);
+    await until(() => true);
+    expect(screen.queryByTestId('web-update')).toBeNull();
+  });
+});

@@ -13,6 +13,7 @@ import { DiagramEditorPreload } from './diagrams/DiagramEditorPreload';
 import { WindowControls } from './shell/WindowControls';
 import { rememberRouteBeforeSettings } from './screens/settings/backTarget';
 import { McpApprovalHost } from './ai/mcp';
+import { WebUpdatePrompt } from './web/UpdatePrompt';
 
 /**
  * Screens other than Welcome are split into their own chunks: the editor (ProseMirror, md-bridge), CodeMirror and the
@@ -61,6 +62,7 @@ export function App({ services }: { readonly services: AppServices }) {
       <StructureHost />
       <BranchDialogHost />
       <McpApprovalHost />
+      <WebUpdatePrompt />
     </ServicesProvider>
   );
 }

@@ -475,6 +475,30 @@ export const DESIGNED_STATES: readonly {
     },
     search: 'latency=0&repo=1&ai=edit&ai-demo=open',
   },
+  {
+    board: 'WebEditorDemo',
+    title: 'Web · the demo repository',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-demo=1',
+  },
+  {
+    board: 'WebEditorUpdate',
+    title: 'Web · Reload to update',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-update=1',
+  },
+  {
+    board: 'WebDesktopInvite',
+    title: 'Web · the agent is in the desktop app (also: Suggest in Changes, "Why not here?" in Settings > Checks)',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-invite=ai',
+  },
+  {
+    board: 'WebSettingsAI',
+    title: 'Web · Settings > AI',
+    location: { route: { screen: 'settings', section: 'ai' }, overlay: null },
+    search: 'latency=0&repo=1&web=1',
+  },
 ];
 
 type ThemeView = 'both' | 'light' | 'dark';

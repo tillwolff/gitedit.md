@@ -8,6 +8,7 @@ import { useObservable, useServices } from '../../services/context';
 import { plural } from '../../services/format';
 import type { ChecksFileKind, ChecksFileView } from '../../services/types';
 import { Code, ScopeTag, SettingRow, SettingsSectionFrame, SwitchRow, useSettingsAction } from './rows';
+import { DesktopInviteTrigger } from '../../web/DesktopInvite';
 
 /** Problems of a checks file listed under its row; more are summed up in one line. */
 const SHOWN_PROBLEMS = 3;
@@ -51,13 +52,33 @@ export function ChecksSection() {
         </>
       }
     >
-      <SwitchRow
-        title="Check links to other websites"
-        tag={<ScopeTag scope="computer" />}
-        description="Run checks then asks each linked website whether the link still works. Off by default, and only for this repository."
-        isSelected={externalLinks}
-        onChange={(on) => run(services.checks.setExternalLinks(on))}
-      />
+      {services.app.info.shell === 'web' ? (
+        // Browsers do not let a page ask other websites (WebDesktopInvite `links`).
+        <SwitchRow
+          title="Check links to other websites"
+          tag={<ScopeTag scope="computer" />}
+          description="In the desktop app. Links between your pages, images and diagrams are still checked here."
+          isSelected={false}
+          isDisabled
+          onChange={() => {}}
+        >
+          <DesktopInviteTrigger feature="links">
+            {(open) => (
+              <Button variant="link" size={30} hint="Press to see why links to other websites are checked in the desktop app" onPress={open}>
+                Why not here?
+              </Button>
+            )}
+          </DesktopInviteTrigger>
+        </SwitchRow>
+      ) : (
+        <SwitchRow
+          title="Check links to other websites"
+          tag={<ScopeTag scope="computer" />}
+          description="Run checks then asks each linked website whether the link still works. Off by default, and only for this repository."
+          isSelected={externalLinks}
+          onChange={(on) => run(services.checks.setExternalLinks(on))}
+        />
+      )}
       <SwitchRow
         title="Stop commits with a possible secret"
         tag={<ScopeTag scope="repository" />}

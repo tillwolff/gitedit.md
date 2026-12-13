@@ -23,13 +23,18 @@
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
+ * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
+ * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update" and `&web-invite=ai` the agent's invitation open;
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/index';
 import { DRAWIO_VERSION } from '@gitedit/drawio';
+import { ValueStore } from '@gitedit/platform';
 import { createMockServices, type MockGitProgramSeed, type MockUpdateSeed } from '../src/services/mock/index';
+import type { WebShellService } from '../src/services/types';
+import { useAgentInviteStore } from '../src/web/invites';
 import { playAiDemo, type AiDemo } from './aiDemo';
 import { playDiskDemo, type DiskDemo } from './diskDemo';
 import '../src/styles/app.css';
@@ -43,6 +48,27 @@ const CHECKS_FILE_SEEDS: ReadonlyMap<string | null, 'valid' | 'broken'> = new Ma
 ]);
 const AI_ACCESS = new Set(['off', 'read', 'edit']);
 const CLAUDE_STATES = new Set(['missing', 'signed-out', 'signed-in']);
+const web: WebShellService | null =
+  params.get('web') === '1'
+    ? (() => {
+        const updateReady = new ValueStore(params.get('web-update') === '1');
+        const withoutParam = (name: string) => {
+          const next = new URLSearchParams(location.search);
+          next.delete(name);
+          return `${location.pathname}?${next}${location.hash}`;
+        };
+        return {
+          demo: params.get('web-demo') === '1',
+          startOverDemo: () => {
+            globalThis.sessionStorage?.clear();
+            location.reload();
+          },
+          leaveDemo: () => location.assign(withoutParam('web-demo')),
+          updateReady,
+          reloadToUpdate: () => location.replace(withoutParam('web-update')),
+        };
+      })()
+    : null;
 const aiParam = params.get('ai');
 const mcpParam = params.get('mcp');
 const services = createMockServices({
@@ -79,6 +105,8 @@ const services = createMockServices({
   // On the app's own origin its frame shares this page's main thread (no `drawioIsolated`), so the editor warms up on the
   // first hover or focus of "Edit diagram", never on idle (D-30).
   drawioBase: `/__drawio/${DRAWIO_VERSION}/`,
+  // The web app (apps/web) and its demo and update states.
+  ...(web ? { web } : {}),
   // AI: the chat (and MCP clients) on for acme/platform, with a scripted provider.
   ...(AI_ACCESS.has(aiParam ?? '') || AI_ACCESS.has(mcpParam ?? '')
     ? {
@@ -98,6 +126,8 @@ const services = createMockServices({
 (globalThis as { __gitedit?: unknown }).__gitedit = { services, ai: services.mock.ai };
 // The Problems board shows the panel open (settings `problemsPanel`).
 if (params.get('problems') === '1') void services.settings.update({ problemsPanel: { ...services.settings.value.get().problemsPanel, open: true } });
+
+if (web && params.get('web-invite') === 'ai') useAgentInviteStore.getState().setOpen(true);
 
 const aiDemo = params.get('ai-demo') as AiDemo | null;
 if (aiDemo) void playAiDemo(services, aiDemo);

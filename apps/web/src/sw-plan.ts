@@ -48,3 +48,8 @@ export function planFetch(request: RequestLike, origin: string, precache: Readon
 export function staleCaches(names: readonly string[], current: string): string[] {
   return names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== current);
 }
+
+/** The page's "Reload to update" message (`web-shell.ts` `SKIP_WAITING`). */
+export function isSkipWaiting(data: unknown): boolean {
+  return typeof data === 'object' && data !== null && (data as { type?: unknown }).type === 'skip-waiting';
+}

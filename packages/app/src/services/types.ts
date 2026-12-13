@@ -295,6 +295,31 @@ export interface AppInfoService {
   readonly gitProgram?: GitProgramService;
   /** Updates of the installed app (desktop, D-35). Absent elsewhere: Settings hides its Updates section. */
   readonly updates?: UpdateService;
+  /** What only the web app has (`info.shell === 'web'`): the demo and its updates. Absent in the desktop app. */
+  readonly web?: WebShellService;
+}
+
+/**
+ * The web app's shell (apps/web) as the shared app sees it (the WebEditor boards). The web app has no AI features: where
+ * the desktop app has one, it invites to the desktop app instead (`DesktopInvite`).
+ */
+export interface WebShellService {
+  /**
+   * The open repository is the website's demo (`/demo`): it lives only in this browser and has nowhere to push. The
+   * page shows the demo banner (WebEditorDemo).
+   */
+  readonly demo: boolean;
+  /** Puts the demo back the way it started (the tab reloads). */
+  startOverDemo(): void;
+  /** Leaves the demo for the web app's start, where your own repositories open. */
+  leaveDemo(): void;
+  /**
+   * A newer version was deployed and is ready to use (the service worker installed it; WebEditorUpdate). `false` until
+   * then; it stays `true`.
+   */
+  readonly updateReady: Observable<boolean>;
+  /** Switches to the new version: the tab reloads and opens the same place again. */
+  reloadToUpdate(): void;
 }
 
 // =====================================================================================================================

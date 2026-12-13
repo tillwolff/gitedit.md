@@ -1,23 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { watchProblems } from './problems';
 
 /**
  * The web app (apps/web) built and served like its Docker image, under nginx.conf's CSP with Trusted Types enforced:
  * Welcome at `/` with the repo worker running, the website's demo link `/demo` (F48), and the service worker that keeps
  * the app working offline after one visit. Every test fails on a CSP violation or an uncaught error.
  */
-
-/** Collects CSP violations and uncaught errors of the page; `check()` fails the test when there were any. */
-function watchProblems(page: Page): { check(): void } {
-  const problems: string[] = [];
-  page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error' && msg.text().startsWith('[csp]')) problems.push(msg.text());
-  });
-  void page.addInitScript(() => {
-    document.addEventListener('securitypolicyviolation', (e) => console.error(`[csp] ${e.violatedDirective} blocked ${e.blockedURI || 'inline'}`));
-  });
-  return { check: () => expect(problems).toEqual([]) };
-}
 
 test('Welcome opens at the root under the enforced CSP', async ({ page }) => {
   const problems = watchProblems(page);

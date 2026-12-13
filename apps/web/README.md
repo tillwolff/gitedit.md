@@ -23,6 +23,12 @@ will use.
   close their repositories before they drop a connection.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
   website's "Try the demo" link (F48). `/demo/<name>` is kept for more demos and opens the default one for now.
+- **What the web app tells people** (the "Web App" boards): the demo's banner with "Start over" and "Open your own
+  repository" (WebEditorDemo), "Reload to update" once a new version waits (WebEditorUpdate), the desktop app's
+  invitation where the desktop has a feature the web leaves out (WebDesktopInvite: the agent button and Ctrl L, Suggest
+  in Changes, links to other websites in Settings > Checks), Settings > AI (WebSettingsAI), and instead of the app a
+  page for phones and tablets (WebUnsupported, the demo too) and one for browsers without Trusted Types, OPFS or
+  `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
 - Not deployed yet: the Railway service and the web deploy jobs come with the web plan's "Ship" phase.
 
 ## Commands
@@ -32,7 +38,7 @@ pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (n
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it, then the Playwright smoke test (apps/e2e/webapp.config.ts)
-pnpm vitest run --project web           # unit tests: routes, the service worker's plan, the precache list, nginx.conf, the repo worker
+pnpm vitest run --project web           # unit tests: routes, browser support, the web shell, the service worker's plan, the precache list, nginx.conf, the repo worker
 ```
 
 `GITEDIT_WEBAPP_PORT` sets another dev and preview port. Docker image (the prebuilt `dist/` served by unprivileged
@@ -48,9 +54,12 @@ docker run --rm -p 8080:8080 gitedit-web
 
 | File | What it does |
 | --- | --- |
-| `index.html`, `src/main.tsx` | The entry: picks the start from the path (`src/route.ts`), creates the services, renders `App`, registers the service worker in production builds. |
+| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell, renders `App` (or `src/Unsupported.tsx`), registers the service worker in production builds. |
+| `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
+| `src/web-shell.ts` | `AppInfoService.web` (`WebShellService`): the demo banner's actions (they clear the tab's drafts) and "Reload to update". |
+| `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab reloads when the new one takes over (other tabs too). |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
-| `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, nothing else touched. No user data in its caches. |
+| `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; `vite preview` sends nginx.conf's headers. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
@@ -79,5 +88,7 @@ D-22 (Docker image), F48 (the website's demo).
 - [ ] Git in the repo worker (isomorphic-git): the rest of `AppHostApi`, creating and cloning repositories
 - [ ] Real services over the repo worker; the demo repository seeded into OPFS
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
-- [ ] "Reload to update" prompt, first-load budget, Firefox and WebKit in the Playwright suite
+- [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
+      phone pages
+- [ ] First-load budget, Firefox and WebKit in the Playwright suite
 - [ ] Railway service and the web deploy jobs in the beta and release workflows
