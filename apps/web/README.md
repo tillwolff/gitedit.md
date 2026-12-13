@@ -42,9 +42,9 @@ docker run --rm -p 8080:8080 gitedit-web
 | `index.html`, `src/main.tsx` | The entry: picks the start from the path (`src/route.ts`), creates the services, renders `App`, registers the service worker in production builds. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, nothing else touched. No user data in its caches. |
-| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets and Geist. Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached on first use. |
+| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets and Geist. Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; `vite preview` sends nginx.conf's headers. |
-| `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names), HSTS and the other headers, immutable caching of `/assets/`, every other path answered with the app. |
+| `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `public/` | Manifest, icons. |
 
 ## Layering

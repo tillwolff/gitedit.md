@@ -62,8 +62,9 @@ async function cacheFirst(request: Request): Promise<Response> {
   const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
   const response = await fetch(request);
-  // Content-hashed assets never change, so a good answer is kept (one not precached: loaded on first use).
-  if (response.ok && response.type === 'basic') await cache.put(request, response.clone());
+  // Content-hashed assets never change, so a whole, good answer is kept (one not precached: loaded on first use). Keeping
+  // it is best effort: a full quota or a browser without storage must not fail a request that worked.
+  if (response.status === 200 && response.type === 'basic') void cache.put(request, response.clone()).catch(() => {});
   return response;
 }
 

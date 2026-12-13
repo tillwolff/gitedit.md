@@ -38,6 +38,17 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(conf.slice(conf.search(/^\s*location\b/m))).not.toMatch(/add_header/);
   });
 
+  it("sends pdf.js's module worker (.mjs) as JavaScript and the manifest with its type (nginx's mime.types has neither)", () => {
+    expect(conf).toMatch(/location ~ \\\.mjs\$ \{\s*types \{ \}\s*default_type text\/javascript;/);
+    expect(conf).toMatch(/location = \/manifest\.webmanifest \{\s*types \{ \}\s*default_type application\/manifest\+json;/);
+  });
+
+  it('caches only found built files for a year', () => {
+    expect(conf).toMatch(
+      /map "\$status:\$uri" \$webapp_cache_control \{\s*~\^\(200\|304\):\/assets\/\s+"public, max-age=31536000, immutable";\s*default\s+"no-cache";/,
+    );
+  });
+
   it('serves the app for every path but missing built files', () => {
     expect(conf).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;/);
     expect(conf).toMatch(/location \/ \{\s*try_files \$uri \/index\.html;/);

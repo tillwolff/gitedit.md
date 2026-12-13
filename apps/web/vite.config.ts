@@ -62,7 +62,7 @@ function filesBelow(dir: string): string[] {
 /**
  * Builds the service worker (`src/sw.ts`) as `sw.js` at the root (its scope is the whole origin) and writes into it the
  * files to cache at install (`__GITEDIT_PRECACHE__`, see `precache.ts`) and a version (`__GITEDIT_SW_VERSION__`: a hash
- * of the names of every built file and of `index.html`), so every deployment that changes a file changes `sw.js` and
+ * of the names of every built file and of `index.html`, `public/` and the worker's own code), so every deployment that changes a file changes `sw.js` and
  * browsers install the new worker.
  */
 function serviceWorkerPlugin(): Plugin {
@@ -78,10 +78,12 @@ function serviceWorkerPlugin(): Plugin {
       const entry = /<script type="module"[^>]*\ssrc="\/([^"]+)"/.exec(String(html.source))?.[1];
       if (!entry) throw new Error('serviceWorkerPlugin: index.html loads no module script.');
       const precache = precacheList(bundle as unknown as Parameters<typeof precacheList>[0], entry, filesBelow(PUBLIC_DIR));
-      // Content-hashed names: a changed file is a new name. index.html and public/ keep their names, so their bytes count.
+      // Content-hashed names: a changed file is a new name. index.html, public/ and the worker keep their names, so their
+      // bytes count.
       const hash = createHash('sha256')
         .update(JSON.stringify(Object.keys(bundle).sort()))
-        .update(html.source);
+        .update(html.source)
+        .update(sw.code);
       for (const file of filesBelow(PUBLIC_DIR)) hash.update(file).update(readFileSync(join(PUBLIC_DIR, file)));
       const version = hash.digest('hex').slice(0, 16);
       for (const placeholder of ['__GITEDIT_PRECACHE__', '__GITEDIT_SW_VERSION__'])
