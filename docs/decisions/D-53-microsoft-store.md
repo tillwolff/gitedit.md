@@ -46,11 +46,11 @@ read-only install folder and, for writes under AppData, a private copy that Wind
   with every Store update, and a program started from there runs outside the package and would not see its data.
 - **Store policies.** The privacy policy names the Microsoft Store and what Microsoft reports to the publisher (policy
   10.5.1). Settings › AI has "Report an AI answer", an email to contact@gitedit.md (policy 11.16, live generative AI).
-  The listing declares the generative AI, names what must be installed separately (Git for Windows; an AI provider
-  account or key) and that GitHub Copilot and Codex download their runtime on sign-in (D-42; policies 10.2.2, 10.2.4).
-  The start screen says when git is not installed and links to Git for Windows (policy 10.4.1: a missing dependency is
-  detected at launch). The privacy policy says what goes to the AI provider, what the app keeps on the computer and how
-  to delete it (policy 10.5.1).
+  The listing declares the generative AI, names what must be installed separately (an AI provider account or key; not
+  git, which the app ships since F6) and that GitHub Copilot and Codex download their runtime on sign-in (D-42; policies
+  10.2.2, 10.2.4). The start screen says when no git is found (only possible without the bundled git) and links to Git
+  for Windows (policy 10.4.1: a missing dependency is detected at launch). The privacy policy says what goes to the AI
+  provider, what the app keeps on the computer and how to delete it (policy 10.5.1).
 
 ## Consequences
 
