@@ -96,7 +96,8 @@ export class TlsClient {
         return this;
     }
     /**
-     * The server sent close_notify (or closed the connection).
+     * The server ended the TLS session cleanly (close_notify). A transport that closes without it may have been cut
+     * short by anyone in the path, the relay included, so the HTTP layer treats that as truncation.
      * @returns {boolean}
      */
     get peer_closed() {
@@ -151,12 +152,6 @@ export class TlsClient {
         var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
         return v1;
-    }
-    /**
-     * Mark the connection as closed by the transport (the relay closed the socket without close_notify).
-     */
-    transport_closed() {
-        wasm.tlsclient_transport_closed(this.__wbg_ptr);
     }
     /**
      * Queues plaintext; it is encrypted once the handshake is done.

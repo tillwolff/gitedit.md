@@ -82,7 +82,7 @@ export function parseResponseHead(text: string): ResponseHead {
   const statusLine = lines.shift() ?? '';
   const match = /^HTTP\/1\.[01] (\d{3})(?: (.*))?$/.exec(statusLine);
   if (match?.[1] === undefined) throw protocolError('bad status line');
-  const headers: Record<string, string> = {};
+  const headers = Object.create(null) as Record<string, string>;
   for (const line of lines) {
     if (line === '') continue;
     const colon = line.indexOf(':');
@@ -219,7 +219,8 @@ async function* readBody(stream: ByteStream, headers: Readonly<Record<string, st
       }
       return;
     }
-    // No length: the body runs until the server closes the connection (after close_notify, so it is not truncated).
+    // No length: the body runs until the server ends the TLS session. A stream cut without close_notify makes read()
+    // throw (`tls-truncated`), so a cut body is never taken as complete.
     if (initial.length > 0) yield initial;
     for (let next = await stream.read(); next !== null; next = await stream.read()) yield next;
   } finally {

@@ -82,7 +82,6 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
     const ws = (options.webSocket ?? defaultFactory)(url);
     ws.binaryType = 'arraybuffer';
     let state: 'opening' | 'open' | 'closed' = 'opening';
-    const waiting: (() => void)[] = [];
 
     const transport: ByteTransport = {
       onData: undefined,
@@ -92,10 +91,7 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
         ws.send(bytes);
         while (ws.bufferedAmount > SEND_HIGH_WATER) {
           if (isClosed()) return;
-          await new Promise<void>((r) => {
-            waiting.push(r);
-            setTimeout(r, 10);
-          });
+          await new Promise<void>((r) => setTimeout(r, 10));
         }
       },
       ack(bytes) {
@@ -117,7 +113,6 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
       const wasOpening = state === 'opening';
       state = 'closed';
       options.signal?.removeEventListener('abort', onAbort);
-      for (const r of waiting.splice(0)) r();
       try {
         ws.close(1000);
       } catch {

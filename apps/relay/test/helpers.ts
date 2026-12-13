@@ -112,8 +112,20 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
         req.on('data', (c: Buffer) => (body += c.toString('utf8')));
         req.on('end', () => {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ method: req.method, body, ua: req.headers['user-agent'] }));
+          res.end(JSON.stringify({ method: req.method, body, ua: req.headers['user-agent'], auth: req.headers.authorization ?? null }));
         });
+        return;
+      }
+      if (url.pathname === '/redirect') {
+        res.writeHead(302, { location: url.searchParams.get('to') ?? '/', 'content-length': '0' });
+        res.end();
+        return;
+      }
+      if (url.pathname === '/cut') {
+        // A body without a length, cut off without close_notify (what a malicious relay could do).
+        res.writeHead(200, { 'content-type': 'text/plain' });
+        res.write('partial body');
+        setTimeout(() => res.socket?.destroy(), 50);
         return;
       }
       const child = spawn('git', ['http-backend'], {

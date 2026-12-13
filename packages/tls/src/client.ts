@@ -92,11 +92,12 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
   async function request(req: RelayRequest): Promise<HttpResponse & { readonly url: string }> {
     let url = checkUrl(req.url);
     const method = (req.method ?? 'GET').toUpperCase();
+    let requestHeaders: Readonly<Record<string, string>> = req.headers ?? {};
     for (let redirects = 0; ; redirects++) {
       const port = url.port === '' ? 443 : Number(url.port);
       const stream = await connectTls({ ...options, host: url.hostname, port, signal: req.signal });
       options.onConnection?.(url.hostname, stream.info);
-      const headers: Record<string, string> = { 'User-Agent': options.userAgent ?? 'GitEdit.md', ...req.headers };
+      const headers: Record<string, string> = { 'User-Agent': options.userAgent ?? 'GitEdit.md', ...requestHeaders };
       let response: HttpResponse;
       try {
         response = await sendRequest(stream, { method, url, headers, body: req.body });
@@ -108,7 +109,10 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
       if ((method === 'GET' || method === 'HEAD') && [301, 302, 303, 307, 308].includes(response.status) && location !== undefined) {
         await drain(response.body);
         if (redirects >= MAX_REDIRECTS) throw new GitEditError('NETWORK', 'Too many redirects.', { retryable: false });
-        url = checkUrl(new URL(location, url).toString());
+        const next = checkUrl(new URL(location, url).toString());
+        // Credentials never follow a redirect to another origin (the token is for the git host that asked for it).
+        if (next.origin !== url.origin) requestHeaders = withoutCredentials(requestHeaders);
+        url = next;
         continue;
       }
       return { ...response, url: url.toString() };
@@ -138,7 +142,8 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
     git: {
       async request(req) {
         const body = req.body === undefined ? undefined : await readAll(req.body);
-        const response = await request({ url: req.url, method: req.method, headers: req.headers, body });
+        const signal = req.signal instanceof AbortSignal ? req.signal : undefined;
+        const response = await request({ url: req.url, method: req.method, headers: req.headers, body, signal });
         return {
           url: response.url,
           method: req.method,
@@ -150,6 +155,10 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
       },
     },
   };
+}
+
+function withoutCredentials(headers: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !['authorization', 'cookie', 'proxy-authorization'].includes(name.toLowerCase())));
 }
 
 async function drain(body: AsyncIterable<Uint8Array>): Promise<void> {

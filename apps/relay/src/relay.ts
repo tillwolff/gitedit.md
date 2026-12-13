@@ -50,6 +50,8 @@ export interface RelayOptions {
   readonly perHour?: number;
   /** Open connections per client key. */
   readonly maxConcurrent?: number;
+  /** Open connections in total; more are refused with `shutting-down`-like `rate-limited` (protects the process). */
+  readonly maxConnections?: number;
   /** Resolver (tests). */
   readonly lookup?: (host: string) => Promise<readonly string[]>;
   readonly now?: () => number;
@@ -64,6 +66,9 @@ const DEFAULTS = {
   perMinute: 120,
   perHour: 2_000,
   maxConcurrent: 24,
+  maxConnections: 2_000,
+  /** After a close frame, how long the peer may take to answer before the socket is cut. */
+  closeTimeoutMs: 5_000,
   openTimeoutMs: 10_000,
   connectTimeoutMs: 10_000,
 };
@@ -107,6 +112,7 @@ export function createRelay(options: RelayOptions): Relay {
     maxConcurrent: options.maxConcurrent ?? DEFAULTS.maxConcurrent,
     now,
   });
+  const maxConnections = options.maxConnections ?? DEFAULTS.maxConnections;
   const live = new Set<(code?: RelayErrorCode) => void>();
   let closing = false;
 
@@ -136,15 +142,40 @@ export function createRelay(options: RelayOptions): Relay {
     socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
   }
 
-  server.on('upgrade', (req, socket, head) => {
-    socket.on('error', () => socket.destroy());
-    if (closing) return reject(socket, 503, 'Service Unavailable');
-    if (new URL(req.url ?? '/', 'http://relay').pathname !== RELAY_PATH_V1) return reject(socket, 404, 'Not Found');
-    const origin = req.headers.origin;
-    if (origin === undefined ? options.allowMissingOrigin !== true : !allowedOrigins.has(origin)) return reject(socket, 403, 'Forbidden');
-    const key = clientKey(clientAddress(req));
-    if (!limiter.tryOpen(key)) return reject(socket, 429, 'Too Many Requests');
+  /** Completes the WebSocket handshake only to tell the client why it is refused (a browser sees no HTTP status). */
+  function refuse(req: IncomingMessage, socket: Duplex, head: Buffer, code: RelayErrorCode): void {
     wss.handleUpgrade(req, socket, head, (ws) => {
+      ws.send(JSON.stringify({ type: 'error', code } satisfies RelayToClient));
+      closeGently(ws, 4000);
+    });
+  }
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    socket.on('error', () => socket.destroy());
+    // Never build a URL from the request target: an absolute-form target such as `http://[/v1` makes `new URL` throw.
+    if ((req.url ?? '').split('?')[0] !== RELAY_PATH_V1) return reject(socket, 404, 'Not Found');
+    // Malformed handshakes (method, version, key) are refused here, before anything is counted.
+    if (
+      req.method !== 'GET' ||
+      req.headers.upgrade?.toLowerCase() !== 'websocket' ||
+      req.headers['sec-websocket-version'] !== '13' ||
+      !/^[+/0-9A-Za-z]{22}==$/.test(req.headers['sec-websocket-key'] ?? '')
+    ) {
+      return reject(socket, 400, 'Bad Request');
+    }
+    if (closing) return refuse(req, socket, head, 'shutting-down');
+    const origin = req.headers.origin;
+    if (origin === undefined ? options.allowMissingOrigin !== true : !allowedOrigins.has(origin)) return refuse(req, socket, head, 'origin-not-allowed');
+    if (live.size >= maxConnections) return refuse(req, socket, head, 'rate-limited');
+    const key = clientKey(clientAddress(req));
+    if (!limiter.tryOpen(key)) return refuse(req, socket, head, 'rate-limited');
+    // If the handshake fails after all, the callback never runs: give the slot back when the socket closes.
+    let handled = false;
+    socket.once('close', () => {
+      if (!handled) limiter.release(key);
+    });
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      handled = true;
       handle(ws, key);
     });
   });
@@ -168,8 +199,7 @@ export function createRelay(options: RelayOptions): Relay {
       clearInterval(timer);
       if (code !== undefined) send({ type: 'error', code });
       tcp?.destroy();
-      if (ws.readyState === ws.OPEN) ws.close(code === undefined ? 1000 : 4000);
-      else ws.terminate();
+      closeGently(ws, code === undefined ? 1000 : 4000);
     };
     live.add(finish);
 
@@ -180,6 +210,12 @@ export function createRelay(options: RelayOptions): Relay {
       if (t - lastActivity > idleTimeoutMs) return finish('limit-exceeded');
     }, 1_000);
     timer.unref();
+
+    /** Reads from the git host only while the client keeps up: its acks and what is still queued in the WebSocket. */
+    const canRead = (): boolean => unacked < window && ws.bufferedAmount < window;
+    const resumeIfReady = (): void => {
+      if (state === 'open' && tcp?.isPaused() === true && canRead()) tcp.resume();
+    };
 
     const count = (n: number): boolean => {
       bytes += n;
@@ -208,7 +244,7 @@ export function createRelay(options: RelayOptions): Relay {
         // ack
         if (state !== 'open') return finish('bad-request');
         unacked = Math.max(0, unacked - message.bytes);
-        if (unacked < window && tcp?.isPaused() === true) tcp.resume();
+        resumeIfReady();
         return;
       }
       if (state !== 'open' || tcp === undefined) return finish('bad-request');
@@ -253,8 +289,9 @@ export function createRelay(options: RelayOptions): Relay {
       socket.on('data', (chunk: Buffer) => {
         if (!count(chunk.length)) return;
         unacked += chunk.length;
-        ws.send(chunk, { binary: true });
-        if (unacked >= window) socket.pause();
+        // A client can ack without reading; the send callback runs once the bytes left the WebSocket's buffer.
+        ws.send(chunk, { binary: true }, () => resumeIfReady());
+        if (!canRead()) socket.pause();
       });
       socket.on('end', () => {
         send({ type: 'end' });
@@ -293,6 +330,18 @@ export function createRelay(options: RelayOptions): Relay {
       wss.close();
     },
   };
+}
+
+/** Sends a close frame and cuts the socket if the peer does not answer in time (a drain must end). */
+function closeGently(ws: WebSocket, code: number): void {
+  if (ws.readyState !== ws.OPEN) {
+    ws.terminate();
+    return;
+  }
+  ws.close(code);
+  const timer = setTimeout(() => ws.terminate(), DEFAULTS.closeTimeoutMs);
+  timer.unref();
+  ws.once('close', () => clearTimeout(timer));
 }
 
 function tryConnect(address: string, port: number): Promise<Socket | undefined> {

@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { connect as connectTcp } from 'node:net';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -173,7 +174,7 @@ describe('relay and TLS client against a local git server', () => {
   it('sends small JSON requests (the sign-in path)', async () => {
     const response = await http.fetch(url('valid.test', '/echo-json'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
     expect(response.ok).toBe(true);
-    expect(await response.json()).toEqual({ method: 'POST', body: '{"a":1}', ua: 'GitEdit.md tests' });
+    expect(await response.json()).toEqual({ method: 'POST', body: '{"a":1}', ua: 'GitEdit.md tests', auth: null });
   });
 
   it('streams a large answer through a small flow-control window', async () => {
@@ -225,22 +226,26 @@ describe('relay and TLS client against a local git server', () => {
     }
   });
 
-  it('checks the page origin', async () => {
+  it('checks the page origin and says so', async () => {
     const strict = await startRelay(server.port, { allowMissingOrigin: false });
     try {
-      const status = (origin?: string) =>
-        new Promise<number | 'open'>((resolve) => {
-          const ws = new WebSocket(`${strict.url}/v1`, origin === undefined ? {} : { origin });
-          ws.on('open', () => {
-            ws.close();
-            resolve('open');
-          });
-          ws.on('unexpected-response', (_req, res) => resolve(res.statusCode ?? 0));
-          ws.on('error', () => undefined);
-        });
-      expect(await status('https://evil.example')).toBe(403);
-      expect(await status()).toBe(403);
-      expect(await status(TEST_ORIGIN)).toBe('open');
+      const open = (origin?: string) =>
+        connectRelay({
+          relayUrl: strict.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, origin === undefined ? {} : { origin }) as never,
+        }).then(
+          (t) => {
+            t.close();
+            return 'open';
+          },
+          (e: unknown) => (e as { details: { relayCode: string } }).details.relayCode,
+        );
+      expect(await open('https://evil.example')).toBe('origin-not-allowed');
+      expect(await open()).toBe('origin-not-allowed');
+      expect(await open(TEST_ORIGIN)).toBe('open');
     } finally {
       await strict.close();
     }
@@ -253,11 +258,80 @@ describe('relay and TLS client against a local git server', () => {
       (await open()).close();
       (await open()).close();
       const error = await open().catch((e: unknown) => e);
-      expect(isGitEditError(error)).toBe(true);
-      expect((error as { details: { relayCode: string } }).details.relayCode).toBe('unreachable');
+      expect(isGitEditError(error, 'RATE_LIMITED')).toBe(true);
+      expect((error as { details: { relayCode: string } }).details.relayCode).toBe('rate-limited');
     } finally {
       await strict.close();
     }
+  });
+
+  it('caps the open connections in total', async () => {
+    const strict = await startRelay(server.port, { maxConnections: 1 });
+    try {
+      const open = () => connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
+      const first = await open();
+      const error = await open().catch((e: unknown) => e);
+      expect((error as { details: { relayCode: string } }).details.relayCode).toBe('rate-limited');
+      first.close();
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('survives a request target that is not a valid URL (regression: it crashed the process)', async () => {
+    const port = Number(new URL(relay.url).port);
+    const answer = await new Promise<string>((resolve) => {
+      const socket = connectTcp(port, '127.0.0.1', () => {
+        socket.write(
+          'GET http://[/v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n',
+        );
+      });
+      let text = '';
+      socket.on('data', (d: Buffer) => (text += d.toString('latin1')));
+      socket.on('close', () => resolve(text));
+      socket.on('error', () => resolve(text));
+    });
+    expect(answer).toMatch(/^HTTP\/1\.1 404/);
+    const base = relay.url.replace('ws://', 'http://');
+    expect(await (await fetch(`${base}/healthz`)).text()).toBe('ok');
+  });
+
+  it('counts no slot for a malformed handshake (regression: slots leaked until the key was locked out)', async () => {
+    const strict = await startRelay(server.port, { maxConcurrent: 1 });
+    try {
+      const port = Number(new URL(strict.url).port);
+      for (let i = 0; i < 3; i++) {
+        await new Promise<void>((resolve) => {
+          const socket = connectTcp(port, '127.0.0.1', () => {
+            socket.write(
+              'GET /v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: bad\r\n\r\n',
+            );
+          });
+          socket.resume(); // read the 400 so the socket can close
+          socket.on('close', () => resolve());
+          socket.on('error', () => resolve());
+        });
+      }
+      const transport = await connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
+      expect(strict.relay.connections()).toBe(1);
+      transport.close();
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('keeps credentials on same-origin redirects and drops them on cross-origin ones', async () => {
+    const auth = { Authorization: 'Basic c2VjcmV0' };
+    const same = await http.fetch(url('git.test', `/redirect?to=${encodeURIComponent('/echo-json')}`), { headers: auth });
+    expect(((await same.json()) as { auth: string | null }).auth).toBe('Basic c2VjcmV0');
+    const cross = await http.fetch(url('git.test', `/redirect?to=${encodeURIComponent(url('valid.test', '/echo-json'))}`), { headers: auth });
+    expect(((await cross.json()) as { auth: string | null }).auth).toBeNull();
+  });
+
+  it('never takes a body cut off without close_notify as complete', async () => {
+    const response = await http.request({ url: url('valid.test', '/cut') });
+    const error = await readAll(response.body).catch((e: unknown) => e);
+    expect((error as { details: { reason: string } }).details.reason).toBe('tls-truncated');
   });
 
   it('closes a connection that exceeds its byte limit', async () => {

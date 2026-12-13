@@ -55,6 +55,18 @@ export type RelayErrorCode =
   | 'limit-exceeded'
   | 'shutting-down';
 
+const RELAY_ERROR_CODES: ReadonlySet<string> = new Set<RelayErrorCode>([
+  'bad-request',
+  'origin-not-allowed',
+  'host-not-allowed',
+  'address-not-allowed',
+  'client-outdated',
+  'rate-limited',
+  'connect-failed',
+  'limit-exceeded',
+  'shutting-down',
+]);
+
 export interface RelayError {
   readonly type: 'error';
   readonly code: RelayErrorCode;
@@ -75,7 +87,8 @@ export function parseRelayMessage(text: string): RelayToClient | undefined {
   const v = value as Record<string, unknown>;
   if (v.type === 'open' && v.ok === true && typeof v.window === 'number' && v.window > 0) return { type: 'open', ok: true, window: v.window };
   if (v.type === 'end') return { type: 'end' };
-  if (v.type === 'error' && typeof v.code === 'string') return { type: 'error', code: v.code as RelayErrorCode };
+  if (v.type === 'error')
+    return { type: 'error', code: typeof v.code === 'string' && RELAY_ERROR_CODES.has(v.code) ? (v.code as RelayErrorCode) : 'bad-request' };
   return undefined;
 }
 

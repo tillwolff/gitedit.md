@@ -4,10 +4,13 @@ import { DEFAULT_ALLOWED_HOSTS, type RelayOptions } from './relay';
  * The relay's settings from environment variables (Docker, Railway, self-hosting):
  * - `RELAY_ALLOWED_ORIGINS` (required): comma-separated page origins, such as `https://app.gitedit.md`.
  * - `RELAY_ALLOWED_HOSTS`: git hosts; default github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org.
- * - `RELAY_PRIVATE_HOSTS`: hosts that may resolve to private addresses (a company's own git server).
+ * - `RELAY_PRIVATE_HOSTS`: hosts that may resolve to private addresses (a company's own git server). Each must also be
+ *   in `RELAY_ALLOWED_HOSTS`, and setting `RELAY_ALLOWED_HOSTS` replaces the default list, so name github.com and the
+ *   other public hosts again if they should stay reachable.
  * - `RELAY_DENIED_CLIENTS`: client build prefixes to refuse (known TLS bugs).
  * - `RELAY_TRUST_PROXY=1`: take the client address from `X-Forwarded-For` (behind Railway's proxy).
- * - `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT`, `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS`.
+ * - `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT`, `RELAY_MAX_CONNECTIONS`, `RELAY_MAX_BYTES`,
+ *   `RELAY_MAX_DURATION_MS`.
  */
 export function relayOptionsFromEnv(env: Readonly<Record<string, string | undefined>>): RelayOptions {
   const list = (name: string): string[] | undefined => {
@@ -36,6 +39,7 @@ export function relayOptionsFromEnv(env: Readonly<Record<string, string | undefi
     perMinute: int('RELAY_PER_MINUTE'),
     perHour: int('RELAY_PER_HOUR'),
     maxConcurrent: int('RELAY_MAX_CONCURRENT'),
+    maxConnections: int('RELAY_MAX_CONNECTIONS'),
     maxBytes: int('RELAY_MAX_BYTES'),
     maxDurationMs: int('RELAY_MAX_DURATION_MS'),
   };

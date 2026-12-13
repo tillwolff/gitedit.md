@@ -167,6 +167,7 @@ describe('relay protocol', () => {
     expect(parseRelayMessage('{"type":"error","code":"rate-limited"}')).toEqual({ type: 'error', code: 'rate-limited' });
     expect(parseRelayMessage('{"type":"open","ok":true,"window":0}')).toBeUndefined();
     expect(parseRelayMessage('nope')).toBeUndefined();
+    expect(parseRelayMessage('{"type":"error","code":"toString"}')).toEqual({ type: 'error', code: 'bad-request' });
   });
 
   it('parses client messages strictly', () => {

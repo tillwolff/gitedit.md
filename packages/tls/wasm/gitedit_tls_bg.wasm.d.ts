@@ -14,7 +14,6 @@ export const tlsclient_protocol: (a: number) => [number, number];
 export const tlsclient_push_ciphertext: (a: number, b: number, c: number) => [number, number];
 export const tlsclient_take_ciphertext: (a: number) => [number, number, number, number];
 export const tlsclient_take_plaintext: (a: number) => [number, number];
-export const tlsclient_transport_closed: (a: number) => void;
 export const tlsclient_write_plaintext: (a: number, b: number, c: number) => [number, number];
 export const ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const __wbindgen_exn_store: (a: number) => void;

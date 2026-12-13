@@ -33,10 +33,6 @@ export class TlsClient {
      */
     take_plaintext(): Uint8Array;
     /**
-     * Mark the connection as closed by the transport (the relay closed the socket without close_notify).
-     */
-    transport_closed(): void;
-    /**
      * Queues plaintext; it is encrypted once the handshake is done.
      */
     write_plaintext(data: Uint8Array | number[]): void;
@@ -48,7 +44,8 @@ export class TlsClient {
      */
     readonly key_exchange: string | undefined;
     /**
-     * The server sent close_notify (or closed the connection).
+     * The server ended the TLS session cleanly (close_notify). A transport that closes without it may have been cut
+     * short by anyone in the path, the relay included, so the HTTP layer treats that as truncation.
      */
     readonly peer_closed: boolean;
     /**
@@ -79,7 +76,6 @@ export interface InitOutput {
     readonly tlsclient_push_ciphertext: (a: number, b: number, c: number) => [number, number];
     readonly tlsclient_take_ciphertext: (a: number) => [number, number, number, number];
     readonly tlsclient_take_plaintext: (a: number) => [number, number];
-    readonly tlsclient_transport_closed: (a: number) => void;
     readonly tlsclient_write_plaintext: (a: number, b: number, c: number) => [number, number];
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wbindgen_exn_store: (a: number) => void;

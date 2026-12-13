@@ -2,7 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 
 import type { ByteStream } from './http1';
 import { connectRelay, type ByteTransport, type WebSocketFactory } from './relay-socket';
-import { TlsClient, tlsBuildId } from './wasm';
+import { TlsClient, assertTlsLoaded, tlsBuildId } from './wasm';
 
 /**
  * A TLS connection to a git host that runs entirely in this realm (D-60): the handshake, the certificate check against
@@ -49,6 +49,7 @@ function tlsError(error: unknown, host: string): GitEditError {
 
 export async function connectTls(options: TlsConnectOptions): Promise<TlsStream> {
   const port = options.port ?? 443;
+  assertTlsLoaded();
   const client = new TlsClient(options.host, options.extraRootsPem, options.mozillaRoots ?? true);
   const open =
     options.transport ??
@@ -86,7 +87,7 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
   };
 
   const fail = (error: GitEditError): void => {
-    if (failure !== undefined || eof) return;
+    if (failure !== undefined || eof || freed) return;
     failure = error;
     handshake?.reject(error);
     transport.close();
@@ -122,13 +123,17 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
     notify();
   };
   transport.onClose = (error) => {
-    if (error !== undefined) fail(error);
-    else {
-      if (!freed) client.transport_closed();
-      eof = true;
-      handshake?.reject(new GitEditError('NETWORK', `${options.host} closed the connection during the TLS handshake.`, { details: { reason: 'tls' } }));
-      notify();
+    if (error !== undefined) return fail(error);
+    if (eof) return;
+    // No close_notify: the stream was cut, by the host or by anyone in the path. Reads end with an error so that a
+    // body without a length is never taken as complete.
+    if (!freed && !client.peer_closed) {
+      fail(new GitEditError('NETWORK', `The connection to ${options.host} was cut off.`, { details: { reason: 'tls-truncated', host: options.host } }));
+      return;
     }
+    eof = true;
+    handshake?.reject(new GitEditError('NETWORK', `${options.host} closed the connection during the TLS handshake.`, { details: { reason: 'tls' } }));
+    notify();
   };
 
   const handshakeDone = new Promise<void>((resolve, reject) => {

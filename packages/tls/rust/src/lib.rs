@@ -114,12 +114,6 @@ impl TlsClient {
                 }
                 Ok(n) => self.plaintext.extend_from_slice(&buf[..n]),
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(()),
-                // The server closed the TCP connection without close_notify: a truncation attack or a sloppy
-                // server. The HTTP layer decides (a body with a known length is complete or not).
-                Err(e) if e.kind() == ErrorKind::UnexpectedEof => {
-                    self.peer_closed = true;
-                    return Ok(());
-                }
                 Err(e) => return Err(js_error("tls", e)),
             }
         }
@@ -154,15 +148,11 @@ impl TlsClient {
         self.conn.is_handshaking()
     }
 
-    /// The server sent close_notify (or closed the connection).
+    /// The server ended the TLS session cleanly (close_notify). A transport that closes without it may have been cut
+    /// short by anyone in the path, the relay included, so the HTTP layer treats that as truncation.
     #[wasm_bindgen(getter)]
     pub fn peer_closed(&self) -> bool {
         self.peer_closed
-    }
-
-    /// Mark the connection as closed by the transport (the relay closed the socket without close_notify).
-    pub fn transport_closed(&mut self) {
-        self.peer_closed = true;
     }
 
     /// `TLSv1_3` or `TLSv1_2` once the handshake is done.
