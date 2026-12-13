@@ -3,6 +3,7 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import { DOWNLOAD_IDS, isDownloadId, type DownloadId } from './src/platform';
+import { checkUrl, resolveWebLinks } from './src/site-urls';
 import { compareVersions, parseReleaseNotes, renderReleaseNotesHtml, type ReleaseDownload } from './src/release-notes';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer). */
@@ -76,19 +77,6 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   betaDownloads: null,
 };
 
-/** Accepts absolute http(s) URLs and root-relative paths; anything else (e.g. `javascript:`) fails the build. */
-function checkUrl(name: string, value: string): string {
-  if (value.startsWith('/') && !value.startsWith('//')) return value;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${name} must be an absolute http(s) URL or a path starting with "/", got "${value}".`);
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`${name} must use https: or http:, got "${value}".`);
-  return value;
-}
-
 /** {@link checkUrl} for a base that paths are appended to: it must end with `/` and carry no query or fragment. */
 function checkBaseUrl(name: string, value: string): string {
   checkUrl(name, value);
@@ -151,15 +139,10 @@ export function latestDownloads(releases: PublishedReleases): PublishedDownloads
 /** Resolves the site configuration from `VITE_*` variables, falling back to {@link DEFAULT_SITE_CONFIG}. */
 export function resolveSiteConfig(env: Record<string, string | undefined>): SiteConfig {
   const pick = (name: string, fallback: string) => env[name]?.trim() || fallback;
-  const optionalUrl = (name: string) => {
-    const value = env[name]?.trim() ?? '';
-    return value === '' ? '' : checkUrl(name, value);
-  };
   const betas = parseReleases(env['VITE_BETA_DOWNLOADS'], MANIFESTS.beta);
   return {
     downloadBaseUrl: checkBaseUrl('VITE_DOWNLOAD_BASE_URL', pick('VITE_DOWNLOAD_BASE_URL', DEFAULT_SITE_CONFIG.downloadBaseUrl)),
-    webAppUrl: optionalUrl('VITE_WEB_APP_URL'),
-    webDemoUrl: optionalUrl('VITE_WEB_DEMO_URL'),
+    ...resolveWebLinks(env),
     ...withLatest(parseReleases(env['VITE_DOWNLOADS'])),
     betaDownloads: betas && latestDownloads(betas),
   };

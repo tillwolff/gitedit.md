@@ -181,11 +181,13 @@ describe('renderIndexHtml', () => {
     for (const webAppUrl of ['', 'https://app.example.org/']) {
       const config = { ...DEFAULT_SITE_CONFIG, webAppUrl, webDemoUrl: demo };
       const html = renderIndexHtml(indexHtml, config);
-      expect(hero(config)).toContain(`<a class="button button--secondary" href="${demo}">Try it in your browser</a>`);
+      expect(hero(config)).toContain(`<a class="button button--secondary" href="${demo}">Try GitEdit.md in your browser</a>`);
       expect(hero(config)).not.toMatch(/web version/i);
       expect(html).toContain(`<a href="${demo}">Try the demo in your browser</a>`);
       expect(html).not.toMatch(/web-(demo|app):/);
     }
+    // Without the web app, the rest of the page still says it is coming.
+    expect(renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webDemoUrl: demo })).toContain('Coming soon: the same app in your browser');
     // The download section still links the web app next to the demo.
     expect(renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl: 'https://app.example.org/', webDemoUrl: demo })).toContain(
       '<a href="https://app.example.org/">Open the web version</a>',
@@ -195,7 +197,7 @@ describe('renderIndexHtml', () => {
   it('leaves the demo out when it is not configured', () => {
     for (const webAppUrl of ['', 'https://app.example.org/']) {
       const html = renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl });
-      expect(html).not.toContain('demo');
+      expect(html).not.toMatch(/%GITEDIT_WEB_DEMO_URL%|Try GitEdit\.md in your browser|Try the demo in your browser/);
       expect(html).not.toMatch(/web-(demo|app):/);
     }
   });
