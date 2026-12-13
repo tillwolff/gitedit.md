@@ -45,6 +45,8 @@ export interface DetectRenamesOptions {
    * times destinations exceed `limit * limit`. Exact and same-name renames are still found.
    */
   readonly limit?: number;
+  /** Score as git before 2.44 did (see {@link spanHash}); the default matches git 2.44 and later. */
+  readonly legacyLastChunk?: boolean;
   /** Chunk hashes by blob id, shared between calls (IMPLEMENTATION 3.7: "Cache results by OID"). */
   readonly cache?: Map<string, SpanHash>;
 }
@@ -137,9 +139,9 @@ export async function detectRenames(
   const hashOf = async (x: Side): Promise<SpanHash> => {
     const bytes = await data(x);
     const text = !(x.c.binary ?? isBinaryContent(bytes));
-    const key = `${x.c.oid}:${text ? 't' : 'b'}`;
+    const key = `${x.c.oid}:${text ? 't' : 'b'}${o.legacyLastChunk ? ':legacy' : ''}`;
     let h = cache.get(key);
-    if (!h) cache.set(key, (h = spanHash(bytes, text)));
+    if (!h) cache.set(key, (h = spanHash(bytes, text, o.legacyLastChunk)));
     return h;
   };
   const similarity = async (s: Side, d: Side): Promise<number> => {

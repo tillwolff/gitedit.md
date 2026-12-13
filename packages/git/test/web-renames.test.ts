@@ -139,8 +139,18 @@ describe('rename detection matches git (diffcore-rename)', () => {
     return dir;
   }
 
+  /** git before 2.44 scored without a file's last chunk (diffcore-delta); the tests compare with the installed git. */
+  let legacy: boolean | undefined;
+  function legacyGit(): boolean {
+    if (legacy === undefined) {
+      const m = /(\d+)\.(\d+)/.exec(git(tempDir('gever-'), ['--version']))!;
+      legacy = Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 44);
+    }
+    return legacy;
+  }
+
   async function ours(dir: string, o: Parameters<typeof detectRenames>[2] = {}) {
-    const r = await detectRenames(candidates(dir, 'D', 'HEAD~', 'HEAD'), candidates(dir, 'A', 'HEAD~', 'HEAD'), o);
+    const r = await detectRenames(candidates(dir, 'D', 'HEAD~', 'HEAD'), candidates(dir, 'A', 'HEAD~', 'HEAD'), { legacyLastChunk: legacyGit(), ...o });
     return { limited: r.limited, lines: r.pairs.map((p) => `${p.from} -> ${p.to} ${p.similarity}`).sort() };
   }
 

@@ -22,8 +22,12 @@ export function isBinaryContent(data: Uint8Array): boolean {
   return false;
 }
 
-/** `hash_chars` in diffcore-delta.c. `text` skips the CR of every CRLF. */
-export function spanHash(data: Uint8Array, text: boolean): SpanHash {
+/**
+ * `hash_chars` in diffcore-delta.c. `text` skips the CR of every CRLF. git before 2.44 dropped the last chunk of a
+ * file when it ended without a newline before 64 bytes (it counted only in the size); `legacyLastChunk` gives those
+ * scores, for comparing with an old git.
+ */
+export function spanHash(data: Uint8Array, text: boolean, legacyLastChunk = false): SpanHash {
   const out: SpanHash = new Map();
   let accum1 = 0;
   let accum2 = 0;
@@ -47,7 +51,7 @@ export function spanHash(data: Uint8Array, text: boolean): SpanHash {
     accum1 = 0;
     accum2 = 0;
   }
-  // git drops the last chunk when it ends without a newline before 64 bytes (it counts in the size only).
+  if (n > 0 && !legacyLastChunk) add();
   return out;
 }
 

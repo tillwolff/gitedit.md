@@ -34,8 +34,9 @@ Everything below is compared with real git on the same repository by the tests.
 Fixed in the web layer, because isomorphic-git gets them wrong:
 
 1. **No rename detection.** isomorphic-git has none; `detectRenames` ports git's own algorithm, so scores match to the
-   percent. Note for later ports: git ignores the last chunk of a file that ends without a newline (it counts only in
-   the size), and a CRLF's CR is skipped in text files but still counts in the size.
+   percent. Note for later ports: a CRLF's CR is skipped in text files but still counts in the size, and git before
+   2.44 ignored the last chunk of a file that ends without a newline (`legacyLastChunk` gives those scores; the tests
+   pick it from the installed git's version).
 2. **Conflicts are invisible.** isomorphic-git's index walker returns the stage 1 (merge base) blob of a conflicted
    file as if it were staged, so it shows as "modified". `webStatus` reads stages 1 to 3 from the index file itself.
 3. **Executable bits and symlinks are lost.** OPFS and the `FileSystem` port have neither, and isomorphic-git takes
@@ -73,7 +74,7 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
 
 ## Measurements
 
-Linux container, isomorphic-git 1.45.10, git 2.43. Node runs use the adapter over a Node `FileSystem`; Chromium runs use
+Linux container, isomorphic-git 1.45.10, git 2.43 (the parity tests also pass on Windows with git 2.49). Node runs use the adapter over a Node `FileSystem`; Chromium runs use
 the adapter over a minimal OPFS `FileSystem` (sync access handles, in a dedicated worker), served the repository over
 local HTTP. Numbers are from single runs and show orders of magnitude; memory is sampled (every 5 ms in Node, every
 50 ms for Chromium's processes), so short peaks can be higher.
