@@ -87,7 +87,7 @@ describe('state, changes and diffs (Changes, StatusBar boards)', () => {
       // An AI edit is marked as the AI's.
       session.applyAiEdit!([{ from: 0, to: 0, insert: 'AI line.\n\n' }], { by: 'Claude Code' });
       await session.flush();
-      expect(h.services.pages.changeMarks.get().get(u.path)).toEqual({ ai: 'Claude Code', external: false });
+      expect(h.services.pages.changeMarks.get().get(u.path)).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
       // GitEdit's own discard changes the open file back: the editor takes it, the AI's text (gone) loses its mark,
       // and nothing is marked as changed outside GitEdit.md.
       const incoming: string[] = [];

@@ -592,6 +592,12 @@ export interface AiUserSettings {
   readonly chatMode: AiChatMode;
   /** Most tokens one request may use (FR-AI-33); 0 = no budget. */
   readonly tokenBudget: number;
+  /**
+   * Settings > AI "Note AI help in commits" (FR-AI-45, D-59): a commit that holds changes still marked as AI changes
+   * gets an `Assisted-by:` trailer per AI by default. The commit form's checkbox can leave it out for one commit. On by
+   * default.
+   */
+  readonly assistedBy: boolean;
 }
 
 /** See {@link UserSettings.diagramImagePage}. */
@@ -1020,8 +1026,18 @@ export interface ChangeMarkView {
   readonly at: IsoDate;
 }
 
-/** Per path with marks: who made the last AI change still marked (`null`: none), and whether an outside change is. */
-export type ChangeMarksSummary = ReadonlyMap<RepoPath, { readonly ai: string | null; readonly external: boolean }>;
+/**
+ * Per path with marks: who made the last AI change still marked (`null`: none), every AI with a change still marked
+ * (`ais`, in the order of their last change; FR-AI-45), and whether an outside change is.
+ */
+export type ChangeMarksSummary = ReadonlyMap<RepoPath, ChangeMarksEntry>;
+
+/** One path of {@link ChangeMarksSummary}. */
+export interface ChangeMarksEntry {
+  readonly ai: string | null;
+  readonly ais: readonly string[];
+  readonly external: boolean;
+}
 
 /**
  * One open editor session for a page (Edit and Source modes share it; mode switches never reopen). The editor owns

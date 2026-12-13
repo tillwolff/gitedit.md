@@ -5,7 +5,7 @@ import { useObservable, useQuery, useServices } from '../../services/context';
 import { describeError, IDENTITY_COMMANDS, type ErrorGuide } from '../../services/errors';
 import type { ChangesView, CommitOutcomeView } from '../../services/types';
 import { navigate, setOverlay } from '../../router';
-import { commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote } from './model';
+import { commitAiNames, commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote, withAssistedBy } from './model';
 import { operationNoun } from '../merge/model';
 import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
@@ -16,6 +16,9 @@ import '../../ai/ai.css';
 /**
  * The commit form (Changes.md §2.1 d; FR-GIT-02, FR-GIT-03, FR-GIT-05, FR-GIT-12, FR-GIT-15): message (prefilled from
  * the commit template), "Add Signed-off-by", the identity/hook line, "Commit N files" and "Commit & push".
+ *
+ * When the commit holds changes still marked as an AI's (FR-AI-27), "Add Assisted-by: GitEdit.md" names each AI
+ * (FR-AI-45, D-59), checked as Settings > AI "Note AI help in commits" says; the trailers go into the message at commit.
  *
  * Nothing staged: "Commit all N files" stages every unstaged change and commits it. The commit writes the open pages'
  * pending edits first (D-36), so it contains what the user sees.
@@ -38,6 +41,9 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const c = ctx.status === 'ready' ? ctx.value : null;
   const [message, setMessage] = useState<string | null>(null);
   const [signoff, setSignoff] = useState<boolean | null>(null);
+  const [assisted, setAssisted] = useState<boolean | null>(null);
+  const settings = useObservable(services.settings.value);
+  const marks = useObservable(services.pages.changeMarks);
   const [run, setRun] = useState<
     | { readonly kind: 'idle' }
     | { readonly kind: 'running'; readonly push: boolean; readonly progress: TaskProgress | null }
@@ -64,6 +70,8 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   // Nothing staged: the commit stages and commits every unstaged change ("Commit all N files"), and the edits that
   // overlapped a pull once they are sorted out.
   const { staged, unstaged, all } = commitScope(changes, git?.operation);
+  const aiNames = commitAiNames(changes, git?.operation, marks);
+  const addAssisted = aiNames.length > 0 && (assisted ?? settings.ai.assistedBy);
   const running = run.kind === 'running';
   const blocked = git?.operation !== null && git?.operation !== undefined;
   const checks = useCommitChecks(commitCheckRequest(changes, git?.operation), changes);
@@ -88,7 +96,8 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   };
 
   const startCommit = (push: boolean) => {
-    const task = services.git.commit({ message: msg, signoff: sign, ...(push ? { push: true } : {}), ...(all ? { all: true } : {}) });
+    const text = addAssisted ? withAssistedBy(msg, aiNames) : msg;
+    const task = services.git.commit({ message: text, signoff: sign, ...(push ? { push: true } : {}), ...(all ? { all: true } : {}) });
     setRun({ kind: 'running', push, progress: task.progress.get() });
     const off = task.progress.subscribe((p) => setRun((r) => (r.kind === 'running' ? { ...r, progress: p } : r)));
     task.result.then(
@@ -96,6 +105,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
         off();
         setRun({ kind: 'done', outcome });
         setMessage(null);
+        setAssisted(null);
       },
       (err: unknown) => {
         off();
@@ -260,6 +270,11 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
       <Checkbox isSelected={sign} onChange={setSignoff} isDisabled={running}>
         Add Signed-off-by
       </Checkbox>
+      {aiNames.length > 0 ? (
+        <Checkbox isSelected={addAssisted} onChange={setAssisted} isDisabled={running}>
+          Add Assisted-by: {aiNames.join(', ')}
+        </Checkbox>
+      ) : null}
       {c && identityNote(c) ? (
         <p className="ge-chg-commit__note is-warning" role="note">
           {identityNote(c)}

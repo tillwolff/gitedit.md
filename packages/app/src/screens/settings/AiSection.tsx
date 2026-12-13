@@ -93,6 +93,13 @@ export function AiSection({ tab = 'chat' }: { readonly tab?: SettingsAiTab }) {
           {tab === 'chat' ? <ChatTab repoName={repo?.displayName ?? null} repoSettings={repoSettings} /> : null}
           {tab === 'mcp' ? <McpTab repoName={repo?.displayName ?? null} repoSettings={repoSettings} /> : null}
           {repo && repoSettings ? <RepositoryRows repoName={repo.displayName} repoSettings={repoSettings} tab={tab} /> : null}
+          <SwitchRow
+            title="Note AI help in commits"
+            tag={<ScopeTag scope="computer" />}
+            description="When a commit holds changes the agent or your AI tools made, its message gets a line such as “Assisted-by: GitEdit.md” naming them, so the history shows where AI helped. You can leave it out for one commit next to Commit."
+            isSelected={ai.assistedBy}
+            onChange={(assistedBy) => update({ ai: { ...ai, assistedBy } })}
+          />
           <ReportAnswerRow />
         </>
       )}
