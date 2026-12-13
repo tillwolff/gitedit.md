@@ -22,6 +22,8 @@ describe('normalizeAiSettings', () => {
       models: {},
       chatMode: 'edit',
       tokenBudget: 0,
+      // Settings from before FR-AI-45 note AI help in commits (D-59).
+      assistedBy: true,
     });
   });
 
@@ -41,6 +43,7 @@ describe('normalizeAiSettings', () => {
       efforts: { 'codex:gpt-6-codex': 'ultra', 'copilot:gpt-6-luna': 'none' },
       models: { 'anthropic:claude-opus-4-8': true, 'copilot:gpt-5.6-luna': false },
       chatMode: 'ask',
+      assistedBy: false,
     };
     expect(normalizeAiSettings(now)).toEqual(now);
     expect(normalizeAiSettings(undefined)).toEqual(DEFAULT_AI_SETTINGS);
@@ -51,6 +54,7 @@ describe('normalizeAiSettings', () => {
       models: { 'codex:gpt-6': 'yes', 'copilot:gpt-6': false },
       tokenBudget: -1,
       chatMode: 'agent',
+      assistedBy: 'no',
     });
     expect(odd.providers).toEqual({ ...DEFAULT_AI_SETTINGS.providers, copilot: true });
     expect(odd.model).toEqual(DEFAULT_AI_SETTINGS.model);
@@ -59,6 +63,7 @@ describe('normalizeAiSettings', () => {
     expect(normalizeAiSettings({ efforts: ['high'], models: null })).toMatchObject({ efforts: {}, models: {} });
     expect(odd.tokenBudget).toBe(DEFAULT_AI_SETTINGS.tokenBudget);
     expect(odd.chatMode).toBe('edit');
+    expect(odd.assistedBy).toBe(true);
   });
 
   it('reads a stored chat model: a model with its provider, or an id of a one-provider version', () => {

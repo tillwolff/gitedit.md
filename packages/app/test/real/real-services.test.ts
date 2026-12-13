@@ -376,7 +376,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     const marks = s.changeMarks!.get();
     expect(marks).toEqual([expect.objectContaining({ kind: 'external', by: 'outside GitEdit.md' })]);
     expect(`${API}\nAdded elsewhere.\n`.slice(marks[0]!.from, marks[0]!.to)).toContain('Added elsewhere.');
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, external: true });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, ais: [], external: true });
     expect(s.state.get().conflict).toBeNull();
     // Retyping the marked text takes the mark away.
     const from = marks[0]!.from;
@@ -555,7 +555,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     ]);
     await s.close();
     expect(h.host.fs.readText('docs/reference/api.md')).toBe(`${API}Added by the agent.\n`);
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', external: false });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', ais: ['Agent'], external: false });
     // The file changes while no editor has it open: the marks follow the text.
     await h.host.writeExternal('docs/reference/api.md', `Intro.\n\n${API}Added by the agent.\n`);
     await h.workspace.remote.idle();

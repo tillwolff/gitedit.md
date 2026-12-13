@@ -1,11 +1,11 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GitEditError } from '@gitedit/platform';
+import { GitEditError, ValueStore } from '@gitedit/platform';
 import { CommitForm } from '../src/screens/changes/CommitForm';
 import { ServicesProvider } from '../src/services/context';
 import { createMockServices, type MockAppServices } from '../src/services/mock';
-import type { ChangesView } from '../src/services/types';
+import type { ChangeMarksSummary, ChangesView } from '../src/services/types';
 
 /**
  * The commit form's message (Changes.md §2.1 d; FR-GIT-02): prefilled from the commit template, which follows what is
@@ -300,5 +300,57 @@ describe('the summary before a commit (F32, D-55)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Commit 1 file' }));
     await screen.findByTestId('commit-done');
     expect(commit2).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Assisted-by for AI changes (FR-AI-45, D-59)', () => {
+  const fakeCommit = () =>
+    ({
+      id: 't',
+      title: 'Commit',
+      progress: { get: () => ({}), subscribe: () => () => {} },
+      result: Promise.resolve({ sha: 'de9b8b2aa', shortSha: 'de9b8b2', branch: 'main', files: 2, pushed: false, hookOutput: [] }),
+      cancel: () => {},
+    }) as never;
+  const box = () => screen.queryByRole<HTMLInputElement>('checkbox', { name: /^Add Assisted-by/ });
+
+  /** The form with `notes/file-0.txt` and `notes/file-1.txt` staged, the first changed by the chat and Claude Code. */
+  async function mountWithMarks(assistedBy: boolean) {
+    const template = { current: 'docs: update notes' };
+    mount(template);
+    const marks = new ValueStore<ChangeMarksSummary>(new Map([['notes/file-0.txt', { ai: 'Chat', ais: ['Chat'], external: false }]]));
+    Object.defineProperty(services!.pages, 'changeMarks', { value: marks, configurable: true });
+    await act(() => services!.settings.update({ ai: { ...services!.settings.value.get().ai, assistedBy } }));
+    await until(() => field().value === 'docs: update notes');
+    return marks;
+  }
+
+  it('is checked by default and adds a trailer per AI to the message; unchecked, the message stays as written', async () => {
+    const marks = await mountWithMarks(true);
+    await until(() => box() !== null);
+    expect(box()!.checked).toBe(true);
+    expect(screen.getByText('Add Assisted-by: GitEdit.md')).toBeTruthy();
+    act(() => marks.set(new Map([...marks.get(), ['notes/file-1.txt', { ai: 'Claude Code', ais: ['Claude Code'], external: false }]])));
+    await until(() => screen.queryByText('Add Assisted-by: GitEdit.md, Claude Code') !== null);
+
+    const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 2 files' }));
+    await until(() => commit.mock.calls.length === 1);
+    expect(commit.mock.calls[0]![0].message).toBe('docs: update notes\n\nAssisted-by: GitEdit.md\nAssisted-by: Claude Code');
+
+    await screen.findByTestId('commit-done');
+    await userEvent.click(box()!);
+    expect(box()!.checked).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Commit 2 files' }));
+    await until(() => commit.mock.calls.length === 2);
+    expect(commit.mock.calls[1]![0].message).toBe('docs: update notes');
+  });
+
+  it('starts unchecked when Settings turned it off, and is not offered without AI changes', async () => {
+    const marks = await mountWithMarks(false);
+    await until(() => box() !== null);
+    expect(box()!.checked).toBe(false);
+    act(() => marks.set(new Map([['other.md', { ai: 'Chat', ais: ['Chat'], external: false }]])));
+    await until(() => box() === null);
   });
 });

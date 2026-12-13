@@ -298,7 +298,7 @@ describe('the commit is the review (D-36)', () => {
       session.applyAiEdit!([{ from: 0, to: 0, insert: 'AI line.\n\n' }], { by: 'Claude Code' });
       await session.close();
       expect(readFileSync(join(own.repo, u.path), 'utf8').startsWith('AI line.')).toBe(true);
-      expect(own.services.pages.changeMarks.get().get(u.path)).toEqual({ ai: 'Claude Code', external: false });
+      expect(own.services.pages.changeMarks.get().get(u.path)).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
       // Opening the page again shows the same mark.
       const again = await own.services.pages.openEditor(u.path);
       expect(again.changeMarks!.get()).toEqual([expect.objectContaining({ kind: 'ai', by: 'Claude Code', from: 0, to: 'AI line.\n\n'.length })]);

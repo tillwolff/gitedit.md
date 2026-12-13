@@ -54,6 +54,6 @@ describe('create_page marks the new page as the AI’s', () => {
     expect(h.host.fs.readText('docs/guides/smoke-test.md')).toBe('# Smoke test\n');
     const marks = h.services.pages.changeMarks.get();
     for (const path of ['docs/guides/canary.md', 'docs/guides/rollback.md', 'docs/guides/smoke-test.md'])
-      expect([path, marks.get(path)]).toEqual([path, { ai: 'Claude Code', external: false }]);
+      expect([path, marks.get(path)]).toEqual([path, { ai: 'Claude Code', ais: ['Claude Code'], external: false }]);
   });
 });
