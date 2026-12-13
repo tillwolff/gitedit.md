@@ -7,7 +7,8 @@
  * What the port cannot give isomorphic-git, and what that means (measured in `test/web-parity.test.ts`):
  * - No file modes: every file is `100644`. {@link FileSystem} has no executable bit and OPFS has none either, so
  *   isomorphic-git's `add`, and its status walk when it refreshes the index, would turn an executable file into a
- *   plain one. `webStage` keeps the index's mode instead, and `webStatus` never refreshes the index.
+ *   plain one. `webStage` keeps the index's mode instead, `webStatus` never refreshes the index, and
+ *   `restoreIndexModes` repairs the index after isomorphic-git's checkout and stash.
  * - No symlinks: a link checked out becomes a file holding its target, as git does with `core.symlinks=false`; but
  *   isomorphic-git then records it as a plain file in the index, so call `restoreIndexModes` after a checkout.
  * - Times in whole milliseconds and no ctime, uid, gid or dev: an index written by desktop git never matches these
@@ -56,7 +57,7 @@ function nodeError(code: 'ENOENT' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ENOTEMPTY
 }
 
 function rethrow(e: unknown, path: string): never {
-  if (typeof (e as { code?: unknown }).code === 'string' && /^E[A-Z]+$/.test((e as { code: string }).code)) throw e; // already Node-style
+  if (e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string' && /^E[A-Z]+$/.test((e as { code: string }).code)) throw e; // already Node-style
   if (e instanceof GitEditError) {
     if (e.code === 'NOT_FOUND') throw nodeError('ENOENT', path, e);
     if (e.code === 'ALREADY_EXISTS') throw nodeError('EEXIST', path, e);
@@ -113,12 +114,11 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
     promises: {
       async readFile(path, o) {
         try {
-          const p = rel(path);
-          // isomorphic-git probes refs that may be folders (`refs/heads/docs` next to `docs/x`) and expects EISDIR.
-          if ((await fs.stat(p))?.kind === 'dir') throw nodeError('EISDIR', path);
-          const bytes = await fs.readFile(p);
+          const bytes = await fs.readFile(rel(path));
           return wantsText(o) ? fromUtf8.decode(bytes) : bytes;
         } catch (e) {
+          // isomorphic-git probes refs that may be folders (`refs/heads/docs` next to `docs/x`) and expects EISDIR.
+          if ((await fs.stat(rel(path)).catch(() => null))?.kind === 'dir') throw nodeError('EISDIR', path, e);
           return rethrow(e, path);
         }
       },

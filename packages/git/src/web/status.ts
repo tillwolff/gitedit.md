@@ -81,6 +81,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
     } else stages.set(e.path, { ...stages.get(e.path), [e.stage]: e.oid });
   }
   const nested: RelPath[] = [];
+  const ignoredFolders: RelPath[] = [];
   const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR({ refresh: false }), iso.STAGE()] : [iso.WORKDIR({ refresh: false }), iso.STAGE()];
   const rows = (await iso.walk({
     fs,
@@ -97,13 +98,14 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
       const blob = ht === 'blob' || wt === 'blob' || st === 'blob';
       if (!blob) {
         if (wt === 'tree' && !ht && !st) {
-          // A folder nothing in HEAD or the index lives in: skip it when ignored; a repository of its own is one entry.
-          if (!o.ignored && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) return null;
-          const repo = await fs.promises.stat(`${base}/${filepath}/.git`).then(
-            () => true,
-            () => false,
-          );
-          if (repo) {
+          // A folder nothing in HEAD or the index lives in. Ignored: skipped, or one ignored entry as git lists it
+          // (`! build/`); a repository of its own: one untracked entry.
+          const ignoredFolder = (await iso.isIgnored({ fs, dir, gitdir, filepath })) || (await iso.isIgnored({ fs, dir, gitdir, filepath: `${filepath}/` }));
+          if (ignoredFolder) {
+            if (o.ignored) ignoredFolders.push(filepath as RelPath);
+            return null;
+          }
+          if (await isRepository(fs, `${base}/${filepath}`)) {
             nested.push(filepath as RelPath);
             return null;
           }
@@ -141,7 +143,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   }));
   const tracked: StatusEntry[] = [];
   const untracked: StatusEntry[] = nested.map((path) => ({ path, kind: 'untracked', index: 'unmodified', worktree: 'added', nestedRepository: true }));
-  const ignored: StatusEntry[] = [];
+  const ignored: StatusEntry[] = ignoredFolders.map((path) => ({ path, kind: 'ignored', index: 'unmodified', worktree: 'unmodified' }));
   const deleted: (RenameCandidate & { entry: StatusEntry })[] = [];
   const added: (RenameCandidate & { entry: StatusEntry })[] = [];
   const read = (oid: string) => async () => (await iso.readBlob({ fs, dir, gitdir, oid, cache })).blob;
@@ -157,9 +159,24 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
       continue;
     }
     const f = flags.get(r.path);
-    if (f?.intentToAdd && !r.headOid) {
-      // `git add -N`: tracked, nothing staged; git shows it as added in the worktree.
-      tracked.push({ path: r.path, kind: 'tracked', index: 'unmodified', worktree: r.workdirOid ? 'added' : 'deleted', headOid: ZERO, indexOid: ZERO });
+    if (f?.intentToAdd) {
+      // `git add -N`: tracked, nothing staged (the index holds the empty blob).
+      if (!r.headOid) {
+        if (r.workdirOid) tracked.push({ path: r.path, kind: 'tracked', index: 'unmodified', worktree: 'added', headOid: ZERO, indexOid: ZERO });
+        else tracked.push({ path: r.path, kind: 'tracked', index: 'unmodified', worktree: 'deleted', headOid: r.stageOid!, indexOid: r.stageOid! });
+        continue;
+      }
+      // Removed from the index and added again with -N: a deletion staged, a new file in the worktree (`DA`).
+      const entry: StatusEntry = {
+        path: r.path,
+        kind: 'tracked',
+        index: 'deleted',
+        worktree: r.workdirOid ? 'added' : 'unmodified',
+        headOid: r.headOid,
+        indexOid: ZERO,
+      };
+      tracked.push(entry);
+      deleted.push({ path: r.path, oid: r.headOid, mode: modeString(r.headMode), read: read(r.headOid), entry });
       continue;
     }
     let index: FileState = 'unmodified';
@@ -198,6 +215,19 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   const byPath = (a: StatusEntry, b: StatusEntry) => comparePathBytes(a.path, b.path);
   // git's porcelain v2 order: changed files, then conflicted, untracked and ignored ones, each sorted by path.
   return [...tracked.sort(byPath), ...unmerged.sort(byPath), ...untracked.sort(byPath), ...ignored.sort(byPath)];
+}
+
+/** A worktree folder git treats as a repository of its own: a `.git` folder with a `HEAD`, or a `.git` file naming one. */
+async function isRepository(fs: IsoGitFs, folder: string): Promise<boolean> {
+  const dotgit = await fs.promises.stat(`${folder}/.git`).catch(() => null);
+  if (!dotgit) return false;
+  if (dotgit.isDirectory())
+    return fs.promises.stat(`${folder}/.git/HEAD`).then(
+      () => true,
+      () => false,
+    );
+  const text = await fs.promises.readFile(`${folder}/.git`, 'utf8').catch(() => '');
+  return typeof text === 'string' && text.startsWith('gitdir: ');
 }
 
 function flatten(rows: unknown): Row[] {

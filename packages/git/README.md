@@ -30,7 +30,7 @@ first building blocks (`./web`, isomorphic-git), parity-tested against the CLI e
 | `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
 | `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
 | `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
-| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4, extended flags), for what isomorphic-git hides |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
@@ -333,6 +333,6 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 
 ## Tests
 
-`pnpm vitest run --project git` (about 320 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
+`pnpm vitest run --project git` (about 270 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
 global config and no system config). `test/helpers/node.ts` holds the Node `ProcessRunner`/`FileSystem` used by the
 tests; `test/helpers/http-backend.ts` an in-process smart-HTTP transport (`git http-backend`) for isomorphic-git.

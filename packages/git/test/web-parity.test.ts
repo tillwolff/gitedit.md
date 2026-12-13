@@ -12,7 +12,9 @@ import { pathToFileURL } from 'node:url';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CliRepo, StatusEntry } from '../src/index';
+import { parseStatusV2 } from '../src/cli/parsers';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
+import { readIndexEntries } from '../src/web/index-file';
 import { restoreIndexModes, webStage } from '../src/web/stage';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
@@ -188,33 +190,47 @@ describe('status', () => {
   it('matches git for intent-to-add files, sparse-checkout (skip-worktree) entries and nested repositories', async () => {
     const dir = tempDir('gestatus-');
     git(dir, ['init', '-q', '-b', 'main']);
-    writeFiles(dir, { 'a.md': 'a\n', 'outside/b.md': 'b\n' });
+    writeFiles(dir, { 'a.md': 'a\n', 'again.md': 'again\n', 'outside/b.md': 'b\n' });
     git(dir, ['add', '-A']);
     git(dir, ['commit', '-q', '-m', 'init']);
-    writeFiles(dir, { 'later.md': 'later\n' });
-    git(dir, ['add', '-N', 'later.md']);
+    writeFiles(dir, { 'later.md': 'later\n', 'later-gone.md': 'x\n' });
+    git(dir, ['add', '-N', 'later.md', 'later-gone.md']);
+    rmSync(nodePath.join(dir, 'later-gone.md'));
+    git(dir, ['rm', '-q', '--cached', 'again.md']);
+    git(dir, ['add', '-N', 'again.md']);
     git(dir, ['update-index', '--skip-worktree', 'outside/b.md']);
     rmSync(nodePath.join(dir, 'outside/b.md'));
-    const inner = nodePath.join(dir, 'vendor', 'lib');
-    writeFiles(dir, { 'vendor/lib/x.md': 'x\n' });
-    git(inner, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'vendor/lib/x.md': 'x\n', 'fake/.git/config': '', 'fake/y.md': 'y\n' });
+    git(nodePath.join(dir, 'vendor', 'lib'), ['init', '-q', '-b', 'main']);
     const { expected, actual } = await bothStatuses(dir);
-    expect(expected.map((e) => e.path)).toEqual(['later.md', 'vendor/lib']);
+    expect(expected.map((e) => `${e.index} ${e.worktree} ${e.path}`)).toEqual([
+      'deleted added again.md',
+      'unmodified deleted later-gone.md',
+      'unmodified added later.md',
+      'unmodified added fake/y.md', // a .git folder without HEAD is no repository; git never lists .git paths
+      'unmodified added vendor/lib',
+    ]);
     expect(actual).toEqual(expected);
-    // The CLI engine also says the folder is a repository of its own.
     const web = await webStatus({ fs: await isoFs(dir), dir: '/' });
     expect(web.find((e) => e.path === 'vendor/lib')?.nestedRepository).toBe(true);
   });
 
-  it('lists ignored files on request, and never the .git folder', async () => {
+  it('lists ignored files and folders as git status --ignored=matching does, and never the .git folder', async () => {
     const dir = tempDir('gestatus-');
     git(dir, ['init', '-q', '-b', 'main']);
-    writeFiles(dir, { '.gitignore': 'build/\n*.log\n', 'a.md': 'a\n' });
+    writeFiles(dir, { '.gitignore': 'build/\n*.log\nignored-repo/\n', 'a.md': 'a\n' });
     git(dir, ['add', '-A']);
     git(dir, ['commit', '-q', '-m', 'init']);
-    writeFiles(dir, { 'build/out.md': 'x\n', 'debug.log': 'x\n', 'new.md': 'n\n' });
-    const web = await webStatus({ fs: await isoFs(dir), dir: '/', ignored: true });
-    expect(web.map((e) => `${e.kind} ${e.path}`)).toEqual(['untracked new.md', 'ignored build/out.md', 'ignored debug.log']);
+    writeFiles(dir, { 'build/out.md': 'x\n', 'build/deep/more.md': 'x\n', 'debug.log': 'x\n', 'new.md': 'n\n', 'ignored-repo/z.md': 'z\n' });
+    git(nodePath.join(dir, 'ignored-repo'), ['init', '-q', '-b', 'main']);
+    // git lists an ignored folder once, with a slash (`! build/`); a RelPath has none.
+    const expected = norm(parseStatusV2(git(dir, ['status', '--porcelain=v2', '-z', '-uall', '--ignored=matching'])).entries).map((e) => ({
+      ...e,
+      path: e.path.replace(/\/$/, ''),
+    }));
+    const actual = norm(await webStatus({ fs: await isoFs(dir), dir: '/', ignored: true }));
+    expect(expected.filter((e) => e.kind === 'ignored').length).toBeGreaterThan(1);
+    expect(actual).toEqual(expected);
   });
 
   it('never rewrites the index, so an executable file stays executable (core.fileMode=false)', async () => {
@@ -231,6 +247,17 @@ describe('status', () => {
     expect(await webStatus({ fs, dir: '/' })).toEqual([]);
     expect(readFileSync(nodePath.join(dir, '.git', 'index'))).toEqual(before);
     expect(git(dir, ['ls-files', '-s', 'deploy.sh']).slice(0, 6)).toBe('100755');
+  });
+
+  it('gap: isomorphic-git cannot read index version 4 (feature.manyFiles), though our index reader can', async () => {
+    const dir = tempDir('geindex4-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'docs/a.md': 'a\n', 'docs/b c.md': 'b\n', 'docs/café.md': 'c\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['update-index', '--index-version', '4']);
+    const entries = readIndexEntries(new Uint8Array(readFileSync(nodePath.join(dir, '.git', 'index'))));
+    expect(entries.map((e) => `${e.mode} ${e.oid} ${e.stage}\t${e.path}`).join('\n')).toBe(git(dir, ['-c', 'core.quotePath=false', 'ls-files', '-s']));
+    await expect(webStatus({ fs: await isoFs(dir), dir: '/' })).rejects.toThrow(/internal error/);
   });
 
   it('gap: .gitattributes line endings are not applied (CRLF in the worktree of an LF file shows as modified)', async () => {
@@ -367,6 +394,38 @@ describe('clone, commit, push over smart HTTP (in-process git http-backend)', ()
     await restoreIndexModes({ fs, dir: '/' });
     expect(git(dir, ['ls-files', '-s', 'link.md']).slice(0, 6)).toBe('120000');
     expect(await webStatus({ fs, dir: '/' })).toEqual([]);
+  });
+
+  it('restoreIndexModes leaves a file alone that was staged over a symlink', async () => {
+    const dir = tempDir('gelink-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    const target = git(dir, ['hash-object', '-w', '--stdin'], { input: 'a.md' });
+    git(dir, ['update-index', '--add', '--cacheinfo', `120000,${target},link.md`]);
+    git(dir, ['commit', '-q', '-m', 'link']);
+    writeFiles(dir, { 'link.md': '# Now a real page\n' });
+    const fs = await isoFs(dir);
+    await iso.add({ fs, dir: '/', filepath: 'link.md' });
+    await restoreIndexModes({ fs, dir: '/' });
+    expect(git(dir, ['ls-files', '-s', 'link.md']).slice(0, 6)).toBe('100644');
+  });
+
+  it('keeps the executable bit when a conflict on a script is resolved (ours, as git add)', async () => {
+    const dir = tempDir('geexec-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    git(dir, ['config', 'core.fileMode', 'false']);
+    writeFiles(dir, { 'run.sh': 'base\n' });
+    git(dir, ['add', '--chmod=+x', 'run.sh']);
+    git(dir, ['commit', '-q', '-m', 'base']);
+    git(dir, ['switch', '-q', '-c', 'other']);
+    writeFiles(dir, { 'run.sh': 'theirs\n' });
+    git(dir, ['commit', '-q', '-am', 'theirs']);
+    git(dir, ['switch', '-q', 'main']);
+    writeFiles(dir, { 'run.sh': 'ours\n' });
+    git(dir, ['commit', '-q', '-am', 'ours']);
+    expect(gitTry(dir, ['merge', 'other']).status).toBe(1);
+    writeFiles(dir, { 'run.sh': 'resolved\n' });
+    await webStage({ fs: await isoFs(dir), dir: '/', paths: ['run.sh'] });
+    expect(git(dir, ['ls-files', '-s', 'run.sh']).slice(0, 6)).toBe('100755');
   });
 
   it('resolves a ref whose name is also a folder of refs (EISDIR from the adapter)', async () => {

@@ -31,13 +31,18 @@ async function readIndex(fs: IsoGitFs, gitdir: string): Promise<IndexEntry[]> {
   return readIndexEntries(typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes);
 }
 
-/** Sets `mode` on staged entries whose blob isomorphic-git recorded as `100644`, keeping the blob it stored. */
-async function setModes(o: RepoOptions, gitdir: string, wanted: ReadonlyMap<string, string>): Promise<void> {
+/**
+ * Sets the wanted mode on staged entries isomorphic-git recorded as `100644`, keeping the blob it stored. With `oid`,
+ * only an entry that still holds that blob changes (a file staged since is left alone). Entries changed here have no
+ * file times; isomorphic-git's own walks with an index refresh (`checkout`, `stash`) would record them as `100644`
+ * again, so call {@link restoreIndexModes} after those too.
+ */
+async function setModes(o: RepoOptions, gitdir: string, wanted: ReadonlyMap<string, { mode: string; oid?: string }>): Promise<void> {
   if (wanted.size === 0) return;
   for (const e of await readIndex(o.fs, gitdir)) {
-    const mode = wanted.get(e.path);
-    if (e.stage !== 0 || mode === undefined || e.mode === mode) continue;
-    await iso.updateIndex({ fs: o.fs, dir: o.dir, gitdir, ...(o.cache ? { cache: o.cache } : {}), filepath: e.path, oid: e.oid, mode: parseInt(mode, 8) });
+    const w = wanted.get(e.path);
+    if (e.stage !== 0 || !w || e.mode !== '100644' || (w.oid !== undefined && w.oid !== e.oid)) continue;
+    await iso.updateIndex({ fs: o.fs, dir: o.dir, gitdir, ...(o.cache ? { cache: o.cache } : {}), filepath: e.path, oid: e.oid, mode: parseInt(w.mode, 8) });
   }
 }
 
@@ -50,34 +55,54 @@ export async function webStage(o: WebStageOptions): Promise<void> {
   const base = dir.replace(/\/$/, '');
   const gitdir = o.gitdir ?? `${base}/.git`;
   const cache = o.cache ?? {};
-  const kept = new Map<string, string>();
-  for (const e of await readIndex(fs, gitdir)) if (e.stage === 0 && KEPT_MODES.has(e.mode)) kept.set(e.path, e.mode);
-  const wanted = new Map<string, string>();
-  for (const filepath of o.paths) {
-    const kind = await fs.promises.stat(`${base}/${filepath}`).then(
-      (s) => (s.isDirectory() ? 'dir' : 'file'),
-      () => 'missing',
-    );
-    if (kind === 'dir') throw new GitEditError('INVALID_PATH', `${filepath} is a folder; stage its files instead.`, { details: { path: filepath } });
-    if (kind === 'missing') {
+  // The mode to keep: the staged entry's, or for a conflict the one git keeps when it is resolved (ours, stage 2).
+  const byStage = new Map<string, Map<number, string>>();
+  for (const e of await readIndex(fs, gitdir)) {
+    const m = byStage.get(e.path) ?? new Map<number, string>();
+    m.set(e.stage, e.mode);
+    byStage.set(e.path, m);
+  }
+  const keptMode = (path: string) => {
+    const m = byStage.get(path);
+    const mode = m?.get(0) ?? m?.get(2) ?? m?.get(1) ?? m?.get(3);
+    return mode !== undefined && KEPT_MODES.has(mode) ? mode : undefined;
+  };
+  // Check every path first, so that a bad one stages nothing.
+  const kinds = await Promise.all(
+    o.paths.map((filepath) =>
+      fs.promises.stat(`${base}/${filepath}`).then(
+        (s) => (s.isDirectory() ? ('dir' as const) : ('file' as const)),
+        (e: { code?: string }) => {
+          if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return 'missing' as const;
+          throw e;
+        },
+      ),
+    ),
+  );
+  const folder = o.paths.find((_, i) => kinds[i] === 'dir');
+  if (folder !== undefined) throw new GitEditError('INVALID_PATH', `${folder} is a folder; stage its files instead.`, { details: { path: folder } });
+  const wanted = new Map<string, { mode: string }>();
+  for (const [i, filepath] of o.paths.entries()) {
+    if (kinds[i] === 'missing') {
       await iso.remove({ fs, dir, gitdir, filepath, cache });
       continue;
     }
     await iso.add({ fs, dir, gitdir, filepath, cache });
-    const mode = kept.get(filepath);
-    if (mode) wanted.set(filepath, mode);
+    const mode = keptMode(filepath);
+    if (mode) wanted.set(filepath, { mode });
   }
   await setModes({ fs, dir, gitdir, cache }, gitdir, wanted);
 }
 
 /**
- * After isomorphic-git checked out a commit (clone, checkout, merge), records symlinks and executable files with the
- * modes the commit has: on a file system without them isomorphic-git records symlinks as plain files, and the next
- * commit would turn them into files.
+ * After isomorphic-git checked out a commit (clone, checkout) or refreshed the index (stash), records symlinks and
+ * executable files with the modes the commit `ref` has: on a file system without them isomorphic-git records them as
+ * plain files, and the next commit would turn them into files. Only entries that still hold the commit's blob as
+ * `100644` change. After a merge, pass the merged tree's commit as `ref`.
  */
 export async function restoreIndexModes(o: RepoOptions & { ref?: string }): Promise<void> {
   const gitdir = o.gitdir ?? `${o.dir.replace(/\/$/, '')}/.git`;
-  const wanted = new Map<string, string>();
+  const wanted = new Map<string, { mode: string; oid: string }>();
   await iso.walk({
     fs: o.fs,
     dir: o.dir,
@@ -87,7 +112,7 @@ export async function restoreIndexModes(o: RepoOptions & { ref?: string }): Prom
     map: async (filepath, [e]) => {
       if (!e || (await e.type()) !== 'blob') return undefined;
       const mode = (await e.mode()).toString(8);
-      if (KEPT_MODES.has(mode)) wanted.set(filepath, mode);
+      if (KEPT_MODES.has(mode)) wanted.set(filepath, { mode, oid: await e.oid() });
       return undefined;
     },
   });
