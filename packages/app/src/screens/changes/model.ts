@@ -125,17 +125,16 @@ function commitRows(changes: ChangesView, operation: GitStateView['operation'] |
 }
 
 /**
- * The AIs whose changes the commit holds (FR-AI-45, D-59): of each file {@link commitScope} commits, the AI that made
- * the last change still marked there (FR-AI-27), as its trailer names it ({@link assistedByName}). The in-app chat comes
- * first, then MCP clients by name. Marks are per file: a staged file counts when its marks lie in edits not staged yet,
- * so the trailer may say a little too much, never too little.
+ * The AIs whose changes the commit holds (FR-AI-45, D-59): of each file {@link commitScope} commits, every AI with a
+ * change still marked there (FR-AI-27), as its trailer names it ({@link assistedByName}). The in-app chat comes first,
+ * then MCP clients by name. Marks are per file: a staged file counts when its marks lie in edits not staged yet, so the
+ * trailer may say a little too much, never too little.
  */
 export function commitAiNames(changes: ChangesView | null, operation: GitStateView['operation'] | undefined, marks: ChangeMarksSummary): readonly string[] {
   if (!changes || marks.size === 0) return [];
   const names = new Set<string>();
   for (const e of commitRows(changes, operation)) {
-    const by = marks.get(e.path)?.ai;
-    if (by) names.add(assistedByName(by));
+    for (const by of marks.get(e.path)?.ais ?? []) names.add(assistedByName(by));
   }
   return [...names].sort((a, b) => (a === CHAT_TRAILER_NAME ? -1 : b === CHAT_TRAILER_NAME ? 1 : a.localeCompare(b)));
 }
@@ -145,32 +144,79 @@ const CHAT_TRAILER_NAME = 'GitEdit.md';
 
 /** The name an AI change mark's author gets in the trailer: `Chat` is GitEdit.md's own chat, MCP clients keep theirs. */
 export function assistedByName(by: string): string {
-  // A client's name is its own text: one line, no control characters, so it stays one trailer.
-  const name = by === 'Chat' ? CHAT_TRAILER_NAME : by.replace(/\p{Cc}+/gu, ' ').trim();
-  return name || 'AI';
+  // A client's name is its own text: one short line without control or format characters (no bidi overrides), so it
+  // stays one readable trailer.
+  const name =
+    by === 'Chat'
+      ? CHAT_TRAILER_NAME
+      : by
+          .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+  return [...name].slice(0, 64).join('').trim() || 'AI';
 }
 
-/** `Token: value` (git's trailer shape), also `Signed-off-by` and `Co-authored-by`. */
-const TRAILER_LINE = /^[A-Za-z0-9][A-Za-z0-9-]*:\s+\S/;
+/** A trailer line as git reads one: a token of letters, digits and `-`, optional spaces, then `:`. */
+const TRAILER_LINE = /^([A-Za-z0-9-]+)\s*:(.*)$/;
 
 /**
- * The commit message with an `Assisted-by: <name>` trailer per AI (FR-AI-45, D-59). The trailers join the message's
- * trailer block when its last paragraph is one (never the subject: `docs: fix typo` looks like a trailer), else start a
- * new paragraph after a blank line. A trailer the message already has is not repeated. `--signoff` adds its own line
- * to the same block after these.
+ * Whether a paragraph is a trailer block, by git's rule (`trailer.c`, `find_trailer_block_start`): comment lines are
+ * skipped, an indented line continues the trailer above it, and the paragraph counts when every line is a trailer, or
+ * when it holds a line git writes itself (`Signed-off-by: `, `(cherry picked from commit `) and at least a quarter
+ * of its lines are trailers.
+ */
+function isTrailerBlock(lines: readonly string[]): boolean {
+  let trailers = 0;
+  let others = 0;
+  let recognized = false;
+  let afterTrailer = false;
+  for (const l of lines) {
+    if (l.startsWith('#')) continue;
+    if (/^\s/.test(l)) {
+      if (afterTrailer) trailers++;
+      else others++;
+    } else if (l.startsWith('Signed-off-by: ') || l.startsWith('(cherry picked from commit ')) {
+      trailers++;
+      recognized = true;
+      afterTrailer = true;
+    } else if (TRAILER_LINE.test(l)) {
+      trailers++;
+      afterTrailer = true;
+    } else {
+      others++;
+      afterTrailer = false;
+    }
+  }
+  return trailers > 0 && (others === 0 || (recognized && trailers * 3 >= others));
+}
+
+/** `assisted-by:gitedit.md` for `Assisted-by:  GitEdit.md`: two trailers with the same key say the same. */
+function trailerKey(line: string): string | null {
+  const m = TRAILER_LINE.exec(line);
+  return m ? `${m[1]!.toLowerCase()}:${m[2]!.trim().toLowerCase()}` : null;
+}
+
+/**
+ * The commit message with an `Assisted-by: <name>` trailer per AI (FR-AI-45, D-59), placed as
+ * `git interpret-trailers` would: in the message's trailer block when its last paragraph is one by git's rule
+ * ({@link isTrailerBlock}; never the subject: `docs: fix typo` looks like a trailer), else in a new paragraph after a
+ * blank line; before trailing comment lines, which git drops. A trailer the message already has is not repeated.
+ * `--signoff` adds its own line to the same block after these.
  */
 export function withAssistedBy(message: string, names: readonly string[]): string {
-  const text = message.replace(/\s+$/, '');
-  if (!names.length || !text.trim()) return message;
-  const lines = text.split('\n');
-  const have = new Set(lines.map((l) => l.trim().toLowerCase()));
-  const add = [...new Set(names)].map((n) => `Assisted-by: ${n}`).filter((l) => !have.has(l.toLowerCase()));
+  if (!names.length || !message.trim()) return message;
+  const lines = message.replace(/\s+$/, '').split('\n');
+  let end = lines.length;
+  while (end > 0 && (lines[end - 1]!.startsWith('#') || lines[end - 1]!.trim() === '')) end--;
+  if (end === 0) return message;
+  const body = lines.slice(0, end);
+  const have = new Set(body.map(trailerKey));
+  const add = [...new Set(names)].map((n) => `Assisted-by: ${n}`).filter((l) => !have.has(trailerKey(l)));
   if (!add.length) return message;
-  const lastBlank = lines.findLastIndex((l) => l.trim() === '');
-  const lastParagraph = lastBlank < 0 ? [] : lines.slice(lastBlank + 1);
-  const firstText = lines.findIndex((l) => l.trim() !== '');
-  const inBlock = lastBlank > firstText && lastParagraph.length > 0 && lastParagraph.every((l) => TRAILER_LINE.test(l));
-  return `${text}${inBlock ? '\n' : '\n\n'}${add.join('\n')}`;
+  const lastBlank = body.findLastIndex((l) => l.trim() === '');
+  const firstText = body.findIndex((l) => l.trim() !== '');
+  const inBlock = lastBlank > firstText && isTrailerBlock(body.slice(lastBlank + 1));
+  return [...body, ...(inBlock ? [] : ['']), ...add, ...lines.slice(end)].join('\n');
 }
 
 /** The summary's groups, in the order they are named: what matters most first. */

@@ -1001,8 +1001,18 @@ export interface ChangeMarkView {
   readonly at: IsoDate;
 }
 
-/** Per path with marks: who made the last AI change still marked (`null`: none), and whether an outside change is. */
-export type ChangeMarksSummary = ReadonlyMap<RepoPath, { readonly ai: string | null; readonly external: boolean }>;
+/**
+ * Per path with marks: who made the last AI change still marked (`null`: none), every AI with a change still marked
+ * (`ais`, in the order of their last change; FR-AI-45), and whether an outside change is.
+ */
+export type ChangeMarksSummary = ReadonlyMap<RepoPath, ChangeMarksEntry>;
+
+/** One path of {@link ChangeMarksSummary}. */
+export interface ChangeMarksEntry {
+  readonly ai: string | null;
+  readonly ais: readonly string[];
+  readonly external: boolean;
+}
 
 /**
  * One open editor session for a page (Edit and Source modes share it; mode switches never reopen). The editor owns

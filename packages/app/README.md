@@ -411,7 +411,7 @@ Screen-level ownership (IDs from each board):
       `test/read-selection.test.ts`, `test/agent-selection.test.tsx`, `src/ai/ChatPanel.test.tsx`,
       `src/ai/AddToChatMenu.test.tsx`
 - [x] AI help noted in commits (FR-AI-45, D-59, F53): the commit form's "Add Assisted-by: GitEdit.md, Claude Code" when
-      the files it commits carry AI change marks (`commitAiNames`), checked as Settings › AI "Note AI help in commits"
+      the files it commits carry AI change marks (`commitAiNames`, every AI per file from `ChangeMarksEntry.ais`), checked as Settings › AI "Note AI help in commits"
       (`ai.assistedBy`, on by default) says, and `withAssistedBy` adds one trailer per AI to the message
       (`screens/changes/model.ts`); tests in `test/assisted-by.test.ts`, `test/commit-form.test.tsx`,
       `test/settings-ai.test.tsx`, `test/ai-settings.test.ts`. No design board yet

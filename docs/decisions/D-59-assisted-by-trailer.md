@@ -24,14 +24,22 @@ What the AI Act asks, as researched on 2026-12-13 (not legal advice):
 - Comparable tools: Claude Code and Cursor add a `Co-authored-by` trailer by default; VS Code added
   `Co-authored-by: Copilot` by default in 1.110 and made it opt-in in 1.119 after it appeared on commits Copilot never
   touched; Fedora's AI policy suggests `Assisted-by: <tool>`.
+- Sources: the Commission's [FAQ on Article 50](https://digital-strategy.ec.europa.eu/en/faqs/transparency-obligations-under-article-50-ai-act)
+  (dates, the grace period, the standard-editing and personal-use exceptions, source code excluded), the
+  [Bundesnetzagentur's summary of the Article 50 guidelines](https://bundesnetzagentur.de/EN/Areas/Digitalisation/AI/04_Transparency/guidelines/start.html)
+  (upstream solutions, rewrites and summaries in scope, editorial responsibility), The Register on
+  [VS Code's Copilot trailer](https://theregister.com/software/2026/05/04/microsoft-fixes-vs-code-after-copilot-credited-human-code/5223936),
+  and [Fedora's AI-assisted contributions policy](https://communityblog.fedoraproject.org/council-policy-proposal-policy-on-ai-assisted-contributions/).
 
 ## Decision
 
 - **A trailer per AI, only when the commit holds AI changes.** The commit form names the AIs whose change marks are in
   the files it commits (`commitAiNames`: the staged files, or every changed file for "Commit all"); GitEdit.md's own
   chat is `GitEdit.md`, an MCP client keeps its name. With any, "Add Assisted-by: GitEdit.md, Claude Code" shows under
-  "Add Signed-off-by", and the commit message gets one `Assisted-by: <name>` line per AI (`withAssistedBy`): in the
-  message's trailer block when its last paragraph is one, else after a blank line; never twice.
+  "Add Signed-off-by", and the commit message gets one `Assisted-by: <name>` line per AI (`withAssistedBy`), placed as
+  `git interpret-trailers` would: in the message's trailer block when its last paragraph is one by git's rule, else
+  after a blank line, before trailing comment lines; never twice. An MCP client's name is kept to one short line
+  without control or format characters.
 - **`Assisted-by`, not `Co-authored-by`.** The person is the author and reviewed the change; `Co-authored-by` claims
   authorship, needs an email and makes GitHub show the AI as an author.
 - **On by default**, as a user setting on this computer: Settings › AI "Note AI help in commits"
@@ -44,7 +52,7 @@ What the AI Act asks, as researched on 2026-12-13 (not legal advice):
 ## Consequences
 
 - Marks are per file, so a staged file whose AI change is still unstaged counts too: the trailer can say a little too
-  much, never too little. The summary keeps the last AI per file, so a second AI in the same file is not named.
+  much, never too little. Every AI with a mark still in the file is named (`ChangeMarksEntry.ais`).
 - The trailer names the tool, not the model: change marks do not record the chat's model. Naming it would need the
   model in each mark.
 - Text the AI wrote stays unmarked once the file leaves the repository; if Article 50(2) turns out to apply to

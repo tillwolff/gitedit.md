@@ -23,7 +23,7 @@ describe('change marks follow the status: "Marked until you commit" (D-36)', () 
   }, 60_000);
 
   const marked = () => m.services.pages.changeMarks.get();
-  const AI = { ai: 'Claude Code', external: false };
+  const AI = { ai: 'Claude Code', ais: ['Claude Code'], external: false };
   /** An AI edit of a page that is not open (opened, changed, written and closed, as the tool host does). */
   const aiEdit = async (path: string, edit: (text: string) => { from: number; to: number; insert: string }) => {
     const s = await m.services.pages.openEditor(path);

@@ -318,7 +318,7 @@ describe('Assisted-by for AI changes (FR-AI-45, D-59)', () => {
   async function mountWithMarks(assistedBy: boolean) {
     const template = { current: 'docs: update notes' };
     mount(template);
-    const marks = new ValueStore<ChangeMarksSummary>(new Map([['notes/file-0.txt', { ai: 'Chat', external: false }]]));
+    const marks = new ValueStore<ChangeMarksSummary>(new Map([['notes/file-0.txt', { ai: 'Chat', ais: ['Chat'], external: false }]]));
     Object.defineProperty(services!.pages, 'changeMarks', { value: marks, configurable: true });
     await act(() => services!.settings.update({ ai: { ...services!.settings.value.get().ai, assistedBy } }));
     await until(() => field().value === 'docs: update notes');
@@ -330,7 +330,7 @@ describe('Assisted-by for AI changes (FR-AI-45, D-59)', () => {
     await until(() => box() !== null);
     expect(box()!.checked).toBe(true);
     expect(screen.getByText('Add Assisted-by: GitEdit.md')).toBeTruthy();
-    act(() => marks.set(new Map([...marks.get(), ['notes/file-1.txt', { ai: 'Claude Code', external: false }]])));
+    act(() => marks.set(new Map([...marks.get(), ['notes/file-1.txt', { ai: 'Claude Code', ais: ['Claude Code'], external: false }]])));
     await until(() => screen.queryByText('Add Assisted-by: GitEdit.md, Claude Code') !== null);
 
     const commit = vi.spyOn(services!.git, 'commit').mockReturnValue(fakeCommit());
@@ -350,7 +350,7 @@ describe('Assisted-by for AI changes (FR-AI-45, D-59)', () => {
     const marks = await mountWithMarks(false);
     await until(() => box() !== null);
     expect(box()!.checked).toBe(false);
-    act(() => marks.set(new Map([['other.md', { ai: 'Chat', external: false }]])));
+    act(() => marks.set(new Map([['other.md', { ai: 'Chat', ais: ['Chat'], external: false }]])));
     await until(() => box() === null);
   });
 });
