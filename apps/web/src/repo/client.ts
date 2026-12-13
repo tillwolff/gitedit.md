@@ -1,12 +1,15 @@
 import { trustedWorkerUrl } from '@gitedit/app';
 import type { AppHostApi, AppHostClient, AppHostEvents } from '@gitedit/app/workers/core';
-import { createRpc, fromMessagePort } from '@gitedit/rpc';
+import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
 import { REPO_CONNECT, type RepoConnectMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
 
 /**
  * Starts the tab's repo worker. `connect()` opens a connection for the page itself; `port()` makes one to hand to
  * another worker (the workspace worker's host port), which then talks to the repository without the main thread.
+ *
+ * Only Chromium tells the worker when a `MessagePort` closes, so whoever ends a connection closes its repositories
+ * first (`closeRepository`); otherwise the worker keeps them (and their writer lock) until the tab closes.
  */
 export interface RepoWorker {
   connect(): AppHostClient;
@@ -16,6 +19,11 @@ export interface RepoWorker {
 
 export function startRepoWorker(): RepoWorker {
   const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: 'repo' });
+  const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
+  // The script failed to load or threw at the top level: calls in flight fail instead of waiting for ever.
+  worker.addEventListener('error', () => {
+    for (const rpc of connections) rpc.close();
+  });
   const port = (): MessagePort => {
     const channel = new MessageChannel();
     const message: RepoConnectMessage = { type: REPO_CONNECT };
@@ -23,8 +31,16 @@ export function startRepoWorker(): RepoWorker {
     return channel.port1;
   };
   return {
-    connect: () => createRpc<AppHostApi, Record<string, never>, AppHostEvents>(fromMessagePort(port()), {}, { name: 'repo' }),
+    connect() {
+      const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(fromMessagePort(port()), {}, { name: 'repo' });
+      connections.add(rpc);
+      rpc.onClose(() => connections.delete(rpc));
+      return rpc;
+    },
     port,
-    terminate: () => worker.terminate(),
+    terminate() {
+      for (const rpc of connections) rpc.close();
+      worker.terminate();
+    },
   };
 }

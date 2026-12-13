@@ -181,6 +181,56 @@
       }
     },
     {
+      "files": ["apps/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "path",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "os",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "child_process",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "worker_threads",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "electron",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "@gitedit/platform-electron/*", "@gitedit/platform-node/*"],
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["packages/ui/src/**", "packages/editor/src/**"],
       "rules": {
         "no-restricted-imports": [

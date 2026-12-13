@@ -1,4 +1,4 @@
-import { GitEditError, type AppDataStore, type Draft, type DraftStore, type DraftSummary, type RelPath, type RepoId } from '@gitedit/platform';
+import { GitEditError, isGitEditError, type AppDataStore, type Draft, type DraftStore, type DraftSummary, type RelPath, type RepoId } from '@gitedit/platform';
 
 /**
  * App data and recovery drafts in IndexedDB (IMPLEMENTATION 2.6, 3.8; NFR-05; web plan: "App data, settings"): the
@@ -35,6 +35,7 @@ function done(tx: IDBTransaction): Promise<void> {
 }
 
 function toStoreError(e: unknown, what: string): GitEditError {
+  if (isGitEditError(e)) return e;
   const name = typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '';
   if (name === 'QuotaExceededError')
     return new GitEditError('IO_ERROR', `Could not ${what}: the browser's storage for this site is full.`, { details: { reason: 'quota' }, cause: e });
@@ -67,12 +68,26 @@ export async function openIdbAppDataStore(o: IdbAppDataOptions = {}): Promise<Id
     if (!db.objectStoreNames.contains(APPDATA)) db.createObjectStore(APPDATA);
     if (!db.objectStoreNames.contains(DRAFTS)) db.createObjectStore(DRAFTS);
   };
+  // A newer version of the app wants to upgrade the database while this tab still has it open: this tab's open waits
+  // (`blocked`) until the other tab lets go. Say so instead of waiting without a word.
+  const blocked = new Promise<never>((_, reject) => {
+    open.onblocked = () =>
+      reject(
+        new GitEditError('LOCKED', 'GitEdit.md was updated in another tab. Close the other GitEdit.md tabs, then reload this one.', {
+          details: { reason: 'blocked' },
+          retryable: true,
+        }),
+      );
+  });
   let db: IDBDatabase;
   try {
-    db = await request(open);
+    db = await Promise.race([request(open), blocked]);
   } catch (e) {
     throw toStoreError(e, 'open the browser storage');
   }
+  // This tab lets a newer version upgrade the database: it closes its connection, so its later reads and writes fail
+  // (`IO_ERROR`) instead of blocking the new version's tab. The update prompt then asks this tab to reload.
+  db.onversionchange = () => db.close();
 
   async function read<T>(store: string, what: string, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
     try {

@@ -22,6 +22,7 @@ import {
 import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { GitCapabilities, RepoLocation } from '@gitedit/git';
 import type { AppHostApi, AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
+import { decode } from '@gitedit/text';
 import { Cursors } from './cursors';
 import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
@@ -129,7 +130,23 @@ const PATH_METHODS = new Set([
   'fsTrueCase',
 ]);
 
+const isObject = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStringList = (v: unknown) => v === undefined || (Array.isArray(v) && v.length <= 1000 && v.every((g) => typeof g === 'string' && g.length <= 1000));
+
 function validate(method: string, args: unknown[]): void {
+  // Only this origin's own code reaches the worker, but a malformed call still fails as a GitEditError, not a TypeError.
+  if (method === 'watchStart' && (!isObject(args[1]) || !isStringList((args[1] as { ignore?: unknown }).ignore)))
+    throw new GitEditError('INVALID_ARGUMENT', 'watchStart: the options are missing or malformed.');
+  if (method === 'fsWalk') {
+    const opts = args[2] as { cursor?: unknown; limit?: unknown; ignore?: unknown } | undefined;
+    if (
+      !isObject(opts) ||
+      (opts!.cursor !== null && typeof opts!.cursor !== 'string') ||
+      (opts!.limit !== undefined && typeof opts!.limit !== 'number') ||
+      !isStringList(opts!.ignore)
+    )
+      throw new GitEditError('INVALID_ARGUMENT', 'fsWalk: the options are missing or malformed.');
+  }
   if (!PATH_METHODS.has(method)) return;
   if (typeof args[0] !== 'string') throw new GitEditError('INVALID_ARGUMENT', `${method}: the repository id is missing.`);
   const paths = method === 'fsRename' ? [args[1], args[2]] : Array.isArray(args[1]) ? args[1] : [args[1]];
@@ -181,7 +198,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       entry.locking = null;
     });
     const lock = await entry.locking;
-    if (!repos.has(entry.id)) {
+    // Closed meanwhile (perhaps opened again as a new entry): this lock belongs to nobody.
+    if (repos.get(entry.id) !== entry) {
       lock?.release();
       throw new GitEditError('NO_REPOSITORY', 'The repository was closed.');
     }
@@ -235,7 +253,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     let hasRepoConfig = false;
     try {
       const fs = createOpfsFileSystem(dir);
-      const text = new TextDecoder().decode(await fs.readFile('.gitedit/config.yml' as RelPath)).replace(/^﻿/, '');
+      const text = decode(await fs.readFile('.gitedit/config.yml' as RelPath)).text;
       hasRepoConfig = /^spaces\s*:/m.test(text);
     } catch {
       hasRepoConfig = false;
@@ -279,11 +297,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         entry.watches.delete(watchId);
         conn.watches.delete(watchId);
       }
-    if (entry.openers.size === 0) {
-      repos.delete(entry.id);
-      entry.lock?.release();
-      entry.lock = null;
-    }
+    if (entry.openers.size === 0) dropEntry(entry);
+  }
+
+  function dropEntry(entry: RepoEntry): void {
+    if (repos.get(entry.id) === entry) repos.delete(entry.id);
+    entry.lock?.release();
+    entry.lock = null;
   }
 
   function getRepo(repoId: RepoId, conn: Conn): RepoEntry {
@@ -310,9 +330,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async openRepository(absRoot) {
         const name = repoNameOf(absRoot);
         if (name === null) throw new GitEditError('NOT_A_REPOSITORY', 'The web app opens only its own repositories.', { details: { path: absRoot } });
-        const entry = await openEntry(name);
+        let entry = await openEntry(name);
+        // Another connection may have closed it while this one waited: open it again.
+        for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openEntry(name);
+        if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
         if (disposed || conn.rpc.closed) {
-          if (entry.openers.size === 0) repos.delete(entry.id);
+          if (entry.openers.size === 0) dropEntry(entry);
           throw new GitEditError('RPC_CLOSED', 'The connection closed while the repository opened.');
         }
         entry.openers.add(conn.id);

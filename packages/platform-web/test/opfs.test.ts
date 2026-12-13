@@ -19,6 +19,8 @@ const all = async (it: AsyncIterable<string>) => {
   return out;
 };
 
+const names = (dir: MemDir) => [...dir.children.keys()].sort();
+
 function setup(o: { move?: boolean } = {}): { fs: FileSystem; root: MemDir } {
   const root = new MemDir('', { move: o.move ?? true });
   return { fs: createOpfsFileSystem(root), root };
@@ -114,10 +116,14 @@ describe('createOpfsFileSystem (the working tree in the browser, PAL FileSystem)
     const { fs } = setup();
     expect(await code(fs.mkdir('a/b'))).toBe('NOT_FOUND');
     await fs.mkdir('a/b', { recursive: true });
-    await fs.mkdir('a/b');
+    await fs.mkdir('a/b', { recursive: true });
+    // The desktop's codes (platform-node), so the app sees the same on both.
+    expect(await code(fs.mkdir('a/b'))).toBe('ALREADY_EXISTS');
+    expect(await code(fs.mkdir(''))).toBe('ALREADY_EXISTS');
+    await fs.mkdir('', { recursive: true });
     await fs.writeFile('a/b/c.md', enc('c'));
     expect(await code(fs.mkdir('a/b/c.md'))).toBe('ALREADY_EXISTS');
-    expect(await code(fs.remove('a'))).toBe('CONFLICT');
+    expect(await code(fs.remove('a'))).toBe('INVALID_ARGUMENT');
     await fs.remove('a', { recursive: true });
     expect(await fs.stat('a')).toBeNull();
     expect(await code(fs.remove('a'))).toBe('NOT_FOUND');
@@ -141,5 +147,109 @@ describe('toFsError', () => {
     expect(toFsError(e('QuotaExceededError'), 'a', 'write')).toMatchObject({ code: 'IO_ERROR', details: { reason: 'quota' } });
     expect(toFsError(e('TypeError'), 'a\\b', 'write').code).toBe('INVALID_PATH');
     expect(toFsError(e('SomethingElse'), 'a', 'write')).toMatchObject({ code: 'IO_ERROR', retryable: true });
+  });
+
+  it('walks only folders: a file is INVALID_ARGUMENT, a subfolder that went away is skipped', async () => {
+    const { fs, root } = setup();
+    await fs.writeFile('a/x.md', enc(''), { mkdirp: true });
+    await fs.writeFile('b/y.md', enc(''), { mkdirp: true });
+    expect(await code(all(fs.walk('a/x.md')))).toBe('INVALID_ARGUMENT');
+    const out: string[] = [];
+    for await (const p of fs.walk('')) {
+      out.push(p);
+      if (p === 'a/x.md') root.children.delete('b');
+    }
+    expect(out).toEqual(['a/x.md']);
+  });
+
+  it('leaves out files it cannot read in readMany, as the desktop does', async () => {
+    const { fs, root } = setup();
+    await fs.writeFile('a.md', enc('a'));
+    await fs.writeFile('b.md', enc('b'));
+    const b = root.children.get('b.md') as unknown as { getFile(): Promise<unknown> };
+    b.getFile = async () => {
+      throw Object.assign(new Error('gone'), { name: 'NotReadableError' });
+    };
+    expect([...(await fs.readMany(['a.md', 'b.md']))].map(([p]) => p)).toEqual(['a.md']);
+  });
+
+  it('writes a new file under a temp name and moves it in place, so it never shows up empty', async () => {
+    const { fs, root } = setup();
+    const seen: string[][] = [];
+    root.opts.hooks = { write: () => void seen.push(names(root)) };
+    await fs.writeFile('new.md', enc('hello'));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.some((n) => n === 'new.md')).toBe(false);
+    expect(names(root)).toEqual(['new.md']);
+    // A failed write leaves nothing behind, temp file included.
+    root.opts.hooks = {
+      write: () => {
+        throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+      },
+    };
+    expect(await code(fs.writeFile('other.md', enc('x')))).toBe('IO_ERROR');
+    expect(names(root)).toEqual(['new.md']);
+  });
+
+  it('runs changes one at a time: two writes of one new file with ifMtime null cannot both win', async () => {
+    const { fs, root } = setup();
+    let release!: () => void;
+    const paused = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    root.opts.hooks = { write: async () => (++calls === 1 ? paused : undefined) };
+    const first = fs.writeFile('a.md', enc('first'), { ifMtime: null });
+    const second = fs.writeFile('a.md', enc('second'), { ifMtime: null });
+    await Promise.resolve();
+    release();
+    expect([await code(first), await code(second)]).toEqual(['ok', 'CONFLICT']);
+    expect(dec(await fs.readFile('a.md'))).toBe('first');
+  });
+
+  it('fails a write whose file another tab changed while the bytes were written', async () => {
+    const { fs, root } = setup();
+    const st = await fs.writeFile('a.md', enc('one'));
+    // The other tab writes the file through its own handle, outside this file system's queue.
+    root.opts.hooks = {
+      write: async () => {
+        root.opts.hooks = {};
+        const w = await (await root.getFileHandle('a.md')).createWritable();
+        await w.write(enc('theirs'));
+        await w.close();
+      },
+    };
+    const err = await fs.writeFile('a.md', enc('mine'), { ifMtime: st.mtimeMs }).catch((e: GitEditError) => e);
+    expect(err).toMatchObject({ code: 'CONFLICT', details: { reason: 'changed-while-writing' } });
+    expect(dec(await fs.readFile('a.md'))).toBe('theirs');
+  });
+
+  it('puts the replaced file back when a rename over it fails, and cleans up a folder copy that failed', async () => {
+    const { fs, root } = setup();
+    await fs.writeFile('a.md', enc('A'));
+    await fs.writeFile('b.md', enc('B'));
+    root.opts.hooks = {
+      move: (name, to) => {
+        if (name === 'a.md' && to === 'b.md') throw Object.assign(new Error('busy'), { name: 'NoModificationAllowedError' });
+      },
+    };
+    expect(await code(fs.rename('a.md', 'b.md', { overwrite: true }))).toBe('LOCKED');
+    expect(names(root)).toEqual(['a.md', 'b.md']);
+    expect(dec(await fs.readFile('b.md'))).toBe('B');
+
+    root.opts.hooks = {};
+    await fs.writeFile('docs/one.md', enc('1'), { mkdirp: true });
+    await fs.writeFile('docs/two.md', enc('2'));
+    let writes = 0;
+    root.opts.hooks = {
+      write: () => {
+        if (++writes === 2) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+      },
+    };
+    expect(await code(fs.rename('docs', 'guides'))).toBe('IO_ERROR');
+    expect(await fs.stat('guides')).toBeNull();
+    expect(await all(fs.walk('docs'))).toEqual(['docs/one.md', 'docs/two.md']);
+    root.opts.hooks = {};
+    await fs.mkdir('empty');
+    await fs.writeFile('full/x.md', enc('x'), { mkdirp: true });
+    expect(await code(fs.rename('docs', 'full', { overwrite: true }))).toBe('ALREADY_EXISTS');
   });
 });

@@ -254,4 +254,53 @@ describe('createRepoHost (the repo worker, files)', () => {
     await settle();
     expect(t.host.openRepositoryIds()).toEqual([]);
   });
+
+  it('lets the other tab write once the writer connection went away, and stops reporting to a stopped watch', async () => {
+    const o = await origin({ 'a.md': 'a' });
+    const first = (await tab(o)).connect();
+    const second = (await tab(o)).connect();
+    const { repoId } = await first.remote.openRepository('/repos/handbook');
+    await second.remote.openRepository('/repos/handbook');
+    const { watchId } = await second.remote.watchStart(repoId, { ignore: [] });
+    await first.remote.fsWriteFile(repoId, rel('a.md'), enc('first'));
+    await settle();
+    expect(second.events).toHaveLength(1);
+    await second.remote.watchStop(watchId);
+    first.rpc.close();
+    await settle();
+    await second.remote.fsWriteFile(repoId, rel('a.md'), enc('second'));
+    await settle();
+    expect(second.events).toHaveLength(1);
+  });
+
+  it('does not keep a writer lock for a repository that was closed and opened again while the lock was asked for', async () => {
+    const o = await origin({ 'a.md': 'a' });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const locks = o.locks;
+    const slowLocks: LockManagerLike = { request: async (name, options, callback) => (await gate, locks.request(name, options, callback)) };
+    const t = await tab({ ...o, locks: slowLocks });
+    const { remote } = t.connect();
+    const { repoId } = await remote.openRepository('/repos/handbook');
+    const write = remote.fsWriteFile(repoId, rel('a.md'), enc('x'));
+    await settle();
+    await remote.closeRepository(repoId);
+    await remote.openRepository('/repos/handbook');
+    release();
+    expect(await write.catch((e: { code: string }) => e.code)).toBe('NO_REPOSITORY');
+    // The lock the first request got was let go, so this tab (the new entry) can take it.
+    await remote.fsWriteFile(repoId, rel('a.md'), enc('y'));
+    expect(dec(await remote.fsReadFile(repoId, rel('a.md')))).toBe('y');
+  });
+
+  it('refuses malformed options with INVALID_ARGUMENT', async () => {
+    const o = await origin();
+    const { remote } = (await tab(o)).connect();
+    const { repoId } = await remote.openRepository('/repos/handbook');
+    const call = remote as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    await expect(call['watchStart']!(repoId, undefined)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(call['watchStart']!(repoId, { ignore: [1] })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(call['fsWalk']!(repoId, '', undefined)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(call['fsWalk']!(repoId, '', { cursor: 1 })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
 });

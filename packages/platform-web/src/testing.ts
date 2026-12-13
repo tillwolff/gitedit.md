@@ -18,6 +18,21 @@ const err = (name: string, message = name) => Object.assign(new Error(message), 
 let clock = 1_000;
 const tick = () => ++clock;
 
+/**
+ * Faults and pauses for tests, shared by every handle under one {@link MemDir} root (`root.opts.hooks`): `write` runs
+ * when a writable gets its bytes (throw to fail the write, await to let another call run in between), `move` before a
+ * file moves (throw to fail it).
+ */
+export interface MemHooks {
+  write?(name: string): void | Promise<void>;
+  move?(name: string, to: string): void | Promise<void>;
+}
+
+export interface MemOptions {
+  readonly move: boolean;
+  hooks?: MemHooks;
+}
+
 class MemFile implements OpfsFileHandle {
   readonly kind = 'file' as const;
   bytes = new Uint8Array();
@@ -25,7 +40,7 @@ class MemFile implements OpfsFileHandle {
   constructor(
     public name: string,
     public parent: MemDir,
-    readonly opts: { move: boolean },
+    readonly opts: MemOptions,
   ) {
     if (!opts.move) (this as { move?: unknown }).move = undefined;
   }
@@ -40,6 +55,7 @@ class MemFile implements OpfsFileHandle {
     return {
       write: async (d) => {
         if (!open) throw err('TypeError');
+        await this.opts.hooks?.write?.(this.name);
         pending = d.slice();
       },
       close: async () => {
@@ -55,6 +71,7 @@ class MemFile implements OpfsFileHandle {
   }
   async move(dir: OpfsDirectoryHandle, name: string): Promise<void> {
     const to = dir as MemDir;
+    await this.opts.hooks?.move?.(this.name, name);
     if (to.children.get(name)?.kind === 'directory') throw err('InvalidModificationError');
     this.parent.children.delete(this.name);
     this.name = name;
@@ -68,7 +85,7 @@ export class MemDir implements OpfsDirectoryHandle {
   readonly children = new Map<string, MemFile | MemDir>();
   constructor(
     readonly name = '',
-    readonly opts: { move: boolean } = { move: true },
+    readonly opts: MemOptions = { move: true },
   ) {}
   async getDirectoryHandle(name: string, o?: { create?: boolean }): Promise<MemDir> {
     if (name === '' || name === '.' || name === '..' || name.includes('/')) throw err('TypeError');
@@ -124,8 +141,10 @@ export function memoryLocks(): LockManagerLike {
       try {
         return await callback({ name });
       } finally {
-        held.delete(name);
-        queues.get(name)?.shift()?.();
+        // Hand the lock straight to the next in line, so an `ifAvailable` request in between does not get it too.
+        const next = queues.get(name)?.shift();
+        if (next) next();
+        else held.delete(name);
       }
     },
   };

@@ -18,6 +18,9 @@ will use.
   (Web Locks) and the others follow over BroadcastChannel. Outside the demo the tab starts it and checks that it
   answers (`data-repo-worker` on `<html>`), but the app does not use it yet. Git, creating and cloning repositories
   answer `NOT_IMPLEMENTED`; a git program, link checks and image downloads from other sites `UNSUPPORTED`.
+- Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
+  without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
+  close their repositories before they drop a connection.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
   website's "Try the demo" link (F48). `/demo/<name>` is kept for more demos and opens the default one for now.
 - Not deployed yet: the Railway service and the web deploy jobs come with the web plan's "Ship" phase.
