@@ -82,7 +82,9 @@ experimental, Chromium only.
 | A TLS-intercepting proxy is detected | The live spike run in a sandbox whose egress re-signs TLS with its own CA | Refused (`UnknownIssuer`), as intended |
 | Flow control | 8 MB through a 64 KB window; a connection over its byte cap | Complete and correct; the capped connection ends with `limit-exceeded` |
 | Relay hardening | Unit and integration tests: hosts, ports, private and mapped addresses, origin, rate limits, denied client builds | All refused as specified |
-| github.com, badssl.com, device flow | `pnpm --filter @gitedit/relay spike:live` on the maintainer's Windows PC | _Pending: run on the maintainer's PC before this record is accepted_ |
+| github.com | `pnpm --filter @gitedit/relay spike:live` on the maintainer's Windows 11 PC (Node 24) | Depth-1 clone of tillwolff/gitedit.md (1,652 files) in 2.0 s, peak memory 220 MB; TLS 1.3, `TLS13_AES_128_GCM_SHA256`, X25519, ALPN `http/1.1` |
+| badssl.com | The same run | expired, wrong-host, self-signed and untrusted-root refused; TLS 1.2 hosts work (ECDHE with P-256); revoked.badssl.com connects, as expected without revocation checks |
+| Device flow | The same run | `github.com/login/device/code` answers through the relay with a user code (completing a sign-in and push: see below) |
 
 Open after the spike, each in its own task: a 5,000-page repository and memory use (isomorphic-git holds whole packs
 in memory), browsers (Firefox and WebKit through Playwright), HTTP keep-alive (one TLS handshake per request today),
