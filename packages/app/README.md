@@ -123,8 +123,8 @@ Screen-level ownership (IDs from each board):
 - History: FR-GIT-08, FR-GIT-09
 - Graph, CommitDiff: FR-GIT-16, FR-GIT-17, FR-GIT-03, FR-GIT-04 (new branch), FR-DIFF-04 to FR-DIFF-06
 - MergeStart, Merge: FR-GIT-06 (compare URL only), FR-GIT-07, FR-GIT-14
-- Settings: REQUIREMENTS §12 (user layer), FR-UX-03, FR-EDIT-01, FR-EDIT-15, FR-TREE-03, FR-DIO-07, FR-REPO-03, FR-CHECK-11, FR-CHECK-13, FR-CHECK-14, FR-CHECK-15, FR-CHECK-19, FR-CHECK-23, FR-AI-09, FR-AI-11, FR-AI-14, FR-AI-28, FR-AI-29, FR-AI-33, FR-AI-36, FR-AI-39 (Settings › AI, AI activity)
-- AI (D-34, D-42; `src/services/ai/`, `src/ai/`): FR-AI-09 to FR-AI-27, FR-AI-29 to FR-AI-41, FR-AI-44 — the AI service (several providers at once with their keys, accounts and model lists; chat, history, context chips, Ask/Edit, rewrite, commit message, activity log, MCP serving and approvals) over the shared tools of `@gitedit/ai`, the tool host over the services, the chat panel (page and diagram editor; its width divider, the model picker with provider marks, Ask/Edit), the Agent entry points and selection popover, AI marks and purple unsaved dots, the MCP approval dialog and status bar entry, Suggest on Changes
+- Settings: REQUIREMENTS §12 (user layer), FR-UX-03, FR-EDIT-01, FR-EDIT-15, FR-TREE-03, FR-DIO-07, FR-REPO-03, FR-CHECK-11, FR-CHECK-13, FR-CHECK-14, FR-CHECK-15, FR-CHECK-19, FR-CHECK-23, FR-AI-09, FR-AI-11, FR-AI-14, FR-AI-28, FR-AI-29, FR-AI-33, FR-AI-36, FR-AI-39, FR-AI-45 (Settings › AI, AI activity, Note AI help in commits)
+- AI (D-34, D-42; `src/services/ai/`, `src/ai/`): FR-AI-09 to FR-AI-27, FR-AI-29 to FR-AI-41, FR-AI-44, FR-AI-45 — the AI service (several providers at once with their keys, accounts and model lists; chat, history, context chips, Ask/Edit, rewrite, commit message, activity log, MCP serving and approvals) over the shared tools of `@gitedit/ai`, the tool host over the services, the chat panel (page and diagram editor; its width divider, the model picker with provider marks, Ask/Edit), the Agent entry points and selection popover, AI marks and purple unsaved dots, the MCP approval dialog and status bar entry, Suggest on Changes
 - Cross-cutting: FR-UX-03 (themes), NFR-05 (writing every edit, D-36; drafts of earlier versions), NFR-11 (a11y)
 
 ## TODO
@@ -410,6 +410,11 @@ Screen-level ownership (IDs from each board):
       `get_app_state` do not care about the mode; tests in `test/ai-context.test.ts`, `test/ai-mentions.test.ts`,
       `test/read-selection.test.ts`, `test/agent-selection.test.tsx`, `src/ai/ChatPanel.test.tsx`,
       `src/ai/AddToChatMenu.test.tsx`
+- [x] AI help noted in commits (FR-AI-45, D-59, F53): the commit form's "Add Assisted-by: GitEdit.md, Claude Code" when
+      the files it commits carry AI change marks (`commitAiNames`, every AI per file from `ChangeMarksEntry.ais`), checked as Settings › AI "Note AI help in commits"
+      (`ai.assistedBy`, on by default) says, and `withAssistedBy` adds one trailer per AI to the message
+      (`screens/changes/model.ts`); tests in `test/assisted-by.test.ts`, `test/commit-form.test.tsx`,
+      `test/settings-ai.test.tsx`, `test/ai-settings.test.ts`. No design board yet
 - [ ] AI: the AiChatBranch board (a request cancelled by a branch switch) has no gallery state; AiAskSelection and
       AiChatWorking are transient (no gallery link)
 - [x] AI: Agent on a selection in Source mode (F12): the editor's selection toolbar shows the app's Agent button alone
