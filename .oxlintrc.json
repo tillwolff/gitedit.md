@@ -27,7 +27,16 @@
     "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/control-has-associated-label": "warn"
   },
-  "ignorePatterns": ["**/dist/**", "**/dist-web/**", "**/release/**", "**/node_modules/**", "tools/fixture-repo/**", "**/test-results/**"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/dist-web/**",
+    "**/release/**",
+    "**/node_modules/**",
+    "tools/fixture-repo/**",
+    "**/test-results/**",
+    "packages/tls/wasm/**",
+    "packages/tls/rust/target/**"
+  ],
   "overrides": [
     {
       "files": [
@@ -44,7 +53,8 @@
         "packages/spell/src/**",
         "packages/checks/src/**",
         "packages/ai/src/**",
-        "packages/preview/src/**"
+        "packages/preview/src/**",
+        "packages/tls/src/**"
       ],
       "rules": {
         "no-restricted-imports": [

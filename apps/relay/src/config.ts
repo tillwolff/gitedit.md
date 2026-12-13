@@ -1,0 +1,42 @@
+import { DEFAULT_ALLOWED_HOSTS, type RelayOptions } from './relay';
+
+/**
+ * The relay's settings from environment variables (Docker, Railway, self-hosting):
+ * - `RELAY_ALLOWED_ORIGINS` (required): comma-separated page origins, such as `https://app.gitedit.md`.
+ * - `RELAY_ALLOWED_HOSTS`: git hosts; default github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org.
+ * - `RELAY_PRIVATE_HOSTS`: hosts that may resolve to private addresses (a company's own git server).
+ * - `RELAY_DENIED_CLIENTS`: client build prefixes to refuse (known TLS bugs).
+ * - `RELAY_TRUST_PROXY=1`: take the client address from `X-Forwarded-For` (behind Railway's proxy).
+ * - `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT`, `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS`.
+ */
+export function relayOptionsFromEnv(env: Readonly<Record<string, string | undefined>>): RelayOptions {
+  const list = (name: string): string[] | undefined => {
+    const value = env[name]?.trim();
+    if (value === undefined || value === '') return undefined;
+    return value
+      .split(',')
+      .map((v) => v.trim())
+      .filter((v) => v !== '');
+  };
+  const int = (name: string): number | undefined => {
+    const value = env[name]?.trim();
+    if (value === undefined || value === '') return undefined;
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`${name} must be a positive integer`);
+    return n;
+  };
+  const allowedOrigins = list('RELAY_ALLOWED_ORIGINS');
+  if (allowedOrigins === undefined) throw new Error('RELAY_ALLOWED_ORIGINS is required (the web app origins, comma-separated)');
+  return {
+    allowedOrigins,
+    allowedHosts: list('RELAY_ALLOWED_HOSTS') ?? DEFAULT_ALLOWED_HOSTS,
+    privateHosts: list('RELAY_PRIVATE_HOSTS') ?? [],
+    deniedClients: list('RELAY_DENIED_CLIENTS') ?? [],
+    trustProxy: env.RELAY_TRUST_PROXY === '1',
+    perMinute: int('RELAY_PER_MINUTE'),
+    perHour: int('RELAY_PER_HOUR'),
+    maxConcurrent: int('RELAY_MAX_CONCURRENT'),
+    maxBytes: int('RELAY_MAX_BYTES'),
+    maxDurationMs: int('RELAY_MAX_DURATION_MS'),
+  };
+}

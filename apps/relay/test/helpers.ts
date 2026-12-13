@@ -1,0 +1,196 @@
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createSecureContext } from 'node:tls';
+
+import { loadTls } from '@gitedit/tls';
+
+import { createRelay, type Relay, type RelayOptions } from '../src/relay';
+
+/** Test helpers: a local HTTPS git server (git http-backend) with test certificates, and a relay in front of it. */
+
+const FIXTURES = join(import.meta.dirname, 'fixtures', 'tls');
+export const TEST_CA = readFileSync(join(FIXTURES, 'ca.pem'), 'utf8');
+export const TEST_ORIGIN = 'https://app.gitedit.test';
+
+let wasmLoaded = false;
+export function loadTlsForTests(): void {
+  if (wasmLoaded) return;
+  void loadTls(readFileSync(join(import.meta.dirname, '..', '..', '..', 'packages', 'tls', 'wasm', 'gitedit_tls_bg.wasm')));
+  wasmLoaded = true;
+}
+
+const ENV = {
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+  GIT_AUTHOR_DATE: '2026-12-01T12:00:00Z',
+  GIT_COMMITTER_DATE: '2026-12-01T12:00:00Z',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+};
+
+export function git(cwd: string, args: string[]): string {
+  return execFileSync('git', args, { cwd, env: { ...process.env, ...ENV }, encoding: 'utf8' }).trim();
+}
+
+export interface TestGitServer {
+  readonly port: number;
+  /** The bare repositories' parent folder. */
+  readonly root: string;
+  close(): Promise<void>;
+}
+
+/** A bare repository `docs.git` with `pages` Markdown files (a deterministic history of two commits). */
+export function makeBareRepo(root: string, pages = 3): string {
+  const work = join(root, 'work');
+  mkdirSync(work, { recursive: true });
+  git(work, ['init', '-q', '-b', 'main']);
+  mkdirSync(join(work, 'docs'), { recursive: true });
+  for (let i = 0; i < pages; i++) writeFileSync(join(work, 'docs', `page-${i}.md`), `# Page ${i}\n\n${'Some text. '.repeat(20)}\n`);
+  git(work, ['add', '-A']);
+  git(work, ['commit', '-q', '-m', 'First pages']);
+  writeFileSync(join(work, 'README.md'), '# Docs\n');
+  git(work, ['add', '-A']);
+  git(work, ['commit', '-q', '-m', 'Readme']);
+  const bare = join(root, 'docs.git');
+  git(root, ['clone', '-q', '--bare', work, bare]);
+  git(bare, ['config', 'http.receivepack', 'true']);
+  rmSync(work, { recursive: true, force: true });
+  return bare;
+}
+
+const CERTS: Record<string, string> = {
+  'valid.test': 'valid',
+  'git.test': 'valid',
+  'expired.test': 'expired',
+  'wronghost.test': 'wronghost',
+  'selfsigned.test': 'selfsigned',
+};
+
+function context(stem: string) {
+  return createSecureContext({ cert: readFileSync(join(FIXTURES, `${stem}.pem`)), key: readFileSync(join(FIXTURES, `${stem}.key`)) });
+}
+
+/**
+ * An HTTPS server on 127.0.0.1 that serves git's smart HTTP through `git http-backend` (CGI) for every repository
+ * under `root`, with the test certificate matching the requested name (SNI). `/big?bytes=n` answers n bytes (flow
+ * control tests).
+ */
+export async function startGitServer(root: string): Promise<TestGitServer> {
+  const contexts = Object.fromEntries(Object.entries(CERTS).map(([host, stem]) => [host, context(stem)]));
+  const server: HttpsServer = createHttpsServer(
+    {
+      cert: readFileSync(join(FIXTURES, 'valid.pem')),
+      key: readFileSync(join(FIXTURES, 'valid.key')),
+      SNICallback: (servername, cb) => cb(null, contexts[servername] ?? contexts['valid.test']),
+    },
+    (req, res) => {
+      const url = new URL(req.url ?? '/', 'https://git.test');
+      if (url.pathname === '/big') {
+        const bytes = Number(url.searchParams.get('bytes') ?? '0');
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(bytes) });
+        const chunk = Buffer.alloc(64 * 1024, 7);
+        let left = bytes;
+        const write = (): void => {
+          while (left > 0) {
+            const part = chunk.subarray(0, Math.min(left, chunk.length));
+            left -= part.length;
+            if (!res.write(part)) return void res.once('drain', write);
+          }
+          res.end();
+        };
+        write();
+        return;
+      }
+      if (url.pathname === '/echo-json') {
+        let body = '';
+        req.on('data', (c: Buffer) => (body += c.toString('utf8')));
+        req.on('end', () => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ method: req.method, body, ua: req.headers['user-agent'] }));
+        });
+        return;
+      }
+      const child = spawn('git', ['http-backend'], {
+        env: {
+          ...process.env,
+          ...ENV,
+          GIT_PROJECT_ROOT: root,
+          GIT_HTTP_EXPORT_ALL: '1',
+          PATH_INFO: decodeURIComponent(url.pathname),
+          QUERY_STRING: url.search.slice(1),
+          REQUEST_METHOD: req.method ?? 'GET',
+          CONTENT_TYPE: req.headers['content-type'] ?? '',
+          GIT_PROTOCOL: String(req.headers['git-protocol'] ?? ''),
+          REMOTE_USER: 'test',
+          REMOTE_ADDR: '127.0.0.1',
+        },
+      });
+      req.pipe(child.stdin);
+      let head = Buffer.alloc(0);
+      let headDone = false;
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (headDone) return void res.write(chunk);
+        head = Buffer.concat([head, chunk]);
+        const end = head.indexOf('\r\n\r\n');
+        if (end < 0) return;
+        headDone = true;
+        let status = 200;
+        const headers: Record<string, string> = {};
+        for (const line of head.subarray(0, end).toString('latin1').split('\r\n')) {
+          const colon = line.indexOf(':');
+          const name = line.slice(0, colon).trim().toLowerCase();
+          const value = line.slice(colon + 1).trim();
+          if (name === 'status') status = Number(value.split(' ')[0]);
+          else headers[name] = value;
+        }
+        res.writeHead(status, headers);
+        res.write(head.subarray(end + 4));
+      });
+      child.stdout.on('end', () => res.end());
+      child.on('error', () => res.destroy());
+    },
+  );
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as AddressInfo).port,
+    root,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+export interface TestRelay {
+  readonly relay: Relay;
+  readonly url: string;
+  close(): Promise<void>;
+}
+
+/** A relay on 127.0.0.1 that resolves every `.test` name to 127.0.0.1 and allows the git server's port. */
+export async function startRelay(gitPort: number, overrides: Partial<RelayOptions> = {}): Promise<TestRelay> {
+  const hosts = Object.keys(CERTS);
+  const relay = createRelay({
+    allowedHosts: hosts,
+    privateHosts: hosts,
+    allowedPorts: [gitPort],
+    allowedOrigins: [TEST_ORIGIN],
+    allowMissingOrigin: true,
+    lookup: (host) => Promise.resolve(host.endsWith('.test') ? ['127.0.0.1'] : []),
+    ...overrides,
+  });
+  await new Promise<void>((resolve) => relay.server.listen(0, '127.0.0.1', resolve));
+  const port = (relay.server.address() as AddressInfo).port;
+  return { relay, url: `ws://127.0.0.1:${port}`, close: () => relay.close() };
+}
+
+export function tempDir(prefix: string): string {
+  return mkdtempSync(join(tmpdir(), `gitedit-${prefix}-`));
+}

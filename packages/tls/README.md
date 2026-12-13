@@ -1,0 +1,51 @@
+# @gitedit/tls
+
+Git over HTTPS from the browser for GitEdit.md on the web (D-60). github.com's git endpoints send no CORS headers, so
+the web app reaches git hosts through our relay (`apps/relay`), which forwards bytes only. TLS runs here, in rustls
+compiled to WebAssembly, so the relay sees ciphertext: it can read neither documents nor tokens. **Status: spike
+(S-8): clone, push and certificate checks work against a local git server; the live check against github.com is in
+`apps/relay/spike`.**
+
+## Responsibilities
+
+| File | What it holds |
+| --- | --- |
+| `rust/` | The TLS client crate: rustls 0.23 with ring and webpki-roots (Mozilla's list), a synchronous `TlsClient` state machine (`push_ciphertext`, `take_plaintext`, `write_plaintext`, `take_ciphertext`), time from `Date.now()`, randomness from `crypto.getRandomValues()` |
+| `wasm/` | The committed build (wasm-bindgen, `--target web`): `gitedit_tls_bg.wasm` (697 KB, 292 KB gzipped) and its glue |
+| `scripts/build-wasm.mjs` | `pnpm --filter @gitedit/tls build:wasm` rebuilds `wasm/`; `check:wasm` rebuilds into a temporary folder and fails when the committed files differ |
+| `src/wasm.ts` | `loadTls(source)`: loads the WebAssembly module once (a URL in the browser, bytes in Node) |
+| `src/relay-protocol.ts` | The relay's wire protocol v1 (also imported by the relay as `@gitedit/tls/protocol`) |
+| `src/relay-socket.ts` | `connectRelay()`: the WebSocket client of the protocol, with flow control (acks towards the relay, `bufferedAmount` towards the host) and the relay's errors as `GitEditError`s |
+| `src/tls-stream.ts` | `connectTls()`: a TLS connection over a byte transport; certificate errors reject with `NETWORK`, `details.reason: 'tls-certificate'`, not retryable |
+| `src/http1.ts` | A strict, incremental HTTP/1.1 client (one request per connection): request serialization with header checks, response heads, `Content-Length`, chunked and close-delimited bodies |
+| `src/client.ts` | `createRelayHttp()`: requests with redirects inside the allowed hosts, a `fetch` for sign-in (the device flow), and `git`, isomorphic-git's `http` plugin |
+
+## Layering
+
+Domain package: depends only on `@gitedit/platform`; no DOM and no `node:*` (enforced by oxlint). It needs
+`WebSocket`, `TextEncoder` and WebAssembly, which browsers, workers and Node 22 provide. isomorphic-git is not a
+dependency: the plugin is structural.
+
+## Building the TLS client
+
+Only needed when `rust/` changes. Needs Rust (`rust/rust-toolchain.toml` pins 1.97.0 and the wasm32 target), clang
+(ring compiles a few C and assembly files for wasm32) and `cargo install wasm-bindgen-cli --version 0.2.130 --locked`.
+Then `pnpm --filter @gitedit/tls build:wasm` and commit `wasm/`. The build is byte-for-byte reproducible with the
+pinned toolchain.
+
+## Requirements
+
+FR-REPO-03 (sign-in and clone on the web), NFR-07 (tokens never leave the browser unencrypted), NFR-08 (no server
+reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
+
+## TODO
+
+- [x] rustls in WebAssembly, relay protocol, flow control, HTTP/1.1 client, isomorphic-git plugin, sign-in fetch
+- [x] Tests: HTTP parser properties (`test/http1.test.ts`); clone, push, bad certificates and flow control through the
+      relay (`apps/relay/test/relay.test.ts`)
+- [ ] Live spike on the maintainer's PC: github.com clone, device flow sign-in and push, badssl.com
+- [ ] Browsers: the same flow in Chromium, Firefox and WebKit (Playwright), memory on a 5,000-page repository
+- [ ] HTTP keep-alive (one TLS handshake per request today)
+- [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
+- [ ] Fuzz the HTTP/1.1 parser; an outside review of the TLS glue before the public relay opens
+- [ ] `check:wasm` in CI on a runner with Rust

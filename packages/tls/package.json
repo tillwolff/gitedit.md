@@ -1,0 +1,21 @@
+{
+  "name": "@gitedit/tls",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Git over HTTPS from the browser: rustls in WebAssembly through GitEdit.md's encrypted relay (D-60).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./protocol": "./src/relay-protocol.ts",
+    "./wasm/gitedit_tls_bg.wasm": "./wasm/gitedit_tls_bg.wasm"
+  },
+  "scripts": {
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "check:wasm": "node scripts/build-wasm.mjs --check",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gitedit/platform": "workspace:*"
+  }
+}
