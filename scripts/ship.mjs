@@ -352,8 +352,9 @@ async function main() {
   if (state.dirty && values['allow-dirty'])
     console.log('[ship] warning: the working tree has uncommitted changes; they are deployed as they are and nothing is tagged.');
   // Installed apps refuse an update that is not signed by the publisher (D-52, T34).
-  if (built) for (const text of await installerSignatureProblems(built.installers)) problems.push(`${text} ${SIGN_FIRST}`);
-  else if (process.platform === 'win32') problems.push(`Without --from, pnpm ship would publish the Windows installer it builds unsigned. ${SIGN_FIRST}`);
+  const unsignedProblems = built ? await installerSignatureProblems(built.installers) : [];
+  if (!built && process.platform === 'win32') unsignedProblems.push('Without --from, pnpm ship would publish the Windows installer it builds unsigned.');
+  if (unsignedProblems.length > 0) problems.push(...unsignedProblems.slice(0, -1), `${unsignedProblems.at(-1)} ${SIGN_FIRST}`);
   for (const text of problems) console.log(`[ship] ${dryRun ? 'warning' : 'error'}: ${text}`);
   if (problems.length > 0 && !dryRun) fail(problems.length === 1 ? problems[0] : 'See the errors above.');
 
