@@ -17,7 +17,8 @@ const BENCH_FILES = '**/*bench.test.ts';
  * build: format:check (oxfmt), typecheck (tsc per package), lint (oxlint with the layering rules), test (every Vitest
  * project but the timed benchmarks), bench (the timed benchmarks, `*bench.test.ts`, one file at a time), e2e (builds the
  * desktop app, then Playwright web + electron), the package-level Playwright suites of @gitedit/ui and @gitedit/editor,
- * and e2e:website (the website's smoke test and axe check, apps/e2e/website.config.ts).
+ * e2e:website (the website's smoke test and axe check, apps/e2e/website.config.ts) and e2e:webapp (the web app's smoke test
+ * under its CSP, apps/e2e/webapp.config.ts).
  *
  * A suite is one or more steps, each a pnpm command. By default (no `--serial`) the steps run in three phases, the steps
  * of a phase at the same time on one machine (see {@link planPhases}):
@@ -47,6 +48,7 @@ export const SUITES = [
   { name: 'e2e:ui', steps: [{ phase: 'tests', lane: 'pages', args: ['--filter', '@gitedit/ui', 'e2e'], workers: 'pages', ports: ['GITEDIT_WEB_PORT'] }] },
   { name: 'e2e:editor', steps: [{ phase: 'timed', lane: 'timed', args: ['--filter', '@gitedit/editor', 'e2e'], ports: ['EDITOR_DEV_PORT'] }] },
   { name: 'e2e:website', steps: [{ phase: 'tests', lane: 'pages', args: ['e2e:website'], workers: 'pages' }] },
+  { name: 'e2e:webapp', steps: [{ phase: 'tests', lane: 'pages', args: ['e2e:webapp'], workers: 'pages' }] },
 ];
 
 export const PHASES = ['checks', 'tests', 'timed'];

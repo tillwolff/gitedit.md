@@ -27,6 +27,7 @@ no build step between packages.
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Desktop app: renderer Vite dev server on **http://127.0.0.1:5318** + Electron. Renderer hot-reloads; restart for main/preload/host changes. |
+| `pnpm dev:webapp` | The web app (`apps/web`) on **http://127.0.0.1:5320**, for now on the mock services: `/demo` opens the sample repository. No CSP and no service worker in dev; `pnpm --filter @gitedit/web preview` serves the build with them. |
 | `pnpm dev:website` | The landing page (`apps/website`) on **http://127.0.0.1:5319**. Docker image: see `apps/website/README.md`. |
 | `node tools/website-screenshots.mjs` | Regenerates the landing page's screenshots (`apps/website/public/screenshots/`) from the running `pnpm dev:web`, light and dark. See `apps/website/README.md` "Screenshots". |
 | `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |
@@ -40,8 +41,9 @@ no build step between packages.
 | `pnpm e2e` | builds the desktop app, then Playwright: `web` (dev:web) and `electron` (the built app; see `apps/e2e/README.md`) |
 | `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
 | `pnpm e2e:website` | the website's smoke test and axe check (WCAG 2.2 AA): builds `apps/website` and serves it with nginx.conf's security headers |
+| `pnpm e2e:webapp` | the web app's smoke test: builds `apps/web` and serves it with nginx.conf's security headers (Welcome, `/demo`, offline after one visit, Trusted Types enforced) |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
-| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor` and the website; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor`, the website and the web app; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
 | `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
@@ -91,6 +93,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
+| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services until the repo worker lands | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
 | `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |

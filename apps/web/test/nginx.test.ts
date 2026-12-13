@@ -1,0 +1,45 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
+import { NGINX_CONF_PATH, nginxSecurityHeaders } from '../vite.config';
+
+const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
+const headers = new Map(nginxSecurityHeaders(conf));
+const csp = new Map(
+  (headers.get('Content-Security-Policy') ?? '')
+    .split(';')
+    .map((d) => d.trim().split(/\s+/))
+    .map(([name, ...values]) => [name!, values]),
+);
+
+describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
+  it('enforces Trusted Types with the policies the app creates, as on desktop', () => {
+    expect(csp.get('require-trusted-types-for')).toEqual(["'script'"]);
+    expect(csp.get('trusted-types')).toEqual([...TRUSTED_TYPES_POLICIES]);
+  });
+
+  it('runs only its own scripts: no eval, no inline scripts', () => {
+    expect(csp.get('script-src')).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    for (const values of csp.values()) expect(values).not.toContain("'unsafe-eval'");
+    expect(csp.get('object-src')).toEqual(["'none'"]);
+    expect(csp.get('base-uri')).toEqual(["'none'"]);
+    expect(csp.get('frame-ancestors')).toEqual(["'none'"]);
+  });
+
+  it('connects only to its own origin and frames nothing yet', () => {
+    expect(csp.get('connect-src')).toEqual(["'self'"]);
+    expect(csp.get('frame-src')).toEqual(["'none'"]);
+  });
+
+  it('sends the other security headers on every answer', () => {
+    for (const name of ['Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Cross-Origin-Opener-Policy'])
+      expect(headers.has(name)).toBe(true);
+    // add_header in a location would replace the server's headers there (nginx inheritance).
+    expect(conf.slice(conf.search(/^\s*location\b/m))).not.toMatch(/add_header/);
+  });
+
+  it('serves the app for every path but missing built files', () => {
+    expect(conf).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;/);
+    expect(conf).toMatch(/location \/ \{\s*try_files \$uri \/index\.html;/);
+  });
+});

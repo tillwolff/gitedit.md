@@ -53,6 +53,12 @@ checks the built site under nginx.conf's CSP, with axe (`@axe-core/playwright`, 
 phone width, its fonts, links, download buttons and the pages without JavaScript; see the website README's
 "Smoke test". It builds the site afresh and serves it on a free port (`GITEDIT_WEBSITE_PORT` sets one) and is not part of `pnpm e2e`.
 
+The web app (`apps/web`) has its own config too, `webapp.config.ts` (`pnpm e2e:webapp`): `tests/webapp/smoke.spec.ts`
+builds the app and serves it with `vite preview` and nginx.conf's security headers, then checks Welcome and `/demo`
+with no CSP violation, that Trusted Types are enforced, that the app opens offline after one visit (service worker)
+and the manifest. Like the website's, it builds afresh on a free port (`GITEDIT_WEBAPP_TEST_PORT` sets one) and is not
+part of `pnpm e2e`.
+
 The Playwright config (`playwright.config.ts`) starts dev:web automatically for the `web` project
 (`reuseExistingServer: true`, so a running `pnpm dev:web` is reused; `GITEDIT_WEB_PORT` picks another port than 5317,
 for example to run beside another session's server). The `electron` project needs a build and runs at
@@ -75,6 +81,7 @@ pnpm e2e            # builds the desktop app, then runs the web and electron pro
 pnpm e2e:web        # web project only
 pnpm e2e:electron   # builds the desktop app, then the Electron suites
 pnpm e2e:website    # builds the website, then its smoke test and axe check (website.config.ts)
+pnpm e2e:webapp     # builds the web app, then its smoke test under its CSP (webapp.config.ts)
 GITEDIT_LIVE_ANTHROPIC_API_KEY=… pnpm --filter @gitedit/e2e exec playwright test --project=live-ai   # after a desktop build
 ```
 
