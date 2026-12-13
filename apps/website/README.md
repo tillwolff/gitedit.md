@@ -3,14 +3,15 @@
 The GitEdit.md landing page: what the product is and why (writing docs should be fun, docs matter more in the age of AI,
 one shared git history for all pages), screenshots of the app, the AI features on their own page (`/ai`: the agent,
 your own AI tools over MCP, your own key, and what is next for AI), what is coming soon (extensions and a marketplace),
-the desktop downloads, the link to the web app and the release notes. The app is free to
+the desktop downloads, the link to the web app and its demo, and the release notes. The app is free to
 use and open source (AGPL-3.0, D-46): every footer links the source code, and the download section names the licence. Static pages (HTML, CSS and a small TypeScript module) built with Vite and shipped as a Docker image (D-22), plus the
 `/download/<platform>[/<version>]` redirects into the Railway bucket that holds the installers of every version
 (D-25, D-31). Deployed together with the installers by `pnpm ship` from a maintainer's machine (D-26). **Status: page,
 OS detection, bundled Geist fonts, Playwright smoke test and axe check, Docker image, download redirects, Railway IaC and `pnpm ship` done; live at
 https://website-production-1a7d.up.railway.app (no custom domain yet) with the Windows installer of every version
 published; macOS and Linux show "Coming soon" until they are shipped from those systems; the web app is shown as
-"coming soon" until `VITE_WEB_APP_URL` is set.**
+"coming soon" until `VITE_WEB_APP_URL` is set, and the demo is left out until `VITE_WEB_DEMO_URL` is set (see "Web app
+and demo").**
 
 ## Rules
 
@@ -51,7 +52,7 @@ published; macOS and Linux show "Coming soon" until they are shipped from those 
 | `ai.html` | `/ai`: the AI features (agent, change marks and control, Agent on a selection and Suggest, diagrams, your AI tools over MCP with their setup, provider and privacy, Next for AI); linked from every header between One history and Coming soon |
 | `imprint.html`, `privacy.html` | `/imprint` (media owner and contact under section 25 of the Austrian Media Act, liability, trademarks and copyright) and `/privacy` (GDPR privacy policy for the website, the downloads, the app and email); linked from every footer (see "Legal") |
 | `code-signing-policy.html` | `/code-signing-policy`: the Windows code signing policy (D-52): who signs (the Certum certificate and the publisher name Windows shows), what is signed, how a release is signed and checked, team and roles, a privacy summary and how to report a problem; linked from every footer and the download section. Keep the privacy summary in sync with `/privacy` |
-| `index.html` | the page: hero, why now, write, one history, review, AI (links `/ai`), coming soon, more, download; `%GITEDIT_*%` placeholders (`%GITEDIT_AVAILABILITY%` is "Windows now, macOS and Linux soon"), the `web-app:available` / `web-app:unavailable` blocks and the download items are filled at build time |
+| `index.html` | the page: hero, why now, write, one history, review, AI (links `/ai`), coming soon, more, download; `%GITEDIT_*%` placeholders (`%GITEDIT_AVAILABILITY%` is "Windows now, macOS and Linux soon"), the `web-demo:available` / `web-demo:unavailable` and `web-app:available` / `web-app:unavailable` blocks and the download items are filled at build time |
 | `release-notes.html` | `/release-notes`; the `<!-- release-notes -->` mark is replaced at build time with the versions from `docs/RELEASE_NOTES.md` (D-29), each with its downloads (D-31) |
 | `src/styles.css` | all styles (token subset, layout, components) |
 | `src/main.ts` | progressive enhancement on every page: reads `navigator.userAgentData` / the UA string, points the download buttons at the matching build and highlights it in the list |
@@ -193,12 +194,38 @@ commit moves into the version (D-29, CLAUDE.md "Release notes"). `## Next` is no
   (`try_files $uri $uri.html`); Vite's dev and preview servers do the same.
 - `test/release-notes.test.ts` also checks that the file has a section for the version in `apps/desktop/package.json`.
 
+## Web app and demo
+
+The web app (F1, `apps/web`) runs on its own origin, planned as https://app.gitedit.md/ (the beta on another one). The
+website links it in two ways, each turned on by its own build-time variable so either can go live first:
+
+- **Open the web version** (T22, `VITE_WEB_APP_URL`): the hero's second button and a line under the download list.
+  Without it both say "Web version coming soon", and the "Desktop and web" item says the web app is coming.
+- **The demo** (F48, `VITE_WEB_DEMO_URL`, such as `https://app.gitedit.md/demo`): the web app opens with a demo
+  repository it brings along, kept in the browser's storage, with no sign-in, nothing to install and no network
+  needed. With it the hero's second button becomes "Try it in your browser" (the web app is still linked under the
+  download list), and the download section adds "Try the demo in your browser". Without it the page does not mention
+  the demo. The web app serves `/demo` as a path (its SPA fallback), and `/demo/<name>` is reserved for more demo
+  repositories.
+
+`index.html` marks the parts with `<!-- web-demo:… -->` and `<!-- web-app:… -->` blocks; `renderIndexHtml()` keeps the
+web-demo blocks first, since the hero's web-app blocks sit inside `web-demo:unavailable`. The release workflows pass
+the repository variables `WEB_APP_URL` and `WEB_DEMO_URL` to the website build ([docs/RELEASING.md](../../docs/RELEASING.md)
+"Repository setup"), so the next beta or release after setting them deploys the links. To try it locally against the
+web app's dev server (`pnpm dev:webapp`, http://127.0.0.1:5320), put both in `apps/website/.env.local`:
+
+```sh
+VITE_WEB_APP_URL=http://127.0.0.1:5320/
+VITE_WEB_DEMO_URL=http://127.0.0.1:5320/demo
+```
+
 ## Configuration (build time)
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `VITE_DOWNLOAD_BASE_URL` | `/download/` | base of the download links (ends with `/`; `<platform>` or `<platform>/<version>` is appended) |
 | `VITE_WEB_APP_URL` | empty | the web app; empty shows "Web version coming soon" instead of a link |
+| `VITE_WEB_DEMO_URL` | empty | the web app's demo with a demo repository (F48); empty leaves the demo off the page |
 | `VITE_DOWNLOADS` | not set | the bucket manifest (JSON, see "Downloads"; set by `pnpm ship`); not set links every platform without versions and the release notes without downloads |
 | `VITE_BETA_DOWNLOADS` | not set | the beta's manifest (same shape, `x.y.z-beta.n` versions, see "Beta"; set by `pnpm ship`); not set offers every platform as a beta without versions, an empty manifest leaves the Beta box out |
 
@@ -243,7 +270,7 @@ pnpm --filter @gitedit/website preview    # serve dist/ on http://127.0.0.1:5319
 pnpm --filter @gitedit/website typecheck
 pnpm vitest run --project website
 pnpm e2e:website                          # Playwright smoke test and axe check of the built site (see "Smoke test")
-VITE_WEB_APP_URL=https://app.example.org pnpm --filter @gitedit/website build
+VITE_WEB_APP_URL=https://app.example.org/ VITE_WEB_DEMO_URL=https://app.example.org/demo pnpm --filter @gitedit/website build
 ```
 
 ## Docker
@@ -373,7 +400,9 @@ Minimal SEO, kept static so the site loads nothing from other servers:
 - [ ] Custom domain (in `domains` in `railway.ts`)
 - [ ] Ship the macOS and Linux builds (from a Mac and a Linux machine or VM)
 - [x] Bundle Geist and Geist Mono (`@fontsource-variable/geist`, `geist-mono`; `font-src 'self'`)
-- [ ] Set `VITE_WEB_APP_URL` once `apps/web` is deployed
+- [x] Web app link and demo (T22, F48): `VITE_WEB_APP_URL` and `VITE_WEB_DEMO_URL`, passed by the release workflows
+      from the repository variables `WEB_APP_URL` and `WEB_DEMO_URL`
+- [ ] Set the repository variables `WEB_APP_URL` and `WEB_DEMO_URL` once `apps/web` and its `/demo` are deployed
 - [x] Playwright smoke test and axe check (NFR-11): `pnpm e2e:website`, in `pnpm test:all`
 - [x] `404.html` served by nginx for unknown paths
 - [x] Release notes page built from `docs/RELEASE_NOTES.md` (D-29)

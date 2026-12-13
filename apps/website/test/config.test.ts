@@ -29,17 +29,19 @@ describe('resolveSiteConfig', () => {
   it('defaults to the nginx download route and no web app', () => {
     expect(resolveSiteConfig({})).toEqual(DEFAULT_SITE_CONFIG);
     expect(DEFAULT_SITE_CONFIG.downloadBaseUrl).toBe('/download/');
-    expect(resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '', VITE_WEB_APP_URL: '' })).toEqual(DEFAULT_SITE_CONFIG);
+    expect(resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '', VITE_WEB_APP_URL: '', VITE_WEB_DEMO_URL: ' ' })).toEqual(DEFAULT_SITE_CONFIG);
   });
 
   it('takes absolute http(s) URLs and root-relative paths', () => {
     const config = resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: 'https://downloads.example.org/gitedit/', VITE_WEB_APP_URL: '/app/' });
     expect(config.downloadBaseUrl).toBe('https://downloads.example.org/gitedit/');
     expect(config.webAppUrl).toBe('/app/');
+    expect(resolveSiteConfig({ VITE_WEB_DEMO_URL: 'https://app.example.org/demo' }).webDemoUrl).toBe('https://app.example.org/demo');
   });
 
   it('rejects other schemes and protocol-relative URLs', () => {
     expect(() => resolveSiteConfig({ VITE_WEB_APP_URL: 'javascript:alert(1)' })).toThrow(/VITE_WEB_APP_URL/);
+    expect(() => resolveSiteConfig({ VITE_WEB_DEMO_URL: 'data:text/html,x' })).toThrow(/VITE_WEB_DEMO_URL/);
     expect(() => resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '//evil.example/' })).toThrow(/VITE_DOWNLOAD_BASE_URL/);
   });
 
@@ -171,6 +173,31 @@ describe('renderIndexHtml', () => {
     expect(html).toContain('Coming soon: the same app in your browser');
     expect(html).not.toContain('Open the web version');
     expect(html).not.toContain('web-app:');
+  });
+
+  it('offers the demo in the hero and the download section when it is configured (F48)', () => {
+    const demo = 'https://app.example.org/demo';
+    const hero = (config: Parameters<typeof renderIndexHtml>[1]) => renderIndexHtml(indexHtml, config).match(/<div class="actions">[\s\S]*?<\/div>/)?.[0] ?? '';
+    for (const webAppUrl of ['', 'https://app.example.org/']) {
+      const config = { ...DEFAULT_SITE_CONFIG, webAppUrl, webDemoUrl: demo };
+      const html = renderIndexHtml(indexHtml, config);
+      expect(hero(config)).toContain(`<a class="button button--secondary" href="${demo}">Try it in your browser</a>`);
+      expect(hero(config)).not.toMatch(/web version/i);
+      expect(html).toContain(`<a href="${demo}">Try the demo in your browser</a>`);
+      expect(html).not.toMatch(/web-(demo|app):/);
+    }
+    // The download section still links the web app next to the demo.
+    expect(renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl: 'https://app.example.org/', webDemoUrl: demo })).toContain(
+      '<a href="https://app.example.org/">Open the web version</a>',
+    );
+  });
+
+  it('leaves the demo out when it is not configured', () => {
+    for (const webAppUrl of ['', 'https://app.example.org/']) {
+      const html = renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl });
+      expect(html).not.toContain('demo');
+      expect(html).not.toMatch(/web-(demo|app):/);
+    }
   });
 
   it('says which systems the app is available for in the hero', () => {

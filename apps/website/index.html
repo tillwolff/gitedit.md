@@ -77,12 +77,17 @@
             </svg>
             <span data-primary-label>Download the desktop app</span>
           </a>
+          <!-- web-demo:available -->
+          <a class="button button--secondary" href="%GITEDIT_WEB_DEMO_URL%">Try it in your browser</a>
+          <!-- /web-demo:available -->
+          <!-- web-demo:unavailable -->
           <!-- web-app:available -->
           <a class="button button--secondary" href="%GITEDIT_WEB_APP_URL%">Open the web version</a>
           <!-- /web-app:available -->
           <!-- web-app:unavailable -->
           <span class="button button--secondary button--unavailable">Web version coming soon</span>
           <!-- /web-app:unavailable -->
+          <!-- /web-demo:unavailable -->
         </div>
         <p class="hint" data-primary-hint>Free for Windows, macOS and Linux.</p>
         <figure class="hero__shot">
@@ -815,6 +820,14 @@
                 ><span>Coming soon: the same app in your browser, nothing to install.</span>
               </p>
               <!-- /web-app:unavailable -->
+              <!-- web-demo:available -->
+              <p class="download__web">
+                <span
+                  >Just looking? <a href="%GITEDIT_WEB_DEMO_URL%">Try the demo in your browser</a>: it opens a sample repository with no sign-in, and your
+                  changes stay in your browser.</span
+                >
+              </p>
+              <!-- /web-demo:available -->
             </div>
           </div>
         </div>
