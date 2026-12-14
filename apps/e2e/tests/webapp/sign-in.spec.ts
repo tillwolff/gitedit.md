@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { watchProblems } from './problems';
 import { APPROVE_DEVICE_PATH, FAKE_USER_CODE } from './git-host.setup';
 

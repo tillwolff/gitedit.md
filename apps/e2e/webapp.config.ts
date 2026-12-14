@@ -24,6 +24,8 @@ const OUT_DIR = fileURLToPath(new URL('./out/webapp', import.meta.url));
 // The local git host and relay the git tests open repositories through (`tests/webapp/git-host.setup.ts`).
 process.env['GITEDIT_WEBAPP_GIT_PORT'] ??= String(await freePort());
 process.env['GITEDIT_WEBAPP_RELAY_PORT'] ??= String(await freePort());
+// Two more origins for the app, behind a proxy that can go offline (`tests/webapp/fixtures.ts`, WebKit only); the relay accepts them.
+process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ??= `${await freePort()},${await freePort()}`;
 const RELAY_URL = `ws://127.0.0.1:${process.env['GITEDIT_WEBAPP_RELAY_PORT']}`;
 const TEST_CA = readFileSync(fileURLToPath(new URL('../relay/test/fixtures/tls/ca.pem', import.meta.url)), 'utf8');
 

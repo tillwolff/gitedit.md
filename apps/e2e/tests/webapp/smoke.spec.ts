@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -50,9 +50,11 @@ test('/demo/<name> falls back to the demo it has, and a link into the demo keeps
   problems.check();
 });
 
-test('the app opens offline after one visit (service worker)', async ({ page, context, browserName }) => {
+test('the app opens offline after one visit (service worker)', async ({ page, appNetwork, browserName }) => {
   const problems = watchProblems(page);
-  await page.goto('/demo');
+  // The origin `appNetwork` can switch off (the configured one, except in WebKit: fixtures.ts).
+  const at = (path: string) => new URL(path, appNetwork.origin).href;
+  await page.goto(at('/demo'));
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-service-worker', 'registered');
   // Installed and controlling this page (clients.claim), with the shell cached.
@@ -60,18 +62,28 @@ test('the app opens offline after one visit (service worker)', async ({ page, co
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
   });
-  await context.setOffline(true);
+  await appNetwork.setOffline(true);
   try {
     // Answered by the worker (from its cache: the network is off), not by the browser's own cache. Only Chromium tells
     // Playwright which answers came from a service worker.
-    const answer = await page.goto('/');
+    const answer = await page.goto(at('/'));
     if (browserName === 'chromium') expect(answer?.fromServiceWorker()).toBe(true);
     await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
-    expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-    await page.goto('/demo');
+    // Really offline: what no cache holds does not load. (Chromium and Firefox also tell the page so; WebKit's test
+    // takes the server away instead, fixtures.ts.)
+    expect(
+      await page.evaluate(() =>
+        fetch('/not-cached', { cache: 'no-store' }).then(
+          () => 'answered',
+          () => 'failed',
+        ),
+      ),
+    ).toBe('failed');
+    if (browserName !== 'webkit') expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+    await page.goto(at('/demo'));
     await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
   } finally {
-    await context.setOffline(false);
+    await appNetwork.setOffline(false);
   }
   problems.check();
 });
