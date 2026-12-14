@@ -214,6 +214,7 @@ export async function fetchPack(o: FetchPackOptions): Promise<Uint8Array> {
   // Stops the response as soon as the pack is too large, so the rest is not downloaded.
   const stop = new AbortController();
   const onAbort = () => stop.abort(o.signal?.reason);
+  if (o.signal?.aborted) throw new GitEditError('CANCELLED', 'The download was stopped.');
   o.signal?.addEventListener('abort', onAbort, { once: true });
   try {
     const body = await command({ ...o, signal: stop.signal }, 'fetch', args);

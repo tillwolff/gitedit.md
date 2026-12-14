@@ -57,8 +57,9 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     );
   });
 
-  it('serves the app for every path but missing built files', () => {
+  it("serves the app for every path but missing built files and repository assets (those are the service worker's)", () => {
     expect(conf).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;/);
+    expect(conf).toMatch(/location \^~ \/repo-asset\/ \{\s*return 404;/);
     expect(conf).toMatch(/location \/ \{\s*try_files \$uri \/index\.html;/);
   });
 });

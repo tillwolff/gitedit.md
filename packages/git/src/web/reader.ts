@@ -142,9 +142,23 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   }
 
   /** A ref name, oid or abbreviation (without `~`/`^` suffixes) to an object id. */
+  async function hasObject(oid: string): Promise<boolean> {
+    try {
+      await iso.readObject({ ...base, oid, format: 'deflated' });
+      return true;
+    } catch (e) {
+      if (isNotFound(e)) return false;
+      throw e;
+    }
+  }
+
   async function resolveName(name: string): Promise<string> {
     if (name === '' || name === '@') name = 'HEAD';
-    if (/^[0-9a-f]{40}$/i.test(name)) return name.toLowerCase();
+    if (/^[0-9a-f]{40}$/i.test(name)) {
+      // Only an object this repository has: a commit of a branch that was not downloaded is unknown here, as for git.
+      if (await hasObject(name.toLowerCase())) return name.toLowerCase();
+      throw new GitEditError('INVALID_REF', `"${name}" is not a branch, tag or commit in this repository.`, { details: { rev: name } });
+    }
     try {
       return await iso.resolveRef({ ...base, ref: name });
     } catch (e) {
@@ -260,13 +274,14 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     return out;
   }
 
-  async function readBlobByOid(oid: string, signal?: AbortSignal): Promise<Uint8Array> {
+  /** A blob; missing, it is downloaded first when `fetch` (otherwise, or still missing: `NOT_FOUND`). */
+  async function readBlobByOid(oid: string, signal?: AbortSignal, fetch = true): Promise<Uint8Array> {
     try {
       return (await iso.readBlob({ ...base, oid })).blob;
     } catch (e) {
       if (!isNotFound(e)) throw e;
     }
-    if (o.fetchMissing) {
+    if (fetch && o.fetchMissing) {
       await o.fetchMissing([oid], signal);
       try {
         return (await iso.readBlob({ ...base, oid })).blob;
@@ -527,17 +542,11 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     },
     async readBlobs(oids, signal) {
       const missing: string[] = [];
-      for (const oid of oids) {
-        try {
-          await iso.readObject({ ...base, oid, format: 'deflated' });
-        } catch (e) {
-          if (isNotFound(e)) missing.push(oid);
-          else throw e;
-        }
-      }
+      for (const oid of oids) if (!(await hasObject(oid))) missing.push(oid);
+      // One download for all of them; what it could not get is NOT_FOUND (no second try per blob).
       if (missing.length > 0 && o.fetchMissing) await o.fetchMissing(missing, signal).catch(() => {});
       const out: [Oid, Uint8Array][] = [];
-      for (const oid of oids) out.push([oid, await readBlobByOid(oid, signal)]);
+      for (const oid of oids) out.push([oid, await readBlobByOid(oid, signal, false)]);
       return out;
     },
     log,

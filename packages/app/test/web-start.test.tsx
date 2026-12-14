@@ -47,6 +47,10 @@ describe('where the web app keeps a repository', () => {
     expect(webRepoFolder('https://github.com/')).toBeNull();
     expect(webRepoFolder('not an address')).toBeNull();
     expect(webRepoFolder(`https://github.com/acme/${'x'.repeat(400)}`)!.length).toBeLessThanOrEqual('/repos/'.length + 255);
+    // Two long addresses that differ only in the middle still get folders of their own.
+    const long = (middle: string) => webRepoFolder(`https://github.com/acme/${'a'.repeat(150)}${middle}${'z'.repeat(150)}`);
+    expect(long('one')).not.toBe(long('two'));
+    expect(webRepoHost(long('one')!)).toBe('github.com');
   });
 
   it('shows the git host of its folders', () => {

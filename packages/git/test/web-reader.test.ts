@@ -211,5 +211,22 @@ describe('createWebRepoReader on a sparse partial clone', () => {
     const { bytes } = await online.readBlob(old, page);
     expect(new TextDecoder().decode(bytes).trimEnd()).toBe(git(dir, ['show', `${old}:${page}`]));
     expect(await online.status()).toEqual([]);
+    // A commit id the repository does not have (a branch that was not downloaded) is unknown, as for git.
+    await expect(online.resolve('0123456789abcdef0123456789abcdef01234567')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // readBlobs downloads what is missing once; when that fails it does not try again per blob.
+    const older = history[history.length - 1]!.oid;
+    const blob = git(dir, ['rev-parse', `${older}:${page}`]);
+    let downloads = 0;
+    const failing = createWebRepoReader({
+      fs,
+      location: location(dir),
+      fetchMissing: async () => {
+        downloads++;
+        throw new Error('The relay is down.');
+      },
+    });
+    expect(blob).not.toBe(git(dir, ['rev-parse', `${old}:${page}`]));
+    await expect(failing.readBlobs([blob, blob])).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(downloads).toBe(1);
   });
 });

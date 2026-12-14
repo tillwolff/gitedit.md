@@ -31,8 +31,16 @@ export function webRepoFolder(url: string): string | null {
     decoded = parts;
   }
   const name = [u.host.toLowerCase(), ...decoded].map((p) => encodeURIComponent(p.normalize('NFC'))).join(SEPARATOR);
-  // OPFS names are at most 255 characters; a longer address keeps its host and the end of its path.
-  return `${WEB_REPOS_ROOT}/${name.length <= 255 ? name : `${name.slice(0, 120)}${SEPARATOR}${name.slice(-134)}`}`;
+  // OPFS names are at most 255 characters; a longer address keeps its host, a hash of the whole name (so two long
+  // addresses still never share a folder) and the end of its path.
+  return `${WEB_REPOS_ROOT}/${name.length <= 255 ? name : `${name.slice(0, 110)}${SEPARATOR}${fnv1a(name)}${SEPARATOR}${name.slice(-134)}`}`;
+}
+
+/** FNV-1a (32 bits) as 8 hex digits: a short, stable name for a long one. */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, '0');
 }
 
 /** The git host of a repository folder made by {@link webRepoFolder} (`github.com`), or `null` for any other path. */

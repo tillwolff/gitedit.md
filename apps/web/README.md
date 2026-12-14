@@ -25,7 +25,9 @@ the shared app's real services.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
-  BroadcastChannel. Git writes answer `READ_ONLY`; a git program, link checks and image downloads from other sites
+  BroadcastChannel. Git writes and, for now, the working tree's writes answer `READ_ONLY` (the worker's host is
+  `readOnly`); one tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
+  repository and starts over the next time. A git program, link checks and image downloads from other sites
   `UNSUPPORTED`.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
@@ -106,6 +108,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
       the start page and Open repository, real services over the repo worker, repository images)
 - [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
+- [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
+      they answer `READ_ONLY`
+- [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)
+- [ ] `Range` requests for repository video and audio in the service worker
 - [ ] The demo repository seeded into OPFS (the demo still runs on the mock)
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and

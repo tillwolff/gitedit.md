@@ -27,7 +27,7 @@ import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { decode } from '@gitedit/text';
 import { Cursors } from './cursors';
 import { cloneInto, cloneProgressText, cloneUrlOf, repositoryNameOf, WEB_GIT_CAPS, WEB_MAX_PACK_BYTES, WEB_READ_ONLY_REASON, type GitHttpFactory } from './git';
-import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
+import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
  * The repo worker's host (web plan: "Files"; IMPLEMENTATION 2.3 on the web): the {@link AppHostApi} the shared app
@@ -47,6 +47,12 @@ import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWo
  * - Only one tab writes a repository: the first write takes the repository's Web Lock (`requestWriterLock`) and keeps
  *   it while the repository is open here. When another tab holds it, writes fail with `LOCKED` (retryable), reads work.
  * - Paths inside `.git` are refused with `OUTSIDE_WORKSPACE` (only git may change it), as on the desktop.
+ * - With `readOnly` (the web app until phase 3) every write of the working tree fails with `READ_ONLY`.
+ *
+ * Cloning: one tab at a time clones into a folder (a Web Lock on its name; `LOCKED` in the others). A folder whose
+ * clone has not finished carries a marker (`.incomplete-clones/<name>` next to `repos/`): it is not a repository
+ * (`inspectFolder`, `openRepository`), and the next clone into it starts over, so a tab closed during a download never
+ * leaves a repository that cannot be downloaded again.
  * - OPFS has no watcher: the host reports its own writes to every watch on the repository (the workspace suppresses its
  *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
  *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
@@ -63,6 +69,11 @@ export interface RepoHostOptions {
   readonly http?: GitHttpFactory;
   /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
   readonly online?: () => boolean;
+  /**
+   * Refuse the working tree's writes (`fsWriteFile`, `fsMkdir`, `fsRename`, `fsRemove`) with `READ_ONLY`, as git's:
+   * repositories are read-only in the browser until editing comes (phase 3 of the web plan, D-60). Default: writable.
+   */
+  readonly readOnly?: boolean;
 }
 
 export interface RepoHost {
@@ -154,6 +165,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   let nextConn = 1;
   let disposed = false;
 
+  const readOnlyError = () => new GitEditError('READ_ONLY', WEB_READ_ONLY_REASON, { details: { reason: 'web-read-only' } });
+  /** The working tree's writes: `READ_ONLY` in a read-only host, otherwise the writer lock. */
+  async function requireWritable(entry: RepoEntry): Promise<void> {
+    if (o.readOnly) throw readOnlyError();
+    await requireWriter(entry);
+  }
+
   const lockedError = () =>
     new GitEditError('LOCKED', 'This repository is open for editing in another tab. Close it there, then try again.', { retryable: true });
 
@@ -225,6 +243,41 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     objectFormat: 'sha1',
   });
 
+  /** Marks a folder whose clone has not finished (`on`), or clears the mark. */
+  async function markIncomplete(name: string, on: boolean): Promise<void> {
+    const marks = await o.root.getDirectoryHandle(INCOMPLETE_DIR, { create: on }).catch(() => null);
+    if (!marks) return;
+    if (on) await marks.getFileHandle(name, { create: true });
+    else await marks.removeEntry(name).catch(() => {});
+  }
+
+  async function isIncomplete(name: string): Promise<boolean> {
+    try {
+      await (await o.root.getDirectoryHandle(INCOMPLETE_DIR)).getFileHandle(name);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Holds the clone lock of a folder until `release()`; `null` while another tab clones into it. */
+  async function cloneLock(name: string): Promise<{ release(): void } | null> {
+    const locks = o.locks ?? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+    // Without Web Locks the marker still keeps a half-done clone from being opened.
+    if (!locks) return { release: () => {} };
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    return new Promise((resolve, reject) => {
+      locks
+        .request(`gitedit:repo-clone:${name}`, { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+          if (!lock) return resolve(null);
+          resolve({ release });
+          await held;
+        })
+        .catch(reject);
+    });
+  }
+
   async function inspectFolder(absPath: string): Promise<HostFolderInspection> {
     const name = repoNameOf(absPath);
     const base: HostFolderInspection = {
@@ -236,7 +289,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       originUrl: null,
       hasRepoConfig: false,
     };
-    const dir = name === null ? null : await repoFolder(name);
+    const dir = name === null || (await isIncomplete(name)) ? null : await repoFolder(name);
     if (!dir || name === null) return base;
     const root = repoRootPath(name);
     if (!(await hasGitFolder(dir))) return { ...base, absPath: root, exists: true, isDirectory: true };
@@ -271,7 +324,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     let pending = opening.get(id);
     if (!pending) {
       pending = (async () => {
-        const dir = await repoFolder(name);
+        const dir = (await isIncomplete(name)) ? null : await repoFolder(name);
         if (!dir || !(await hasGitFolder(dir))) throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
         const entry: RepoEntry = {
           id,
@@ -324,7 +377,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   };
 
   const readOnly = async (): Promise<never> => {
-    throw new GitEditError('READ_ONLY', WEB_READ_ONLY_REASON, { details: { reason: 'web-read-only' } });
+    throw readOnlyError();
   };
 
   /** Running clones by task id (`taskCancel`). */
@@ -362,27 +415,34 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const url = cloneUrlOf(String(rawUrl));
     const name = repoNameOf(absDest);
     if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absDest } });
-    const repos = await o.root.getDirectoryHandle(REPOS_DIR, { create: true });
-    let existing: OpfsDirectoryHandle | null = null;
-    try {
-      existing = await repos.getDirectoryHandle(name);
-    } catch {
-      existing = null;
-    }
-    if (existing) {
-      for await (const _ of existing.entries())
-        throw new GitEditError('ALREADY_EXISTS', 'This repository is already in this browser.', { details: { path: repoRootPath(name) } });
-    }
+    const lock = await cloneLock(name);
+    if (!lock) throw new GitEditError('LOCKED', 'This repository is being downloaded in another tab. Wait for it there.', { retryable: true });
     const ac = new AbortController();
-    tasks.set(taskId, ac);
     const onAbort = () => ac.abort();
-    signal?.addEventListener('abort', onAbort, { once: true });
-    if (signal?.aborted) ac.abort();
-    const progress = (phase: string, message: string, fraction?: number) => {
-      if (!conn.rpc.closed) conn.rpc.emit('task-progress', { taskId, phase, message, ...(fraction !== undefined ? { fraction } : {}) });
-    };
-    const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
+    let started = false;
+    const repos = await o.root.getDirectoryHandle(REPOS_DIR, { create: true });
     try {
+      tasks.set(taskId, ac);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      if (signal?.aborted) ac.abort();
+      // A clone that did not finish (the tab closed during the download): start over.
+      if (await isIncomplete(name)) await repos.removeEntry(name, { recursive: true }).catch(() => {});
+      let existing: OpfsDirectoryHandle | null = null;
+      try {
+        existing = await repos.getDirectoryHandle(name);
+      } catch {
+        existing = null;
+      }
+      if (existing) {
+        for await (const _ of existing.entries())
+          throw new GitEditError('ALREADY_EXISTS', 'This repository is already in this browser.', { details: { path: repoRootPath(name) } });
+      }
+      const progress = (phase: string, message: string, fraction?: number) => {
+        if (!conn.rpc.closed) conn.rpc.emit('task-progress', { taskId, phase, message, ...(fraction !== undefined ? { fraction } : {}) });
+      };
+      started = true;
+      await markIncomplete(name, true);
+      const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
       await cloneInto({
         fs: createOpfsFileSystem(dir),
         url,
@@ -393,14 +453,19 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           progress(p.phase, t.message, t.fraction);
         },
       });
+      await markIncomplete(name, false);
       return locationOf(repoRootPath(name));
     } catch (err) {
       // Nothing is kept of a clone that did not finish (the WebOpenRepo board: "Closing it stops the download; nothing is kept").
-      await repos.removeEntry(name, { recursive: true }).catch(() => {});
+      if (started) {
+        await repos.removeEntry(name, { recursive: true }).catch(() => {});
+        await markIncomplete(name, false);
+      }
       throw err;
     } finally {
       tasks.delete(taskId);
       signal?.removeEventListener('abort', onAbort);
+      lock.release();
     }
   }
 
@@ -443,7 +508,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       fsReadMany: async (repoId, paths, opts) => [...(await getRepo(repoId, conn).fs.readMany(paths, opts)).entries()],
       async fsWriteFile(repoId, path, bytes, opts) {
         const entry = getRepo(repoId, conn);
-        await requireWriter(entry);
+        await requireWritable(entry);
         const before = await entry.fs.stat(path);
         const st = await entry.fs.writeFile(path, bytes, opts);
         changed(entry, [{ type: before ? 'update' : 'create', path }]);
@@ -458,14 +523,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       },
       async fsMkdir(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
-        await requireWriter(entry);
+        await requireWritable(entry);
         const before = await entry.fs.stat(path);
         await entry.fs.mkdir(path, opts);
         if (!before) changed(entry, [{ type: 'create', path }]);
       },
       async fsRename(repoId, from, to, opts) {
         const entry = getRepo(repoId, conn);
-        await requireWriter(entry);
+        await requireWritable(entry);
         const [src, dest] = await entry.fs.statMany([from, to]);
         await entry.fs.rename(from, to, opts);
         changed(
@@ -480,7 +545,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       },
       async fsRemove(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
-        await requireWriter(entry);
+        await requireWritable(entry);
         const before = await entry.fs.stat(path);
         // OPFS has no trash; deleted pages stay in git history.
         await entry.fs.remove(path, { recursive: opts?.recursive === true });

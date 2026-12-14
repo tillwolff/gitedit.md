@@ -7,7 +7,7 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
-import { openIdbAppDataStore, openTabChannel } from '@gitedit/platform-web';
+import { openIdbAppDataStore, openTabChannel, type LockManagerLike } from '@gitedit/platform-web';
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
@@ -29,10 +29,10 @@ afterEach(async () => {
   server.dispose();
 });
 
-async function tab(o: { online?: () => boolean } = {}) {
-  const root = new MemDir();
+async function tab(o: { online?: () => boolean; readOnly?: boolean; root?: MemDir; locks?: LockManagerLike } = {}) {
+  const { root = new MemDir(), locks = memoryLocks(), ...rest } = o;
   const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
-  const host = createRepoHost({ root, appData, tabs: openTabChannel(memoryBroadcast()), locks: memoryLocks(), http: async () => server, ...o });
+  const host = createRepoHost({ root, appData, tabs: openTabChannel(memoryBroadcast()), locks, http: async () => server, ...rest });
   hosts.push(host);
   const [a, b] = createLoopbackPair();
   host.connect(b);
@@ -154,5 +154,48 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     await expect(remote.cloneRepository('f', 'git@github.com:acme/platform.git', '/repos/y')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(remote.cloneRepository('g', server.url('acme/platform.git'), '/elsewhere')).rejects.toMatchObject({ code: 'INVALID_PATH' });
     expect(git(server.root, ['--git-dir', 'acme/platform.git', 'rev-list', '--count', 'main'])).toBe('2');
+  });
+
+  it('starts over after a clone that never finished, and clones into a folder in one tab at a time', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const root = new MemDir();
+    const locks = memoryLocks();
+    const { remote } = await tab({ root, locks });
+    // The tab closed during the download: part of the repository and the marker are left.
+    const half = await (await root.getDirectoryHandle('repos', { create: true })).getDirectoryHandle('p', { create: true });
+    await half.getDirectoryHandle('.git', { create: true });
+    await (await root.getDirectoryHandle('.incomplete-clones', { create: true })).getFileHandle('p', { create: true });
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: false, repository: null });
+    await expect(remote.openRepository('/repos/p')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
+
+    // Another tab is cloning into the folder.
+    let release!: () => void;
+    const otherTab = new Promise<void>((r) => (release = r));
+    void locks.request('gitedit:repo-clone:p', { mode: 'exclusive' }, () => otherTab);
+    await expect(remote.cloneRepository('a', server.url('acme/platform.git'), '/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    release();
+    await otherTab;
+
+    await remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/p');
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: true, repository: { root: '/repos/p' } });
+    const { repoId } = await remote.openRepository('/repos/p');
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    const marks: string[] = [];
+    for await (const [name] of (await root.getDirectoryHandle('.incomplete-clones')).entries()) marks.push(name);
+    expect(marks).toEqual([]);
+  });
+
+  it('refuses every write of the working tree in a read-only host, as git writes, and still reads', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const { remote } = await tab({ readOnly: true });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const refused = { code: 'READ_ONLY', details: { reason: 'web-read-only' } };
+    await expect(remote.fsWriteFile(repoId, rel('docs/new.md'), new TextEncoder().encode('# New\n'))).rejects.toMatchObject(refused);
+    await expect(remote.fsMkdir(repoId, rel('docs/new'))).rejects.toMatchObject(refused);
+    await expect(remote.fsRename(repoId, rel('README.md'), rel('README2.md'))).rejects.toMatchObject(refused);
+    await expect(remote.fsRemove(repoId, rel('README.md'))).rejects.toMatchObject(refused);
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    expect(await remote.gitStatus(repoId)).toEqual([]);
   });
 });
