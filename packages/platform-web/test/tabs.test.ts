@@ -27,7 +27,17 @@ describe('requestWriterLock (one writer per repository across tabs)', () => {
   });
 
   it('is UNSUPPORTED without Web Locks', async () => {
-    await expect(requestWriterLock('r', { locks: undefined as unknown as LockManagerLike })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    // Regression: `locks: undefined` fell back to Node 24's own `navigator.locks`, so the lock was granted there.
+    await expect(requestWriterLock('r', { locks: null })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  });
+
+  it('uses the runtime’s Web Locks when none are given', async () => {
+    const real = (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+    if (real) {
+      const lock = await requestWriterLock('default-locks');
+      expect(lock?.name).toBe(writerLockName('default-locks'));
+      lock?.release();
+    } else await expect(requestWriterLock('default-locks')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 });
 
