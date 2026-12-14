@@ -231,6 +231,10 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   and re-run the job.
 - **Limits** are the relay's defaults (apps/relay/README.md); change them with `RELAY_*` variables in
   `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
+- **The relay's image for self-hosting.** After the web job, the Release workflow publishes the relay's image as
+  `ghcr.io/<owner>/gitedit-relay:<version>` and `:latest` ("Publish the relay image", the job's `GITHUB_TOKEN` with
+  `packages: write`). GitHub creates the package as private the first time: make it public once (the package's
+  settings, "Change visibility"). Betas publish no image.
 - **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),
   with the Railway CLI logged in and linked as for `pnpm ship`.
 

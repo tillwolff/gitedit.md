@@ -23,7 +23,9 @@ and the relay").**
 ## Running your own relay
 
 Companies can run the relay themselves, for example so their own GitLab or Gitea is reachable from the web app, or
-so nobody outside their network is in the path. Build the image from a checkout:
+so nobody outside their network is in the path. Each production release that deploys the web app publishes the image
+as `ghcr.io/tillwolff/gitedit-relay:<version>` (and `:latest`; release.yml "Publish the relay image", F58), or build
+it from a checkout:
 
 ```sh
 pnpm install
