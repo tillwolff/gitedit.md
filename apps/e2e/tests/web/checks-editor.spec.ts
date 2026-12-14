@@ -31,8 +31,9 @@ async function open(page: Page, mode: 'read' | 'edit' | 'source', o: { problems?
 }
 
 /**
- * Clicks into `block` and puts the caret at the end of its text, then waits until it is there. ProseMirror applies the
- * click's selection a moment after mouseup; an End pressed before that is undone by it, and text typed next lands
+ * Clicks into `block` (a single-line block: End goes to the end of the visual line) and puts the caret at the end of
+ * its text, then waits until it is there. A view update that lands between End and its selectionchange (after the
+ * click, or a checks decoration) writes ProseMirror's older click selection back to the DOM, and text typed next lands
  * where the click was (seen under the full `pnpm test:all` load). So End is pressed again until the caret stays at the
  * end, read from the page's own selection.
  */
