@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
  * Checks in the page editor and the page tree, in dev:web with the Problems board seeded (`?problems=1`; FR-CHECK-06,
@@ -28,6 +28,35 @@ async function open(page: Page, mode: 'read' | 'edit' | 'source', o: { problems?
     await document.fonts.ready;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
+}
+
+/**
+ * Clicks into `block` (a single-line block: End goes to the end of the visual line) and puts the caret at the end of
+ * its text, then waits until it is there. A view update that lands between End and its selectionchange (after the
+ * click, or a checks decoration) writes ProseMirror's older click selection back to the DOM, and text typed next lands
+ * where the click was (seen under the full `pnpm test:all` load). So End is pressed again until the caret stays at the
+ * end, read from the page's own selection.
+ */
+async function caretAtEndOf(page: Page, block: Locator): Promise<void> {
+  await block.click();
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press('End');
+        // Let a late selection from the click land before reading where the caret is.
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
+        return block.evaluate((el) => {
+          const s = document.getSelection();
+          if (!s?.isCollapsed || !s.focusNode || !el.contains(s.focusNode) || !el.closest('.ge-ed-prose')?.contains(document.activeElement)) return false;
+          const after = document.createRange();
+          after.selectNodeContents(el);
+          after.setStart(s.focusNode, s.focusOffset);
+          return after.toString() === '';
+        });
+      },
+      { message: 'the caret is at the end of the line' },
+    )
+    .toBe(true);
 }
 
 const card = (page: Page) => page.getByRole('dialog', { name: 'Problem' });
@@ -208,9 +237,7 @@ test.describe('Checks around the page', () => {
     // Before any run the browser's own spellchecker works.
     await expect(page.locator('.ge-ed-prose')).toHaveAttribute('spellcheck', 'true');
     // A typo typed just now: the check reads the open editor, not the file (which is written a moment later).
-    await page.locator('.ge-ed-prose').getByText('Run the smoke tests against staging.').click();
-    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
-    await page.keyboard.press('End');
+    await caretAtEndOf(page, page.locator('.ge-ed-prose p', { hasText: 'Run the smoke tests against staging.' }));
     await page.keyboard.type(' Then recieve the report.');
     await page.getByRole('button', { name: 'More page actions' }).click();
     await page.getByRole('menuitem', { name: 'Check this page' }).click();
@@ -239,8 +266,7 @@ test.describe('Checks while typing (F31, D-57)', () => {
     await expect(page.getByTestId('checks-entry')).toHaveAttribute('data-mode', 'none');
     await expect(page.locator('.ge-ed-prose')).toHaveAttribute('spellcheck', 'false');
 
-    await page.locator('.ge-ed-prose h1').click();
-    await page.keyboard.press('End');
+    await caretAtEndOf(page, page.locator('.ge-ed-prose h1'));
     await page.keyboard.type(' wrogn');
     await expect(underline(page, 'wrogn')).toHaveClass(/ge-ed-problem--warning/);
     await expect.poll(() => markdown(page)).toContain('# Deploy to production wrogn');
