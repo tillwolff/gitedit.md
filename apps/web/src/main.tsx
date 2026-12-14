@@ -15,13 +15,13 @@
  * Before anything else it checks the browser (`support.ts`): phones and tablets, and browsers without what the app
  * needs, get a page that says what to do instead of the app (WebUnsupported, WebUnsupportedBrowser boards).
  *
- * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`) and `data-services`
- * which services run (`mock` or `real`), for the Playwright suite.
+ * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`), `data-services`
+ * which services run (`mock` or `real`) and `data-workers` whether the workspace, markdown and checks workers have
+ * started (`idle` on the start page, `started` once a repository opens; F58), for the Playwright suite.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, formatLocation } from '@gitedit/app';
-import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
 import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platform-web';
 import { startRealServices } from './real-services';
@@ -49,13 +49,6 @@ if (support.kind === 'ok') startApp();
 else root.render(<StrictMode>{support.kind === 'phone' ? <PhoneOrTablet /> : <UnsupportedBrowser browser={support.browser} />}</StrictMode>);
 
 function startApp(): void {
-  // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
-  // (`/demo#/page?path=…`) keeps its own place.
-  if (route.kind === 'demo' && location.hash.length <= 1) {
-    const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
-    history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
-  }
-
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
   const web = createWebShell(route.kind === 'demo', pageShellEnv(), { sourceCommit: __GITEDIT_SOURCE_COMMIT__, localFolders: localFoldersSupported() });
   // Before the app renders, so a switch of versions while it loads is heard.
@@ -63,24 +56,34 @@ function startApp(): void {
   const diag = document.documentElement.dataset;
 
   if (route.kind === 'demo') {
-    const services = createMockServices({
-      latencyMs: 0,
-      startWithRepository: true,
-      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-      draftStorage: tabStorage(),
-      web,
+    // The mock services (with their sample repository and Shiki) load for the demo only: the start page never needs them.
+    void import('@gitedit/app/services/mock').then(({ createMockServices, MOCK_REPO }) => {
+      // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
+      // (`/demo#/page?path=…`) keeps its own place.
+      if (location.hash.length <= 1) {
+        const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
+        history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
+      }
+      const services = createMockServices({
+        latencyMs: 0,
+        startWithRepository: true,
+        // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
+        draftStorage: tabStorage(),
+        web,
+      });
+      diag['services'] = 'mock';
+      root.render(
+        <StrictMode>
+          <App services={services} />
+        </StrictMode>,
+      );
     });
-    diag['services'] = 'mock';
-    root.render(
-      <StrictMode>
-        <App services={services} />
-      </StrictMode>,
-    );
     return;
   }
 
   const repo = startRepoWorker();
-  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
+  diag['workers'] = 'idle';
+  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__, onWorkersStart: () => (diag['workers'] = 'started') });
   diag['services'] = 'real';
   repo
     .connect()

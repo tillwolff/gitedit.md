@@ -83,9 +83,12 @@ the shared app's real services.
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
 - **First-load budget (F58).** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
   it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files and
-  our four workers, which start at once) under 2,300 KB, the precache under 3,000 KB (2,082 and 2,715 KB in December
-  2026). Precached workers may not import files that are not precached. Harper, draw.io, MathJax and pdf.js are
-  never precached or on the start page (`FIRST_USE` in `precache.ts`); a Playwright test checks a first visit.
+  the repo worker) under 1,100 KB, the precache under 3,000 KB (977 and 2,769 KB in December 2026; the start page was
+  2,130 KB before the change below). Precached workers may not import files that are not precached. Harper, draw.io,
+  MathJax and pdf.js are never precached or on the start page (`FIRST_USE` in `precache.ts`); KaTeX is precached but
+  never on the start page (`NOT_ON_START_PAGE`); a Playwright test checks a first visit. The workspace, markdown and
+  checks workers start on their first use, which is when a repository opens (`src/lazy-workers.ts`; `data-workers` on
+  `<html>` says `idle` or `started`), and the demo's mock services load only for `/demo`.
 - **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
@@ -123,9 +126,9 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 
 | File | What it does |
 | --- | --- |
-| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the mock for the demo, otherwise the real ones), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
+| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the mock for the demo, loaded only there, otherwise the real ones), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
 | `src/reopen.ts` | The tab's open repository in `sessionStorage`: on a reload (only a reload, not a link into the app) the tab opens it again before the app renders, so the app starts on the screen the URL names; one that is gone from this browser is forgotten. |
-| `src/real-services.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker; the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
+| `src/real-services.ts`, `src/lazy-workers.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker, started on their first use (`deferWorkers`: stand-ins that start them at the first call and keep listeners added before); the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
 | `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
 | `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
 | `src/web-shell.ts` | `AppInfoService.web` (`WebShellService`): the demo banner's actions (they clear the tab's drafts) and "Reload to update". |
@@ -133,7 +136,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
-| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, and no first-use part on a first visit; the build fails otherwise and prints the sizes. |
+| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
@@ -190,9 +193,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       does not (Playwright's WebKit on Windows keeps nothing; possibly private windows) (F58)
 - [ ] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in WebKit's
       ephemeral contexts): today the repo worker does not start and the start page reports host calls that are missing
-- [ ] Load KaTeX on first use: 447 KB of the start page's code (minified) for pages that have math
-- [ ] Start the workspace, markdown and checks workers when a repository opens, not on the start page (921 KB gzip of
-      workers with the repo worker)
+- [x] Load KaTeX on first use: it was on the start page through the demo's mock services (F58)
+- [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
 - [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
       origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
       the public relay opens

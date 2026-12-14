@@ -17,6 +17,8 @@ test('the start page opens at the root under the enforced CSP', async ({ page })
   await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
   // The repo worker started under the CSP (worker-src, the gitedit-worker policy) and opened OPFS and IndexedDB.
   await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
+  // F58: the workspace, markdown and checks workers wait for the first repository.
+  await expect(page.locator('html')).toHaveAttribute('data-workers', 'idle');
   problems.check();
   // Trusted Types are enforced: a plain string never becomes HTML (this reports the one violation the test expects).
   const sink = await page.evaluate(() => {

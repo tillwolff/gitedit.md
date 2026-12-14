@@ -66,19 +66,41 @@ describe('firstLoadReport (the first-load budget, F58)', () => {
     ]);
   });
 
-  it('counts our workers, which start with the page, and fails when a precached worker imports a file that is not precached', () => {
+  it('counts the repo worker, which starts with the page, and fails when a precached worker imports a file that is not precached', () => {
     const bundle = bundleOf(
       ...base,
       asset('assets/repo.worker-k.js', 'import{a as b}from"./shared-l.js";const c=()=>import(`./lazy-m.js`);'),
       asset('assets/shared-l.js'),
+      // Started when a repository opens (src/lazy-workers.ts): precached, not on the start page.
+      asset('assets/markdown.worker-n.js', ''),
     );
-    const report = firstLoadReport(bundle, 'assets/index-a.js', [...precache, '/assets/repo.worker-k.js'], sizeOf, budget);
+    const report = firstLoadReport(bundle, 'assets/index-a.js', [...precache, '/assets/repo.worker-k.js', '/assets/markdown.worker-n.js'], sizeOf, budget);
     expect(report.startPage.files).toContain('assets/repo.worker-k.js');
+    expect(report.startPage.files).not.toContain('assets/markdown.worker-n.js');
     expect(report.startPage.gzipBytes).toBe(150 * KB);
+    expect(report.precache.gzipBytes).toBe(170 * KB);
     expect(report.problems).toEqual([
       'assets/repo.worker-k.js imports assets/shared-l.js statically, which is not precached, so the worker would not start offline.',
     ]);
     expect(firstLoadReport(bundle, 'assets/index-a.js', [...precache, '/assets/repo.worker-k.js', '/assets/shared-l.js'], sizeOf, budget).problems).toEqual([]);
+  });
+
+  it('fails when KaTeX is on the start page, and allows it precached for pages with math', () => {
+    const katex = chunk('assets/src-o.js', { moduleIds: ['/r/node_modules/.pnpm/katex@0.19.0/node_modules/katex/dist/katex.mjs'] });
+    const onStart = bundleOf(
+      ...base.map((c) => (c.fileName === 'assets/index-a.js' ? chunk('assets/index-a.js', { isEntry: true, imports: ['assets/src-o.js'] }) : c)),
+      katex,
+    );
+    expect(firstLoadReport(onStart, 'assets/index-a.js', [...precache, '/assets/src-o.js'], sizeOf, budget).problems).toEqual([
+      'KaTeX is on the start page: assets/index-a.js imports assets/src-o.js statically. Load it with import() where it is used.',
+    ]);
+    const lazy = bundleOf(
+      ...base.map((c) =>
+        c.fileName === 'assets/PageScreen-d.js' ? chunk('assets/PageScreen-d.js', { isDynamicEntry: true, imports: ['assets/src-o.js'] }) : c,
+      ),
+      katex,
+    );
+    expect(firstLoadReport(lazy, 'assets/index-a.js', [...precache, '/assets/src-o.js'], sizeOf, budget).problems).toEqual([]);
   });
 
   it('fails when a precached screen imports a first-use part statically (it would not open offline)', () => {

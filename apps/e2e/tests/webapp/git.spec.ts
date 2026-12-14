@@ -40,6 +40,8 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await expect(field).toHaveValue('https://github.com/acme/platform.git');
   await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // F58: the start page and Open repository run only the repo worker; the others start with the first repository.
+  await expect(page.locator('html')).toHaveAttribute('data-workers', 'idle');
 
   if (!(await browserKeepsFiles(page))) {
     // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
@@ -53,6 +55,7 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await openRepository(page, REPO_URL);
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), ready to edit.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-workers', 'started');
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
   // Writable (F56b): the tree offers New page.
   await expect(page.getByRole('button', { name: 'New page' }).first()).toBeVisible();

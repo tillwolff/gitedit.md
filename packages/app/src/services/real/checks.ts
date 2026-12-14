@@ -759,9 +759,18 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   let personalQueue: Promise<unknown> = personalLoaded.catch(() => undefined);
   const started = (async () => {
     await personalLoaded;
-    await syncLanguages();
     await refreshDictionaries().catch(ctx.onError);
   })();
+  // The worker learns the languages (and loads their dictionaries) once a repository is open: nothing is checked before,
+  // every use of the worker syncs them first, and the web app starts its workers only when a repository opens (F58).
+  let languagesWarmed = false;
+  const warmLanguages = () => {
+    if (languagesWarmed || !ctx.repo.get()) return;
+    languagesWarmed = true;
+    void started.then(() => syncLanguages());
+  };
+  ctx.repo.subscribe(warmLanguages);
+  warmLanguages();
 
   // --- the checks files (Settings → Checks) ---------------------------------------------------------------------------------
   const filesStore = new ValueStore<ChecksFilesView | null>(null, sameChecksFiles);

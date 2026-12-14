@@ -3,9 +3,9 @@
  * (`vite.config.ts` `serviceWorkerPlugin`), so the app stays quick to open and the large optional parts stay optional.
  *
  * - **Start page**: what the browser downloads for the start page (`/`): `index.html`, the entry chunk and everything it
- *   imports statically (the `modulepreload` links), their stylesheets, the app font (Geist's Latin files) and our own
- *   workers, which the real services start at once (the repo, workspace, markdown and checks workers; the demo starts
- *   none, so it loads less).
+ *   imports statically (the `modulepreload` links), their stylesheets, the app font (Geist's Latin files) and the repo
+ *   worker, which the real services start at once (the workspace, markdown and checks workers start when a repository
+ *   opens, `src/lazy-workers.ts`; the demo starts none). KaTeX ({@link NOT_ON_START_PAGE}) may not be on it.
  * - **Precache**: everything the service worker downloads in the background at install so the app works offline
  *   (`precache.ts`), the start page included.
  * - **First use only**: Harper, draw.io, MathJax and pdf.js ({@link FIRST_USE}) are never in either. A precached chunk
@@ -21,10 +21,11 @@ import { gzipSync } from 'node:zlib';
 import { FIRST_USE, firstUsePart, OWN_WORKER, type AssetInfo, type ChunkInfo } from './precache';
 
 /**
- * The budgets in bytes (gzip level 6). Measured on 2026-12-14: start page 2,082 KB (1,160 KB of the page itself, 922 KB
- * of workers), precache 2,715 KB.
+ * The budgets in bytes (gzip level 6). Measured on 2026-12-14: start page 977 KB (839 KB of the page itself, 138 KB of
+ * the repo worker; 2,130 KB before KaTeX and the demo's mock services left it and the other workers started with the
+ * first repository), precache 2,769 KB.
  */
-export const FIRST_LOAD_BUDGET = { startPage: 2_300 * 1024, precache: 3_000 * 1024 } as const;
+export const FIRST_LOAD_BUDGET = { startPage: 1_100 * 1024, precache: 3_000 * 1024 } as const;
 
 /** A built file that is not a chunk, with its content when the budget needs to read it (our workers' bundles). */
 export interface BudgetAsset extends AssetInfo {
@@ -48,6 +49,13 @@ export function gzipSize(bytes: string | Uint8Array): number {
   return gzipSync(typeof bytes === 'string' ? Buffer.from(bytes) : bytes, { level: 6 }).length;
 }
 
+/**
+ * Parts the start page must not load although they are precached (they are needed offline): KaTeX, which only pages
+ * with math use (the page editor and the markdown worker load it).
+ */
+export const NOT_ON_START_PAGE: readonly { readonly name: string; readonly module: RegExp }[] = [{ name: 'KaTeX', module: /[\\/]node_modules[\\/]katex[\\/]/ }];
+/** The one worker the start page runs: the repo worker. The others start when a repository opens (`src/lazy-workers.ts`). */
+const START_WORKER = /^assets\/repo\.worker-[\w-]+\.js$/;
 /** The Geist files a Latin page loads (the other subsets load only for text that needs them; all are precached). */
 const START_FONT = /^assets\/geist(-mono)?-latin-wght-normal-[\w-]+\.woff2$/i;
 /** A static import in a built worker (`import{a}from"./x.js"`, `import"./x.js"`); `import(` is a dynamic one. */
@@ -77,12 +85,15 @@ export function firstLoadReport(
     if (!chunk || startPage.has(fileName)) return;
     const part = firstUsePart(chunk);
     if (part) problems.push(`${part} is on the start page: ${from ?? 'the entry'} imports ${fileName} statically. Load it with import() where it is used.`);
+    for (const never of NOT_ON_START_PAGE)
+      if (chunk.moduleIds?.some((id) => never.module.test(id)))
+        problems.push(`${never.name} is on the start page: ${from ?? 'the entry'} imports ${fileName} statically. Load it with import() where it is used.`);
     startPage.add(fileName);
     for (const css of chunk.viteMetadata?.importedCss ?? []) startPage.add(css);
     for (const dep of chunk.imports) visit(dep, fileName);
   };
   visit(entry, null);
-  for (const name of Object.keys(bundle)) if (START_FONT.test(name) || OWN_WORKER.test(name)) startPage.add(name);
+  for (const name of Object.keys(bundle)) if (START_FONT.test(name) || START_WORKER.test(name)) startPage.add(name);
 
   // The precache: never a first-use part, and never a chunk that needs one offline.
   const precached = new Set(precache.map((p) => p.replace(/^\//, '')));
