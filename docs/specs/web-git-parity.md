@@ -1,0 +1,116 @@
+# Web git parity spike: isomorphic-git on OPFS against the desktop CLI engine
+
+Spike for the web version (D-12, IMPLEMENTATION 3.7 "Web: isomorphic-git plus a sparse partial repo"), run on
+13 Dec 2026 with isomorphic-git 1.45.10. It answers: where does isomorphic-git, on the platform `FileSystem` port that
+the web app opens on OPFS, behave differently from the desktop CLI engine, and what does it cost in time and memory?
+The network is a plain smart-HTTP transport (`git http-backend` answering in-process), so nothing here depends on the
+encrypted relay.
+
+## What landed
+
+| Where | What |
+| --- | --- |
+| `packages/git/src/web/` (`@gitedit/git/web`) | `createIsoGitFs` (isomorphic-git's fs client over `FileSystem`), `detectRenames` and `estimateSimilarity` (a port of git's diffcore-rename and diffcore-delta), `webStatus` (`StatusEntry[]` as the CLI engine returns them, with renames, conflicts, intent-to-add, skip-worktree and nested repositories; it never writes the index), `webStage` and `restoreIndexModes` (keep executable bits and symlinks in the index), `readIndexEntries` / `readIndexConflicts` (our own index reader: v2 to v4 with extended flags) |
+| `packages/git/test/web-parity.test.ts` | Both engines on the same `tools/fixture-repo` repositories and small repositories: status, staging, clone, commit, push, merge |
+| `packages/git/test/web-renames.test.ts` | `detectRenames` against `git diff -M` on a generated commit with 24 renames of every kind, also at `-M70%`, `-M100%` and with a rename limit |
+| `packages/git/test/web-perf.test.ts` | Opt-in timings and memory (`GITEDIT_PERF=1`) |
+| `packages/git/test/helpers/http-backend.ts` | The in-process smart-HTTP transport (an isomorphic-git `HttpClient` that runs `git http-backend`) |
+
+isomorphic-git is a dependency of `@gitedit/git` only through the `./web` entry, so the desktop app never bundles it.
+
+## Parity: what matches git, and what had to be fixed
+
+Everything below is compared with real git on the same repository by the tests.
+
+| Area | Result |
+| --- | --- |
+| Clone over smart HTTP | Same refs and the same tree as `git clone`; `git status` is clean and `git fsck --strict` passes on the result. Two requests (protocol v1). |
+| Commit | Byte-identical commit (same object id) as git for the same change, author, time and message. |
+| Push | `git fsck --strict` passes on the remote; the branch points at the pushed commit. |
+| Status | Identical `StatusEntry` lists, blob ids included, on the Changes board fixture, with `--all-statuses` (M, A, D, R), on every index/worktree combination (staged and unstaged edits, staged edit reverted on disk, deleted from the index but still on disk, added then edited, added then deleted, exact and edited renames, untracked files, files in ignored folders), on an unborn branch, during a merge, for every conflict kind (UU, AA, DU, UD), for intent-to-add files (also deleted, and over a file removed from the index), skip-worktree entries and nested repositories (also a `.git` folder that is no repository). With `ignored: true` the list matches `git status --ignored=matching` (ignored folders once). |
+| Rename detection | Identical pairs and scores to `git diff -M` (git 2.33+ rules: exact, same file name at 75%, then the 4-candidates-per-file matrix at 50%), including CRLF, binary and empty files; also at `-M70%`, `-M100%` and with a rename limit (`-l`). |
+| Merge (dry run) | Same conflicted files as `git merge-tree` on the Merge board fixture; same tree id for a clean merge. |
+
+Fixed in the web layer, because isomorphic-git gets them wrong:
+
+1. **No rename detection.** isomorphic-git has none; `detectRenames` ports git's own algorithm, so scores match to the
+   percent. Note for later ports: a CRLF's CR is skipped in text files but still counts in the size, and git before
+   2.44 ignored the last chunk of a file that ends without a newline (`legacyLastChunk` gives those scores; the tests
+   pick it from the installed git's version).
+2. **Conflicts are invisible.** isomorphic-git's index walker returns the stage 1 (merge base) blob of a conflicted
+   file as if it were staged, so it shows as "modified". `webStatus` reads stages 1 to 3 from the index file itself.
+3. **Executable bits and symlinks are lost.** OPFS and the `FileSystem` port have neither, and isomorphic-git takes
+   index modes from the file system: its `add` records every file as `100644`, its status walk does the same when it
+   refreshes an entry whose file times changed (in repositories with `core.fileMode=false`, which isomorphic-git's own
+   `init` and `clone` set), and its checkout records a symlink (written as a file holding its target) as a plain file.
+   `webStatus` never writes the index, `webStage` keeps the mode the index had (for a resolved conflict, ours, as
+   `git add`), and `restoreIndexModes` sets the commit's modes after isomorphic-git's checkout or stash, only on
+   entries that still hold the commit's blob. Entries fixed this way have no file times, so status hashes those few
+   files each time.
+4. **Index flags and nested repositories.** isomorphic-git's walker shows an intent-to-add entry (`git add -N`) as a
+   staged empty file and a skip-worktree entry (sparse checkout, which the sparse layer will use) as deleted when it
+   is not on disk, and walks into a repository inside the worktree; `webStatus` reports all three as git does.
+5. **Adapter details** isomorphic-git relies on: Node-style error codes (`ENOENT`, `EEXIST`, `EISDIR` for a ref name
+   that is also a folder of refs, `ENOTEMPTY`), `EEXIST` when its parallel checkout creates the same folder twice, and
+   `readlink`/`symlink` being present. Staging a folder is refused: isomorphic-git's `remove` would drop every file
+   under it from the index.
+
+## Gaps that remain
+
+| Gap | Effect | Fix |
+| --- | --- | --- |
+| `.gitattributes` clean filters (`text`, `eol`) and global or system git config | isomorphic-git applies `core.autocrlf` from the repository's own config only. A file committed with LF that has CRLF on disk under `* text=auto` shows as modified (tested). On OPFS only GitEdit writes files and it keeps line endings, so this matters for imported files and local folder mode. | Normalise on hashing in `webStatus`/`webStage` from `.gitattributes`, as the plan says for local folder mode. |
+| Merge without rename detection | A page renamed on one branch and edited on the other is a delete/modify conflict on the web, but merges cleanly with git (tested). The fixture's history has exactly this rename (`guides/setup.md` to `guides/local-development.md`). | Our own merge on top of `detectRenames` (match renames between base and each side, then merge the paired blobs with isomorphic-git's `mergeFile`). Needed before the Merge screen ships on the web. |
+| Fetch speaks protocol v1 without `filter` | No partial or sparse clone; every clone downloads everything. | The spec's own sparse layer (protocol v2, `filter`, `want <tree>`), unchanged by this spike. |
+| Whole packs in memory | See the measurements: memory is about 6 times the pack size while cloning, and reading one small file loads its whole pack. | A pack size limit (read-only above it), the sparse clone (smaller packs), and a pack reader that reads objects by offset from OPFS instead of loading the file. |
+| Commit rewrites every tree | `commit` builds all trees from the index: about 2 s on 5,000 pages in Chromium. | Build trees from the previous commit's trees and rewrite only the changed paths (the spec's "rewrite the spine trees"). |
+| `Buffer` | isomorphic-git uses Node's `Buffer` as a global; the browser bundle needs the `buffer` polyfill set on `globalThis` before the first call. | In the repo worker's entry. |
+| No blame, rebase, `merge-tree` | As the plan says. Blame comes from GitHub's API; rebase needs our own linear cherry-pick. | Unchanged. |
+| Unicode spelling | The adapter turns every path into NFC (`toRelPath`); a repository with NFD names (committed on macOS) would not match its index. | Keep git's spelling inside the adapter, as the CLI engine does (`#spell`). |
+| Index written by desktop git | `webStatus` does not refresh file times (that refresh is what drops modes), so on an index desktop git wrote (local folder mode) every status hashes every file: 2.2 to 2.5 s on 5,000 pages in Node. OPFS repositories are written by isomorphic-git, whose index matches, but a file saved again with the same content is hashed on every status until it is staged. | Our own index refresh that keeps modes (or a patch to isomorphic-git's `insert`), with `index.lock` for local folder mode. |
+| Index version 4 | isomorphic-git refuses it (tested); git writes it with `feature.manyFiles`, so it matters in local folder mode. Our own reader handles it. | Read-only until isomorphic-git reads it, as the plan says for local folder mode. |
+| Every mode fix rewrites the index | `updateIndex` writes the whole index per entry; fine for a few scripts and symlinks, slow for many. | One batched index write, with the index refresh above. |
+| Errors | isomorphic-git and the adapter throw their own errors, not `GitEditError`. | The web engine wraps them in `ErrorCode`s with guided actions, as the CLI engine's `classifyGitFailure`. |
+
+## Measurements
+
+Linux container, isomorphic-git 1.45.10, git 2.43 (the parity tests also pass on Windows with git 2.49). Node runs use the adapter over a Node `FileSystem`; Chromium runs use
+the adapter over a minimal OPFS `FileSystem` (sync access handles, in a dedicated worker), served the repository over
+local HTTP. Numbers are from single runs and show orders of magnitude; memory is sampled (every 5 ms in Node, every
+50 ms for Chromium's processes), so short peaks can be higher.
+
+**5,000 pages (`--pages 5000`, 5,251 files):**
+
+| | git CLI | isomorphic-git, Node | isomorphic-git, Chromium OPFS |
+| --- | --- | --- | --- |
+| Status | 13 to 21 ms | 2.2 to 2.5 s on git's index (never matches the port's stats, so every file is hashed); 0.54 to 0.58 s on an index isomorphic-git wrote | 1.1 to 1.7 s (index isomorphic-git wrote) |
+| Clone | 0.28 s | 7.5 s | 23 s: fetch 0.9 s, checkout 22.5 s (about 4 ms per file) |
+| Commit one edited page | | | add 55 ms, commit 2.1 s |
+| Memory | | | Chromium about 600 MB above idle during clone and status |
+
+**Large packs (incompressible 2 MB files):**
+
+| Pack | Clone, Node: peak array buffers | Read one small file, fresh cache, Node | Clone, Chromium: time, memory above idle | Read a tree, fresh cache, Chromium |
+| --- | --- | --- | --- | --- |
+| 50 MB | 312 MB | 154 ms, 49 MB | 7 s, 60 MB | 161 ms |
+| 200 MB | 1.2 GB | 631 ms, 200 MB | 15 s, 1.2 GB | 0.7 s |
+| 400 MB | | | 35 s, 2.5 GB | 1.4 s |
+
+What this means for the plan:
+- The repository must not be opened whole: a 400 MB pack already needs 2.5 GB in the tab. The sparse clone and a pack
+  size limit (read-only above it, as planned for local folder mode) are required for the first web version, not later.
+- Checkout dominates the first open (22 of 23 s): the `FileSystem` on OPFS needs batched writes and cached folder handles,
+  and the sparse cones keep the file count down.
+- Status at 1 to 2 s on 5,000 pages confirms the plan's dirty-path journal: the app is the only writer to OPFS, so it can
+  track what changed instead of walking everything; the full walk runs in the background.
+
+## How to rerun
+
+```sh
+pnpm vitest run --project git web-parity web-renames          # parity, part of pnpm test
+GITEDIT_PERF=1 pnpm vitest run --project git web-perf          # Node timings and memory
+```
+
+The Chromium OPFS measurement was a one-off script (a Playwright page that runs the adapter, `webStatus` and
+isomorphic-git in a worker over OPFS); it belongs in the web app's Playwright suite once `platform-web` has its OPFS
+`FileSystem`.
