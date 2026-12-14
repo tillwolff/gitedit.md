@@ -371,8 +371,11 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     await b.api.signIn('github', { method: 'device' });
     expect((await w.stored())?.tokens['accessToken']).toBe('ghu_access2');
     await w.timers.advance(7 * HOUR);
-    expect(a.changes.at(-1)).toEqual({ provider: 'github', state: 'signed-out' });
+    // Its own sign-in ended; the newer one stays stored and becomes this tab's too.
+    expect(a.changes.some((c) => c.state === 'signed-out')).toBe(true);
+    await until(() => a.changes.at(-1)?.state === 'signed-in');
     expect((await w.stored())?.tokens['accessToken']).toBe('ghu_access2');
+    expect(await a.accounts.auth('https://github.com/x/y')).toEqual(basic('maria-keller', 'ghu_access2'));
     expect(await (await w.tab()).api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
   });
 

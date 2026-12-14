@@ -270,7 +270,8 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   let loaded: Promise<void> | null = null;
   const load = (): Promise<void> => {
     // A first read that failed (storage trouble) is tried again on the next call.
-    loaded ??= reload().then((ok) => {
+    // In the queue of changes, so a retried read never lands between a sign-in's write and its report.
+    loaded ??= serial(() => reload()).then((ok) => {
       if (!ok) loaded = null;
     });
     return loaded;
@@ -311,11 +312,21 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     if (a.stay && a.tokens.refreshToken) return false;
     github = null;
     stopTimer();
-    // Only the expired record: another tab may have signed in again since this one last read it.
+    // Only the expired record: another tab may have signed in again since this one last read it; then that sign-in is
+    // this tab's too. (Read and delete are two steps: a sign-in written by another tab in between could still go. The
+    // window is a few milliseconds, every 8 hours at most, and the user then signs in again.)
     void serial(async () => {
-      if (github !== null) return;
+      if (github !== null || disposed) return;
       const stored = await readGitHub();
-      if (stored?.tokens.accessToken === a.tokens.accessToken) await o.secrets.delete(secretName('github'));
+      if (!stored) return;
+      if (stored.tokens.accessToken === a.tokens.accessToken) {
+        await o.secrets.delete(secretName('github'));
+        return;
+      }
+      github = stored;
+      expireIfDue();
+      schedule();
+      emit(githubView());
     }).catch((err: unknown) => o.log?.('the expired GitHub sign-in could not be removed', err));
     return true;
   }
@@ -371,6 +382,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
           if (github !== a || disposed) return;
           if (stored?.tokens.accessToken !== a.tokens.accessToken) {
             github = stored;
+            retryMs = RETRY_MS;
             schedule();
             emit(githubView());
             return;
