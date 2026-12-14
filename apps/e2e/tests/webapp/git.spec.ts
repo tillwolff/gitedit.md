@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { browserKeepsFiles, expect, KEEPS_NO_FILES, test } from './fixtures';
+import { browserKeepsFiles, expect, expectKeepsNoFilesHere, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -41,7 +41,7 @@ test('opens a public repository without signing in, then reads it offline', asyn
 
   if (!(await browserKeepsFiles(page))) {
     // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
-    expect(browserName).toBe('webkit');
+    expectKeepsNoFilesHere(browserName);
     await openRepository(page, REPO_URL);
     await expect(dialog.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
     problems.check();
@@ -73,6 +73,16 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await appNetwork.setOffline(true);
   try {
     await page.goto(at('/'));
+    // Really offline: what no cache holds does not load. (Chromium and Firefox also tell the page so; WebKit's test
+    // takes the server away instead, fixtures.ts.)
+    expect(
+      await page.evaluate(() =>
+        fetch('/not-cached', { cache: 'no-store' }).then(
+          () => 'answered',
+          () => 'failed',
+        ),
+      ),
+    ).toBe('failed');
     if (browserName !== 'webkit') expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     const row = page.getByRole('button', { name: /^acme\/platform, valid\.test/ });
     await expect(row).toBeVisible();

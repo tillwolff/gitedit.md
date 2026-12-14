@@ -5,13 +5,19 @@ import { defineConfig } from '@playwright/test';
 
 type BrowserName = 'chromium' | 'firefox' | 'webkit';
 
+/** Ports no server listens on now, from the OS: `count` different ones, none of them in `taken`. */
+async function freePorts(count: number, taken: readonly number[] = []): Promise<number[]> {
+  // All listening at once, so the OS hands out different ports.
+  const servers = Array.from({ length: count }, () => createServer());
+  await Promise.all(servers.map((server) => new Promise<void>((done) => server.listen(0, '127.0.0.1', done))));
+  const ports = servers.map((server) => (server.address() as { port: number }).port);
+  await Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
+  return ports.some((port) => taken.includes(port)) ? freePorts(count, taken) : ports;
+}
+
 /** A port no server listens on now, from the OS. */
 async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const { port } = server.address() as { port: number };
-  await new Promise((done) => server.close(done));
-  return port;
+  return (await freePorts(1))[0]!;
 }
 
 /**
@@ -25,7 +31,12 @@ const OUT_DIR = fileURLToPath(new URL('./out/webapp', import.meta.url));
 process.env['GITEDIT_WEBAPP_GIT_PORT'] ??= String(await freePort());
 process.env['GITEDIT_WEBAPP_RELAY_PORT'] ??= String(await freePort());
 // Two more origins for the app, behind a proxy that can go offline (`tests/webapp/fixtures.ts`, WebKit only); the relay accepts them.
-process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ??= `${await freePort()},${await freePort()}`;
+process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ??= (
+  await freePorts(
+    2,
+    ['GITEDIT_WEBAPP_TEST_PORT', 'GITEDIT_WEBAPP_GIT_PORT', 'GITEDIT_WEBAPP_RELAY_PORT'].map((name) => Number(process.env[name])),
+  )
+).join(',');
 const RELAY_URL = `ws://127.0.0.1:${process.env['GITEDIT_WEBAPP_RELAY_PORT']}`;
 const TEST_CA = readFileSync(fileURLToPath(new URL('../relay/test/fixtures/tls/ca.pem', import.meta.url)), 'utf8');
 

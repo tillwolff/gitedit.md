@@ -1,4 +1,4 @@
-import { browserKeepsFiles, expect, KEEPS_NO_FILES, test } from './fixtures';
+import { browserKeepsFiles, expect, expectKeepsNoFilesHere, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
 import { APPROVE_DEVICE_PATH, FAKE_USER_CODE } from './git-host.setup';
 
@@ -13,14 +13,20 @@ test('signs in to GitHub by code, then opens a private repository', async ({ pag
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await page.goto('/');
+  // Where the browser keeps no files (only Playwright's WebKit on Windows, fixtures.ts), every open says so before it
+  // downloads or asks for anything; the sign-in itself works there.
+  const keepsFiles = await browserKeepsFiles(page);
+  if (!keepsFiles) expectKeepsNoFilesHere(browserName);
 
   // Without a sign-in the private repository asks for one.
   await page.getByRole('button', { name: /Open repository/ }).click();
   const open = page.getByRole('dialog', { name: 'Open repository' });
   await open.getByRole('textbox', { name: 'Repository address' }).fill(PRIVATE_URL);
   await open.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(open.getByText('Sign-in needed')).toBeVisible({ timeout: 30_000 });
-  await expect(open.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
+  if (keepsFiles) {
+    await expect(open.getByText('Sign-in needed')).toBeVisible({ timeout: 30_000 });
+    await expect(open.getByRole('button', { name: 'Sign in' }).first()).toBeVisible();
+  } else await expect(open.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
   // (The local host is not github.com, so its "Sign in" would pick "Other server": sign in from the start page.)
   await open.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('button', { name: /Sign in to GitHub/ }).click();
@@ -42,14 +48,9 @@ test('signs in to GitHub by code, then opens a private repository', async ({ pag
   // The private repository opens now, with the sign-in's token sent only from the repo worker.
   await page.getByRole('button', { name: /Open repository/ }).click();
   await open.getByRole('textbox', { name: 'Repository address' }).fill(PRIVATE_URL);
-  const keepsFiles = await browserKeepsFiles(page);
   await open.getByRole('button', { name: 'Open', exact: true }).click();
   if (keepsFiles) await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
-  else {
-    // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
-    expect(browserName).toBe('webkit');
-    await expect(open.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
-  }
+  else await expect(open.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
 
   // The sign-in survives a reload, and no token is readable from the page's storage.
   await page.goto('/');

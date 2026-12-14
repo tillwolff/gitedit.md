@@ -95,30 +95,40 @@ const STORAGE_CHECK = new TextEncoder().encode('GitEdit.md checks that this brow
  * Whether the browser keeps what this site saves in `dir` (F58): writes a small file, reads it back and removes it.
  * Some browsers give a page OPFS but keep nothing (writes succeed and the file stays empty; Playwright's WebKit on
  * Windows, possibly private windows), which would otherwise fail a download halfway with a storage error. Throws
- * `UNSUPPORTED` (`details.reason: 'no-storage'`) when the file does not come back the same.
+ * `UNSUPPORTED` (`details.reason: 'no-storage'`) when the file does not come back the same, or the browser refuses with
+ * `SecurityError` or `UnknownError`; other errors (a full quota) as {@link toFsError} maps them.
  */
 export async function checkOpfsKeepsFiles(dir: OpfsDirectoryHandle): Promise<void> {
   const name = `.gitedit-storage-check-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
-  let cause: unknown = null;
-  let kept = false;
+  const noStorage = (cause?: unknown) =>
+    new GitEditError(
+      'UNSUPPORTED',
+      'This browser does not keep the files GitEdit.md saves for this site, so it cannot download a repository. A private window can do this: open GitEdit.md in a normal window or another browser.',
+      {
+        details: { reason: 'no-storage', ...(cause === undefined ? {} : { cause: domName(cause) || String(cause) }) },
+        ...(cause === undefined ? {} : { cause }),
+      },
+    );
+  let kept: boolean;
   try {
     const handle = await dir.getFileHandle(name, { create: true });
     const w = await handle.createWritable({ keepExistingData: false });
-    await w.write(STORAGE_CHECK);
-    await w.close();
+    try {
+      await w.write(STORAGE_CHECK);
+      await w.close();
+    } catch (e) {
+      await w.abort().catch(() => {});
+      throw e;
+    }
     const back = new Uint8Array(await (await handle.getFile()).arrayBuffer());
     kept = back.length === STORAGE_CHECK.length && back.every((b, i) => b === STORAGE_CHECK[i]);
   } catch (e) {
-    cause = e;
+    const kind = domName(e);
+    throw kind === 'SecurityError' || kind === 'UnknownError' ? noStorage(e) : toFsError(e, '.gitedit-storage-check', 'write');
   } finally {
     await dir.removeEntry(name).catch(() => {});
   }
-  if (!kept)
-    throw new GitEditError(
-      'UNSUPPORTED',
-      'This browser does not keep the files GitEdit.md saves for this site, so it cannot download a repository. A private window can do this: open GitEdit.md in a normal window or another browser.',
-      { details: { reason: 'no-storage', ...(cause === null ? {} : { cause: domName(cause) || String(cause) }) }, ...(cause === null ? {} : { cause }) },
-    );
+  if (!kept) throw noStorage();
 }
 
 /** The folder `path` below `root` (`a/b`), created when `create` is set. `NOT_FOUND` when missing. */

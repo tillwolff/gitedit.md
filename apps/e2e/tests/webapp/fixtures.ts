@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as forward, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 
 export { expect } from '@playwright/test';
 
@@ -34,7 +34,7 @@ export interface AppNetwork {
  *   asked for.
  * - Its OPFS on Windows keeps nothing: writes succeed and every file stays empty. A test that downloads a repository
  *   checks the browser first (`browserKeepsFiles`, with the browser's own API) and, where it keeps nothing (only
- *   WebKit may), expects the app to say so before it downloads anything. Playwright's WebKit on Linux and macOS keeps
+ *   WebKit on Windows may: `expectKeepsNoFilesHere`), expects the app to say so before it downloads anything. Playwright's WebKit on Linux and macOS keeps
  *   files and runs the whole test.
  */
 export const test = base.extend<{ appNetwork: AppNetwork }>({
@@ -43,14 +43,21 @@ export const test = base.extend<{ appNetwork: AppNetwork }>({
       await use(context);
       return;
     }
+    // Forwards the context options this suite sets (`webapp.config.ts`); add any other `use` option here too.
     const profile = await mkdtemp(join(tmpdir(), 'gitedit-webkit-'));
-    const persistent = await playwright[browserName].launchPersistentContext(profile, { ...launchOptions, headless, ...contextOptions, baseURL, viewport });
     try {
-      await use(persistent);
+      const persistent = await playwright[browserName].launchPersistentContext(profile, { ...launchOptions, headless, ...contextOptions, baseURL, viewport });
+      try {
+        await use(persistent);
+      } finally {
+        await persistent.close();
+      }
     } finally {
-      await persistent.close();
-      // On Windows WebKit holds its service worker database for a moment after closing.
-      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+      // On Windows WebKit holds its service worker database for a moment after closing; a folder left in the temp
+      // folder fails no test.
+      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch((err: unknown) =>
+        console.warn(`Could not remove the WebKit profile ${profile}: ${String(err)}`),
+      );
     }
   },
   appNetwork: async ({ context, browserName, baseURL }, use) => {
@@ -82,13 +89,20 @@ async function switchableProxy(target: URL): Promise<{ origin: string; set(offli
       { host: target.hostname, port: target.port, method: req.method, path: req.url, headers: { ...req.headers, host: target.host } },
       (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
+        answer.on('error', () => res.destroy());
         answer.pipe(res);
       },
     );
     upstream.on('error', () => res.destroy());
+    // The page's side went away (offline, closed): stop the request to the app's server too.
+    res.on('close', () => upstream.destroy());
     req.pipe(upstream);
   });
-  const ports = (process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ?? '').split(',').map(Number);
+  const ports = (process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ?? '')
+    .split(',')
+    .map(Number)
+    .filter((port) => Number.isInteger(port) && port > 0);
+  if (ports.length === 0) throw new Error('GITEDIT_WEBAPP_OFFLINE_PORTS names no port (webapp.config.ts sets it).');
   for (let tries = 0; ; tries++) {
     for (const port of ports) {
       if (await listen(server, port)) {
@@ -137,7 +151,7 @@ function listen(server: Server, port: number): Promise<boolean> {
 export function browserKeepsFiles(page: Page): Promise<boolean> {
   return page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
-    const name = `e2e-storage-check-${Math.random().toString(16).slice(2)}`;
+    const name = 'e2e-storage-check';
     try {
       const handle = await root.getFileHandle(name, { create: true });
       const w = await handle.createWritable();
@@ -154,3 +168,8 @@ export function browserKeepsFiles(page: Page): Promise<boolean> {
 
 /** What the app says when the browser keeps no files (`checkOpfsKeepsFiles`). */
 export const KEEPS_NO_FILES = /does not keep the files GitEdit\.md saves for this site/;
+
+/** Fails unless this is where a browser that keeps no files is known: Playwright's WebKit on Windows. */
+export function expectKeepsNoFilesHere(browserName: string): void {
+  expect(`${browserName} on ${process.platform}`).toBe('webkit on win32');
+}

@@ -295,4 +295,12 @@ describe('checkOpfsKeepsFiles (F58)', () => {
     expect(err.details).toEqual({ reason: 'no-storage', cause: 'UnknownError' });
     expect(names(root)).toEqual([]);
   });
+
+  it('reports a full storage as full, not as a browser that keeps nothing', async () => {
+    const root = new MemDir('', { move: true, hooks: { write: () => Promise.reject(new DOMException('Quota exceeded', 'QuotaExceededError')) } });
+    const err = (await checkOpfsKeepsFiles(root).catch((e: unknown) => e)) as GitEditError;
+    expect(err.code).toBe('IO_ERROR');
+    expect(err.details).toMatchObject({ reason: 'quota' });
+    expect(names(root)).toEqual([]);
+  });
 });
