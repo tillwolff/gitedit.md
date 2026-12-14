@@ -54,8 +54,8 @@ test('opens a public repository without signing in, then reads it offline', asyn
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), ready to edit.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
-  // Read-only (D-60): the tree has no New page button.
-  await expect(page.getByRole('button', { name: 'New page' })).toHaveCount(0);
+  // Writable (F56b): the tree offers New page.
+  await expect(page.getByRole('button', { name: 'New page' }).first()).toBeVisible();
   await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeEnabled();
