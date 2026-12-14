@@ -23,7 +23,7 @@ export interface SupportEnv {
 }
 
 export function browserName(userAgent: string): BrowserName {
-  if (/\bEdg\//.test(userAgent)) return 'Edge';
+  if (/\bEdge?\//.test(userAgent)) return 'Edge';
   if (/\bFirefox\//.test(userAgent)) return 'Firefox';
   if (/\b(Chrome|Chromium|CriOS)\//.test(userAgent)) return 'Chrome';
   if (/\bVersion\/[\d.]+.*\bSafari\//.test(userAgent)) return 'Safari';

@@ -31,18 +31,42 @@ describe('createWebShell', () => {
     shell.updateReady.subscribe((v) => seen.push(v));
     expect(shell.updateReady.get()).toBe(false);
     const worker = { postMessage: vi.fn() };
-    shell.setWaiting(worker);
+    shell.updates.waiting(worker);
     expect(shell.updateReady.get()).toBe(true);
     shell.reloadToUpdate();
     expect(worker.postMessage).toHaveBeenCalledWith(SKIP_WAITING);
     expect(env.reload).not.toHaveBeenCalled();
-    shell.setWaiting(null);
+    shell.updates.waiting(null);
     expect(seen).toEqual([true, false]);
   });
 
-  it('with no waiting worker (another tab updated) Reload to update just reloads', () => {
+  it('with no waiting worker Reload to update just reloads', () => {
     const env = fakeEnv();
     createWebShell(false, env).reloadToUpdate();
     expect(env.reload).toHaveBeenCalledOnce();
+  });
+
+  it('another tab switched versions: this one is not reloaded, it offers the reload', () => {
+    const env = fakeEnv();
+    const shell = createWebShell(false, env);
+    const worker = { postMessage: vi.fn() };
+    shell.updates.waiting(worker);
+    shell.updates.replaced();
+    // The worker that waited is the one that runs now; it no longer waits.
+    shell.updates.waiting(null);
+    expect(shell.updateReady.get()).toBe(true);
+    expect(shell.updates.asked()).toBe(false);
+    expect(env.reload).not.toHaveBeenCalled();
+    shell.reloadToUpdate();
+    expect(env.reload).toHaveBeenCalledOnce();
+    expect(worker.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('remembers that this tab asked, so it reloads itself when the new version takes over', () => {
+    const shell = createWebShell(false, fakeEnv());
+    shell.updates.waiting({ postMessage: vi.fn() });
+    expect(shell.updates.asked()).toBe(false);
+    shell.reloadToUpdate();
+    expect(shell.updates.asked()).toBe(true);
   });
 });

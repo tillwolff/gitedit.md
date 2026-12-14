@@ -314,11 +314,11 @@ export interface WebShellService {
   /** Leaves the demo for the web app's start, where your own repositories open. */
   leaveDemo(): void;
   /**
-   * A newer version was deployed and is ready to use (the service worker installed it; WebEditorUpdate). `false` until
-   * then; it stays `true`.
+   * A newer version was deployed and is ready to use (the service worker installed it, or another tab already switched
+   * to it; WebEditorUpdate). `false` until then.
    */
   readonly updateReady: Observable<boolean>;
-  /** Switches to the new version: the tab reloads and opens the same place again. */
+  /** Switches to the new version: the tab reloads and opens the same place again (other tabs are not reloaded). */
   reloadToUpdate(): void;
 }
 

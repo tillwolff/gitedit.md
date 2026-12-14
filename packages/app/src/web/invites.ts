@@ -46,8 +46,27 @@ export const DESKTOP_INVITES: Readonly<Record<DesktopFeature, DesktopInviteCopy>
   },
 };
 
-/** The agent's invitation, opened by the page header's button and by Ctrl L (one at a time). */
-export const useAgentInviteStore = create<{ readonly open: boolean; setOpen(open: boolean): void }>((set) => ({
+/**
+ * The agent's invitation, opened by the page header's button and by Ctrl L (one at a time). `anchor` is that button
+ * while it is mounted: Ctrl L opens the invitation only where the button can be seen (not behind a modal overlay such
+ * as the diagram editor, whose shell is `inert`).
+ */
+export const useAgentInviteStore = create<{
+  readonly open: boolean;
+  readonly anchor: HTMLElement | null;
+  setOpen(open: boolean): void;
+  setAnchor(anchor: HTMLElement | null): void;
+}>((set) => ({
   open: false,
+  anchor: null,
   setOpen: (open) => set({ open }),
+  setAnchor: (anchor) => set(anchor ? { anchor } : { anchor: null, open: false }),
 }));
+
+/** Whether Ctrl L may open (or close) the agent's invitation now. */
+export function agentInviteReachable(): boolean {
+  const { anchor, open } = useAgentInviteStore.getState();
+  // Open, it closes again (its popover makes the page behind it inert).
+  if (open) return true;
+  return anchor !== null && anchor.isConnected && anchor.closest('[inert]') === null;
+}

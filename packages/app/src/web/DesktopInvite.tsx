@@ -5,11 +5,6 @@ import { useServices } from '../services/context';
 import { DESKTOP_DOWNLOAD_URL, DESKTOP_INVITES, type DesktopFeature } from './invites';
 import './web.css';
 
-/** Whether the app runs as the web app (apps/web), which leaves the AI features to the desktop app. */
-export function useIsWeb(): boolean {
-  return useServices().app.info.shell === 'web';
-}
-
 /** The invitation itself (WebDesktopInvite board, 360 wide): what the desktop app does here, and how to get it. */
 export function DesktopInviteCard({ feature }: { readonly feature: DesktopFeature }) {
   const services = useServices();
