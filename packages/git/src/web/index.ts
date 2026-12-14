@@ -65,3 +65,16 @@ export {
   type WebTransport,
   type WorktreeEvent,
 } from './writer';
+export {
+  attributesNormalizeAll,
+  createLocalIsoGitFs,
+  inspectLocalRepository,
+  lineEndingOnlyChanges,
+  looksLikeCrlfCheckout,
+  parseGitConfig,
+  type LocalIsoGitFsOptions,
+  type LocalRepoInspection,
+  type LocalRepoProblem,
+  type LocalRepoProblemCode,
+} from './local';
+export { indexFileInfo, indexV4AsV3 } from './index-file';

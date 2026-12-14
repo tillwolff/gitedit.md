@@ -1,31 +1,29 @@
 import picomatch from 'picomatch';
-import {
-  GitEditError,
-  notImplemented,
-  type AppDataStore,
-  type FileKind,
-  type FileSystem,
-  type FsCaps,
-  type RelPath,
-  type RepoId,
-  type WatchEvent,
-} from '@gitedit/platform';
+import { GitEditError, notImplemented, type AppDataStore, type FileKind, type FileSystem, type RelPath, type RepoId, type WatchEvent } from '@gitedit/platform';
 import {
   createOpfsFileSystem,
-  OPFS_CAPS,
+  folderPermission,
+  LOCAL_FOLDER_CAPS,
   requestWriterLock,
+  watchLocalFolder,
+  type LocalDirectoryHandle,
+  type LocalFolderWatch,
   type LockManagerLike,
   type OpfsDirectoryHandle,
   type TabChannel,
   type WriterLock,
 } from '@gitedit/platform-web';
 import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
-import type { RepoChange, RepoChangeKind, RepoLocation, StatusEntry } from '@gitedit/git';
+import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
 import {
   createIsoGitFs,
+  createLocalIsoGitFs,
   createWebRepoReader,
   createWebRepoWriter,
   fetchBlobs,
+  inspectLocalRepository,
+  lineEndingOnlyChanges,
+  looksLikeCrlfCheckout,
   type WebRepoReader,
   type WebRepoWriter,
   type WorktreeEvent,
@@ -47,6 +45,18 @@ import {
   WEB_READ_ONLY_REASON,
   type GitHttpFactory,
 } from './git';
+import {
+  LOCAL_GIT_CAPS,
+  LOCAL_READ_ONLY_REASON,
+  localFolderError,
+  localFolderIdOf,
+  localPermissionError,
+  localRootPath,
+  localWatchIgnored,
+  LOCK_FILES,
+  splitLocalEvents,
+  type LocalFolders,
+} from './local';
 import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
@@ -76,6 +86,11 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  * - OPFS has no watcher: the host reports its own writes to every watch on the repository (the workspace suppresses its
  *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
  *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
+ *
+ * Local folders (`/local/<id>`, the local folder mode, experimental, F59; `./local.ts`): a folder of the user's
+ * computer the page picked. It opens only when the web engine can read it, read-only, with the browser's permission
+ * checked first (`PERMISSION_DENIED` when the page has to ask again); a watcher reports what other programs change,
+ * the working tree's files to the watches and the git folder's as `repo-change`.
  */
 
 export interface RepoHostOptions {
@@ -104,6 +119,10 @@ export interface RepoHostOptions {
    * in {@link WEB_IDENTITY_KEY} name one (the web has no global git config).
    */
   readonly identity?: () => Promise<{ readonly name: string; readonly email: string } | null>;
+  /** Folders of the user's computer the page picked (`/local/<id>`); absent: none open. */
+  readonly localFolders?: LocalFolders;
+  /** Watches a local folder (tests pass a fake); default `watchLocalFolder`. */
+  readonly watchLocalFolder?: typeof watchLocalFolder;
 }
 
 /** What is wrong with a name and email for commits (git writes them as `name <email>` on one line), or `null`. */
@@ -163,6 +182,28 @@ interface RepoEntry {
   readonly fsIdle: (() => void)[];
   /** Connections that used the repository: they hear its `repo-change`. */
   readonly subscribers: Set<number>;
+  /** A folder of the user's computer (`/local/<id>`), else `null`. */
+  readonly local: LocalState | null;
+}
+
+interface LocalState {
+  readonly name: string;
+  readonly handle: LocalDirectoryHandle;
+  /** `core.autocrlf` added for the browser (`'true'`: a CRLF checkout, or `.gitattributes` converts every file). */
+  autocrlf: string | null;
+  /** The first full status still has to look for a CRLF checkout (neither the repository nor `.gitattributes` says). */
+  detect: boolean;
+  /** That look, running: statuses that start meanwhile wait for it. */
+  detecting: Promise<void> | null;
+  watch: LocalFolderWatch | null;
+  /** What changed in the git folder since the last `repo-change`, sent 200 ms after the last change. */
+  gitKinds: Set<RepoChangeKind>;
+  gitTimer: ReturnType<typeof setTimeout> | null;
+  /**
+   * The fingerprint the connections last heard of (at open, then with each `repo-change`): `repo-change` only when it
+   * changed, or when refs changed (the reader's fingerprint has HEAD and the current branch, not every branch and tag).
+   */
+  emitted: string | null;
 }
 
 interface Conn {
@@ -232,6 +273,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   const readOnlyError = () => new GitEditError('READ_ONLY', WEB_READ_ONLY_REASON, { details: { reason: 'web-read-only' } });
   /** The working tree's writes: `READ_ONLY` in a read-only host, otherwise the writer lock. */
   async function requireWritable(entry: RepoEntry): Promise<void> {
+    if (entry.local) throw new GitEditError('READ_ONLY', LOCAL_READ_ONLY_REASON, { details: { reason: 'local-read-only' } });
     if (o.readOnly) throw readOnlyError();
     await requireWriter(entry);
   }
@@ -407,7 +449,72 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     });
   }
 
+  /** Whether the repository has GitEdit's own settings with a docs root (`.gitedit/config.yml` with `spaces:`). */
+  async function readHasRepoConfig(fs: FileSystem): Promise<boolean> {
+    try {
+      return /^spaces\s*:/m.test(decode(await fs.readFile('.gitedit/config.yml' as RelPath)).text);
+    } catch {
+      return false;
+    }
+  }
+
+  /** A picked folder by id, or `null` when this browser does not know it (any more). */
+  const localRecord = async (id: string) => (await o.localFolders?.get(id).catch(() => undefined)) ?? null;
+
+  /** Whether the folder is still there (a folder deleted on the computer fails with `NotFoundError`). */
+  async function folderExists(handle: LocalDirectoryHandle): Promise<boolean> {
+    try {
+      for await (const _ of handle.entries()) break;
+      return true;
+    } catch (e) {
+      return (e as { name?: unknown } | null)?.name !== 'NotFoundError';
+    }
+  }
+
+  /** A folder of the user's computer, checked for the browser's permission. */
+  async function readableLocalFolder(id: string): Promise<{ readonly name: string; readonly handle: LocalDirectoryHandle; readonly fs: FileSystem } | null> {
+    const rec = await localRecord(id);
+    if (!rec) return null;
+    if ((await folderPermission(rec.handle, 'read')) !== 'granted') throw localPermissionError(rec.name);
+    if (!(await folderExists(rec.handle))) return null;
+    return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }) };
+  }
+
+  async function inspectLocalFolder(id: string): Promise<HostFolderInspection> {
+    const root = localRootPath(id);
+    const base: HostFolderInspection = {
+      absPath: root,
+      exists: false,
+      isDirectory: false,
+      repository: null,
+      displayName: 'Folder on this computer',
+      originUrl: null,
+      hasRepoConfig: false,
+    };
+    const folder = await readableLocalFolder(id);
+    if (!folder) return base;
+    // The browser cannot make a repository here yet (git init writes): say so instead of offering it.
+    if (!(await folder.fs.stat('.git' as RelPath).catch(() => null)))
+      throw localFolderError(
+        `"${folder.name}" is not a git repository. In the browser, open a folder that already is one: the folder that holds its .git folder.`,
+      );
+    const originUrl = await createWebRepoReader({ fs: createIsoGitFs(folder.fs), location: locationOf(root) })
+      .remoteUrl('origin')
+      .catch(() => null);
+    return {
+      ...base,
+      exists: true,
+      isDirectory: true,
+      repository: locationOf(root),
+      displayName: folder.name,
+      originUrl,
+      hasRepoConfig: await readHasRepoConfig(folder.fs),
+    };
+  }
+
   async function inspectFolder(absPath: string): Promise<HostFolderInspection> {
+    const localId = localFolderIdOf(absPath);
+    if (localId !== null) return inspectLocalFolder(localId);
     const name = repoNameOf(absPath);
     const base: HostFolderInspection = {
       absPath,
@@ -422,14 +529,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (!dir || name === null) return base;
     const root = repoRootPath(name);
     if (!(await hasGitFolder(dir))) return { ...base, absPath: root, exists: true, isDirectory: true };
-    let hasRepoConfig = false;
-    try {
-      const fs = createOpfsFileSystem(dir);
-      const text = decode(await fs.readFile('.gitedit/config.yml' as RelPath)).text;
-      hasRepoConfig = /^spaces\s*:/m.test(text);
-    } catch {
-      hasRepoConfig = false;
-    }
+    const hasRepoConfig = await readHasRepoConfig(createOpfsFileSystem(dir));
     const originUrl = await createWebRepoReader({ fs: createIsoGitFs(createOpfsFileSystem(dir)), location: locationOf(root) })
       .remoteUrl('origin')
       .catch(() => null);
@@ -472,6 +572,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           fsActive: 0,
           fsIdle: [],
           subscribers: new Set(),
+          local: null,
         };
         repos.set(id, entry);
         return entry;
@@ -479,6 +580,133 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       opening.set(id, pending);
     }
     return pending;
+  }
+
+  /** Opens the local folder `id` when the web engine can read it (`UNSUPPORTED` with the reason otherwise). */
+  async function openLocalEntry(folderId: string): Promise<RepoEntry> {
+    const root = localRootPath(folderId);
+    const id = await repoIdOf(root);
+    const open = repos.get(id);
+    if (open) return open;
+    let pending = opening.get(id);
+    if (!pending) {
+      pending = (async () => {
+        const folder = await readableLocalFolder(folderId);
+        if (!folder) throw new GitEditError('NOT_FOUND', 'This folder is not there any more.', { details: { path: root } });
+        const insp = await inspectLocalRepository(createIsoGitFs(folder.fs), { maxPackBytes: WEB_MAX_PACK_BYTES });
+        const blocking = insp.problems.find((p) => p.blocking);
+        if (blocking) throw localFolderError(blocking.message, { problem: blocking.code });
+        if ((await folder.fs.stat('.git' as RelPath).catch(() => null))?.kind !== 'dir')
+          throw localFolderError(`"${folder.name}" is not a git repository.`, { path: root });
+        const entry: RepoEntry = {
+          id,
+          location: locationOf(root),
+          fs: folder.fs,
+          openers: new Set(),
+          watches: new Map(),
+          lock: null,
+          locking: null,
+          reader: null,
+          writer: null,
+          dirty: null,
+          resets: 0,
+          writtenDuring: new Set(),
+          exclusive: null,
+          fsActive: 0,
+          fsIdle: [],
+          subscribers: new Set(),
+          local: {
+            name: folder.name,
+            handle: folder.handle,
+            // The repository's own core.autocrlf wins in git; without it, `.gitattributes` may convert every file.
+            autocrlf: insp.autocrlf === null && insp.attributesNormalize ? 'true' : null,
+            detect: insp.autocrlf === null && !insp.attributesNormalize,
+            watch: null,
+            gitKinds: new Set(),
+            gitTimer: null,
+            detecting: null,
+            emitted: null,
+          },
+        };
+        repos.set(id, entry);
+        startLocalWatch(entry);
+        void localSnapshot(entry).then(
+          (s) => {
+            entry.local!.emitted ??= s.fingerprint;
+          },
+          () => {},
+        );
+        return entry;
+      })().finally(() => opening.delete(id));
+      opening.set(id, pending);
+    }
+    return pending;
+  }
+
+  /** Watches a local folder for other programs' changes: files to the watches, the git folder as `repo-change`. */
+  function startLocalWatch(entry: RepoEntry): void {
+    const local = entry.local!;
+    local.watch = (o.watchLocalFolder ?? watchLocalFolder)(local.handle, {
+      ignore: localWatchIgnored,
+      onEvents: (events) => {
+        if (repos.get(entry.id) !== entry) return;
+        const { worktree, git } = splitLocalEvents(events);
+        if (worktree.length > 0) deliver(entry, worktree);
+        if (git) {
+          for (const k of git) local.gitKinds.add(k);
+          if (local.gitTimer) clearTimeout(local.gitTimer);
+          local.gitTimer = setTimeout(() => void gitChanged(entry), 200);
+        }
+      },
+    });
+  }
+
+  /** The git folder changed: read it afresh and tell every connection when the snapshot changed. */
+  async function gitChanged(entry: RepoEntry): Promise<void> {
+    const local = entry.local!;
+    local.gitTimer = null;
+    const kinds = [...local.gitKinds];
+    local.gitKinds.clear();
+    // isomorphic-git caches packs and the index: another program may have rewritten them.
+    entry.reader = null;
+    const snapshot = await localSnapshot(entry).catch(() => null);
+    if (!snapshot || repos.get(entry.id) !== entry) return;
+    if (snapshot.fingerprint === local.emitted && !kinds.includes('refs')) return;
+    local.emitted = snapshot.fingerprint;
+    for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('repo-change', { repoId: entry.id, change: { kinds, snapshot, ownOperation: false } });
+  }
+
+  /** A local folder's snapshot: with the lock files another program holds, which are part of its fingerprint. */
+  async function localSnapshot(entry: RepoEntry): Promise<RepoSnapshot> {
+    const s = await readerOf(entry).snapshot();
+    const held = await entry.fs.statMany(LOCK_FILES.map(([, p]) => p as RelPath));
+    const locks = LOCK_FILES.flatMap(([kind], i) => (held[i] ? [kind] : []));
+    return { ...s, locks, fingerprint: `${s.fingerprint}|${locks.join(',')}` };
+  }
+
+  /**
+   * A local folder's status. The first full one also looks for a checkout made with `core.autocrlf=true` (Git for
+   * Windows sets it globally, where the browser cannot read it): when nearly every changed file differs only in CRLF,
+   * the setting is added for the browser (docs/specs/web-git-parity.md, "Local folder mode"). Every status that starts
+   * before that look ends waits for it, so none reports the checkout's line endings as changes.
+   */
+  async function localStatus(entry: RepoEntry, pathspec: readonly RelPath[] | undefined) {
+    const local = entry.local!;
+    if (local.detect) {
+      local.detect = false;
+      local.detecting = (async () => {
+        const all = await readerOf(entry).status({});
+        if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), all))) return;
+        local.autocrlf = 'true';
+        entry.reader = null;
+      })()
+        .catch(() => {})
+        .finally(() => {
+          local.detecting = null;
+        });
+    }
+    if (local.detecting) await local.detecting;
+    return readerOf(entry).status(pathspec ? { pathspec } : {});
   }
 
   function release(entry: RepoEntry, conn: Conn): void {
@@ -496,6 +724,15 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (repos.get(entry.id) === entry) repos.delete(entry.id);
     entry.lock?.release();
     entry.lock = null;
+    stopLocal(entry);
+  }
+
+  function stopLocal(entry: RepoEntry): void {
+    if (!entry.local) return;
+    entry.local.watch?.close();
+    entry.local.watch = null;
+    if (entry.local.gitTimer) clearTimeout(entry.local.gitTimer);
+    entry.local.gitTimer = null;
   }
 
   /**
@@ -537,6 +774,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   function readerOf(entry: RepoEntry): WebRepoReader {
     if (entry.reader) return entry.reader;
+    const local = entry.local;
+    if (local) {
+      // The whole history is in the folder (desktop git cloned it): nothing to fetch, nothing to write.
+      const fs = createLocalIsoGitFs(createIsoGitFs(entry.fs), { autocrlf: () => local.autocrlf, readOnly: true });
+      entry.reader = createWebRepoReader({ fs, location: entry.location });
+      return entry.reader;
+    }
     const fs = createIsoGitFs(entry.fs);
     entry.reader = createWebRepoReader({
       fs,
@@ -803,11 +1047,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       initRepository: async () => notImplemented('web.initRepository'),
       cloneRepository: async (taskId, url, absDest, opts) => cloneRepository(conn, taskId, url, absDest, opts?.signal),
       async openRepository(absRoot) {
-        const name = repoNameOf(absRoot);
-        if (name === null) throw new GitEditError('NOT_A_REPOSITORY', 'The web app opens only its own repositories.', { details: { path: absRoot } });
-        let entry = await openEntry(name);
+        const localId = localFolderIdOf(absRoot);
+        const name = localId === null ? repoNameOf(absRoot) : null;
+        if (localId === null && name === null)
+          throw new GitEditError('NOT_A_REPOSITORY', 'The web app opens only its own repositories.', { details: { path: absRoot } });
+        const openIt = () => (localId !== null ? openLocalEntry(localId) : openEntry(name!));
+        let entry = await openIt();
         // Another connection may have closed it while this one waited: open it again.
-        for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openEntry(name);
+        for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openIt();
         if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
         if (disposed || conn.rpc.closed) {
           if (entry.openers.size === 0) dropEntry(entry);
@@ -815,9 +1062,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         }
         entry.openers.add(conn.id);
         conn.opened.add(entry.id);
-        const fsCaps: FsCaps = OPFS_CAPS;
         entry.subscribers.add(conn.id);
-        return { repoId: entry.id, location: entry.location, caps: o.readOnly ? WEB_GIT_CAPS_READ_ONLY : WEB_GIT_CAPS, fsCaps };
+        return {
+          repoId: entry.id,
+          location: entry.location,
+          caps: entry.local ? LOCAL_GIT_CAPS : o.readOnly ? WEB_GIT_CAPS_READ_ONLY : WEB_GIT_CAPS,
+          fsCaps: entry.fs.caps,
+        };
       },
       async closeRepository(repoId) {
         const entry = repos.get(repoId);
@@ -896,8 +1147,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       },
 
       // git reads: the web engine's reader (`@gitedit/git/web`); writes: its writer, one tab at a time
-      gitSnapshot: async (repoId) => readerOf(getRepo(repoId, conn)).snapshot(),
-      gitStatus: async (repoId, opts) => statusOf(getRepo(repoId, conn), opts?.pathspec),
+      async gitSnapshot(repoId) {
+        const entry = getRepo(repoId, conn);
+        return entry.local ? localSnapshot(entry) : readerOf(entry).snapshot();
+      },
+      async gitStatus(repoId, opts) {
+        const entry = getRepo(repoId, conn);
+        return entry.local ? localStatus(entry, opts?.pathspec) : statusOf(entry, opts?.pathspec);
+      },
       gitIndexEntries: async (repoId, opts) => readerOf(getRepo(repoId, conn)).indexEntries(opts),
       gitResolve: async (repoId, rev) => readerOf(getRepo(repoId, conn)).resolve(rev),
       gitReadBlob: async (repoId, rev, path) => readerOf(getRepo(repoId, conn)).readBlob(rev, path),
@@ -919,12 +1176,19 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       },
       gitSaveIdentity: async (identity) => saveIdentity(identity),
       // GitEdit is the only writer of an OPFS repository, and its pulls never stop halfway (no merge or rebase in progress).
+      // A local folder's merge that desktop git left open shows as conflicted files in the status; the web app does not
+      // continue it.
       gitOperation: async (repoId) => (getRepo(repoId, conn), null),
       gitConflicts: async (repoId) => (getRepo(repoId, conn), []),
       gitConflictMarkerSizes: async (repoId) => (getRepo(repoId, conn), []),
       gitStashes: async (repoId) => (getRepo(repoId, conn), []),
       async gitRefresh(repoId) {
-        getRepo(repoId, conn);
+        const entry = getRepo(repoId, conn);
+        if (entry.local) {
+          // Read the folder afresh (another program may have changed it) and look for changes now.
+          entry.reader = null;
+          await entry.local.watch?.pollNow().catch(() => {});
+        }
         return null;
       },
       gitPruneWorktrees: async (repoId) => void getRepo(repoId, conn),
@@ -1099,7 +1363,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       disposed = true;
       offTabs();
       for (const c of conns.values()) c.rpc.close();
-      for (const entry of repos.values()) entry.lock?.release();
+      for (const entry of repos.values()) {
+        entry.lock?.release();
+        stopLocal(entry);
+      }
       repos.clear();
       cursors.dispose();
     },
