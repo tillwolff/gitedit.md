@@ -35,3 +35,4 @@ export {
   type SparseCloneProgress,
   type SparseCloneResult,
 } from './sparse-clone';
+export { createWebRepoReader, isoDate, type WebRepoReader, type WebRepoReaderOptions } from './reader';
