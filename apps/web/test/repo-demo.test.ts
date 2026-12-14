@@ -14,7 +14,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo, removeGoneDemos } from '../src/repo/demo';
+import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo, removeGoneDemos, writeNewFile } from '../src/repo/demo';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { git } from './git-server';
 
@@ -102,6 +102,33 @@ describe('the demo (F48)', () => {
     expect(deleted).toEqual([demoDatabaseName('gone'), demoDatabaseName('later')]);
     // Without any demo, nothing to do.
     await removeGoneDemos({ opfs: new MemDir(), locks, deleteDatabase: deps.deleteDatabase });
+  });
+
+  it('writes files through a synchronous access handle where there is one (Firefox: createWritable is slow)', async () => {
+    const written: number[] = [];
+    let closed = 0;
+    // A handle that writes at most 3 bytes a call, as a write may.
+    const handle = {
+      kind: 'file' as const,
+      name: 'f',
+      getFile: () => Promise.reject(new Error('not read')),
+      createWritable: () => Promise.reject(new Error('createWritable is not used where a sync handle exists')),
+      createSyncAccessHandle: async () => ({
+        write: (data: Uint8Array, o: { at: number }) => {
+          expect(o.at).toBe(written.length);
+          written.push(...data.subarray(0, 3));
+          return Math.min(3, data.length);
+        },
+        close: () => void closed++,
+      }),
+    };
+    await writeNewFile(handle, new Uint8Array([1, 2, 3, 4, 5, 6, 7]));
+    expect(written).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(closed).toBe(1);
+    // A handle that writes nothing fails instead of looping, and is closed.
+    const stuck = { ...handle, createSyncAccessHandle: async () => ({ write: () => 0, close: () => void closed++ }) };
+    await expect(writeNewFile(stuck, new Uint8Array([1]))).rejects.toMatchObject({ code: 'IO_ERROR' });
+    expect(closed).toBe(2);
   });
 
   it('opens as a repository that commits, and refuses every remote operation', async () => {

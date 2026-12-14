@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 import { GitEditError, toRelPath } from '@gitedit/platform';
-import { checkOpfsKeepsFiles, type LockManagerLike, type OpfsDirectoryHandle } from '@gitedit/platform-web';
+import { checkOpfsKeepsFiles, type LockManagerLike, type OpfsDirectoryHandle, type OpfsFileHandle } from '@gitedit/platform-web';
 import { REPOS_DIR, repoRootPath } from './paths';
 
 /**
@@ -111,6 +111,36 @@ async function removeGoneTabs(demo: OpfsDirectoryHandle, own: string | null, d: 
       .catch(() => {});
 }
 
+/** A file handle in a worker, where every browser has synchronous access handles (Chromium 102+, Firefox 111+, Safari 15.2+). */
+interface SyncWritableFileHandle extends OpfsFileHandle {
+  createSyncAccessHandle(): Promise<{ write(data: Uint8Array, o: { at: number }): number; close(): void }>;
+}
+const hasSyncAccess = (h: OpfsFileHandle): h is SyncWritableFileHandle => typeof (h as Partial<SyncWritableFileHandle>).createSyncAccessHandle === 'function';
+
+/**
+ * Writes a file that was just created (empty). A synchronous access handle where there is one: Firefox's
+ * `createWritable()` copies and swaps a file per call, which made unpacking the demo take about 15 s there instead of
+ * well under one.
+ */
+export async function writeNewFile(handle: OpfsFileHandle, bytes: Uint8Array): Promise<void> {
+  if (hasSyncAccess(handle)) {
+    const access = await handle.createSyncAccessHandle();
+    try {
+      for (let at = 0; at < bytes.length;) {
+        const n = access.write(bytes.subarray(at), { at });
+        if (n <= 0) throw new GitEditError('IO_ERROR', 'The demo repository could not be written to this browser’s storage.');
+        at += n;
+      }
+    } finally {
+      access.close();
+    }
+    return;
+  }
+  const w = await handle.createWritable();
+  await w.write(bytes);
+  await w.close();
+}
+
 /**
  * Writes the zip's `platform/…` entries as `repos/<DEMO_REPO_NAME>/…`, straight into OPFS handles, several files at a
  * time: nothing else uses the folder yet, so the file system's one-at-a-time atomic writes are not needed.
@@ -146,9 +176,7 @@ async function unpack(root: OpfsDirectoryHandle, zip: Uint8Array): Promise<void>
       const [path, bytes] = files[next++]!;
       const at = path.lastIndexOf('/');
       const dir = await dirOf(at < 0 ? '' : path.slice(0, at));
-      const w = await (await dir.getFileHandle(path.slice(at + 1), { create: true })).createWritable();
-      await w.write(bytes);
-      await w.close();
+      await writeNewFile(await dir.getFileHandle(path.slice(at + 1), { create: true }), bytes);
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
