@@ -107,12 +107,12 @@ const host: Promise<RepoHost> = (async () => {
     appData,
     tabs,
     online: () => self.navigator.onLine,
-    // Phase 2 of the web plan: repositories are read-only in the browser (WEB_READ_ONLY_REASON).
-    readOnly: true,
     localFolders,
     http: async () => (await relayHttp()).git,
     // Without a sign-in store (no WebCrypto), git goes anonymous.
     auth: async (url) => (await accounts.catch(() => null))?.auth(url) ?? null,
+    // The signed-in account's name and noreply email, when the repository and the commit form name nobody.
+    identity: async () => (await accounts.catch(() => null))?.identity() ?? null,
   });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { browserKeepsFiles, expect, expectKeepsNoFilesHere, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
@@ -49,14 +51,14 @@ test('opens a public repository without signing in, then reads it offline', asyn
   }
 
   await openRepository(page, REPO_URL);
-  // Downloaded into the browser and opened at the docs root the repository suggests (docs/), read-only.
+  // Downloaded into the browser and opened at the docs root the repository suggests (docs/), ready to edit.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
-  // Read-only (D-60): the tree has no New page button.
-  await expect(page.getByRole('button', { name: 'New page' })).toHaveCount(0);
+  // Writable (F56b): the tree offers New page.
+  await expect(page.getByRole('button', { name: 'New page' }).first()).toBeVisible();
   await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeEnabled();
   await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
   // The image comes from the repository in the browser.
   const image = page.getByRole('img', { name: 'Pipeline' });
@@ -116,5 +118,85 @@ test('a repository that is not there says so, and nothing is kept', async ({ pag
   await expect(dialog.getByRole('alert').or(dialog.getByRole('status'))).toBeVisible({ timeout: 30_000 });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('heading', { name: 'Try it with the demo repository' })).toBeVisible();
+  problems.check();
+});
+
+/** What the git host has: `git <args>` in the bare repository `path` of `git-host.setup.ts`. */
+function onServer(path: string, args: string[]): string {
+  const root = process.env['GITEDIT_WEBAPP_GIT_ROOT'];
+  if (!root) throw new Error('git-host.setup.ts did not run');
+  return execFileSync('git', ['--git-dir', join(root, path), ...args], { encoding: 'utf8' }).trim();
+}
+
+test('edits a page, commits it offline, then pushes it online (phase 3 gate of the web plan)', async ({ page, appNetwork, browserName }) => {
+  test.setTimeout(120_000);
+  const problems = watchProblems(page);
+  const before = onServer('acme/handbook.git', ['rev-parse', 'main']);
+  // The origin `appNetwork` can switch off (the configured one, except in WebKit: fixtures.ts).
+  const at = (path: string) => new URL(path, appNetwork.origin).href;
+  await page.goto(at('/'));
+  if (!(await browserKeepsFiles(page))) {
+    // Only Playwright's WebKit on Windows (fixtures.ts): nothing can be downloaded there, so nothing to edit (the
+    // first test shows what the app says instead).
+    expectKeepsNoFilesHere(browserName);
+    return;
+  }
+  await openRepository(page, REPO_URL.replace('platform.git', 'handbook.git'));
+  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+
+  // Edit: every edit is written to the repository in the browser shortly after it is made (no Save).
+  await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}&mode=edit`));
+  // main is protected (the default branch): the change gets its own branch, which the push publishes. Every browser
+  // pushes to the same git host (git-host.setup.ts), so each names its branch after itself.
+  const branch = `docs/deploy-${browserName}`;
+  const start = page.getByRole('dialog', { name: 'Start a change' });
+  const name = start.getByRole('textbox', { name: 'Name your change' });
+  await expect(name).toHaveValue('docs/deploy');
+  await name.fill(branch);
+  await start.getByRole('button', { name: 'Start change' }).click();
+  await expect(start).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Branch ${branch}. Open branch menu` })).toBeVisible();
+  const prose = page.locator('.ge-ed-prose');
+  await prose.getByText('Run the pipeline, then check the dashboard.').click();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Edited in the browser.');
+  await expect(page.getByText('Saved to working tree')).toBeVisible({ timeout: 15_000 });
+
+  await appNetwork.setOffline(true);
+  try {
+    // Changes lists the page; git needs a name and email first, which the browser keeps.
+    await page.goto(at('/#/changes'));
+    const form = page.getByRole('form', { name: 'Commit' });
+    await expect(page.getByRole('region', { name: 'Changes' }).getByText('Unstaged · 1')).toBeVisible();
+    const identity = form.getByRole('group', { name: 'Your name and email' });
+    await identity.getByRole('textbox', { name: 'Name' }).fill('Jonas Weber');
+    await identity.getByRole('textbox', { name: 'Email' }).fill('jonas@example.com');
+    await identity.getByRole('button', { name: 'Save name and email' }).click();
+    await expect(identity).toHaveCount(0);
+    await form.getByRole('textbox', { name: 'Commit message' }).fill('Explain where to look after a deploy');
+    await form.getByRole('button', { name: /^Commit all 1 file$/ }).click();
+    await expect(form.getByTestId('commit-done')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' })).toBeVisible();
+  } finally {
+    await appNetwork.setOffline(false);
+  }
+  expect(onServer('acme/handbook.git', ['for-each-ref', '--format=%(refname)', `refs/heads/${branch}`])).toBe('');
+
+  // Online again: Publish pushes the branch with the commit, and the git host has exactly it; main is as it was.
+  await page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' }).click();
+  await expect(page.getByRole('button', { name: '0 commits to push, 0 to pull. Sync now' })).toBeVisible({ timeout: 30_000 });
+  expect(onServer('acme/handbook.git', ['rev-parse', 'main'])).toBe(before);
+  expect(onServer('acme/handbook.git', ['log', '-1', '--format=%s|%an|%ae|%P', branch])).toBe(
+    `Explain where to look after a deploy|Jonas Weber|jonas@example.com|${before}`,
+  );
+  expect(onServer('acme/handbook.git', ['show', `${branch}:docs/guides/deploy.md`])).toBe(
+    '# Deploy\n\nRun the pipeline, then check the dashboard. Edited in the browser.\n\n![Pipeline](../img/pipeline.svg)',
+  );
+  expect(onServer('acme/handbook.git', ['fsck', '--no-progress'])).toBe('');
   problems.check();
 });

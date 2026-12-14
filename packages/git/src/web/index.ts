@@ -10,7 +10,7 @@ export { comparePathBytes, detectRenames, type DetectRenamesOptions, type Detect
 export { copiedBytes, estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SimilaritySide, type SpanHash } from './similarity';
 export { restoreIndexModes, webStage, type WebStageOptions } from './stage';
 export { webStatus, type WebStatusOptions } from './status';
-export { writeIndexFile, type IndexEntryToWrite } from './index-file';
+export { writeIndexFile, type IndexEntryToWrite, type IndexStat } from './index-file';
 export {
   DELIM,
   discoverV2,
@@ -36,6 +36,35 @@ export {
   type SparseCloneResult,
 } from './sparse-clone';
 export { createWebRepoReader, isoDate, type WebRepoReader, type WebRepoReaderOptions } from './reader';
+export {
+  commitsBetween,
+  diffTreeIds,
+  EMPTY_TREE,
+  flatTree,
+  isAncestor,
+  objectId,
+  serializeTree,
+  writeTreeOf,
+  ZERO_OID,
+  type ObjectStore,
+  type TreeChange,
+  type TreeFile,
+} from './objects';
+export { looksBinary, mergeText, mergeTrees, type TreeMergeResult } from './merge';
+export { receivePackAdvertisement, webPush, type RefPushResult, type RefUpdate, type WebPushOptions, type WebPushResult } from './push';
+export { webFetch, type WebFetchOptions, type WebFetchResult } from './fetch';
+export { httpFailure } from './remote';
+export {
+  appendSignoff,
+  cleanupMessage,
+  createWebRepoWriter,
+  lineStat,
+  type WebRemoteOp,
+  type WebRepoWriter,
+  type WebRepoWriterOptions,
+  type WebTransport,
+  type WorktreeEvent,
+} from './writer';
 export {
   attributesNormalizeAll,
   createLocalIsoGitFs,

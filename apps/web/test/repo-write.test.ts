@@ -1,0 +1,340 @@
+/**
+ * The repo worker's writes (the web plan's phase 3, "edit, commit and push in the browser"; D-36, D-60): pages written
+ * in the browser's storage, the status from the host's journal of what it wrote, commits made offline and pushed once
+ * online, pulls and branch switches that tell the app's watches which files changed, and other tabs that hear of every
+ * git change. The git host is `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory
+ * stand-ins of `@gitedit/platform-web/testing`.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RelPath, WatchEvent } from '@gitedit/platform';
+import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type LockManagerLike } from '@gitedit/platform-web';
+import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
+import { createLoopbackPair, createRpc } from '@gitedit/rpc';
+import type { AppHostEvents } from '@gitedit/app/workers/core';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
+import { createRepoHost, WEB_IDENTITY_KEY, type RepoHost, type RepoHostOptions } from '../src/repo/host';
+import { createTestGitHost, git, type TestGitHost } from './git-server';
+
+const rel = (p: string) => p as RelPath;
+const enc = (s: string) => new TextEncoder().encode(s);
+const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+const ME = { name: 'Maria Keller', email: 'maria@example.com' };
+
+let server: TestGitHost;
+let bare: string;
+const hosts: RepoHost[] = [];
+const temps: string[] = [];
+beforeEach(() => {
+  server = createTestGitHost();
+  bare = server.addRepo('acme/platform.git', [
+    {
+      'docs/guides/deploy.md': '# Deploy\n\nRun the pipeline.\n',
+      'docs/guides/setup.md': '# Setup\n',
+      'src/app.ts': 'export {};\n',
+      'README.md': '# Platform\n',
+    },
+  ]);
+  // Anonymous pushes, as the local git host of the Playwright suite allows them.
+  git(bare, ['config', 'http.receivepack', 'true']);
+});
+afterEach(async () => {
+  for (const h of hosts.splice(0)) await h.dispose();
+  server.dispose();
+  for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
+});
+
+interface Origin {
+  readonly root: MemDir;
+  readonly locks: LockManagerLike;
+  readonly broadcast: (name: string) => BroadcastChannelLike;
+  readonly idb: IDBFactory;
+}
+
+const newOrigin = (): Origin => ({ root: new MemDir(), locks: memoryLocks(), broadcast: memoryBroadcast(), idb: new IDBFactory() });
+
+async function tab(origin: Origin, o: Partial<RepoHostOptions> = {}) {
+  const appData = await openIdbAppDataStore({ indexedDB: origin.idb, keyRange: IDBKeyRange });
+  const host = createRepoHost({
+    root: origin.root,
+    appData,
+    tabs: openTabChannel(origin.broadcast),
+    locks: origin.locks,
+    http: async () => server,
+    identity: async () => ME,
+    ...o,
+  });
+  hosts.push(host);
+  const [a, b] = createLoopbackPair();
+  host.connect(b);
+  const rpc = createRpc<AppGitHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
+  const changes: AppHostEvents['repo-change'][] = [];
+  const fsEvents: WatchEvent[] = [];
+  rpc.on('repo-change', (e) => changes.push(e));
+  rpc.on('fs-events', (e) => fsEvents.push(...e.events));
+  return { remote: rpc.remote, changes, fsEvents, appData };
+}
+
+/** Someone else's clone of the served repository, to push from. */
+function otherClone(): string {
+  const d = mkdtempSync(join(tmpdir(), 'ge-web-other-'));
+  temps.push(d);
+  git(d, ['clone', '-q', bare, 'w']);
+  return join(d, 'w');
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 0));
+
+// Real git and a git server in every test: slow machines (Windows under load) need more than the default 5 s.
+describe('repo worker writes (phase 3: edit, commit and push, offline first)', { timeout: 30_000 }, () => {
+  it('edits a page, commits it offline, and pushes it once online', async () => {
+    let online = true;
+    const origin = newOrigin();
+    const { remote, changes } = await tab(origin, { online: () => online });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId, caps } = await remote.openRepository('/repos/p');
+    expect(caps.readOnlyReason).toBeUndefined();
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+
+    // Offline from here: the edit, the status and the commit need no network.
+    online = false;
+    server.failWith = 503;
+    await remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nRun the pipeline, then check.\n'));
+    await remote.fsWriteFile(repoId, rel('docs/guides/new.md'), enc('# New\n'), { mkdirp: true });
+    expect((await remote.gitStatus(repoId)).map((e) => [e.path, e.kind, e.worktree])).toEqual([
+      ['docs/guides/deploy.md', 'tracked', 'modified'],
+      ['docs/guides/new.md', 'untracked', 'added'],
+    ]);
+    await remote.gitStage(repoId, [rel('docs/guides/deploy.md'), rel('docs/guides/new.md')]);
+    const commit = await remote.gitCommit(repoId, 'commit-1', { message: 'Explain the check' });
+    expect(commit).toMatchObject({ branch: 'main', summary: { files: 2, additions: 2, deletions: 1 } });
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ ahead: 1, behind: 0 });
+    expect(changes.some((c) => c.change.kinds.includes('head') && c.change.ownOperation && c.change.snapshot.head.oid === commit.oid)).toBe(true);
+    await expect(remote.gitPush(repoId, 'push-offline')).rejects.toMatchObject({ code: 'NETWORK' });
+
+    online = true;
+    server.failWith = null;
+    expect(await remote.gitPush(repoId, 'push-1')).toMatchObject({ remote: 'origin', ref: 'refs/heads/main', outcome: 'pushed' });
+    expect(git(bare, ['rev-parse', 'main'])).toBe(commit.oid);
+    expect(git(bare, ['show', 'main:docs/guides/new.md'])).toBe('# New');
+    expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ ahead: 0, behind: 0 });
+    // The code the browser never downloaded is still in the pushed commit.
+    expect(git(bare, ['show', 'main:src/app.ts'])).toBe('export {};');
+  });
+
+  it('keeps a journal of what it wrote, so status looks only there', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    // Written behind the host's back (no app does that on OPFS): not in the journal, so not looked at.
+    const docs = await (await (await origin.root.getDirectoryHandle('repos')).getDirectoryHandle('p')).getDirectoryHandle('docs');
+    const w = await (await docs.getFileHandle('sneaky.md', { create: true })).createWritable();
+    await w.write(enc('x'));
+    await w.close();
+    await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup, changed\n'));
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['docs/guides/setup.md']);
+    // A folder moved: its files are not known one by one, so the next status looks at everything.
+    await remote.fsRename(repoId, rel('docs/guides'), rel('docs/howto'));
+    expect((await remote.gitStatus(repoId)).map((e) => `${e.kind} ${e.path}`)).toEqual([
+      'tracked docs/guides/deploy.md',
+      'tracked docs/guides/setup.md',
+      'untracked docs/howto/deploy.md',
+      'untracked docs/howto/setup.md',
+      'untracked docs/sneaky.md',
+    ]);
+  });
+
+  it('commits with the name and email the web app keeps, and needs one', async () => {
+    const origin = newOrigin();
+    const { remote, changes } = await tab(origin, { identity: async () => null });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('a\n'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    await expect(remote.gitCommit(repoId, 'a', { message: 'A' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
+    expect(await remote.gitIdentity(repoId)).toMatchObject({ name: null, email: null });
+    // The commit form's fields (GitService.saveIdentity): checked, then kept for every repository in this browser.
+    const saveIdentity = (who: { name: string; email: string }) => (remote as unknown as Required<Pick<AppGitHostApi, 'gitSaveIdentity'>>).gitSaveIdentity(who);
+    await expect(saveIdentity({ name: 'Jonas <x>', email: 'jonas@example.com' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(saveIdentity({ name: 'Jonas Weber', email: 'jonas' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    changes.length = 0;
+    await saveIdentity({ name: ' Jonas Weber ', email: 'jonas@example.com' });
+    await vi.waitFor(() => expect(changes.map((e) => e.change.kinds)).toContainEqual(['config']));
+    expect(await remote.appDataGet(WEB_IDENTITY_KEY)).toEqual({ name: 'Jonas Weber', email: 'jonas@example.com' });
+    expect(await remote.gitIdentity(repoId)).toMatchObject({ name: 'Jonas Weber', email: 'jonas@example.com' });
+    const c = await remote.gitCommit(repoId, 'b', { message: 'A', signoff: true });
+    const log = await remote.gitLog(repoId, { limit: 1 });
+    expect(log.items[0]).toMatchObject({
+      oid: c.oid,
+      author: { name: 'Jonas Weber', email: 'jonas@example.com' },
+      body: 'Signed-off-by: Jonas Weber <jonas@example.com>\n',
+    });
+    await expect(remote.gitCommit(repoId, 'c', { message: 'Signed', sign: true })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  });
+
+  it('sends the credentials the sign-in gives for the git host', async () => {
+    const origin = newOrigin();
+    const seen: (string | undefined)[] = [];
+    const request = server.request.bind(server);
+    server.request = (req) => {
+      seen.push(Object.entries(req.headers ?? {}).find(([k]) => k.toLowerCase() === 'authorization')?.[1]);
+      return request(req);
+    };
+    const asked: string[] = [];
+    const { remote } = await tab(origin, {
+      auth: async (url) => {
+        asked.push(url);
+        return { Authorization: 'Basic dG9rZW4=' };
+      },
+    });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    seen.length = 0;
+    await remote.gitFetch(repoId, 'f');
+    await remote.gitPush(repoId, 'p');
+    expect(asked.every((u) => u === server.url('acme/platform.git'))).toBe(true);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((h) => h === 'Basic dG9rZW4=')).toBe(true);
+    // A host that refuses them: AUTH_FAILED, with the host for "Sign in".
+    server.failWith = 401;
+    await expect(remote.gitFetch(repoId, 'g')).rejects.toMatchObject({ code: 'AUTH_FAILED', details: { host: 'git.test' } });
+  });
+
+  it('pulls and switches branches, telling the watches which files changed', async () => {
+    const origin = newOrigin();
+    const { remote, fsEvents } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.watchStart(repoId, { ignore: [] });
+    const other = otherClone();
+    writeFileSync(join(other, 'docs', 'guides', 'setup.md'), '# Setup\n\nFrom someone else.\n');
+    git(other, ['commit', '-qam', 'Theirs']);
+    git(other, ['push', '-q']);
+    // An uncommitted edit of another page comes along.
+    await remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nMine, not committed.\n'));
+    fsEvents.length = 0;
+    const pulled = await remote.gitPull(repoId, 'pull', { strategy: 'rebase' });
+    expect(pulled).toMatchObject({ outcome: 'fast-forward', head: git(other, ['rev-parse', 'HEAD']) });
+    await settle();
+    expect(fsEvents).toEqual([{ type: 'update', path: 'docs/guides/setup.md' }]);
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/setup.md')))).toBe('# Setup\n\nFrom someone else.\n');
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['docs/guides/deploy.md']);
+
+    await remote.gitCreateBranch(repoId, 'docs/try');
+    expect(await remote.gitCheckout(repoId, 'switch', 'docs/try', { localChanges: 'carry' })).toMatchObject({ branch: 'docs/try' });
+    await remote.gitStage(repoId, [rel('docs/guides/deploy.md')]);
+    await remote.gitCommit(repoId, 'cm', { message: 'Try' });
+    fsEvents.length = 0;
+    await remote.gitCheckout(repoId, 'back', 'main', { localChanges: 'fail' });
+    await settle();
+    expect(fsEvents).toEqual([{ type: 'update', path: 'docs/guides/deploy.md' }]);
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nRun the pipeline.\n');
+    expect(await remote.gitPush(repoId, 'pub', { branch: 'docs/try', setUpstream: true })).toMatchObject({ outcome: 'created' });
+    expect(git(bare, ['log', '-1', '--format=%s', 'docs/try'])).toBe('Try');
+    await expect(remote.gitStashPush(repoId, 'x')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+  });
+
+  it('a page written while a pull runs lands after it, so the pull never overwrites it (review)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const other = otherClone();
+    writeFileSync(join(other, 'docs', 'guides', 'setup.md'), '# Setup\n\nFrom someone else.\n');
+    git(other, ['commit', '-qam', 'Theirs']);
+    git(other, ['push', '-q']);
+    const before = await remote.fsStat(repoId, rel('docs/guides/setup.md'));
+    // The pull's fetch waits until the test lets it go.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let fetching!: () => void;
+    const started = new Promise<void>((resolve) => (fetching = resolve));
+    const request = server.request.bind(server);
+    server.request = async (req) => {
+      if (req.method === 'POST') {
+        fetching();
+        await gate;
+      }
+      return request(req);
+    };
+    const pull = remote.gitPull(repoId, 'pull', { strategy: 'rebase' });
+    await started;
+    // The editor writes the page it last read (ifMtime) and another one while the pull runs: both wait for it.
+    let landed = 0;
+    const onPage = remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nTyped during the pull.\n'), { ifMtime: before!.mtimeMs });
+    const onOther = remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nAlso typed.\n')).then(() => landed++);
+    void onPage.catch(() => {});
+    for (let i = 0; i < 5; i++) await settle();
+    expect(landed).toBe(0);
+    release();
+    expect(await pull).toMatchObject({ outcome: 'fast-forward' });
+    // The pull changed the page under the editor: its write is refused (the editor merges, D-37), nothing is lost.
+    await expect(onPage).rejects.toMatchObject({ code: 'CONFLICT' });
+    await onOther;
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/setup.md')))).toBe('# Setup\n\nFrom someone else.\n');
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['docs/guides/deploy.md']);
+  });
+
+  it('a page written during the first full status still shows in the next one (review)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const status = remote.gitStatus(repoId);
+    await remote.fsWriteFile(repoId, rel('README.md'), enc('# Platform\n\nEdited during the walk.\n'));
+    await status;
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md']);
+    // Twice more, from the journal only.
+    await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nAnd here.\n'));
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md', 'docs/guides/setup.md']);
+  });
+
+  it('lets one tab write; the other hears of its commits and is refused until it closes the repository', async () => {
+    const origin = newOrigin();
+    const a = await tab(origin);
+    await a.remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await a.remote.openRepository('/repos/p');
+    const b = await tab(origin);
+    await b.remote.openRepository('/repos/p');
+    await b.remote.gitSnapshot(repoId);
+    await a.remote.fsWriteFile(repoId, rel('docs/a.md'), enc('a\n'));
+    await a.remote.gitStage(repoId, [rel('docs/a.md')]);
+    const c = await a.remote.gitCommit(repoId, 't', { message: 'From tab A' });
+    // Tab B reads the new snapshot when it hears of the commit: wait for it, however long its read takes.
+    const heard = () => b.changes.some((e) => e.repoId === repoId && !e.change.ownOperation && e.change.snapshot.head.oid === c.oid);
+    for (let i = 0; i < 200 && !heard(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(heard()).toBe(true);
+    // Tab B reads what tab A wrote...
+    expect(dec(await b.remote.fsReadFile(repoId, rel('docs/a.md')))).toBe('a\n');
+    expect(await b.remote.gitStatus(repoId)).toEqual([]);
+    // ...but cannot write while tab A has the repository open.
+    await expect(b.remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toMatchObject({ code: 'LOCKED' });
+    await expect(b.remote.gitPush(repoId, 'p')).rejects.toMatchObject({ code: 'LOCKED' });
+  });
+
+  it('stops a pull that would combine overlapping changes, with nothing changed', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const other = otherClone();
+    writeFileSync(join(other, 'docs', 'guides', 'deploy.md'), '# Deploy\n\nTheirs.\n');
+    git(other, ['commit', '-qam', 'Theirs']);
+    git(other, ['push', '-q']);
+    await remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nMine.\n'));
+    await remote.gitStage(repoId, [rel('docs/guides/deploy.md')]);
+    const mine = await remote.gitCommit(repoId, 'm', { message: 'Mine' });
+    await expect(remote.gitPush(repoId, 'p')).rejects.toMatchObject({ code: 'NON_FAST_FORWARD' });
+    await expect(remote.gitPull(repoId, 'pull', { strategy: 'rebase' })).rejects.toMatchObject({ code: 'MERGE_CONFLICT', details: { reason: 'web-conflict' } });
+    expect((await remote.gitSnapshot(repoId)).head.oid).toBe(mine.oid);
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nMine.\n');
+    // The remote's commit is known now: Sync can say the branch is behind.
+    expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ ahead: 1, behind: 1 });
+  });
+});

@@ -599,6 +599,9 @@ importers:
       '@gitedit/text':
         specifier: workspace:*
         version: link:../text
+      diff3:
+        specifier: 0.0.3
+        version: 0.0.3
       isomorphic-git:
         specifier: 1.45.10
         version: 1.45.10

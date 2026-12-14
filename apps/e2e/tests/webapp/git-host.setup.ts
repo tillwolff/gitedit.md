@@ -6,6 +6,8 @@ import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers
 
 /** The repository the git tests open (`https://valid.test:<port>/acme/platform.git`). */
 export const TEST_REPO_PATH = 'acme/platform.git';
+/** A copy of it the edit test pushes to, so the tests that read the other one never see its commit. */
+export const EDIT_REPO_PATH = 'acme/handbook.git';
 /** A private copy: git answers only with the fake GitHub's token (`https://valid.test:<port>/acme/private.git`). */
 export const PRIVATE_REPO_PATH = 'acme/private.git';
 /** The code the fake GitHub hands out (`signIn.spec.ts`). */
@@ -110,6 +112,11 @@ function makeRepository(root: string): void {
   git(root, ['clone', '-q', '--bare', work, privateBare]);
   git(privateBare, ['config', 'uploadpack.allowFilter', 'true']);
   rmSync(work, { recursive: true, force: true });
+  const edit = join(root, EDIT_REPO_PATH);
+  git(root, ['clone', '-q', '--bare', bare, edit]);
+  git(edit, ['config', 'uploadpack.allowFilter', 'true']);
+  // The edit test pushes (the server runs `git http-backend` with a REMOTE_USER, as an authenticated host would).
+  git(edit, ['config', 'http.receivepack', 'true']);
 }
 
 /**
@@ -120,6 +127,8 @@ function makeRepository(root: string): void {
 export default async function setup(): Promise<() => Promise<void>> {
   const root = tempDir('webapp-git');
   makeRepository(root);
+  // The tests read what the app pushed (the workers inherit the environment).
+  process.env['GITEDIT_WEBAPP_GIT_ROOT'] = root;
   const server = await startGitServer(root, Number(process.env['GITEDIT_WEBAPP_GIT_PORT']), fakeGitHub);
   const origin = `http://127.0.0.1:${process.env['GITEDIT_WEBAPP_TEST_PORT']}`;
   // And the origins of the proxy that can go offline (`fixtures.ts`).

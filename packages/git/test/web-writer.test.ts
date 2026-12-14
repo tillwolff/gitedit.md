@@ -1,0 +1,539 @@
+/**
+ * The web engine's writes (`createWebRepoWriter`, the web plan's phase 3) on a sparse partial clone, checked against
+ * real git: git reads every result (`fsck`, `status`, `log`), the same commit made by git has the same id, the server
+ * (`git http-backend`) receives only new objects, and fetch, pull, branch switches and push behave as the CLI engine's.
+ */
+import * as nodePath from 'node:path';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import * as iso from 'isomorphic-git';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RelPath } from '@gitedit/platform';
+import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
+import { createWebRepoReader } from '../src/web/reader';
+import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
+import { webStatus } from '../src/web/status';
+import { appendSignoff, cleanupMessage, createWebRepoWriter, lineStat, type WebRepoWriter } from '../src/web/writer';
+import { mergeText } from '../src/web/merge';
+import { createHttpBackend, type HttpBackend } from './helpers/http-backend';
+import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, openRepo, tempDir, writeFiles } from './helpers/node';
+
+beforeAll(() => {
+  isolatedGitEnv();
+});
+afterAll(async () => {
+  await cleanupTempDirs();
+});
+
+const docs = (p: RelPath) => p.endsWith('.md') || p.endsWith('.png') || p.startsWith('.gitedit/');
+const WHO = { name: 'Web User', email: 'web@example.com' };
+const T0 = new Date('2026-12-14T10:00:00Z');
+
+/** A served repository with pages and code, a web clone of it, and its writer. */
+async function setup(o: { files?: Record<string, string> } = {}) {
+  const root = tempDir('gewrite-');
+  const work = nodePath.join(root, 'work');
+  git(root, ['init', '-q', '-b', 'main', work]);
+  writeFiles(
+    work,
+    o.files ?? {
+      'README.md': '# Platform\n',
+      'docs/guides/deploy.md': '# Deploy\n\nOne.\nTwo.\nThree.\n',
+      'docs/guides/setup.md': '# Setup\n',
+      'docs/img/logo.png': '\x89PNG\x00\x01',
+      'src/main.ts': 'export const x = 1;\n',
+      'src/deep/a/b.ts': 'export const b = 2;\n',
+    },
+  );
+  git(work, ['add', '-A']);
+  git(work, ['commit', '-q', '-m', 'first']);
+  const bare = nodePath.join(root, 'srv', 'repo.git');
+  git(root, ['clone', '-q', '--bare', work, bare]);
+  git(bare, ['config', 'uploadpack.allowFilter', 'true']);
+  git(bare, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+  const http = createHttpBackend(nodePath.join(root, 'srv'), isolatedGitEnv());
+  const url = http.url('repo.git');
+  const dir = nodePath.join(root, 'web');
+  mkdirSync(dir);
+  const fs = createIsoGitFs(await createTestFileSystem(dir));
+  await sparseClone({ fs, http, url, include: docs });
+  let clock = T0.getTime();
+  const writer = makeWriter(fs, http, url, () => new Date((clock += 60_000)));
+  return { root, work, bare, http, url, dir, fs, writer, other: () => otherClone(root, bare) };
+}
+
+function makeWriter(fs: IsoGitFs, http: HttpBackend, url: string, now: () => Date): WebRepoWriter {
+  return createWebRepoWriter({
+    fs,
+    include: docs,
+    status: () => webStatus({ fs, dir: '/', execBit: false }),
+    transport: async () => ({ http }),
+    fetchMissing: async (oids) => {
+      await fetchBlobs({ fs, http, url, oids });
+    },
+    identity: async () => WHO,
+    now,
+    maxPackBytes: 50 * 1024 * 1024,
+  });
+}
+
+/** Another person's full clone of the served repository, to push from. */
+function otherClone(root: string, bare: string): string {
+  const d = nodePath.join(root, `other-${Math.random().toString(36).slice(2)}`);
+  git(root, ['clone', '-q', bare, d]);
+  return d;
+}
+
+function looseObjects(dir: string): string[] {
+  const out: string[] = [];
+  const objects = nodePath.join(dir, '.git', 'objects');
+  for (const d of readdirSync(objects)) if (/^[0-9a-f]{2}$/.test(d)) for (const f of readdirSync(nodePath.join(objects, d))) out.push(d + f);
+  return out;
+}
+
+const porcelain = (dir: string) => git(dir, ['status', '--porcelain=v1', '--untracked-files=all']);
+
+describe('commit messages', () => {
+  const messages = [
+    'Fix the deploy guide',
+    'Fix the deploy guide\n',
+    '  \n\nSubject   \n\n\n\nBody line  \n\t\n# not a comment here\n\n\n',
+    'Subject\n\nBody\n\nReviewed-by: Someone <s@example.com>',
+    'Subject\n\nBody\n\nSigned-off-by: Web User <web@example.com>',
+    'Subject\n\nSigned-off-by: Other <o@example.com>\nnot a trailer',
+    'Subject\r\nwith CRLF\r\n',
+    'Key: value',
+    'S\n\nBody\n# c1\n',
+    'S\n\nBody\n\n# c\n\n# d\n',
+    'S\n\nA: b\n# c\n',
+    '# a\n# b\n',
+  ];
+
+  it('cleans up and signs off like git commit -F --signoff', () => {
+    const dir = tempDir('gemsg-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    for (const m of messages) {
+      git(dir, ['commit', '-q', '--allow-empty', '-F', '-'], { input: m });
+      expect(cleanupMessage(m)).toBe(`${git(dir, ['log', '-1', '--format=%B'])}\n`.replace(/\n+$/, '\n'));
+      git(dir, ['commit', '-q', '--allow-empty', '--signoff', '-F', '-'], {
+        input: m,
+        env: { GIT_COMMITTER_NAME: WHO.name, GIT_COMMITTER_EMAIL: WHO.email },
+      });
+      expect(appendSignoff(cleanupMessage(m), WHO)).toBe(`${git(dir, ['log', '-1', '--format=%B'])}\n`.replace(/\n+$/, '\n'));
+    }
+  });
+
+  it('handles long runs of line breaks and spaces in linear time (CodeQL js/polynomial-redos)', () => {
+    const n = 200_000;
+    const started = performance.now();
+    expect(cleanupMessage(`S${' \t'.repeat(n)}x\n${'\n'.repeat(n)}`)).toBe(`S${' \t'.repeat(n)}x\n`);
+    expect(appendSignoff(`S\n${'\n'.repeat(n)}`, WHO)).toBe(`S\n\nSigned-off-by: ${WHO.name} <${WHO.email}>\n`);
+    expect(cleanupMessage(`S${' '.repeat(n)}a\n`)).toBe(`S${' '.repeat(n)}a\n`);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('counts lines as git --numstat does', () => {
+    const dir = tempDir('gestat-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    const pairs: [string, string][] = [
+      ['', 'a\nb\n'],
+      ['a\nb\nc\n', 'a\nc\n'],
+      ['a\nb\nc\nd\ne\n', 'a\nB\nc\nD\ne\nf\n'],
+      ['x\n', 'x'],
+    ];
+    for (const [a, b] of pairs) {
+      writeFiles(dir, { 'f.txt': a });
+      git(dir, ['add', '-A']);
+      git(dir, ['commit', '-q', '--allow-empty', '-m', 'a']);
+      writeFiles(dir, { 'f.txt': b });
+      const [add, del] = git(dir, ['diff', '--numstat', '--', 'f.txt']).split('\t').map(Number);
+      expect(lineStat(new TextEncoder().encode(a), new TextEncoder().encode(b))).toEqual({ additions: add, deletions: del });
+    }
+  });
+
+  it('merges text like diff3: separate lines combine, the same lines conflict', () => {
+    const t = (s: string) => new TextEncoder().encode(s);
+    const out = mergeText(t('a\nb\nc\nd\n'), t('A\nb\nc\nd\n'), t('a\nb\nc\nD\n'));
+    expect(new TextDecoder().decode(out!)).toBe('A\nb\nc\nD\n');
+    expect(mergeText(t('a\n'), t('b\n'), t('c\n'))).toBeNull();
+    expect(mergeText(t('a\0'), t('b\0'), t('c\0'))).toBeNull();
+    // Bytes stay bytes: a BOM and a Latin-1 é in lines nobody changed come out as they went in (review).
+    const bytes = (...parts: (string | number[])[]) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...t(p)] : p)));
+    const bom = [0xef, 0xbb, 0xbf];
+    expect(mergeText(bytes(bom, 'a\nb\nc\n'), bytes(bom, 'A\nb\nc\n'), bytes(bom, 'a\nb\nC\n'))).toEqual(bytes(bom, 'A\nb\nC\n'));
+    expect(mergeText(bytes('a\ncaf', [0xe9], '\nc\n'), bytes('A\ncaf', [0xe9], '\nc\n'), bytes('a\ncaf', [0xe9], '\nC\n'))).toEqual(
+      bytes('A\ncaf', [0xe9], '\nC\n'),
+    );
+    expect(new TextDecoder().decode(mergeText(t('x\nü\ny\n'), t('X\nü\ny\n'), t('x\nü\nY\n'))!)).toBe('X\nü\nY\n');
+  });
+});
+
+describe('commit', () => {
+  it('makes the commit git makes, writing only the trees on the changed path', async () => {
+    const s = await setup();
+    const before = new Set(looseObjects(s.dir));
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne.\nTwo, changed.\nThree.\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const r = await s.writer.commit({ message: 'Fix the deploy guide\n\nMore words.' });
+    expect(r.summary).toEqual({ files: 1, additions: 1, deletions: 1 });
+    expect(r.branch).toBe('main');
+    // New objects: the blob, three trees (docs/guides, docs, root) and the commit; nothing for src/.
+    const added = looseObjects(s.dir).filter((x) => !before.has(x));
+    expect(added).toHaveLength(5);
+    // git reads it, and the same commit made by git has the same id.
+    expect(git(s.dir, ['fsck', '--strict', '--no-dangling'])).toBe('');
+    expect(porcelain(s.dir)).toBe('');
+    const cli = s.other();
+    writeFiles(cli, { 'docs/guides/deploy.md': '# Deploy\n\nOne.\nTwo, changed.\nThree.\n' });
+    git(cli, ['add', '-A']);
+    const c = await iso.readCommit({ fs: s.fs, dir: '/', oid: r.oid });
+    const date = (p: { timestamp: number; timezoneOffset: number }) => {
+      const east = -p.timezoneOffset;
+      return `@${p.timestamp} ${east >= 0 ? '+' : '-'}${String(Math.floor(Math.abs(east) / 60)).padStart(2, '0')}${String(Math.abs(east) % 60).padStart(2, '0')}`;
+    };
+    git(cli, ['commit', '-q', '-F', '-'], {
+      input: 'Fix the deploy guide\n\nMore words.',
+      env: {
+        GIT_AUTHOR_NAME: WHO.name,
+        GIT_AUTHOR_EMAIL: WHO.email,
+        GIT_AUTHOR_DATE: date(c.commit.author),
+        GIT_COMMITTER_NAME: WHO.name,
+        GIT_COMMITTER_EMAIL: WHO.email,
+        GIT_COMMITTER_DATE: date(c.commit.committer),
+      },
+    });
+    expect(git(cli, ['rev-parse', 'HEAD'])).toBe(r.oid);
+  });
+
+  it('commits new, deleted and moved files, and refuses an empty commit', async () => {
+    const s = await setup();
+    await expect(s.writer.commit({ message: 'nothing' })).rejects.toMatchObject({ code: 'NOTHING_TO_COMMIT' });
+    writeFiles(s.dir, { 'docs/new/page.md': '# New\n' });
+    git(s.dir, ['mv', '-k', 'docs/guides/setup.md', 'docs/guides/install.md']);
+    // undo git's own index change: the web writer records the move itself
+    git(s.dir, ['reset', '-q']);
+    await s.writer.recordMoves([{ from: 'docs/guides/setup.md' as RelPath, to: 'docs/guides/install.md' as RelPath }]);
+    const { repo } = await openRepo(s.dir);
+    const st = await repo.status();
+    expect(st.find((e) => e.path === 'docs/guides/install.md')).toMatchObject({ index: 'renamed', origPath: 'docs/guides/setup.md' });
+    await s.writer.stage(['docs/new/page.md' as RelPath]);
+    const r = await s.writer.commit({ message: 'Add and move', signoff: true });
+    repo.dispose();
+    expect(git(s.dir, ['log', '-1', '--format=%B']).trim()).toBe('Add and move\n\nSigned-off-by: Web User <web@example.com>');
+    expect(git(s.dir, ['show', '--name-status', '--format=', '-M', r.oid]).split('\n').sort()).toEqual([
+      'A\tdocs/new/page.md',
+      'R100\tdocs/guides/setup.md\tdocs/guides/install.md',
+    ]);
+    expect(porcelain(s.dir)).toBe('');
+    expect(git(s.dir, ['fsck', '--strict', '--no-dangling'])).toBe('');
+  });
+
+  it('needs a name and email', async () => {
+    const s = await setup();
+    const w = createWebRepoWriter({ fs: s.fs, include: docs, status: async () => [], maxPackBytes: 1 << 20 });
+    writeFiles(s.dir, { 'docs/x.md': 'x\n' });
+    await w.stage(['docs/x.md' as RelPath]);
+    await expect(w.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
+    // A line break or `<` would break the commit's header lines (review).
+    const bad = createWebRepoWriter({
+      fs: s.fs,
+      include: docs,
+      status: async () => [],
+      maxPackBytes: 1 << 20,
+      identity: async () => ({ name: 'Eve\ncommitter Mallory <m@x>', email: 'eve@example.com' }),
+    });
+    await expect(bad.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
+    // An empty message stays empty with a sign-off, as git aborts it (review).
+    await expect(s.writer.commit({ message: '  \n', signoff: true })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+});
+
+describe('unstage, discard, restore', () => {
+  it('leave the index and files as git restore does', async () => {
+    const s = await setup();
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'changed\n', 'docs/guides/setup.md': 'also\n', 'docs/untracked.md': 'u\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath, 'docs/guides/setup.md' as RelPath]);
+    expect(porcelain(s.dir)).toBe('M  docs/guides/deploy.md\nM  docs/guides/setup.md\n?? docs/untracked.md');
+    await s.writer.unstage(['docs/guides/deploy.md' as RelPath]);
+    expect(porcelain(s.dir)).toBe(' M docs/guides/deploy.md\nM  docs/guides/setup.md\n?? docs/untracked.md');
+    await s.writer.discard(['docs/guides/deploy.md' as RelPath, 'docs/untracked.md' as RelPath]);
+    expect(porcelain(s.dir)).toBe('M  docs/guides/setup.md');
+    await s.writer.restore(['docs/guides/setup.md' as RelPath], { source: 'HEAD', staged: true });
+    expect(porcelain(s.dir)).toBe('');
+    // The files outside the checkout are still in the index, untouched.
+    expect(git(s.dir, ['ls-files', '-t', 'src']).split('\n')).toEqual(['S src/deep/a/b.ts', 'S src/main.ts']);
+    // A path neither the version nor git knows is refused, as git restore does, and an untracked file stays (review).
+    writeFiles(s.dir, { 'docs/mine.md': 'mine\n' });
+    await expect(s.writer.restore(['docs/mine.md' as RelPath], { source: 'HEAD' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(porcelain(s.dir)).toBe('?? docs/mine.md');
+  });
+});
+
+describe('push', () => {
+  it('sends only the new objects, and the server has a valid repository', async () => {
+    const s = await setup();
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'pushed\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const c = await s.writer.commit({ message: 'Push me' });
+    const up = s.http.stats.bytesUp;
+    const r = await s.writer.push();
+    expect(r).toMatchObject({ remote: 'origin', ref: 'refs/heads/main', outcome: 'pushed' });
+    expect(s.http.stats.bytesUp - up).toBeLessThan(2000);
+    expect(git(s.bare, ['rev-parse', 'main'])).toBe(c.oid);
+    expect(git(s.bare, ['fsck', '--strict', '--no-dangling'])).toBe('');
+    expect(git(s.dir, ['rev-parse', 'origin/main'])).toBe(c.oid);
+    expect(await s.writer.push()).toMatchObject({ outcome: 'up-to-date' });
+  });
+
+  it('refuses when the remote has commits this branch lacks', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    await s.writer.commit({ message: 'mine' });
+    await expect(s.writer.push()).rejects.toMatchObject({ code: 'NON_FAST_FORWARD' });
+    // Force with lease: the remote tip was never fetched, so the lease does not hold either.
+    await expect(s.writer.push({ forceWithLease: true })).rejects.toMatchObject({ code: 'NON_FAST_FORWARD' });
+  });
+
+  it('publishes a new branch with its upstream, and deletes it on the remote', async () => {
+    const s = await setup();
+    await s.writer.createBranch('docs/fix');
+    await expect(s.writer.createBranch('docs/fix')).rejects.toMatchObject({ code: 'BRANCH_EXISTS' });
+    await expect(s.writer.createBranch('docs')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    await expect(s.writer.createBranch('bad name')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    await s.writer.checkout('docs/fix', { localChanges: 'carry' });
+    writeFiles(s.dir, { 'docs/guides/setup.md': 'on a branch\n' });
+    await s.writer.stage(['docs/guides/setup.md' as RelPath]);
+    await s.writer.commit({ message: 'On a branch' });
+    expect(await s.writer.push({ setUpstream: true })).toMatchObject({ outcome: 'created', ref: 'refs/heads/docs/fix' });
+    expect(git(s.dir, ['rev-parse', '--abbrev-ref', '@{u}'])).toBe('origin/docs/fix');
+    expect(git(s.bare, ['log', '-1', '--format=%s', 'docs/fix'])).toBe('On a branch');
+    await expect(s.writer.deleteRemoteBranch('origin/main')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT', details: { reason: 'default-branch' } });
+    expect(await s.writer.deleteRemoteBranch('origin/docs/fix')).toMatchObject({ outcome: 'deleted' });
+    expect(gitTry(s.bare, ['rev-parse', '--verify', '-q', 'refs/heads/docs/fix']).status).not.toBe(0);
+    await expect(s.writer.deleteRemoteBranch('origin/docs/fix')).rejects.toMatchObject({ code: 'INVALID_REF' });
+  });
+});
+
+describe('branches', () => {
+  it('switch files, keep uncommitted changes that do not overlap, refuse ones that do', async () => {
+    const s = await setup();
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/other']);
+    writeFiles(o, { 'docs/guides/setup.md': 'other branch\n', 'docs/only-there.md': 'x\n', 'src/main.ts': 'changed code\n' });
+    git(o, ['add', '-A']);
+    git(o, ['commit', '-qm', 'other']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
+    await s.writer.fetch();
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'my edit\n' });
+    const r = await s.writer.checkout('origin/docs/other', { localChanges: 'carry' });
+    expect(r).toMatchObject({ branch: 'docs/other', createdFrom: 'origin/docs/other' });
+    expect(git(s.dir, ['rev-parse', '--abbrev-ref', '@{u}'])).toBe('origin/docs/other');
+    expect(porcelain(s.dir)).toBe(' M docs/guides/deploy.md');
+    expect(git(s.dir, ['show', ':docs/only-there.md'])).toBe('x');
+    // Outside the checkout: in the index with the new id, not on disk.
+    expect(git(s.dir, ['ls-files', '-t', 'src/main.ts'])).toBe('S src/main.ts');
+    expect(git(s.dir, ['rev-parse', ':src/main.ts'])).toBe(git(o, ['rev-parse', 'HEAD:src/main.ts']));
+    writeFiles(s.dir, { 'docs/guides/setup.md': 'overlapping\n' });
+    await expect(s.writer.checkout('main', { localChanges: 'carry' })).rejects.toMatchObject({
+      code: 'DIRTY_WORKTREE',
+      details: { paths: ['docs/guides/setup.md'] },
+    });
+    await expect(s.writer.checkout('main', { localChanges: 'fail' })).rejects.toMatchObject({ code: 'DIRTY_WORKTREE' });
+    expect(git(s.dir, ['branch', '--show-current'])).toBe('docs/other');
+    await s.writer.discard(['docs/guides/setup.md' as RelPath]);
+    await s.writer.checkout('main', { localChanges: 'carry' });
+    expect(porcelain(s.dir)).toBe(' M docs/guides/deploy.md');
+    expect(git(s.dir, ['ls-files', 'docs/only-there.md'])).toBe('');
+    expect(gitTry(s.dir, ['cat-file', '-e', 'HEAD:docs/only-there.md']).status).not.toBe(0);
+    expect(readdirSync(nodePath.join(s.dir, 'docs'))).not.toContain('only-there.md');
+    expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
+  });
+
+  it('checks what is in the way before a switch changes anything, and replaces a folder by a file (review)', async () => {
+    // A folder named like a page (`docs/old.md/`), so both shapes are inside the checkout.
+    const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/old.md/inner.md': 'inner\n' } });
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/x']);
+    git(o, ['rm', '-rq', 'docs/old.md']);
+    writeFiles(o, { 'docs/old.md': 'one page now\n', 'docs/notes.md/a.md': 'a\n' });
+    git(o, ['add', '-A']);
+    git(o, ['commit', '-qm', 'reshape']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/x']);
+    await s.writer.fetch();
+    const headBefore = git(s.dir, ['rev-parse', 'HEAD']);
+
+    // A local branch `docs` cannot sit next to `docs/x`: refused before the files change.
+    await s.writer.createBranch('docs');
+    await expect(s.writer.checkout('origin/docs/x', { localChanges: 'carry' })).rejects.toMatchObject({ code: 'INVALID_REF' });
+    expect(git(s.dir, ['branch', '--show-current'])).toBe('main');
+    expect(porcelain(s.dir)).toBe('');
+    await s.writer.deleteBranch('docs');
+
+    // An untracked file where an incoming page needs a folder: refused, nothing changed.
+    writeFiles(s.dir, { 'docs/notes.md': 'my notes\n' });
+    await expect(s.writer.checkout('origin/docs/x', { localChanges: 'carry' })).rejects.toMatchObject({
+      code: 'DIRTY_WORKTREE',
+      details: { paths: ['docs/notes.md'], reason: 'in-the-way' },
+    });
+    expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(headBefore);
+    expect(porcelain(s.dir)).toBe('?? docs/notes.md');
+    rmSync(nodePath.join(s.dir, 'docs', 'notes.md'));
+
+    // The tracked folder `docs/old.md/` goes, the page `docs/old.md` comes.
+    await s.writer.checkout('origin/docs/x', { localChanges: 'carry' });
+    expect(porcelain(s.dir)).toBe('');
+    expect(readFileSync(nodePath.join(s.dir, 'docs', 'old.md'), 'utf8')).toBe('one page now\n');
+    expect(readFileSync(nodePath.join(s.dir, 'docs', 'notes.md', 'a.md'), 'utf8')).toBe('a\n');
+    expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
+  });
+
+  it('delete only merged branches unless forced', async () => {
+    const s = await setup();
+    await s.writer.createBranch('topic');
+    await s.writer.deleteBranch('topic');
+    await s.writer.createBranch('topic');
+    await s.writer.checkout('topic', { localChanges: 'carry' });
+    writeFiles(s.dir, { 'docs/t.md': 't\n' });
+    await s.writer.stage(['docs/t.md' as RelPath]);
+    await s.writer.commit({ message: 't' });
+    await expect(s.writer.deleteBranch('topic')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await s.writer.checkout('main', { localChanges: 'carry' });
+    await expect(s.writer.deleteBranch('topic')).rejects.toMatchObject({ code: 'CONFLICT', details: { reason: 'unmerged' } });
+    await s.writer.deleteBranch('topic', { force: true });
+    expect(git(s.dir, ['branch', '--list', 'topic'])).toBe('');
+  });
+});
+
+describe('fetch and pull', () => {
+  it('fetches only the new history, without file contents, and prunes gone branches', async () => {
+    const s = await setup();
+    const o = s.other();
+    git(o, ['push', '-q', 'origin', 'main:gone-soon']);
+    await s.writer.fetch();
+    expect(git(s.dir, ['branch', '-r'])).toContain('origin/gone-soon');
+    writeFiles(o, { 'docs/guides/setup.md': 'remote change\n' });
+    git(o, ['commit', '-qam', 'remote']);
+    git(o, ['push', '-q', 'origin', 'main', ':gone-soon']);
+    const down = s.http.stats.bytesDown;
+    const r = await s.writer.fetch({ prune: true });
+    expect(s.http.stats.bytesDown - down).toBeLessThan(4000);
+    expect(r.updatedRefs.map((x) => x.ref).sort()).toEqual(['refs/remotes/origin/gone-soon', 'refs/remotes/origin/main']);
+    expect(git(s.dir, ['branch', '-r'])).not.toContain('gone-soon');
+    // The new commit's file is not here until it is checked out.
+    expect(gitTry(s.dir, ['cat-file', '-e', `${git(o, ['rev-parse', 'HEAD:docs/guides/setup.md'])}`]).status).not.toBe(0);
+    const snap = await createWebRepoReader({
+      fs: s.fs,
+      location: { root: s.dir, gitDir: '', commonDir: '', isBare: false, isLinkedWorktree: false, objectFormat: 'sha1' },
+    }).snapshot();
+    expect(snap.upstream).toMatchObject({ behind: 1, ahead: 0 });
+  });
+
+  it('fast-forwards, downloading the files it checks out and carrying edits that combine', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': '# Deploy\n\nOne, theirs.\nTwo.\nThree.\n', 'docs/added.md': 'added\n' });
+    git(o, ['add', '-A']);
+    git(o, ['commit', '-qm', 'theirs']);
+    git(o, ['push', '-q']);
+    // An uncommitted edit of another line of the same page: combined, still uncommitted.
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne.\nTwo.\nThree, mine.\n' });
+    const r = await s.writer.pull({ strategy: 'rebase' });
+    expect(r).toMatchObject({ outcome: 'fast-forward', head: git(o, ['rev-parse', 'HEAD']) });
+    expect(git(s.dir, ['show', ':docs/guides/deploy.md'])).toBe('# Deploy\n\nOne, theirs.\nTwo.\nThree.');
+    expect(porcelain(s.dir)).toBe(' M docs/guides/deploy.md');
+    expect(git(s.dir, ['diff'])).toContain('+Three, mine.');
+    expect(git(s.dir, ['diff'])).not.toContain('+One, theirs');
+    expect(await s.writer.pull({ strategy: 'rebase' })).toMatchObject({ outcome: 'up-to-date' });
+  });
+
+  it('refuses before changing anything when an uncommitted edit overlaps', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    const head = git(s.dir, ['rev-parse', 'HEAD']);
+    await expect(s.writer.pull({ strategy: 'rebase' })).rejects.toMatchObject({ code: 'DIRTY_WORKTREE', details: { reason: 'overlap' } });
+    expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(head);
+    expect(porcelain(s.dir)).toBe(' M docs/guides/deploy.md');
+  });
+
+  it('rebases local commits onto the remote, then pushes a straight history', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': '# Deploy\n\nOne, theirs.\nTwo.\nThree.\n', 'src/main.ts': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne.\nTwo.\nThree, mine.\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const mine = await s.writer.commit({ message: 'Mine' });
+    const r = await s.writer.pull({ strategy: 'rebase' });
+    expect(r.outcome).toBe('rebased');
+    expect(git(s.dir, ['log', '--format=%s', '-3'])).toBe('Mine\ntheirs\nfirst');
+    expect(git(s.dir, ['log', '-1', '--format=%an %ae %at']).split(' ').slice(0, 2)).toEqual(['Web', 'User']);
+    expect(git(s.dir, ['rev-parse', 'HEAD'])).not.toBe(mine.oid);
+    expect(git(s.dir, ['show', 'HEAD:docs/guides/deploy.md'])).toBe('# Deploy\n\nOne, theirs.\nTwo.\nThree, mine.');
+    expect(porcelain(s.dir)).toBe('');
+    expect(await s.writer.push()).toMatchObject({ outcome: 'pushed' });
+    expect(git(s.bare, ['rev-list', '--count', '--merges', 'main'])).toBe('0');
+    expect(git(s.bare, ['fsck', '--strict', '--no-dangling'])).toBe('');
+  });
+
+  it('replays parents before children even when a clock was wrong (review)', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/setup.md': '# Setup\n\nTheirs.\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    // The first local commit from a machine whose clock ran years ahead, the second one made here after it.
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne, first.\nTwo.\nThree.\n' });
+    git(s.dir, ['commit', '-qam', 'First, clock ahead'], { env: { GIT_COMMITTER_DATE: '2031-01-01T00:00:00Z', GIT_AUTHOR_DATE: '2031-01-01T00:00:00Z' } });
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne, first.\nTwo.\nThree, second.\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    await s.writer.commit({ message: 'Second' });
+    expect((await s.writer.pull({ strategy: 'rebase' })).outcome).toBe('rebased');
+    expect(git(s.dir, ['log', '--format=%s', '-4'])).toBe('Second\nFirst, clock ahead\ntheirs\nfirst');
+    expect(git(s.dir, ['show', 'HEAD:docs/guides/deploy.md'])).toBe('# Deploy\n\nOne, first.\nTwo.\nThree, second.');
+  });
+
+  it('merges with the merge strategy', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const mine = await s.writer.commit({ message: 'Mine' });
+    const r = await s.writer.pull({ strategy: 'merge' });
+    expect(r.outcome).toBe('merged');
+    expect(git(s.dir, ['rev-parse', 'HEAD^1'])).toBe(mine.oid);
+    expect(git(s.dir, ['rev-parse', 'HEAD^2'])).toBe(git(o, ['rev-parse', 'HEAD']));
+    expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe(`Merge branch 'main' of ${s.url}`);
+    expect(porcelain(s.dir)).toBe('');
+    await expect(s.writer.pull({ strategy: 'ff-only', override: true })).resolves.toMatchObject({ outcome: 'up-to-date' });
+  });
+
+  it('stops at a conflict with nothing changed, and ff-only refuses a diverged branch', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const mine = await s.writer.commit({ message: 'Mine' });
+    await expect(s.writer.pull({ strategy: 'rebase' })).rejects.toMatchObject({
+      code: 'MERGE_CONFLICT',
+      details: { reason: 'web-conflict', paths: ['docs/guides/deploy.md'] },
+    });
+    await expect(s.writer.pull({ strategy: 'ff-only' })).rejects.toMatchObject({ code: 'NON_FAST_FORWARD', details: { reason: 'ff-only' } });
+    expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(mine.oid);
+    expect(porcelain(s.dir)).toBe('');
+  });
+});

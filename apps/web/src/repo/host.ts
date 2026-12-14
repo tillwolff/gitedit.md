@@ -15,16 +15,19 @@ import {
   type WriterLock,
 } from '@gitedit/platform-web';
 import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
-import type { RepoChangeKind, RepoLocation, RepoSnapshot } from '@gitedit/git';
+import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
 import {
   createIsoGitFs,
   createLocalIsoGitFs,
   createWebRepoReader,
+  createWebRepoWriter,
   fetchBlobs,
   inspectLocalRepository,
   lineEndingOnlyChanges,
   looksLikeCrlfCheckout,
   type WebRepoReader,
+  type WebRepoWriter,
+  type WorktreeEvent,
 } from '@gitedit/git/web';
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
@@ -35,9 +38,11 @@ import {
   cloneInto,
   cloneProgressText,
   cloneUrlOf,
+  inWebCheckout,
   readLeftOut,
   repositoryNameOf,
   WEB_GIT_CAPS,
+  WEB_GIT_CAPS_READ_ONLY,
   WEB_MAX_PACK_BYTES,
   WEB_READ_ONLY_REASON,
   writeLeftOut,
@@ -111,15 +116,31 @@ export interface RepoHostOptions {
   /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
   readonly online?: () => boolean;
   /**
-   * Refuse the working tree's writes (`fsWriteFile`, `fsMkdir`, `fsRename`, `fsRemove`) with `READ_ONLY`, as git's:
-   * repositories are read-only in the browser until editing comes (phase 3 of the web plan, D-60). Default: writable.
+   * Refuse every write, of the working tree (`fsWriteFile`, `fsMkdir`, `fsRename`, `fsRemove`) and of git, with
+   * `READ_ONLY` (`WEB_READ_ONLY_REASON`). Default: writable (phase 3 of the web plan).
    */
   readonly readOnly?: boolean;
+  /**
+   * The commit author (the signed-in account's) when neither the repository's config nor the commit form's fields saved
+   * in {@link WEB_IDENTITY_KEY} name one (the web has no global git config).
+   */
+  readonly identity?: () => Promise<{ readonly name: string; readonly email: string } | null>;
   /** Folders of the user's computer the page picked (`/local/<id>`); absent: none open. */
   readonly localFolders?: LocalFolders;
   /** Watches a local folder (tests pass a fake); default `watchLocalFolder`. */
   readonly watchLocalFolder?: typeof watchLocalFolder;
 }
+
+/** What is wrong with a name and email for commits (git writes them as `name <email>` on one line), or `null`. */
+function identityProblem(name: string, email: string): 'name' | 'email' | null {
+  const bad = (v: string) => /[<>\r\n\0]/.test(v) || v.length > 256;
+  if (!name || bad(name)) return 'name';
+  if (!/^[^\s@]+@[^\s@]+$/.test(email) || bad(email)) return 'email';
+  return null;
+}
+
+/** App data key of the name and email the web app commits with, `{ name, email }`, when nothing else gives them. */
+export const WEB_IDENTITY_KEY = 'web.git-identity';
 
 export interface RepoHost {
   /** Serves one connection; it ends when the endpoint closes or {@link RepoHost.dispose} runs. */
@@ -144,6 +165,29 @@ interface RepoEntry {
   locking: Promise<WriterLock | null> | null;
   /** The web engine's reads, made on the first git call. */
   reader: WebRepoReader | null;
+  /** The web engine's writes, made on the first git write. */
+  writer: WebRepoWriter | null;
+  /**
+   * The paths that may differ from HEAD (the "dirty-path journal", IMPLEMENTATION 3.7): GitEdit is the only writer of
+   * an OPFS repository, so status looks only at these. `null` until the first full status (or after a change of a
+   * folder whose files are not known): then status walks everything once.
+   */
+  dirty: Set<RelPath> | null;
+  /** Bumped when the journal is dropped (`overflow`): a status that started before keeps it dropped. */
+  resets: number;
+  /** One set per running status: the paths written meanwhile, which its result may not show yet. */
+  readonly writtenDuring: Set<Set<RelPath>>;
+  /**
+   * The git write that changes the working tree (switch, pull, discard, restore, move) running or queued: the working
+   * tree's writes (`fsWriteFile`, …) wait for it, and it waits for those already running, so a page written in the
+   * meantime is never overwritten by it (it lands after it, where its `ifMtime` sees the change).
+   */
+  exclusive: Promise<void> | null;
+  /** Working-tree writes running now, and who waits for them to end. */
+  fsActive: number;
+  readonly fsIdle: (() => void)[];
+  /** Connections that used the repository: they hear its `repo-change`. */
+  readonly subscribers: Set<number>;
   /** A folder of the user's computer (`/local/<id>`), else `null`. */
   readonly local: LocalState | null;
 }
@@ -252,9 +296,63 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   }
 
+  /** Files that may now differ from HEAD go into the status journal; `overflow` makes the next status walk everything. */
+  function journal(entry: RepoEntry, events: readonly WatchEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'overflow') {
+        dropJournal(entry);
+        return;
+      }
+      markDirty(entry, [e.path]);
+    }
+  }
+
+  /** Paths that may differ from HEAD now: in the journal, and in the result of every status still running. */
+  function markDirty(entry: RepoEntry, paths: readonly RelPath[]): void {
+    for (const p of paths) {
+      entry.dirty?.add(p);
+      for (const during of entry.writtenDuring) during.add(p);
+    }
+  }
+
+  /** The next status walks everything (a folder moved, another tab changed git's state). */
+  function dropJournal(entry: RepoEntry): void {
+    entry.dirty = null;
+    entry.resets++;
+  }
+
+  /** A working-tree write: after the running or queued {@link RepoEntry.exclusive} git write. */
+  async function fsWrite<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
+    while (entry.exclusive) await entry.exclusive;
+    entry.fsActive++;
+    try {
+      return await fn();
+    } finally {
+      if (--entry.fsActive === 0) for (const wake of entry.fsIdle.splice(0)) wake();
+    }
+  }
+
+  /** A git write that changes the working tree: alone, after the writes already running ({@link RepoEntry.exclusive}). */
+  async function exclusively<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
+    const before = entry.exclusive;
+    let done!: () => void;
+    const mine = new Promise<void>((resolve) => (done = resolve));
+    const tail = (before ?? Promise.resolve()).then(() => mine);
+    entry.exclusive = tail;
+    try {
+      if (before) await before;
+      while (entry.fsActive > 0) await new Promise<void>((resolve) => entry.fsIdle.push(resolve));
+      return await fn();
+    } finally {
+      done();
+      if (entry.exclusive === tail) entry.exclusive = null;
+    }
+  }
+
   /** This tab changed files: its own watches and the other tabs hear of it. */
   function changed(entry: RepoEntry, events: readonly WatchEvent[]): void {
     if (events.length === 0) return;
+    journal(entry, events);
     deliver(entry, events);
     o.tabs.post({ type: 'fs-changed', repoId: entry.id, events });
   }
@@ -262,7 +360,18 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   const offTabs = o.tabs.subscribe((m) => {
     if (m.type === 'fs-changed') {
       const entry = repos.get(m.repoId);
-      if (entry) deliver(entry, m.events);
+      if (entry) {
+        journal(entry, m.events);
+        deliver(entry, m.events);
+      }
+    } else if (m.type === 'git-changed') {
+      // Another tab committed, switched branches or staged: this tab's views read the repository again.
+      const entry = repos.get(m.repoId);
+      if (entry) {
+        // Only the name and email for commits changed: the working tree did not.
+        if (m.kinds.some((k) => k !== 'config')) dropJournal(entry);
+        void announce(entry, m.kinds as RepoChangeKind[], false);
+      }
     } else if (m.type === 'app-data-changed') {
       for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('app-data-changed', { key: m.key });
     }
@@ -462,6 +571,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           lock: null,
           locking: null,
           reader: null,
+          writer: null,
+          dirty: null,
+          resets: 0,
+          writtenDuring: new Set(),
+          exclusive: null,
+          fsActive: 0,
+          fsIdle: [],
+          subscribers: new Set(),
           local: null,
         };
         repos.set(id, entry);
@@ -497,6 +614,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           lock: null,
           locking: null,
           reader: null,
+          writer: null,
+          dirty: null,
+          resets: 0,
+          writtenDuring: new Set(),
+          exclusive: null,
+          fsActive: 0,
+          fsIdle: [],
+          subscribers: new Set(),
           local: {
             name: folder.name,
             handle: folder.handle,
@@ -625,6 +750,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const entry = repos.get(repoId);
     if (!entry || (!conn.opened.has(repoId) && entry.openers.size === 0))
       throw new GitEditError('NO_REPOSITORY', 'This repository is not open.', { details: { repoId } });
+    entry.subscribers.add(conn.id);
     return entry;
   }
 
@@ -632,8 +758,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     throw new GitEditError('UNSUPPORTED', `${what} is not available in the web app.`, { details: { what } });
   };
 
-  const readOnly = async (): Promise<never> => {
-    throw readOnlyError();
+  /** What the web app cannot do yet: the merge and conflict screens, and setting changes aside, come in a later phase. */
+  const notYet = async (): Promise<never> => {
+    throw new GitEditError('UNSUPPORTED', 'Merging branches and setting changes aside are not available in the browser yet. Use the desktop app for them.', {
+      details: { reason: 'web-not-yet' },
+    });
   };
 
   /** Running clones by task id (`taskCancel`). */
@@ -681,6 +810,174 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       },
     });
     return entry.reader;
+  }
+
+  /** The status, from the journal once one full walk made it (see {@link RepoEntry.dirty}). */
+  async function statusOf(entry: RepoEntry, pathspec?: readonly RelPath[]): Promise<StatusEntry[]> {
+    const reader = readerOf(entry);
+    const known = entry.dirty ? new Set(entry.dirty) : null;
+    const resets = entry.resets;
+    // What is dirty now: what this status found, plus what was written while it ran (it may have read those before).
+    const now = new Set<RelPath>();
+    entry.writtenDuring.add(now);
+    let all: StatusEntry[];
+    try {
+      all = await reader.status(known ? { paths: [...known] } : {});
+    } finally {
+      entry.writtenDuring.delete(now);
+    }
+    for (const e of all) {
+      now.add(e.path);
+      if (e.origPath) now.add(e.origPath);
+    }
+    // Dropped meanwhile (a folder moved): the next status walks everything again.
+    if (entry.resets === resets) entry.dirty = now;
+    if (!pathspec || pathspec.length === 0) return all;
+    const under = (p: string) => pathspec.some((q) => q === '' || p === q || p.startsWith(`${q}/`));
+    return all.filter((e) => under(e.path) || (e.origPath !== undefined && under(e.origPath)));
+  }
+
+  /** Tells the connections that use the repository (and with `others`, the other tabs) that its git state changed. */
+  async function announce(entry: RepoEntry, kinds: readonly RepoChangeKind[], own: boolean): Promise<void> {
+    const snapshot = await readerOf(entry)
+      .snapshot()
+      .catch(() => null);
+    if (!snapshot) return;
+    const change: RepoChange = { kinds, snapshot, ownOperation: own };
+    for (const id of entry.subscribers) {
+      const c = conns.get(id);
+      if (c && !c.rpc.closed) c.rpc.emit('repo-change', { repoId: entry.id, change });
+    }
+    if (own) o.tabs.post({ type: 'git-changed', repoId: entry.id, kinds });
+  }
+
+  async function remoteHeaders(url: string): Promise<Readonly<Record<string, string>> | undefined> {
+    return (await authFor(url)) ?? undefined;
+  }
+
+  async function savedIdentity(): Promise<{ name: string; email: string } | null> {
+    const v = (await o.appData.get(WEB_IDENTITY_KEY).catch(() => null)) as { name?: unknown; email?: unknown } | null | undefined;
+    if (!v || typeof v.name !== 'string' || typeof v.email !== 'string') return null;
+    // Written by saveIdentity, which checks it; any other write of the key (appDataSet) is checked here as well.
+    const [name, email] = [v.name.trim(), v.email.trim()];
+    return identityProblem(name, email) === null ? { name, email } : null;
+  }
+
+  /**
+   * Saves the name and email for commits (`GitService.saveIdentity`): trimmed, a name without `<`, `>` or a line break
+   * (git writes it between them), an email with an `@`. Every open repository hears `config`, here and in other tabs.
+   */
+  async function saveIdentity(who: { readonly name: string; readonly email: string }): Promise<void> {
+    const name = typeof who?.name === 'string' ? who.name.trim() : '';
+    const email = typeof who?.email === 'string' ? who.email.trim() : '';
+    const problem = identityProblem(name, email);
+    if (problem === 'name') throw new GitEditError('INVALID_ARGUMENT', 'Enter your name, without < or >.', { details: { reason: 'identity-name' } });
+    if (problem === 'email')
+      throw new GitEditError('INVALID_ARGUMENT', 'Enter an email address such as maria@example.com.', { details: { reason: 'identity-email' } });
+    await o.appData.set(WEB_IDENTITY_KEY, { name, email });
+    o.tabs.post({ type: 'app-data-changed', key: WEB_IDENTITY_KEY });
+    for (const entry of repos.values()) void announce(entry, ['config'], true);
+  }
+
+  /** The name and email for commits when the repository's git config has none: the one saved in GitEdit, else the account's. */
+  async function fallbackIdentity(): Promise<{ name: string; email: string } | null> {
+    return (await savedIdentity()) ?? (await o.identity?.().catch(() => null)) ?? null;
+  }
+
+  function writerOf(entry: RepoEntry): WebRepoWriter {
+    if (entry.writer) return entry.writer;
+    const fs = createIsoGitFs(entry.fs);
+    entry.writer = createWebRepoWriter({
+      fs,
+      include: inWebCheckout,
+      status: () => statusOf(entry),
+      transport: async (url) => {
+        const headers = await remoteHeaders(url);
+        return { http: await http(), ...(headers ? { headers } : {}) };
+      },
+      fetchMissing: async (oids, signal) => {
+        if (o.online && !o.online()) return;
+        const url = await readerOf(entry).remoteUrl('origin');
+        if (!url) return;
+        const headers = await remoteHeaders(url);
+        await fetchBlobs({
+          fs,
+          http: await http(),
+          url,
+          oids,
+          maxPackBytes: WEB_MAX_PACK_BYTES,
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        });
+      },
+      identity: fallbackIdentity,
+      maxPackBytes: WEB_MAX_PACK_BYTES,
+      onWorktreeChange: (events: readonly WorktreeEvent[]) => changed(entry, events),
+    });
+    return entry.writer;
+  }
+
+  /**
+   * A git write: the writer lock, then `fn`, then the status journal (`paths`) and a `repo-change` to this tab and the
+   * others, also when it failed halfway.
+   */
+  async function gitWrite<T>(
+    conn: Conn,
+    repoId: RepoId,
+    kinds: readonly RepoChangeKind[],
+    fn: (w: WebRepoWriter, entry: RepoEntry) => Promise<T>,
+    paths: readonly RelPath[] = [],
+    o: { readonly worktree?: boolean } = {},
+  ): Promise<T> {
+    const entry = getRepo(repoId, conn);
+    await requireWritable(entry);
+    try {
+      return await (o.worktree ? exclusively(entry, () => fn(writerOf(entry), entry)) : fn(writerOf(entry), entry));
+    } finally {
+      markDirty(entry, paths);
+      await announce(entry, kinds, true);
+    }
+  }
+
+  /**
+   * A long git write with a task id: cancellable with `taskCancel`, its progress reported as `task-progress`, the
+   * network's errors left as they are.
+   */
+  async function gitTask<T>(
+    conn: Conn,
+    repoId: RepoId,
+    taskId: string,
+    signal: AbortSignal | undefined,
+    kinds: readonly RepoChangeKind[],
+    fn: (w: WebRepoWriter, op: { signal: AbortSignal; onProgress: (p: { phase: string; message: string; fraction?: number }) => void }) => Promise<T>,
+    o: { readonly worktree?: boolean } = {},
+  ): Promise<T> {
+    if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    tasks.set(taskId, ac);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) ac.abort();
+    try {
+      return await gitWrite(
+        conn,
+        repoId,
+        kinds,
+        (w) =>
+          fn(w, {
+            signal: ac.signal,
+            onProgress: (p) => {
+              if (!conn.rpc.closed)
+                conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
+            },
+          }),
+        [],
+        o,
+      );
+    } finally {
+      tasks.delete(taskId);
+      signal?.removeEventListener('abort', onAbort);
+    }
   }
 
   /** `checkOpfsKeepsFiles` once per worker; a failed check runs again on the next download. */
@@ -788,10 +1085,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         }
         entry.openers.add(conn.id);
         conn.opened.add(entry.id);
+        entry.subscribers.add(conn.id);
         return {
           repoId: entry.id,
           location: entry.location,
-          caps: entry.local ? LOCAL_GIT_CAPS : WEB_GIT_CAPS,
+          caps: entry.local ? LOCAL_GIT_CAPS : o.readOnly ? WEB_GIT_CAPS_READ_ONLY : WEB_GIT_CAPS,
           fsCaps: entry.fs.caps,
           // A clone notes the files it left out (`writeLeftOut`); a local folder has every file.
           leftOut: entry.local ? [] : await readLeftOut(entry.fs),
@@ -810,10 +1108,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async fsWriteFile(repoId, path, bytes, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        const st = await entry.fs.writeFile(path, bytes, opts);
-        changed(entry, [{ type: before ? 'update' : 'create', path }]);
-        return st;
+        return fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          const st = await entry.fs.writeFile(path, bytes, opts);
+          changed(entry, [{ type: before ? 'update' : 'create', path }]);
+          return st;
+        });
       },
       fsReadDir: async (repoId, path) => getRepo(repoId, conn).fs.readDir(path),
       async fsWalk(repoId, path, opts) {
@@ -825,32 +1125,38 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async fsMkdir(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        await entry.fs.mkdir(path, opts);
-        if (!before) changed(entry, [{ type: 'create', path }]);
+        await fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          await entry.fs.mkdir(path, opts);
+          if (!before) changed(entry, [{ type: 'create', path }]);
+        });
       },
       async fsRename(repoId, from, to, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const [src, dest] = await entry.fs.statMany([from, to]);
-        await entry.fs.rename(from, to, opts);
-        changed(
-          entry,
-          src?.kind === 'dir' || dest?.kind === 'dir'
-            ? [{ type: 'overflow' }]
-            : [
-                { type: 'delete', path: from },
-                { type: dest ? 'update' : 'create', path: to },
-              ],
-        );
+        await fsWrite(entry, async () => {
+          const [src, dest] = await entry.fs.statMany([from, to]);
+          await entry.fs.rename(from, to, opts);
+          changed(
+            entry,
+            src?.kind === 'dir' || dest?.kind === 'dir'
+              ? [{ type: 'overflow' }]
+              : [
+                  { type: 'delete', path: from },
+                  { type: dest ? 'update' : 'create', path: to },
+                ],
+          );
+        });
       },
       async fsRemove(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        // OPFS has no trash; deleted pages stay in git history.
-        await entry.fs.remove(path, { recursive: opts?.recursive === true });
-        if (before) changed(entry, before.kind === 'dir' ? [{ type: 'overflow' }] : [{ type: 'delete', path }]);
+        await fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          // OPFS has no trash; deleted pages stay in git history.
+          await entry.fs.remove(path, { recursive: opts?.recursive === true });
+          if (before) changed(entry, before.kind === 'dir' ? [{ type: 'overflow' }] : [{ type: 'delete', path }]);
+        });
       },
       fsTrueCase: async (repoId, path) => getRepo(repoId, conn).fs.trueCase(path),
       async watchStart(repoId, opts) {
@@ -865,15 +1171,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         for (const entry of repos.values()) entry.watches.delete(watchId);
       },
 
-      // git reads: the web engine's reader (`@gitedit/git/web`); writes wait for the web plan's phase 3
+      // git reads: the web engine's reader (`@gitedit/git/web`); writes: its writer, one tab at a time
       async gitSnapshot(repoId) {
         const entry = getRepo(repoId, conn);
         return entry.local ? localSnapshot(entry) : readerOf(entry).snapshot();
       },
       async gitStatus(repoId, opts) {
         const entry = getRepo(repoId, conn);
-        if (entry.local) return localStatus(entry, opts?.pathspec);
-        return readerOf(entry).status(opts?.pathspec ? { pathspec: opts.pathspec } : {});
+        return entry.local ? localStatus(entry, opts?.pathspec) : statusOf(entry, opts?.pathspec);
       },
       gitIndexEntries: async (repoId, opts) => readerOf(getRepo(repoId, conn)).indexEntries(opts),
       gitResolve: async (repoId, rev) => readerOf(getRepo(repoId, conn)).resolve(rev),
@@ -888,9 +1193,16 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       gitRemotes: async (repoId) => readerOf(getRepo(repoId, conn)).remotes(),
       gitRemoteUrl: async (repoId, remote) => readerOf(getRepo(repoId, conn)).remoteUrl(remote),
       gitConfig: async (repoId, key) => readerOf(getRepo(repoId, conn)).config(key),
-      gitIdentity: async (repoId) => readerOf(getRepo(repoId, conn)).identity(),
-      // GitEdit is the only writer of an OPFS repository and runs no merge or rebase yet. A local folder's merge that
-      // desktop git left open shows as conflicted files in the status; the web app does not continue it.
+      gitIdentity: async (repoId) => {
+        const id = await readerOf(getRepo(repoId, conn)).identity();
+        if (id.name && id.email) return id;
+        const fallback = await fallbackIdentity();
+        return { ...id, name: id.name ?? fallback?.name ?? null, email: id.email ?? fallback?.email ?? null };
+      },
+      gitSaveIdentity: async (identity) => saveIdentity(identity),
+      // GitEdit is the only writer of an OPFS repository, and its pulls never stop halfway (no merge or rebase in progress).
+      // A local folder's merge that desktop git left open shows as conflicted files in the status; the web app does not
+      // continue it.
       gitOperation: async (repoId) => (getRepo(repoId, conn), null),
       gitConflicts: async (repoId) => (getRepo(repoId, conn), []),
       gitConflictMarkerSizes: async (repoId) => (getRepo(repoId, conn), []),
@@ -908,28 +1220,113 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async taskCancel(taskId) {
         tasks.get(taskId)?.abort();
       },
-      gitMove: readOnly,
-      gitRecordMoves: readOnly,
-      gitStage: readOnly,
-      gitUnstage: readOnly,
-      gitDiscard: readOnly,
-      gitCommit: readOnly,
-      gitCreateBranch: readOnly,
-      gitDeleteBranch: readOnly,
-      gitCheckout: readOnly,
-      gitFetch: readOnly,
-      gitPull: readOnly,
-      gitPush: readOnly,
-      gitDeleteRemoteBranch: readOnly,
-      gitStashPush: readOnly,
-      gitStashApply: readOnly,
-      gitStashDrop: readOnly,
-      gitMergeTree: readOnly,
-      gitMerge: readOnly,
-      gitResolve3: readOnly,
-      gitContinueOperation: readOnly,
-      gitAbortOperation: readOnly,
-      gitRestore: readOnly,
+      async gitMove(repoId, from, to) {
+        await gitWrite(
+          conn,
+          repoId,
+          ['index'],
+          async (w, entry) => {
+            const [src, dest] = await entry.fs.statMany([from, to]);
+            if (!src) throw new GitEditError('NOT_FOUND', `${from} does not exist.`, { details: { path: from } });
+            // Never over an existing file (git mv refuses that too); a change of case only is the same file.
+            if (dest && from.toLowerCase() !== to.toLowerCase()) throw new GitEditError('ALREADY_EXISTS', `${to} already exists.`, { details: { from, to } });
+            const parent = to.includes('/') ? (to.slice(0, to.lastIndexOf('/')) as RelPath) : null;
+            if (parent) await entry.fs.mkdir(parent, { recursive: true });
+            await entry.fs.rename(from, to);
+            changed(
+              entry,
+              src.kind === 'dir'
+                ? [{ type: 'overflow' }]
+                : [
+                    { type: 'delete', path: from },
+                    { type: 'create', path: to },
+                  ],
+            );
+            if (await w.isTracked(from)) await w.recordMoves([{ from, to }]);
+          },
+          [from, to],
+          { worktree: true },
+        );
+      },
+      gitRecordMoves: (repoId, moves) =>
+        gitWrite(
+          conn,
+          repoId,
+          ['index'],
+          (w) => w.recordMoves(moves),
+          moves.flatMap((m) => [m.from, m.to]),
+        ),
+      gitStage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.stage(paths), paths),
+      gitUnstage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.unstage(paths), paths),
+      gitDiscard: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.discard(paths), paths, { worktree: true }),
+      gitRestore: (repoId, paths, ro) => gitWrite(conn, repoId, ['index'], (w) => w.restore(paths, ro), paths, { worktree: true }),
+      async gitCommit(repoId, taskId, co) {
+        // Signing needs keys the browser does not have; `sign: 'config'` follows a config that never asks for it here.
+        if (co.sign === true) throw new GitEditError('UNSUPPORTED', 'Signed commits are not available in the browser.', { details: { reason: 'web-signing' } });
+        return gitTask(conn, repoId, taskId, co.signal, ['head', 'refs', 'index'], (w, op) => {
+          op.onProgress({ phase: 'commit', message: 'Writing the commit' });
+          return w.commit({
+            message: co.message,
+            ...(co.signoff !== undefined ? { signoff: co.signoff } : {}),
+            ...(co.amend !== undefined ? { amend: co.amend } : {}),
+            ...(co.only ? { only: co.only } : {}),
+          });
+        });
+      },
+      gitCreateBranch: (repoId, name, start) => gitWrite(conn, repoId, ['refs'], (w) => w.createBranch(name, start)),
+      gitDeleteBranch: (repoId, name, d) => gitWrite(conn, repoId, ['refs', 'config'], (w) => w.deleteBranch(name, d)),
+      gitCheckout: (repoId, taskId, target, co) =>
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          co.signal,
+          ['head', 'refs', 'index', 'config'],
+          (w, op) => {
+            op.onProgress({ phase: 'checkout', message: 'Switching branches' });
+            return w.checkout(target, { localChanges: co.localChanges, signal: op.signal });
+          },
+          { worktree: true },
+        ),
+      gitFetch: (repoId, taskId, fo) =>
+        gitTask(conn, repoId, taskId, fo?.signal, ['fetch', 'refs'], (w, op) =>
+          w.fetch({ ...(fo?.remote ? { remote: fo.remote } : {}), ...(fo?.prune !== undefined ? { prune: fo.prune } : {}), ...op }),
+        ),
+      gitPull: (repoId, taskId, po) =>
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          po.signal,
+          ['fetch', 'refs', 'head', 'index'],
+          (w, op) =>
+            w.pull({
+              strategy: po.strategy,
+              ...(po.remote ? { remote: po.remote } : {}),
+              ...(po.override !== undefined ? { override: po.override } : {}),
+              ...op,
+            }),
+          { worktree: true },
+        ),
+      gitPush: (repoId, taskId, po) =>
+        gitTask(conn, repoId, taskId, po?.signal, ['refs', 'config'], (w, op) =>
+          w.push({
+            ...(po?.remote ? { remote: po.remote } : {}),
+            ...(po?.setUpstream !== undefined ? { setUpstream: po.setUpstream } : {}),
+            ...(po?.branch ? { branch: po.branch } : {}),
+            ...(po?.forceWithLease !== undefined ? { forceWithLease: po.forceWithLease } : {}),
+            ...op,
+          }),
+        ),
+      gitDeleteRemoteBranch: (repoId, taskId, name, ro) => gitTask(conn, repoId, taskId, ro?.signal, ['refs'], (w, op) => w.deleteRemoteBranch(name, op)),
+      gitStashPush: notYet,
+      gitStashApply: notYet,
+      gitStashDrop: notYet,
+      gitMergeTree: notYet,
+      gitMerge: notYet,
+      gitResolve3: notYet,
+      gitContinueOperation: notYet,
+      gitAbortOperation: notYet,
 
       // app data: the other tabs read a key again when this one wrote it (the desktop's v9 rule between windows)
       appDataGet: async (key) => o.appData.get(key),

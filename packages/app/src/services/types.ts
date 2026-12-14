@@ -1850,6 +1850,12 @@ export interface GitService {
   fileDiff(request: { readonly group: ChangeGroup; readonly path: RepoPath; readonly ignoreWhitespace?: boolean }): Promise<PageDiffView>;
   commitContext(): Promise<CommitContextView>;
   /**
+   * The web app only (there is no git config file to edit in a browser): saves the name and email git writes into each
+   * commit, for every repository in this browser that does not set its own. `INVALID_ARGUMENT` for an empty name, an
+   * email without `@`, or `<`, `>` or a line break in either. Absent in the desktop app (set them in git there).
+   */
+  saveIdentity?(identity: { readonly name: string; readonly email: string }): Promise<void>;
+  /**
    * Commit (optionally "Commit & push"). Hooks stream into the task log. `NOTHING_TO_COMMIT`, `HOOK_FAILED`,
    * `SIGNING_FAILED`, `LOCKED`. Conflicted files with no operation in progress (edits a pull or a stash could not put
    * back cleanly): `MERGE_CONFLICT` with `details.reason: 'overlap'` while one has git's markers; once sorted out,

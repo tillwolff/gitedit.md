@@ -713,6 +713,18 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         protectedBranch: core.isProtected(snap.head.branch),
       };
     },
+    // The web app has no git config file to edit: its repo worker keeps the name and email for commits.
+    ...(ctx.deps.shell === 'web'
+      ? {
+          async saveIdentity(identity: { readonly name: string; readonly email: string }) {
+            await ready();
+            const h = host();
+            if (!h.gitSaveIdentity) throw new GitEditError('UNSUPPORTED', 'This app keeps your name and email in git.');
+            await h.gitSaveIdentity({ name: identity.name, email: identity.email });
+            await core.reloadIdentity();
+          },
+        }
+      : {}),
     commit(request) {
       return runTask(request.push ? 'Commit and push' : 'Commit', async (t): Promise<CommitOutcomeView> => {
         const id = await ready();

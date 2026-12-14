@@ -163,6 +163,11 @@ export interface MockOptions {
   /** With `web`: nothing in this browser yet (WebStart's first visit, dev:web `&web-first=1`). */
   readonly webFirstVisit?: boolean;
   /**
+   * git knows no name or email yet (dev:web `&no-identity=1`): Changes asks for them before a commit, and on the web
+   * `git.saveIdentity` sets them.
+   */
+  readonly noGitIdentity?: boolean;
+  /**
    * The repository is read-only, as the web app's are until it writes (D-60; dev:web `&web-read-only=1`): `readOnlyReason`
    * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
    */
@@ -811,6 +816,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   let behind: number = MOCK_GIT.behind;
   let lastFetchedAt: string | null = MOCK_GIT.lastFetchedAt;
   let syncing = false;
+  let identity: { name: string | null; email: string | null } = options.noGitIdentity ? { name: null, email: null } : { ...MOCK_GIT.identity };
   const mergeSession = new ValueStore<MergeSessionView | null>(null);
   const refreshGit = () => {
     if (!current.get()) return git.set(null);
@@ -826,7 +832,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
       defaultBranch: MOCK_GIT.defaultBranch,
       protectedBranches: [...MOCK_GIT.protectedBranches],
       currentIsProtected: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
-      identity: { name: MOCK_GIT.identity.name, email: MOCK_GIT.identity.email },
+      identity: { ...identity },
       caps: { hooks: true, signing: { gpg: true, ssh: true, x509: false, providerVerified: false }, version: 'git 2.52.0 (system)' },
       syncing,
     });
@@ -3111,8 +3117,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         }),
       commitContext: () =>
         call('git.commitContext', () => ({
-          authorName: MOCK_GIT.identity.name,
-          authorEmail: MOCK_GIT.identity.email,
+          authorName: identity.name,
+          authorEmail: identity.email,
           hooks: [...MOCK_GIT.hooks],
           suggestedMessage: MOCK_GIT.commitMessage,
           signoffDefault: true,
@@ -3122,12 +3128,25 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           upstreamDeleted: false,
           protectedBranch: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
         })),
+      ...(options.web
+        ? {
+            saveIdentity: (who: { readonly name: string; readonly email: string }) =>
+              call('git.saveIdentity', () => {
+                identity = { name: who.name.trim(), email: who.email.trim() };
+                refreshGit();
+              }),
+          }
+        : {}),
       commit: (request) =>
         fakeTask(
           'git.commit',
           request.push ? 'Commit and push' : 'Commit',
           ['hook:pre-commit', 'Writing commit', ...(request.push ? ['Pushing'] : [])],
           (): CommitOutcomeView => {
+            if (!identity.name || !identity.email)
+              throw new GitEditError('CONFIG_INVALID', 'Tell GitEdit your name and email before you commit.', {
+                details: { reason: options.web ? 'web-identity' : 'identity' },
+              });
             // Pages of an overlap: one with both versions stops the commit; the sorted-out ones are marked resolved.
             const left = [...conflicted.keys()].filter(hasMarkers);
             if (left.length > 0) throw overlapError(left);

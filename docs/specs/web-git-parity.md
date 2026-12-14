@@ -55,6 +55,23 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
    `readlink`/`symlink` being present. Staging a folder is refused: isomorphic-git's `remove` would drop every file
    under it from the index.
 
+## Writes in the browser (phase 3)
+
+`createWebRepoWriter` (`packages/git/src/web/writer.ts`) is the repo worker's git write path, with the CLI engine's
+semantics (`packages/git/src/cli/repo.ts`) and isomorphic-git only for objects, refs and packs. Compared with real git in
+`packages/git/test/web-writer.test.ts` and through the repo worker in `apps/web/test/repo-write.test.ts`.
+
+| Area | How | Checked against git |
+| --- | --- | --- |
+| Commit | Trees from the previous commit's trees: only the spine of each changed path is rewritten (`writeTreeOf`), so a commit of one page writes the blob, its trees up to the root and the commit. Message cleanup (`whitespace`) and `--signoff` trailer rules ported. | Same commit id as `git commit -F -` for the same change, time and identity; the same message bytes for the cleanup and sign-off cases. |
+| Push | receive-pack with `report-status`; the pack holds only objects the remote lacks: commits between the remote's tip and ours (a painting walk with a day of slack for clock skew) and the trees and blobs they add. Lease and fast-forward checked before anything is sent. | `git fsck` on the bare remote; a one-page commit sends under 2 KB. |
+| Fetch and pull | Protocol v2 `fetch` with `haves` and `filter blob:none`: commits and trees only, the blobs of the checkout cone on demand. Pull merges (diff3, line based), fast-forwards or rebases (linear cherry-picks, merges skipped) per `pull.rebase` / `pull.ff`. | Same trees as `git pull` for each strategy; `ff-only` refuses a diverged branch. |
+| Switch and pull into a dirty tree | Only changed files are touched; an unstaged edit is carried over or merged into the incoming version; a file whose edit overlaps the incoming change stops everything before any file changes (`MERGE_CONFLICT`, `web-conflict`). | The same files as `git checkout` / `git pull` leave. |
+| Unstage, discard, restore | Index entries from HEAD, skip-worktree entries kept. | Same `git status --porcelain` afterwards. |
+
+Not on the web yet (`UNSUPPORTED`, `web-not-yet`): stashes, merging branches, resolving conflicts, `commit --only`,
+signed commits (`web-signing`). Merges detect no renames (see the gaps below).
+
 ## Gaps that remain
 
 | Gap | Effect | Fix |
@@ -63,7 +80,7 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
 | Merge without rename detection | A page renamed on one branch and edited on the other is a delete/modify conflict on the web, but merges cleanly with git (tested). The fixture's history has exactly this rename (`guides/setup.md` to `guides/local-development.md`). | Our own merge on top of `detectRenames` (match renames between base and each side, then merge the paired blobs with isomorphic-git's `mergeFile`). Needed before the Merge screen ships on the web. |
 | Fetch speaks protocol v1 without `filter` | No partial or sparse clone; every clone downloads everything. | The spec's own sparse layer (protocol v2, `filter`, `want <tree>`), unchanged by this spike. |
 | Whole packs in memory | See the measurements: memory is about 6 times the pack size while cloning, and reading one small file loads its whole pack. | A pack size limit (read-only above it), the sparse clone (smaller packs), and a pack reader that reads objects by offset from OPFS instead of loading the file. |
-| Commit rewrites every tree | `commit` builds all trees from the index: about 2 s on 5,000 pages in Chromium. | Build trees from the previous commit's trees and rewrite only the changed paths (the spec's "rewrite the spine trees"). |
+| Commit rewrites every tree | isomorphic-git's `commit` builds all trees from the index: about 2 s on 5,000 pages in Chromium. | Done: the web writer rewrites only the spine trees (above). |
 | `Buffer` | isomorphic-git uses Node's `Buffer` as a global; the browser bundle needs the `buffer` polyfill set on `globalThis` before the first call. | In the repo worker's entry. |
 | No blame, rebase, `merge-tree` | As the plan says. Blame comes from GitHub's API; rebase needs our own linear cherry-pick. | Unchanged. |
 | Unicode spelling | The adapter turns every path into NFC (`toRelPath`); a repository with NFD names (committed on macOS) would not match its index. | Keep git's spelling inside the adapter, as the CLI engine does (`#spell`). |

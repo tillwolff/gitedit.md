@@ -14,7 +14,7 @@ import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
-import { cloneProgressText, cloneUrlOf, inWebCheckout, repositoryNameOf, WEB_GIT_CAPS } from '../src/repo/git';
+import { cloneProgressText, cloneUrlOf, inWebCheckout, repositoryNameOf, WEB_GIT_CAPS, WEB_GIT_CAPS_READ_ONLY } from '../src/repo/git';
 import { createTestGitHost, git, type TestGitHost } from './git-server';
 
 const rel = (p: string) => p as RelPath;
@@ -84,7 +84,8 @@ describe('web clone settings', () => {
   it('reports progress as the board words it', () => {
     expect(cloneProgressText({ phase: 'files', completed: 412, total: 690 })).toMatchObject({ message: 'Downloading files · 412 of 690' });
     expect(cloneProgressText({ phase: 'writing', completed: 690, total: 690 }).fraction).toBe(1);
-    expect(WEB_GIT_CAPS.readOnlyReason).toMatch(/read-only/);
+    expect(WEB_GIT_CAPS.readOnlyReason).toBeUndefined();
+    expect(WEB_GIT_CAPS_READ_ONLY.readOnlyReason).toMatch(/read-only/);
   });
 });
 
@@ -144,7 +145,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
       originUrl: server.url('acme/platform.git'),
     });
     const { repoId, caps } = await remote.openRepository('/repos/github.com+acme+platform');
-    expect(caps.readOnlyReason).toBeTruthy();
+    expect(caps.readOnlyReason).toBeUndefined();
     const snap = await remote.gitSnapshot(repoId);
     expect(snap.head).toMatchObject({ branch: 'main', detached: false });
     expect(snap.upstream).toMatchObject({ name: 'origin/main', ahead: 0, behind: 0 });
@@ -266,6 +267,8 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     await expect(remote.fsMkdir(repoId, rel('docs/new'))).rejects.toMatchObject(refused);
     await expect(remote.fsRename(repoId, rel('README.md'), rel('README2.md'))).rejects.toMatchObject(refused);
     await expect(remote.fsRemove(repoId, rel('README.md'))).rejects.toMatchObject(refused);
+    await expect(remote.gitStage(repoId, [rel('README.md')])).rejects.toMatchObject(refused);
+    await expect(remote.gitCommit(repoId, 't', { message: 'x' })).rejects.toMatchObject(refused);
     expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
     expect(await remote.gitStatus(repoId)).toEqual([]);
   });

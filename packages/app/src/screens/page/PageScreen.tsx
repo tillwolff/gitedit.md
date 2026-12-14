@@ -72,6 +72,7 @@ function PageContent({
   readonly anchor?: string;
 }) {
   const services = useServices();
+  const isWeb = services.app.info.shell === 'web';
   const { route, overlay } = useLocation();
   const anchor = anchorProp ?? (route.screen === 'page' && route.path === path ? route.anchor : undefined);
   // The open session's text, outside React state (no re-render per keystroke); its version tells Read whether the page
@@ -245,13 +246,24 @@ function PageContent({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
+    // A browser tab has no close guard and may not finish a write it starts while closing: the browser asks first while
+    // an edit is not written yet (the web app; the desktop's close guard writes it).
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const s = session.state.get();
+      if (!isWeb || (!s.writing && !s.error)) return;
+      flush();
+      e.preventDefault();
+      e.returnValue = '';
+    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [session]);
+  }, [session, isWeb]);
 
   // FR-EDIT-01: a Read or Edit asked for in the URL becomes the app-wide mode, then leaves the URL (so going back in
   // history does not switch the mode again). Source stays: it is this page's view.
