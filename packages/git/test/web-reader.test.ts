@@ -69,9 +69,9 @@ function both(): Promise<Both> {
   return shared;
 }
 
-async function collect<T>(it: AsyncIterable<T>): Promise<T[]> {
+async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
-  for await (const x of it) out.push(x);
+  for await (const x of items) out.push(x);
   return out;
 }
 

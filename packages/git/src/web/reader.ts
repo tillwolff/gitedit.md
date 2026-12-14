@@ -120,14 +120,6 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   const renameCache = new Map<string, SpanHash>();
   const base = { fs, dir: DIR, gitdir: GITDIR, cache };
 
-  const readText = async (path: string): Promise<string | null> => {
-    try {
-      const v = await fs.promises.readFile(path, { encoding: 'utf8' });
-      return typeof v === 'string' ? v : new TextDecoder().decode(v);
-    } catch {
-      return null;
-    }
-  };
   const mtimeOf = async (path: string): Promise<number | null> => {
     try {
       return (await fs.promises.stat(path)).mtimeMs;
