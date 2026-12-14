@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers';
 
@@ -7,6 +8,66 @@ import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers
 export const TEST_REPO_PATH = 'acme/platform.git';
 /** A copy of it the edit test pushes to, so the tests that read the other one never see its commit. */
 export const EDIT_REPO_PATH = 'acme/handbook.git';
+/** A private copy: git answers only with the fake GitHub's token (`https://valid.test:<port>/acme/private.git`). */
+export const PRIVATE_REPO_PATH = 'acme/private.git';
+/** The code the fake GitHub hands out (`signIn.spec.ts`). */
+export const FAKE_USER_CODE = 'WDJB-MJHT';
+/** POST here (on `127.0.0.1:<port>`) to confirm the code, as the user would on github.com. */
+export const APPROVE_DEVICE_PATH = '/__test/approve-device';
+const FAKE_TOKEN = 'ghu_e2eAccessToken';
+const FAKE_LOGIN = 'maria-keller';
+
+/**
+ * A fake github.com and api.github.com on the git host's origin, which the test build signs in to
+ * (`VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN`, through the relay): the device flow confirms the code on the second poll,
+ * `/api/user` names the account, and `acme/private.git` answers git only with its token (401 without, 403 with
+ * another), as github.com does.
+ */
+function fakeGitHub(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+  const send = (status: number, body: unknown) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method === 'POST' && url.pathname === '/login/device/code') {
+    req.resume();
+    approved = false;
+    send(200, {
+      device_code: 'e2e-device-code',
+      user_code: FAKE_USER_CODE,
+      verification_uri: `https://${url.host}/login/device`,
+      interval: 1,
+      expires_in: 900,
+    });
+    return true;
+  }
+  if (req.method === 'POST' && url.pathname === '/login/oauth/access_token') {
+    req.resume();
+    send(200, approved ? { access_token: FAKE_TOKEN, token_type: 'bearer', expires_in: 28_800 } : { error: 'authorization_pending' });
+    return true;
+  }
+  // The test's stand-in for entering the code on github.com: from then on the device flow gets its token.
+  if (req.method === 'POST' && url.pathname === APPROVE_DEVICE_PATH) {
+    req.resume();
+    approved = true;
+    send(200, {});
+    return true;
+  }
+  if (url.pathname === '/api/user') {
+    if (req.headers.authorization !== `Bearer ${FAKE_TOKEN}`) send(401, { message: 'Bad credentials' });
+    else send(200, { login: FAKE_LOGIN, id: 4242, name: 'Maria Keller' });
+    return true;
+  }
+  if (url.pathname.startsWith(`/${PRIVATE_REPO_PATH}/`)) {
+    const expected = `Basic ${Buffer.from(`${FAKE_LOGIN}:${FAKE_TOKEN}`).toString('base64')}`;
+    if (req.headers.authorization === expected) return false;
+    req.resume();
+    res.writeHead(req.headers.authorization ? 403 : 401, { 'www-authenticate': 'Basic realm="GitHub"', 'content-length': '0' });
+    res.end();
+    return true;
+  }
+  return false;
+}
+let approved = false;
 
 const ENV = {
   ...process.env,
@@ -44,6 +105,9 @@ function makeRepository(root: string): void {
   mkdirSync(join(root, 'acme'), { recursive: true });
   git(root, ['clone', '-q', '--bare', work, bare]);
   git(bare, ['config', 'uploadpack.allowFilter', 'true']);
+  const privateBare = join(root, PRIVATE_REPO_PATH);
+  git(root, ['clone', '-q', '--bare', work, privateBare]);
+  git(privateBare, ['config', 'uploadpack.allowFilter', 'true']);
   rmSync(work, { recursive: true, force: true });
   const edit = join(root, EDIT_REPO_PATH);
   git(root, ['clone', '-q', '--bare', bare, edit]);
@@ -54,7 +118,7 @@ function makeRepository(root: string): void {
 
 /**
  * Playwright's global setup for `pnpm e2e:webapp`: a local HTTPS git host (apps/relay's test helpers: `git
- * http-backend` with the test certificates, `valid.test` → 127.0.0.1) and the relay in front of it, on the ports
+ * http-backend` with the test certificates, `valid.test` → 127.0.0.1) with a fake GitHub sign-in on it, and the relay in front of it, on the ports
  * `webapp.config.ts` chose and built the app for. Returns the teardown.
  */
 export default async function setup(): Promise<() => Promise<void>> {
@@ -62,7 +126,7 @@ export default async function setup(): Promise<() => Promise<void>> {
   makeRepository(root);
   // The tests read what the app pushed (the workers inherit the environment).
   process.env['GITEDIT_WEBAPP_GIT_ROOT'] = root;
-  const server = await startGitServer(root, Number(process.env['GITEDIT_WEBAPP_GIT_PORT']));
+  const server = await startGitServer(root, Number(process.env['GITEDIT_WEBAPP_GIT_PORT']), fakeGitHub);
   const origin = `http://127.0.0.1:${process.env['GITEDIT_WEBAPP_TEST_PORT']}`;
   const relay = await startRelay(server.port, { allowedOrigins: [origin] }, Number(process.env['GITEDIT_WEBAPP_RELAY_PORT']));
   return async () => {

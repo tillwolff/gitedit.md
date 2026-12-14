@@ -54,7 +54,10 @@ import type {
   FileInfo,
   FolderIndexView,
   GitGraphView,
+  AccountsService,
+  GitHostId,
   GitHubAccountState,
+  HostAccountState,
   GitProgramView,
   UpdateView,
   WebShellService,
@@ -2201,7 +2204,12 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           runTask('Sign in to GitHub', async ({ signal }) => {
             await call('accounts.signIn', () => {});
             if (signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
-            github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
+            github.set({
+              status: 'signing-in',
+              userCode: 'WDJB-MJHT',
+              verificationUri: 'https://github.com/login/device',
+              ...(options.web ? { staySignedIn: false } : {}),
+            });
             try {
               await new Promise<void>((resolve, reject) => {
                 const t = setTimeout(resolve, MOCK_BROWSER_SIGN_IN_MS);
@@ -2213,11 +2221,15 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
               github.set({ status: 'signed-out' });
               throw err;
             }
+            const was = github.get();
+            const stay = was.status === 'signing-in' ? was.staySignedIn : undefined;
             const s: GitHubAccountState = {
               status: 'signed-in',
               login: 'maria-keller',
               method: 'browser',
               accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+              // The web's sign-in by code ends after 8 hours unless it stays signed in.
+              ...(stay !== undefined ? { staySignedIn: stay, ...(stay ? {} : { expiresAt: Date.now() + 8 * 3_600_000 }) } : {}),
             };
             github.set(s);
             return s;
@@ -3671,9 +3683,47 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   if (options.web) {
     // The web app has no git program to choose and no installed copy to update; it has the demo and its own updates.
     const { gitProgram: _git, updates: _updates, ...app } = services.app;
-    return { ...services, app: { ...app, web: options.web } };
+    return { ...services, app: { ...app, web: options.web }, accounts: webMockAccounts(services.accounts, github, call) };
   }
   return services;
+}
+
+/**
+ * The web app's sign-ins (WebSignIn board, D-60): GitHub as on the desktop plus "Stay signed in on this browser", and
+ * personal access tokens for GitLab.com, Bitbucket, Azure DevOps and Codeberg (`maria-keller` where the host names
+ * the account; `bad-token` is refused, as a host would).
+ */
+function webMockAccounts(
+  base: AccountsService,
+  github: ValueStore<GitHubAccountState>,
+  call: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>,
+): AccountsService {
+  const signedOut: HostAccountState = { status: 'signed-out' };
+  const hosts = new ValueStore<Readonly<Record<GitHostId, HostAccountState>>>({
+    gitlab: signedOut,
+    bitbucket: signedOut,
+    azure: signedOut,
+    codeberg: signedOut,
+  });
+  return {
+    ...base,
+    setStaySignedIn: (on) =>
+      call('accounts.setStaySignedIn', () => {
+        const s = github.get();
+        if (s.status === 'signing-in') github.set({ ...s, staySignedIn: on });
+      }),
+    hosts,
+    signInToHost: (host, token) =>
+      call('accounts.signInToHost', (): HostAccountState => {
+        if (!token.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter a token.');
+        if (token.trim() === 'bad-token')
+          throw new GitEditError('AUTH_FAILED', 'The host did not accept this token. It may have expired or been revoked; create a new one.');
+        const s: HostAccountState = host === 'bitbucket' || host === 'azure' ? { status: 'signed-in' } : { status: 'signed-in', login: 'maria-keller' };
+        hosts.set({ ...hosts.get(), [host]: s });
+        return s;
+      }),
+    signOutOfHost: (host) => call('accounts.signOutOfHost', () => hosts.set({ ...hosts.get(), [host]: signedOut })),
+  };
 }
 
 /** A small PNG for mock image assets without bytes (read_asset). */

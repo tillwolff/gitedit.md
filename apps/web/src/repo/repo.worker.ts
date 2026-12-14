@@ -2,13 +2,15 @@
 // isomorphic-git needs `Buffer`: installed before anything else runs.
 import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
-import { openIdbAppDataStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
+import { gitHubAppConfig, type GitHubFetch } from '@gitedit/git/hosts';
+import { openIdbAppDataStore, openSecretStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
-import { createRelayHttp, loadTls } from '@gitedit/tls';
+import { createRelayHttp, loadTls, type RelayHttp } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
+import { createWebAccounts, type WebAccounts, type WebAccountsApi, type WebAccountsEvents } from './accounts';
 import { createRepoHost, type RepoHost } from './host';
-import { isRepoConnect } from './protocol';
-import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
+import { isAccountsConnect, isRepoConnect } from './protocol';
+import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
  * The repo worker (web plan: "Files"): one per tab, owns the tab's repositories in OPFS and its app data in IndexedDB,
@@ -17,31 +19,99 @@ import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
  * repository is created, not on every start, since Firefox shows a prompt for it.
  *
  * Git hosts are reached through the relay with TLS in this worker (D-60): the TLS client's WebAssembly loads on the
- * first clone or fetch, so reading a repository offline never needs it.
+ * first clone, fetch or sign-in, so reading a repository offline never needs it. The sign-ins live here too
+ * (`./accounts.ts`): tokens never leave this worker, and every request to a git host gets its headers from them.
  */
 declare const self: DedicatedWorkerGlobalScope;
+
+let relay: Promise<RelayHttp> | null = null;
+/** The relay's HTTP client, made on first use (loading the TLS WebAssembly). */
+const relayHttp = (): Promise<RelayHttp> => {
+  relay ??= (async () => {
+    await loadTls(new URL(tlsWasmUrl, self.location.href));
+    return createRelayHttp({
+      relayUrl: RELAY_URL,
+      userAgent: 'GitEdit.md (web)',
+      ...(TEST_ONLY_TLS_ROOTS ? { extraRootsPem: TEST_ONLY_TLS_ROOTS, mozillaRoots: false } : {}),
+    });
+  })().catch((err: unknown) => {
+    relay = null;
+    throw err;
+  });
+  return relay;
+};
+
+/** `api.github.com` allows browsers (CORS): called directly, without cookies or a referrer. */
+const apiFetch: GitHubFetch = (url, init) =>
+  self.fetch(url, {
+    method: init.method ?? 'GET',
+    headers: Object.fromEntries(Object.entries(init.headers).filter(([k]) => k.toLowerCase() !== 'user-agent')),
+    ...(init.body !== undefined ? { body: init.body } : {}),
+    ...(init.signal ? { signal: init.signal } : {}),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    cache: 'no-store',
+    // The profile check never redirects; a redirect is refused rather than followed with the token.
+    redirect: 'error',
+  });
+
+const tabs = openTabChannel();
+
+const accounts: Promise<WebAccounts> = (async () =>
+  createWebAccounts({
+    secrets: await openSecretStore(),
+    tabs,
+    relayFetch: async () => (await relayHttp()).fetch,
+    apiFetch,
+    app: gitHubAppConfig(),
+    ...(TEST_ONLY_GITHUB_ORIGIN ? { testGitHubOrigin: TEST_ONLY_GITHUB_ORIGIN } : {}),
+    log: (message, err) => console.warn(`[repo-worker] ${message}`, err),
+  }))();
+accounts.catch((err: unknown) => console.error('[repo-worker] the sign-ins could not be opened', err));
 
 const host: Promise<RepoHost> = (async () => {
   const [root, appData] = await Promise.all([opfsRoot(), openIdbAppDataStore()]);
   return createRepoHost({
     root,
     appData,
-    tabs: openTabChannel(),
+    tabs,
     online: () => self.navigator.onLine,
-    http: async () => {
-      await loadTls(new URL(tlsWasmUrl, self.location.href));
-      return createRelayHttp({
-        relayUrl: RELAY_URL,
-        userAgent: 'GitEdit.md (web)',
-        ...(TEST_ONLY_TLS_ROOTS ? { extraRootsPem: TEST_ONLY_TLS_ROOTS, mozillaRoots: false } : {}),
-      }).git;
-    },
+    http: async () => (await relayHttp()).git,
+    // Without a sign-in store (no WebCrypto), git goes anonymous.
+    auth: async (url) => (await accounts.catch(() => null))?.auth(url) ?? null,
+    // The signed-in account's name and noreply email, when the repository and the commit form name nobody.
+    identity: async () => (await accounts.catch(() => null))?.identity() ?? null,
   });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));
 
+/** One sign-in connection per `accounts-connect` (the page's): calls, and every account change as an event. */
+function serveAccounts(port: MessagePort): void {
+  accounts.then(
+    (a) => {
+      const rpc = createRpc<Record<string, never>, WebAccountsApi, Record<string, never>, WebAccountsEvents>(
+        fromMessagePort(port),
+        { ...a.api },
+        { name: 'repo-worker->accounts' },
+      );
+      const off = a.onChange((s) => {
+        if (!rpc.closed) rpc.emit('account-changed', s);
+      });
+      rpc.onClose(off);
+    },
+    (err: unknown) => {
+      const reason = isGitEditError(err) ? err : new GitEditError('UNSUPPORTED', 'This browser cannot keep a sign-in.', { cause: err });
+      const fail = async (): Promise<never> => {
+        throw reason;
+      };
+      createRpc(fromMessagePort(port), { status: fail, signIn: fail, signOut: fail, setStaySignedIn: fail });
+    },
+  );
+}
+
 self.addEventListener('message', (e: MessageEvent) => {
   const port = e.ports[0];
+  if (isAccountsConnect(e.data) && port) return serveAccounts(port);
   if (!isRepoConnect(e.data) || !port) return;
   host.then(
     (h) => h.connect(fromMessagePort(port)),

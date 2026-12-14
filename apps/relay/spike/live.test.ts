@@ -8,7 +8,7 @@ import * as isogit from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { runDeviceFlow } from '../../desktop/src/main/github-device-flow';
+import { runDeviceFlow } from '@gitedit/git/hosts';
 import { GITHUB_APP_CLIENT_ID } from '../../desktop/src/main/github-app';
 import { DEFAULT_ALLOWED_HOSTS, createRelay, type Relay } from '../src/relay';
 

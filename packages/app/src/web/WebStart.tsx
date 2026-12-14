@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { Button, Chip, Icon, Logo, SearchField, TextLink, cx } from '@gitedit/ui';
 import { useObservable, useServices } from '../services/context';
 import { recentLabel } from '../services/format';
-import type { RecentRepository } from '../services/types';
-import { navigate, useLocation, type WelcomeDialog } from '../router';
+import type { GitHubAccountState, RecentRepository } from '../services/types';
+import { navigate, useLocation, type SignInHost, type WelcomeDialog } from '../router';
 import { AboutDialog, RepoNotice, useRepositoryOpener } from '../dialogs/repo';
 import { DESKTOP_DOWNLOAD_URL } from './invites';
 import { WebHowItWorksDialog } from './WebHowItWorksDialog';
 import { WebOpenRepoDialog } from './WebOpenRepoDialog';
+import { WebSignInDialog } from './WebSignInDialog';
 import '../screens/welcome/welcome.css';
 import './web.css';
 
@@ -18,8 +19,9 @@ export const WEB_PRIVACY_TEXT =
 /**
  * The web app's start page (WebStart board; replaces Welcome when `app.info.shell` is `web`, D-60):
  * - Header: How this works (the WebHowItWorks dialog, `#/welcome?dialog=how-it-works`), Desktop app (the website's downloads), Settings, Help.
- * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a public repository by its HTTPS address, downloaded into this browser. Signing in
- *   and local folders come in later phases of the web plan and are left out until then.
+ * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a repository by its HTTPS address, downloaded into this browser.
+ * - Sign in to GitHub (WebSignIn, `#/welcome?dialog=sign-in&host=…`): GitHub by code or token, the other git hosts by
+ *   token, for private repositories and push; signed in, the button names the account.
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead.
  * - AI is in the desktop app.
@@ -31,7 +33,11 @@ export function WebStart() {
   const { route } = useLocation();
   // Open repository and How this works are in the URL (the gallery links to them); Help is not.
   const dialog: WelcomeDialog | null = route.screen === 'welcome' ? (route.dialog ?? null) : null;
-  const showDialog = (d: WelcomeDialog | null) => navigate(d === null ? { screen: 'welcome' } : { screen: 'welcome', dialog: d }, { replace: d === null });
+  const signInHost: SignInHost | undefined = route.screen === 'welcome' ? route.host : undefined;
+  const showDialog = (d: WelcomeDialog | null, host?: SignInHost) =>
+    navigate(d === null ? { screen: 'welcome' } : { screen: 'welcome', dialog: d, ...(host && host !== 'github' ? { host } : {}) }, { replace: d === null });
+  const github = useObservable(services.accounts.github);
+  const signIn = webSignInLook(github);
   const [aboutOpen, setAboutOpen] = useState(false);
   const opener = useRepositoryOpener();
   const [filter, setFilter] = useState('');
@@ -73,6 +79,19 @@ export function WebStart() {
             <div className="ge-start__actions ge-web-start__actions">
               <Button variant="primary" size={48} icon="download" iconSize={18} trailing="HTTPS URL" onPress={() => showDialog('open-repository')}>
                 Open repository…
+              </Button>
+              <Button
+                variant="secondary"
+                size={48}
+                icon="key"
+                iconSize={18}
+                trailing={signIn.hint}
+                isDisabled={github.status === 'unavailable'}
+                className="ge-start__sign-in"
+                hint={github.status === 'signed-in' ? 'Press to see your sign-ins' : 'Press to sign in to your git host'}
+                onPress={() => showDialog('sign-in')}
+              >
+                {signIn.label}
               </Button>
             </div>
             <p className="ge-web-start__hosts">
@@ -166,6 +185,7 @@ export function WebStart() {
       {dialog === 'open-repository' ? (
         <WebOpenRepoDialog
           onClose={() => showDialog(null)}
+          onSignIn={(host) => showDialog('sign-in', host)}
           onOpened={(result) => {
             showDialog(null);
             opener.land(result);
@@ -173,6 +193,14 @@ export function WebStart() {
         />
       ) : null}
       {dialog === 'how-it-works' ? <WebHowItWorksDialog onClose={() => showDialog(null)} /> : null}
+      {dialog === 'sign-in' ? (
+        <WebSignInDialog
+          key={signInHost ?? 'github'}
+          host={signInHost ?? 'github'}
+          onClose={() => showDialog(null)}
+          onHostChange={(h) => navigate({ screen: 'welcome', dialog: 'sign-in', ...(h !== 'github' ? { host: h } : {}) }, { replace: true })}
+        />
+      ) : null}
       {aboutOpen ? <AboutDialog onClose={() => setAboutOpen(false)} /> : null}
       {opener.dialogs}
     </div>
@@ -217,4 +245,16 @@ function WebRecentRow({
       </time>
     </button>
   );
+}
+
+/** The sign-in button's label and hint (WebStart board: "Sign in to GitHub · for private repos and push"; signed in: the account). */
+function webSignInLook(state: GitHubAccountState): { readonly label: string; readonly hint: string } {
+  switch (state.status) {
+    case 'signed-in':
+      return { label: `Signed in as ${state.login}`, hint: 'GitHub' };
+    case 'signing-in':
+      return { label: 'Signing in to GitHub…', hint: state.userCode ? `Code ${state.userCode}` : 'for private repos and push' };
+    default:
+      return { label: 'Sign in to GitHub', hint: 'for private repos and push' };
+  }
 }

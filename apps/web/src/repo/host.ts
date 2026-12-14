@@ -87,6 +87,11 @@ export interface RepoHostOptions {
   readonly locks?: LockManagerLike;
   /** isomorphic-git's `http` plugin (the relay's encrypted client); absent: cloning and fetching fail with `NETWORK`. */
   readonly http?: GitHttpFactory;
+  /**
+   * The headers git sends to a remote URL (the sign-in's `Authorization`, `./accounts.ts`), or `null` to go anonymous;
+   * used by every request to a git host (clone, lazy blob fetches, and fetch, pull and push). Absent: anonymous.
+   */
+  readonly auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
   /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
   readonly online?: () => boolean;
   /**
@@ -95,13 +100,8 @@ export interface RepoHostOptions {
    */
   readonly readOnly?: boolean;
   /**
-   * The HTTP headers (credentials) for a git host's URL, `null` for none: fetch, pull and push send them. Without it
-   * every request goes without credentials, and a host that asks for them answers `AUTH_REQUIRED`.
-   */
-  readonly auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
-  /**
-   * The commit author when the repository's config names none (the web has no global git config); default the app data
-   * key {@link WEB_IDENTITY_KEY}.
+   * The commit author (the signed-in account's) when neither the repository's config nor the commit form's fields saved
+   * in {@link WEB_IDENTITY_KEY} name one (the web has no global git config).
    */
   readonly identity?: () => Promise<{ readonly name: string; readonly email: string } | null>;
 }
@@ -261,7 +261,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (m.kinds.some((k) => k !== 'config')) entry.dirty = null;
         void announce(entry, m.kinds as RepoChangeKind[], false);
       }
-    } else {
+    } else if (m.type === 'app-data-changed') {
       for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('app-data-changed', { key: m.key });
     }
   });
@@ -466,6 +466,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return httpClient;
   };
 
+  const authFor = async (url: string): Promise<Readonly<Record<string, string>> | null> => (o.auth ? o.auth(url) : null);
+
   function readerOf(entry: RepoEntry): WebRepoReader {
     if (entry.reader) return entry.reader;
     const fs = createIsoGitFs(entry.fs);
@@ -477,7 +479,16 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (o.online && !o.online()) return;
         const url = await entry.reader!.remoteUrl('origin');
         if (!url) return;
-        await fetchBlobs({ fs, http: await http(), url, oids, maxPackBytes: WEB_MAX_PACK_BYTES, ...(signal ? { signal } : {}) });
+        const headers = await authFor(url);
+        await fetchBlobs({
+          fs,
+          http: await http(),
+          url,
+          oids,
+          maxPackBytes: WEB_MAX_PACK_BYTES,
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        });
       },
     });
     return entry.reader;
@@ -516,7 +527,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   }
 
   async function remoteHeaders(url: string): Promise<Readonly<Record<string, string>> | undefined> {
-    return (await o.auth?.(url)) ?? undefined;
+    return (await authFor(url)) ?? undefined;
   }
 
   async function savedIdentity(): Promise<{ name: string; email: string } | null> {
@@ -669,10 +680,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       started = true;
       await markIncomplete(name, true);
       const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
+      const headers = await authFor(url);
       await cloneInto({
         fs: createOpfsFileSystem(dir),
         url,
         http: await http(),
+        ...(headers ? { headers } : {}),
         signal: ac.signal,
         onProgress: (p) => {
           const t = cloneProgressText(p);

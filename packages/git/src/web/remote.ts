@@ -82,7 +82,7 @@ export interface RemoteOptions {
   readonly http: HttpClient;
   /** The repository's URL (`https://github.com/acme/platform` or `.git`); `info/refs` and the services hang below it. */
   readonly url: string;
-  /** Extra headers (an `Authorization` once signing in exists). */
+  /** Extra headers: the sign-in's `Authorization` for the host (the web app's repo worker, D-60). */
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
@@ -99,30 +99,33 @@ async function* asyncOf(...parts: Uint8Array[]): AsyncIterableIterator<Uint8Arra
   for (const p of parts) yield p;
 }
 
-/** The host name of a URL, for the "Sign in" action of an authentication error. */
 function hostOf(url: string): string {
   try {
     return new URL(url).host;
   } catch {
-    return '';
+    return 'The git host';
   }
 }
 
-/** Whether `headers` carry credentials (`Authorization`, any spelling). */
-const sendsCredentials = (headers: Readonly<Record<string, string>> | undefined) => Object.keys(headers ?? {}).some((k) => k.toLowerCase() === 'authorization');
-
 /**
- * The error for a git host's HTTP status: `AUTH_REQUIRED` (401/403 without credentials) or `AUTH_FAILED` (with
- * them), both with `details.host` for the app's "Sign in"; `NOT_FOUND`; otherwise `NETWORK`.
+ * The error for a git server's answer. Without credentials a 401 or 403 means "sign in" (`AUTH_REQUIRED`); with them,
+ * the host refused the sign-in (`AUTH_FAILED`). Hosts answer 404 for a private repository the sign-in cannot reach.
  */
 export function httpFailure(status: number, statusMessage: string, url: string, headers?: Readonly<Record<string, string>>): GitEditError {
-  if (status === 401 || status === 403) {
-    const host = hostOf(url);
-    return sendsCredentials(headers)
-      ? new GitEditError('AUTH_FAILED', `${host || 'The git host'} did not accept the sign-in. Sign in again.`, { details: { status, url, host } })
-      : new GitEditError('AUTH_REQUIRED', `${host || 'The git host'} asks you to sign in for this.`, { details: { status, url, host } });
-  }
-  if (status === 404) return new GitEditError('NOT_FOUND', 'There is no repository at this address, or it is private.', { details: { status, url } });
+  const host = hostOf(url);
+  const signedIn = headers !== undefined && Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
+  if (status === 401 || status === 403)
+    return signedIn
+      ? new GitEditError('AUTH_FAILED', `${host} did not accept your sign-in for this repository. Sign in again, or check that your token can reach it.`, {
+          details: { status, url, host },
+        })
+      : new GitEditError('AUTH_REQUIRED', `This repository needs a sign-in. Sign in to ${host} to open it.`, { details: { status, url, host } });
+  if (status === 404)
+    return new GitEditError(
+      'NOT_FOUND',
+      signedIn ? 'There is no repository at this address, or your sign-in cannot reach it.' : 'There is no repository at this address, or it is private.',
+      { details: { status, url, host, ...(signedIn ? {} : { reason: 'maybe-private' }) } },
+    );
   return new GitEditError('NETWORK', `The git server answered ${status} ${statusMessage}.`, { retryable: status >= 500, details: { status, url } });
 }
 
