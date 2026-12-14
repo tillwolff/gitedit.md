@@ -184,7 +184,7 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
     await expect(page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' })).toBeVisible();
     // The page says the commit is only in this browser, and a copy of the repository downloads.
     await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
-    await expect(page.getByText('1 commit on docs/deploy is not on the remote yet.', { exact: false })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(`1 commit on ${branch} is not on the remote yet.`, { exact: false })).toBeVisible({ timeout: 15_000 });
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download a copy' }).click();
     expect((await download).suggestedFilename()).toBe('handbook.zip');
