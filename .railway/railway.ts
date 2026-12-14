@@ -24,12 +24,22 @@ const AMSTERDAM = { 'europe-west4-drams3a': 1 };
  * The web app of a channel (D-60, F55): the prebuilt static app (apps/web/Dockerfile), one service per channel, each on
  * its own origin so the beta keeps its own browser storage. `pnpm ship:web` (scripts/ship-web.mjs) deploys it.
  */
-function webApp(name: string) {
+function webApp(name: string, relayName: string) {
   return service(name, {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
     deploy: { healthcheckPath: '/', healthcheckTimeout: 60, restartPolicyMaxRetries: 5 },
     regions: AMSTERDAM,
+    // The channel's relay, scheme and host only: apps/web's nginx.conf puts it into the CSP's connect-src.
+    env: { RELAY_ORIGIN: webRelayOrigin(relayName) },
   });
+}
+
+/**
+ * A web service's RELAY_ORIGIN: its channel's relay. `pnpm ship:web` saves it again right after it created the
+ * relay's domain, for the same reason as {@link relayAllowedOrigins}.
+ */
+export function webRelayOrigin(relayName: string): string {
+  return `wss://\${{${relayName}.RAILWAY_PUBLIC_DOMAIN}}`;
 }
 
 /**
@@ -49,9 +59,9 @@ export const RELAYS: Readonly<Record<string, { readonly web: string; readonly or
  * Railway resolves the reference when the variable is saved, so one saved before the domain existed stays `https://`.
  */
 export function relayAllowedOrigins(name: string): string {
-  const relay = RELAYS[name];
-  if (relay === undefined) throw new Error(`No relay service ${name} in .railway/railway.ts`);
-  return [`https://\${{${relay.web}.RAILWAY_PUBLIC_DOMAIN}}`, ...relay.origins].join(',');
+  const entry = RELAYS[name];
+  if (entry === undefined) throw new Error(`No relay service ${name} in .railway/railway.ts`);
+  return [`https://\${{${entry.web}.RAILWAY_PUBLIC_DOMAIN}}`, ...entry.origins].join(',');
 }
 
 function relay(name: string) {
@@ -95,8 +105,8 @@ export default defineRailway(() => {
 
   // The web app and its relay, per channel (D-60). They stay empty (no deployment, no domain) until `pnpm ship:web`
   // deploys them, which the release workflows do only while the repository variable WEB_DEPLOY is `true`.
-  const web = webApp('web');
-  const webBeta = webApp('web-beta');
+  const web = webApp('web', 'relay');
+  const webBeta = webApp('web-beta', 'relay-beta');
   const relayProduction = relay('relay');
   const relayBeta = relay('relay-beta');
 

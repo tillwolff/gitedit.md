@@ -209,6 +209,10 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
   Railway and to the relay's `origins` in `RELAYS` in `.railway/railway.ts`, then set `WEB_APP_URL` and
   `WEB_DEMO_URL` so the website links to it.
+- **The web app knows its relay** twice: built with `VITE_RELAY_URL`, and its CSP's `connect-src` reads the web
+  service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` when it creates the
+  relay's domain). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it
+  to the build.
 - **Deploys do not cut off a push.** Railway sends the old relay SIGTERM once the new one is live and waits 75 s
   (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
   (`RELAY_DRAIN_MS`).

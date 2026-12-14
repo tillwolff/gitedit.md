@@ -125,6 +125,8 @@ async function main() {
     problems.push(
       `The ${channel} web app ships from ${BASE_BRANCHES[channel]}, not from ${state.branch || 'a detached HEAD'}; pass --any-branch to ship from here anyway.`,
     );
+  if (process.env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS)
+    problems.push('VITE_GITEDIT_TEST_ONLY_TLS_ROOTS is set: a deployed web app must trust only the Mozilla roots. Unset it.');
   if (state.dirty && !values['allow-dirty'])
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   for (const text of problems) console.log(`[ship:web] ${dryRun ? 'warning' : 'error'}: ${text}`);
@@ -144,17 +146,19 @@ async function main() {
   const domain = async (service) =>
     dryRun ? { domain: (await serviceDomain(service).catch(() => null)) ?? `${service}.example.invalid`, created: false } : ensureServiceDomain(service);
   const web = await domain(services.web);
+  const relay = await domain(services.relay);
   const webOrigin = `https://${web.domain}`;
-  const relayUrl = `wss://${(await domain(services.relay)).domain}`;
-  if (web.created) {
-    // The relay's RELAY_ALLOWED_ORIGINS references this domain; saved before it existed, it resolved to `https://`.
-    // Saved again with the same value (no change for IaC), it resolves now. No deploy: the relay deploys next.
-    const { relayAllowedOrigins } = await import('../.railway/railway.ts');
-    await railway(['variable', 'set', `RELAY_ALLOWED_ORIGINS=${relayAllowedOrigins(services.relay)}`, '--service', services.relay, '--skip-deploys'], {
-      capture: true,
-    });
-    console.log(`[ship:web] ${services.relay}: RELAY_ALLOWED_ORIGINS saved again for the new domain of ${services.web}`);
-  }
+  const relayUrl = `wss://${relay.domain}`;
+  // Each service references the other's domain (the relay's RELAY_ALLOWED_ORIGINS, the web app's RELAY_ORIGIN); saved
+  // before that domain existed, a reference resolved to an empty host. Saved again with the same value (no change for
+  // IaC), it resolves now. No deploy: both deploy next.
+  const iac = web.created || relay.created ? await import('../.railway/railway.ts') : null;
+  const resave = async (service, name, value) => {
+    await railway(['variable', 'set', `${name}=${value}`, '--service', service, '--skip-deploys'], { capture: true });
+    console.log(`[ship:web] ${service}: ${name} saved again for the new domain`);
+  };
+  if (web.created) await resave(services.relay, 'RELAY_ALLOWED_ORIGINS', iac.relayAllowedOrigins(services.relay));
+  if (relay.created) await resave(services.web, 'RELAY_ORIGIN', iac.webRelayOrigin(services.relay));
   console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}`);
   const message = `${NAMES[channel]} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`;
   const env = withoutRailway(process.env);
@@ -176,7 +180,9 @@ async function main() {
   }
 
   step(`Web app (${services.web})`);
-  await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...env, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
+  // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic.
+  const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, ...webEnv } = env;
+  await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {
     if (dryRun) {
