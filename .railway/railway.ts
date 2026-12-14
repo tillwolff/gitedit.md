@@ -24,13 +24,51 @@ const AMSTERDAM = { 'europe-west4-drams3a': 1 };
  * The web app of a channel (D-60, F55): the prebuilt static app (apps/web/Dockerfile), one service per channel, each on
  * its own origin so the beta keeps its own browser storage. `pnpm ship:web` (scripts/ship-web.mjs) deploys it.
  */
-function webApp(name: string, relayName: string) {
+function webApp(name: string, relayName: string, sandboxName: string) {
   return service(name, {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
     deploy: { healthcheckPath: '/', healthcheckTimeout: 60, restartPolicyMaxRetries: 5 },
     regions: AMSTERDAM,
-    // The channel's relay, scheme and host only: apps/web's nginx.conf puts it into the CSP's connect-src.
-    env: { RELAY_ORIGIN: webRelayOrigin(relayName) },
+    // The channel's relay and sandbox origin, scheme and host only: apps/web's nginx.conf puts them into the CSP's
+    // connect-src and frame-src.
+    env: { RELAY_ORIGIN: webRelayOrigin(relayName), SANDBOX_ORIGIN: webSandboxOrigin(sandboxName) },
+  });
+}
+
+/**
+ * A web service's SANDBOX_ORIGIN: its channel's sandbox origin. `pnpm ship:web` saves it again right after it created
+ * the sandbox's domain, as {@link webRelayOrigin}.
+ */
+export function webSandboxOrigin(sandboxName: string): string {
+  return `https://\${{${sandboxName}.RAILWAY_PUBLIC_DOMAIN}}`;
+}
+
+/**
+ * The sandbox origin of each channel's web app (D-60; apps/web-sandbox/Dockerfile): the Mermaid sandbox, the Word and
+ * PowerPoint viewer and draw.io on an origin of their own, which only that web app may frame (its generated domain; add
+ * a custom domain of the web app to `origins` when one is set up: `pnpm ship:web` builds them into the pages too).
+ */
+export const SANDBOXES: Readonly<Record<string, { readonly web: string; readonly origins: readonly string[] }>> = {
+  'web-sandbox': { web: 'web', origins: [] },
+  'web-beta-sandbox': { web: 'web-beta', origins: [] },
+};
+
+/**
+ * A sandbox's APP_ORIGINS (nginx's frame-ancestors, space-separated). `pnpm ship:web` saves it again right after it
+ * created the web service's domain, as {@link relayAllowedOrigins}.
+ */
+export function sandboxAppOrigins(name: string): string {
+  const entry = SANDBOXES[name];
+  if (entry === undefined) throw new Error(`No sandbox service ${name} in .railway/railway.ts`);
+  return [`https://\${{${entry.web}.RAILWAY_PUBLIC_DOMAIN}}`, ...entry.origins].join(' ');
+}
+
+function webSandbox(name: string) {
+  return service(name, {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
+    deploy: { healthcheckPath: '/healthz', healthcheckTimeout: 60, restartPolicyMaxRetries: 5 },
+    regions: AMSTERDAM,
+    env: { APP_ORIGINS: sandboxAppOrigins(name) },
   });
 }
 
@@ -105,10 +143,12 @@ export default defineRailway(() => {
 
   // The web app and its relay, per channel (D-60). They stay empty (no deployment, no domain) until `pnpm ship:web`
   // deploys them, which the release workflows do only while the repository variable WEB_DEPLOY is `true`.
-  const web = webApp('web', 'relay');
-  const webBeta = webApp('web-beta', 'relay-beta');
+  const web = webApp('web', 'relay', 'web-sandbox');
+  const webBeta = webApp('web-beta', 'relay-beta', 'web-beta-sandbox');
   const relayProduction = relay('relay');
   const relayBeta = relay('relay-beta');
+  const sandboxProduction = webSandbox('web-sandbox');
+  const sandboxBeta = webSandbox('web-beta-sandbox');
 
-  return project('gitedit.md', { resources: [website, web, relayProduction, webBeta, relayBeta] });
+  return project('gitedit.md', { resources: [website, web, relayProduction, sandboxProduction, webBeta, relayBeta, sandboxBeta] });
 });

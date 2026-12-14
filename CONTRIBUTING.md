@@ -98,6 +98,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services; the repo worker (`src/repo/`: the app's host API over `platform-web`, files only so far) | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
 | `apps/relay` | the encrypted relay for the web app (D-60): WebSocket to TCP for allow-listed git hosts on public addresses, origin check, rate limits, caps, flow control, drain on deploy; logs and stores nothing; the live spike (`spike:live`) | NFR-07, NFR-08 |
+| `apps/web-sandbox` | the web app's sandbox origin (D-60): the Mermaid sandbox, the Word and PowerPoint viewer and draw.io on another site than the app, with the desktop's sandbox CSPs, framed only by the web app; static, served from a Docker image (D-22) | FR-MD-04, FR-DIO-08, NFR-07 |
 | `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
 

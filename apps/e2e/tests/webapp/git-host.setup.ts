@@ -79,6 +79,14 @@ const ENV = {
 const git = (cwd: string, args: string[], date?: string) =>
   execFileSync('git', args, { cwd, env: date ? { ...ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : ENV, encoding: 'utf8' });
 
+/** A small plain draw.io file: two boxes and an edge. */
+const PLAIN_DRAWIO =
+  '<mxfile host="e2e">\n  <diagram id="p1" name="Page-1">\n    <mxGraphModel>\n      <root>\n        <mxCell id="0" />\n        <mxCell id="1" parent="0" />\n' +
+  '        <mxCell id="a" value="Build" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="120" height="60" as="geometry" /></mxCell>\n' +
+  '        <mxCell id="b" value="Release" style="rounded=1;whiteSpace=wrap;html=1;" vertex="1" parent="1"><mxGeometry x="200" y="0" width="120" height="60" as="geometry" /></mxCell>\n' +
+  '        <mxCell id="e" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry" /></mxCell>\n' +
+  '      </root>\n    </mxGraphModel>\n  </diagram>\n</mxfile>\n';
+
 /** A small docs repository: pages, an image and code the web app leaves on the git host; two versions of the guide. */
 function makeRepository(root: string): void {
   const work = join(root, 'work');
@@ -99,6 +107,14 @@ function makeRepository(root: string): void {
   );
   git(work, ['add', '-A']);
   git(work, ['commit', '-q', '-m', 'Explain the pipeline'], '2026-12-02T09:00:00Z');
+  // A Mermaid diagram and a plain draw.io file, which render in the sandbox origin's frames (sandbox.spec.ts).
+  writeFileSync(
+    join(work, 'docs', 'guides', 'architecture.md'),
+    `# Architecture\n\n\`\`\`mermaid\ngraph LR; Build-->Release\n\`\`\`\n\n![Flow](../img/flow.drawio)\n`,
+  );
+  writeFileSync(join(work, 'docs', 'img', 'flow.drawio'), PLAIN_DRAWIO);
+  git(work, ['add', '-A']);
+  git(work, ['commit', '-q', '-m', 'Draw the architecture'], '2026-12-03T09:00:00Z');
   const bare = join(root, TEST_REPO_PATH);
   mkdirSync(join(root, 'acme'), { recursive: true });
   git(root, ['clone', '-q', '--bare', work, bare]);

@@ -41,7 +41,9 @@ function previewLikeNginxPlugin(): Plugin {
     configurePreviewServer(server) {
       // The relay the build was made for, as the image fills it in from its environment (Dockerfile).
       const relayOrigin = new URL(process.env['VITE_RELAY_URL'] || PREVIEW_DEFAULT_RELAY_URL).origin;
-      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'), { RELAY_ORIGIN: relayOrigin });
+      // And the sandbox origin it was built for (src/sandbox.ts), 'none' without one, as the Dockerfile's default.
+      const sandboxOrigin = process.env['VITE_SANDBOX_ORIGIN'] || "'none'";
+      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'), { RELAY_ORIGIN: relayOrigin, SANDBOX_ORIGIN: sandboxOrigin });
       server.middlewares.use((request, response, next) => {
         for (const [name, value] of headers) response.setHeader(name, value);
         // nginx.conf: the worker script is always revalidated, so a new deployment is found on the next visit.

@@ -1,9 +1,9 @@
-// `pnpm ship:web --channel production|beta` (D-60, F54, F55): deploys a channel's web app (apps/web) and its encrypted
-// relay (apps/relay) to Railway. The Beta release and Release workflows run it after their publish job while the
+// `pnpm ship:web --channel production|beta` (D-60, F54, F55): deploys a channel's web app (apps/web), its encrypted
+// relay (apps/relay) and its sandbox origin (apps/web-sandbox: Mermaid, the Office viewer, draw.io) to Railway. The Beta release and Release workflows run it after their publish job while the
 // repository variable WEB_DEPLOY is `true` (D-47); from a maintainer's machine it is the fallback. docs/RELEASING.md
 // "The web app and the relay" is the process around it.
 //
-//   pnpm ship:web --channel beta   the beta's services (web-beta, relay-beta); production: web, relay
+//   pnpm ship:web --channel beta   the beta's services (web-beta, relay-beta, web-beta-sandbox); production: web, relay, web-sandbox
 //   --dry-run       builds and stages both images, changing nothing on Railway
 //   --skip-checks   without the test suites
 //   --allow-dirty   deploy uncommitted changes
@@ -13,15 +13,19 @@
 //   1. Preflight: Node, the branch and a clean working tree, the Railway project.
 //   2. Checks: every suite of `pnpm test:all`, unless all of them passed on this very commit.
 //   3. Railway project: the bucket and .railway/railway.ts (`applyRailwayConfig`, shared with `pnpm ship`); then the
-//      generated domains of the channel's web and relay services (IaC does not declare them, D-24), so the relay's
-//      RELAY_ALLOWED_ORIGINS reference and the web build's relay URL have a domain to name. When the web service's
-//      domain is new, the relay's RELAY_ALLOWED_ORIGINS is saved again, so its reference resolves to it.
+//      generated domains of the channel's web, relay and sandbox services (IaC does not declare them, D-24), so the
+//      references between them (the relay's RELAY_ALLOWED_ORIGINS, the sandbox's APP_ORIGINS, the web app's
+//      RELAY_ORIGIN and SANDBOX_ORIGIN) and the builds have a domain to name. A reference to a domain that is new is
+//      saved again, so it resolves to it.
 //   4. Relay: bundles apps/relay (dist/relay.mjs), stages it with its Dockerfile and deploys it with `railway up`. Railway
 //      gives the old deployment 75 s after SIGTERM (drainingSeconds), and the relay lets open connections finish for
 //      60 s, so a push in progress is not cut off. Smoke test: /healthz, a connection to github.com with the web app's
 //      origin, and a refusal for any other origin.
-//   5. Web app: builds apps/web with the relay's URL (VITE_RELAY_URL), stages dist/ with the Dockerfile and nginx.conf,
-//      deploys it. Smoke test: the start page, /demo and the service worker answer, with the CSP (Trusted Types) and HSTS.
+//   5. Sandbox origin: builds apps/web-sandbox with the web app's origins built in (GITEDIT_SANDBOX_APP_ORIGINS), stages
+//      dist/ with the Dockerfile and nginx.conf, deploys it. Smoke test: each page answers, framed only by the web app.
+//   6. Web app: builds apps/web with the relay's URL (VITE_RELAY_URL) and the sandbox origin (VITE_SANDBOX_ORIGIN),
+//      stages dist/ with the Dockerfile and nginx.conf, deploys it. Smoke test: the start page, /demo and the service
+//      worker answer, with the CSP (Trusted Types, the relay, the sandbox) and HSTS.
 
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
@@ -42,7 +46,7 @@ import {
 import { BASE_BRANCHES, CHANNELS } from './lib/release.mjs';
 import { checkNode, fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
 import { ensureTestsPass, seconds } from './lib/tests.mjs';
-import { checkRelay, WEB_SERVICES, webHeaderProblems } from './lib/web-deploy.mjs';
+import { checkRelay, sandboxProblems, WEB_SERVICES, webHeaderProblems } from './lib/web-deploy.mjs';
 
 const USAGE = 'pnpm ship:web --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch]';
 const NAMES = { production: 'GitEdit.md on the web', beta: 'GitEdit.md Beta on the web' };
@@ -50,6 +54,7 @@ const NAMES = { production: 'GitEdit.md on the web', beta: 'GitEdit.md Beta on t
 /** What each image copies (apps/relay/.dockerignore, the web app's Dockerfile). */
 const RELAY_FILES = ['Dockerfile', 'dist/relay.mjs'];
 const WEB_FILES = ['Dockerfile', 'nginx.conf', 'dist'];
+const SANDBOX_FILES = ['Dockerfile', 'nginx.conf', 'dist'];
 
 const step = stepper('ship:web');
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -86,13 +91,13 @@ async function eventually(check) {
 }
 
 /** The start page (with its security headers), the demo and the service worker answer. */
-async function smokeTestWeb(origin, relayUrl) {
+async function smokeTestWeb(origin, relayUrl, sandboxOrigin) {
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
     if (!response.ok) fail(`${origin}${path} answered ${response.status}.`);
     if (path === '/') {
-      const problems = webHeaderProblems(response.headers, relayUrl);
+      const problems = webHeaderProblems(response.headers, relayUrl, sandboxOrigin);
       if (problems.length > 0) fail(`${origin}/: ${problems.join('; ')}.`);
     }
     console.log(`[ship:web] ${origin}${path}: ${response.status}`);
@@ -118,7 +123,7 @@ async function main() {
   const state = await gitState();
 
   step(
-    `Preflight: ${NAMES[channel]} (${services.web}, ${services.relay}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`,
+    `Preflight: ${NAMES[channel]} (${services.web}, ${services.relay}, ${services.sandbox}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`,
   );
   const problems = [];
   if (state.branch !== BASE_BRANCHES[channel] && !values['any-branch'])
@@ -149,19 +154,25 @@ async function main() {
     dryRun ? { domain: (await serviceDomain(service).catch(() => null)) ?? `${service}.example.invalid`, created: false } : ensureServiceDomain(service);
   const web = await domain(services.web);
   const relay = await domain(services.relay);
+  const sandbox = await domain(services.sandbox);
   const webOrigin = `https://${web.domain}`;
   const relayUrl = `wss://${relay.domain}`;
-  // Each service references the other's domain (the relay's RELAY_ALLOWED_ORIGINS, the web app's RELAY_ORIGIN); saved
-  // before that domain existed, a reference resolved to an empty host. Saved again with the same value (no change for
-  // IaC), it resolves now. No deploy: both deploy next.
-  const iac = web.created || relay.created ? await import('../.railway/railway.ts') : null;
+  const sandboxOrigin = `https://${sandbox.domain}`;
+  // The services reference each other's domains (the relay's RELAY_ALLOWED_ORIGINS, the sandbox's APP_ORIGINS, the web
+  // app's RELAY_ORIGIN and SANDBOX_ORIGIN); saved before that domain existed, a reference resolved to an empty host.
+  // Saved again with the same value (no change for IaC), it resolves now. No deploy: they all deploy next.
+  const iac = await import('../.railway/railway.ts');
   const resave = async (service, name, value) => {
     await railway(['variable', 'set', `${name}=${value}`, '--service', service, '--skip-deploys'], { capture: true });
     console.log(`[ship:web] ${service}: ${name} saved again for the new domain`);
   };
   if (web.created) await resave(services.relay, 'RELAY_ALLOWED_ORIGINS', iac.relayAllowedOrigins(services.relay));
+  if (web.created) await resave(services.sandbox, 'APP_ORIGINS', iac.sandboxAppOrigins(services.sandbox));
   if (relay.created) await resave(services.web, 'RELAY_ORIGIN', iac.webRelayOrigin(services.relay));
-  console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}`);
+  if (sandbox.created) await resave(services.web, 'SANDBOX_ORIGIN', iac.webSandboxOrigin(services.sandbox));
+  // The pages accept a connection only from the origins built into them: the web app's, and its custom domains.
+  const sandboxAppOrigins = [webOrigin, ...(iac.SANDBOXES[services.sandbox]?.origins ?? [])];
+  console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}, sandbox ${sandboxOrigin}`);
   const message = `${NAMES[channel]} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`;
   const env = withoutRailway(process.env);
 
@@ -181,11 +192,31 @@ async function main() {
     console.log(`[ship:web] relay: /healthz ok, ${webOrigin} gets a connection to github.com, other origins are refused`);
   }
 
+  step(`Sandbox origin (${services.sandbox})`);
+  await pnpm(['--filter', '@gitedit/web-sandbox', 'build'], { env: { ...env, GITEDIT_SANDBOX_APP_ORIGINS: sandboxAppOrigins.join(',') } });
+  const sandboxStage = await stage('apps/web-sandbox', SANDBOX_FILES, 'web-sandbox');
+  try {
+    if (dryRun) console.log(`[ship:web] staged ${sandboxStage}; try it with: docker build -t gitedit-web-sandbox "${sandboxStage}"`);
+    else await deploy(services.sandbox, sandboxStage, message);
+  } finally {
+    if (!dryRun) await rm(sandboxStage, { recursive: true, force: true });
+  }
+  if (!dryRun) {
+    const { drawioPin } = await import('../packages/drawio/scripts/webapp.mjs');
+    await eventually(async () => {
+      const found = await sandboxProblems(sandboxOrigin, webOrigin, drawioPin().version);
+      if (found.length > 0) throw new Error(`${sandboxOrigin}: ${found.join('; ')}.`);
+    });
+    console.log(`[ship:web] sandbox: the pages answer, framed only by ${webOrigin}`);
+  }
+
   step(`Web app (${services.web})`);
   // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic. Nor a
   // test GitHub: the sign-in and its tokens would go there (vite.config.ts refuses both in a channel build too).
   const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: _testGitHub, ...webEnv } = env;
-  await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
+  await pnpm(['--filter', '@gitedit/web', 'build'], {
+    env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_SANDBOX_ORIGIN: sandboxOrigin, VITE_CHANNEL: channel },
+  });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {
     if (dryRun) {
@@ -197,8 +228,8 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin, relayUrl));
-  console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl})`);
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sandboxOrigin));
+  console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl}, sandbox ${sandboxOrigin})`);
 }
 
 runMain('ship:web', main);

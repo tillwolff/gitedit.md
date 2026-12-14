@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createRelay, type RelayOptions } from '../../apps/relay/src/relay';
-import { checkRelay, relayHandshake, WEB_SERVICES, webHeaderProblems } from '../lib/web-deploy.mjs';
+import { checkRelay, cspSources, relayHandshake, sandboxProblems, WEB_SERVICES, webHeaderProblems } from '../lib/web-deploy.mjs';
 
 /**
  * `pnpm ship:web`'s smoke tests (D-60, F54): run here against a local relay, so a deploy cannot pass with a relay that
@@ -106,8 +106,57 @@ describe('the web app smoke test', () => {
     expect(webHeaderProblems(csp(`'self' ${relay}.evil.example`), relay)).toHaveLength(1);
   });
 
+  it('needs exactly the sandbox origin in frame-src', () => {
+    const sandbox = 'https://web-beta-sandbox.example.app';
+    const csp = (frames: string) =>
+      new Headers({
+        'content-security-policy': `default-src 'self'; frame-src ${frames}; frame-ancestors 'none'; require-trusted-types-for 'script'`,
+        'strict-transport-security': 'max-age=31536000',
+      });
+    expect(webHeaderProblems(csp(sandbox), undefined, sandbox)).toEqual([]);
+    expect(webHeaderProblems(csp("'none'"), undefined, sandbox)).toEqual([expect.stringMatching(/frame-src is "'none'", not the sandbox origin/)]);
+    expect(webHeaderProblems(csp(`${sandbox} https:`), undefined, sandbox)).toHaveLength(1);
+    expect(cspSources("script-src-elem 'none'; script-src 'self'", 'script-src')).toEqual(["'self'"]);
+  });
+
   it('deploys each channel to its own services', () => {
-    expect(WEB_SERVICES.production).toEqual({ web: 'web', relay: 'relay' });
-    expect(WEB_SERVICES.beta).toEqual({ web: 'web-beta', relay: 'relay-beta' });
+    expect(WEB_SERVICES.production).toEqual({ web: 'web', relay: 'relay', sandbox: 'web-sandbox' });
+    expect(WEB_SERVICES.beta).toEqual({ web: 'web-beta', relay: 'relay-beta', sandbox: 'web-beta-sandbox' });
+  });
+});
+
+describe('the sandbox smoke test', () => {
+  const WEB = 'https://web.example.app';
+  const SANDBOX = 'https://web-sandbox.example.app';
+  /** A sandbox that answers `pages` (path -> frame-ancestors) and 404 elsewhere. */
+  const fakeFetch =
+    (pages: Record<string, string>, o: { health?: string; root?: number } = {}) =>
+    async (url: string | URL | Request) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/healthz') return new Response(o.health ?? 'ok');
+      if (path === '/') return new Response(null, { status: o.root ?? 404 });
+      const ancestors = pages[path];
+      if (ancestors === undefined) return new Response(null, { status: 404 });
+      return new Response('<!doctype html>', { headers: { 'content-security-policy': `default-src 'self'; frame-ancestors ${ancestors}` } });
+    };
+  const PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/1.2.3/gitedit.html'];
+  const all = (ancestors: string) => Object.fromEntries(PAGES.map((p) => [p, ancestors]));
+
+  it('passes when every page answers, framed only by the web app', async () => {
+    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(WEB)))).toEqual([]);
+  });
+
+  it('reports a page framed by another site, by any site, or missing, and a root that answers', async () => {
+    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all('https://other.example')))).toHaveLength(3);
+    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(`${WEB} *`)))).toEqual([
+      '/mermaid/index.html may be framed by any site',
+      '/office/index.html may be framed by any site',
+      '/drawio/1.2.3/gitedit.html may be framed by any site',
+    ]);
+    expect(await sandboxProblems(SANDBOX, WEB, '9.9.9', fakeFetch(all(WEB)))).toEqual(['/drawio/9.9.9/gitedit.html answered 404']);
+    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(WEB), { root: 200, health: 'no' }))).toEqual([
+      '/healthz answered 200 "no" instead of "ok"',
+      '/ answered 200 instead of 404',
+    ]);
   });
 });

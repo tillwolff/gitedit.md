@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+import { watchProblems } from './problems';
+
+/**
+ * The web app's sandbox origin (D-60; apps/web-sandbox): Mermaid renders in the sandbox's frame and a plain draw.io
+ * file in draw.io's hidden render frame, both on another site than the app (`localhost` here, the app is on
+ * `127.0.0.1`), under the app's enforced CSP, whose frame-src allows that origin only. The sandbox lets only the app
+ * frame its pages (`webapp.config.ts` builds and serves it).
+ */
+
+const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/acme/platform.git`;
+const SANDBOX = `http://localhost:${process.env['GITEDIT_WEBAPP_SANDBOX_PORT']}`;
+
+test('Mermaid and draw.io render in frames of the sandbox origin', async ({ page, baseURL }) => {
+  const problems = watchProblems(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /Open repository/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Open repository' });
+  await dialog.getByRole('textbox', { name: 'Repository address' }).fill(REPO_URL);
+  await dialog.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+
+  await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/architecture.md')}`);
+  await expect(page.getByRole('heading', { level: 1, name: /^Architecture/ })).toBeVisible();
+  await expect(page.locator('figure.ge-mermaid--ready .ge-mermaid__canvas svg').first()).toBeVisible({ timeout: 30_000 });
+  const drawing = page.locator('.ge-markdown img[data-asset-path="docs/img/flow.drawio"]');
+  await expect(drawing).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/, { timeout: 60_000 });
+  await expect.poll(() => drawing.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(50);
+
+  // Both ran in frames of the sandbox origin, not the app's.
+  const frames = page.frames().map((f) => f.url());
+  expect(frames).toContain(`${SANDBOX}/mermaid/index.html`);
+  expect(frames.some((url) => url.startsWith(`${SANDBOX}/drawio/`))).toBe(true);
+  problems.check();
+
+  // Only the app may frame the sandbox's pages; the app frames nothing else.
+  const mermaid = await page.request.get(`${SANDBOX}/mermaid/index.html`);
+  expect(mermaid.headers()['content-security-policy']).toMatch(new RegExp(`frame-ancestors ${baseURL}$`));
+  const app = await page.request.get('/');
+  expect(app.headers()['content-security-policy']).toContain(`; frame-src ${SANDBOX};`);
+});

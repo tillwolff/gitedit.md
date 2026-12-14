@@ -5,6 +5,7 @@ import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform
 import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
 import type { RepoWorker } from './repo/client';
 import { repoAssetUrl } from './repo-assets';
+import { SANDBOX_ORIGIN, sandboxDeps } from './sandbox';
 import type { WebShell } from './web-shell';
 import workspaceWorkerUrl from './workers/workspace.worker.ts?worker&url';
 import markdownWorkerUrl from './workers/markdown.worker.ts?worker&url';
@@ -88,8 +89,8 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     cloneDestination: (url) => webRepoFolder(url) ?? '',
     // Repository images from the service worker, which asks this page (`serve-assets.ts`).
     assetUrl: repoAssetUrl,
-    // Word and PowerPoint files show their simple views until the web app has its sandbox origin.
-    officeViewerUrl: null,
+    // Mermaid, the Word and PowerPoint viewer and draw.io on the sandbox origin (`sandbox.ts`), as on desktop.
+    ...sandboxDeps(SANDBOX_ORIGIN),
     clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
   });
 }

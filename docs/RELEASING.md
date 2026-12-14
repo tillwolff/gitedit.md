@@ -194,35 +194,45 @@ in `apps/website/nginx/download.js`.
 
 ## The web app and the relay
 
-GitEdit.md on the web (D-60) is two Railway services per channel, declared in `.railway/railway.ts`: the web app
-(`web`, `web-beta`: apps/web's prebuilt static app) and its encrypted relay (`relay`, `relay-beta`: apps/relay's
-bundle on Node). Each channel has its own origin, so the beta keeps its own browser storage, and its own relay, so beta
-code never carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) deploys both; the Beta release and
+GitEdit.md on the web (D-60) is three Railway services per channel, declared in `.railway/railway.ts`: the web app
+(`web`, `web-beta`: apps/web's prebuilt static app), its encrypted relay (`relay`, `relay-beta`: apps/relay's bundle
+on Node) and its sandbox origin (`web-sandbox`, `web-beta-sandbox`: apps/web-sandbox's Mermaid sandbox, Word and
+PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app does on its own schemes).
+Each channel has its own origin, so the beta keeps its own browser storage, and its own relay, so beta code never
+carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) deploys all three; the Beta release and
 Release workflows run it in their job "Deploy the web app and the relay", after the publish job, from the same commit.
 
 - **Off until the owner turns it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
   (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the outside security
-  review (D-60). Until then `pnpm ship` still creates the four services when it applies `.railway/railway.ts`, but
+  review (D-60). Until then `pnpm ship` still creates the six services when it applies `.railway/railway.ts`, but
   they stay empty: no deployment and no domain.
 - **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
   accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
-  Railway and to the relay's `origins` in `RELAYS` in `.railway/railway.ts`, then set `WEB_APP_URL` and
+  Railway, to the relay's `origins` in `RELAYS` and to the sandbox's `origins` in `SANDBOXES` in `.railway/railway.ts`
+  (the sandbox's pages are built to accept those origins too, so ship the web app again), then set `WEB_APP_URL` and
   `WEB_DEMO_URL` so the website links to it.
 - **The web app knows its relay** twice: built with `VITE_RELAY_URL`, and its CSP's `connect-src` reads the web
   service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` when it creates the
   relay's domain). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it
   to the build.
+- **The web app and its sandbox know each other.** The app is built with `VITE_SANDBOX_ORIGIN`, and its CSP's
+  `frame-src` reads the web service's `SANDBOX_ORIGIN` (`${{web-sandbox.RAILWAY_PUBLIC_DOMAIN}}`). The sandbox is built
+  to accept connections only from the web app's origins (`GITEDIT_SANDBOX_APP_ORIGINS`), and its pages' CSP
+  `frame-ancestors` reads its `APP_ORIGINS` (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). `pnpm ship:web` saves either reference
+  again when it creates the domain it names, and deploys the sandbox before the web app.
 - **Deploys do not cut off a push.** Railway sends the old relay SIGTERM once the new one is live and waits 75 s
   (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
   (`RELAY_DRAIN_MS`).
 - **Smoke tests.** The relay: `/healthz` answers `ok`, a page of the web app's origin gets a connection to github.com,
-  any other origin is refused. The web app: the start page with its CSP (Trusted Types, the relay in `connect-src`)
-  and HSTS, `/demo` and `/sw.js`.
+  any other origin is refused. The sandbox: `/healthz`, and the Mermaid, viewer and draw.io pages answer with
+  `frame-ancestors` naming the web app and no other site; `/` is a 404. The web app: the start page with its CSP
+  (Trusted Types, the relay in `connect-src`, only the sandbox in `frame-src`) and HSTS, `/demo` and `/sw.js`.
 - **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
   web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
   relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with the value from `.railway/railway.ts`,
-  and re-run the job.
+  and re-run the job. The same goes for the sandbox's `APP_ORIGINS` when its smoke test says the web app may not frame
+  a page, and for the web service's `SANDBOX_ORIGIN` when the web app's says `frame-src` is not the sandbox.
 - **Limits** are the relay's defaults (apps/relay/README.md); change them with `RELAY_*` variables in
   `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
 - **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),
