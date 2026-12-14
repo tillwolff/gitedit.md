@@ -38,7 +38,7 @@ import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay
  */
 declare const self: DedicatedWorkerGlobalScope;
 
-/** The demo (`/demo`): its own storage, no sign-ins, no remotes (`./demo.ts`); `null` in the app. */
+/** The demo (`/demo`): its repository in memory, its own database, no sign-ins, no remotes (`./demo.ts`); `null` in the app. */
 const demo = demoConfigOf(self.name);
 
 let folders: Promise<LocalFolderStore> | null = null;
@@ -90,7 +90,7 @@ const apiFetch: GitHubFetch = (url, init) =>
     redirect: 'error',
   });
 
-// The demo's channel reaches no other tab: two demo tabs have copies of their own.
+// The demo's channel reaches no other tab: two demo tabs have repositories of their own.
 const tabs = demo ? openTabChannel(() => new BroadcastChannel(`gitedit-demo-tab:${demo.tab}`)) : openTabChannel();
 
 const accounts: Promise<WebAccounts> = (async () => {
@@ -108,20 +108,27 @@ const accounts: Promise<WebAccounts> = (async () => {
 if (!demo) accounts.catch((err: unknown) => console.error('[repo-worker] the sign-ins could not be opened', err));
 else accounts.catch(() => {});
 
+/** The demo's databases (`./demo.ts`): listed where the browser can (Firefox 126+, Chromium, Safari). */
+const demoDatabases = {
+  locks: self.navigator.locks,
+  listDatabases: async () => ((await self.indexedDB.databases?.()) ?? []).flatMap((db) => (db.name ? [db.name] : [])),
+  deleteDatabase: (name: string) => void self.indexedDB.deleteDatabase(name),
+};
+
 const host: Promise<RepoHost> = (async () => {
   const root = demo
     ? prepareDemo(demo, {
-        opfs: await opfsRoot(),
-        locks: self.navigator.locks,
+        ...demoDatabases,
         load: async (url) => {
           const r = await self.fetch(url);
           if (!r.ok) throw new GitEditError('NETWORK', 'The demo repository could not be loaded.', { retryable: true });
           return new Uint8Array(await r.arrayBuffer());
         },
-        deleteDatabase: (name) => void self.indexedDB.deleteDatabase(name),
       })
     : opfsRoot();
-  const [opfs, appData] = await Promise.all([root, openIdbAppDataStore(demo ? { name: demoDatabaseName(demo.tab) } : {})]);
+  // The demo's database only once its load holds its lock (`prepareDemo`): until then another tab may delete it as gone.
+  const opfs = await root;
+  const appData = await openIdbAppDataStore(demo ? { name: demoDatabaseName(demo.tab) } : {});
   return createRepoHost({
     root: opfs,
     appData,
@@ -138,11 +145,8 @@ const host: Promise<RepoHost> = (async () => {
   });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));
-// The app's worker removes what demos that are gone left behind (`./demo.ts`); a demo's worker does when it starts.
-if (!demo)
-  void opfsRoot()
-    .then((opfs) => removeGoneDemos({ opfs, locks: self.navigator.locks, deleteDatabase: (name) => void self.indexedDB.deleteDatabase(name) }))
-    .catch(() => {});
+// The app's worker deletes what demos that are gone left behind (`./demo.ts`); a demo's worker does when it starts.
+if (!demo) void removeGoneDemos(demoDatabases);
 
 /** One sign-in connection per `accounts-connect` (the page's): calls, and every account change as an event. */
 function serveAccounts(port: MessagePort): void {

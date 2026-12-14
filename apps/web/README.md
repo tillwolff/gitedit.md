@@ -78,12 +78,12 @@ the shared app's real services.
   time (`demo-repo.ts`, the zip `.demo/demo-platform.zip`, git-ignored, made again when the fixture or `demo-repo.ts`
   change; its `.git` is written there, one pack without deltas, so the zip is the same bytes on every machine, in every
   time zone and with any git config or version, as the reproducible build needs), unpacked by a repo worker of the
-  demo's own (`src/repo/demo.ts`) into `demo/<load>/` in OPFS with an IndexedDB of its own, so it edits, commits and
-  branches like the app and never touches the user's repositories, settings or folders. Every load starts fresh (the
-  copies of loads that are gone are removed when a demo or the app starts); remote operations answer "The demo has
-  nowhere to sync". Where the app cannot run (no OPFS or Trusted Types,
-  or a browser that keeps no files) the demo runs on the mock services instead. `/demo/<name>` is kept for more demos
-  and opens the default one for now.
+  demo's own (`src/repo/demo.ts`) into memory (`MemDir`: every load starts fresh anyway, and writing a few hundred
+  files into OPFS took about 15 s in Firefox) with an IndexedDB of its own, so it edits, commits and branches like the
+  app and never touches the user's repositories, settings or folders; the databases of loads that are gone are deleted
+  when a demo or the app starts. Remote operations answer "The demo has nowhere to sync". Where the app cannot run (no
+  OPFS or Trusted Types) or the worker fails, the demo runs on the mock services instead. `/demo/<name>` is kept for
+  more demos and opens the default one for now.
 - **What the web app tells people** (the "Web App" boards): the demo's banner with "Start over" and "Open your own
   repository" (WebEditorDemo), "Reload to update" once a new version waits (WebEditorUpdate), the desktop app's
   invitation where the desktop has a feature the web leaves out (WebDesktopInvite: the agent button and Ctrl L, Suggest
@@ -150,7 +150,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
-| `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into the demo's own storage by its repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
+| `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, read-only caps, errors, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
 
@@ -187,7 +187,7 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
 - [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
 - [x] `Range` requests for repository video and audio in the service worker
-- [x] The demo repository seeded into OPFS (a real git repository per load; the mock only where the app cannot run)
+- [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
 - [ ] Mermaid diagrams in the browser (a sandbox origin; until then a note in the diagram's place)
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and

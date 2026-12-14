@@ -1,27 +1,28 @@
 import { unzipSync } from 'fflate';
 import { GitEditError, toRelPath } from '@gitedit/platform';
-import { checkOpfsKeepsFiles, type LockManagerLike, type OpfsDirectoryHandle, type OpfsFileHandle } from '@gitedit/platform-web';
+import { MemDir, type LockManagerLike, type OpfsDirectoryHandle } from '@gitedit/platform-web';
 import { REPOS_DIR, repoRootPath } from './paths';
 
 /**
  * The demo (`/demo`, F48) on the real services: the sample repository (`apps/web/demo-repo.ts`, made with git at build
- * time) unpacked into this browser's storage, one copy per tab, so the demo edits, commits and branches as the app does.
+ * time) unpacked into memory for each load, so the demo edits, commits and branches as the app does.
  *
- * - Its own place: OPFS `demo/<tab>/` instead of the root, an IndexedDB of its own (`demoDatabaseName`, so its settings
- *   and unwritten edits go with it), a tab channel that reaches no other tab, and Web Lock names with the tab in them.
- *   The user's own repositories, settings and sign-ins are never touched, and two demo tabs never meet.
- * - Every load of `/demo` starts with a fresh copy (a reload and "Start over" too: "The demo starts over when it
- *   reloads"). The copies of loads that are gone (their lock is free) are removed when a demo or the app starts.
+ * - In memory, not in the browser's storage: every load of `/demo` starts with a fresh copy anyway (a reload and
+ *   "Start over" too: "The demo starts over when it reloads"), and writing its few hundred files into OPFS took
+ *   about 15 s in Firefox (every new file is a database transaction there). It also runs where the browser keeps no
+ *   files (a private window in some browsers).
+ * - Its own settings and unwritten edits: an IndexedDB per load (`demoDatabaseName`), a tab channel that reaches no
+ *   other tab, and Web Lock names with the load in them. The user's own repositories, settings, sign-ins and folders
+ *   are never touched, and two demo tabs never meet. The databases of loads that are gone (their lock is free) are
+ *   deleted when a demo or the app starts.
  * - Nothing leaves the browser: the repo worker refuses every remote operation in the demo (`DEMO_NO_REMOTE_REASON`).
  */
 
-/** The demo repository's folder, `/repos/<name>` in the tab's `demo/<tab>/` root. */
+/** The demo repository's folder, `/repos/<name>` in the load's in-memory root. */
 export const DEMO_REPO_NAME = 'github.com+acme+platform';
 export const DEMO_REPO_ROOT = repoRootPath(DEMO_REPO_NAME);
 /** Why the demo does not fetch, pull or push (`UNSUPPORTED`, reason `demo`). */
 export const DEMO_NO_REMOTE_REASON = 'The demo repository lives only in this browser and has nowhere to sync. Open your own repository to sync.';
-
-const DEMO_DIR = 'demo';
 
 /** What the page tells the demo's repo worker (in the worker's name: `repo-demo {json}`). */
 export interface DemoConfig {
@@ -53,24 +54,30 @@ export function demoLocks(locks: LockManagerLike, tab: string): LockManagerLike 
 }
 
 const tabLock = (tab: string) => `gitedit-demo-tab:${tab}`;
+const DATABASE_PREFIX = 'gitedit-demo-';
 /** The IndexedDB of a demo load (its settings and drafts). */
-export const demoDatabaseName = (tab: string): string => `gitedit-demo-${tab}`;
+export const demoDatabaseName = (tab: string): string => `${DATABASE_PREFIX}${tab}`;
 
-export interface DemoDeps {
-  readonly opfs: OpfsDirectoryHandle;
+/** Where the demo's databases are and how they go. */
+export interface DemoDatabases {
   readonly locks: LockManagerLike;
-  /** The zip of the sample repository (`fetch(zipUrl)`). */
-  readonly load: (url: string) => Promise<Uint8Array>;
+  /** The names of this origin's IndexedDBs (`indexedDB.databases()`; none where the browser cannot list them). */
+  readonly listDatabases: () => Promise<readonly string[]>;
   /** Deletes an IndexedDB (`indexedDB.deleteDatabase`): a gone load's. */
   readonly deleteDatabase: (name: string) => void;
 }
 
+export interface DemoDeps extends DemoDatabases {
+  /** The zip of the sample repository (`fetch(zipUrl)`). */
+  readonly load: (url: string) => Promise<Uint8Array>;
+}
+
 /**
- * Makes this load's demo root (`demo/<tab>/` with the sample repository in it), holds its lock for as long as the
- * worker runs, and removes the copies (folders and databases) of loads that are gone.
+ * Makes this load's demo root (in memory, with the sample repository in `repos/`), holds its lock for as long as the
+ * worker runs, and deletes the databases of loads that are gone.
  */
 export async function prepareDemo(c: DemoConfig, d: DemoDeps): Promise<OpfsDirectoryHandle> {
-  // Held until the worker ends (the tab closes or reloads): other demo tabs leave this copy alone meanwhile.
+  // Held until the worker ends (the tab closes or reloads): other demo tabs leave this load's database alone meanwhile.
   let held!: () => void;
   const holding = new Promise<void>((resolve) => (held = resolve));
   void d.locks.request(tabLock(c.tab), {}, async () => {
@@ -78,71 +85,31 @@ export async function prepareDemo(c: DemoConfig, d: DemoDeps): Promise<OpfsDirec
     await new Promise<never>(() => {});
   });
   await holding;
-  const demo = await d.opfs.getDirectoryHandle(DEMO_DIR, { create: true });
-  await removeGoneTabs(demo, c.tab, d);
-  const root = await demo.getDirectoryHandle(c.tab, { create: true });
-  // A browser that keeps no files (a private window in some browsers) gets the demo without storage (the page's mock).
-  await checkOpfsKeepsFiles(root);
-  await unpack(root, await d.load(c.zipUrl));
+  const [zip] = await Promise.all([d.load(c.zipUrl), removeGoneDemos(d, c.tab)]);
+  const root = new MemDir();
+  await unpack(root, zip);
   return root;
 }
 
 /**
- * Removes the copies of demo loads that are gone, from the app's repo worker: a demo that was closed and never opened
- * again leaves nothing behind for long.
+ * Deletes the databases of demo loads that are gone (their lock is free); an open one keeps its own. The demo's worker
+ * does it when it starts, and the app's, so a demo that was closed and never opened again leaves nothing for long.
  */
-export async function removeGoneDemos(d: Pick<DemoDeps, 'opfs' | 'locks' | 'deleteDatabase'>): Promise<void> {
-  const demo = await d.opfs.getDirectoryHandle(DEMO_DIR).catch(() => null);
-  if (demo) await removeGoneTabs(demo, null, d);
-}
-
-/** Removes the copies of demo tabs whose lock is free (closed tabs); a tab that is open keeps its own. */
-async function removeGoneTabs(demo: OpfsDirectoryHandle, own: string | null, d: Pick<DemoDeps, 'locks' | 'deleteDatabase'>): Promise<void> {
-  const names: string[] = [];
-  for await (const [name, handle] of demo.entries()) if (name !== own && handle.kind === 'directory') names.push(name);
-  for (const name of names)
+export async function removeGoneDemos(d: DemoDatabases, own: string | null = null): Promise<void> {
+  const names = await d.listDatabases().catch(() => []);
+  for (const name of names) {
+    const tab = name.slice(DATABASE_PREFIX.length);
+    if (!name.startsWith(DATABASE_PREFIX) || tab === own || !/^[\w-]{1,64}$/.test(tab)) continue;
     await d.locks
-      .request(tabLock(name), { ifAvailable: true }, async (lock) => {
-        if (!lock) return;
-        // The database first: the folder is what the next cleanup finds a gone load by.
-        if (/^[\w-]{1,64}$/.test(name)) d.deleteDatabase(demoDatabaseName(name));
-        await demo.removeEntry(name, { recursive: true });
+      .request(tabLock(tab), { ifAvailable: true }, async (lock) => {
+        if (lock) d.deleteDatabase(name);
       })
       .catch(() => {});
-}
-
-/** A file handle in a worker, where every browser has synchronous access handles (Chromium 102+, Firefox 111+, Safari 15.2+). */
-interface SyncWritableFileHandle extends OpfsFileHandle {
-  createSyncAccessHandle(): Promise<{ write(data: Uint8Array, o: { at: number }): number; close(): void }>;
-}
-const hasSyncAccess = (h: OpfsFileHandle): h is SyncWritableFileHandle => typeof (h as Partial<SyncWritableFileHandle>).createSyncAccessHandle === 'function';
-
-/**
- * Writes a file that was just created (empty). A synchronous access handle where there is one: Firefox's
- * `createWritable()` copies and swaps a file per call, which made unpacking the demo take about 15 s there instead of
- * well under one.
- */
-export async function writeNewFile(handle: OpfsFileHandle, bytes: Uint8Array): Promise<void> {
-  if (hasSyncAccess(handle)) {
-    const access = await handle.createSyncAccessHandle();
-    try {
-      for (let at = 0; at < bytes.length;) {
-        const n = access.write(bytes.subarray(at), { at });
-        if (n <= 0) throw new GitEditError('IO_ERROR', 'The demo repository could not be written to this browser’s storage.');
-        at += n;
-      }
-    } finally {
-      access.close();
-    }
-    return;
   }
-  const w = await handle.createWritable();
-  await w.write(bytes);
-  await w.close();
 }
 
 /**
- * Writes the zip's `platform/…` entries as `repos/<DEMO_REPO_NAME>/…`, straight into OPFS handles, several files at a
+ * Writes the zip's `platform/…` entries as `repos/<DEMO_REPO_NAME>/…`, straight into the handles, several files at a
  * time: nothing else uses the folder yet, so the file system's one-at-a-time atomic writes are not needed.
  */
 async function unpack(root: OpfsDirectoryHandle, zip: Uint8Array): Promise<void> {
@@ -176,7 +143,9 @@ async function unpack(root: OpfsDirectoryHandle, zip: Uint8Array): Promise<void>
       const [path, bytes] = files[next++]!;
       const at = path.lastIndexOf('/');
       const dir = await dirOf(at < 0 ? '' : path.slice(0, at));
-      await writeNewFile(await dir.getFileHandle(path.slice(at + 1), { create: true }), bytes);
+      const w = await (await dir.getFileHandle(path.slice(at + 1), { create: true })).createWritable();
+      await w.write(bytes);
+      await w.close();
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));

@@ -1,4 +1,4 @@
-import { browserKeepsFiles, DEMO_START, expect, expectKeepsNoFilesHere, test } from './fixtures';
+import { DEMO_START, expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -40,20 +40,13 @@ test('Open local folder is offered only by a browser with a folder picker (Chrom
   problems.check();
 });
 
-test('/demo opens the sample repository on its deploy guide', async ({ page, browserName }) => {
+test('/demo opens the sample repository on its deploy guide', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await expect(page.getByRole('button', { name: /acme\/platform/ }).first()).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/demo');
-  // A real git repository in storage of the demo's own (the real services over the repo worker); where the browser
-  // keeps no files, the mock services without storage.
-  if (!(await browserKeepsFiles(page))) {
-    expectKeepsNoFilesHere(browserName);
-    await expect(page.locator('html')).toHaveAttribute('data-services', 'mock');
-    problems.check();
-    return;
-  }
+  // A real git repository in the demo's own memory (the real services over the repo worker), in every browser.
   await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
   await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
   // The app's own list of repositories in this browser never shows it.
@@ -84,19 +77,16 @@ test('the app opens offline after one visit (service worker)', async ({ page, ap
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
   });
-  // The demo's repository is cached once the worker controls the page (main.tsx `keepForOffline`), where the demo has
-  // one (the browser keeps files).
-  if (await browserKeepsFiles(page))
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          for (const name of await caches.keys())
-            for (const r of await (await caches.open(name)).keys()) if (/\/demo-platform-[\w-]+\.zip$/.test(r.url)) return true;
-          return false;
-        }),
-      )
-      .toBe(true);
-  else expectKeepsNoFilesHere(browserName);
+  // The demo's repository is cached once the worker controls the page (main.tsx `keepForOffline`).
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        for (const name of await caches.keys())
+          for (const r of await (await caches.open(name)).keys()) if (/\/demo-platform-[\w-]+\.zip$/.test(r.url)) return true;
+        return false;
+      }),
+    )
+    .toBe(true);
   await appNetwork.setOffline(true);
   try {
     // Answered by the worker (from its cache: the network is off), not by the browser's own cache. Only Chromium tells

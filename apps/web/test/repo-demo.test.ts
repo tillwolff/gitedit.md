@@ -1,6 +1,6 @@
 /**
- * The demo on the real services (F48, `src/repo/demo.ts`): the sample repository unpacked into storage of its own,
- * apart for every load, with no remote ever reached.
+ * The demo on the real services (F48, `src/repo/demo.ts`): the sample repository unpacked into memory for every load,
+ * with a database of its own, and no remote ever reached.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo, removeGoneDemos, writeNewFile } from '../src/repo/demo';
+import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo, removeGoneDemos } from '../src/repo/demo';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { git } from './git-server';
 
@@ -76,66 +76,40 @@ describe('the demo (F48)', () => {
     expect(demoConfigOf('repo-demo {nope')).toBeNull();
   });
 
-  it('unpacks a copy per load, keeps the copies of open loads and removes the ones that are gone', async () => {
-    const opfs = new MemDir();
+  it('unpacks a fresh copy in memory per load, and deletes the databases of loads that are gone', async () => {
     const locks = memoryLocks();
     const deleted: string[] = [];
+    const databases = [demoDatabaseName('gone'), 'gitedit', demoDatabaseName('../x'), 'other-db'];
     const zip = demoZip();
-    const deps = { opfs, locks, load: async () => zip, deleteDatabase: (n: string) => void deleted.push(n) };
+    const deps = {
+      locks,
+      load: async () => zip,
+      listDatabases: async () => [...databases, ...['one', 'two'].map(demoDatabaseName)],
+      deleteDatabase: (n: string) => void deleted.push(n),
+    };
     const first = await prepareDemo({ tab: 'one', zipUrl: 'z' }, deps);
     const fs = (await (await first.getDirectoryHandle('repos')).getDirectoryHandle('github.com+acme+platform')) as OpfsDirectoryHandle;
     expect(await has(fs, '.git')).toBe(true);
-    // A load that is gone left its copy (its lock is free).
-    const demo = await opfs.getDirectoryHandle('demo');
-    await demo.getDirectoryHandle('gone', { create: true });
-    await prepareDemo({ tab: 'two', zipUrl: 'z' }, deps);
-    expect(await has(demo, 'one')).toBe(true);
-    expect(await has(demo, 'two')).toBe(true);
-    expect(await has(demo, 'gone')).toBe(false);
+    expect(first).toBeInstanceOf(MemDir);
+    // A load that is gone left its database (its lock is free); the app's, other names and this load's stay.
+    expect(deleted).toEqual([demoDatabaseName('gone'), demoDatabaseName('two')]);
+    const second = await prepareDemo({ tab: 'two', zipUrl: 'z' }, deps);
+    expect(second).not.toBe(first);
+    // `one` is open (its lock is held): its database stays.
+    expect(deleted.filter((n) => n === demoDatabaseName('one'))).toEqual([]);
+
+    // The app's worker cleans up too: only loads whose locks are free (here both are still open).
+    deleted.length = 0;
+    await removeGoneDemos(deps);
     expect(deleted).toEqual([demoDatabaseName('gone')]);
-
-    // The app's worker cleans up too: the demo loads are gone once their locks are free (here: one is still open).
-    await demo.getDirectoryHandle('later', { create: true });
-    await removeGoneDemos({ opfs, locks, deleteDatabase: deps.deleteDatabase });
-    expect(await has(demo, 'later')).toBe(false);
-    expect(await has(demo, 'one')).toBe(true);
-    expect(deleted).toEqual([demoDatabaseName('gone'), demoDatabaseName('later')]);
-    // Without any demo, nothing to do.
-    await removeGoneDemos({ opfs: new MemDir(), locks, deleteDatabase: deps.deleteDatabase });
-  });
-
-  it('writes files through a synchronous access handle where there is one (Firefox: createWritable is slow)', async () => {
-    const written: number[] = [];
-    let closed = 0;
-    // A handle that writes at most 3 bytes a call, as a write may.
-    const handle = {
-      kind: 'file' as const,
-      name: 'f',
-      getFile: () => Promise.reject(new Error('not read')),
-      createWritable: () => Promise.reject(new Error('createWritable is not used where a sync handle exists')),
-      createSyncAccessHandle: async () => ({
-        write: (data: Uint8Array, o: { at: number }) => {
-          expect(o.at).toBe(written.length);
-          written.push(...data.subarray(0, 3));
-          return Math.min(3, data.length);
-        },
-        close: () => void closed++,
-      }),
-    };
-    await writeNewFile(handle, new Uint8Array([1, 2, 3, 4, 5, 6, 7]));
-    expect(written).toEqual([1, 2, 3, 4, 5, 6, 7]);
-    expect(closed).toBe(1);
-    // A handle that writes nothing fails instead of looping, and is closed.
-    const stuck = { ...handle, createSyncAccessHandle: async () => ({ write: () => 0, close: () => void closed++ }) };
-    await expect(writeNewFile(stuck, new Uint8Array([1]))).rejects.toMatchObject({ code: 'IO_ERROR' });
-    expect(closed).toBe(2);
+    // A browser that cannot list its databases: nothing to do.
+    await removeGoneDemos({ ...deps, listDatabases: () => Promise.reject(new Error('not here')) });
   });
 
   it('opens as a repository that commits, and refuses every remote operation', async () => {
-    const opfs = new MemDir();
     const zip = demoZip();
     const locks = memoryLocks();
-    const root = await prepareDemo({ tab: 't', zipUrl: 'z' }, { opfs, locks, load: async () => zip, deleteDatabase: () => {} });
+    const root = await prepareDemo({ tab: 't', zipUrl: 'z' }, { locks, load: async () => zip, listDatabases: async () => [], deleteDatabase: () => {} });
     const host = createRepoHost({
       root,
       appData: await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: demoDatabaseName('t') }),

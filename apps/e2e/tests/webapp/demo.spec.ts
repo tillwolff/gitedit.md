@@ -1,19 +1,11 @@
-import { browserKeepsFiles, DEMO_START, expect, expectKeepsNoFilesHere, test } from './fixtures';
+import { DEMO_START, expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
  * The demo (`/demo`, F48) on the real services: the sample repository, made with git at build time, unpacked into
- * storage of the demo's own (apps/web/src/repo/demo.ts). It commits like the app, never reaches a remote, and starts
- * over on every load. Where the browser keeps no files (Playwright's WebKit on Windows, fixtures.ts) the demo runs on the
- * mock services instead, which the other webapp tests cover.
+ * memory for every load (apps/web/src/repo/demo.ts), also where the browser keeps no files (Playwright's WebKit on
+ * Windows, fixtures.ts). It commits like the app, never reaches a remote, and starts over on every load.
  */
-
-test.beforeEach(async ({ page, browserName }) => {
-  await page.goto('/');
-  if (await browserKeepsFiles(page)) return;
-  expectKeepsNoFilesHere(browserName);
-  test.skip(true, 'This browser keeps no files: the demo runs without storage here.');
-});
 
 test('the demo commits in the browser, has nowhere to sync, and starts over when it reloads', async ({ page }) => {
   const problems = watchProblems(page);
@@ -36,7 +28,7 @@ test('the demo commits in the browser, has nowhere to sync, and starts over when
   problems.check();
 });
 
-test('two demo tabs have copies of their own', async ({ page, context }) => {
+test('two demo tabs have repositories of their own', async ({ page, context }) => {
   const problems = watchProblems(page);
   await page.goto('/demo#/changes');
   const commit = page.getByRole('form', { name: 'Commit' });
