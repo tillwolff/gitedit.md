@@ -179,6 +179,8 @@ describe('opening a folder of the computer (read-only)', () => {
     expect(readFileSync(join(dir, 'docs', 'page-0.md'), 'utf8')).toContain('\r\n');
     const { remote } = await tab({ [ID]: await handleOf(dir) });
     const { repoId } = await remote.openRepository(ROOT);
+    // Two statuses at once: both wait for the look at the line endings (review of PR 123).
+    expect(await Promise.all([remote.gitStatus(repoId), remote.gitStatus(repoId, { pathspec: [rel('docs')] })])).toEqual([[], []]);
     expect(await remote.gitStatus(repoId)).toEqual([]);
     // A real edit still shows.
     writeFileSync(join(dir, 'docs', 'page-2.md'), '# Page 2\r\n\r\nEdited.\r\n');
@@ -242,6 +244,17 @@ describe('opening a folder of the computer (read-only)', () => {
     emit([{ type: 'update', path: rel('.git/HEAD') }]);
     await new Promise((r) => setTimeout(r, 300));
     expect(t.repoChanges).toHaveLength(1);
+    // A snapshot the app reads between the change and the event does not swallow it (review of PR 123).
+    await fs.writeFile(rel('.git/HEAD'), enc('ref: refs/heads/main\n'));
+    emit([{ type: 'update', path: rel('.git/HEAD') }]);
+    expect((await t.remote.gitSnapshot(repoId)).head.branch).toBe('main');
+    await until(() => t.repoChanges.length > 1);
+    expect(t.repoChanges[1]).toMatchObject({ change: { kinds: ['head'], snapshot: { head: { branch: 'main' } } } });
+    // A tag or another branch made on the desktop changes no fingerprint, but the refs are new.
+    await fs.writeFile(rel('.git/refs/tags/v1'), enc(head));
+    emit([{ type: 'create', path: rel('.git/refs/tags/v1') }]);
+    await until(() => t.repoChanges.length > 2);
+    expect(t.repoChanges[2]).toMatchObject({ change: { kinds: ['refs'] } });
     // A lock another program holds is in the snapshot.
     await fs.writeFile(rel('.git/index.lock'), enc(''));
     expect((await t.remote.gitSnapshot(repoId)).locks).toEqual(['index']);

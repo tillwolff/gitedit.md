@@ -134,12 +134,17 @@ interface LocalState {
   autocrlf: string | null;
   /** The first full status still has to look for a CRLF checkout (neither the repository nor `.gitattributes` says). */
   detect: boolean;
+  /** That look, running: statuses that start meanwhile wait for it. */
+  detecting: Promise<void> | null;
   watch: LocalFolderWatch | null;
   /** What changed in the git folder since the last `repo-change`, sent 200 ms after the last change. */
   gitKinds: Set<RepoChangeKind>;
   gitTimer: ReturnType<typeof setTimeout> | null;
-  /** The last snapshot's fingerprint: `repo-change` only when it changed. */
-  fingerprint: string | null;
+  /**
+   * The fingerprint the connections last heard of (at open, then with each `repo-change`): `repo-change` only when it
+   * changed, or when refs changed (the reader's fingerprint has HEAD and the current branch, not every branch and tag).
+   */
+  emitted: string | null;
 }
 
 interface Conn {
@@ -479,11 +484,18 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
             watch: null,
             gitKinds: new Set(),
             gitTimer: null,
-            fingerprint: null,
+            detecting: null,
+            emitted: null,
           },
         };
         repos.set(id, entry);
         startLocalWatch(entry);
+        void localSnapshot(entry).then(
+          (s) => {
+            entry.local!.emitted ??= s.fingerprint;
+          },
+          () => {},
+        );
         return entry;
       })().finally(() => opening.delete(id));
       opening.set(id, pending);
@@ -517,9 +529,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     local.gitKinds.clear();
     // isomorphic-git caches packs and the index: another program may have rewritten them.
     entry.reader = null;
-    const before = local.fingerprint;
     const snapshot = await localSnapshot(entry).catch(() => null);
-    if (!snapshot || repos.get(entry.id) !== entry || snapshot.fingerprint === before) return;
+    if (!snapshot || repos.get(entry.id) !== entry) return;
+    if (snapshot.fingerprint === local.emitted && !kinds.includes('refs')) return;
+    local.emitted = snapshot.fingerprint;
     for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('repo-change', { repoId: entry.id, change: { kinds, snapshot, ownOperation: false } });
   }
 
@@ -528,25 +541,32 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const s = await readerOf(entry).snapshot();
     const held = await entry.fs.statMany(LOCK_FILES.map(([, p]) => p as RelPath));
     const locks = LOCK_FILES.flatMap(([kind], i) => (held[i] ? [kind] : []));
-    const snapshot: RepoSnapshot = { ...s, locks, fingerprint: `${s.fingerprint}|${locks.join(',')}` };
-    entry.local!.fingerprint = snapshot.fingerprint;
-    return snapshot;
+    return { ...s, locks, fingerprint: `${s.fingerprint}|${locks.join(',')}` };
   }
 
   /**
    * A local folder's status. The first full one also looks for a checkout made with `core.autocrlf=true` (Git for
-   * Windows sets it globally, where the browser cannot read it): when most changed files differ only in CRLF, the
-   * setting is added for the browser and the status read again (docs/specs/web-git-parity.md, "Local folder mode").
+   * Windows sets it globally, where the browser cannot read it): when nearly every changed file differs only in CRLF,
+   * the setting is added for the browser (docs/specs/web-git-parity.md, "Local folder mode"). Every status that starts
+   * before that look ends waits for it, so none reports the checkout's line endings as changes.
    */
   async function localStatus(entry: RepoEntry, pathspec: readonly RelPath[] | undefined) {
     const local = entry.local!;
-    const status = await readerOf(entry).status(pathspec ? { pathspec } : {});
-    if (!local.detect || (pathspec && pathspec.length > 0)) return status;
-    local.detect = false;
-    if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), status))) return status;
-    local.autocrlf = 'true';
-    entry.reader = null;
-    return readerOf(entry).status({});
+    if (local.detect) {
+      local.detect = false;
+      local.detecting = (async () => {
+        const all = await readerOf(entry).status({});
+        if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), all))) return;
+        local.autocrlf = 'true';
+        entry.reader = null;
+      })()
+        .catch(() => {})
+        .finally(() => {
+          local.detecting = null;
+        });
+    }
+    if (local.detecting) await local.detecting;
+    return readerOf(entry).status(pathspec ? { pathspec } : {});
   }
 
   function release(entry: RepoEntry, conn: Conn): void {

@@ -37,6 +37,8 @@ export const LOCAL_FOLDER_CAPS: FsCaps = {
   symlinks: false,
   execBit: false,
   dirRename: 'copy-delete',
+  // `watchLocalFolder` polls where the browser has no FileSystemObserver (Chromium before 133); nothing reads this
+  // value to decide how to watch.
   watch: 'observer',
   trash: false,
 };

@@ -290,7 +290,11 @@ export async function lineEndingOnlyChanges(
   return { checked, paths };
 }
 
-/** Whether `lineEndingOnlyChanges` says the folder was checked out with CRLF: at least 2 files, and most of those changed. */
+/**
+ * Whether `lineEndingOnlyChanges` says the folder was checked out with CRLF: at least 3 files differ only in CRLF, and
+ * they are at least 80% of the changed files looked at. A checkout made with CRLF changes every text file, so the share
+ * is high; a few files an editor saved with CRLF on purpose stay changes, as in git.
+ */
 export function looksLikeCrlfCheckout(r: { readonly checked: number; readonly paths: readonly string[] }): boolean {
-  return r.paths.length >= 2 && r.paths.length * 2 > r.checked;
+  return r.paths.length >= 3 && r.paths.length * 5 >= r.checked * 4;
 }

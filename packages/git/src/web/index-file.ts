@@ -80,7 +80,8 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
         strip = ((strip + 1) << 7) | (c & 127);
       }
       const end = data.indexOf(0, off);
-      if (end < 0 || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      // A strip count past 4 bytes overflows: no path is that long, so the file is broken.
+      if (end < 0 || strip < 0 || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
       const keep = prev.subarray(0, prev.length - strip);
       name = new Uint8Array(keep.length + (end - off));
       name.set(keep);
@@ -221,7 +222,7 @@ export async function indexV4AsV3(data: Uint8Array): Promise<Uint8Array | null> 
       strip = ((strip + 1) << 7) | (c & 127);
     }
     const nul = data.indexOf(0, off);
-    if (nul < 0 || nul >= end || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+    if (nul < 0 || nul >= end || strip < 0 || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
     const keep = prev.subarray(0, prev.length - strip);
     const name = new Uint8Array(keep.length + (nul - off));
     name.set(keep);
@@ -259,18 +260,21 @@ export function indexFileInfo(data: Uint8Array): { readonly version: number; rea
   const count = view.getUint32(8);
   const end = data.length - 20;
   let off = 12;
-  for (let i = 0; i < count && off < end; i++) {
+  // A truncated or broken file: the version, without extensions (reading it fails later with its own error).
+  for (let i = 0; i < count; i++) {
     const start = off;
+    if (off + 62 > end) return { version, extensions };
     const flags = view.getUint16(off + 60);
     off += flags & 0x4000 ? 64 : 62;
+    if (off >= end) return { version, extensions };
     if (version === 4) {
-      while (data[off++]! & 128);
+      while (off < end && data[off++]! & 128);
       const nul = data.indexOf(0, off);
-      if (nul < 0) return { version, extensions };
+      if (nul < 0 || nul >= end) return { version, extensions };
       off = nul + 1;
     } else {
       const nul = data.indexOf(0, off);
-      if (nul < 0) return { version, extensions };
+      if (nul < 0 || nul >= end) return { version, extensions };
       off = start + ((nul - start + 8) & ~7);
     }
   }

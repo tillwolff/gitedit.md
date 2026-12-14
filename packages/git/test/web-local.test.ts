@@ -128,6 +128,14 @@ describe('line endings: a checkout made with core.autocrlf=true in the global co
     expect(await webStatus({ fs, dir: '/', execBit: false })).toEqual([]);
   });
 
+  it('takes a folder for a CRLF checkout only when at least 3 files and 80% of the changed ones differ only in CRLF', () => {
+    const r = (paths: number, checked: number) => ({ checked, paths: Array.from({ length: paths }, (_, i) => `p${i}`) });
+    expect(looksLikeCrlfCheckout(r(2, 2))).toBe(false);
+    expect(looksLikeCrlfCheckout(r(3, 3))).toBe(true);
+    expect(looksLikeCrlfCheckout(r(8, 10))).toBe(true);
+    expect(looksLikeCrlfCheckout(r(7, 10))).toBe(false);
+  });
+
   it('reads the attribute lines that convert every file', () => {
     expect(attributesNormalizeAll('* text=auto\n')).toBe(true);
     expect(attributesNormalizeAll('*   text   eol=lf\n*.png binary\n')).toBe(true);
@@ -159,6 +167,26 @@ describe('index formats', () => {
     expect(insp.problems.filter((p) => p.blocking)).toEqual([]);
     const fs = createLocalIsoGitFs(await isoFs(dir), { readOnly: true });
     expect(norm(await webStatus({ fs, dir: '/', execBit: false }))).toEqual(norm(await cliStatus(dir)));
+  });
+
+  it('a truncated or broken index is refused as unreadable, never with a bare RangeError (review of PR 123)', async () => {
+    const header = (version: number, count: number, extra = 0) => {
+      const b = new Uint8Array(12 + extra + 20);
+      b.set(new TextEncoder().encode('DIRC'));
+      new DataView(b.buffer).setUint32(4, version);
+      new DataView(b.buffer).setUint32(8, count);
+      return b;
+    };
+    expect(indexFileInfo(header(2, 1, 8))).toEqual({ version: 2, extensions: [] });
+    expect(indexFileInfo(header(4, 3, 70))).toEqual({ version: 4, extensions: [] });
+    await expect(indexV4AsV3(header(4, 1, 8))).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    // A strip count of 5 varint bytes overflows to a negative number: refused, not read as a path.
+    const v4 = header(4, 1, 62 + 6);
+    v4[12 + 62] = 0xff;
+    v4.fill(0xff, 12 + 63, 12 + 66);
+    v4[12 + 66] = 0x7f;
+    await expect(indexV4AsV3(v4)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    expect(() => readIndexEntries(v4)).toThrow(/not readable/);
   });
 
   it('a split index (core.splitIndex) does not open', async () => {

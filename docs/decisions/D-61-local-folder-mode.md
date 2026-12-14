@@ -34,10 +34,11 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   the limit do not open; the user gets the reason and the desktop app (`UNSUPPORTED`, `reason: 'local-folder'`).
   Hooks, signing and submodules open (they only matter to writes, or are not shown).
 - **Line endings without a question.** Instead of asking how the repository is checked out (the plan's approach), the
-  first status looks: when most changed files (at least two) differ from the index only in CRLF, the folder is taken
+  first status looks: when at least 3 changed files, and at least 80% of them, differ from the index only in CRLF, the folder is taken
   as a `core.autocrlf=true` checkout and the setting is added for the browser (`createLocalIsoGitFs`, read only, never
   written into the folder). `.gitattributes` that convert every file add it from the start; the repository's own
-  `core.autocrlf` always wins, as in git. One file saved with CRLF on purpose is still a change.
+  `core.autocrlf` always wins, as in git. A few files saved with CRLF on purpose among other changes stay changes; when
+  they are nearly all the changes, they are taken for a CRLF checkout too (the ambiguity the plan wanted to ask about).
 - **Index version 4** is read as version 3 in memory, never written back.
 - **Other programs** are seen with `FileSystemObserver` (Chromium 133+), else by polling file times every 2 s: the
   working tree's changes go to the watches, the git folder's as `repo-change` with the lock files in the snapshot.
@@ -48,7 +49,7 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
 
 ## Consequences
 
-- Repositories made with `feature.manyFiles` open; the status hashes every file on the first run, because desktop git's
+- Repositories made with `feature.manyFiles` open; every status hashes every file, because desktop git's
   index never matches the browser's file times (2 to 3 s on 5,000 pages).
 - A `.gitattributes` with rules for some files only, or `core.autocrlf=input` set globally, is not seen: a few files may
   show as changed that git does not show, until the write phase reads `.gitattributes` per file.
