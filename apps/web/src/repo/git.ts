@@ -4,16 +4,15 @@ import { createIsoGitFs, sparseClone, type SparseCloneProgress, type SparseClone
 import { isAssetPath, isMarkdownPath } from '@gitedit/workspace';
 
 /**
- * Git in the repo worker (the web plan's phase 2, "read-only web app"; D-12, D-60): a repository is opened in the
- * browser by a sparse partial clone over the relay (`@gitedit/git/web`'s `sparseClone`), then read with the web engine's
- * reader. Writing (commit, branches, pull, push) comes with phase 3; until then the repository is read-only.
+ * Git in the repo worker (the web plan's phases 2 and 3; D-12, D-60): a repository is opened in the browser by a sparse
+ * partial clone over the relay (`@gitedit/git/web`'s `sparseClone`), read with the web engine's reader and written with
+ * its writer (commit, branches, fetch, pull, push).
  */
 
-/** Why repositories are read-only in this version of the web app (`GitCapabilities.readOnlyReason`). */
-export const WEB_READ_ONLY_REASON =
-  'The web app shows repositories read-only for now. Editing comes in the next version; until then, use the desktop app to edit.';
+/** Why a repository is read-only in a read-only repo host (`RepoHostOptions.readOnly`, `GitCapabilities.readOnlyReason`). */
+export const WEB_READ_ONLY_REASON = 'This repository is read-only in the browser.';
 
-/** What git can do on the web: isomorphic-git with our sparse clone, reads only for now. */
+/** What git can do on the web: isomorphic-git with our sparse clone and writes. */
 export const WEB_GIT_CAPS: GitCapabilities = {
   engine: 'web-isogit',
   version: 'isomorphic-git 1.45',
@@ -31,8 +30,10 @@ export const WEB_GIT_CAPS: GitCapabilities = {
   blame: 'provider',
   renames: 'builtin',
   externalWriters: false,
-  readOnlyReason: WEB_READ_ONLY_REASON,
 };
+
+/** {@link WEB_GIT_CAPS} of a read-only repo host. */
+export const WEB_GIT_CAPS_READ_ONLY: GitCapabilities = { ...WEB_GIT_CAPS, readOnlyReason: WEB_READ_ONLY_REASON };
 
 /** The largest pack the browser holds in memory (docs/specs/web-git-parity.md: memory is about 6 times the pack). */
 export const WEB_MAX_PACK_BYTES = 100 * 1024 * 1024;

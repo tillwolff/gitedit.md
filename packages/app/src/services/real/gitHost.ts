@@ -33,6 +33,8 @@ import type { RealContext } from './context';
  */
 export interface AppGitHostApi extends AppHostApi {
   gitIdentity(repoId: RepoId): Promise<GitIdentity>;
+  /** The web app's repo worker only: saves the name and email for commits where the git config has none (`GitService.saveIdentity`). */
+  gitSaveIdentity?(identity: { readonly name: string; readonly email: string }): Promise<void>;
   gitOperation(repoId: RepoId): Promise<OperationState | null>;
   gitStage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;
   gitUnstage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;

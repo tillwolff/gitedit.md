@@ -11,22 +11,28 @@ the shared app's real services.
 
 ## Status
 
-- **Read-only repositories (phase 2 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
+- **Repositories you edit, commit and push (phases 2 and 3 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
   services** (`data-services="real"` on `<html>`) over the repo worker and three workers of its own (workspace,
   markdown, checks), as the desktop's renderer does. The start page (WebStart) opens a **public repository by its HTTPS
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
-  tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); signing in and local folders come in later phases and are not offered.
+  tree, search, history and diffs from the local repository. Pages are **edited** there (written in the typing pause,
+  D-36; the browser asks before a tab closes with an edit not written yet), and Changes **commits** offline; Sync and
+  Publish **pull and push** online (`@gitedit/git`'s web writer: only new objects go up, pulls fetch commits and trees
+  without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
+  The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
+  browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
+  conflicts (a pull whose edits overlap changes nothing and says so), signed commits; signing in and local folders come
+  in later phases.
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
   server, or the very first visit before it controls the page) they do not load.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
-  BroadcastChannel. Git writes and, for now, the working tree's writes answer `READ_ONLY` (the worker's host is
-  `readOnly`); one tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
+  BroadcastChannel (`fs-changed`, `git-changed`). Status keeps a **journal** of the paths written since the last full
+  walk, so it reads those files only (a folder move walks everything again). One tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
   repository and starts over the next time. A git program, link checks and image downloads from other sites
   `UNSUPPORTED`.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
@@ -84,7 +90,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
-| `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
+| `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `public/` | Manifest, icons. |
 
@@ -107,7 +113,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi` for files
 - [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
       the start page and Open repository, real services over the repo worker, repository images)
-- [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
+- [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
+      Playwright gate: edit, commit offline, publish online)
+- [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
+- [ ] The unpushed-work banner and a zip export of a repository (NFR-05, IMPLEMENTATION 3.7)
+- [ ] Signing in; local folders (later phases)
 - [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
       they answer `READ_ONLY`
 - [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)

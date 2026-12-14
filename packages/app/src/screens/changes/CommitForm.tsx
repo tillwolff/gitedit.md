@@ -11,6 +11,7 @@ import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
 import { useProblemsPanelStore } from '../../checks/panel/store';
 import { DesktopInviteTrigger } from '../../web/DesktopInvite';
+import { WebIdentityForm } from './WebIdentityForm';
 import '../../ai/ai.css';
 
 /**
@@ -24,7 +25,8 @@ import '../../ai/ai.css';
  * pending edits first (D-36), so it contains what the user sees.
  * States: disabled with nothing to commit or an empty message; running (progress from the task, hooks included);
  * committed (sha, files, pushed, hook output); hook failure with the hook's output; lock held by another tool;
- * nothing to commit; protected branch ("Start a change"); missing identity; operation in progress.
+ * nothing to commit; protected branch ("Start a change"); missing identity (in the web app, Name and Email fields that
+ * save them in the browser); operation in progress.
  *
  * Above the buttons, the summary before a commit (F32, Q-49, D-55): the pages the commit takes are checked in the
  * background ("2 broken links and 1 possible secret in the pages you are committing", Show problems). It only warns,
@@ -275,7 +277,10 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
           Add Assisted-by: {aiNames.join(', ')}
         </Checkbox>
       ) : null}
-      {c && identityNote(c) ? (
+      {c && identityNote(c) && isWeb && services.git.saveIdentity ? (
+        // The web app: no terminal to set them in; fields here instead (kept in the browser).
+        <WebIdentityForm name={c.authorName} email={c.authorEmail} />
+      ) : c && identityNote(c) ? (
         <p className="ge-chg-commit__note is-warning" role="note">
           {identityNote(c)}
         </p>

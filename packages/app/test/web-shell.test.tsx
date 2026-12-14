@@ -153,6 +153,44 @@ describe('Suggest on the web (WebDesktopInvite commit)', () => {
   });
 });
 
+describe('Name and email for commits on the web (no git config to edit)', () => {
+  const changes = { groups: { staged: [{ path: 'docs/a.md', status: 'M', isAsset: false }], unstaged: [], conflicted: [] } } as unknown as ChangesView;
+  const mountWithout = (web: WebShellService | null) => {
+    services = createMockServices({ startWithRepository: true, latencyMs: 0, noGitIdentity: true, ...(web ? { web } : {}) });
+    render(
+      <ServicesProvider services={services}>
+        <CommitForm changes={changes} />
+      </ServicesProvider>,
+    );
+    return services;
+  };
+
+  it('asks for them in the commit form, saves them, and the fields go away', async () => {
+    const s = mountWithout(webShell());
+    const group = await screen.findByRole('group', { name: 'Your name and email' });
+    expect(group.textContent).toContain('They stay in this browser');
+    // The desktop's "set them in git" note is not shown: there is no terminal here.
+    expect(screen.queryByText(/in git before you commit/)).toBeNull();
+    const save = screen.getByRole('button', { name: 'Save name and email' });
+    expect(save.hasAttribute('disabled') || save.closest('[data-disabled]') !== null).toBe(true);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'Maria Keller');
+    // Enter in a field saves (once both are filled) and never commits.
+    const commit = vi.spyOn(s.git, 'commit');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Email' }), 'maria@example.com{Enter}');
+    await until(() => screen.queryByRole('group', { name: 'Your name and email' }) === null);
+    expect(commit).not.toHaveBeenCalled();
+    expect(s.git.state.get()?.identity).toEqual({ name: 'Maria Keller', email: 'maria@example.com' });
+    expect((await s.git.commitContext()).authorName).toBe('Maria Keller');
+  });
+
+  it('the desktop keeps the note that says to set them in git', async () => {
+    const s = mountWithout(null);
+    expect(await screen.findByText('Set your name and email (user.name, user.email) in git before you commit.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Your name and email' })).toBeNull();
+    expect(s.git.saveIdentity).toBeUndefined();
+  });
+});
+
 describe('Settings on the web', () => {
   it('Checks: links to other websites are off, and "Why not here?" says why (WebDesktopInvite links)', async () => {
     mount(<SettingsScreen section="checks" dialog={null} />);

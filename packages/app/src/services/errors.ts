@@ -120,6 +120,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
       severity: 'warning',
       actions: [A.identity, A.dismiss],
     },
+    // The web app: no terminal and no git config file; the commit form asks for them (GitService.saveIdentity).
+    'web-identity': {
+      title: 'Tell git your name and email',
+      message: 'git writes them into every commit. Enter them above the Commit button, then commit again.',
+      severity: 'warning',
+      actions: [A.dismiss],
+    },
   },
   NO_UPSTREAM: {
     // A folder made a repository with `git init`: publishing cannot work either.

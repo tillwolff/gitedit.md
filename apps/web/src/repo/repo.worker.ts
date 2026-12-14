@@ -28,8 +28,6 @@ const host: Promise<RepoHost> = (async () => {
     appData,
     tabs: openTabChannel(),
     online: () => self.navigator.onLine,
-    // Phase 2 of the web plan: repositories are read-only in the browser (WEB_READ_ONLY_REASON).
-    readOnly: true,
     http: async () => {
       await loadTls(new URL(tlsWasmUrl, self.location.href));
       return createRelayHttp({
