@@ -316,6 +316,11 @@ export interface WebShellService {
   /** Opens the demo from the start page ("Open the demo", WebStart board's first visit). */
   openDemo(): void;
   /**
+   * The browser can open folders of the computer (the local folder mode: Chromium's File System Access API, experimental;
+   * F59). The start page then offers "Open local folder…" (`repositories.pickFolder`). Absent: not offered.
+   */
+  readonly localFolders?: boolean;
+  /**
    * A newer version was deployed and is ready to use (the service worker installed it, or another tab already switched
    * to it; WebEditorUpdate). `false` until then.
    */

@@ -24,7 +24,8 @@
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
  * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
- * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories) and
+ * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
+ * `&web-local=1` a Chromium browser that opens folders of the computer ("Open local folder…", experimental) and
  * `&web-invite=ai` the agent's invitation open;
  * `#/gallery` lists every designed screen state.
  */
@@ -60,6 +61,7 @@ const web: WebShellService | null =
         };
         return {
           demo: params.get('web-demo') === '1',
+          localFolders: params.get('web-local') === '1',
           startOverDemo: () => {
             globalThis.sessionStorage?.clear();
             location.reload();

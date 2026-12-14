@@ -122,6 +122,15 @@ describe('commit messages', () => {
     }
   });
 
+  it('handles long runs of line breaks and spaces in linear time (CodeQL js/polynomial-redos)', () => {
+    const n = 200_000;
+    const started = performance.now();
+    expect(cleanupMessage(`S${' \t'.repeat(n)}x\n${'\n'.repeat(n)}`)).toBe(`S${' \t'.repeat(n)}x\n`);
+    expect(appendSignoff(`S\n${'\n'.repeat(n)}`, WHO)).toBe(`S\n\nSigned-off-by: ${WHO.name} <${WHO.email}>\n`);
+    expect(cleanupMessage(`S${' '.repeat(n)}a\n`)).toBe(`S${' '.repeat(n)}a\n`);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it('counts lines as git --numstat does', () => {
     const dir = tempDir('gestat-');
     git(dir, ['init', '-q', '-b', 'main']);

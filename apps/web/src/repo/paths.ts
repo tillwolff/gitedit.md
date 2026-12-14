@@ -54,3 +54,20 @@ export async function repoIdOf(root: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`opfs:${root}`));
   return [...new Uint8Array(digest).slice(0, 10)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/**
+ * Folders of the user's computer (the local folder mode, F59; `local.ts`): `/local/<id>`, where `id` names the folder
+ * in the page's store of picked folders (`openLocalFolderStore`). Kept here, apart from the worker's git, because the
+ * page uses these too.
+ */
+export const LOCAL_DIR = 'local';
+
+/** The repository root of the local folder `id`. */
+export const localRootPath = (id: string): string => `/${LOCAL_DIR}/${id}`;
+
+/** The folder id of `/local/<id>` (16 hex digits; a trailing `/` is fine), else `null`. */
+export function localFolderIdOf(absPath: string): string | null {
+  if (typeof absPath !== 'string') return null;
+  const m = /^\/local\/([0-9a-f]{16})\/?$/.exec(absPath);
+  return m ? m[1]! : null;
+}

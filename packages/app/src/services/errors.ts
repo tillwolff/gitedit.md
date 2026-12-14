@@ -187,6 +187,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
   UNSUPPORTED: {
     // A submodule in Discard: the message names it and says whether the other changes were discarded.
     'linked-repository': { title: 'Discard leaves linked repositories alone', severity: 'warning', actions: [A.dismiss] },
+    // The web app's local folder mode (F59): a folder that is no repository, or one the browser cannot read (the
+    // message says why: SHA-256, reftable, a split index, a linked worktree, a pack too large).
+    'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
+  },
+  PERMISSION_DENIED: {
+    // The web app's local folder mode: the browser asks again after a reload, and the user said no (or was not asked).
+    'local-folder-permission': { title: 'The browser may not read this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
   },
 };
 
