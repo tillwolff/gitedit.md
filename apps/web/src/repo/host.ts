@@ -342,6 +342,15 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     entry.resets++;
   }
 
+  /** Runs a git write that changes many files and the index at once; afterwards (also when it failed halfway) the next status walks everything. */
+  async function rescanAfter<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } finally {
+      dropJournal(entry);
+    }
+  }
+
   /** A working-tree write: after the running or queued {@link RepoEntry.exclusive} git write. */
   async function fsWrite<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
     while (entry.exclusive) await entry.exclusive;
@@ -779,13 +788,6 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     throw new GitEditError('UNSUPPORTED', `${what} is not available in the web app.`, { details: { what } });
   };
 
-  /** What the web app cannot do yet: the merge and conflict screens, and setting changes aside, come in a later phase. */
-  const notYet = async (): Promise<never> => {
-    throw new GitEditError('UNSUPPORTED', 'Merging branches and setting changes aside are not available in the browser yet. Use the desktop app for them.', {
-      details: { reason: 'web-not-yet' },
-    });
-  };
-
   /** Running clones by task id (`taskCancel`). */
   const tasks = new Map<string, AbortController>();
   let httpClient: ReturnType<GitHttpFactory> | null = null;
@@ -806,7 +808,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (local) {
       // The whole history is in the folder (desktop git cloned it): nothing to fetch, nothing to write.
       const fs = createLocalIsoGitFs(createIsoGitFs(entry.fs), { autocrlf: () => local.autocrlf, readOnly: true });
-      entry.reader = createWebRepoReader({ fs, location: entry.location });
+      entry.reader = createWebRepoReader({ fs, location: entry.location, ownOperations: false });
       return entry.reader;
     }
     const fs = createIsoGitFs(entry.fs);
@@ -1062,7 +1064,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     signal: AbortSignal | undefined,
     kinds: readonly RepoChangeKind[],
     fn: (w: WebRepoWriter, op: { signal: AbortSignal; onProgress: (p: { phase: string; message: string; fraction?: number }) => void }) => Promise<T>,
-    o: { readonly worktree?: boolean } = {},
+    o: { readonly worktree?: boolean; readonly rescan?: boolean } = {},
   ): Promise<T> {
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
     const ac = new AbortController();
@@ -1075,14 +1077,17 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         conn,
         repoId,
         kinds,
-        (w) =>
-          fn(w, {
-            signal: ac.signal,
-            onProgress: (p) => {
-              if (!conn.rpc.closed)
-                conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
-            },
-          }),
+        (w, entry) => {
+          const run = () =>
+            fn(w, {
+              signal: ac.signal,
+              onProgress: (p) => {
+                if (!conn.rpc.closed)
+                  conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
+              },
+            });
+          return o.rescan ? rescanAfter(entry, run) : run();
+        },
         [],
         o,
       );
@@ -1324,13 +1329,18 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         // Moved to the page, not copied: a repository can be large.
         return transfer(copy, [copy.bytes.buffer]);
       },
-      // GitEdit is the only writer of an OPFS repository, and its pulls never stop halfway (no merge or rebase in progress).
-      // A local folder's merge that desktop git left open shows as conflicted files in the status; the web app does not
-      // continue it.
-      gitOperation: async (repoId) => (getRepo(repoId, conn), null),
-      gitConflicts: async (repoId) => (getRepo(repoId, conn), []),
+      // A merge in progress (the Merge screen's, or a pull's that stopped at conflicts) and the stash list, read from
+      // git's own files. A local folder shows what desktop git left there; the web app does not continue it (read-only).
+      gitOperation: async (repoId) => readerOf(getRepo(repoId, conn)).operation(),
+      async gitConflicts(repoId) {
+        const entry = getRepo(repoId, conn);
+        const list = await readerOf(entry).conflicts();
+        return entry.writer ? entry.writer.withStashLabels(list) : list;
+      },
+      // `conflict-marker-size` is not read in the browser: every conflict marker has git's default length (seven).
       gitConflictMarkerSizes: async (repoId) => (getRepo(repoId, conn), []),
-      gitStashes: async (repoId) => (getRepo(repoId, conn), []),
+      gitStashes: async (repoId) => readerOf(getRepo(repoId, conn)).stashes(),
+      gitMergeTree: async (repoId, ours, theirs) => readerOf(getRepo(repoId, conn)).mergeTree(ours, theirs),
       async gitRefresh(repoId) {
         const entry = getRepo(repoId, conn);
         if (entry.local) {
@@ -1443,14 +1453,32 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           }),
         ),
       gitDeleteRemoteBranch: (repoId, taskId, name, ro) => gitTask(conn, repoId, taskId, ro?.signal, ['refs'], (w, op) => w.deleteRemoteBranch(name, op)),
-      gitStashPush: notYet,
-      gitStashApply: notYet,
-      gitStashDrop: notYet,
-      gitMergeTree: notYet,
-      gitMerge: notYet,
-      gitResolve3: notYet,
-      gitContinueOperation: notYet,
-      gitAbortOperation: notYet,
+      // Merges and set-aside changes rewrite many files and the index at once: the next status walks everything.
+      gitStashPush: (repoId, message, so) =>
+        gitWrite(conn, repoId, ['refs', 'index'], (w, entry) => rescanAfter(entry, () => w.stashPush(message, so)), [], { worktree: true }),
+      gitStashApply: (repoId, oid) => gitWrite(conn, repoId, ['index'], (w, entry) => rescanAfter(entry, () => w.stashApply(oid)), [], { worktree: true }),
+      gitStashDrop: (repoId, oid) => gitWrite(conn, repoId, ['refs'], (w) => w.stashDrop(oid)),
+      gitMerge: (repoId, taskId, theirs, mo) =>
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          mo?.signal,
+          ['head', 'refs', 'index', 'operation'],
+          (w, op) => {
+            op.onProgress({ phase: 'merge', message: `Merging ${theirs}` });
+            return w.merge(theirs, { ...(mo?.message !== undefined ? { message: mo.message } : {}), signal: op.signal });
+          },
+          { worktree: true, rescan: true },
+        ),
+      gitResolve3: (repoId, path, r) => gitWrite(conn, repoId, ['index'], (w) => w.resolveConflict(path, r), [path], { worktree: true }),
+      gitContinueOperation: (repoId, taskId, co) =>
+        gitTask(conn, repoId, taskId, co?.signal, ['head', 'refs', 'index', 'operation'], (w, op) => {
+          op.onProgress({ phase: 'commit', message: 'Creating the merge commit' });
+          return w.continueOperation({ ...(co?.message !== undefined ? { message: co.message } : {}), signal: op.signal });
+        }),
+      gitAbortOperation: (repoId) =>
+        gitWrite(conn, repoId, ['head', 'index', 'operation'], (w, entry) => rescanAfter(entry, () => w.abortOperation()), [], { worktree: true }),
 
       // app data: the other tabs read a key again when this one wrote it (the desktop's v9 rule between windows)
       appDataGet: async (key) => o.appData.get(key),

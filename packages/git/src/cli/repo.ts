@@ -87,6 +87,7 @@ import {
   shortRefName,
   type IndexEntry,
   type PushRefStatus,
+  labelFromMergeMsg,
 } from './parsers';
 import { branchNameProblem } from './refname';
 import {
@@ -3101,17 +3102,6 @@ export function countConflictMarkers(bytes: Uint8Array, size?: number): number {
     if (line.startsWith(open) && (after === undefined || after === ' ' || after === '\r')) n++;
   }
   return n;
-}
-
-/** Branch name from a MERGE_MSG first line (`Merge branch 'main' into x`, `Merge remote-tracking branch 'origin/main'`). */
-export function labelFromMergeMsg(msg: string): string | null {
-  const first = msg.split('\n')[0] ?? '';
-  // "Merge branch 'main' of <url>" (pull) names the remote's branch: let the caller find the remote-tracking ref.
-  if (/^Merge (?:branch|tag)(?:es)? '[^']+' of /.test(first)) return null;
-  const m = /^Merge (?:remote-tracking )?branch(?:es)? '([^']+)'/.exec(first) ?? /^Merge tag '([^']+)'/.exec(first);
-  if (m) return m[1]!;
-  const c = /^Merge commit '([0-9a-f]+)'/.exec(first);
-  return c ? c[1]!.slice(0, 7) : null;
 }
 
 /**
