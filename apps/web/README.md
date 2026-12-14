@@ -18,7 +18,14 @@ the shared app's real services.
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); signing in and local folders come in later phases and are not offered.
+  say "Read only in the browser for now"); signing in comes in a later phase and is not offered; local folders are below.
+- **Local folders (experimental, Chromium only; D-61, F59).** Where the browser has the folder picker, the start page
+  offers "Open local folder…" (Experimental): the folder opens in place as `/local/<id>` (`src/local-folders.ts` keeps
+  it in IndexedDB and asks for read permission again after a reload; rows say "Folder on this computer"). The repo
+  worker opens it only when the web engine can read it (else the reason: SHA-256, reftable, a split or sparse index,
+  a linked worktree, a pack over 100 MB), read-only, recognises a `core.autocrlf=true` checkout on the first status,
+  and reports other programs' changes (`FileSystemObserver` or polling; `src/repo/local.ts`). Editing and commits
+  there come after the web app commits (F56).
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
   server, or the very first visit before it controls the page) they do not load.
@@ -85,7 +92,8 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
-| `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, read-only caps, errors, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
 
 ## Layering
@@ -107,7 +115,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi` for files
 - [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
       the start page and Open repository, real services over the repo worker, repository images)
-- [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
+- [ ] Editing, committing, pulling and pushing in the browser; signing in (later phases)
+- [x] Local folders, read-only (experimental, Chromium; D-61)
+- [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
       they answer `READ_ONLY`
 - [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)

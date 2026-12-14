@@ -477,9 +477,9 @@ export const DESIGNED_STATES: readonly {
   },
   {
     board: 'WebStart',
-    title: 'Web · start page, repositories in this browser (dev:web &web-first=1: a first visit, with the demo)',
+    title: 'Web · start page in Chrome or Edge, with Open local folder… (dev:web &web-first=1: a first visit, with the demo)',
     location: { route: { screen: 'welcome' }, overlay: null },
-    search: 'latency=0&web=1',
+    search: 'latency=0&web=1&web-local=1',
   },
   {
     board: 'WebOpenRepo',

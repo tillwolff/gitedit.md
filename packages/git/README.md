@@ -31,7 +31,8 @@ and the reads the web app's read-only repositories need (D-60); the rest of the 
 | `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
 | `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
 | `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
-| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides; `indexV4AsV3` (a v4 index as v3, for reading only) and `indexFileInfo` (version, extensions) |
+| `src/web/local.ts` | The local folder mode (D-61, F59): `inspectLocalRepository` (what isomorphic-git cannot read in a folder desktop git made: SHA-256, reftable, split or sparse index, linked worktrees, packs over the limit; limits: hooks, signing, submodules), `createLocalIsoGitFs` (index v4 read as v3, `core.autocrlf` added for the browser, writes refused), `lineEndingOnlyChanges` / `looksLikeCrlfCheckout` (a `core.autocrlf=true` checkout) |
 | `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
 | `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
 | `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log, tree diffs with renames, merge base, branches, tags, remotes, config) |
@@ -333,6 +334,7 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       ([report](../../docs/specs/web-git-parity.md))
 - [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
       `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
+- [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
 - [ ] Web engine: merge with rename detection (isomorphic-git's merge conflicts on a rename plus an edit), `.gitattributes`
       line endings in status and staging, an index refresh that keeps modes, trees rebuilt only along changed paths on
       commit, pack size limit, sparse partial clone (protocol v2 `filter`), NFD file names, `GitEditError` wrapping

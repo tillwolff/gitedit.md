@@ -2,7 +2,7 @@
 // isomorphic-git needs `Buffer`: installed before anything else runs.
 import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
-import { openIdbAppDataStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
+import { openIdbAppDataStore, openLocalFolderStore, openTabChannel, opfsRoot, type LocalFolderStore } from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
@@ -16,10 +16,24 @@ import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
  * storage (`ensurePersistentStorage`) is the page's job (`persist()` exists only in windows); it asks when the first
  * repository is created, not on every start, since Firefox shows a prompt for it.
  *
+ * Folders of the user's computer (the local folder mode, F59) come from the page's store of picked folders
+ * (`openLocalFolderStore`), opened on first use: a handle the page kept there can be read here once the user allowed it.
+ *
  * Git hosts are reached through the relay with TLS in this worker (D-60): the TLS client's WebAssembly loads on the
  * first clone or fetch, so reading a repository offline never needs it.
  */
 declare const self: DedicatedWorkerGlobalScope;
+
+let folders: Promise<LocalFolderStore> | null = null;
+const localFolders = {
+  get: async (id: string) => {
+    folders ??= openLocalFolderStore().catch((err: unknown) => {
+      folders = null;
+      throw err;
+    });
+    return (await folders).get(id);
+  },
+};
 
 const host: Promise<RepoHost> = (async () => {
   const [root, appData] = await Promise.all([opfsRoot(), openIdbAppDataStore()]);
@@ -30,6 +44,7 @@ const host: Promise<RepoHost> = (async () => {
     online: () => self.navigator.onLine,
     // Phase 2 of the web plan: repositories are read-only in the browser (WEB_READ_ONLY_REASON).
     readOnly: true,
+    localFolders,
     http: async () => {
       await loadTls(new URL(tlsWasmUrl, self.location.href));
       return createRelayHttp({

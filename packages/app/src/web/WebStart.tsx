@@ -19,7 +19,9 @@ export const WEB_PRIVACY_TEXT =
  * The web app's start page (WebStart board; replaces Welcome when `app.info.shell` is `web`, D-60):
  * - Header: How this works (the WebHowItWorks dialog, `#/welcome?dialog=how-it-works`), Desktop app (the website's downloads), Settings, Help.
  * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a public repository by its HTTPS address, downloaded into this browser. Signing in
- *   and local folders come in later phases of the web plan and are left out until then.
+ *   comes in a later phase of the web plan.
+ * - Open local folder… (Experimental; only where the browser can open folders of the computer, `web.localFolders`: Chrome
+ *   and Edge): the browser's folder picker, then the folder opens in place, read-only for now (the local folder mode, F59).
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead.
  * - AI is in the desktop app.
@@ -74,6 +76,11 @@ export function WebStart() {
               <Button variant="primary" size={48} icon="download" iconSize={18} trailing="HTTPS URL" onPress={() => showDialog('open-repository')}>
                 Open repository…
               </Button>
+              {web?.localFolders ? (
+                <Button variant="secondary" size={48} icon="folder" iconSize={18} trailing="Experimental" onPress={() => void opener.openFolder()}>
+                  Open local folder…
+                </Button>
+              ) : null}
             </div>
             <p className="ge-web-start__hosts">
               GitHub, GitLab, Bitbucket, Azure DevOps, Codeberg or any HTTPS git server. Public repositories open without signing in.
