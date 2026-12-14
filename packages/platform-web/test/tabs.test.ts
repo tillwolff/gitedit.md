@@ -58,12 +58,14 @@ describe('openTabChannel', () => {
     const off = b.subscribe((m) => got.push(m));
     a.post({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/a.md' }] });
     a.post({ type: 'app-data-changed', key: 'settings' });
+    a.post({ type: 'accounts-changed' });
     create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 1 });
     off();
     a.post({ type: 'app-data-changed', key: 'late' });
     expect(got).toEqual([
       { type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/a.md' }] },
       { type: 'app-data-changed', key: 'settings' },
+      { type: 'accounts-changed' },
     ]);
     expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] })).toBe(false);
     a.close();

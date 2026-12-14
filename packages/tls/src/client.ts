@@ -164,8 +164,11 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
   };
 }
 
+/** Headers that carry a credential, dropped on a redirect to another origin (`private-token`: GitLab's token header). */
+const CREDENTIAL_HEADERS = ['authorization', 'cookie', 'proxy-authorization', 'private-token'];
+
 function withoutCredentials(headers: Readonly<Record<string, string>>): Record<string, string> {
-  return Object.fromEntries(Object.entries(headers).filter(([name]) => !['authorization', 'cookie', 'proxy-authorization'].includes(name.toLowerCase())));
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !CREDENTIAL_HEADERS.includes(name.toLowerCase())));
 }
 
 async function drain(body: AsyncIterable<Uint8Array>): Promise<void> {

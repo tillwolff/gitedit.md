@@ -35,6 +35,7 @@ and the reads the web app's read-only repositories need (D-60); the rest of the 
 | `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
 | `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
 | `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log, tree diffs with renames, merge base, branches, tags, remotes, config) |
+| `src/hosts/` (`./hosts`) | Signing in to git hosts, shared by the desktop's main process and the web app's repo worker (both pass a `fetch`: Node's, or the relay's over in-browser TLS): `runDeviceFlow` and `refreshGitHubToken` (GitHub's device flow, `github-device-flow.ts`), `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG`, `gitHubAppConfig` (`github-app.ts`), `checkGitHubToken` (`/user`, `github-user.ts`), and for tokens (`token-hosts.ts`) `TOKEN_HOSTS` (GitHub, GitLab.com, Bitbucket, Azure DevOps, Codeberg), `tokenHostOfUrl`, `cleanToken`, `basicAuthHeaders` (each host's user name) and `checkHostToken` (GitLab's and Codeberg's user API) |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
@@ -328,7 +329,10 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       not offered by this package yet). `core.longpaths` needs none: every call sets it (`GIT_STABLE_CONFIG`)
 - [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
       bundled git has its own)
-- [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
+- [x] Sign-in building blocks for every shell (`./hosts`, F56a): the device flow (moved from the desktop's main
+      process), the GitHub App's config, token checks and HTTP Basic auth per host (`test/hosts.test.ts`); `./web`'s
+      smart HTTP answers `AUTH_REQUIRED` / `AUTH_FAILED` on 401 and 403, and a 404 without a sign-in may be private
+- [ ] `createGitHubProvider` (deferred: PR creation)
 - [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
       ([report](../../docs/specs/web-git-parity.md))
 - [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
