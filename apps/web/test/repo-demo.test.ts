@@ -14,7 +14,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo } from '../src/repo/demo';
+import { DEMO_REPO_ROOT, demoConfigOf, demoDatabaseName, demoLocks, demoWorkerName, prepareDemo, removeGoneDemos } from '../src/repo/demo';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { git } from './git-server';
 
@@ -93,6 +93,15 @@ describe('the demo (F48)', () => {
     expect(await has(demo, 'two')).toBe(true);
     expect(await has(demo, 'gone')).toBe(false);
     expect(deleted).toEqual([demoDatabaseName('gone')]);
+
+    // The app's worker cleans up too: the demo loads are gone once their locks are free (here: one is still open).
+    await demo.getDirectoryHandle('later', { create: true });
+    await removeGoneDemos({ opfs, locks, deleteDatabase: deps.deleteDatabase });
+    expect(await has(demo, 'later')).toBe(false);
+    expect(await has(demo, 'one')).toBe(true);
+    expect(deleted).toEqual([demoDatabaseName('gone'), demoDatabaseName('later')]);
+    // Without any demo, nothing to do.
+    await removeGoneDemos({ opfs: new MemDir(), locks, deleteDatabase: deps.deleteDatabase });
   });
 
   it('opens as a repository that commits, and refuses every remote operation', async () => {

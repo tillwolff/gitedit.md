@@ -11,7 +11,7 @@ import { REPOS_DIR, repoRootPath } from './paths';
  *   and unwritten edits go with it), a tab channel that reaches no other tab, and Web Lock names with the tab in them.
  *   The user's own repositories, settings and sign-ins are never touched, and two demo tabs never meet.
  * - Every load of `/demo` starts with a fresh copy (a reload and "Start over" too: "The demo starts over when it
- *   reloads"). The copies of loads that are gone (their lock is free) are removed when a demo starts.
+ *   reloads"). The copies of loads that are gone (their lock is free) are removed when a demo or the app starts.
  * - Nothing leaves the browser: the repo worker refuses every remote operation in the demo (`DEMO_NO_REMOTE_REASON`).
  */
 
@@ -87,16 +87,26 @@ export async function prepareDemo(c: DemoConfig, d: DemoDeps): Promise<OpfsDirec
   return root;
 }
 
+/**
+ * Removes the copies of demo loads that are gone, from the app's repo worker: a demo that was closed and never opened
+ * again leaves nothing behind for long.
+ */
+export async function removeGoneDemos(d: Pick<DemoDeps, 'opfs' | 'locks' | 'deleteDatabase'>): Promise<void> {
+  const demo = await d.opfs.getDirectoryHandle(DEMO_DIR).catch(() => null);
+  if (demo) await removeGoneTabs(demo, null, d);
+}
+
 /** Removes the copies of demo tabs whose lock is free (closed tabs); a tab that is open keeps its own. */
-async function removeGoneTabs(demo: OpfsDirectoryHandle, own: string, d: DemoDeps): Promise<void> {
+async function removeGoneTabs(demo: OpfsDirectoryHandle, own: string | null, d: Pick<DemoDeps, 'locks' | 'deleteDatabase'>): Promise<void> {
   const names: string[] = [];
   for await (const [name, handle] of demo.entries()) if (name !== own && handle.kind === 'directory') names.push(name);
   for (const name of names)
     await d.locks
       .request(tabLock(name), { ifAvailable: true }, async (lock) => {
         if (!lock) return;
-        await demo.removeEntry(name, { recursive: true });
+        // The database first: the folder is what the next cleanup finds a gone load by.
         if (/^[\w-]{1,64}$/.test(name)) d.deleteDatabase(demoDatabaseName(name));
+        await demo.removeEntry(name, { recursive: true });
       })
       .catch(() => {});
 }

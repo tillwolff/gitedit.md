@@ -61,7 +61,11 @@ function startApp(): void {
   }
 
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
-  const web = createWebShell(route.kind === 'demo', pageShellEnv(), { sourceCommit: __GITEDIT_SOURCE_COMMIT__, localFolders: localFoldersSupported() });
+  const web = createWebShell(route.kind === 'demo', pageShellEnv(), {
+    sourceCommit: __GITEDIT_SOURCE_COMMIT__,
+    // The demo opens nothing of the computer: its storage is its own (src/repo/demo.ts).
+    localFolders: route.kind !== 'demo' && localFoldersSupported(),
+  });
   // Before the app renders, so a switch of versions while it loads is heard.
   if (import.meta.env.PROD) void registerServiceWorker(web.updates);
   const diag = document.documentElement.dataset;
@@ -130,6 +134,7 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
     console.warn('[demo] the sample repository could not be opened; the demo runs without storage', err);
     repo.terminate();
     diag['services'] = 'mock';
+    diag['repoWorker'] = 'failed';
     root.render(
       <StrictMode>
         <App services={createMockServices({ latencyMs: 0, startWithRepository: true, draftStorage: tabStorage(), web })} />
@@ -137,24 +142,30 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
     );
   };
   // The worker answers once the repository is unpacked, or with the reason it could not be.
-  const probe = repo.connect();
-  probe.remote
-    .ping()
+  repo
+    .connect()
+    .remote.ping()
     .then(() => {
       const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
-      diag['services'] = 'real';
-      if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);
-      return real.services.repositories.open(DEMO_REPO_ROOT).then((result) => {
-        if (result.kind !== 'opened') throw new Error(`the demo repository did not open (${result.kind})`);
-        diag['repoWorker'] = 'ready';
-        root.render(
-          <StrictMode>
-            <App services={real.services} />
-          </StrictMode>,
-        );
-        keepForOffline(zipUrl);
-      });
-    }, mock)
+      return real.services.repositories
+        .open(DEMO_REPO_ROOT)
+        .then((result) => {
+          if (result.kind !== 'opened') throw new Error(`the demo repository did not open (${result.kind})`);
+          diag['services'] = 'real';
+          diag['repoWorker'] = 'ready';
+          if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);
+          root.render(
+            <StrictMode>
+              <App services={real.services} />
+            </StrictMode>,
+          );
+          keepForOffline(zipUrl);
+        })
+        .catch((err: unknown) => {
+          real.services.dispose();
+          throw err;
+        });
+    })
     .catch(mock);
 }
 

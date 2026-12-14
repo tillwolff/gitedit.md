@@ -340,7 +340,8 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
       try {
         return await core.syncing(body(t));
       } catch (err) {
-        // The web demo refuses every remote operation before it touches anything: nothing to read again.
+        // The web demo refuses every remote operation before it touches anything: nothing to read again. (The one write
+        // before a pull, `pullCore` marking sorted-out overlaps resolved, needs an earlier pull, which the demo never has.)
         if (isGitEditError(err, 'UNSUPPORTED') && err.details?.['reason'] === 'demo') changed = false;
         throw err;
       } finally {

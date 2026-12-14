@@ -75,10 +75,13 @@ the shared app's real services.
   close their repositories before they drop a connection.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
   website's "Try the demo" link (F48). It is a **real git repository**: `tools/fixture-repo` made with git at build
-  time (`demo-repo.ts`, the zip `.demo/demo-platform.zip`, git-ignored, made again when the fixture changes), unpacked
-  by a repo worker of the demo's own (`src/repo/demo.ts`) into `demo/<load>/` in OPFS with an IndexedDB of its own, so
-  it edits, commits and branches like the app and never touches the user's repositories or settings. Every load starts
-  fresh; remote operations answer "The demo has nowhere to sync". Where the app cannot run (no OPFS or Trusted Types,
+  time (`demo-repo.ts`, the zip `.demo/demo-platform.zip`, git-ignored, made again when the fixture or `demo-repo.ts`
+  change; its `.git` is written there, one pack without deltas, so the zip is the same bytes on every machine, in every
+  time zone and with any git config or version, as the reproducible build needs), unpacked by a repo worker of the
+  demo's own (`src/repo/demo.ts`) into `demo/<load>/` in OPFS with an IndexedDB of its own, so it edits, commits and
+  branches like the app and never touches the user's repositories, settings or folders. Every load starts fresh (the
+  copies of loads that are gone are removed when a demo or the app starts); remote operations answer "The demo has
+  nowhere to sync". Where the app cannot run (no OPFS or Trusted Types,
   or a browser that keeps no files) the demo runs on the mock services instead. `/demo/<name>` is kept for more demos
   and opens the default one for now.
 - **What the web app tells people** (the "Web App" boards): the demo's banner with "Start over" and "Open your own

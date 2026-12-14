@@ -16,7 +16,7 @@ import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls, type RelayHttp } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createWebAccounts, type WebAccounts, type WebAccountsApi, type WebAccountsEvents } from './accounts';
-import { demoConfigOf, demoDatabaseName, demoLocks, prepareDemo } from './demo';
+import { demoConfigOf, demoDatabaseName, demoLocks, prepareDemo, removeGoneDemos } from './demo';
 import { createRepoHost, type RepoHost } from './host';
 import { receiveLocalFolder } from './local-share';
 import { isAccountsConnect, isRepoConnect, isRepoLocalFolder } from './protocol';
@@ -128,7 +128,8 @@ const host: Promise<RepoHost> = (async () => {
     tabs,
     ...(demo ? { locks: demoLocks(self.navigator.locks, demo.tab), demo: true } : {}),
     online: () => self.navigator.onLine,
-    localFolders,
+    // The demo opens no folders of the computer (the page offers none there either).
+    ...(demo ? {} : { localFolders }),
     http: async () => (await relayHttp()).git,
     // Without a sign-in store (no WebCrypto), git goes anonymous.
     auth: async (url) => (await accounts.catch(() => null))?.auth(url) ?? null,
@@ -137,6 +138,11 @@ const host: Promise<RepoHost> = (async () => {
   });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));
+// The app's worker removes what demos that are gone left behind (`./demo.ts`); a demo's worker does when it starts.
+if (!demo)
+  void opfsRoot()
+    .then((opfs) => removeGoneDemos({ opfs, locks: self.navigator.locks, deleteDatabase: (name) => void self.indexedDB.deleteDatabase(name) }))
+    .catch(() => {});
 
 /** One sign-in connection per `accounts-connect` (the page's): calls, and every account change as an event. */
 function serveAccounts(port: MessagePort): void {
