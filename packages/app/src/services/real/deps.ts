@@ -85,8 +85,11 @@ export interface RealServicesDeps {
   readonly documents?: DocumentOutputService;
   /** Absolute path of a dropped folder (`webUtils.getPathForFile` through the bridge). */
   readonly pathForFile?: (file: File) => string | null;
-  /** The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`). */
-  readonly mermaidUrl?: string;
+  /**
+   * The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`); `null` where the shell has none (the web
+   * app without its sandbox origin): Mermaid diagrams then show an error instead of waiting for a frame that never loads.
+   */
+  readonly mermaidUrl?: string | null;
   /**
    * The Word and PowerPoint viewer page (D-40): default the desktop's `gitedit-render://office/index.html`; `null` where
    * the shell has none (Word and PowerPoint files then show their simple views).

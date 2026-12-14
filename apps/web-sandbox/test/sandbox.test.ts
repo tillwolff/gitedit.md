@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDrawioSandboxCsp, buildOfficeViewerCsp, buildRenderSandboxCsp } from '@gitedit/platform-electron';
-import { appOriginsFrom, LOCAL_APP_ORIGINS, SANDBOX_PATHS } from '../build.mjs';
+import { SANDBOX_PAGES } from '../../web/src/sandbox';
+import { appOriginsFrom, hasBuiltInOrigins, LOCAL_APP_ORIGINS, SANDBOX_PATHS, WEB_TARGET } from '../build.mjs';
 import { locationFor, locationHeaders, NGINX_CONF_PATH, serveSandbox } from '../serve.mjs';
 
 const conf = await readFile(NGINX_CONF_PATH, 'utf8');
@@ -16,7 +17,12 @@ describe('nginx.conf (the sandbox origin, D-60)', () => {
   it('sends the desktop CSP of each page, framed only by the web app', () => {
     expect(headersAt('/mermaid/index.html').get('Content-Security-Policy')).toBe(buildRenderSandboxCsp(APPS));
     expect(headersAt('/office/index.html').get('Content-Security-Policy')).toBe(buildOfficeViewerCsp(APPS));
-    expect(headersAt('/drawio/32.6.1/gitedit.html').get('Content-Security-Policy')).toBe(buildDrawioSandboxCsp(APPS));
+    expect(headersAt('/drawio/gitedit.html').get('Content-Security-Policy')).toBe(buildDrawioSandboxCsp(APPS));
+  });
+
+  it('serves the pages where the web app frames them (apps/web/src/sandbox.ts), built for its browsers', async () => {
+    expect(SANDBOX_PAGES).toEqual(SANDBOX_PATHS);
+    expect(await readFile(new URL('../../web/vite.config.ts', import.meta.url), 'utf8')).toContain(`target: '${WEB_TARGET}'`);
   });
 
   it('serves nothing else, and nothing of it may be framed', () => {
@@ -33,6 +39,8 @@ describe('nginx.conf (the sandbox origin, D-60)', () => {
       expect(headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
       expect(headers.get('Referrer-Policy')).toBe('no-referrer');
       expect(headers.has('X-Frame-Options')).toBe(false);
+      // Another site that opens a page as a window cannot talk to it through window.opener (draw.io answers its opener).
+      expect(headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin');
     }
   });
 
@@ -65,10 +73,10 @@ describe('serve.mjs (the e2e server, as nginx serves the image)', () => {
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'gitedit-sandbox-'));
     await mkdir(join(dir, 'mermaid/assets'), { recursive: true });
-    await mkdir(join(dir, SANDBOX_PATHS.drawio('1.0.0')), { recursive: true });
+    await mkdir(join(dir, SANDBOX_PATHS.drawio), { recursive: true });
     await writeFile(join(dir, SANDBOX_PATHS.mermaid), '<!doctype html><title>m</title>');
     await writeFile(join(dir, 'mermaid/assets/a-123.js'), 'export {};');
-    await writeFile(join(dir, SANDBOX_PATHS.drawio('1.0.0'), 'gitedit.html'), '<!doctype html>');
+    await writeFile(join(dir, SANDBOX_PATHS.drawio, 'gitedit.html'), '<!doctype html>');
     await writeFile(join(dir, 'secret.txt'), 'not served');
     server = await serveSandbox({ dir, port: 0, host: '127.0.0.1', appOrigins: APPS });
     const address = server.address();
@@ -89,7 +97,7 @@ describe('serve.mjs (the e2e server, as nginx serves the image)', () => {
     expect(page.headers.get('cache-control')).toBe('no-cache');
     const asset = await fetch(`${base}/mermaid/assets/a-123.js`);
     expect(asset.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
-    const drawio = await fetch(`${base}/drawio/1.0.0/gitedit.html`);
+    const drawio = await fetch(`${base}/drawio/gitedit.html`);
     expect(drawio.status).toBe(200);
     expect(drawio.headers.get('content-security-policy')).toBe(buildDrawioSandboxCsp(APPS));
   });
@@ -102,5 +110,12 @@ describe('serve.mjs (the e2e server, as nginx serves the image)', () => {
     }
     const health = await fetch(`${base}/healthz`);
     expect(await health.text()).toBe('ok');
+  });
+
+  it('knows whether a page has the app origins built in (__GITEDIT_APP_ORIGINS__)', async () => {
+    await writeFile(join(dir, 'mermaid/assets/b-456.js'), `const o=${JSON.stringify(APPS)};`);
+    expect(await hasBuiltInOrigins(join(dir, 'mermaid'), APPS)).toBe(true);
+    expect(await hasBuiltInOrigins(join(dir, 'mermaid'), ['https://web.example'])).toBe(false);
+    expect(await hasBuiltInOrigins(join(dir, 'mermaid'), LOCAL_APP_ORIGINS)).toBe(false);
   });
 });

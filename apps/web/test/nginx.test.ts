@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
-import { assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL } from '../vite.config';
+import { assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../vite.config';
+
+const SANDBOX = 'https://web-sandbox.example';
 import { DEFAULT_RELAY_URL } from '../src/repo/relay-url';
 
 const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
@@ -78,9 +80,21 @@ describe('a channel build (pnpm ship:web)', () => {
     expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'beta', VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: 'https://valid.test:1' })).toThrow(
       /VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN must not be set in a beta build/,
     );
-    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production', VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: 'PEM' })).toThrow(/TLS_ROOTS/);
-    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production' })).not.toThrow();
+    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production', VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: 'PEM', VITE_SANDBOX_ORIGIN: SANDBOX })).toThrow(
+      /TLS_ROOTS/,
+    );
+    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production', VITE_SANDBOX_ORIGIN: SANDBOX })).not.toThrow();
     // The Playwright suite's build has no channel.
     expect(() => assertNoTestOnlyEnv({ VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: 'https://valid.test:1' })).not.toThrow();
+  });
+
+  it('needs the sandbox origin, as an origin', () => {
+    for (const value of [undefined, '', 'https://web-sandbox.example/', 'web-sandbox.example', 'https://x.example; script-src *'])
+      expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'beta', ...(value === undefined ? {} : { VITE_SANDBOX_ORIGIN: value }) })).toThrow(
+        /needs VITE_SANDBOX_ORIGIN/,
+      );
+    expect(previewSandboxOrigin(SANDBOX)).toBe(SANDBOX);
+    expect(previewSandboxOrigin('https://x.example; script-src *')).toBe("'none'");
+    expect(previewSandboxOrigin(undefined)).toBe("'none'");
   });
 });

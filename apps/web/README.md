@@ -53,7 +53,9 @@ the shared app's real services.
   `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
   `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
   the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
-  show their simple views, diagrams cannot be edited and Mermaid diagrams do not render.
+  show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
+  build (`VITE_CHANNEL`) refuses to start without one. draw.io boots on idle (D-30) only in browsers that give another
+  site its own process (desktop Chrome, Edge and Firefox), so the sandbox must stay on another registrable domain.
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.

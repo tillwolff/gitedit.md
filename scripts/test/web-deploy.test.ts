@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createRelay, type RelayOptions } from '../../apps/relay/src/relay';
-import { checkRelay, cspSources, relayHandshake, sandboxProblems, WEB_SERVICES, webHeaderProblems } from '../lib/web-deploy.mjs';
+import { checkRelay, cspSources, relayHandshake, SANDBOX_PAGES, sandboxProblems, WEB_SERVICES, webHeaderProblems } from '../lib/web-deploy.mjs';
 
 /**
  * `pnpm ship:web`'s smoke tests (D-60, F54): run here against a local relay, so a deploy cannot pass with a relay that
@@ -139,22 +139,19 @@ describe('the sandbox smoke test', () => {
       if (ancestors === undefined) return new Response(null, { status: 404 });
       return new Response('<!doctype html>', { headers: { 'content-security-policy': `default-src 'self'; frame-ancestors ${ancestors}` } });
     };
-  const PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/1.2.3/gitedit.html'];
-  const all = (ancestors: string) => Object.fromEntries(PAGES.map((p) => [p, ancestors]));
+  const all = (ancestors: string) => Object.fromEntries(SANDBOX_PAGES.map((p) => [p, ancestors]));
 
-  it('passes when every page answers, framed only by the web app', async () => {
-    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(WEB)))).toEqual([]);
+  it('passes when every page answers, framed exactly by the web app', async () => {
+    expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(WEB)))).toEqual([]);
+    expect(await sandboxProblems(SANDBOX, [WEB, 'https://app.example'], fakeFetch(all(`https://app.example ${WEB}`)))).toEqual([]);
   });
 
-  it('reports a page framed by another site, by any site, or missing, and a root that answers', async () => {
-    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all('https://other.example')))).toHaveLength(3);
-    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(`${WEB} *`)))).toEqual([
-      '/mermaid/index.html may be framed by any site',
-      '/office/index.html may be framed by any site',
-      '/drawio/1.2.3/gitedit.html may be framed by any site',
-    ]);
-    expect(await sandboxProblems(SANDBOX, WEB, '9.9.9', fakeFetch(all(WEB)))).toEqual(['/drawio/9.9.9/gitedit.html answered 404']);
-    expect(await sandboxProblems(SANDBOX, WEB, '1.2.3', fakeFetch(all(WEB), { root: 200, health: 'no' }))).toEqual([
+  it('reports a page framed by another site, by any site or by more, a missing page, and a root that answers', async () => {
+    for (const ancestors of ['https://other.example', `${WEB} *`, `${WEB} https://*.example.app`, "'none'"])
+      expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(ancestors)))).toHaveLength(3);
+    const { '/drawio/gitedit.html': _drawio, ...withoutDrawio } = all(WEB);
+    expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(withoutDrawio))).toEqual(['/drawio/gitedit.html answered 404']);
+    expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(WEB), { root: 200, health: 'no' }))).toEqual([
       '/healthz answered 200 "no" instead of "ok"',
       '/ answered 200 instead of 404',
     ]);

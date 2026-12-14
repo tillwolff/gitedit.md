@@ -90,7 +90,7 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     // Repository images from the service worker, which asks this page (`serve-assets.ts`).
     assetUrl: repoAssetUrl,
     // Mermaid, the Word and PowerPoint viewer and draw.io on the sandbox origin (`sandbox.ts`), as on desktop.
-    ...sandboxDeps(SANDBOX_ORIGIN),
+    ...sandboxDeps(SANDBOX_ORIGIN, navigator.userAgent),
     clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
   });
 }

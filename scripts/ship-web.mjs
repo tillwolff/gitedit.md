@@ -28,7 +28,7 @@
 //      worker answer, with the CSP (Trusted Types, the relay, the sandbox) and HSTS.
 
 import { existsSync } from 'node:fs';
-import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -194,6 +194,10 @@ async function main() {
 
   step(`Sandbox origin (${services.sandbox})`);
   await pnpm(['--filter', '@gitedit/web-sandbox', 'build'], { env: { ...env, GITEDIT_SANDBOX_APP_ORIGINS: sandboxAppOrigins.join(',') } });
+  // The pages accept only the origins built into them: the build must have been made for this web app.
+  const built = JSON.parse(await readFile(join(root, 'apps/web-sandbox/dist/sandbox.json'), 'utf8'));
+  if (JSON.stringify(built.appOrigins) !== JSON.stringify(sandboxAppOrigins))
+    fail(`The sandbox was built for ${built.appOrigins.join(', ')}, not for ${sandboxAppOrigins.join(', ')}.`);
   const sandboxStage = await stage('apps/web-sandbox', SANDBOX_FILES, 'web-sandbox');
   try {
     if (dryRun) console.log(`[ship:web] staged ${sandboxStage}; try it with: docker build -t gitedit-web-sandbox "${sandboxStage}"`);
@@ -202,9 +206,8 @@ async function main() {
     if (!dryRun) await rm(sandboxStage, { recursive: true, force: true });
   }
   if (!dryRun) {
-    const { drawioPin } = await import('../packages/drawio/scripts/webapp.mjs');
     await eventually(async () => {
-      const found = await sandboxProblems(sandboxOrigin, webOrigin, drawioPin().version);
+      const found = await sandboxProblems(sandboxOrigin, sandboxAppOrigins);
       if (found.length > 0) throw new Error(`${sandboxOrigin}: ${found.join('; ')}.`);
     });
     console.log(`[ship:web] sandbox: the pages answer, framed only by ${webOrigin}`);

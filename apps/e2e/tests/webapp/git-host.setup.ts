@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { sampleDocx } from '@gitedit/preview/testing';
 import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers';
 
 /** The repository the git tests open (`https://valid.test:<port>/acme/platform.git`). */
@@ -107,12 +108,14 @@ function makeRepository(root: string): void {
   );
   git(work, ['add', '-A']);
   git(work, ['commit', '-q', '-m', 'Explain the pipeline'], '2026-12-02T09:00:00Z');
-  // A Mermaid diagram and a plain draw.io file, which render in the sandbox origin's frames (sandbox.spec.ts).
+  // A Mermaid diagram, a plain draw.io file and a Word document, which render in the sandbox origin's frames
+  // (sandbox.spec.ts).
   writeFileSync(
     join(work, 'docs', 'guides', 'architecture.md'),
     `# Architecture\n\n\`\`\`mermaid\ngraph LR; Build-->Release\n\`\`\`\n\n![Flow](../img/flow.drawio)\n`,
   );
   writeFileSync(join(work, 'docs', 'img', 'flow.drawio'), PLAIN_DRAWIO);
+  writeFileSync(join(work, 'docs', 'img', 'summary.docx'), sampleDocx([{ heading: 'Q3 summary' }, { paragraph: 'Revenue grew 11%.' }]));
   git(work, ['add', '-A']);
   git(work, ['commit', '-q', '-m', 'Draw the architecture'], '2026-12-03T09:00:00Z');
   const bare = join(root, TEST_REPO_PATH);

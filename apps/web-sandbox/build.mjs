@@ -3,7 +3,11 @@
 //
 //   dist/mermaid/            the Mermaid sandbox (@gitedit/render sandboxViteConfig)
 //   dist/office/             the Word and PowerPoint viewer (@gitedit/preview viewerViteConfig, D-40)
-//   dist/drawio/<version>/   the pinned draw.io webapp with our entry page (@gitedit/drawio ensureWebapp)
+//   dist/drawio/             the pinned draw.io webapp with our entry page (@gitedit/drawio ensureWebapp)
+//   dist/sandbox.json        what it was built for (the app origins, draw.io's version); served to nobody (a 404)
+//
+// draw.io is not under its version, as on desktop: a tab of an older web app (one waiting for "Reload to update")
+// keeps working with the deployed one, where a versioned folder would be gone. Its files are revalidated on every use.
 //
 //   GITEDIT_SANDBOX_APP_ORIGINS=https://web.example pnpm --filter @gitedit/web-sandbox build
 //
@@ -11,7 +15,7 @@
 // GITEDIT_SANDBOX_APP_ORIGINS (comma-separated) names the web app that frames them; `pnpm ship:web` sets the channel's
 // web origin, and nginx's frame-ancestors (the image's APP_ORIGINS) must name the same ones. Without it: the local web
 // app (`vite preview` and `pnpm dev:webapp` on 127.0.0.1:5320).
-import { cp, rm } from 'node:fs/promises';
+import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
@@ -21,6 +25,9 @@ import { sandboxViteConfig } from '@gitedit/render/vite.sandbox.config';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
+/** The web app's build target (apps/web/vite.config.ts `build.target`). */
+export const WEB_TARGET = 'es2023';
+
 /** The web app's origin in `vite preview` and `pnpm dev:webapp` (apps/web/vite.config.ts `WEBAPP_PORT`). */
 export const LOCAL_APP_ORIGINS = ['http://127.0.0.1:5320'];
 
@@ -28,8 +35,25 @@ export const LOCAL_APP_ORIGINS = ['http://127.0.0.1:5320'];
 export const SANDBOX_PATHS = {
   mermaid: 'mermaid/index.html',
   office: 'office/index.html',
-  drawio: (version) => `drawio/${version}/`,
+  drawio: 'drawio/',
 };
+
+/** What a build was made for, next to the pages (`dist/sandbox.json`); `pnpm ship:web` checks it before deploying. */
+export const BUILD_INFO = 'sandbox.json';
+
+/**
+ * Whether the page in `dir` (`mermaid`, `office`) has exactly `appOrigins` built in (`__GITEDIT_APP_ORIGINS__`): the
+ * array of those origins in one of its scripts, in any of the quotes the minifier picks (it writes template literals).
+ */
+export async function hasBuiltInOrigins(dir, appOrigins) {
+  const quoted = appOrigins.map((origin, i) => `(["'\`])${origin.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\${i + 1}`);
+  const array = new RegExp(`\\[${quoted.join(',')}\\]`);
+  const assets = resolve(dir, 'assets');
+  for (const name of await readdir(assets)) {
+    if (name.endsWith('.js') && array.test(await readFile(resolve(assets, name), 'utf8'))) return true;
+  }
+  return false;
+}
 
 /**
  * `GITEDIT_SANDBOX_APP_ORIGINS` as a list of origins (`https://host[:port]`, no path), or {@link LOCAL_APP_ORIGINS}
@@ -57,13 +81,18 @@ export function appOriginsFrom(value) {
 /** Builds the three pages into `outDir` (default dist/), accepting only `appOrigins`. */
 export async function buildSandbox({ outDir = resolve(here, 'dist'), appOrigins = LOCAL_APP_ORIGINS, mode = 'production', log = console.log } = {}) {
   await rm(outDir, { recursive: true, force: true });
-  await build(sandboxViteConfig({ outDir: resolve(outDir, 'mermaid'), appOrigins, mode }));
+  // For every browser the web app supports (its own target), not only Electron's Chromium.
+  await build(sandboxViteConfig({ outDir: resolve(outDir, 'mermaid'), appOrigins, mode, target: WEB_TARGET }));
   log('[web-sandbox] Mermaid sandbox ok');
-  await build(viewerViteConfig({ outDir: resolve(outDir, 'office'), appOrigins, mode }));
+  await build(viewerViteConfig({ outDir: resolve(outDir, 'office'), appOrigins, mode, target: WEB_TARGET }));
   log('[web-sandbox] Word and PowerPoint viewer ok');
+  for (const page of ['mermaid', 'office']) {
+    if (!(await hasBuiltInOrigins(resolve(outDir, page), appOrigins))) throw new Error(`[web-sandbox] ${page}: the app origins are not built in.`);
+  }
   const drawio = await ensureWebapp({ log });
   const version = drawioPin().version;
-  await cp(drawio, resolve(outDir, SANDBOX_PATHS.drawio(version)), { recursive: true, filter: (src) => !src.endsWith('.gitedit-manifest.json') });
+  await cp(drawio, resolve(outDir, SANDBOX_PATHS.drawio), { recursive: true, filter: (src) => !src.endsWith('.gitedit-manifest.json') });
+  await writeFile(resolve(outDir, BUILD_INFO), `${JSON.stringify({ appOrigins, drawioVersion: version }, null, 2)}\n`);
   log(`[web-sandbox] draw.io ${version} ok`);
   log(`[web-sandbox] built ${outDir} for ${appOrigins.join(', ')}`);
   return { outDir, appOrigins, drawioVersion: version };

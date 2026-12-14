@@ -8,11 +8,19 @@ never shares the app's origin, storage or Trusted Types. The desktop app serves 
 | --- | --- | --- |
 | `/mermaid/index.html` | the Mermaid sandbox (`@gitedit/render` `sandboxViteConfig`, FR-MD-04) | `buildRenderSandboxCsp`: no network, no frames |
 | `/office/index.html` | the Word and PowerPoint viewer (`@gitedit/preview` `viewerViteConfig`, D-40) | `buildOfficeViewerCsp`: no network, workers or frames |
-| `/drawio/<version>/` | the pinned draw.io webapp with our entry page and shim (`@gitedit/drawio`, FR-DIO-08) | `buildDrawioSandboxCsp`: only its own files, `data:` and `blob:` |
+| `/drawio/` | the pinned draw.io webapp with our entry page and shim (`@gitedit/drawio`, FR-DIO-08); not under its version, so a tab of an older app keeps working after a deploy |  `buildDrawioSandboxCsp`: only its own files, `data:` and `blob:` |
 
 Every page is framed only by the web app (`frame-ancestors`, the image's `APP_ORIGINS`), and the Mermaid sandbox and
-the viewer accept a connection only from the app origins built into them (`GITEDIT_SANDBOX_APP_ORIGINS`). Nothing else
-is served: `/` and every other path are a 404, `/healthz` answers `ok`. The site stores nothing.
+the viewer accept a connection only from the app origins built into them (`GITEDIT_SANDBOX_APP_ORIGINS`; the build
+checks that they are in, and writes them to `dist/sandbox.json`, which `pnpm ship:web` compares and nobody is served).
+The pages send `Cross-Origin-Opener-Policy: same-origin`, so another site that opens one as a window cannot talk to it
+through `window.opener` (draw.io's embed protocol answers its opener). Nothing else is served: `/` and every other path
+are a 404, `/healthz` answers `ok`. The site stores nothing. The pages are built for the web app's browsers (`es2023`),
+not only Electron's Chromium.
+
+Keep the sandbox on another registrable domain than the web app (two generated `*.up.railway.app` names are; two
+subdomains of one custom domain are not): only then do browsers that isolate sites give draw.io its own process, which
+`apps/web/src/sandbox.ts` assumes for desktop Chrome, Edge and Firefox.
 
 ## Commands
 
@@ -34,11 +42,12 @@ app on `127.0.0.1`, so the frames are on another site, as deployed.
 
 ## Files
 
-- `build.mjs`: `buildSandbox()`, `appOriginsFrom()`, `SANDBOX_PATHS` (the paths `apps/web/src/sandbox.ts` frames).
+- `build.mjs`: `buildSandbox()`, `appOriginsFrom()`, `hasBuiltInOrigins()`, `SANDBOX_PATHS` (the paths
+  `apps/web/src/sandbox.ts` frames; a test compares them).
 - `nginx.conf`: the image's config, one location per page with that page's headers (an envsubst template: `PORT`,
   `APP_ORIGINS`).
 - `serve.mjs`: a static server that sends nginx.conf's headers per location, for the Playwright suite.
-- `Dockerfile`: unprivileged nginx with `dist/`.
+- `Dockerfile`, `.dockerignore`: unprivileged nginx with `dist/`.
 - `test/sandbox.test.ts`: the CSPs are the desktop's, framed only by the app; nothing else is served; the server.
 
 ## Layering

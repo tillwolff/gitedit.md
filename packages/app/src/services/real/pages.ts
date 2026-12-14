@@ -388,7 +388,10 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         request.signal ? { signal: request.signal } : undefined,
       );
     },
-    renderMermaid: (request: MermaidRenderRequest) => mermaidHost().render(request),
+    renderMermaid: (request: MermaidRenderRequest) =>
+      ctx.deps.mermaidUrl === null
+        ? Promise.reject(new GitEditError('UNSUPPORTED', 'Mermaid diagrams cannot be shown here: this build has no diagram sandbox.'))
+        : mermaidHost().render(request),
     // Files that changed in this window (a saved diagram, FR-DIO-05; a change on disk, FR-REPO-09) and assets at a
     // revision that moved carry a cache-busting token, so <img> shows the new version.
     assetUrl(path, rev) {

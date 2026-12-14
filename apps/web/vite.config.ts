@@ -42,7 +42,7 @@ function previewLikeNginxPlugin(): Plugin {
       // The relay the build was made for, as the image fills it in from its environment (Dockerfile).
       const relayOrigin = new URL(process.env['VITE_RELAY_URL'] || PREVIEW_DEFAULT_RELAY_URL).origin;
       // And the sandbox origin it was built for (src/sandbox.ts), 'none' without one, as the Dockerfile's default.
-      const sandboxOrigin = process.env['VITE_SANDBOX_ORIGIN'] || "'none'";
+      const sandboxOrigin = previewSandboxOrigin(process.env['VITE_SANDBOX_ORIGIN']);
       const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'), { RELAY_ORIGIN: relayOrigin, SANDBOX_ORIGIN: sandboxOrigin });
       server.middlewares.use((request, response, next) => {
         for (const [name, value] of headers) response.setHeader(name, value);
@@ -174,6 +174,20 @@ export function assertNoTestOnlyEnv(env: Readonly<Record<string, string | undefi
   if (!env['VITE_CHANNEL']) return;
   const set = TEST_ONLY_ENV.filter((name) => env[name]);
   if (set.length > 0) throw new Error(`[web] ${set.join(' and ')} must not be set in a ${env['VITE_CHANNEL']} build: unset ${set.length > 1 ? 'them' : 'it'}.`);
+  // A deployed build frames its channel's sandbox origin (src/sandbox.ts): without it Mermaid, the Office viewer and
+  // draw.io are missing, with anything but an origin the app would silently have none.
+  if (previewSandboxOrigin(env['VITE_SANDBOX_ORIGIN']) === "'none'")
+    throw new Error(`[web] a ${env['VITE_CHANNEL']} build needs VITE_SANDBOX_ORIGIN, the sandbox origin (https://host, nothing after it).`);
+}
+
+/**
+ * The frame-src `vite preview` sends for `VITE_SANDBOX_ORIGIN`: the origin when it is one (as src/sandbox.ts takes it),
+ * otherwise `'none'` (the Dockerfile's default), so the preview's CSP never names a sandbox the app does not use.
+ */
+export function previewSandboxOrigin(value: string | undefined): string {
+  if (!value || !URL.canParse(value)) return "'none'";
+  const url = new URL(value);
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value ? value : "'none'";
 }
 
 const config = (command: 'build' | 'serve'): UserConfig => ({

@@ -13,8 +13,9 @@ export interface WarmDiagramEditorHandlers {
 /**
  * Boots the draw.io editor on the first hover or focus of an "Edit diagram" action (IMPLEMENTATION 3.9 "Start-up",
  * D-30), so the click that follows finds it booting or ready. This is the preload where the editor's frame shares the
- * page's main thread (`diagrams.editorIsolated` is `false`: dev:web, the web): booting it on idle there blocked typing
- * for 1.2–1.8 s. Where the frame has a process of its own (desktop), {@link DiagramEditorPreload} boots it on idle and
+ * page's main thread (`diagrams.editorIsolated` is `false`: dev:web, Safari and phones on the web): booting it on idle
+ * there blocked typing for 1.2–1.8 s. Where the frame has a process of its own (desktop, and the web app's sandbox
+ * origin in desktop Chrome, Edge and Firefox), {@link DiagramEditorPreload} boots it on idle and
  * these handlers do nothing. See {@link warmDiagramEditorOnIntent} for the conditions.
  */
 export function useWarmDiagramEditor(): WarmDiagramEditorHandlers {

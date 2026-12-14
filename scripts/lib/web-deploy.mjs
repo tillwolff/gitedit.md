@@ -112,17 +112,21 @@ export function webHeaderProblems(headers, relayOrigin, sandboxOrigin) {
   return problems;
 }
 
+/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder). */
+export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html'];
+
 /**
  * The sandbox origin's smoke test (apps/web-sandbox): `/healthz` answers, each page is served with frame-ancestors
- * naming the web app (`webOrigin`, the service's APP_ORIGINS) and no other site, and the origin serves nothing else.
- * `drawioVersion` is the draw.io the app was built for. Returns the problems found.
+ * naming exactly the web app's origins (`appOrigins`, the service's APP_ORIGINS), and the origin serves nothing else.
+ * Returns the problems found.
  */
-export async function sandboxProblems(sandboxOrigin, webOrigin, drawioVersion, fetchImpl = fetch) {
+export async function sandboxProblems(sandboxOrigin, appOrigins, fetchImpl = fetch) {
   const problems = [];
   const health = await fetchImpl(`${sandboxOrigin}/healthz`);
   const text = await health.text();
   if (!health.ok || text !== 'ok') problems.push(`/healthz answered ${health.status} "${text.slice(0, 80)}" instead of "ok"`);
-  for (const path of ['/mermaid/index.html', '/office/index.html', `/drawio/${drawioVersion}/gitedit.html`]) {
+  const expected = [...appOrigins].sort().join(' ');
+  for (const path of SANDBOX_PAGES) {
     const response = await fetchImpl(sandboxOrigin + path);
     await response.body?.cancel();
     if (!response.ok) {
@@ -130,9 +134,10 @@ export async function sandboxProblems(sandboxOrigin, webOrigin, drawioVersion, f
       continue;
     }
     const ancestors = cspSources(response.headers.get('content-security-policy') ?? '', 'frame-ancestors');
-    if (!ancestors.includes(webOrigin))
-      problems.push(`${path} may not be framed by the web app ${webOrigin} (frame-ancestors "${ancestors.join(' ')}": the sandbox service's APP_ORIGINS)`);
-    if (ancestors.some((a) => a === '*' || a === 'https:' || a === 'http:')) problems.push(`${path} may be framed by any site`);
+    if ([...ancestors].sort().join(' ') !== expected)
+      problems.push(
+        `${path} may be framed by "${ancestors.join(' ')}", not exactly by the web app (${appOrigins.join(' ')}): the sandbox service's APP_ORIGINS`,
+      );
   }
   const root = await fetchImpl(`${sandboxOrigin}/`);
   await root.body?.cancel();

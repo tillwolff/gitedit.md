@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import { watchProblems } from './problems';
 
 /**
- * The web app's sandbox origin (D-60; apps/web-sandbox): Mermaid renders in the sandbox's frame and a plain draw.io
- * file in draw.io's hidden render frame, both on another site than the app (`localhost` here, the app is on
+ * The web app's sandbox origin (D-60; apps/web-sandbox): Mermaid renders in the sandbox's frame, a plain draw.io file
+ * in draw.io's hidden render frame and a Word document in the viewer's frame, both on another site than the app (`localhost` here, the app is on
  * `127.0.0.1`), under the app's enforced CSP, whose frame-src allows that origin only. The sandbox lets only the app
  * frame its pages (`webapp.config.ts` builds and serves it).
  */
@@ -11,7 +11,7 @@ import { watchProblems } from './problems';
 const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/acme/platform.git`;
 const SANDBOX = `http://localhost:${process.env['GITEDIT_WEBAPP_SANDBOX_PORT']}`;
 
-test('Mermaid and draw.io render in frames of the sandbox origin', async ({ page, baseURL }) => {
+test('Mermaid, draw.io and a Word document render in frames of the sandbox origin', async ({ page, baseURL }) => {
   const problems = watchProblems(page);
   await page.goto('/');
   await page.getByRole('button', { name: /Open repository/ }).click();
@@ -31,11 +31,17 @@ test('Mermaid and draw.io render in frames of the sandbox origin', async ({ page
   const frames = page.frames().map((f) => f.url());
   expect(frames).toContain(`${SANDBOX}/mermaid/index.html`);
   expect(frames.some((url) => url.startsWith(`${SANDBOX}/drawio/`))).toBe(true);
+
+  // A Word document in the viewer (D-40) on the same origin.
+  await page.goto(`/#/file?path=${encodeURIComponent('docs/img/summary.docx')}`);
+  const viewer = page.locator('[data-testid="file-office"] iframe');
+  await expect(viewer).toHaveAttribute('src', `${SANDBOX}/office/index.html`);
+  await expect(page.frameLocator('[data-testid="file-office"] iframe').getByText('Q3 summary')).toBeVisible({ timeout: 30_000 });
   problems.check();
 
   // Only the app may frame the sandbox's pages; the app frames nothing else.
   const mermaid = await page.request.get(`${SANDBOX}/mermaid/index.html`);
-  expect(mermaid.headers()['content-security-policy']).toMatch(new RegExp(`frame-ancestors ${baseURL}$`));
+  expect(mermaid.headers()['content-security-policy']?.endsWith(`; frame-ancestors ${baseURL}`)).toBe(true);
   const app = await page.request.get('/');
   expect(app.headers()['content-security-policy']).toContain(`; frame-src ${SANDBOX};`);
 });

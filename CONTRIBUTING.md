@@ -124,11 +124,12 @@ text, rpc ──► platform                                     platform ──
 platform-node ──► platform, text, node:*                   platform-electron ──► platform, rpc, git (types), electron
 platform-web ──► platform                                  (browser APIs only: OPFS, IndexedDB, Web Locks, BroadcastChannel)
 apps/web ─────────────────► everything but node:* and electron (the repo worker in src/repo/ is its host)
+apps/web-sandbox ─────────► render, preview, drawio (their sandbox pages, built by Node scripts; nothing imports it)
 ```
 
 - Only `ui`, `app`, `editor` and the `./dom`/`./codemirror` entries touch the DOM.
-- Only `platform-node`, `platform-electron`, `apps/desktop` and `apps/relay` (a server) touch `node:*`; only the first
-  three touch `electron`.
+- Only `platform-node`, `platform-electron`, `apps/desktop` and `apps/relay` (a server) touch `node:*` at run time
+  (build and serve scripts such as `apps/web-sandbox`'s are Node too); only the first three touch `electron`.
 - Domain packages never import `react`, `@gitedit/app` or `@gitedit/ui`.
 - No import cycles (`import/no-cycle` is an error). `pnpm lint` enforces the import rules above.
 - Workers: domain work runs in the workspace worker (`workspace`, `search`, `git` calls), the markdown worker

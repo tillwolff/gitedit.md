@@ -1,5 +1,3 @@
-import { DRAWIO_VERSION } from '@gitedit/drawio';
-
 /**
  * The web app's sandbox origin (D-60; apps/web-sandbox): the Mermaid sandbox, the Word and PowerPoint viewer (D-40) and
  * the bundled draw.io webapp, each in a cross-origin frame as on desktop (`gitedit-render://`, `gitedit-drawio://`), so
@@ -8,8 +6,8 @@ import { DRAWIO_VERSION } from '@gitedit/drawio';
  * `frame-src` has `${SANDBOX_ORIGIN}`, which the image fills in at start (Dockerfile). The sandbox in turn accepts only
  * the app's origin (it is built in, and its own `frame-ancestors`).
  *
- * Without one (a build that names none, `pnpm dev:webapp`), Word and PowerPoint files show their simple views and
- * diagrams cannot be edited; Mermaid diagrams do not render.
+ * Without one (a build that names none, `pnpm dev:webapp`), Word and PowerPoint files show their simple views, diagrams
+ * cannot be edited and Mermaid diagrams say that they cannot be shown.
  */
 export const SANDBOX_ORIGIN: string | null = sandboxOrigin(import.meta.env.VITE_SANDBOX_ORIGIN as string | undefined);
 
@@ -24,23 +22,34 @@ export function sandboxOrigin(value: string | undefined): string | null {
   }
 }
 
-/** What the sandbox gives `composeRealServices` (`RealServicesDeps`): the pages' URLs, or the shell's fallbacks. */
+/** The pages on the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; a test there compares them). */
+export const SANDBOX_PAGES = { mermaid: 'mermaid/index.html', office: 'office/index.html', drawio: 'drawio/' } as const;
+
+/**
+ * Whether this browser gives a frame from another site its own process, so draw.io may boot on idle without stalling
+ * the page (D-30): desktop Chrome, Edge and Firefox do; Safari (every iOS browser is Safari underneath) and phones do
+ * not. Only while the sandbox is on another site than the app: another registrable domain (two `*.up.railway.app`
+ * names are, as `up.railway.app` is a public suffix; two subdomains of one custom domain are not).
+ */
+export function isolatesCrossSiteFrames(userAgent: string): boolean {
+  return /\b(Chrome|Chromium|Firefox)\//.test(userAgent) && !/Android|Mobile|CriOS|FxiOS/.test(userAgent);
+}
+
+/** What the sandbox gives `composeRealServices` (`RealServicesDeps`): the pages' URLs, or none. */
 export interface SandboxDeps {
-  readonly mermaidUrl?: string;
+  readonly mermaidUrl: string | null;
   readonly officeViewerUrl: string | null;
   readonly drawioBase?: string;
   readonly drawioIsolated?: boolean;
 }
 
-/** The pages on `origin` (apps/web-sandbox `SANDBOX_PATHS`), or none without a sandbox. */
-export function sandboxDeps(origin: string | null, drawioVersion: string = DRAWIO_VERSION): SandboxDeps {
-  if (origin === null) return { officeViewerUrl: null };
+/** The pages on `origin`, or none without a sandbox. */
+export function sandboxDeps(origin: string | null, userAgent: string): SandboxDeps {
+  if (origin === null) return { mermaidUrl: null, officeViewerUrl: null };
   return {
-    mermaidUrl: `${origin}/mermaid/index.html`,
-    officeViewerUrl: `${origin}/office/index.html`,
-    drawioBase: `${origin}/drawio/${drawioVersion}/`,
-    // Another site than the app's (its own generated domain): the browser gives the draw.io frames their own process,
-    // so the editor may boot on idle (D-30), as on desktop.
-    drawioIsolated: true,
+    mermaidUrl: `${origin}/${SANDBOX_PAGES.mermaid}`,
+    officeViewerUrl: `${origin}/${SANDBOX_PAGES.office}`,
+    drawioBase: `${origin}/${SANDBOX_PAGES.drawio}`,
+    drawioIsolated: isolatesCrossSiteFrames(userAgent),
   };
 }

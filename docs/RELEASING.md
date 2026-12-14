@@ -211,7 +211,8 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
   Railway, to the relay's `origins` in `RELAYS` and to the sandbox's `origins` in `SANDBOXES` in `.railway/railway.ts`
   (the sandbox's pages are built to accept those origins too, so ship the web app again), then set `WEB_APP_URL` and
-  `WEB_DEMO_URL` so the website links to it.
+  `WEB_DEMO_URL` so the website links to it. A custom domain for the sandbox must be on another registrable domain
+  than the web app's (not `sandbox.gitedit.md` next to `app.gitedit.md`), or draw.io shares the app's process.
 - **The web app knows its relay** twice: built with `VITE_RELAY_URL`, and its CSP's `connect-src` reads the web
   service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` when it creates the
   relay's domain). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it

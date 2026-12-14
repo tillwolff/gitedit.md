@@ -63,6 +63,14 @@ async function openRepo(files: Record<string, string | Uint8Array> = FILES) {
   return { h, r };
 }
 
+describe('Mermaid without a sandbox (the web app without its sandbox origin, D-60)', () => {
+  it('says so at once instead of waiting for a frame that never loads', async () => {
+    current = await createHarness(FILES, { deps: { mermaidUrl: null } });
+    const rendering = current.services.pages.renderMermaid({ source: 'graph TD; A-->B', theme: 'light', startLine: 1, cacheKey: 'k' });
+    await expect(rendering).rejects.toMatchObject({ code: 'UNSUPPORTED', message: expect.stringMatching(/no diagram sandbox/) });
+  });
+});
+
 describe('repositories (FR-REPO-01..07)', () => {
   it('opens a configured repository: tree, current repository, recent list, window', async () => {
     const { h, r } = await openRepo();

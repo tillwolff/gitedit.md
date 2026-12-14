@@ -10,7 +10,8 @@ const PRELOAD_DELAY_MS = 1500;
  * Boots the draw.io editor in the background (IMPLEMENTATION 3.9 "Start-up", D-30), so the first "Edit diagram" does
  * not wait 2–3 s for it. Mounted once next to the overlays; renders nothing.
  *
- * - Only where the editor's frame runs in a process of its own (`diagrams.editorIsolated`: the desktop), with the user
+ * - Only where the editor's frame runs in a process of its own (`diagrams.editorIsolated`: the desktop, and the web app's
+ *   sandbox origin where the browser isolates sites), with the user
  *   setting `diagramEditorPreload` on, a bundled editor, an open repository whose tree has loaded (titles included)
  *   and has diagram files, and then only once the main thread is idle. A frame on the app's own origin (dev:web) boots
  *   on the page's main thread and held typing for 1.2–1.8 s: there the editor warms up on the first hover or focus of

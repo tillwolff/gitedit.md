@@ -1356,8 +1356,9 @@ export interface DiagramService {
   readonly editorBase: string | null;
   /**
    * Whether the editor's frame runs in a process of its own (desktop: its own site on the `gitedit-drawio://` scheme,
-   * and Chromium's site isolation), so booting it in the background never holds up the page. `false` where it shares
-   * the app's main thread (dev:web serves draw.io on the app's origin): there the editor warms up on the first hover or
+   * and Chromium's site isolation; the web app: its sandbox origin in a browser that isolates sites), so booting it in
+   * the background never holds up the page. `false` where it shares the app's main thread (dev:web serves draw.io on
+   * the app's origin; Safari and phones): there the editor warms up on the first hover or
    * focus of an "Edit diagram" action instead of on idle (IMPLEMENTATION 3.9 "Start-up", D-30). Always `false` without
    * `editorBase`.
    */
