@@ -5,8 +5,12 @@
  *
  * It holds no user data: repositories and settings live in the origin's storage (OPFS, IndexedDB), never in these
  * caches, and deleting a cache only means the next visit downloads the app again.
+ *
+ * A new version installs next to the running one and waits until every tab of the old one is closed, unless the page
+ * asks it to take over (`skip-waiting`, the app's "Reload to update", `register-sw.ts`). It never skips waiting on its
+ * own, so a tab never loads half its files from one version and half from the other.
  */
-import { cacheName, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
+import { cacheName, isSkipWaiting, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
 
 /** Replaced at build time (vite.config.ts): the paths to cache at install and a hash of them and `index.html`. */
 declare const __GITEDIT_PRECACHE__: readonly string[];
@@ -20,11 +24,17 @@ interface FetchEventLike extends ExtendableEventLike {
   readonly request: Request;
   respondWith(r: Promise<Response>): void;
 }
+interface ExtendableMessageEventLike extends ExtendableEventLike {
+  readonly data: unknown;
+  readonly origin: string;
+}
 interface ServiceWorkerScopeLike {
   readonly location: { readonly origin: string };
   readonly clients: { claim(): Promise<void> };
+  skipWaiting(): Promise<void>;
   addEventListener(type: 'install' | 'activate', l: (e: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', l: (e: FetchEventLike) => void): void;
+  addEventListener(type: 'message', l: (e: ExtendableMessageEventLike) => void): void;
 }
 
 const scope = globalThis as unknown as ServiceWorkerScopeLike;
@@ -67,6 +77,11 @@ async function cacheFirst(request: Request): Promise<Response> {
   if (response.status === 200 && response.type === 'basic') void cache.put(request, response.clone()).catch(() => {});
   return response;
 }
+
+// "Reload to update": the page asks this waiting version to take over (only pages of this origin can post here).
+scope.addEventListener('message', (e) => {
+  if (isSkipWaiting(e.data)) e.waitUntil(scope.skipWaiting());
+});
 
 scope.addEventListener('fetch', (e) => {
   const plan = planFetch(e.request, scope.location.origin, PRECACHE);

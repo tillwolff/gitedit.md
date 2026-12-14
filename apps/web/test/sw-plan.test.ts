@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, planFetch, staleCaches } from '../src/sw-plan';
+import { cacheName, isSkipWaiting, planFetch, staleCaches } from '../src/sw-plan';
+import { SKIP_WAITING } from '../src/web-shell';
 
 const ORIGIN = 'https://app.gitedit.md';
 const PRECACHE = new Set(['/index.html', '/manifest.webmanifest', '/assets/index-abc.js']);
@@ -31,5 +32,13 @@ describe('staleCaches', () => {
   it('deletes only the web app caches of other versions', () => {
     const current = cacheName('v2');
     expect(staleCaches([cacheName('v1'), current, 'other-cache', cacheName('v0')], current)).toEqual([cacheName('v1'), cacheName('v0')]);
+  });
+});
+
+describe('isSkipWaiting ("Reload to update")', () => {
+  it('takes only the page shell’s message', () => {
+    expect(isSkipWaiting(SKIP_WAITING)).toBe(true);
+    expect(isSkipWaiting({ type: 'skip-waiting' })).toBe(true);
+    for (const other of [null, undefined, 'skip-waiting', {}, { type: 'other' }, []]) expect(isSkipWaiting(other)).toBe(false);
   });
 });

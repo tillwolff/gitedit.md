@@ -1,0 +1,145 @@
+/* The web app's own pieces (WebEditor, WebDesktopInvite, WebSettingsAI boards). */
+
+.ge-invite-anchor {
+  display: inline-flex;
+}
+
+.ge-invite-pop {
+  width: 360px;
+  box-sizing: border-box;
+}
+
+.ge-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 240px;
+  box-sizing: border-box;
+  padding: 18px;
+  outline: none;
+  color: var(--ge-ink);
+}
+.ge-invite__chip {
+  align-self: flex-start;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-6);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+}
+.ge-invite__text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-grow: 1;
+}
+.ge-invite__title {
+  margin: 0;
+  font-size: var(--ge-fs-150);
+  line-height: 1.3;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-invite__body {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-invite__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Settings > AI on the web (WebSettingsAI). */
+.ge-web-ai__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-14);
+  overflow: hidden;
+}
+.ge-web-ai__item {
+  display: flex;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.ge-web-ai__item + .ge-web-ai__item {
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-web-ai__icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-9);
+  color: var(--ge-text-strong);
+}
+.ge-web-ai__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ge-web-ai__name {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-web-ai__what {
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-ai__actions {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* "A new version of GitEdit.md is ready" (WebEditorUpdate). */
+.ge-web-update {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: 50;
+  width: 380px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  box-shadow: var(--ge-shadow-menu);
+}
+.ge-web-update__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ge-web-update__title {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-web-update__body {
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-update__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

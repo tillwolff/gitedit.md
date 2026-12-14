@@ -1,0 +1,122 @@
+/* The pages shown instead of the app (WebUnsupportedBrowser, WebUnsupported boards). */
+.ge-unsupported {
+  min-height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: var(--ge-font-sans);
+}
+.ge-unsupported__header {
+  height: 64px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 32px;
+}
+.ge-unsupported__main {
+  flex-grow: 1;
+  display: flex;
+  justify-content: center;
+  padding: 160px 24px 48px;
+}
+.ge-unsupported__card {
+  width: 560px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ge-unsupported__title {
+  margin: 0;
+  font-size: 44px;
+  line-height: 1.05;
+  font-weight: var(--ge-weight-bold);
+  letter-spacing: -0.04em;
+}
+.ge-unsupported__lead {
+  margin: 0;
+  font-size: var(--ge-fs-170);
+  line-height: 1.6;
+  color: var(--ge-text-secondary);
+}
+.ge-unsupported__actions {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ge-unsupported__primary,
+.ge-unsupported__secondary {
+  height: 44px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  border-radius: var(--ge-radius-10);
+  font-family: inherit;
+  font-size: var(--ge-fs-145);
+  text-decoration: none;
+  cursor: pointer;
+}
+.ge-unsupported__primary {
+  border: 0;
+  background: var(--ge-ink);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-on-ink);
+}
+.ge-unsupported__primary:hover {
+  background: var(--ge-ink-hover);
+}
+.ge-unsupported__secondary {
+  border: 1px solid var(--ge-border-strong);
+  background: var(--ge-paper);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-unsupported__secondary:hover {
+  background: var(--ge-surface-hover);
+}
+
+.ge-unsupported--phone {
+  padding: 24px 24px 32px;
+}
+.ge-unsupported__phone-main {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+}
+.ge-unsupported__icon {
+  width: 48px;
+  height: 48px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-12);
+  color: var(--ge-text-strong);
+}
+.ge-unsupported__title--phone {
+  font-size: 32px;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.ge-unsupported__lead--phone {
+  font-size: var(--ge-fs-160);
+  line-height: 1.55;
+}
+.ge-unsupported__stack {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ge-unsupported__stack > * {
+  height: 48px;
+  font-size: var(--ge-fs-150);
+}

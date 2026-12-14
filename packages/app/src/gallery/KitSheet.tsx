@@ -1266,6 +1266,23 @@ function Feedback({ theme }: { readonly theme: string }) {
           <Banner variant="danger" title="Push failed.">
             The remote rejected the push because it has newer commits. Pull first, then push again.
           </Banner>
+          <Banner
+            variant="neutral"
+            icon="flask"
+            title="Demo repository."
+            actions={
+              <>
+                <Button size={30} variant="ghost" hint="Press to put the demo back the way it started">
+                  Start over
+                </Button>
+                <Button size={30} hint="Press to leave the demo and open a repository of your own">
+                  Open your own repository
+                </Button>
+              </>
+            }
+          >
+            Edit, commit, branch and merge as you like. It lives only in this browser and has nowhere to push.
+          </Banner>
         </div>
       </Row>
       <Row label="callouts">

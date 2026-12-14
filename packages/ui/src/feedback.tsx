@@ -87,9 +87,10 @@ export interface BannerProps {
   /**
    * `warning` (Source "changed on disk"): 48 h, `#FFF8C5`, bottom border `#EAC54F`, alert-circle 17 `#9A6700`,
    * `role="alert"`. `inverse` (History time travel): 52 h, `#0A0A0A`, white 13px, secondary `#BDBDBD`, `role="status"`.
-   * `danger` (not designed: errors that block the screen): the warning layout in the error red family.
+   * `danger` (not designed: errors that block the screen): the warning layout in the error red family. `neutral` (the
+   * web app's demo repository, WebEditorDemo): the warning layout in grey, `role="status"`.
    */
-  readonly variant?: 'warning' | 'inverse' | 'danger';
+  readonly variant?: 'warning' | 'inverse' | 'danger' | 'neutral';
   readonly icon?: IconName;
   /** Bold lead ("deploy.md changed on disk."). */
   readonly title?: ReactNode;
@@ -103,7 +104,7 @@ export interface BannerProps {
 export function Banner({ variant = 'warning', icon, title, children, actions, role }: BannerProps) {
   const defaultIcon: IconName = variant === 'inverse' ? 'history' : 'alert-circle';
   return (
-    <div role={role ?? (variant === 'inverse' ? 'status' : 'alert')} className={`ge-banner-bar ge-banner-bar--${variant}`}>
+    <div role={role ?? (variant === 'inverse' || variant === 'neutral' ? 'status' : 'alert')} className={`ge-banner-bar ge-banner-bar--${variant}`}>
       <Icon name={icon ?? defaultIcon} size={17} strokeWidth={1.9} className="ge-banner-bar__icon" />
       <span className="ge-banner-bar__message">
         {title !== undefined ? <strong className="ge-banner-bar__title">{title}</strong> : null}

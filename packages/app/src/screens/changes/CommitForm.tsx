@@ -10,6 +10,7 @@ import { operationNoun } from '../merge/model';
 import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
 import { useProblemsPanelStore } from '../../checks/panel/store';
+import { DesktopInviteTrigger } from '../../web/DesktopInvite';
 import '../../ai/ai.css';
 
 /**
@@ -53,6 +54,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   // Suggest (FR-AI-31, AiCommitSuggest board): AI writes the message from the changes about to be committed; shown
   // while the chat may read this repository and is ready (provider and key set).
   const availability = useObservable(services.ai.availability);
+  const isWeb = services.app.info.shell === 'web';
   const [suggesting, setSuggesting] = useState(false);
   const [suggestFailure, setSuggestFailure] = useState<string | null>(null);
   const suggestAbort = useRef<AbortController | null>(null);
@@ -177,6 +179,22 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
               onPress={suggest}
               data-testid="commit-suggest"
             />
+          ) : isWeb && (staged > 0 || unstaged > 0) && !running ? (
+            // The web app has no AI: "Suggest" shows where suggested messages are (WebDesktopInvite `commit`).
+            <DesktopInviteTrigger feature="commit">
+              {(open) => (
+                <Button
+                  size={24}
+                  icon="chat"
+                  iconSize={12}
+                  className="ge-chg-commit__suggest"
+                  hint="Press to see where AI suggests commit messages"
+                  onPress={open}
+                >
+                  Suggest
+                </Button>
+              )}
+            </DesktopInviteTrigger>
           ) : canSuggest ? (
             <Button
               size={24}

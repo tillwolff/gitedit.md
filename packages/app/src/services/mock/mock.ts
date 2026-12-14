@@ -56,6 +56,7 @@ import type {
   GitHubAccountState,
   GitProgramView,
   UpdateView,
+  WebShellService,
   GitStateView,
   Invalidation,
   LastChange,
@@ -145,6 +146,11 @@ import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type Mo
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
 export interface MockOptions {
+  /**
+   * Run as the web app (apps/web; dev:web `?web=1`, `&web-demo=1`, `&web-update=1`): `info.shell` is `web`, the web's
+   * capabilities, no git program and no app updates (Settings hides them), and `app.web` is this.
+   */
+  readonly web?: WebShellService;
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
   readonly latencyMs?: number;
   /** Start with `acme/platform` open (skips Welcome). */
@@ -2013,16 +2019,18 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         name: 'GitEdit.md',
         version: '0.1.0-mock',
         os: mockOs,
-        shell: 'mock',
-        capabilities: {
-          nativeFolderDialog: true,
-          clone: true,
-          revealInFileManager: true,
-          multipleWindows: false,
-          gitHooks: true,
-          hostPaths: true,
-          trash: true,
-        },
+        shell: options.web ? 'web' : 'mock',
+        capabilities: options.web
+          ? { nativeFolderDialog: false, clone: true, revealInFileManager: false, multipleWindows: false, gitHooks: false, hostPaths: false, trash: false }
+          : {
+              nativeFolderDialog: true,
+              clone: true,
+              revealInFileManager: true,
+              multipleWindows: false,
+              gitHooks: true,
+              hostPaths: true,
+              trash: true,
+            },
         now,
       },
       theme,
@@ -3634,6 +3642,11 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   current.subscribe(() => mockChecks.repositoryChanged());
   if (options.seedProblems) mockChecks.seed();
   ai.attach(services);
+  if (options.web) {
+    // The web app has no git program to choose and no installed copy to update; it has the demo and its own updates.
+    const { gitProgram: _git, updates: _updates, ...app } = services.app;
+    return { ...services, app: { ...app, web: options.web } };
+  }
   return services;
 }
 
