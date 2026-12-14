@@ -7,7 +7,7 @@
  * - Any other path runs the real services (`real-services.ts`) over the tab's repo worker (`repo/`: repositories in
  *   OPFS, app data in IndexedDB, git over the encrypted relay; the web plan's phase 2, D-60) and starts at the web
  *   start page (WebStart): open a public repository by its address, then read it, offline too. Repositories are
- *   read-only until the web app writes (phase 3).
+ *   read-only until the web app writes (phase 3). A reload reopens the tab's repository where it was (`reopen.ts`).
  *
  * Production builds register the service worker (`register-sw.ts`), so the app opens offline after one visit.
  *
@@ -19,12 +19,13 @@
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App, formatLocation } from '@gitedit/app';
+import { App, formatLocation, navigate, parseLocation, REPOSITORY_SCREENS } from '@gitedit/app';
 import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
 import { ensurePersistentStorage } from '@gitedit/platform-web';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
+import { keepRepositoryAcrossReloads } from './reopen';
 import { startRepoWorker } from './repo/client';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
@@ -89,6 +90,18 @@ function startApp(): void {
     if (!r) return;
     queueMicrotask(() => offAsk());
     void ensurePersistentStorage();
+  });
+  // A reload (or "Reload to update") reopens the tab's repository and returns to its screen.
+  const loadedHash = location.hash;
+  void keepRepositoryAcrossReloads({
+    storage: globalThis.sessionStorage ?? null,
+    repositories: real.services.repositories,
+    hash: loadedHash,
+    isRepositoryScreen: (hash) => REPOSITORY_SCREENS.has(parseLocation(hash).route.screen),
+    restore: (hash) => {
+      const loc = parseLocation(hash);
+      navigate(loc.route, { overlay: loc.overlay, overlayParams: { ...loc.overlayParams }, replace: true });
+    },
   });
   // Repository images: the service worker asks this page for them (`repo-assets.ts`).
   if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);

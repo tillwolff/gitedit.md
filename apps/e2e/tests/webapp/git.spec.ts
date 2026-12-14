@@ -48,6 +48,10 @@ test('opens a public repository without signing in, then reads it offline', asyn
   const image = page.getByRole('img', { name: 'Pipeline' });
   await expect(image).toBeVisible();
   expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(120);
+  // A reload (as "Reload to update" does) reopens the repository on the same page.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible();
 
   // Offline: the app, the repository, its pages and its history are all in the browser.
   await page.evaluate(async () => {
