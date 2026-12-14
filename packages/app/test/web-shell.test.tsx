@@ -20,7 +20,7 @@ import { RELEASE_NOTES_URL, WebUpdatePrompt } from '../src/web/UpdatePrompt';
  */
 let services: MockAppServices | null = null;
 
-beforeEach(() => useAgentInviteStore.setState({ open: false }));
+beforeEach(() => useAgentInviteStore.setState({ open: false, anchor: null }));
 afterEach(() => {
   cleanup();
   services?.dispose();
@@ -98,6 +98,43 @@ describe('the agent on the web (WebDesktopInvite ai)', () => {
       keys.dispose();
     }
   });
+
+  it('Ctrl L does nothing where the button cannot be seen: without it, or behind a modal overlay', async () => {
+    const keys = installKeyboardShortcuts(window, 'linux', commands);
+    function Shortcut() {
+      useAgentCommand();
+      return null;
+    }
+    const ctrlL = () => act(() => void fireEvent.keyDown(document.body, { key: 'l', code: 'KeyL', ctrlKey: true }));
+    try {
+      // Regression: in the diagram editor (the shell behind it inert) Ctrl L opened the invitation under the editor.
+      mount(
+        <>
+          <Shortcut />
+          <div inert>
+            <AgentHeaderButton />
+          </div>
+        </>,
+      );
+      await ctrlL();
+      expect(useAgentInviteStore.getState().open).toBe(false);
+      cleanup();
+      services?.dispose();
+      mount(<Shortcut />);
+      await ctrlL();
+      expect(useAgentInviteStore.getState().open).toBe(false);
+    } finally {
+      keys.dispose();
+    }
+  });
+
+  it('closes when the button goes away, so it does not come back on the next page', async () => {
+    mount(<AgentHeaderButton />);
+    await userEvent.click(screen.getByTestId('agent-button'));
+    expect(useAgentInviteStore.getState().open).toBe(true);
+    cleanup();
+    expect(useAgentInviteStore.getState()).toMatchObject({ open: false, anchor: null });
+  });
 });
 
 describe('Suggest on the web (WebDesktopInvite commit)', () => {
@@ -169,6 +206,12 @@ describe('Reload to update (WebEditorUpdate)', () => {
     expect(web.reloadToUpdate).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByTestId('web-update')).toBeNull();
+  });
+
+  it('in the demo says that reloading starts it over', () => {
+    const web = webShell({ demo: true, updateReady: true });
+    mount(<WebUpdatePrompt />, web);
+    expect(screen.getByTestId('web-update').textContent).toContain('The demo starts over when it reloads');
   });
 
   it('the desktop shell has none', async () => {

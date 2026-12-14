@@ -1,11 +1,11 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { IconButton } from '@gitedit/ui';
 import { useObservable, useServices } from '../services/context';
 import type { AiAvailability } from '../services/types';
 import { useCommand } from '../shell/CommandLayer';
 import { formatChord } from '../shell/commands';
 import { DesktopInvitePopover } from '../web/DesktopInvite';
-import { useAgentInviteStore } from '../web/invites';
+import { agentInviteReachable, useAgentInviteStore } from '../web/invites';
 import { toggleChat, useAiUiStore } from './store';
 
 /**
@@ -50,7 +50,13 @@ function WebAgentButton() {
   const anchor = useRef<HTMLSpanElement>(null);
   const open = useAgentInviteStore((s) => s.open);
   const setOpen = useAgentInviteStore((s) => s.setOpen);
+  const setAnchor = useAgentInviteStore((s) => s.setAnchor);
   const chord = formatChord(services.app.info.os, 'Mod+L');
+  // Ctrl L opens the invitation only while this button is there; leaving the page closes it.
+  useEffect(() => {
+    setAnchor(anchor.current);
+    return () => setAnchor(null);
+  }, [setAnchor]);
   return (
     <>
       <span ref={anchor} className="ge-invite-anchor">
@@ -58,8 +64,8 @@ function WebAgentButton() {
           icon="chat"
           label="Agent"
           hint={`Press to see where the agent is (${chord})`}
-          pressed={open}
-          aria-pressed={open}
+          aria-haspopup="dialog"
+          aria-expanded={open}
           data-testid="agent-button"
           onPress={() => setOpen(!open)}
         />
@@ -81,7 +87,7 @@ export function useAgentCommand(): void {
     title: 'Agent',
     keys: ['Mod+L'],
     inEditable: true,
-    enabled: () => services.app.info.shell === 'web' || agentShown(services.ai.availability.get()),
+    enabled: () => (services.app.info.shell === 'web' ? agentInviteReachable() : agentShown(services.ai.availability.get())),
     run: () => {
       if (services.app.info.shell === 'web') {
         const invite = useAgentInviteStore.getState();

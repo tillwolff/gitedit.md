@@ -102,9 +102,9 @@ const BASE_ICONS = {
   },
   /** "Beginning of history" (Git graph). */
   'git-commit': { body: '<circle cx="12" cy="12" r="3"/><path d="M12 3v6"/>', stroke: 2 },
-  /** A local branch (Git graph). */
   /** The demo repository (WebEditorDemo board). */
   flask: { body: '<path d="M9 3h6"/><path d="M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3"/><path d="M7 15h10"/>', stroke: 1.9 },
+  /** A local branch (Git graph). */
   monitor: { body: '<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>', stroke: 2 },
   /** A remote branch (Git graph). */
   cloud: { body: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>', stroke: 2 },

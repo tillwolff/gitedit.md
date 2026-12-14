@@ -1,6 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { watchProblems } from './problems';
 
 /** The built service worker `vite preview` serves (webapp.config.ts). */
@@ -73,41 +73,70 @@ test('a browser without what the app needs is asked to update; the demo still ru
   problems.check();
 });
 
-test('a new version waits until "Reload to update", which reloads into it', async ({ page }) => {
+test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context }) => {
   const problems = watchProblems(page);
+  const controlled = async (p: Page) => {
+    await p.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+    });
+  };
   await page.goto('/demo');
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
-  });
+  await controlled(page);
+  const other = await context.newPage();
+  await other.goto('/demo');
+  await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await controlled(other);
+  // A mark that a reload would lose.
+  await other.evaluate(() => ((globalThis as { __notReloaded?: boolean }).__notReloaded = true));
+
   // A new deployment: `sw.js` changes. The browser fetches it past Playwright's routing, so the served file itself
-  // changes: another version (the same length, as the static server sent its size at start).
-  const built = await readFile(SW_FILE, 'utf8');
-  const version = /"([0-9a-f]{16})"/.exec(built)?.[1];
+  // changes, to another version of the same length (the static server sent its size at start), swapped in at once
+  // (a rename) and kept until the end, so the browser's own checks after the reload find the same version.
+  const original = await readFile(SW_FILE, 'utf8');
+  const version = /"([0-9a-f]{16})"/.exec(original)?.[1];
   expect(version).toBeTruthy();
   const next = [...version!].map((c) => (c === 'f' ? '0' : 'f')).join('');
-  await writeFile(SW_FILE, built.replace(`"${version}"`, `"${next}"`));
+  await swapIn(original.replace(`"${version}"`, `"${next}"`));
   try {
     await page.evaluate(async () => void (await (await navigator.serviceWorker.getRegistration())?.update()));
+    const prompt = page.getByTestId('web-update');
+    await expect(prompt).toContainText('A new version of GitEdit.md is ready');
+    await expect(prompt).toContainText('The demo starts over when it reloads');
+    // The new version waits: this tab still runs the one it started with.
+    expect(await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.waiting?.state))).toBe('installed');
+    const reloaded = page.waitForEvent('framenavigated');
+    await page.getByRole('button', { name: 'Reload to update' }).click();
+    await reloaded;
+    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+    await expect(prompt).toBeHidden();
+    // Another check finds nothing newer: the new version runs and nothing waits.
+    const state = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg?.update();
+      return { waiting: reg?.waiting?.state ?? null, controlled: navigator.serviceWorker.controller !== null, caches: await caches.keys() };
+    });
+    expect(state).toEqual({ waiting: null, controlled: true, caches: [`gitedit-web-${next}`] });
+
+    // The other tab was not reloaded behind the user's back: it asks, and its button reloads it.
+    await expect(other.getByTestId('web-update')).toBeVisible();
+    expect(await other.evaluate(() => (globalThis as { __notReloaded?: boolean }).__notReloaded)).toBe(true);
+    const otherReloaded = other.waitForEvent('framenavigated');
+    await other.getByRole('button', { name: 'Reload to update' }).click();
+    await otherReloaded;
+    await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+    await expect(other.getByTestId('web-update')).toBeHidden();
   } finally {
-    await writeFile(SW_FILE, built);
+    await swapIn(original);
+    await other.close();
   }
-  const prompt = page.getByTestId('web-update');
-  await expect(prompt).toContainText('A new version of GitEdit.md is ready');
-  // The new version waits: this tab still runs the one it started with.
-  expect(await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r?.waiting?.state))).toBe('installed');
-  const reloaded = page.waitForEvent('framenavigated');
-  await page.getByRole('button', { name: 'Reload to update' }).click();
-  await reloaded;
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
-  await expect(prompt).toBeHidden();
-  const state = await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.getRegistration();
-    return { waiting: reg?.waiting ?? null, controlled: navigator.serviceWorker.controller !== null };
-  });
-  expect(state).toEqual({ waiting: null, controlled: true });
-  // The new version serves the page: its cache, not the first one's.
-  expect(await page.evaluate(() => caches.keys())).toEqual([`gitedit-web-${next}`]);
   problems.check();
 });
+
+/** Replaces the served `sw.js` in one step (a parallel test never reads half a file). */
+async function swapIn(content: string): Promise<void> {
+  const temp = `${SW_FILE}.${process.pid}.${Date.now()}.tmp`;
+  await writeFile(temp, content);
+  await rename(temp, SW_FILE);
+}

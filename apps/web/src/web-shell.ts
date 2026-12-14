@@ -1,5 +1,6 @@
 import { ValueStore } from '@gitedit/platform';
 import type { WebShellService } from '@gitedit/app/services';
+import type { UpdateListener } from './register-sw';
 
 /** What the web shell needs from the page; tests pass fakes. */
 export interface WebShellEnv {
@@ -11,14 +12,14 @@ export interface WebShellEnv {
   readonly session: Pick<Storage, 'clear'> | null;
 }
 
-export interface WebShell extends WebShellService {
-  /** The service worker installed a newer version that waits for this tab (`register-sw.ts`). */
-  setWaiting(worker: ServiceWorkerLike | null): void;
-}
-
 /** The part of a waiting `ServiceWorker` the shell uses. */
 export interface ServiceWorkerLike {
   postMessage(message: unknown): void;
+}
+
+/** The web shell: the app's `AppInfoService.web` and what `register-sw.ts` reports to. */
+export interface WebShell extends WebShellService {
+  readonly updates: UpdateListener;
 }
 
 /** The message `sw.ts` answers with `skipWaiting()`. */
@@ -28,12 +29,14 @@ export const SKIP_WAITING = { type: 'skip-waiting' } as const;
  * The web shell's part of the app's services (`AppInfoService.web`): the demo banner's actions (WebEditorDemo board)
  * and "Reload to update" (WebEditorUpdate board).
  *
- * "Reload to update" asks the waiting service worker to take over (`SKIP_WAITING`); `register-sw.ts` reloads the tab
- * once it controls the page. With no waiting worker (it went away, or another tab already updated) it just reloads.
+ * "Reload to update" asks the waiting service worker to take over (`SKIP_WAITING`); `register-sw.ts` reloads this tab
+ * once it controls the page. With no waiting worker (another tab already switched, `updates.replaced`) it just reloads.
  */
 export function createWebShell(demo: boolean, env: WebShellEnv): WebShell {
   const updateReady = new ValueStore(false);
   let waiting: ServiceWorkerLike | null = null;
+  let replaced = false;
+  let asked = false;
   return {
     demo,
     updateReady,
@@ -46,12 +49,20 @@ export function createWebShell(demo: boolean, env: WebShellEnv): WebShell {
       env.navigate('/', 'assign');
     },
     reloadToUpdate() {
-      if (waiting) waiting.postMessage(SKIP_WAITING);
+      asked = true;
+      if (waiting && !replaced) waiting.postMessage(SKIP_WAITING);
       else env.reload();
     },
-    setWaiting(worker) {
-      waiting = worker;
-      updateReady.set(worker !== null);
+    updates: {
+      waiting(worker) {
+        waiting = worker;
+        updateReady.set(replaced || worker !== null);
+      },
+      replaced() {
+        replaced = true;
+        updateReady.set(true);
+      },
+      asked: () => asked,
     },
   };
 }

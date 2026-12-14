@@ -51,14 +51,14 @@ function startApp(): void {
     draftStorage: globalThis.sessionStorage ?? null,
     web,
   });
+  // Before the app renders, so a switch of versions while it loads is heard.
+  if (import.meta.env.PROD) void registerServiceWorker(web.updates);
 
   root.render(
     <StrictMode>
       <App services={services} />
     </StrictMode>,
   );
-
-  if (import.meta.env.PROD) void registerServiceWorker((worker) => web.setWaiting(worker));
 
   if (route.kind === 'app') {
     const diag = document.documentElement.dataset;

@@ -27,7 +27,11 @@ function UpdatePrompt({ web }: { readonly web: WebShellService }) {
         <span id="ge-web-update-title" className="ge-web-update__title">
           A new version of GitEdit.md is ready
         </span>
-        <span className="ge-web-update__body">Your pages are saved. Reloading takes a moment and opens this page again.</span>
+        <span className="ge-web-update__body">
+          {web.demo
+            ? 'The demo starts over when it reloads: what you changed here is not kept.'
+            : 'Your pages are saved. Reloading takes a moment and opens this page again.'}
+        </span>
       </div>
       <div className="ge-web-update__actions">
         <Button variant="primary" size={32} hint="Press to reload the app in its new version" onPress={() => web.reloadToUpdate()}>
