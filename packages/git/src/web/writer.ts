@@ -128,6 +128,13 @@ const dec = new TextDecoder();
 /** Under `prefix` (the path itself, or a file in that folder); `''` is the whole repository. */
 const under = (path: string, prefix: string) => prefix === '' || path === prefix || path.startsWith(`${prefix}/`);
 
+/** Where `s` ends without the trailing characters in `chars` (a loop: a `/[…]+$/` regex is quadratic on long runs). */
+function trimmedEnd(s: string, chars: string): number {
+  let end = s.length;
+  while (end > 0 && chars.includes(s[end - 1]!)) end--;
+  return end;
+}
+
 /**
  * git's `--cleanup=whitespace` (what `git commit -F` does): trailing whitespace off every line, runs of empty lines
  * made one, empty lines at the start and end removed, one line break at the end.
@@ -136,7 +143,7 @@ export function cleanupMessage(message: string): string {
   const lines = message
     .replace(/\r\n?/g, '\n')
     .split('\n')
-    .map((l) => l.replace(/[ \t\v\f\r]+$/, ''));
+    .map((l) => l.slice(0, trimmedEnd(l, ' \t\v\f\r')));
   const out: string[] = [];
   for (const l of lines) {
     if (l === '' && (out.length === 0 || out[out.length - 1] === '')) continue;
@@ -156,7 +163,7 @@ const TRAILER = /^[A-Za-z0-9-]+\s*:/;
 export function appendSignoff(message: string, who: Ident): string {
   const sob = `Signed-off-by: ${who.name} <${who.email}>`;
   // Comment lines (and blank ones) at the end stay last; the first line always counts as the message.
-  const all = message.replace(/\n+$/, '').split('\n');
+  const all = message.slice(0, trimmedEnd(message, '\n')).split('\n');
   let cut = all.length;
   while (cut > 1 && (all[cut - 1] === '' || all[cut - 1]!.startsWith('#'))) cut--;
   const footer = all.slice(cut);
