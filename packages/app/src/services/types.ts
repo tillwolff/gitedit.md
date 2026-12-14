@@ -327,6 +327,12 @@ export interface WebShellService {
   readonly updateReady: Observable<boolean>;
   /** Switches to the new version: the tab reloads and opens the same place again (other tabs are not reloaded). */
   reloadToUpdate(): void;
+  /**
+   * The commit of GitEdit.md's repository this build was made from (40 hex digits), when the build knew it. Help / About
+   * and "How this works" link the source code of exactly this version (AGPL-3.0 section 13: whoever uses the web app
+   * gets the source of the version they use; D-46, F58), and the build is reproducible from it (`pnpm verify:web`).
+   */
+  readonly sourceCommit?: string;
 }
 
 // =====================================================================================================================

@@ -2,6 +2,7 @@ import picomatch from 'picomatch';
 import { GitEditError, notImplemented, type AppDataStore, type FileKind, type FileSystem, type RelPath, type RepoId, type WatchEvent } from '@gitedit/platform';
 import {
   createOpfsFileSystem,
+  checkOpfsKeepsFiles,
   folderPermission,
   LOCAL_FOLDER_CAPS,
   requestWriterLock,
@@ -667,10 +668,22 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return entry.reader;
   }
 
+  /** `checkOpfsKeepsFiles` once per worker; a failed check runs again on the next download. */
+  let storageChecked: Promise<void> | null = null;
+  function storageKeepsFiles(): Promise<void> {
+    storageChecked ??= checkOpfsKeepsFiles(o.root).catch((err: unknown) => {
+      storageChecked = null;
+      throw err;
+    });
+    return storageChecked;
+  }
+
   async function cloneRepository(conn: Conn, taskId: string, rawUrl: string, absDest: string, signal?: AbortSignal): Promise<RepoLocation> {
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId))
       throw new GitEditError('INVALID_ARGUMENT', 'cloneRepository: the task id is missing or in use.');
     const url = cloneUrlOf(String(rawUrl));
+    // Before anything is downloaded: a browser that keeps nothing (a private window) says so, not a storage error halfway.
+    await storageKeepsFiles();
     const name = repoNameOf(absDest);
     if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absDest } });
     const lock = await cloneLock(name);
