@@ -1,10 +1,12 @@
 import { GitEditError, isGitEditError, throwIfAborted } from '@gitedit/platform';
 
 /**
- * GitHub's OAuth device flow for the GitEdit.md GitHub App (FR-REPO-03, D-14, IMPLEMENTATION 3.10): no server and no
- * client secret. Main asks `github.com/login/device/code` for a user code, the user enters it at
- * `github.com/login/device`, and main polls `github.com/login/oauth/access_token` until GitHub hands out the token,
- * honouring `interval` and `slow_down`. A GitHub App with expiring user tokens answers with an 8 h access token and a
+ * GitHub's OAuth device flow for the GitEdit.md GitHub App (FR-REPO-03, D-14, D-60, IMPLEMENTATION 3.10): no server and
+ * no client secret. The app asks `github.com/login/device/code` for a user code, the user enters it at
+ * `github.com/login/device`, and the app polls `github.com/login/oauth/access_token` until GitHub hands out the token,
+ * honouring `interval` and `slow_down`. The desktop runs it in Electron's main process over `net.fetch`, the web app in
+ * its repo worker over the relay with TLS in the browser (`@gitedit/tls` `createRelayHttp().fetch`), since github.com
+ * sends no CORS headers. A GitHub App with expiring user tokens answers with an 8 h access token and a
  * 6 month refresh token; refreshing a device-flow token needs no secret either ({@link refreshGitHubToken}).
  *
  * Every function rejects `GitEditError`s: `NETWORK` (GitHub could not be reached or answered an unexpected status),
@@ -12,14 +14,17 @@ import { GitEditError, isGitEditError, throwIfAborted } from '@gitedit/platform'
  * is not set up for the device flow), `CANCELLED` (the signal).
  */
 
-/** The response shape of {@link GitHubFetch}: what `net.fetch` and `fetch` both give. */
+/** The response shape of {@link GitHubFetch}: what `net.fetch`, `fetch` and the relay's `fetch` all give. */
 export interface GitHubResponse {
   readonly ok: boolean;
   readonly status: number;
   json(): Promise<unknown>;
 }
 
-/** Electron's `net.fetch` (the system proxy settings apply); a fake in tests. */
+/**
+ * Electron's `net.fetch` on the desktop (the system proxy settings apply), the relay's `fetch` in the web app's repo
+ * worker (`@gitedit/tls`), a fake in tests.
+ */
 export type GitHubFetch = (
   url: string,
   init: {
@@ -30,7 +35,7 @@ export type GitHubFetch = (
   },
 ) => Promise<GitHubResponse>;
 
-/** The registered GitHub App (`github-app.ts`). */
+/** The registered GitHub App (`GITHUB_APP_CLIENT_ID` in `./github-app.ts`). */
 export interface GitHubAppConfig {
   /** The app's public client ID (`Iv…`); `''` when this build has none (browser sign-in is then unavailable). */
   readonly clientId: string;
@@ -58,7 +63,7 @@ export interface GitHubTokens {
 export interface DeviceFlowOptions {
   readonly fetch: GitHubFetch;
   readonly app: GitHubAppConfig;
-  /** Shown to the user as soon as GitHub gave it (main reports the `signing-in` state). */
+  /** Shown to the user as soon as GitHub gave it (the caller reports the `signing-in` state). */
   readonly onCode: (code: DeviceCode) => void;
   readonly signal?: AbortSignal;
   /** `https://github.com` (tests). */

@@ -40,13 +40,21 @@ describe('router: Settings route (Settings board)', () => {
   });
 
   it("gives the web start page's dialogs an address, and drops unknown ones and other screens' (WebStart, D-60)", () => {
-    for (const dialog of ['open-repository', 'how-it-works'] as const) {
+    for (const dialog of ['open-repository', 'how-it-works', 'sign-in'] as const) {
       const hash = formatLocation({ route: { screen: 'welcome', dialog } });
       expect(hash).toBe(`#/welcome?dialog=${dialog}`);
       expect(parseLocation(hash).route).toEqual({ screen: 'welcome', dialog });
     }
     expect(parseLocation('#/welcome?dialog=words').route).toEqual({ screen: 'welcome' });
     expect(parseLocation('#/about?dialog=how-it-works').route).toEqual({ screen: 'welcome' });
+  });
+
+  it('gives Sign in its git host, only for known hosts and only on Sign in (WebSignIn, D-60)', () => {
+    const hash = formatLocation({ route: { screen: 'welcome', dialog: 'sign-in', host: 'gitlab' } });
+    expect(hash).toBe('#/welcome?dialog=sign-in&host=gitlab');
+    expect(parseLocation(hash).route).toEqual({ screen: 'welcome', dialog: 'sign-in', host: 'gitlab' });
+    expect(parseLocation('#/welcome?dialog=sign-in&host=sourceforge').route).toEqual({ screen: 'welcome', dialog: 'sign-in' });
+    expect(parseLocation('#/welcome?dialog=open-repository&host=gitlab').route).toEqual({ screen: 'welcome', dialog: 'open-repository' });
   });
 
   it('lists the screens that need a repository (not Welcome, Setup, Settings or the gallery)', () => {

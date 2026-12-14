@@ -488,6 +488,18 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&web=1',
   },
   {
+    board: 'WebSignIn',
+    title: 'Web · Sign in to your git host (GitHub by code; the mock confirms the code after a few seconds)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebSignInToken',
+    title: 'Web · Sign in with a token (GitLab.com; `bad-token` is refused)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in', host: 'gitlab' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
     board: 'WebHowItWorks',
     title: 'Web · How this works',
     location: { route: { screen: 'welcome', dialog: 'how-it-works' }, overlay: null },
