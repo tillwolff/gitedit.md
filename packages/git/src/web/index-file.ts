@@ -117,3 +117,72 @@ export function readIndexConflicts(data: Uint8Array): IndexConflict[] {
   }
   return [...byPath].map(([path, stages]) => ({ path: path as RelPath, stages, kind: conflictKindOfStages(stages) }));
 }
+
+/** An entry for {@link writeIndexFile}: a stage 0 entry with the file times isomorphic-git compares. */
+export interface IndexEntryToWrite {
+  readonly path: RelPath;
+  readonly oid: Oid;
+  /** git file mode as an octal string (`100644`, `100755`, `120000`, `160000`). */
+  readonly mode: string;
+  /** The worktree file's stat when it was written; `null` for an entry that is not checked out. */
+  readonly stat: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null;
+  readonly skipWorktree: boolean;
+}
+
+/**
+ * A git index file (version 2, or 3 when an entry is outside the sparse checkout) holding `entries` at stage 0, in
+ * git's path order, with the checksum. File times are stored as isomorphic-git stores them (whole milliseconds), so
+ * its worktree walk finds checked-out files unchanged without hashing them.
+ */
+export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Promise<Uint8Array> {
+  const enc = new TextEncoder();
+  const sorted = entries
+    .map((e) => ({ e, name: enc.encode(e.path) }))
+    .sort((a, b) => {
+      const n = Math.min(a.name.length, b.name.length);
+      for (let i = 0; i < n; i++) if (a.name[i] !== b.name[i]) return a.name[i]! - b.name[i]!;
+      return a.name.length - b.name.length;
+    });
+  const extended = sorted.some(({ e }) => e.skipWorktree);
+  const parts: Uint8Array[] = [];
+  const header = new Uint8Array(12);
+  const hv = new DataView(header.buffer);
+  header.set(enc.encode('DIRC'));
+  hv.setUint32(4, extended ? 3 : 2);
+  hv.setUint32(8, sorted.length);
+  parts.push(header);
+  const u32 = (n: number) => Math.floor(n) % 2 ** 32;
+  for (const { e, name } of sorted) {
+    const ext = e.skipWorktree ? 2 : 0;
+    const len = Math.ceil((62 + ext + name.length + 1) / 8) * 8;
+    const b = new Uint8Array(len);
+    const v = new DataView(b.buffer);
+    const s = e.stat;
+    const ctime = s ? s.ctimeMs : 0;
+    const mtime = s ? s.mtimeMs : 0;
+    v.setUint32(0, u32(ctime / 1000));
+    v.setUint32(4, u32((ctime - Math.floor(ctime / 1000) * 1000) * 1e6));
+    v.setUint32(8, u32(mtime / 1000));
+    v.setUint32(12, u32((mtime - Math.floor(mtime / 1000) * 1000) * 1e6));
+    // dev (16), uid (28), gid (32) stay 0, as the platform FileSystem reports them.
+    v.setUint32(20, u32(s?.ino ?? 0));
+    v.setUint32(24, parseInt(e.mode, 8));
+    v.setUint32(36, u32(s?.size ?? 0));
+    for (let i = 0; i < 20; i++) b[40 + i] = parseInt(e.oid.slice(i * 2, i * 2 + 2), 16);
+    v.setUint16(60, (ext ? 0x4000 : 0) | Math.min(name.length, 0xfff));
+    if (ext) v.setUint16(62, 0x4000);
+    b.set(name, 62 + ext);
+    parts.push(b);
+  }
+  const body = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    body.set(p, o);
+    o += p.length;
+  }
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-1', body));
+  const out = new Uint8Array(body.length + 20);
+  out.set(body);
+  out.set(sum, body.length);
+  return out;
+}

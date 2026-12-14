@@ -3,7 +3,8 @@ import { connect as connectTcp } from 'node:net';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { isGitEditError } from '@gitedit/platform';
+import { sparseClone, type IsoGitFs } from '@gitedit/git/web';
+import { isGitEditError, type RelPath } from '@gitedit/platform';
 import { connectRelay, createRelayHttp, readAll, type RelayHttp } from '@gitedit/tls';
 import * as isogit from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -150,6 +151,21 @@ describe('relay and TLS client against a local git server', () => {
       expect(git(join(root, 'docs.git'), ['rev-parse', 'main'])).toBe(oid);
       expect(git(join(root, 'docs.git'), ['show', 'main:docs/new-page.md'])).toBe('# New page');
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('makes the web app sparse clone through the relay: history first, then only the pages (protocol v2)', async () => {
+    const dir = tempDir('sparse');
+    try {
+      git(join(root, 'docs.git'), ['config', 'uploadpack.allowFilter', 'true']);
+      const r = await sparseClone({ fs: rootedFs(dir), http: http.git, url: url('git.test', '/docs.git'), include: (p: RelPath) => p.startsWith('docs/') });
+      expect(r).toMatchObject({ branch: 'main', mode: 'filter', checkedOut: 3, outside: 1 });
+      expect(fs.readdirSync(dir).sort()).toEqual(['.git', 'docs']);
+      expect(git(dir, ['status', '--porcelain'])).toBe('');
+      expect(git(dir, ['ls-files', '-t', 'README.md'])).toBe('S README.md');
+    } finally {
+      git(join(root, 'docs.git'), ['config', '--unset', 'uploadpack.allowFilter']);
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -360,3 +376,24 @@ describe('relay and TLS client against a local git server', () => {
     expect((await fetch(`${base}/v1`)).status).toBe(404);
   });
 });
+
+/** isomorphic-git's fs client on Node's fs, rooted at `dir` (the web engine calls it with `dir: '/'`). */
+function rootedFs(dir: string): IsoGitFs {
+  // async: isomorphic-git probes the client with `readFile()` and expects a promise, not a thrown error.
+  const p = (path: string) => join(dir, path);
+  const f = fs.promises;
+  return {
+    promises: {
+      readFile: async (path, o) => f.readFile(p(path), o as never) as never,
+      writeFile: async (path, data) => f.writeFile(p(path), data),
+      unlink: async (path) => f.unlink(p(path)),
+      readdir: async (path) => f.readdir(p(path)),
+      mkdir: async (path) => f.mkdir(p(path)).then(() => undefined),
+      rmdir: async (path) => f.rmdir(p(path)),
+      stat: async (path) => f.stat(p(path)) as never,
+      lstat: async (path) => f.lstat(p(path)) as never,
+      readlink: async (path) => f.readlink(p(path)),
+      symlink: async (target, path) => f.symlink(target, p(path)),
+    },
+  };
+}
