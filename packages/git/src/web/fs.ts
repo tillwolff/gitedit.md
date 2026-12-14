@@ -186,7 +186,8 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
         try {
           const p = rel(path);
           if ((await fs.readDir(p)).length > 0) throw nodeError('ENOTEMPTY', path);
-          await fs.remove(p);
+          // Empty, so `recursive` removes only the folder (a file system may refuse a folder without it, as Node's rm).
+          await fs.remove(p, { recursive: true });
         } catch (e) {
           rethrow(e, path);
         }

@@ -120,6 +120,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
       severity: 'warning',
       actions: [A.identity, A.dismiss],
     },
+    // The web app: no terminal and no git config file; the commit form asks for them (GitService.saveIdentity).
+    'web-identity': {
+      title: 'Tell git your name and email',
+      message: 'git writes them into every commit. Enter them above the Commit button, then commit again.',
+      severity: 'warning',
+      actions: [A.dismiss],
+    },
   },
   NO_UPSTREAM: {
     // A folder made a repository with `git init`: publishing cannot work either.
@@ -154,8 +161,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // Edits a pull or a stash could not put back cleanly, with no merge in progress: the message names the files that
     // still have both versions; they are sorted out in the page, not in the merge screen.
     overlap: { title: 'Sort out the overlapping changes first', severity: 'warning', actions: [A.changes, A.dismiss] },
+    // The web app refused a pull before changing anything (no merge in progress, nothing to open in the merge screen):
+    // the message names the files and the way on.
+    'web-conflict': { title: 'These changes cannot be combined in the browser yet', severity: 'warning', actions: [A.changes, A.dismiss] },
   },
   NOT_FOUND: {
+    // The web app, offline: a file this switch or pull needs was never downloaded (the message says to connect).
+    'not-downloaded': { title: 'Connect to the internet first', severity: 'warning', actions: [A.retry, A.dismiss] },
     'remote-missing': {
       title: 'The remote repository was not found',
       message:
@@ -178,6 +190,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // The web app's local folder mode (F59): a folder that is no repository, or one the browser cannot read (the
     // message says why: SHA-256, reftable, a split index, a linked worktree, a pack too large).
     'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
+    // "Download a copy" of a local folder: it is on the computer already.
+    'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
     // The web app in a browser that does not keep the files a site saves (a private window; F58).
     'no-storage': { title: 'This browser cannot keep repositories', severity: 'warning', actions: [A.dismiss] },
   },

@@ -13,6 +13,7 @@ import { Breadcrumb } from '../../components/Breadcrumb';
 import { ReadLayout } from './read/ReadView';
 import { PlainDiagramsBanner } from '../../diagrams/PlainDiagramsBanner';
 import { DemoBanner } from '../../web/DemoBanner';
+import { UnpushedBanner } from '../../web/UnpushedBanner';
 import { plainDiagramRefs } from '../../diagrams/plainDiagrams';
 import { EditView } from './edit/EditView';
 import { SourceView } from './source/SourceView';
@@ -72,6 +73,7 @@ function PageContent({
   readonly anchor?: string;
 }) {
   const services = useServices();
+  const isWeb = services.app.info.shell === 'web';
   const { route, overlay } = useLocation();
   const anchor = anchorProp ?? (route.screen === 'page' && route.path === path ? route.anchor : undefined);
   // The open session's text, outside React state (no re-render per keystroke); its version tells Read whether the page
@@ -245,13 +247,24 @@ function PageContent({
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
     };
+    // A browser tab has no close guard and may not finish a write it starts while closing: the browser asks first while
+    // an edit is not written yet (the web app; the desktop's close guard writes it).
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const s = session.state.get();
+      if (!isWeb || (!s.writing && !s.error)) return;
+      flush();
+      e.preventDefault();
+      e.returnValue = '';
+    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', onBeforeUnload);
     };
-  }, [session]);
+  }, [session, isWeb]);
 
   // FR-EDIT-01: a Read or Edit asked for in the URL becomes the app-wide mode, then leaves the URL (so going back in
   // history does not switch the mode again). Source stays: it is this page's view.
@@ -318,6 +331,8 @@ function PageContent({
   const notices: ReactNode[] = [];
   // The web app's demo repository (WebEditorDemo): above every other notice.
   if (services.app.web?.demo) notices.push(<DemoBanner key="demo" web={services.app.web} />);
+  // The web app: commits that exist only in this browser's storage (NFR-05).
+  else if (services.app.web) notices.push(<UnpushedBanner key="unpushed" />);
   // D-36: a write that failed (the text stays in the editor; the next change tries again).
   const writeError = writeFailure && !deletedOnDisk ? describeError(new GitEditError(writeFailure.code, writeFailure.message)) : null;
   if (writeError)

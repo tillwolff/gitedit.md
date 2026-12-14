@@ -9,6 +9,8 @@ import type { RepoId, WatchEvent } from '@gitedit/platform';
 export type TabMessage =
   /** The writer's changes as watch events (`overflow`: rescan, e.g. after a folder moved). */
   | { readonly type: 'fs-changed'; readonly repoId: RepoId; readonly events: readonly WatchEvent[] }
+  /** The writer changed the repository's git state (commits, branches, the index): read it again. */
+  | { readonly type: 'git-changed'; readonly repoId: RepoId; readonly kinds: readonly string[] }
   | { readonly type: 'app-data-changed'; readonly key: string }
   /** A sign-in or sign-out (D-60): the other tabs read the stored accounts again; the message carries no secret. */
   | { readonly type: 'accounts-changed' };
@@ -36,6 +38,7 @@ export function isTabMessage(data: unknown): data is TabMessage {
   const m = data as Record<string, unknown>;
   if (m['type'] === 'fs-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['events']) && m['events'].every(isWatchEvent);
   if (m['type'] === 'app-data-changed') return typeof m['key'] === 'string';
+  if (m['type'] === 'git-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['kinds']) && m['kinds'].every((k) => typeof k === 'string');
   if (m['type'] === 'accounts-changed') return true;
   return false;
 }

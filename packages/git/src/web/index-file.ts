@@ -20,6 +20,16 @@ export interface IndexEntry {
   readonly skipWorktree: boolean;
   /** Added with `git add -N`: tracked, but nothing staged yet. */
   readonly intentToAdd: boolean;
+  /** The file times, size and inode recorded with the entry (whole milliseconds), which say whether to hash the file. */
+  readonly stat: IndexStat;
+}
+
+/** What an index entry records of its worktree file; all zero for one that was never checked out. */
+export interface IndexStat {
+  readonly mtimeMs: number;
+  readonly ctimeMs: number;
+  readonly size: number;
+  readonly ino: number;
 }
 
 export interface IndexConflict {
@@ -60,6 +70,8 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
   for (let i = 0; i < count; i++) {
     const start = off;
     if (off + 62 > data.length) throw new GitEditError('UNSUPPORTED', 'The git index file is truncated.');
+    const ms = (at: number) => view.getUint32(at) * 1000 + Math.floor(view.getUint32(at + 4) / 1e6);
+    const stat: IndexStat = { ctimeMs: ms(off), mtimeMs: ms(off + 8), ino: view.getUint32(off + 20), size: view.getUint32(off + 36) };
     const mode = view.getUint32(off + 24);
     const oid = hex(data.subarray(off + 40, off + 60));
     const flags = view.getUint16(off + 60);
@@ -102,6 +114,7 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
       mode: mode.toString(8).padStart(6, '0'),
       skipWorktree: (extended & 0x4000) !== 0,
       intentToAdd: (extended & 0x2000) !== 0,
+      stat,
     });
   }
   return out;
@@ -128,11 +141,15 @@ export interface IndexEntryToWrite {
   /** The worktree file's stat when it was written; `null` for an entry that is not checked out. */
   readonly stat: { readonly mtimeMs: number; readonly ctimeMs: number; readonly size: number; readonly ino: number } | null;
   readonly skipWorktree: boolean;
+  /** Added with `git add -N` (kept when an index is written back). */
+  readonly intentToAdd?: boolean;
+  /** 0 (default) for a staged file; 1 to 3 for the sides of a conflict (kept when an index is written back). */
+  readonly stage?: 0 | 1 | 2 | 3;
 }
 
 /**
- * A git index file (version 2, or 3 when an entry is outside the sparse checkout) holding `entries` at stage 0, in
- * git's path order, with the checksum. File times are stored as isomorphic-git stores them (whole milliseconds), so
+ * A git index file (version 2, or 3 when an entry is outside the sparse checkout or intent-to-add) holding `entries`,
+ * in git's order (path, then stage), with the checksum. File times are stored as isomorphic-git stores them (whole milliseconds), so
  * its worktree walk finds checked-out files unchanged without hashing them.
  */
 export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Promise<Uint8Array> {
@@ -142,9 +159,9 @@ export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Pro
     .sort((a, b) => {
       const n = Math.min(a.name.length, b.name.length);
       for (let i = 0; i < n; i++) if (a.name[i] !== b.name[i]) return a.name[i]! - b.name[i]!;
-      return a.name.length - b.name.length;
+      return a.name.length - b.name.length || (a.e.stage ?? 0) - (b.e.stage ?? 0);
     });
-  const extended = sorted.some(({ e }) => e.skipWorktree);
+  const extended = sorted.some(({ e }) => e.skipWorktree || e.intentToAdd);
   const parts: Uint8Array[] = [];
   const header = new Uint8Array(12);
   const hv = new DataView(header.buffer);
@@ -154,7 +171,7 @@ export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Pro
   parts.push(header);
   const u32 = (n: number) => Math.floor(n) % 2 ** 32;
   for (const { e, name } of sorted) {
-    const ext = e.skipWorktree ? 2 : 0;
+    const ext = e.skipWorktree || e.intentToAdd ? 2 : 0;
     const len = Math.ceil((62 + ext + name.length + 1) / 8) * 8;
     const b = new Uint8Array(len);
     const v = new DataView(b.buffer);
@@ -170,8 +187,8 @@ export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Pro
     v.setUint32(24, parseInt(e.mode, 8));
     v.setUint32(36, u32(s?.size ?? 0));
     for (let i = 0; i < 20; i++) b[40 + i] = parseInt(e.oid.slice(i * 2, i * 2 + 2), 16);
-    v.setUint16(60, (ext ? 0x4000 : 0) | Math.min(name.length, 0xfff));
-    if (ext) v.setUint16(62, 0x4000);
+    v.setUint16(60, (ext ? 0x4000 : 0) | ((e.stage ?? 0) << 12) | Math.min(name.length, 0xfff));
+    if (ext) v.setUint16(62, (e.skipWorktree ? 0x4000 : 0) | (e.intentToAdd ? 0x2000 : 0));
     b.set(name, 62 + ext);
     parts.push(b);
   }

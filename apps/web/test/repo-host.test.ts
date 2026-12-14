@@ -116,7 +116,7 @@ describe('createRepoHost (the repo worker, files)', () => {
     const opened = await remote.openRepository('/repos/handbook');
     expect(opened.repoId).toBe(await repoIdOf('/repos/handbook'));
     expect(opened.caps.engine).toBe('web-isogit');
-    expect(opened.caps.readOnlyReason).toBeTruthy();
+    expect(opened.caps.readOnlyReason).toBeUndefined();
     expect(opened.fsCaps).toMatchObject({ caseSensitive: true, trash: false });
     const id = opened.repoId;
 
@@ -254,13 +254,14 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await a.remote.draftList()).toEqual([]);
   });
 
-  it('answers what is not built yet with NOT_IMPLEMENTED, git writes with READ_ONLY and what the web cannot do with UNSUPPORTED', async () => {
+  it('answers what is not built yet with NOT_IMPLEMENTED or UNSUPPORTED (merges, stashes), and what the web cannot do with UNSUPPORTED', async () => {
     const o = await origin();
     const { remote } = (await tab(o)).connect();
     const { repoId } = await remote.openRepository('/repos/handbook');
     await expect(remote.initRepository('/repos/new')).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    await expect((remote as unknown as AppGitHostApi).gitStage(repoId, [rel('a.md')])).rejects.toMatchObject({ code: 'READ_ONLY' });
-    await expect((remote as unknown as AppGitHostApi).gitPush(repoId, 't')).rejects.toMatchObject({ code: 'READ_ONLY' });
+    const notYet = { code: 'UNSUPPORTED', details: { reason: 'web-not-yet' } };
+    await expect((remote as unknown as AppGitHostApi).gitMerge(repoId, 't', 'main')).rejects.toMatchObject(notYet);
+    await expect((remote as unknown as AppGitHostApi).gitStashPush(repoId, 'x')).rejects.toMatchObject(notYet);
     await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NETWORK' });
     await expect(remote.probeGit()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     await expect(remote.downloadImage('https://example.com/a.png')).rejects.toMatchObject({ code: 'UNSUPPORTED' });

@@ -235,6 +235,9 @@ importers:
       buffer:
         specifier: 6.0.3
         version: 6.0.3
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       picomatch:
         specifier: ^4.0.7
         version: 4.0.7
@@ -620,6 +623,9 @@ importers:
       '@gitedit/text':
         specifier: workspace:*
         version: link:../text
+      diff3:
+        specifier: 0.0.3
+        version: 0.0.3
       isomorphic-git:
         specifier: 1.45.10
         version: 1.45.10

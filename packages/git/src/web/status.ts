@@ -33,6 +33,11 @@ export interface WebStatusOptions {
   readonly ignored?: boolean;
   /** Compare file modes between the index and the worktree; leave off where the file system has no executable bit. */
   readonly execBit?: boolean;
+  /**
+   * Look only at these files and folders (and the folders on their way): the caller knows that nothing else changed
+   * (the web host's journal of the paths it wrote, IMPLEMENTATION 3.7 "a dirty-path journal"). Default: everything.
+   */
+  readonly paths?: readonly string[];
 }
 
 interface Row {
@@ -80,6 +85,8 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
       if (e.skipWorktree || e.intentToAdd) flags.set(e.path, e);
     } else stages.set(e.path, { ...stages.get(e.path), [e.stage]: e.oid });
   }
+  // With `paths`: a path is looked at when it is one of them, inside one, or a folder on the way to one.
+  const limit = o.paths ? (p: string) => o.paths!.some((q) => q === '' || p === q || p.startsWith(`${q}/`) || q.startsWith(`${p}/`)) : null;
   const nested: RelPath[] = [];
   const ignoredFolders: RelPath[] = [];
   const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR({ refresh: false }), iso.STAGE()] : [iso.WORKDIR({ refresh: false }), iso.STAGE()];
@@ -91,6 +98,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
     trees,
     map: async (filepath, walked) => {
       if (filepath === '.') return undefined;
+      if (limit && !limit(filepath)) return null;
       if (filepath === '.git' || filepath.endsWith('/.git')) return null;
       const [head, workdir, stage] = headRef ? walked : [null, ...walked];
       const [ht, wt, st] = await Promise.all([head?.type(), workdir?.type(), stage?.type()]);

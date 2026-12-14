@@ -11,19 +11,29 @@ the shared app's real services.
 
 ## Status
 
-- **Read-only repositories (phase 2 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
+- **Repositories you edit, commit and push (phases 2 and 3 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
   services** (`data-services="real"` on `<html>`) over the repo worker and three workers of its own (workspace,
   markdown, checks), as the desktop's renderer does. The start page (WebStart) opens a **public repository by its HTTPS
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
-  repository on the screen it showed (`src/reopen.ts`). Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now", and the tree, the page menu and the folder page leave out their write
-  actions: `CurrentRepository.readOnlyReason`); local folders are below.
+  repository on the screen it showed (`src/reopen.ts`). Pages are **edited** there (written in the typing pause,
+  D-36; the browser asks before a tab closes with an edit not written yet), and Changes **commits** offline; Sync and
+  Publish **pull and push** online (`@gitedit/git`'s web writer: only new objects go up, pulls fetch commits and trees
+  without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
+  The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
+  browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
+  conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) are
+  read-only.
   A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
   not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
   (WebLeftOut, `CurrentRepository.leftOut`).
+- **Safety net (NFR-05).** The browser may clear its storage (Safari after 7 days without a visit, or when the disk is
+  full), so the app asks for persistent storage on the first open, and pages show "Only in this browser." while the
+  branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
+  copy (`repoExportZip`: the repository with its `.git` as a zip, `fflate`; git and the desktop app open it as it is) and
+  Later (hidden until there are more commits).
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -50,11 +60,11 @@ the shared app's real services.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
-  BroadcastChannel. Git writes and, for now, the working tree's writes answer `READ_ONLY` (the worker's host is
-  `readOnly`); one tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
-  repository and starts over the next time. Spelling: English (US) ships with the app; other dictionaries are listed
-  as not installed, and installing them answers `NOT_IMPLEMENTED`. A git program, link checks and image downloads from
-  other sites `UNSUPPORTED`.
+  BroadcastChannel (`fs-changed`, `git-changed`). Status keeps a **journal** of the paths written since the last full
+  walk, so it reads those files only (a folder move walks everything again). One tab at a time clones into a folder,
+  and a clone that never finished (the tab closed) is not a repository and starts over the next time. Spelling:
+  English (US) ships with the app; other dictionaries are listed as not installed, and installing them answers
+  `NOT_IMPLEMENTED`. A git program, link checks and image downloads from other sites `UNSUPPORTED`.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
@@ -137,7 +147,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
-| `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
+| `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, read-only caps, errors, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
@@ -164,7 +174,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       the start page and Open repository, real services over the repo worker, repository images)
 - [x] Signing in (F56a): GitHub's device flow through the relay, tokens for GitLab.com, Bitbucket, Azure DevOps and
       Codeberg, encrypted in IndexedDB and used only in the repo worker, "Stay signed in"; private repositories clone
-- [ ] Editing, committing, pulling and pushing in the browser (later phases)
+- [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
+      Playwright gate: edit, commit offline, publish online)
+- [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
+- [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
+      history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
 - [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)

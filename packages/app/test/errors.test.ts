@@ -154,13 +154,17 @@ describe('describeError (T23)', () => {
       ['LOCKED', 'staging-not-recorded'],
       ['GIT_FAILED', 'staging-not-recorded'],
       ['CONFIG_INVALID', 'identity'],
+      ['CONFIG_INVALID', 'web-identity'],
       ['NO_UPSTREAM', 'no-remote'],
       ['NO_UPSTREAM', 'gone'],
       ['NON_FAST_FORWARD', 'ff-only'],
       ['MERGE_CONFLICT', 'overlap'],
+      ['MERGE_CONFLICT', 'web-conflict'],
+      ['NOT_FOUND', 'not-downloaded'],
       ['NOT_FOUND', 'remote-missing'],
       ['PATH_TOO_LONG', 'git-long-paths'],
       ['UNSUPPORTED', 'linked-repository'],
+      ['UNSUPPORTED', 'local-folder-export'],
       ['UNSUPPORTED', 'no-storage'],
     ];
     const errors = [

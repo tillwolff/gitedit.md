@@ -111,7 +111,7 @@ function hostOf(url: string): string {
  * The error for a git server's answer. Without credentials a 401 or 403 means "sign in" (`AUTH_REQUIRED`); with them,
  * the host refused the sign-in (`AUTH_FAILED`). Hosts answer 404 for a private repository the sign-in cannot reach.
  */
-function httpFailure(status: number, statusMessage: string, url: string, headers: Readonly<Record<string, string>> | undefined): GitEditError {
+export function httpFailure(status: number, statusMessage: string, url: string, headers?: Readonly<Record<string, string>>): GitEditError {
   const host = hostOf(url);
   const signedIn = headers !== undefined && Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
   if (status === 401 || status === 403)
@@ -219,6 +219,11 @@ export interface FetchPackOptions extends RemoteOptions {
   readonly wants: readonly string[];
   /** `blob:none` for history without file contents. */
   readonly filter?: string;
+  /**
+   * Commits this repository has (its branches' tips): the server leaves out what they reach, so a fetch downloads only
+   * what is new. Without them the pack holds everything the wants reach.
+   */
+  readonly haves?: readonly string[];
   /** Largest pack to accept, in bytes (it is held in memory); above it `TOO_LARGE`. */
   readonly maxBytes: number;
   /** Bytes received so far (the pack data only). */
@@ -236,7 +241,14 @@ export function isPackTooLarge(e: unknown): boolean {
  */
 export async function fetchPack(o: FetchPackOptions): Promise<Uint8Array> {
   if (o.wants.length === 0) throw new GitEditError('INVALID_ARGUMENT', 'Nothing to fetch.');
-  const args = ['ofs-delta', 'no-progress', ...(o.filter ? [`filter ${o.filter}`] : []), ...o.wants.map((w) => `want ${w}`), 'done'];
+  const args = [
+    'ofs-delta',
+    'no-progress',
+    ...(o.filter ? [`filter ${o.filter}`] : []),
+    ...o.wants.map((w) => `want ${w}`),
+    ...(o.haves ?? []).map((h) => `have ${h}`),
+    'done',
+  ];
   // Stops the response as soon as the pack is too large, so the rest is not downloaded.
   const stop = new AbortController();
   const onAbort = () => stop.abort(o.signal?.reason);
