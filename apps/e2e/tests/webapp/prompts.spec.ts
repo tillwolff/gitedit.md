@@ -1,6 +1,7 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /** The built service worker `vite preview` serves (webapp.config.ts). */
@@ -43,8 +44,9 @@ test('the agent button and Ctrl L show where the agent is', async ({ page }) => 
   problems.check();
 });
 
-test('a phone gets "Open GitEdit.md on a computer"', async ({ browser }) => {
-  const context = await browser.newContext({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+test('a phone gets "Open GitEdit.md on a computer"', async ({ browser, browserName }) => {
+  // Firefox has no mobile emulation (`isMobile`); the phone's user agent, size and touch are what the app looks at.
+  const context = await browser.newContext({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: browserName !== 'firefox' });
   try {
     const page = await context.newPage();
     const problems = watchProblems(page);
@@ -65,7 +67,7 @@ test('a browser without what the app needs is asked to update; the demo still ru
     delete (FileSystemFileHandle.prototype as { createWritable?: unknown }).createWritable;
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: /^Update (Chrome|your browser) to use GitEdit\.md$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Update (Chrome|Firefox|Safari|your browser) to use GitEdit\.md$/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Get the desktop app' })).toHaveAttribute('href', 'https://gitedit.md/#download');
   await expect(page.locator('html')).toHaveAttribute('data-support', 'old-browser');
   await page.goto('/demo');
@@ -73,7 +75,20 @@ test('a browser without what the app needs is asked to update; the demo still ru
   problems.check();
 });
 
-test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context }) => {
+test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context, browserName }) => {
+  // The browsers' projects run in parallel against the same build: one test at a time changes the served `sw.js`, and
+  // it holds the lock from before its pages install a worker until the file is back, so no page of another browser's
+  // test has installed the changed version (waiting for the lock is part of the test's time).
+  test.setTimeout(150_000);
+  const unlock = await lockServedWorker();
+  try {
+    await newVersionTest(page, context, browserName);
+  } finally {
+    await unlock();
+  }
+});
+
+async function newVersionTest(page: Page, context: BrowserContext, browserName: string): Promise<void> {
   const problems = watchProblems(page);
   const controlled = async (p: Page) => {
     await p.evaluate(async () => {
@@ -96,10 +111,12 @@ test('a new version waits until "Reload to update", which reloads into it; other
   // (a rename) and kept until the end, so the browser's own checks after the reload find the same version.
   const original = await readFile(SW_FILE, 'utf8');
   const version = /"([0-9a-f]{16})"/.exec(original)?.[1];
-  expect(version).toBeTruthy();
-  const next = [...version!].map((c) => (c === 'f' ? '0' : 'f')).join('');
-  await swapIn(original.replace(`"${version}"`, `"${next}"`));
+  // Another version per browser, so no browser's test ever finds the version another one installed.
+  const shift = 1 + ['chromium', 'firefox', 'webkit'].indexOf(browserName);
+  const next = [...(version ?? '')].map((c) => ((parseInt(c, 16) + shift) % 16).toString(16)).join('');
   try {
+    expect(version).toBeTruthy();
+    await swapIn(original.replace(`"${version}"`, `"${next}"`));
     await page.evaluate(async () => void (await (await navigator.serviceWorker.getRegistration())?.update()));
     const prompt = page.getByTestId('web-update');
     await expect(prompt).toContainText('A new version of GitEdit.md is ready');
@@ -132,7 +149,24 @@ test('a new version waits until "Reload to update", which reloads into it; other
     await other.close();
   }
   problems.check();
-});
+}
+
+/**
+ * Waits until no other test (in another browser's worker process) changes the served `sw.js`, then holds it: a folder
+ * next to it that only one process can create. Resolves with the release.
+ */
+async function lockServedWorker(): Promise<() => Promise<void>> {
+  const lock = `${SW_FILE}.lock`;
+  for (let tries = 0; ; tries++) {
+    try {
+      await mkdir(lock);
+      return () => rm(lock, { recursive: true, force: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries > 1200) throw err;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 
 /** Replaces the served `sw.js` in one step (a parallel test never reads half a file). */
 async function swapIn(content: string): Promise<void> {

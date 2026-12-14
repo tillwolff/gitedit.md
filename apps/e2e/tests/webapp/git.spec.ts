@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { browserKeepsFiles, expect, expectKeepsNoFilesHere, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -17,10 +18,12 @@ async function openRepository(page: Page, url: string): Promise<void> {
   await dialog.getByRole('button', { name: 'Open', exact: true }).click();
 }
 
-test('opens a public repository without signing in, then reads it offline', async ({ page, context }) => {
+test('opens a public repository without signing in, then reads it offline', async ({ page, appNetwork, browserName }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
-  await page.goto('/');
+  // The origin `appNetwork` can switch off (the configured one, except in WebKit: fixtures.ts).
+  const at = (path: string) => new URL(path, appNetwork.origin).href;
+  await page.goto(at('/'));
   await expect(page.getByText(PRIVACY, { exact: true })).toBeVisible();
   // A first visit offers the demo.
   await expect(page.getByRole('heading', { name: 'Try it with the demo repository' })).toBeVisible();
@@ -36,13 +39,22 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
 
+  if (!(await browserKeepsFiles(page))) {
+    // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
+    expectKeepsNoFilesHere(browserName);
+    await openRepository(page, REPO_URL);
+    await expect(dialog.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
+    problems.check();
+    return;
+  }
+
   await openRepository(page, REPO_URL);
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), read-only.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
   // Read-only (D-60): the tree has no New page button.
   await expect(page.getByRole('button', { name: 'New page' })).toHaveCount(0);
-  await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`);
+  await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeDisabled();
   await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
@@ -67,20 +79,31 @@ test('opens a public repository without signing in, then reads it offline', asyn
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
   });
-  await context.setOffline(true);
+  await appNetwork.setOffline(true);
   try {
-    await page.goto('/');
+    await page.goto(at('/'));
+    // Really offline: what no cache holds does not load. (Chromium and Firefox also tell the page so; WebKit's test
+    // takes the server away instead, fixtures.ts.)
+    expect(
+      await page.evaluate(() =>
+        fetch('/not-cached', { cache: 'no-store' }).then(
+          () => 'answered',
+          () => 'failed',
+        ),
+      ),
+    ).toBe('failed');
+    if (browserName !== 'webkit') expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     const row = page.getByRole('button', { name: /^acme\/platform, valid\.test/ });
     await expect(row).toBeVisible();
     await row.click();
     await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible();
-    await page.goto(`/#/page?path=${encodeURIComponent('docs/README.md')}`);
+    await page.goto(at(`/#/page?path=${encodeURIComponent('docs/README.md')}`));
     await expect(page.getByRole('heading', { level: 1, name: /^Platform docs/ })).toBeVisible();
-    await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`);
+    await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
     await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
     await expect(page.getByRole('img', { name: 'Pipeline' })).toBeVisible();
   } finally {
-    await context.setOffline(false);
+    await appNetwork.setOffline(false);
   }
   problems.check();
 });

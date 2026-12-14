@@ -71,6 +71,18 @@ the shared app's real services.
   in Changes, links to other websites in Settings > Checks), Settings > AI (WebSettingsAI), and instead of the app a
   page for phones and tablets (WebUnsupported, the demo too) and one for browsers without Trusted Types, OPFS or
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
+- **First-load budget (F58).** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
+  it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files and
+  our four workers, which start at once) under 2,300 KB, the precache under 3,000 KB (2,082 and 2,715 KB in December
+  2026). Precached workers may not import files that are not precached. Harper, draw.io, MathJax and pdf.js are
+  never precached or on the start page (`FIRST_USE` in `precache.ts`); a Playwright test checks a first visit.
+- **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
+  (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
+  link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
+  check:web-reproducible`, in the Tests workflow), so `pnpm verify:web <url>` can rebuild a deployed version and
+  compare every file it serves and the security headers of `/` (nginx.conf's). The build reads its variables by key
+  (`src/env.d.ts`), so no other `VITE_*` variable of the build machine ends up in it, and names a commit only when the
+  working tree is clean.
 - Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
   which builds this app with `VITE_RELAY_URL`, the channel's relay, and `VITE_CHANNEL`) are ready and switched off
   until the owner sets `WEB_DEPLOY` (docs/RELEASING.md "The web app and the relay").
@@ -81,7 +93,9 @@ the shared app's real services.
 pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker)
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
-pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite (apps/e2e/webapp.config.ts)
+pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite in Chromium, Firefox and WebKit (apps/e2e/webapp.config.ts; GITEDIT_WEBAPP_BROWSERS=chromium for fewer)
+pnpm check:web-reproducible             # builds this commit twice, here and in a second checkout, and compares (clean working tree)
+pnpm verify:web https://app.gitedit.md  # rebuilds the commit a deployed app names in /build.json and compares every file it serves
 pnpm vitest run --project web           # unit tests: routes, browser support, the web shell, the service worker's plan and assets, the precache list, nginx.conf, the repo worker and its git
 ```
 
@@ -108,8 +122,9 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: the web app still runs on the mock, which keeps nothing across a reload. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
-| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
-| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
+| `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
+| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, and no first-use part on a first visit; the build fails otherwise and prints the sizes. |
+| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
@@ -153,6 +168,19 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
-- [ ] First-load budget, Firefox and WebKit in the Playwright suite
+- [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
+- [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
+- [ ] Third-party notices served with the web app (the desktop's `THIRD-PARTY-NOTICES.txt` from the bundles' modules,
+      `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
+- [x] A download first checks that the browser keeps the files it saves (`checkOpfsKeepsFiles`) and says so when it
+      does not (Playwright's WebKit on Windows keeps nothing; possibly private windows) (F58)
+- [ ] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in WebKit's
+      ephemeral contexts): today the repo worker does not start and the start page reports host calls that are missing
+- [ ] Load KaTeX on first use: 447 KB of the start page's code (minified) for pages that have math
+- [ ] Start the workspace, markdown and checks workers when a repository opens, not on the start page (921 KB gzip of
+      workers with the repo worker)
+- [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
+      origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
+      the public relay opens
 - [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
 - [x] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`

@@ -267,6 +267,28 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await remote.ping()).toMatchObject({ from: 'repo-host' });
   });
 
+  it('checks that the browser keeps files before a download, and again after a failed check (F58)', async () => {
+    const o = await origin();
+    const real = o.root.getFileHandle.bind(o.root);
+    // Like Playwright's WebKit on Windows: writes succeed and keep nothing.
+    o.root.getFileHandle = async (name, opts) => {
+      const handle = await real(name, opts);
+      handle.createWritable = async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} });
+      return handle;
+    };
+    const { remote } = (await tab(o)).connect();
+    await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'no-storage' },
+    });
+    // Nothing was started: no repository folder, no check file.
+    expect([...(await o.root.getDirectoryHandle('repos')).children.keys()]).toEqual(['handbook']);
+    expect([...o.root.children.keys()].filter((n) => n.startsWith('.gitedit-storage-check'))).toEqual([]);
+    // Once the storage keeps files, the next download checks again and goes on (to the network, which this test has not).
+    o.root.getFileHandle = real;
+    await expect(remote.cloneRepository('u', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NETWORK' });
+  });
+
   it('closes the repositories of a connection that went away', async () => {
     const o = await origin();
     const t = await tab(o);

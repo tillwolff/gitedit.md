@@ -100,3 +100,17 @@ export function webHeaderProblems(headers, relayOrigin) {
   if (!headers.get('strict-transport-security')) problems.push('there is no Strict-Transport-Security header');
   return problems;
 }
+
+/** The relay a build without `VITE_RELAY_URL` uses (apps/web/src/repo/relay-url.ts `DEFAULT_RELAY_URL`; a test compares them). */
+export const DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
+
+/**
+ * The security headers apps/web/nginx.conf sends on every answer (the `add_header ... always;` lines before the first
+ * `location`), with `${NAME}` filled from `env` as the image does: the same as apps/web/vite.config.ts
+ * `nginxSecurityHeaders` (a test compares them), for `pnpm verify:web`, which runs without Vite.
+ */
+export function nginxSecurityHeaders(conf, env = {}) {
+  const firstLocation = conf.search(/^\s*location\b/m);
+  const server = (firstLocation < 0 ? conf : conf.slice(0, firstLocation)).replace(/\$\{([A-Z_]+)\}/g, (all, name) => env[name] ?? all);
+  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name, value]);
+}
