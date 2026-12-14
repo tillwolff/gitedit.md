@@ -50,7 +50,7 @@ test('/demo/<name> falls back to the demo it has, and a link into the demo keeps
   problems.check();
 });
 
-test('the app opens offline after one visit (service worker)', async ({ page, context }) => {
+test('the app opens offline after one visit (service worker)', async ({ page, context, browserName }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
@@ -62,8 +62,10 @@ test('the app opens offline after one visit (service worker)', async ({ page, co
   });
   await context.setOffline(true);
   try {
-    // Answered by the worker (from its cache: the network is off), not by the browser's own cache.
-    expect((await page.goto('/'))?.fromServiceWorker()).toBe(true);
+    // Answered by the worker (from its cache: the network is off), not by the browser's own cache. Only Chromium tells
+    // Playwright which answers came from a service worker.
+    const answer = await page.goto('/');
+    if (browserName === 'chromium') expect(answer?.fromServiceWorker()).toBe(true);
     await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await page.goto('/demo');

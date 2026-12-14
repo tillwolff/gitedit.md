@@ -11,8 +11,29 @@
  * - every stylesheet, the app's own font (Geist) and our own workers (the repo worker).
  *
  * Left for first use: lazily loaded third-party chunks (Shiki's languages and themes, MathJax and its fonts, pdf.js and
- * its worker), WebAssembly and the other fonts (KaTeX).
+ * its worker), WebAssembly and the other fonts (KaTeX). A chunk that holds a module of {@link FIRST_USE} (Harper,
+ * draw.io, MathJax, pdf.js) is never precached, even when one of our own lazily loaded modules is its entry (MathJax's
+ * `packages/render/src/mathjax.ts`), and neither is what only it imports (MathJax's fonts). The first-load budget
+ * (`first-load.ts`) fails the build when a precached chunk imports one of them statically.
  */
+
+/**
+ * The large parts that load only when first used and are cached only then (F58, the web plan's first-load budget):
+ * Harper's grammar checker (WebAssembly, about 8 MB), draw.io's editor, MathJax with its fonts and pdf.js. Matched
+ * against module ids and, for files the workers bring along, built file names.
+ */
+export const FIRST_USE: readonly { readonly name: string; readonly module: RegExp; readonly file: RegExp }[] = [
+  { name: 'Harper', module: /[\\/]node_modules[\\/]harper\.js[\\/]/, file: /^assets\/harper[\w.-]*$/ },
+  { name: 'draw.io', module: /[\\/]packages[\\/]drawio[\\/](vendor|webapp)[\\/]/, file: /^(assets\/)?drawio[\\/]/ },
+  { name: 'MathJax', module: /[\\/]node_modules[\\/](@mathjax|mathjax[\w-]*|mhchemparser)[\\/]/, file: /^assets\/mathjax-[\w-]+\.js$/ },
+  { name: 'pdf.js', module: /[\\/]node_modules[\\/]pdfjs-dist[\\/]/, file: /^assets\/pdf(\.worker\.min)?-[\w-]+\.m?js$/ },
+];
+
+/** The {@link FIRST_USE} part a chunk holds a module of, or `null`. */
+export function firstUsePart(chunk: Pick<ChunkInfo, 'moduleIds'>): string | null {
+  for (const id of chunk.moduleIds ?? []) for (const part of FIRST_USE) if (part.module.test(id)) return part.name;
+  return null;
+}
 
 /** The part of a Rolldown output chunk this needs. */
 export interface ChunkInfo {
@@ -22,6 +43,8 @@ export interface ChunkInfo {
   readonly isDynamicEntry: boolean;
   readonly facadeModuleId: string | null;
   readonly imports: readonly string[];
+  /** The modules in the chunk (Rolldown's `moduleIds`); absent: none of {@link FIRST_USE}. */
+  readonly moduleIds?: readonly string[];
 }
 
 /** The part of a Rolldown output asset this needs. */
@@ -52,7 +75,7 @@ export function precacheList(
   const visit = (fileName: string) => {
     if (picked.has(fileName)) return;
     const chunk = chunks.get(fileName);
-    if (!chunk) return;
+    if (!chunk || firstUsePart(chunk) !== null) return;
     picked.add(fileName);
     for (const dep of chunk.imports) visit(dep);
   };

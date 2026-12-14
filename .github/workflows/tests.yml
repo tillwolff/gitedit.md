@@ -1,5 +1,6 @@
-# Every test suite (`pnpm test:all`, as parallel jobs on Windows) and a Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for
-# the pull requests into beta and stable. Needs no secrets.
+# Every test suite (`pnpm test:all`, as parallel jobs on Windows), the reproducible TLS WebAssembly check (Linux) and a
+# Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for the pull requests into beta and stable.
+# Needs no secrets.
 name: Tests
 
 on:
@@ -56,8 +57,9 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Playwright's Chromium
-        run: pnpm --filter @gitedit/e2e exec playwright install chromium
+      # Chromium for every suite; Firefox and WebKit for the web app's (e2e:webapp runs in all three, F58).
+      - name: Playwright's browsers
+        run: pnpm --filter @gitedit/e2e exec playwright install chromium ${{ matrix.id == 'checks' && 'firefox webkit' || '' }}
       - name: ${{ matrix.name }}
         shell: bash
         run: ${{ matrix.run }}
@@ -72,6 +74,34 @@ jobs:
             packages/editor/e2e/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  wasm:
+    name: TLS WebAssembly matches its source
+    # The web app serves packages/tls/wasm, the committed build of packages/tls/rust (D-60), so a fresh build with the
+    # pinned toolchain must give the same bytes (F58). Linux: the committed build is made on Ubuntu 24.04 with its
+    # clang 18 (ring compiles C for wasm32), and Windows writes some source paths into it differently.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # rustup installs the toolchain rust-toolchain.toml pins (Rust and the wasm32 target); wasm-bindgen-cli at the
+      # version Cargo.lock has, which the glue must match.
+      - name: Rust and wasm-bindgen
+        shell: bash
+        working-directory: packages/tls/rust
+        run: |
+          rustup toolchain install
+          version="$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, ""); print; exit }' Cargo.lock)"
+          echo "wasm-bindgen $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Rebuild and compare
+        run: node packages/tls/scripts/build-wasm.mjs --check
 
   installer:
     name: Windows installer

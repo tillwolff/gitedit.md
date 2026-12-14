@@ -21,7 +21,8 @@
 //      60 s, so a push in progress is not cut off. Smoke test: /healthz, a connection to github.com with the web app's
 //      origin, and a refusal for any other origin.
 //   5. Web app: builds apps/web with the relay's URL (VITE_RELAY_URL), stages dist/ with the Dockerfile and nginx.conf,
-//      deploys it. Smoke test: the start page, /demo and the service worker answer, with the CSP (Trusted Types) and HSTS.
+//      deploys it. Smoke test: /build.json names the commit, the start page, /demo and the service worker answer, with the
+//      CSP (Trusted Types) and HSTS.
 
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
@@ -86,7 +87,11 @@ async function eventually(check) {
 }
 
 /** The start page (with its security headers), the demo and the service worker answer. */
-async function smokeTestWeb(origin, relayUrl) {
+async function smokeTestWeb(origin, relayUrl, commit) {
+  // The deployed build names the commit it was made from (F58: the app links its source, `pnpm verify:web` rebuilds it).
+  const info = await (await fetch(`${origin}/build.json`)).json().catch(() => null);
+  if (info?.commit !== commit) fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit}.`);
+  console.log(`[ship:web] ${origin}/build.json: commit ${commit.slice(0, 7)}`);
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
@@ -182,7 +187,9 @@ async function main() {
   step(`Web app (${services.web})`);
   // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic.
   const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, ...webEnv } = env;
-  await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
+  await pnpm(['--filter', '@gitedit/web', 'build'], {
+    env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel, GITEDIT_SOURCE_COMMIT: state.commit },
+  });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {
     if (dryRun) {
@@ -194,7 +201,7 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin, relayUrl));
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl, state.commit));
   console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl})`);
 }
 

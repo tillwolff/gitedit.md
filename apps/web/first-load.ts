@@ -1,0 +1,108 @@
+/**
+ * The web app's first-load budget (F58, the web plan's phase 5): what a first visit downloads, checked on every build
+ * (`vite.config.ts` `serviceWorkerPlugin`), so the app stays quick to open and the large optional parts stay optional.
+ *
+ * - **Start page**: what the browser needs before the start page (or the demo) shows: `index.html`, the entry chunk and
+ *   everything it imports statically (the `modulepreload` links), their stylesheets and the app font (Geist's Latin files).
+ * - **Precache**: everything the service worker downloads in the background at install so the app works offline
+ *   (`precache.ts`), the start page included.
+ * - **First use only**: Harper, draw.io, MathJax and pdf.js ({@link FIRST_USE}) are never in either. A precached chunk
+ *   that imports one of their chunks statically would load it on the first visit (and break offline, as the chunk it
+ *   needs is not cached), so the build fails on that too.
+ *
+ * Sizes are gzip at level 6, what nginx.conf sends (`gzip_comp_level 6`). The budgets are the sizes of December 2026 with
+ * about 10% to grow; raise them in a pull request that says why, rather than letting them drift.
+ */
+
+import { gzipSync } from 'node:zlib';
+import { FIRST_USE, firstUsePart, type AssetInfo, type ChunkInfo } from './precache';
+
+/** The budgets in bytes (gzip level 6). Measured on 2026-12-14: start page 1,159 KB, precache 2,715 KB. */
+export const FIRST_LOAD_BUDGET = { startPage: 1_300 * 1024, precache: 3_000 * 1024 } as const;
+
+/** A chunk as the budget needs it: {@link ChunkInfo} with its stylesheets (Vite's `viteMetadata.importedCss`). */
+export interface BudgetChunk extends ChunkInfo {
+  readonly viteMetadata?: { readonly importedCss?: ReadonlySet<string> };
+}
+
+export interface FirstLoadReport {
+  readonly startPage: { readonly files: readonly string[]; readonly gzipBytes: number };
+  readonly precache: { readonly files: number; readonly gzipBytes: number };
+  /** Why the build fails; empty when it is within budget. */
+  readonly problems: readonly string[];
+}
+
+/** The gzip size (level 6, as nginx.conf) of some bytes. */
+export function gzipSize(bytes: string | Uint8Array): number {
+  return gzipSync(typeof bytes === 'string' ? Buffer.from(bytes) : bytes, { level: 6 }).length;
+}
+
+/** The Geist files a Latin page loads (the other subsets load only for text that needs them; all are precached). */
+const START_FONT = /^assets\/geist(-mono)?-latin-wght-normal-[\w-]+\.woff2$/i;
+const kb = (bytes: number) => `${Math.round(bytes / 1024).toLocaleString('en-US')} KB`;
+
+/**
+ * Measures a build against {@link FIRST_LOAD_BUDGET}. `bundle` is the build's output (file name to chunk or asset),
+ * `entry` the HTML entry's chunk, `precache` the precached URL paths (`precacheList()`), `sizeOf` the gzip size of a
+ * file by its name in the bundle or URL path in `public/`.
+ */
+export function firstLoadReport(
+  bundle: Readonly<Record<string, BudgetChunk | AssetInfo>>,
+  entry: string,
+  precache: readonly string[],
+  sizeOf: (fileName: string) => number,
+  budget: { readonly startPage: number; readonly precache: number } = FIRST_LOAD_BUDGET,
+): FirstLoadReport {
+  const problems: string[] = [];
+  const chunks = new Map<string, BudgetChunk>();
+  for (const item of Object.values(bundle)) if (item.type === 'chunk') chunks.set(item.fileName, item);
+
+  // The start page: the entry and its static imports, their stylesheets, the app font and index.html.
+  const startPage = new Set<string>(['index.html']);
+  const visit = (fileName: string, from: string | null) => {
+    const chunk = chunks.get(fileName);
+    if (!chunk || startPage.has(fileName)) return;
+    const part = firstUsePart(chunk);
+    if (part) problems.push(`${part} is on the start page: ${from ?? 'the entry'} imports ${fileName} statically. Load it with import() where it is used.`);
+    startPage.add(fileName);
+    for (const css of chunk.viteMetadata?.importedCss ?? []) startPage.add(css);
+    for (const dep of chunk.imports) visit(dep, fileName);
+  };
+  visit(entry, null);
+  for (const name of Object.keys(bundle)) if (START_FONT.test(name)) startPage.add(name);
+
+  // The precache: never a first-use part, and never a chunk that needs one offline.
+  const precached = new Set(precache.map((p) => p.replace(/^\//, '')));
+  for (const fileName of precached) {
+    for (const part of FIRST_USE) if (part.file.test(fileName)) problems.push(`${part.name} is precached (${fileName}); it must load on first use only.`);
+    const chunk = chunks.get(fileName);
+    if (!chunk) continue;
+    for (const dep of chunk.imports) {
+      const depChunk = chunks.get(dep);
+      const part = depChunk ? firstUsePart(depChunk) : null;
+      if (part && !startPage.has(fileName))
+        problems.push(`${fileName} imports ${part} (${dep}) statically, so it would not open offline. Load ${part} with import() where it is used.`);
+    }
+  }
+
+  const startBytes = [...startPage].reduce((sum, f) => sum + sizeOf(f), 0);
+  const precacheBytes = [...precached].reduce((sum, f) => sum + sizeOf(f), 0);
+  if (startBytes > budget.startPage)
+    problems.push(
+      `The start page needs ${kb(startBytes)} (gzip), over its budget of ${kb(budget.startPage)}. Load what it does not need at once with import(), or raise FIRST_LOAD_BUDGET in apps/web/first-load.ts and say why.`,
+    );
+  if (precacheBytes > budget.precache)
+    problems.push(
+      `The service worker precaches ${kb(precacheBytes)} (gzip), over its budget of ${kb(budget.precache)}. Leave large optional parts to first use (precache.ts), or raise FIRST_LOAD_BUDGET in apps/web/first-load.ts and say why.`,
+    );
+  return {
+    startPage: { files: [...startPage].sort(), gzipBytes: startBytes },
+    precache: { files: precached.size, gzipBytes: precacheBytes },
+    problems,
+  };
+}
+
+/** The line the build prints. */
+export function formatFirstLoad(report: FirstLoadReport, budget: { readonly startPage: number; readonly precache: number } = FIRST_LOAD_BUDGET): string {
+  return `first load (gzip): start page ${kb(report.startPage.gzipBytes)} of ${kb(budget.startPage)}, precache ${kb(report.precache.gzipBytes)} of ${kb(budget.precache)} (${report.precache.files} files)`;
+}

@@ -34,6 +34,8 @@ import { createWebShell, pageShellEnv } from './web-shell';
 
 /** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
 declare const __GITEDIT_APP_VERSION__: string;
+/** The commit this build was made from, or `null` (`vite.config.ts` `define`, F58). */
+declare const __GITEDIT_SOURCE_COMMIT__: string | null;
 
 const route = routeOf(location.pathname);
 document.documentElement.dataset['route'] = route.kind;
@@ -52,7 +54,7 @@ function startApp(): void {
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
-  const web = createWebShell(route.kind === 'demo', pageShellEnv());
+  const web = createWebShell(route.kind === 'demo', pageShellEnv(), { sourceCommit: __GITEDIT_SOURCE_COMMIT__ });
   // Before the app renders, so a switch of versions while it loads is heard.
   if (import.meta.env.PROD) void registerServiceWorker(web.updates);
   const diag = document.documentElement.dataset;

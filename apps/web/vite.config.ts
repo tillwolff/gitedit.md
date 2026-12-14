@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
+import { firstLoadReport, formatFirstLoad, gzipSize } from './first-load';
 import { precacheList } from './precache';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
@@ -70,7 +72,9 @@ function filesBelow(dir: string): string[] {
  * Builds the service worker (`src/sw.ts`) as `sw.js` at the root (its scope is the whole origin) and writes into it the
  * files to cache at install (`__GITEDIT_PRECACHE__`, see `precache.ts`) and a version (`__GITEDIT_SW_VERSION__`: a hash
  * of the names of every built file and of `index.html`, `public/` and the worker's own code), so every deployment that changes a file changes `sw.js` and
- * browsers install the new worker.
+ * browsers install the new worker. Then measures the build against the first-load budget (`first-load.ts`, F58) and
+ * fails it when the start page or the precache is over budget or a first-use part (Harper, draw.io, MathJax, pdf.js)
+ * would load on the first visit.
  */
 function serviceWorkerPlugin(): Plugin {
   return {
@@ -96,6 +100,15 @@ function serviceWorkerPlugin(): Plugin {
       for (const placeholder of ['__GITEDIT_PRECACHE__', '__GITEDIT_SW_VERSION__'])
         if (!sw.code.includes(placeholder)) throw new Error(`serviceWorkerPlugin: ${placeholder} is missing from sw.js.`);
       sw.code = sw.code.replaceAll('__GITEDIT_PRECACHE__', JSON.stringify(precache)).replaceAll('__GITEDIT_SW_VERSION__', JSON.stringify(version));
+
+      const sizeOf = (fileName: string) => {
+        const item = bundle[fileName];
+        if (item) return gzipSize(item.type === 'chunk' ? item.code : item.source);
+        return gzipSize(readFileSync(join(PUBLIC_DIR, fileName)));
+      };
+      const report = firstLoadReport(bundle as unknown as Parameters<typeof firstLoadReport>[0], entry, precache, sizeOf);
+      if (report.problems.length > 0) this.error(`First-load budget (apps/web/first-load.ts):\n- ${report.problems.join('\n- ')}`);
+      this.info(formatFirstLoad(report));
     },
   };
 }
@@ -164,22 +177,82 @@ const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?
 /** The app's version: the desktop app's (`apps/desktop/package.json`), as both ship from one release (D-29). */
 const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
 
-export default defineConfig(({ command }) => ({
-  resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
-  define: { __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION) },
-  plugins: [react(), babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }), previewLikeNginxPlugin(), serviceWorkerPlugin()],
-  // `/demo` and every other path get index.html (src/route.ts), as in nginx.conf and the service worker.
-  appType: 'spa',
-  server: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
-  preview: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
-  worker: { format: 'es', plugins: () => [workerExportCondition()] },
-  build: {
-    outDir: 'dist',
-    emptyOutDir: true,
-    target: 'es2023',
-    rolldownOptions: {
-      input: { index: 'index.html', sw: 'src/sw.ts' },
-      output: { entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
+/**
+ * The commit of GitEdit.md's repository a build is made from (F58): `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
+ * else the checkout's `HEAD`, else `null` (not a git checkout). The app links its source tree (AGPL-3.0 section 13) and
+ * `/build.json` names it, so anyone can rebuild the version they use and compare (`pnpm verify:web`).
+ */
+export function sourceCommit(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  cwd = fileURLToPath(new URL('.', import.meta.url)),
+): string | null {
+  const given = env['GITEDIT_SOURCE_COMMIT']?.trim();
+  if (given) {
+    if (!/^[0-9a-f]{40}$/.test(given)) throw new Error(`GITEDIT_SOURCE_COMMIT must be a full commit id (40 hex digits), not "${given}".`);
+    return given;
+  }
+  try {
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return /^[0-9a-f]{40}$/.test(head) ? head : null;
+  } catch {
+    return null;
+  }
+}
+
+/** What `/build.json` says about a build: what it was built from and with, for `pnpm verify:web` (scripts/verify-web.mjs). */
+export interface BuildInfo {
+  readonly app: 'GitEdit.md';
+  readonly version: string;
+  readonly commit: string | null;
+  /** `VITE_RELAY_URL` as the build used it ('' for the default relay). */
+  readonly relayUrl: string;
+  /** `VITE_CHANNEL` ('' when not set). */
+  readonly channel: string;
+}
+
+/** Writes `/build.json` ({@link BuildInfo}); not precached, so it always names the deployed build. */
+function buildInfoPlugin(info: BuildInfo): Plugin {
+  return {
+    name: 'gitedit-webapp-build-info',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'build.json', source: `${JSON.stringify(info, null, 2)}\n` });
     },
-  },
-}));
+  };
+}
+
+export default defineConfig(({ command }) => {
+  const commit = sourceCommit();
+  const info: BuildInfo = {
+    app: 'GitEdit.md',
+    version: APP_VERSION,
+    commit,
+    relayUrl: process.env['VITE_RELAY_URL'] ?? '',
+    channel: process.env['VITE_CHANNEL'] ?? '',
+  };
+  return {
+    resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
+    define: { __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION), __GITEDIT_SOURCE_COMMIT__: JSON.stringify(commit) },
+    plugins: [
+      react(),
+      babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }),
+      previewLikeNginxPlugin(),
+      buildInfoPlugin(info),
+      serviceWorkerPlugin(),
+    ],
+    // `/demo` and every other path get index.html (src/route.ts), as in nginx.conf and the service worker.
+    appType: 'spa',
+    server: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
+    preview: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
+    worker: { format: 'es', plugins: () => [workerExportCondition()] },
+    build: {
+      outDir: 'dist',
+      emptyOutDir: true,
+      target: 'es2023',
+      rolldownOptions: {
+        input: { index: 'index.html', sw: 'src/sw.ts' },
+        output: { entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
+      },
+    },
+  };
+});

@@ -1,6 +1,6 @@
 import { Button, DialogBody, DialogFooter, DialogHeader, Icon, Modal, TextLink } from '@gitedit/ui';
 import { useServices } from '../services/context';
-import { PRIVACY_URL, SOURCE_URL } from '../dialogs/repo/AboutDialog';
+import { PRIVACY_URL, sourceUrl } from '../dialogs/repo/AboutDialog';
 import './web.css';
 
 /**
@@ -74,7 +74,7 @@ export function WebHowItWorksDialog({ onClose }: { readonly onClose: () => void 
       <DialogFooter
         start={
           <span className="ge-how__links">
-            <TextLink hint="Press to open the source code on GitHub" onPress={() => open(SOURCE_URL)}>
+            <TextLink hint="Press to open the source code on GitHub" onPress={() => open(sourceUrl(services.app.web?.sourceCommit))}>
               Source code
             </TextLink>
             <TextLink hint="Press to open the privacy policy on the website" onPress={() => open(PRIVACY_URL)}>

@@ -3,6 +3,8 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 
+type BrowserName = 'chromium' | 'firefox' | 'webkit';
+
 /** A port no server listens on now, from the OS. */
 async function freePort(): Promise<number> {
   const server = createServer();
@@ -26,10 +28,25 @@ const RELAY_URL = `ws://127.0.0.1:${process.env['GITEDIT_WEBAPP_RELAY_PORT']}`;
 const TEST_CA = readFileSync(fileURLToPath(new URL('../relay/test/fixtures/tls/ca.pem', import.meta.url)), 'utf8');
 
 /**
+ * The browsers the suite runs in: Chromium, Firefox and WebKit (Safari's engine), the computer browsers the web app
+ * supports (NFR-09, the web plan). `GITEDIT_WEBAPP_BROWSERS=chromium` (a comma-separated list) runs fewer, for a machine
+ * without the others (`pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit` installs all three).
+ */
+const ALL_BROWSERS: readonly BrowserName[] = ['chromium', 'firefox', 'webkit'];
+const BROWSERS = (process.env['GITEDIT_WEBAPP_BROWSERS'] ?? ALL_BROWSERS.join(','))
+  .split(',')
+  .map((b) => b.trim())
+  .filter((b) => b !== '')
+  .map((b) => {
+    if (!ALL_BROWSERS.includes(b as BrowserName)) throw new Error(`GITEDIT_WEBAPP_BROWSERS: "${b}" is not one of ${ALL_BROWSERS.join(', ')}.`);
+    return b as BrowserName;
+  });
+
+/**
  * The web app's smoke test (`pnpm e2e:webapp`): builds apps/web into `out/webapp` and serves it with `vite preview`,
  * which sends nginx.conf's security headers (CSP with Trusted Types) and answers every path with the app, as the Docker
  * image does. Every run builds afresh on a free port (`reuseExistingServer: false`); `GITEDIT_WEBAPP_TEST_PORT` sets the
- * port. Chromium only for now; Firefox and WebKit join with the read-only web app (the web plan's phase 1).
+ * port. Every test runs in Chromium, Firefox and WebKit (F58), each a project of its own.
  *
  * The build reaches git hosts through a local relay (`VITE_RELAY_URL`) and trusts only apps/relay's test
  * certificate authority (`VITE_GITEDIT_TEST_ONLY_TLS_ROOTS`), so the git tests open repositories from a local HTTPS git
@@ -42,7 +59,8 @@ export default defineConfig({
   fullyParallel: true,
   reporter: [['list']],
   outputDir: 'test-results/webapp',
-  use: { browserName: 'chromium', baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure', viewport: { width: 1440, height: 1000 } },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure', viewport: { width: 1440, height: 1000 } },
+  projects: BROWSERS.map((browserName) => ({ name: browserName, use: { browserName } })),
   webServer: {
     command: `pnpm --filter @gitedit/web exec vite build --outDir "${OUT_DIR}" --emptyOutDir && pnpm --filter @gitedit/web exec vite preview --outDir "${OUT_DIR}" --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}`,

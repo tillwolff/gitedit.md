@@ -1,4 +1,4 @@
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type Page } from '@playwright/test';
 import { watchProblems } from './problems';
@@ -43,8 +43,9 @@ test('the agent button and Ctrl L show where the agent is', async ({ page }) => 
   problems.check();
 });
 
-test('a phone gets "Open GitEdit.md on a computer"', async ({ browser }) => {
-  const context = await browser.newContext({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+test('a phone gets "Open GitEdit.md on a computer"', async ({ browser, browserName }) => {
+  // Firefox has no mobile emulation (`isMobile`); the phone's user agent, size and touch are what the app looks at.
+  const context = await browser.newContext({ userAgent: IPHONE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: browserName !== 'firefox' });
   try {
     const page = await context.newPage();
     const problems = watchProblems(page);
@@ -94,12 +95,14 @@ test('a new version waits until "Reload to update", which reloads into it; other
   // A new deployment: `sw.js` changes. The browser fetches it past Playwright's routing, so the served file itself
   // changes, to another version of the same length (the static server sent its size at start), swapped in at once
   // (a rename) and kept until the end, so the browser's own checks after the reload find the same version.
+  // The browsers' projects run in parallel against the same build: one test at a time changes the served file.
+  const unlock = await lockServedWorker();
   const original = await readFile(SW_FILE, 'utf8');
   const version = /"([0-9a-f]{16})"/.exec(original)?.[1];
-  expect(version).toBeTruthy();
-  const next = [...version!].map((c) => (c === 'f' ? '0' : 'f')).join('');
-  await swapIn(original.replace(`"${version}"`, `"${next}"`));
+  const next = [...(version ?? '')].map((c) => (c === 'f' ? '0' : 'f')).join('');
   try {
+    expect(version).toBeTruthy();
+    await swapIn(original.replace(`"${version}"`, `"${next}"`));
     await page.evaluate(async () => void (await (await navigator.serviceWorker.getRegistration())?.update()));
     const prompt = page.getByTestId('web-update');
     await expect(prompt).toContainText('A new version of GitEdit.md is ready');
@@ -129,10 +132,28 @@ test('a new version waits until "Reload to update", which reloads into it; other
     await expect(other.getByTestId('web-update')).toBeHidden();
   } finally {
     await swapIn(original);
+    await unlock();
     await other.close();
   }
   problems.check();
 });
+
+/**
+ * Waits until no other test (in another browser's worker process) changes the served `sw.js`, then holds it: a folder
+ * next to it that only one process can create. Resolves with the release.
+ */
+async function lockServedWorker(): Promise<() => Promise<void>> {
+  const lock = `${SW_FILE}.lock`;
+  for (let tries = 0; ; tries++) {
+    try {
+      await mkdir(lock);
+      return () => rm(lock, { recursive: true, force: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries > 600) throw err;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 
 /** Replaces the served `sw.js` in one step (a parallel test never reads half a file). */
 async function swapIn(content: string): Promise<void> {
