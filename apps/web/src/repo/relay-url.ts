@@ -14,3 +14,10 @@ export const RELAY_URL: string = (import.meta.env['VITE_RELAY_URL'] as string | 
  * that is deployed: unset, the client trusts the Mozilla roots only.
  */
 export const TEST_ONLY_TLS_ROOTS: string | undefined = (import.meta.env['VITE_GITEDIT_TEST_ONLY_TLS_ROOTS'] as string | undefined) || undefined;
+
+/**
+ * Test builds only (`pnpm e2e:webapp`): a local GitHub (`https://valid.test:<port>`, the suite's git host) the sign-in
+ * talks to instead of github.com and api.github.com, through the relay, and whose repositories the GitHub account is
+ * used for. Never set for a build that is deployed.
+ */
+export const TEST_ONLY_GITHUB_ORIGIN: string | undefined = (import.meta.env['VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN'] as string | undefined) || undefined;

@@ -82,6 +82,11 @@ export interface RepoHostOptions {
   readonly http?: GitHttpFactory;
   /** The largest pack a clone or fetch holds in memory (default `WEB_MAX_PACK_BYTES`; tests set less). */
   readonly maxPackBytes?: number;
+  /**
+   * The headers git sends to a remote URL (the sign-in's `Authorization`, `./accounts.ts`), or `null` to go anonymous;
+   * used by every request to a git host (clone, lazy blob fetches, and fetch, pull and push). Absent: anonymous.
+   */
+  readonly auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
   /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
   readonly online?: () => boolean;
   /**
@@ -210,7 +215,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (m.type === 'fs-changed') {
       const entry = repos.get(m.repoId);
       if (entry) deliver(entry, m.events);
-    } else {
+    } else if (m.type === 'app-data-changed') {
       for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('app-data-changed', { key: m.key });
     }
   });
@@ -408,6 +413,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return httpClient;
   };
 
+  const authFor = async (url: string): Promise<Readonly<Record<string, string>> | null> => (o.auth ? o.auth(url) : null);
+
   function readerOf(entry: RepoEntry): WebRepoReader {
     if (entry.reader) return entry.reader;
     const fs = createIsoGitFs(entry.fs);
@@ -419,7 +426,16 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (o.online && !o.online()) return;
         const url = await entry.reader!.remoteUrl('origin');
         if (!url) return;
-        await fetchBlobs({ fs, http: await http(), url, oids, maxPackBytes: maxPack, ...(signal ? { signal } : {}) });
+        const headers = await authFor(url);
+        await fetchBlobs({
+          fs,
+          http: await http(),
+          url,
+          oids,
+          maxPackBytes: maxPack,
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        });
       },
     });
     return entry.reader;
@@ -460,11 +476,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       await markIncomplete(name, true);
       const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
       const fs = createOpfsFileSystem(dir);
+      const headers = await authFor(url);
       const result = await cloneInto({
         fs,
         url,
         http: await http(),
         maxPackBytes: maxPack,
+        ...(headers ? { headers } : {}),
         signal: ac.signal,
         onProgress: (p) => {
           const t = cloneProgressText(p);

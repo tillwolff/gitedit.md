@@ -127,6 +127,8 @@ async function main() {
     );
   if (process.env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS)
     problems.push('VITE_GITEDIT_TEST_ONLY_TLS_ROOTS is set: a deployed web app must trust only the Mozilla roots. Unset it.');
+  if (process.env.VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN)
+    problems.push('VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN is set: a deployed web app must sign in to github.com only. Unset it.');
   if (state.dirty && !values['allow-dirty'])
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   for (const text of problems) console.log(`[ship:web] ${dryRun ? 'warning' : 'error'}: ${text}`);
@@ -180,8 +182,9 @@ async function main() {
   }
 
   step(`Web app (${services.web})`);
-  // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic.
-  const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, ...webEnv } = env;
+  // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic. Nor a
+  // test GitHub: the sign-in and its tokens would go there (vite.config.ts refuses both in a channel build too).
+  const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: _testGitHub, ...webEnv } = env;
   await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {

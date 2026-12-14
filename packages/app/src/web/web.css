@@ -429,3 +429,108 @@
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
+
+/* ---------------------------------------------------------------------------------------------------- sign in
+ * WebSignIn board (540 wide): host chips (30 high, r15), the code step, the token step, Other server. */
+.ge-web-sign-in__hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ge-web-sign-in__host {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 15px;
+  background: var(--ge-paper);
+  font: inherit;
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+  cursor: pointer;
+}
+.ge-web-sign-in__host:hover:not(.is-on) {
+  background: var(--ge-surface-hover);
+}
+.ge-web-sign-in__host.is-on {
+  border-color: var(--ge-ink);
+  background: var(--ge-ink);
+  color: var(--ge-on-ink);
+}
+.ge-web-sign-in__host:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+}
+.ge-web-sign-in__host:disabled {
+  cursor: default;
+}
+.ge-web-sign-in__step {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ge-web-sign-in__code-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ge-web-sign-in__code {
+  margin: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 26px;
+  font-weight: var(--ge-weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--ge-ink);
+}
+.ge-web-sign-in__stay {
+  align-items: flex-start;
+}
+.ge-web-sign-in__stay-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-web-sign-in__stay-title {
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-web-sign-in__stay-hint {
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-web-sign-in__kept {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-sign-in__kept svg {
+  flex-shrink: 0;
+}
+.ge-web-sign-in__relay {
+  margin: 0;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-web-sign-in__relay svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-web-sign-in__stay {
+  gap: 10px;
+}
+.ge-web-sign-in__stay .ge-checkbox__box {
+  margin-top: 2px;
+}

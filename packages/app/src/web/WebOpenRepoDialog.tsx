@@ -5,6 +5,7 @@ import { useObservable, useServices } from '../services/context';
 import type { OpenResult } from '../services/types';
 import { RepoNotice, noticeFromError, type RepoNoticeState } from '../dialogs/repo/RepoNotice';
 import { gitHostLabel, httpsForSsh, webRepoFolder } from './repoFolders';
+import type { SignInHost } from '../router';
 import '../dialogs/repo/repo-dialogs.css';
 import './web.css';
 
@@ -14,6 +15,26 @@ export interface WebOpenRepoDialogProps {
   readonly onOpened: (result: OpenResult) => void;
   /** Prefilled address (tests). */
   readonly initialUrl?: string;
+  /** A private repository needs a sign-in: opens Sign in (WebSignIn) for its git host. */
+  readonly onSignIn?: (host: SignInHost) => void;
+}
+
+/** The Sign in dialog's host for a repository address (`other` for hosts it has no chip for). */
+export function signInHostOf(url: string): SignInHost {
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return 'github';
+  }
+  const known: Record<string, SignInHost> = {
+    'github.com': 'github',
+    'gitlab.com': 'gitlab',
+    'bitbucket.org': 'bitbucket',
+    'dev.azure.com': 'azure',
+    'codeberg.org': 'codeberg',
+  };
+  return known[host] ?? 'other';
 }
 
 /** What the address field holds: an HTTPS address to open, an SSH address (offer the HTTPS one), or neither. */
@@ -53,7 +74,7 @@ const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
  * this browser opens what is there. The download shows its progress and can be stopped (nothing is kept). The docs
  * root is the one Setup would suggest, kept in this browser only (scope `local`): the repository is not changed.
  */
-export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '' }: WebOpenRepoDialogProps) {
+export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn }: WebOpenRepoDialogProps) {
   const services = useServices();
   const [url, setUrl] = useState(initialUrl);
   const [task, setTask] = useState<Task<OpenResult> | null>(null);
@@ -101,7 +122,19 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '' }: WebOpe
     } catch (err) {
       setTask(null);
       if (isAbortError(err)) setNotice({ tone: 'info', message: 'Stopped. Nothing was kept in this browser.' });
-      else setNotice(noticeFromError(err, { retry: () => void start(), copyDetails: (text) => void services.system.copyText(text) }));
+      else {
+        // A private repository: GitHub and the others answer 401, or 404 to whoever may not see it.
+        const needsSignIn =
+          isGitEditError(err, 'AUTH_REQUIRED', 'AUTH_FAILED') || (isGitEditError(err, 'NOT_FOUND') && err.details?.['reason'] === 'maybe-private');
+        const signIn = onSignIn && needsSignIn && check.kind === 'ok' ? () => onSignIn(signInHostOf(check.url)) : undefined;
+        setNotice(
+          noticeFromError(
+            err,
+            { retry: () => void start(), copyDetails: (text) => void services.system.copyText(text), ...(signIn ? { signIn } : {}) },
+            signIn && isGitEditError(err, 'NOT_FOUND') ? [{ label: 'Sign in', run: signIn }] : [],
+          ),
+        );
+      }
     } finally {
       setOpening(false);
     }

@@ -108,6 +108,8 @@ export interface CloneIntoOptions {
   readonly fs: FileSystem;
   readonly url: string;
   readonly http: HttpClient;
+  /** The sign-in's headers for this host (`Authorization`), when the user signed in to it. */
+  readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
   readonly onProgress?: (p: SparseCloneProgress) => void;
   /** The largest pack held in memory (default {@link WEB_MAX_PACK_BYTES}; tests set less). */
@@ -122,6 +124,7 @@ export function cloneInto(o: CloneIntoOptions): Promise<SparseCloneResult> {
     url: o.url,
     include: (p) => inWebCheckout(toRelPath(p)),
     maxPackBytes: o.maxPackBytes ?? WEB_MAX_PACK_BYTES,
+    ...(o.headers ? { headers: o.headers } : {}),
     ...(o.signal ? { signal: o.signal } : {}),
     ...(o.onProgress ? { onProgress: o.onProgress } : {}),
   });

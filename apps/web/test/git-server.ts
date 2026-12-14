@@ -37,6 +37,13 @@ export interface TestGitHost {
   readonly log: string[];
   /** Fails every request with this status while set (a host that is down or asks for a sign-in). */
   failWith: number | null;
+  /**
+   * Private repositories: requests below `<name>` without this `Authorization` get 401 (none sent) or 403 (another one),
+   * as github.com answers.
+   */
+  readonly privateRepos: Map<string, string>;
+  /** The `Authorization` header of every request, in order (`null`: none). */
+  readonly authLog: (string | null)[];
   request(req: GitRequest): Promise<{
     url: string;
     method?: string;
@@ -63,12 +70,17 @@ export function createTestGitHost(): TestGitHost {
     url: (name) => `https://git.test/${name}`,
     log: [],
     failWith: null,
+    privateRepos: new Map(),
+    authLog: [],
     async request(req) {
       const u = new URL(req.url);
       const method = req.method ?? 'GET';
       host.log.push(`${method} ${u.pathname.split('/').pop()}`);
-      if (host.failWith !== null) {
-        const status = host.failWith;
+      const auth = Object.entries(req.headers ?? {}).find(([k]) => k.toLowerCase() === 'authorization')?.[1] ?? null;
+      host.authLog.push(auth);
+      const needs = [...host.privateRepos].find(([name]) => u.pathname.startsWith(`/${name}/`))?.[1];
+      const status = host.failWith ?? (needs !== undefined && auth !== needs ? (auth === null ? 401 : 403) : null);
+      if (status !== null) {
         return { url: req.url, method, statusCode: status, statusMessage: 'Refused', headers: {}, body: (async function* () {})() };
       }
       const body = await collect(req.body);

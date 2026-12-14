@@ -81,8 +81,8 @@ describe('the start page (WebStart board)', () => {
     );
     expect(screen.getByText(WEB_PRIVACY_TEXT)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Docs that live in git.' })).toBeTruthy();
-    // Signing in and local folders come in later phases of the web plan: not shown yet.
-    expect(screen.queryByRole('button', { name: /Sign in/ })).toBeNull();
+    // Signing in is there (WebSignIn, F56); local folders come in a later phase of the web plan.
+    expect(screen.getByRole('button', { name: /Sign in to GitHub.*for private repos and push/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /local folder/i })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Open the demo' }));
     expect(web.openDemo).toHaveBeenCalledOnce();

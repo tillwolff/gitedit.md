@@ -2,12 +2,20 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { GitEditError, isGitEditError, type AccountStatus } from '@gitedit/platform';
 import type { SafeStorageLike } from './ai-key';
-import { defaultSleep, refreshGitHubToken, runDeviceFlow, type GitHubAppConfig, type GitHubFetch, type GitHubTokens } from './github-device-flow';
+import {
+  checkGitHubToken,
+  defaultSleep,
+  refreshGitHubToken,
+  runDeviceFlow,
+  type GitHubAppConfig,
+  type GitHubFetch,
+  type GitHubTokens,
+} from '@gitedit/git/hosts';
 
 /**
  * The GitHub account (FR-REPO-03). Two ways in:
  * - **Browser sign-in** (F3, D-14, IMPLEMENTATION 3.10): the device flow of the GitEdit.md GitHub App
- *   (`github-device-flow.ts`). While it runs the account is `signing-in` with the code the user enters on GitHub. Its
+ *   (`@gitedit/git/hosts`, shared with the web app). While it runs the account is `signing-in` with the code the user enters on GitHub. Its
  *   access token expires after 8 hours; main refreshes it 5 minutes before that (and at start and on wake from sleep
  *   when it is due) and hands the new one to the host. When GitHub no longer takes the refresh token, the account is
  *   signed out.
@@ -65,7 +73,6 @@ export interface GitHubAccountOptions {
 /** Tokens are at most a few hundred characters (fine-grained ones about 93). */
 const MAX_TOKEN = 512;
 const PROVIDER = 'github';
-const CHECK_MS = 20_000;
 /** Refresh this long before the access token expires (IMPLEMENTATION 3.10: ~5 min). */
 const REFRESH_EARLY_MS = 5 * 60_000;
 /** After a refresh that could not reach GitHub, doubling up to {@link RETRY_MAX_MS}. */
@@ -266,27 +273,8 @@ export function createGitHubAccountStore(o: GitHubAccountOptions): GitHubAccount
   };
 
   async function check(token: string): Promise<Profile> {
-    let res: Awaited<ReturnType<GitHubFetch>>;
-    try {
-      res = await o.fetch(`${o.apiBase ?? 'https://api.github.com'}/user`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
-          'User-Agent': 'GitEdit.md',
-        },
-        signal: AbortSignal.timeout(CHECK_MS),
-      });
-    } catch {
-      throw new GitEditError('NETWORK', 'GitHub can’t be reached. Check your connection and try again.');
-    }
-    if (res.status === 401) throw new GitEditError('AUTH_FAILED', 'GitHub did not accept this token. It may have expired or been revoked; create a new one.');
-    if (res.status === 403)
-      throw new GitEditError('AUTH_FAILED', 'GitHub refused this token right now (a rate limit or an organization policy). Try again later.');
-    if (!res.ok) throw new GitEditError('NETWORK', `GitHub answered ${res.status}. Try again later.`);
-    const user = (await res.json().catch(() => null)) as { login?: unknown; avatar_url?: unknown } | null;
-    if (!user || typeof user.login !== 'string' || !user.login) throw new GitEditError('AUTH_FAILED', 'GitHub did not say whose token this is.');
-    return { login: user.login, ...(typeof user.avatar_url === 'string' && user.avatar_url.startsWith('https://') ? { avatarUrl: user.avatar_url } : {}) };
+    const p = await checkGitHubToken({ fetch: o.fetch, token, ...(o.apiBase ? { apiBase: o.apiBase } : {}) });
+    return { login: p.login, ...(p.avatarUrl ? { avatarUrl: p.avatarUrl } : {}) };
   }
 
   /** Makes `next` the account, after any change already running. */

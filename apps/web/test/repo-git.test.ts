@@ -30,7 +30,16 @@ afterEach(async () => {
   server.dispose();
 });
 
-async function tab(o: { online?: () => boolean; readOnly?: boolean; root?: MemDir; locks?: LockManagerLike; maxPackBytes?: number } = {}) {
+async function tab(
+  o: {
+    online?: () => boolean;
+    readOnly?: boolean;
+    root?: MemDir;
+    locks?: LockManagerLike;
+    maxPackBytes?: number;
+    auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
+  } = {},
+) {
   const { root = new MemDir(), locks = memoryLocks(), ...rest } = o;
   const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
   const host = createRepoHost({ root, appData, tabs: openTabChannel(memoryBroadcast()), locks, http: async () => server, ...rest });
@@ -76,6 +85,43 @@ describe('web clone settings', () => {
     expect(cloneProgressText({ phase: 'files', completed: 412, total: 690 })).toMatchObject({ message: 'Downloading files · 412 of 690' });
     expect(cloneProgressText({ phase: 'writing', completed: 690, total: 690 }).fraction).toBe(1);
     expect(WEB_GIT_CAPS.readOnlyReason).toMatch(/read-only/);
+  });
+});
+
+describe('repo worker git with a sign-in (F56, D-60)', () => {
+  const AUTH = 'Basic bWFyaWE6Z2hvX3NlY3JldA==';
+
+  it('clones a private repository with the sign-in, and sends it for the versions fetched later', async () => {
+    server.addRepo('acme/private.git', PAGES);
+    server.privateRepos.set('acme/private.git', AUTH);
+    const asked: string[] = [];
+    const { remote } = await tab({ auth: async (url) => (asked.push(url), { Authorization: AUTH }) });
+    await remote.cloneRepository('c', server.url('acme/private.git'), '/repos/git.test+acme+private');
+    expect(asked).toEqual([server.url('acme/private.git')]);
+    expect(server.authLog.every((a) => a === AUTH)).toBe(true);
+    const { repoId } = await remote.openRepository('/repos/git.test+acme+private');
+    const log = await remote.gitLog(repoId, { rev: 'HEAD', limit: 10 });
+    const before = server.authLog.length;
+    expect(dec((await remote.gitReadBlob(repoId, log.items[1]!.oid, rel('docs/guides/deploy.md'))).bytes)).toBe('# Deploy\n\nFirst version.\n');
+    expect(server.authLog.length).toBeGreaterThan(before);
+    expect(server.authLog.slice(before).every((a) => a === AUTH)).toBe(true);
+    expect(asked.slice(1).every((u) => u === server.url('acme/private.git'))).toBe(true);
+  });
+
+  it('asks for a sign-in without one, and says the host refused one it did not take', async () => {
+    server.addRepo('acme/private.git', PAGES);
+    server.privateRepos.set('acme/private.git', AUTH);
+    const anonymous = await tab({ auth: async () => null });
+    await expect(anonymous.remote.cloneRepository('a', server.url('acme/private.git'), '/repos/x')).rejects.toMatchObject({
+      code: 'AUTH_REQUIRED',
+      details: { host: 'git.test' },
+    });
+    expect(server.authLog.every((a) => a === null)).toBe(true);
+    const wrong = await tab({ auth: async () => ({ Authorization: 'Basic d3Jvbmc=' }) });
+    await expect(wrong.remote.cloneRepository('b', server.url('acme/private.git'), '/repos/x')).rejects.toMatchObject({
+      code: 'AUTH_FAILED',
+      details: { host: 'git.test' },
+    });
   });
 });
 
