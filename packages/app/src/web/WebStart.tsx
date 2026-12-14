@@ -3,7 +3,7 @@ import { Button, Chip, Icon, Logo, SearchField, TextLink, cx } from '@gitedit/ui
 import { useObservable, useServices } from '../services/context';
 import { recentLabel } from '../services/format';
 import type { RecentRepository } from '../services/types';
-import { navigate } from '../router';
+import { navigate, useLocation, type WelcomeDialog } from '../router';
 import { AboutDialog, RepoNotice, useRepositoryOpener } from '../dialogs/repo';
 import { DESKTOP_DOWNLOAD_URL } from './invites';
 import { WebHowItWorksDialog } from './WebHowItWorksDialog';
@@ -15,12 +15,10 @@ import './web.css';
 export const WEB_PRIVACY_TEXT =
   "GitEdit doesn't store or have access to your files. Your git actions are encrypted, so we can't read any data that goes through our servers.";
 
-type WebStartDialog = 'open' | 'how' | 'about';
-
 /**
  * The web app's start page (WebStart board; replaces Welcome when `app.info.shell` is `web`, D-60):
- * - Header: How this works (the WebHowItWorks dialog), Desktop app (the website's downloads), Settings, Help.
- * - Open repository… (WebOpenRepo): a public repository by its HTTPS address, downloaded into this browser. Signing in
+ * - Header: How this works (the WebHowItWorks dialog, `#/welcome?dialog=how-it-works`), Desktop app (the website's downloads), Settings, Help.
+ * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a public repository by its HTTPS address, downloaded into this browser. Signing in
  *   and local folders come in later phases of the web plan and are left out until then.
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead.
@@ -30,7 +28,11 @@ export function WebStart() {
   const services = useServices();
   const web = services.app.web;
   const recent = useObservable(services.repositories.recent);
-  const [dialog, setDialog] = useState<WebStartDialog | null>(null);
+  const { route } = useLocation();
+  // Open repository and How this works are in the URL (the gallery links to them); Help is not.
+  const dialog: WelcomeDialog | null = route.screen === 'welcome' ? (route.dialog ?? null) : null;
+  const showDialog = (d: WelcomeDialog | null) => navigate(d === null ? { screen: 'welcome' } : { screen: 'welcome', dialog: d }, { replace: d === null });
+  const [aboutOpen, setAboutOpen] = useState(false);
   const opener = useRepositoryOpener();
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);
@@ -46,7 +48,7 @@ export function WebStart() {
       <header className="ge-start__header ge-titlebar ge-titlebar--end">
         <Logo size={30} />
         <div className="ge-start__header-actions">
-          <Button variant="ghost" hint="Press to see how GitEdit.md works in your browser" onPress={() => setDialog('how')}>
+          <Button variant="ghost" hint="Press to see how GitEdit.md works in your browser" onPress={() => showDialog('how-it-works')}>
             How this works
           </Button>
           <Button variant="ghost" hint="Press to open the desktop app's downloads" onPress={openDesktopPage}>
@@ -55,7 +57,7 @@ export function WebStart() {
           <Button variant="ghost" hint="Press to open settings" onPress={() => navigate({ screen: 'settings' })}>
             Settings
           </Button>
-          <Button variant="ghost" hint="Press to open help" onPress={() => setDialog('about')}>
+          <Button variant="ghost" hint="Press to open help" onPress={() => setAboutOpen(true)}>
             Help
           </Button>
         </div>
@@ -69,7 +71,7 @@ export function WebStart() {
             </h1>
             <p className="ge-start__lead">Edit Markdown like a wiki, right in your browser. Every page stays a plain file in your repository.</p>
             <div className="ge-start__actions ge-web-start__actions">
-              <Button variant="primary" size={48} icon="download" iconSize={18} trailing="HTTPS URL" onPress={() => setDialog('open')}>
+              <Button variant="primary" size={48} icon="download" iconSize={18} trailing="HTTPS URL" onPress={() => showDialog('open-repository')}>
                 Open repository…
               </Button>
             </div>
@@ -80,7 +82,7 @@ export function WebStart() {
               <Icon name="lock" size={18} strokeWidth={1.8} />
               <div className="ge-web-start__privacy-text">
                 <p>{WEB_PRIVACY_TEXT}</p>
-                <TextLink hint="Press to see how GitEdit.md works in your browser" onPress={() => setDialog('how')}>
+                <TextLink hint="Press to see how GitEdit.md works in your browser" onPress={() => showDialog('how-it-works')}>
                   How this works
                 </TextLink>
               </div>
@@ -161,17 +163,17 @@ export function WebStart() {
         </div>
       </div>
 
-      {dialog === 'open' ? (
+      {dialog === 'open-repository' ? (
         <WebOpenRepoDialog
-          onClose={() => setDialog(null)}
+          onClose={() => showDialog(null)}
           onOpened={(result) => {
-            setDialog(null);
+            showDialog(null);
             opener.land(result);
           }}
         />
       ) : null}
-      {dialog === 'how' ? <WebHowItWorksDialog onClose={() => setDialog(null)} /> : null}
-      {dialog === 'about' ? <AboutDialog onClose={() => setDialog(null)} /> : null}
+      {dialog === 'how-it-works' ? <WebHowItWorksDialog onClose={() => showDialog(null)} /> : null}
+      {aboutOpen ? <AboutDialog onClose={() => setAboutOpen(false)} /> : null}
       {opener.dialogs}
     </div>
   );

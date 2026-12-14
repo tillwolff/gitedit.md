@@ -39,6 +39,16 @@ describe('router: Settings route (Settings board)', () => {
     expect(parseLocation('#/about').route).toEqual({ screen: 'welcome' });
   });
 
+  it("gives the web start page's dialogs an address, and drops unknown ones and other screens' (WebStart, D-60)", () => {
+    for (const dialog of ['open-repository', 'how-it-works'] as const) {
+      const hash = formatLocation({ route: { screen: 'welcome', dialog } });
+      expect(hash).toBe(`#/welcome?dialog=${dialog}`);
+      expect(parseLocation(hash).route).toEqual({ screen: 'welcome', dialog });
+    }
+    expect(parseLocation('#/welcome?dialog=words').route).toEqual({ screen: 'welcome' });
+    expect(parseLocation('#/about?dialog=how-it-works').route).toEqual({ screen: 'welcome' });
+  });
+
   it('lists the screens that need a repository (not Welcome, Setup, Settings or the gallery)', () => {
     expect([...REPOSITORY_SCREENS].sort()).toEqual(['changes', 'commit', 'compare', 'diagram', 'file', 'folder', 'graph', 'history', 'merge', 'page']);
     for (const s of ['welcome', 'setup', 'settings', 'gallery'] as const) expect(REPOSITORY_SCREENS.has(s)).toBe(false);

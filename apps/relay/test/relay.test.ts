@@ -159,8 +159,12 @@ describe('relay and TLS client against a local git server', () => {
     const dir = tempDir('sparse');
     try {
       git(join(root, 'docs.git'), ['config', 'uploadpack.allowFilter', 'true']);
+      // Counted from the repository as it is: the push test before this one adds a page.
+      const files = git(join(root, 'docs.git'), ['ls-tree', '-r', '--name-only', 'main']).split('\n');
+      const pages = files.filter((p) => p.startsWith('docs/')).length;
+      expect(pages).toBeGreaterThanOrEqual(3);
       const r = await sparseClone({ fs: rootedFs(dir), http: http.git, url: url('git.test', '/docs.git'), include: (p: RelPath) => p.startsWith('docs/') });
-      expect(r).toMatchObject({ branch: 'main', mode: 'filter', checkedOut: 3, outside: 1 });
+      expect(r).toMatchObject({ branch: 'main', mode: 'filter', checkedOut: pages, outside: files.length - pages });
       expect(fs.readdirSync(dir).sort()).toEqual(['.git', 'docs']);
       expect(git(dir, ['status', '--porcelain'])).toBe('');
       expect(git(dir, ['ls-files', '-t', 'README.md'])).toBe('S README.md');

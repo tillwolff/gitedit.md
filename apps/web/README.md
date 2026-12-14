@@ -6,18 +6,30 @@ offline, and the security headers (CSP with Trusted Types) of the Docker image t
 
 The plan for the web version is the "GitEdit.md on the web" document (13 Dec 2026): a fully client-side app with
 repositories in the browser's own storage (OPFS), in-browser git over our own encrypted relay, no GitEdit account and
-no AI features. This app is its shell, with the repo worker (a `HostApi` over OPFS, `src/repo/`) that the real services
-will use.
+no AI features. This app is its shell, with the repo worker (a `HostApi` over OPFS and in-browser git, `src/repo/`) under
+the shared app's real services.
 
 ## Status
 
-- Runs the shared app on the **mock services** (the ones `pnpm dev:web` uses): nothing leaves the browser and nothing
-  is stored but recovery drafts in `sessionStorage`. The real services come with git in the repo worker.
-- The **repo worker** (`src/repo/`) serves the app's host API for files: repositories under `/repos/<name>` in OPFS
-  open, read, write, walk and watch; app data and drafts live in IndexedDB; one tab at a time writes a repository
-  (Web Locks) and the others follow over BroadcastChannel. Outside the demo the tab starts it and checks that it
-  answers (`data-repo-worker` on `<html>`), but the app does not use it yet. Git, creating and cloning repositories
-  answer `NOT_IMPLEMENTED`; a git program, link checks and image downloads from other sites `UNSUPPORTED`.
+- **Read-only repositories (phase 2 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
+  services** (`data-services="real"` on `<html>`) over the repo worker and three workers of its own (workspace,
+  markdown, checks), as the desktop's renderer does. The start page (WebStart) opens a **public repository by its HTTPS
+  address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
+  size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
+  (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
+  tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
+  say "Read only in the browser for now"); signing in and local folders come in later phases and are not offered.
+- **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
+  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
+  server, or the very first visit before it controls the page) they do not load.
+- The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
+  write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
+  and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
+  BroadcastChannel. Git writes answer `READ_ONLY`; a git program, link checks and image downloads from other sites
+  `UNSUPPORTED`.
+- **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
+  `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
+  PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
@@ -37,8 +49,8 @@ will use.
 pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker)
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
-pnpm e2e:webapp                         # builds and previews it, then the Playwright smoke test (apps/e2e/webapp.config.ts)
-pnpm vitest run --project web           # unit tests: routes, browser support, the web shell, the service worker's plan, the precache list, nginx.conf, the repo worker
+pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite (apps/e2e/webapp.config.ts)
+pnpm vitest run --project web           # unit tests: routes, browser support, the web shell, the service worker's plan and assets, the precache list, nginx.conf, the repo worker and its git
 ```
 
 `GITEDIT_WEBAPP_PORT` sets another dev and preview port. Docker image (the prebuilt `dist/` served by unprivileged
@@ -47,24 +59,28 @@ nginx, like the website's; D-22):
 ```sh
 pnpm --filter @gitedit/web build
 docker build -t gitedit-web apps/web
-docker run --rm -p 8080:8080 gitedit-web
+docker run --rm -p 8080:8080 gitedit-web                                     # relay: wss://relay.gitedit.md
+docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # a build with VITE_RELAY_URL=wss://relay.example
 ```
 
 ## How it fits together
 
 | File | What it does |
 | --- | --- |
-| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell, renders `App` (or `src/Unsupported.tsx`), registers the service worker in production builds. |
+| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the mock for the demo, otherwise the real ones), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
+| `src/real-services.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker; the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
+| `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
 | `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
 | `src/web-shell.ts` | `AppInfoService.web` (`WebShellService`): the demo banner's actions (they clear the tab's drafts) and "Reload to update". |
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: the web app still runs on the mock, which keeps nothing across a reload. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
-| `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
+| `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online). |
-| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; `vite preview` sends nginx.conf's headers. |
-| `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
-| `src/repo/host.ts` | The repo worker's host: `AppHostApi` (the part of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, later the workspace worker) gets its own RPC endpoint and its own events; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
-| `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
+| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`; builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
+| `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
+| `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
+| `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
+| `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `public/` | Manifest, icons. |
 
@@ -76,8 +92,8 @@ APIs are wrapped in `packages/platform-web` (PAL implementations, browser APIs o
 
 ## Requirements and decisions
 
-NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-05 (drafts in IndexedDB), D-21 (layout),
-D-22 (Docker image), F48 (the website's demo).
+NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-05 (drafts in IndexedDB), FR-MD-08
+(repository images), D-21 (layout), D-22 (Docker image), D-60 (the web version), F48 (the website's demo).
 
 ## TODO
 
@@ -85,8 +101,10 @@ D-22 (Docker image), F48 (the website's demo).
 - [x] Manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image
 - [x] Playwright smoke test under the enforced CSP (`pnpm e2e:webapp`, in `pnpm test:all`)
 - [x] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi` for files
-- [ ] Git in the repo worker (isomorphic-git): the rest of `AppHostApi`, creating and cloning repositories
-- [ ] Real services over the repo worker; the demo repository seeded into OPFS
+- [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
+      the start page and Open repository, real services over the repo worker, repository images)
+- [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
+- [ ] The demo repository seeded into OPFS (the demo still runs on the mock)
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
