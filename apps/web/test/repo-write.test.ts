@@ -306,9 +306,10 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     await a.remote.fsWriteFile(repoId, rel('docs/a.md'), enc('a\n'));
     await a.remote.gitStage(repoId, [rel('docs/a.md')]);
     const c = await a.remote.gitCommit(repoId, 't', { message: 'From tab A' });
-    await settle();
-    await settle();
-    expect(b.changes.some((e) => e.repoId === repoId && !e.change.ownOperation && e.change.snapshot.head.oid === c.oid)).toBe(true);
+    // Tab B reads the new snapshot when it hears of the commit: wait for it, however long its read takes.
+    const heard = () => b.changes.some((e) => e.repoId === repoId && !e.change.ownOperation && e.change.snapshot.head.oid === c.oid);
+    for (let i = 0; i < 200 && !heard(); i++) await new Promise((r) => setTimeout(r, 10));
+    expect(heard()).toBe(true);
     // Tab B reads what tab A wrote...
     expect(dec(await b.remote.fsReadFile(repoId, rel('docs/a.md')))).toBe('a\n');
     expect(await b.remote.gitStatus(repoId)).toEqual([]);

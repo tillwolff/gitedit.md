@@ -141,12 +141,16 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
 
   // Edit: every edit is written to the repository in the browser shortly after it is made (no Save).
   await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}&mode=edit`));
-  // main is protected (the default branch): the change gets its own branch, which the push publishes.
+  // main is protected (the default branch): the change gets its own branch, which the push publishes. Every browser
+  // pushes to the same git host (git-host.setup.ts), so each names its branch after itself.
+  const branch = `docs/deploy-${browserName}`;
   const start = page.getByRole('dialog', { name: 'Start a change' });
-  await expect(start.getByRole('textbox', { name: 'Name your change' })).toHaveValue('docs/deploy');
+  const name = start.getByRole('textbox', { name: 'Name your change' });
+  await expect(name).toHaveValue('docs/deploy');
+  await name.fill(branch);
   await start.getByRole('button', { name: 'Start change' }).click();
   await expect(start).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Branch docs/deploy. Open branch menu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Branch ${branch}. Open branch menu` })).toBeVisible();
   const prose = page.locator('.ge-ed-prose');
   await prose.getByText('Run the pipeline, then check the dashboard.').click();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
@@ -172,16 +176,16 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
   } finally {
     await appNetwork.setOffline(false);
   }
-  expect(onServer('acme/handbook.git', ['for-each-ref', '--format=%(refname)', 'refs/heads/'])).toBe('refs/heads/main');
+  expect(onServer('acme/handbook.git', ['for-each-ref', '--format=%(refname)', `refs/heads/${branch}`])).toBe('');
 
   // Online again: Publish pushes the branch with the commit, and the git host has exactly it; main is as it was.
   await page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' }).click();
   await expect(page.getByRole('button', { name: '0 commits to push, 0 to pull. Sync now' })).toBeVisible({ timeout: 30_000 });
   expect(onServer('acme/handbook.git', ['rev-parse', 'main'])).toBe(before);
-  expect(onServer('acme/handbook.git', ['log', '-1', '--format=%s|%an|%ae|%P', 'docs/deploy'])).toBe(
+  expect(onServer('acme/handbook.git', ['log', '-1', '--format=%s|%an|%ae|%P', branch])).toBe(
     `Explain where to look after a deploy|Jonas Weber|jonas@example.com|${before}`,
   );
-  expect(onServer('acme/handbook.git', ['show', 'docs/deploy:docs/guides/deploy.md'])).toBe(
+  expect(onServer('acme/handbook.git', ['show', `${branch}:docs/guides/deploy.md`])).toBe(
     '# Deploy\n\nRun the pipeline, then check the dashboard. Edited in the browser.\n\n![Pipeline](../img/pipeline.svg)',
   );
   expect(onServer('acme/handbook.git', ['fsck', '--no-progress'])).toBe('');
