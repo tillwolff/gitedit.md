@@ -734,7 +734,7 @@ The first git of at least `MIN_GIT_VERSION` (2.39) wins. Settings > Git shows wh
 - `api.github.com` does allow CORS, so API calls need no proxy.
 - GitHub supports protocol v2 with `filter`. It accepts `blob:none` and `tree:0` and rejects `tree:1`.
 
-isomorphic-git 1.42 stays as the object, pack, index and merge library. Its fetch uses protocol v1 without `filter`, and it has no sparse cones, rename detection or blame. The layer we add on top works like this:
+isomorphic-git (1.42 when this was written, 1.45.10 since the parity spike) stays as the object, pack, index and merge library. Its fetch uses protocol v1 without `filter`, and it has no sparse cones, rename detection or blame. The [parity spike](web-git-parity.md) (13 Dec 2026, isomorphic-git 1.45) compares it with the CLI engine and lists what the web engine still has to add. The layer we add on top works like this:
 
 - **Clone** (*tested*):
   1. `ls-refs`.

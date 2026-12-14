@@ -1,0 +1,119 @@
+/**
+ * A reader for the git index file, for what isomorphic-git's index walker does not expose (D-12):
+ * - conflicted entries (stages 1 to 3): the walker returns one of the stages as if the file were staged, so the web
+ *   engine lists unmerged files from here, as `git status` does (FR-GIT-14);
+ * - file modes as recorded, which `webStage` keeps where the file system has no executable bit.
+ * Index versions 2, 3 and 4 (path compression) are read; other versions are refused (`UNSUPPORTED`), as the web engine
+ * treats them read-only (IMPLEMENTATION 3.7).
+ */
+import { GitEditError, type RelPath } from '@gitedit/platform';
+import type { ConflictKind, Oid } from '../types';
+
+export interface IndexEntry {
+  readonly path: RelPath;
+  /** 0 for a staged file; 1 (base), 2 (ours) and 3 (theirs) for a conflict. */
+  readonly stage: 0 | 1 | 2 | 3;
+  readonly oid: Oid;
+  /** git file mode as an octal string (`100644`, `100755`, `120000`, `160000`). */
+  readonly mode: string;
+  /** Outside the sparse checkout (`skip-worktree`): git does not compare it with the worktree. */
+  readonly skipWorktree: boolean;
+  /** Added with `git add -N`: tracked, but nothing staged yet. */
+  readonly intentToAdd: boolean;
+}
+
+export interface IndexConflict {
+  readonly path: RelPath;
+  /** Blob ids by stage: 1 the merge base, 2 ours, 3 theirs. */
+  readonly stages: { readonly 1?: Oid; readonly 2?: Oid; readonly 3?: Oid };
+  readonly kind: ConflictKind;
+}
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+
+/** The status letters git prints for a conflict (`UU`, `AA`, …) as a {@link ConflictKind}, from the stages present. */
+export function conflictKindOfStages(s: { 1?: unknown; 2?: unknown; 3?: unknown }): ConflictKind {
+  const b = s[1] !== undefined;
+  const o = s[2] !== undefined;
+  const t = s[3] !== undefined;
+  if (b && o && t) return 'both-modified';
+  if (!b && o && t) return 'both-added';
+  if (b && !o && !t) return 'both-deleted';
+  if (b && o) return 'deleted-by-them';
+  if (b && t) return 'deleted-by-us';
+  if (o) return 'added-by-us';
+  return 'added-by-them';
+}
+
+/** Every entry of an index file, in index order. An empty or missing index (no bytes) has none. */
+export function readIndexEntries(data: Uint8Array): IndexEntry[] {
+  if (data.length === 0) return [];
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.length < 12 || view.getUint32(0) !== 0x44495243 /* DIRC */) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+  const version = view.getUint32(4);
+  if (version < 2 || version > 4) throw new GitEditError('UNSUPPORTED', `Git index version ${version} is not supported.`);
+  const count = view.getUint32(8);
+  const decoder = new TextDecoder();
+  const out: IndexEntry[] = [];
+  let off = 12;
+  let prev: Uint8Array = new Uint8Array(0);
+  for (let i = 0; i < count; i++) {
+    const start = off;
+    if (off + 62 > data.length) throw new GitEditError('UNSUPPORTED', 'The git index file is truncated.');
+    const mode = view.getUint32(off + 24);
+    const oid = hex(data.subarray(off + 40, off + 60));
+    const flags = view.getUint16(off + 60);
+    off += 62;
+    let extended = 0;
+    if (flags & 0x4000) {
+      if (version < 3 || off + 2 > data.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      extended = view.getUint16(off);
+      off += 2;
+    }
+    let name: Uint8Array;
+    if (version === 4) {
+      // Path compression: strip N bytes from the previous path, then a NUL-terminated suffix; no padding.
+      let c = data[off++]!;
+      let strip = c & 127;
+      while (c & 128) {
+        c = data[off++]!;
+        strip = ((strip + 1) << 7) | (c & 127);
+      }
+      const end = data.indexOf(0, off);
+      if (end < 0 || strip > prev.length) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      const keep = prev.subarray(0, prev.length - strip);
+      name = new Uint8Array(keep.length + (end - off));
+      name.set(keep);
+      name.set(data.subarray(off, end), keep.length);
+      off = end + 1;
+    } else {
+      const end = data.indexOf(0, off);
+      if (end < 0) throw new GitEditError('UNSUPPORTED', 'The git index file is not readable.');
+      name = data.subarray(off, end);
+      // Entries are padded with 1 to 8 NULs to a multiple of 8 bytes.
+      off = start + ((off - start + name.length + 8) & ~7);
+    }
+    prev = name;
+    out.push({
+      path: decoder.decode(name) as RelPath,
+      stage: ((flags >> 12) & 3) as 0 | 1 | 2 | 3,
+      oid,
+      mode: mode.toString(8).padStart(6, '0'),
+      skipWorktree: (extended & 0x4000) !== 0,
+      intentToAdd: (extended & 0x2000) !== 0,
+    });
+  }
+  return out;
+}
+
+/** Every path with entries in stages 1 to 3, in index order. */
+export function readIndexConflicts(data: Uint8Array): IndexConflict[] {
+  const byPath = new Map<string, { 1?: Oid; 2?: Oid; 3?: Oid }>();
+  for (const e of readIndexEntries(data)) {
+    if (e.stage === 0) continue;
+    const s = byPath.get(e.path) ?? {};
+    s[e.stage] = e.oid;
+    byPath.set(e.path, s);
+  }
+  return [...byPath].map(([path, stages]) => ({ path: path as RelPath, stages, kind: conflictKindOfStages(stages) }));
+}
