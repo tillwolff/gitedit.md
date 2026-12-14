@@ -45,7 +45,8 @@ export const test = base.extend<{ appNetwork: AppNetwork }>({
       await use(persistent);
     } finally {
       await persistent.close();
-      await rm(profile, { recursive: true, force: true });
+      // On Windows WebKit holds its service worker database for a moment after closing.
+      await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     }
   },
   appNetwork: async ({ context, browserName, baseURL }, use) => {
