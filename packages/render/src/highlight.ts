@@ -209,13 +209,19 @@ export function createShikiHighlighter(o: ShikiHighlighterOptions = {}): ShikiHi
 
   return {
     resolveLanguage,
+    // A grammar that does not load (offline before its chunk was cached, a failed deploy) leaves its code plain: never a
+    // failed render or an unhandled rejection. The next use tries to load it again.
     async load(langs) {
-      await Promise.all(langs.map((l) => resolveLanguage(l)).map((id) => (id ? ensure(id) : undefined)));
+      await Promise.all(langs.map((l) => resolveLanguage(l)).map((id) => (id ? ensure(id).catch(() => {}) : undefined)));
     },
     async highlight(code, lang) {
       const id = resolveLanguage(lang);
       if (!id || code.length > maxLength) return plainCodeHtml(code);
-      await ensure(id);
+      try {
+        await ensure(id);
+      } catch {
+        return plainCodeHtml(code);
+      }
       const hl = await getCore();
       if (themes.length === 1) return hl.codeToHtml(code, { lang: id, theme: themes[0]!.name! });
       return hl.codeToHtml(code, { lang: id, themes: { light: themes[0]!.name!, dark: themes[1]!.name! }, defaultColor: 'light-dark()' });
