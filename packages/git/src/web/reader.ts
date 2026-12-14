@@ -8,9 +8,9 @@
  * versions, files outside the checkout) are fetched on first read through `fetchMissing` when the shell gives one
  * (online); offline such a read fails with `NOT_FOUND` (`details.reason: 'not-downloaded'`).
  *
- * Not covered yet (the web plan's later phases): `--follow` across renames (history follows the path as it is),
- * `numstat` line counts, blame, stashes and operations in progress (an OPFS repository is only ever changed by
- * GitEdit, which runs none yet).
+ * Not covered yet (the web plan's later phases): `numstat` line counts, blame, stashes and operations in progress (an
+ * OPFS repository is only ever changed by GitEdit, which runs none yet). History follows renames of one path (`follow`)
+ * as `git log --follow` does.
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
@@ -431,7 +431,21 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
         }
       }
     }
-    const paths = opts.paths && opts.paths.length > 0 ? opts.paths : null;
+    if (opts.follow && (!opts.paths || opts.paths.length !== 1)) throw new GitEditError('INVALID_ARGUMENT', 'Following renames needs exactly one path.');
+    if (opts.follow && opts.allRefs) throw new GitEditError('INVALID_ARGUMENT', 'Following renames needs one start revision.');
+    // `--follow`: the one path as it is called at the commit being walked; a commit that adds it under a name another
+    // file had in its first parent (a rename, git's `-M`) switches the walk to that name for the older commits. Like
+    // git, the switch holds for the rest of the walk. A move staged but not committed yet is followed from its name at
+    // `HEAD`, as the CLI engine does.
+    let followed: string | null = null;
+    if (opts.follow) {
+      followed = opts.paths![0]!;
+      if ((opts.rev ?? 'HEAD') === 'HEAD') {
+        const staged = await diffTrees('HEAD', INDEX_REV, { renames: true }).catch(() => [] as FileChange[]);
+        followed = staged.find((x) => x.status === 'R' && x.path === followed)?.oldPath ?? followed;
+      }
+    }
+    let paths: readonly string[] | null = followed !== null ? [followed] : opts.paths && opts.paths.length > 0 ? opts.paths : null;
     const grep = opts.grep ? opts.grep.toLowerCase() : null;
     // Newest first by committer date (git's default order; `--date-order` keeps children before parents too).
     const queue: { oid: string; time: number; commit: Awaited<ReturnType<typeof readCommit>> }[] = [];
@@ -451,6 +465,8 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       const { oid, commit } = queue.shift()!;
       let show = true;
       let follow = commit.parent;
+      let renamed: FileChange | null = null;
+      const at = followed;
       if (paths) {
         // git's default history simplification: a commit is shown when the paths differ from every parent; history
         // follows the first parent they are the same in.
@@ -467,6 +483,15 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
           show = same === null;
           if (same !== null) follow = [same];
         }
+        // The followed file is new here: was it renamed from a file of the first parent?
+        const parent = commit.parent[0];
+        if (followed !== null && show && parent && mine !== '' && (await pathOids(parent, [followed])) === '') {
+          renamed = (await diffMaps(await flatten(parent), await flatten(oid), true, opts.signal)).find((x) => x.status === 'R' && x.path === followed) ?? null;
+          if (renamed?.oldPath) {
+            followed = renamed.oldPath;
+            paths = [followed];
+          }
+        }
       }
       if (show && grep !== null && !commit.message.toLowerCase().includes(grep)) show = false;
       for (const p of follow) await push(p);
@@ -475,11 +500,15 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       const info = await commitInfo(oid, commit);
       let withChanges: CommitInfo = info;
       if (opts.nameStatus) {
-        const parent = commit.parent[0];
-        const before = parent ? await flatten(parent, paths ?? undefined) : new Map<string, TreeEntry>();
-        withChanges = { ...info, changes: await diffMaps(before, await flatten(oid, paths ?? undefined), false) };
+        if (renamed) withChanges = { ...info, changes: [renamed] };
+        else {
+          const parent = commit.parent[0];
+          const scope = at !== null ? [at] : (paths ?? undefined);
+          const before = parent ? await flatten(parent, scope) : new Map<string, TreeEntry>();
+          withChanges = { ...info, changes: await diffMaps(before, await flatten(oid, scope), false) };
+        }
       }
-      if (opts.follow && paths?.length === 1) withChanges = { ...withChanges, pathAtCommit: paths[0]! };
+      if (at !== null) withChanges = { ...withChanges, pathAtCommit: at as RelPath };
       items.push(withChanges);
       if (items.length === limit) return { items, cursor: queue.length > 0 ? String(skip + limit) : null };
     }
