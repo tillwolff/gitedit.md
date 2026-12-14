@@ -112,6 +112,7 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
       if (state === 'closed') return;
       const wasOpening = state === 'opening';
       state = 'closed';
+      solving.abort();
       options.signal?.removeEventListener('abort', onAbort);
       try {
         ws.close(1000);
@@ -129,11 +130,13 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
 
     const request: OpenRequest = { type: 'open', host: options.host, port: options.port ?? 443, client: options.client };
     let challenged = false;
+    /** Stops the proof-of-work solver once the connection ends, however it ends (aborting `options.signal` ends it too). */
+    const solving = new AbortController();
     /** The relay asks for proof of work (once per connection): solve it and send the same `open` with the proof. */
     function answerChallenge(challenge: string, bits: number): void {
       if (challenged) return end(relayError('bad-request'));
       challenged = true;
-      solveChallenge(challenge, bits, options.signal).then(
+      solveChallenge(challenge, bits, solving.signal).then(
         (proof) => {
           if (state === 'opening') sendText({ ...request, proof });
         },

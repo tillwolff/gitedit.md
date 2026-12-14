@@ -170,7 +170,7 @@ describe('relay protocol', () => {
     expect(parseRelayMessage('{"type":"error","code":"toString"}')).toEqual({ type: 'error', code: 'bad-request' });
     const challenge = 'AAAAAAAAAAAAAAAAAAAAAA';
     expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":16}`)).toEqual({ type: 'challenge', challenge, bits: 16 });
-    expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":25}`)).toBeUndefined();
+    expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":19}`)).toBeUndefined();
     expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":0}`)).toBeUndefined();
     expect(parseRelayMessage('{"type":"challenge","challenge":"short","bits":8}')).toBeUndefined();
   });

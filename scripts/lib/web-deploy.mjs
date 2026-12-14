@@ -2,6 +2,8 @@
 // tests `pnpm ship:web` runs against a new deployment. No Railway calls here, so the checks are tested against a local
 // relay (scripts/test/web-deploy.test.ts).
 
+import { solveChallenge } from '../../packages/tls/src/relay-protocol.ts';
+
 /** The Railway services of each channel (.railway/railway.ts): the beta has its own web origin (its own browser storage) and relay. */
 export const WEB_SERVICES = {
   production: { web: 'web', relay: 'relay' },
@@ -13,9 +15,9 @@ export const SMOKE_HOST = 'github.com';
 
 /**
  * Opens a relay connection as the web app would (protocol v1, `@gitedit/tls/protocol`) with the page origin `origin`
- * and asks for `host`:`port`. Resolves with the relay's first answer: `open` (connected), `challenge` (it asks for a
- * proof of work, which proves the origin was accepted) or the error code; `closed` when it closed without one.
- * `WebSocket` is the `ws` package's class (it can send an Origin header).
+ * and asks for `host`:`port`, solving a proof-of-work challenge when the relay sends one. Resolves with the relay's
+ * answer: `open` (connected to the host) or the error code; `closed` when it closed without one. `WebSocket` is the
+ * `ws` package's class (it can send an Origin header).
  */
 export function relayHandshake(WebSocket, relayUrl, origin, { host = SMOKE_HOST, port = 443, timeoutMs = 15_000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -29,7 +31,9 @@ export function relayHandshake(WebSocket, relayUrl, origin, { host = SMOKE_HOST,
       fn(value);
     };
     const timer = setTimeout(() => settle(reject, new Error(`The relay at ${relayUrl} did not answer within ${timeoutMs / 1000} s.`)), timeoutMs);
-    ws.on('open', () => ws.send(JSON.stringify({ type: 'open', host, port, client: 'gitedit-ship-smoke' })));
+    const request = { type: 'open', host, port, client: 'gitedit-ship-smoke' };
+    let challenged = false;
+    ws.on('open', () => ws.send(JSON.stringify(request)));
     ws.on('message', (data, isBinary) => {
       if (isBinary) return settle(reject, new Error('The relay sent bytes before answering the open request.'));
       let message;
@@ -39,7 +43,14 @@ export function relayHandshake(WebSocket, relayUrl, origin, { host = SMOKE_HOST,
         return settle(reject, new Error('The relay answered with something that is not JSON.'));
       }
       if (message.type === 'open' && message.ok === true) return settle(resolve, 'open');
-      if (message.type === 'challenge') return settle(resolve, 'challenge');
+      if (message.type === 'challenge' && !challenged) {
+        challenged = true;
+        solveChallenge(message.challenge, message.bits).then(
+          (proof) => ws.send(JSON.stringify({ ...request, proof })),
+          (error) => settle(reject, error),
+        );
+        return;
+      }
       if (message.type === 'error' && typeof message.code === 'string') return settle(resolve, message.code);
       settle(reject, new Error(`The relay answered ${JSON.stringify(message)}.`));
     });
@@ -66,7 +77,7 @@ export async function checkRelay(WebSocket, relayUrl, webOrigin, options = {}) {
         "service again in Railway (the value in .railway/railway.ts, which references the web service's domain) and run pnpm ship:web again.",
     );
   }
-  if (allowed !== 'open' && allowed !== 'challenge') throw new Error(`The relay did not connect to ${options.host ?? SMOKE_HOST}: ${allowed}.`);
+  if (allowed !== 'open') throw new Error(`The relay did not connect to ${options.host ?? SMOKE_HOST}: ${allowed}.`);
   const other = await relayHandshake(WebSocket, relayUrl, 'https://smoke-test.invalid', options);
   if (other !== 'origin-not-allowed') throw new Error(`The relay accepts pages from any origin (answered ${other}); it must refuse them.`);
   return allowed;

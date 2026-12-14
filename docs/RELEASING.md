@@ -207,8 +207,8 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
 - **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
   accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
-  Railway and to the relay's `origins` in `.railway/railway.ts`, then set `WEB_APP_URL` and `WEB_DEMO_URL` so the
-  website links to it.
+  Railway and to the relay's `origins` in `RELAYS` in `.railway/railway.ts`, then set `WEB_APP_URL` and
+  `WEB_DEMO_URL` so the website links to it.
 - **Deploys do not cut off a push.** Railway sends the old relay SIGTERM once the new one is live and waits 75 s
   (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
   (`RELAY_DRAIN_MS`).
@@ -216,8 +216,9 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   any other origin is refused. The web app: the start page with its CSP (Trusted Types) and HSTS, `/demo` and
   `/sw.js`.
 - **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
-  web service had its domain. Open the relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with
-  the value from `.railway/railway.ts`, and re-run the job.
+  web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
+  relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with the value from `.railway/railway.ts`,
+  and re-run the job.
 - **Limits** are the relay's defaults (apps/relay/README.md); change them with `RELAY_*` variables in
   `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
 - **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),

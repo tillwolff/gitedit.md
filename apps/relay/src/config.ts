@@ -13,7 +13,7 @@ import { DEFAULT_ALLOWED_HOSTS, type RelayOptions } from './relay';
  *   `RELAY_MAX_DURATION_MS`, `RELAY_MAX_REFUSING`.
  * - `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT`: the limits per IPv6 /48
  *   (default eight times the per-client ones).
- * - `RELAY_PROOF_OF_WORK_BITS`: ask every connection for a proof of work (1 to 24 bits; unset: off).
+ * - `RELAY_PROOF_OF_WORK_BITS`: ask every connection for a proof of work (1 to 18 bits; unset: off).
  */
 export function relayOptionsFromEnv(env: Readonly<Record<string, string | undefined>>): RelayOptions {
   const list = (name: string): string[] | undefined => {

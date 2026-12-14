@@ -43,8 +43,11 @@ export interface ChallengeMessage {
   readonly bits: number;
 }
 
-/** The most bits a relay may ask for (and a client solves): 2^24 hashes take seconds even in a slow browser. */
-export const MAX_PROOF_OF_WORK_BITS = 24;
+/**
+ * The most bits a relay may ask for (and a client solves). WebCrypto hashes about 50,000 short inputs a second (Node 22,
+ * batched), so 18 bits take about 5 s on average and well under the relay's 30 s limit; every bit doubles it.
+ */
+export const MAX_PROOF_OF_WORK_BITS = 18;
 
 export interface OpenReply {
   readonly type: 'open';

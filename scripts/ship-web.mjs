@@ -14,7 +14,8 @@
 //   2. Checks: every suite of `pnpm test:all`, unless all of them passed on this very commit.
 //   3. Railway project: the bucket and .railway/railway.ts (`applyRailwayConfig`, shared with `pnpm ship`); then the
 //      generated domains of the channel's web and relay services (IaC does not declare them, D-24), so the relay's
-//      RELAY_ALLOWED_ORIGINS reference and the web build's relay URL have a domain to name.
+//      RELAY_ALLOWED_ORIGINS reference and the web build's relay URL have a domain to name. When the web service's
+//      domain is new, the relay's RELAY_ALLOWED_ORIGINS is saved again, so its reference resolves to it.
 //   4. Relay: bundles apps/relay (dist/relay.mjs), stages it with its Dockerfile and deploys it with `railway up`. Railway
 //      gives the old deployment 75 s after SIGTERM (drainingSeconds), and the relay lets open connections finish for
 //      60 s, so a push in progress is not cut off. Smoke test: /healthz, a connection to github.com with the web app's
@@ -141,9 +142,19 @@ async function main() {
   step('Railway project (.railway/railway.ts) and the domains');
   await applyRailwayConfig(dryRun);
   const domain = async (service) =>
-    dryRun ? ((await serviceDomain(service).catch(() => null)) ?? `${service}.example.invalid`) : ensureServiceDomain(service);
-  const webOrigin = `https://${await domain(services.web)}`;
-  const relayUrl = `wss://${await domain(services.relay)}`;
+    dryRun ? { domain: (await serviceDomain(service).catch(() => null)) ?? `${service}.example.invalid`, created: false } : ensureServiceDomain(service);
+  const web = await domain(services.web);
+  const webOrigin = `https://${web.domain}`;
+  const relayUrl = `wss://${(await domain(services.relay)).domain}`;
+  if (web.created) {
+    // The relay's RELAY_ALLOWED_ORIGINS references this domain; saved before it existed, it resolved to `https://`.
+    // Saved again with the same value (no change for IaC), it resolves now. No deploy: the relay deploys next.
+    const { relayAllowedOrigins } = await import('../.railway/railway.ts');
+    await railway(['variable', 'set', `RELAY_ALLOWED_ORIGINS=${relayAllowedOrigins(services.relay)}`, '--service', services.relay, '--skip-deploys'], {
+      capture: true,
+    });
+    console.log(`[ship:web] ${services.relay}: RELAY_ALLOWED_ORIGINS saved again for the new domain of ${services.web}`);
+  }
   console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}`);
   const message = `${NAMES[channel]} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`;
   const env = withoutRailway(process.env);
@@ -160,10 +171,8 @@ async function main() {
   if (!dryRun) {
     // The `ws` package of the relay: Node's own WebSocket cannot send an Origin header.
     const { WebSocket } = createRequire(join(root, 'apps/relay/package.json'))('ws');
-    const result = await eventually(() => checkRelay(WebSocket, relayUrl, webOrigin));
-    console.log(
-      `[ship:web] relay: /healthz ok, ${webOrigin} gets ${result === 'open' ? 'a connection to github.com' : 'a proof-of-work challenge'}, other origins are refused`,
-    );
+    await eventually(() => checkRelay(WebSocket, relayUrl, webOrigin));
+    console.log(`[ship:web] relay: /healthz ok, ${webOrigin} gets a connection to github.com, other origins are refused`);
   }
 
   step(`Web app (${services.web})`);

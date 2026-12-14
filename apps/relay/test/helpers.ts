@@ -130,9 +130,10 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
         // close_notify; `destroy()` cuts the connection without it (what a malicious relay could do).
         const cut = url.pathname === '/cut-close-delimited';
         const socket = req.socket;
-        socket.write(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${cut ? 'partial body' : 'complete body'}`);
-        if (cut) setTimeout(() => socket.destroy(), 50);
-        else socket.end();
+        socket.write(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${cut ? 'partial body' : 'complete body'}`, () => {
+          if (cut) socket.destroy();
+          else socket.end();
+        });
         return;
       }
       if (url.pathname === '/cut') {

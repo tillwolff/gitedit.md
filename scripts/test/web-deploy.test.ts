@@ -55,9 +55,12 @@ describe('the relay smoke test of pnpm ship:web', () => {
     });
   });
 
-  it('counts a proof-of-work challenge as accepted', async () => {
+  it('solves a proof-of-work challenge and still needs the connection to the host', async () => {
     await withRelay({ proofOfWorkBits: 8 }, async (url) => {
-      expect(await checkRelay(WebSocket, url, WEB_ORIGIN, target())).toBe('challenge');
+      expect(await checkRelay(WebSocket, url, WEB_ORIGIN, target())).toBe('open');
+    });
+    await withRelay({ proofOfWorkBits: 8, allowedHosts: [] }, async (url) => {
+      await expect(checkRelay(WebSocket, url, WEB_ORIGIN, target())).rejects.toThrow(/host-not-allowed/);
     });
   });
 

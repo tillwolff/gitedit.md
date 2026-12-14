@@ -34,17 +34,33 @@ function webApp(name: string) {
 
 /**
  * The encrypted relay of a channel (D-60, F54; apps/relay/Dockerfile): it accepts only pages of its channel's web app
- * (`webName`'s generated domain; add a custom domain of the web app to `origins` when one is set up), takes the client
+ * (its generated domain; add a custom domain of the web app to `RELAYS` when one is set up), takes the client
  * address from Railway's proxy, and gets 75 seconds between SIGTERM and SIGKILL so a deploy lets a push finish
  * (RELAY_DRAIN_MS is 60 s). The other limits are the relay's defaults (apps/relay/src/relay.ts).
  */
-function relay(name: string, webName: string, origins: readonly string[] = []) {
+/** The page origins each relay accepts besides its web service's generated domain (custom domains of the web app). */
+export const RELAYS: Readonly<Record<string, { readonly web: string; readonly origins: readonly string[] }>> = {
+  relay: { web: 'web', origins: [] },
+  'relay-beta': { web: 'web-beta', origins: [] },
+};
+
+/**
+ * A relay's RELAY_ALLOWED_ORIGINS. `pnpm ship:web` saves it again right after it created the web service's domain:
+ * Railway resolves the reference when the variable is saved, so one saved before the domain existed stays `https://`.
+ */
+export function relayAllowedOrigins(name: string): string {
+  const relay = RELAYS[name];
+  if (relay === undefined) throw new Error(`No relay service ${name} in .railway/railway.ts`);
+  return [`https://\${{${relay.web}.RAILWAY_PUBLIC_DOMAIN}}`, ...relay.origins].join(',');
+}
+
+function relay(name: string) {
   return service(name, {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
     deploy: { healthcheckPath: '/healthz', healthcheckTimeout: 60, restartPolicyMaxRetries: 5, drainingSeconds: 75 },
     regions: AMSTERDAM,
     env: {
-      RELAY_ALLOWED_ORIGINS: [`https://\${{${webName}.RAILWAY_PUBLIC_DOMAIN}}`, ...origins].join(','),
+      RELAY_ALLOWED_ORIGINS: relayAllowedOrigins(name),
       RELAY_TRUST_PROXY: '1',
       RELAY_DRAIN_MS: '60000',
     },
@@ -81,8 +97,8 @@ export default defineRailway(() => {
   // deploys them, which the release workflows do only while the repository variable WEB_DEPLOY is `true`.
   const web = webApp('web');
   const webBeta = webApp('web-beta');
-  const relayProduction = relay('relay', 'web');
-  const relayBeta = relay('relay-beta', 'web-beta');
+  const relayProduction = relay('relay');
+  const relayBeta = relay('relay-beta');
 
   return project('gitedit.md', { resources: [website, web, relayProduction, webBeta, relayBeta] });
 });

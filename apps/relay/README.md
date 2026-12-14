@@ -11,7 +11,7 @@ and the relay").**
 
 | File | What it holds |
 | --- | --- |
-| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers, optional proof of work, flow control window, denied client builds, draining `close(graceMs)` |
+| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work, flow control window, denied client builds, draining `close(graceMs)` |
 | `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused; `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv6 clients by /48 |
 | `src/rate-limit.ts` | New connections per minute and per hour, open connections per key (`allows()` then `open()`, so both levels are checked before either counts); nothing persisted |
 | `src/config.ts` | Settings from environment variables (below) |
@@ -47,10 +47,10 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry. Only behind a proxy that sets or appends it |
 | `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 24 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64 |
 | `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT` | 8 times the above | The same per IPv6 /48 |
-| `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total |
+| `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total. Sockets in total, also those still in their handshake, are capped at four times this plus `RELAY_MAX_REFUSING`; a socket that sends no complete handshake within 10 s is closed (checked every second). Exposed directly rather than behind a proxy, also cap connections per address in your firewall |
 | `RELAY_MAX_REFUSING` | 256 | Refused connections being told why at once; beyond it a bare HTTP 503 |
 | `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS` | 2 GiB, 30 min | Per connection, both directions together |
-| `RELAY_PROOF_OF_WORK_BITS` | off | 1 to 24: every connection first solves a SHA-256 puzzle of that many zero bits, against scripted abuse; tracks nobody. Each git request is a connection, so keep it low: 12 bits cost about 0.1 s per connection, 16 bits about 1 s (WebCrypto, measured in Node 22) |
+| `RELAY_PROOF_OF_WORK_BITS` | off | 1 to 18: every connection first solves a SHA-256 puzzle of that many zero bits, against scripted abuse; tracks nobody. Each git request is a connection, so keep it low: 12 bits cost about 0.1 s per connection, 16 bits about 1 s (WebCrypto, measured in Node 22) |
 | `RELAY_DENIED_CLIENTS` | none | TLS client builds to refuse (prefixes of `build_id()`), after a TLS bug |
 | `RELAY_DRAIN_MS` | 60000 | How long open connections may finish after SIGTERM |
 | `PORT` | 8080 | Listening port |

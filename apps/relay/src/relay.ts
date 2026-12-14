@@ -73,7 +73,7 @@ export interface RelayOptions {
    * second); beyond this they get a bare HTTP 503, so refusals cannot pile up uncounted.
    */
   readonly maxRefusing?: number;
-  /** Ask every connection for a proof of work with this many leading zero bits (1 to 24; off when unset or 0). */
+  /** Ask every connection for a proof of work with this many leading zero bits (1 to 18; off when unset or 0). */
   readonly proofOfWorkBits?: number;
   /** Resolver (tests). */
   readonly lookup?: (host: string) => Promise<readonly string[]>;
@@ -99,8 +99,10 @@ const DEFAULTS = {
   refuseCloseMs: 1_000,
   /** How long a client may take for its proof of work. */
   proofTimeoutMs: 30_000,
-  /** An HTTP request (an upgrade too) must send its headers within this time. */
+  /** An HTTP request (an upgrade too) must send its headers within this time, checked every second. */
   headersTimeoutMs: 10_000,
+  /** Sockets in total, also those still in their handshake, as a multiple of `maxConnections` (plus the refusing ones). */
+  socketFactor: 4,
   openTimeoutMs: 10_000,
   connectTimeoutMs: 10_000,
 };
@@ -179,7 +181,9 @@ export function createRelay(options: RelayOptions): Relay {
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
 
-  const server = createServer((req, res) => {
+  // Node checks the header and request timeouts every `connectionsCheckingInterval` (30 s by default): every second, so
+  // a socket that sends nothing is gone after 10 to 11 s.
+  const server = createServer({ connectionsCheckingInterval: 1_000 }, (req, res) => {
     if (req.url === '/healthz') {
       res.writeHead(closing ? 503 : 200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
       res.end(closing ? 'closing' : 'ok');
@@ -191,8 +195,11 @@ export function createRelay(options: RelayOptions): Relay {
   // Slow handshakes (headers sent a byte at a time) are cut early; WebSockets, once upgraded, are not affected.
   server.headersTimeout = DEFAULTS.headersTimeoutMs;
   server.requestTimeout = DEFAULTS.headersTimeoutMs;
-  // Every socket counts here, also those still in their handshake: beyond it Node closes new ones at once.
-  server.maxConnections = maxConnections + maxRefusing + 256;
+  // Every socket counts here, also those still in their handshake: beyond it Node closes new ones at once. Well above
+  // the WebSocket cap, so idle sockets (which the per-client limits cannot count before the handshake, and which last
+  // up to 11 s) must come by the thousands to lock others out; in front of a public relay, the hosting provider's edge
+  // proxy holds the client sockets.
+  server.maxConnections = maxConnections * DEFAULTS.socketFactor + maxRefusing;
 
   function clientAddress(req: IncomingMessage): string {
     if (options.trustProxy === true) {
@@ -223,6 +230,9 @@ export function createRelay(options: RelayOptions): Relay {
       refusing -= 1;
     });
     wss.handleUpgrade(req, socket, head, (ws) => {
+      // A bad frame from the refused client (unmasked, say) is an 'error' event: without a listener it would throw and
+      // take the process down. Whatever it sends is ignored.
+      ws.on('error', () => ws.terminate());
       ws.send(JSON.stringify({ type: 'error', code } satisfies RelayToClient));
       closeGently(ws, 4000, DEFAULTS.refuseCloseMs);
     });

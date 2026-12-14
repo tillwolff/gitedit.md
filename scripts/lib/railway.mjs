@@ -159,12 +159,15 @@ export async function serviceDomain(service = SERVICE) {
   return domains.find((domain) => domain.type === 'service')?.domain ?? null;
 }
 
-/** The generated domain of `service`, created when it has none (IaC does not declare generated domains, D-24). */
+/**
+ * The generated domain of `service`, created when it has none (IaC does not declare generated domains, D-24):
+ * `{ domain, created }`.
+ */
 export async function ensureServiceDomain(service) {
   const existing = await serviceDomain(service);
-  if (existing) return existing;
+  if (existing) return { domain: existing, created: false };
   await railway(['domain', '--service', service, '--json'], { capture: true });
-  return (await serviceDomain(service)) ?? fail(`Railway created no domain for the ${service} service.`);
+  return { domain: (await serviceDomain(service)) ?? fail(`Railway created no domain for the ${service} service.`), created: true };
 }
 
 export async function deploymentIds(service = SERVICE) {

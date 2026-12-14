@@ -118,14 +118,23 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
       handshake.resolve();
       handshake = undefined;
     }
-    if (client.peer_closed) eof = true;
+    if (client.peer_closed) {
+      eof = true;
+      // close_notify before the handshake finished: nothing will complete it.
+      if (handshake !== undefined) {
+        handshake.reject(
+          new GitEditError('NETWORK', `${options.host} closed the connection during the TLS handshake.`, { details: { reason: 'tls', host: options.host } }),
+        );
+        handshake = undefined;
+      }
+    }
     flushAck();
     notify();
   };
   transport.onClose = (error) => {
     if (error !== undefined) return fail(error);
-    // After close_notify (`eof`, set when the peer closed) or our own close or failed handshake (`freed`) there is
-    // nothing left to report.
+    // After close_notify (`eof`, set when the peer closed, which also rejects a pending handshake) or our own close or a
+    // failed handshake (`freed`) there is nothing left to report.
     if (eof || freed) return;
     // No close_notify: the stream was cut, by the host or by anyone in the path, during the handshake or after it.
     // Reads end with an error so that a body without a length is never taken as complete.
