@@ -5,7 +5,8 @@ Private File System, app data and recovery drafts in IndexedDB, one writer per r
 and the other tabs kept up to date over BroadcastChannel (the "GitEdit.md on the web" plan, "Files" and "Several tabs
 on one repository"). **Status: implemented and unit-tested on in-memory stand-ins of the browser APIs
 (`./testing`); used by the web app's repo worker (`apps/web/src/repo/`), which runs it on the real APIs in Chromium in
-`pnpm e2e:webapp`.**
+`pnpm e2e:webapp`. `MemDir`, the in-memory folder tree, is also production code: the web demo's repository lives in
+it.**
 
 ## Responsibilities
 

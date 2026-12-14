@@ -2,10 +2,10 @@
  * Web app entry: the shared app (`@gitedit/app`) in a browser tab.
  *
  * - `/demo` (`route.ts`) starts with the sample repository open, as the website's demo link expects. Where the browser
- *   can run the app, it is a real git repository (made at build time, `demo-repo.ts`) unpacked into storage of the
- *   demo's own and run by the real services (`repo/demo.ts`): it edits, commits and branches, every load starts fresh,
- *   and nothing leaves the browser. Elsewhere (no OPFS or Trusted Types) the demo runs on the mock services, the same
- *   ones `pnpm dev:web` uses, and never touches the browser's storage.
+ *   can run the app, it is a real git repository (made at build time, `demo-repo.ts`) unpacked into memory and run by
+ *   the real services (`repo/demo.ts`): it edits, commits and branches, every load starts fresh, and nothing leaves the
+ *   browser or stays in its storage. Elsewhere (no OPFS or Trusted Types) the demo runs on the mock services, the same
+ *   ones `pnpm dev:web` uses.
  * - Any other path runs the real services (`real-services.ts`) over the tab's repo worker (`repo/`: repositories in
  *   OPFS, app data in IndexedDB, git over the encrypted relay; the web plan's phase 2, D-60) and starts at the web
  *   start page (WebStart): open a public repository by its address, then read it, offline too. Repositories are
@@ -63,7 +63,7 @@ function startApp(): void {
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
   const web = createWebShell(route.kind === 'demo', pageShellEnv(), {
     sourceCommit: __GITEDIT_SOURCE_COMMIT__,
-    // The demo opens nothing of the computer: its storage is its own (src/repo/demo.ts).
+    // The demo opens nothing of the computer: its repository is in memory (src/repo/demo.ts).
     localFolders: route.kind !== 'demo' && localFoldersSupported(),
   });
   // Before the app renders, so a switch of versions while it loads is heard.
@@ -122,16 +122,16 @@ function startApp(): void {
 }
 
 /**
- * The demo on the real services: a repo worker with the demo's own storage (`repo/demo.ts`) unpacks the sample
- * repository; once it answers, the real services start and open it before the app renders. If the worker cannot
- * (storage blocked, full, or a browser that keeps no files), the mock demo runs instead, with no real services started.
+ * The demo on the real services: a repo worker of the demo's own (`repo/demo.ts`) unpacks the sample repository into
+ * memory; once it answers, the real services start and open it before the app renders. If that fails (the zip cannot
+ * be loaded, the repository does not open), the mock demo runs instead and the real services are disposed.
  */
 function startRealDemo(web: ReturnType<typeof createWebShell>): void {
   const diag = document.documentElement.dataset;
   const zipUrl = new URL(demoRepoUrl, location.href).href;
   const repo = startRepoWorker({ name: demoWorkerName({ tab: crypto.randomUUID(), zipUrl }) });
   const mock = (err: unknown) => {
-    console.warn('[demo] the sample repository could not be opened; the demo runs without storage', err);
+    console.warn('[demo] the sample repository could not be opened; the demo runs on sample data instead', err);
     repo.terminate();
     diag['services'] = 'mock';
     diag['repoWorker'] = 'failed';

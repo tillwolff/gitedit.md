@@ -9,12 +9,11 @@ import { REPOS_DIR, repoRootPath } from './paths';
  *
  * - In memory, not in the browser's storage: every load of `/demo` starts with a fresh copy anyway (a reload and
  *   "Start over" too: "The demo starts over when it reloads"), and writing its few hundred files into OPFS took
- *   about 15 s in Firefox (every new file is a database transaction there). It also runs where the browser keeps no
+ *   about 15 s in Firefox (every new file is a database transaction there). Its settings and unwritten edits are in
+ *   memory too (`createMemoryAppData`), so a demo leaves nothing behind, and it also runs where the browser keeps no
  *   files (a private window in some browsers).
- * - Its own settings and unwritten edits: an IndexedDB per load (`demoDatabaseName`), a tab channel that reaches no
- *   other tab, and Web Lock names with the load in them. The user's own repositories, settings, sign-ins and folders
- *   are never touched, and two demo tabs never meet. The databases of loads that are gone (their lock is free) are
- *   deleted when a demo or the app starts.
+ * - Its own tab channel, which reaches no other tab, and Web Lock names with the load in them: the user's own
+ *   repositories, settings, sign-ins and folders are never touched, and two demo tabs never meet.
  * - Nothing leaves the browser: the repo worker refuses every remote operation in the demo (`DEMO_NO_REMOTE_REASON`).
  */
 
@@ -53,59 +52,11 @@ export function demoLocks(locks: LockManagerLike, tab: string): LockManagerLike 
   return { request: (name, options, callback) => locks.request(`gitedit-demo:${tab}:${name}`, options, callback) };
 }
 
-const tabLock = (tab: string) => `gitedit-demo-tab:${tab}`;
-const DATABASE_PREFIX = 'gitedit-demo-';
-/** The IndexedDB of a demo load (its settings and drafts). */
-export const demoDatabaseName = (tab: string): string => `${DATABASE_PREFIX}${tab}`;
-
-/** Where the demo's databases are and how they go. */
-export interface DemoDatabases {
-  readonly locks: LockManagerLike;
-  /** The names of this origin's IndexedDBs (`indexedDB.databases()`; none where the browser cannot list them). */
-  readonly listDatabases: () => Promise<readonly string[]>;
-  /** Deletes an IndexedDB (`indexedDB.deleteDatabase`): a gone load's. */
-  readonly deleteDatabase: (name: string) => void;
-}
-
-export interface DemoDeps extends DemoDatabases {
-  /** The zip of the sample repository (`fetch(zipUrl)`). */
-  readonly load: (url: string) => Promise<Uint8Array>;
-}
-
-/**
- * Makes this load's demo root (in memory, with the sample repository in `repos/`), holds its lock for as long as the
- * worker runs, and deletes the databases of loads that are gone.
- */
-export async function prepareDemo(c: DemoConfig, d: DemoDeps): Promise<OpfsDirectoryHandle> {
-  // Held until the worker ends (the tab closes or reloads): other demo tabs leave this load's database alone meanwhile.
-  let held!: () => void;
-  const holding = new Promise<void>((resolve) => (held = resolve));
-  void d.locks.request(tabLock(c.tab), {}, async () => {
-    held();
-    await new Promise<never>(() => {});
-  });
-  await holding;
-  const [zip] = await Promise.all([d.load(c.zipUrl), removeGoneDemos(d, c.tab)]);
+/** The demo's sample repository in memory, in `repos/` as the app keeps repositories: a fresh copy of `zip`. */
+export async function prepareDemo(zip: Uint8Array): Promise<OpfsDirectoryHandle> {
   const root = new MemDir();
   await unpack(root, zip);
   return root;
-}
-
-/**
- * Deletes the databases of demo loads that are gone (their lock is free); an open one keeps its own. The demo's worker
- * does it when it starts, and the app's, so a demo that was closed and never opened again leaves nothing for long.
- */
-export async function removeGoneDemos(d: DemoDatabases, own: string | null = null): Promise<void> {
-  const names = await d.listDatabases().catch(() => []);
-  for (const name of names) {
-    const tab = name.slice(DATABASE_PREFIX.length);
-    if (!name.startsWith(DATABASE_PREFIX) || tab === own || !/^[\w-]{1,64}$/.test(tab)) continue;
-    await d.locks
-      .request(tabLock(tab), { ifAvailable: true }, async (lock) => {
-        if (lock) d.deleteDatabase(name);
-      })
-      .catch(() => {});
-  }
 }
 
 /**

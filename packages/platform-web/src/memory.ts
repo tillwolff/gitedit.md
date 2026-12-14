@@ -6,16 +6,11 @@ import type { OpfsDirectoryHandle, OpfsFileData, OpfsFileHandle, OpfsWritable } 
  * (`./testing`).
  */
 
-/**
- * An in-memory stand-in for OPFS with the browser's behaviour where it matters: `createWritable()` changes the file
- * only on `close()` (aborting keeps the old bytes), names are case-sensitive, `getFileHandle` on a folder and
- * `getDirectoryHandle` on a file fail with `TypeMismatchError`, `removeEntry` of a non-empty folder without
- * `recursive` fails with `InvalidModificationError`. A clock gives each write its own `lastModified`.
- */
 const err = (name: string, message = name) => Object.assign(new Error(message), { name });
 
-let clock = 1_000;
-const tick = () => ++clock;
+let clock = 0;
+/** The time in milliseconds, always later than the last one handed out. */
+const tick = () => (clock = Math.max(Date.now(), clock + 1));
 
 /**
  * Faults and pauses for tests, shared by every handle under one {@link MemDir} root (`root.opts.hooks`): `write` runs
@@ -51,9 +46,10 @@ class MemFile implements OpfsFileHandle {
     if (!opts.move) (this as { move?: unknown }).move = undefined;
   }
   async getFile(): Promise<OpfsFileData> {
-    const bytes = copy(this.bytes);
+    // `bytes` is replaced on every write, never changed in place: the snapshot needs no copy until it is read.
+    const bytes = this.bytes;
     const data = (b: Uint8Array) => ({ arrayBuffer: async () => copy(b).buffer as ArrayBuffer });
-    return { size: bytes.length, lastModified: this.lastModified, ...data(bytes), slice: (s?: number, e?: number) => data(bytes.slice(s, e)) };
+    return { size: bytes.length, lastModified: this.lastModified, ...data(bytes), slice: (s?: number, e?: number) => data(bytes.subarray(s, e)) };
   }
   async createWritable(): Promise<OpfsWritable> {
     let pending = new Uint8Array();
@@ -86,6 +82,13 @@ class MemFile implements OpfsFileHandle {
   }
 }
 
+/**
+ * A folder of the in-memory tree, with the browser's behaviour where it matters: `createWritable()` changes the file
+ * only on `close()` (aborting keeps the old bytes), names are case-sensitive, `getFileHandle` on a folder and
+ * `getDirectoryHandle` on a file fail with `TypeMismatchError`, `removeEntry` of a non-empty folder without
+ * `recursive` fails with `InvalidModificationError`. Each write gets its own `lastModified`: the time, or one
+ * millisecond after the last write when that is later (git compares file times to tell whether a file changed).
+ */
 export class MemDir implements OpfsDirectoryHandle {
   readonly kind = 'directory' as const;
   readonly children = new Map<string, MemFile | MemDir>();

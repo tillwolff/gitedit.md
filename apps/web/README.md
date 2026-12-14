@@ -79,9 +79,9 @@ the shared app's real services.
   change; its `.git` is written there, one pack without deltas, so the zip is the same bytes on every machine, in every
   time zone and with any git config or version, as the reproducible build needs), unpacked by a repo worker of the
   demo's own (`src/repo/demo.ts`) into memory (`MemDir`: every load starts fresh anyway, and writing a few hundred
-  files into OPFS took about 15 s in Firefox) with an IndexedDB of its own, so it edits, commits and branches like the
-  app and never touches the user's repositories, settings or folders; the databases of loads that are gone are deleted
-  when a demo or the app starts. Remote operations answer "The demo has nowhere to sync". Where the app cannot run (no
+  files into OPFS took about 15 s in Firefox), with its settings in memory too (`createMemoryAppData`), so it edits,
+  commits and branches like the app, leaves nothing in the browser and never touches the user's repositories, settings
+  or folders. Remote operations answer "The demo has nowhere to sync". Where the app cannot run (no
   OPFS or Trusted Types) or the worker fails, the demo runs on the mock services instead. `/demo/<name>` is kept for
   more demos and opens the default one for now.
 - **What the web app tells people** (the "Web App" boards): the demo's banner with "Start over" and "Open your own

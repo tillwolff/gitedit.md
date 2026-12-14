@@ -16,7 +16,8 @@ import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls, type RelayHttp } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createWebAccounts, type WebAccounts, type WebAccountsApi, type WebAccountsEvents } from './accounts';
-import { demoConfigOf, demoDatabaseName, demoLocks, prepareDemo, removeGoneDemos } from './demo';
+import { createMemoryAppData } from '@gitedit/workspace';
+import { demoConfigOf, demoLocks, prepareDemo } from './demo';
 import { createRepoHost, type RepoHost } from './host';
 import { receiveLocalFolder } from './local-share';
 import { isAccountsConnect, isRepoConnect, isRepoLocalFolder } from './protocol';
@@ -38,8 +39,15 @@ import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay
  */
 declare const self: DedicatedWorkerGlobalScope;
 
-/** The demo (`/demo`): its repository in memory, its own database, no sign-ins, no remotes (`./demo.ts`); `null` in the app. */
+/** The demo (`/demo`): its repository and settings in memory, no sign-ins, no remotes (`./demo.ts`); `null` in the app. */
 const demo = demoConfigOf(self.name);
+
+/** The demo's sample repository, an asset of the app (cached by the service worker for offline use). */
+async function loadDemoZip(url: string): Promise<Uint8Array> {
+  const r = await self.fetch(url);
+  if (!r.ok) throw new GitEditError('NETWORK', 'The demo repository could not be loaded.', { retryable: true });
+  return new Uint8Array(await r.arrayBuffer());
+}
 
 let folders: Promise<LocalFolderStore> | null = null;
 /** Folders the page handed over in this visit (`repo-local-folder`), and the ones read once from the store. */
@@ -108,29 +116,12 @@ const accounts: Promise<WebAccounts> = (async () => {
 if (!demo) accounts.catch((err: unknown) => console.error('[repo-worker] the sign-ins could not be opened', err));
 else accounts.catch(() => {});
 
-/** The demo's databases (`./demo.ts`): listed where the browser can (Firefox 126+, Chromium, Safari). */
-const demoDatabases = {
-  locks: self.navigator.locks,
-  listDatabases: async () => ((await self.indexedDB.databases?.()) ?? []).flatMap((db) => (db.name ? [db.name] : [])),
-  deleteDatabase: (name: string) => void self.indexedDB.deleteDatabase(name),
-};
-
 const host: Promise<RepoHost> = (async () => {
-  const root = demo
-    ? prepareDemo(demo, {
-        ...demoDatabases,
-        load: async (url) => {
-          const r = await self.fetch(url);
-          if (!r.ok) throw new GitEditError('NETWORK', 'The demo repository could not be loaded.', { retryable: true });
-          return new Uint8Array(await r.arrayBuffer());
-        },
-      })
-    : opfsRoot();
-  // The demo's database only once its load holds its lock (`prepareDemo`): until then another tab may delete it as gone.
-  const opfs = await root;
-  const appData = await openIdbAppDataStore(demo ? { name: demoDatabaseName(demo.tab) } : {});
+  const [root, appData] = demo
+    ? [await prepareDemo(await loadDemoZip(demo.zipUrl)), createMemoryAppData()]
+    : await Promise.all([opfsRoot(), openIdbAppDataStore()]);
   return createRepoHost({
-    root: opfs,
+    root,
     appData,
     tabs,
     ...(demo ? { locks: demoLocks(self.navigator.locks, demo.tab), demo: true } : {}),
@@ -145,8 +136,6 @@ const host: Promise<RepoHost> = (async () => {
   });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));
-// The app's worker deletes what demos that are gone left behind (`./demo.ts`); a demo's worker does when it starts.
-if (!demo) void removeGoneDemos(demoDatabases);
 
 /** One sign-in connection per `accounts-connect` (the page's): calls, and every account change as an event. */
 function serveAccounts(port: MessagePort): void {
