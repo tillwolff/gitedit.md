@@ -45,6 +45,20 @@ describe('local folders on the page (F59)', () => {
     expect(await access.pick()).toBeNull();
   });
 
+  it('hands a folder picked in this visit to the repo worker, and never reads it back from the store (F59)', async () => {
+    const store = memoryStore();
+    const get = vi.spyOn(store, 'get');
+    const f = folder('handbook');
+    const share = vi.fn(async () => {});
+    const access = localFolderAccess({ store: async () => store, picker: { showDirectoryPicker: async () => f.handle }, share });
+    const path = await access.pick();
+    const id = localFolderIdOf(path!)!;
+    expect(share).toHaveBeenCalledWith({ id, name: 'handbook', handle: f.handle });
+    await access.allow(path!);
+    expect(f.requests).toHaveBeenCalledWith({ mode: 'read' });
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it('asks for the permission again before the repo worker inspects or opens a local folder, not for other paths', async () => {
     const store = memoryStore();
     const f = folder('handbook');

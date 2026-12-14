@@ -1,5 +1,12 @@
 import type { AppHostApi, AppHostClient } from '@gitedit/app/workers/core';
-import { folderPermission, openLocalFolderStore, pickLocalFolder, type LocalFolderStore, type PickerHost } from '@gitedit/platform-web';
+import {
+  folderPermission,
+  openLocalFolderStore,
+  pickLocalFolder,
+  type LocalDirectoryHandle,
+  type LocalFolderStore,
+  type PickerHost,
+} from '@gitedit/platform-web';
 import { localFolderIdOf, localRootPath } from './repo/paths';
 
 /** What a local folder's row says instead of a path: the browser never tells a page where a picked folder is. */
@@ -10,10 +17,20 @@ export const LOCAL_FOLDER_LABEL = 'Folder on this computer';
  * folder picker and keeps the folder in the store of picked folders, which names it `/local/<id>` for the app. The
  * browser asks for its permission again after a reload, and only a window may ask, right after the user pressed
  * something: so before the repo worker opens a local folder, this asks (the press on the start page's row or button
- * is still fresh). Read access only for now: git in the browser only reads local folders.
+ * is still fresh). Read access only for now: git in the browser only reads local folders. A folder picked in this visit
+ * goes to the repo worker directly (`share`), and its handle is kept here too: neither reads it back from the store.
  */
-export function localFolderAccess(o: { readonly store?: () => Promise<LocalFolderStore>; readonly picker?: PickerHost } = {}) {
+export function localFolderAccess(
+  o: {
+    readonly store?: () => Promise<LocalFolderStore>;
+    readonly picker?: PickerHost;
+    /** Hands a picked folder to the repo worker (`RepoWorker.shareLocalFolder`), so it never reads it back from the store. */
+    readonly share?: (folder: { readonly id: string; readonly name: string; readonly handle: LocalDirectoryHandle }) => Promise<void>;
+  } = {},
+) {
   let store: Promise<LocalFolderStore> | null = null;
+  // Folders picked or read in this visit: their handle is used again as it is, not read back from the store.
+  const known = new Map<string, LocalDirectoryHandle>();
   const open = () => {
     store ??= (o.store ?? (() => openLocalFolderStore()))().catch((err: unknown) => {
       store = null;
@@ -26,15 +43,23 @@ export function localFolderAccess(o: { readonly store?: () => Promise<LocalFolde
     async pick(): Promise<string | null> {
       const handle = await pickLocalFolder({ mode: 'read', ...(o.picker ? { host: o.picker } : {}) });
       if (!handle) return null;
-      return localRootPath((await (await open()).add(handle)).id);
+      const rec = await (await open()).add(handle);
+      known.set(rec.id, handle);
+      await o.share?.({ id: rec.id, name: rec.name, handle });
+      return localRootPath(rec.id);
     },
     /** Asks for the permission of the local folder at `absPath` when the browser needs to ask again. */
     async allow(absPath: string): Promise<void> {
       const id = localFolderIdOf(absPath);
       if (id === null) return;
-      const rec = await (await open()).get(id);
-      // Unknown here: the repo worker says so (the folder is not there any more).
-      if (rec) await folderPermission(rec.handle, 'read', { request: true });
+      let handle = known.get(id);
+      if (!handle) {
+        handle = (await (await open()).get(id))?.handle;
+        // Unknown here: the repo worker says so (the folder is not there any more).
+        if (!handle) return;
+        known.set(id, handle);
+      }
+      await folderPermission(handle, 'read', { request: true });
     },
   };
 }

@@ -2,12 +2,12 @@
 // isomorphic-git needs `Buffer`: installed before anything else runs.
 import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
-import { openIdbAppDataStore, openLocalFolderStore, openTabChannel, opfsRoot, type LocalFolderStore } from '@gitedit/platform-web';
+import { openIdbAppDataStore, openLocalFolderStore, openTabChannel, opfsRoot, type LocalDirectoryHandle, type LocalFolderStore } from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createRepoHost, type RepoHost } from './host';
-import { isRepoConnect } from './protocol';
+import { isRepoConnect, isRepoLocalFolder } from './protocol';
 import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
@@ -18,6 +18,7 @@ import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
  *
  * Folders of the user's computer (the local folder mode, F59) come from the page's store of picked folders
  * (`openLocalFolderStore`), opened on first use: a handle the page kept there can be read here once the user allowed it.
+ * A folder picked in this visit comes straight from the page (`repo-local-folder`), so it is never read back from there.
  *
  * Git hosts are reached through the relay with TLS in this worker (D-60): the TLS client's WebAssembly loads on the
  * first clone or fetch, so reading a repository offline never needs it.
@@ -25,13 +26,19 @@ import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
 declare const self: DedicatedWorkerGlobalScope;
 
 let folders: Promise<LocalFolderStore> | null = null;
+/** Folders the page handed over in this visit (`repo-local-folder`), and the ones read once from the store. */
+const known = new Map<string, { readonly name: string; readonly handle: LocalDirectoryHandle }>();
 const localFolders = {
   get: async (id: string) => {
+    const kept = known.get(id);
+    if (kept) return kept;
     folders ??= openLocalFolderStore().catch((err: unknown) => {
       folders = null;
       throw err;
     });
-    return (await folders).get(id);
+    const rec = await (await folders).get(id);
+    if (rec) known.set(id, { name: rec.name, handle: rec.handle });
+    return rec;
   },
 };
 
@@ -59,6 +66,12 @@ host.catch((err: unknown) => console.error('[repo-worker] could not start', err)
 
 self.addEventListener('message', (e: MessageEvent) => {
   const port = e.ports[0];
+  if (isRepoLocalFolder(e.data)) {
+    known.set(e.data.id, { name: e.data.name, handle: e.data.handle as LocalDirectoryHandle });
+    port?.postMessage(null);
+    port?.close();
+    return;
+  }
   if (!isRepoConnect(e.data) || !port) return;
   host.then(
     (h) => h.connect(fromMessagePort(port)),

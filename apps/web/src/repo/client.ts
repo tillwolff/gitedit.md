@@ -1,7 +1,7 @@
 import { trustedWorkerUrl } from '@gitedit/app';
 import type { AppHostApi, AppHostClient, AppHostEvents } from '@gitedit/app/workers/core';
 import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
-import { REPO_CONNECT, type RepoConnectMessage } from './protocol';
+import { REPO_CONNECT, REPO_LOCAL_FOLDER, type RepoConnectMessage, type RepoLocalFolderMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
 
 /**
@@ -14,6 +14,8 @@ import repoWorkerUrl from './repo.worker.ts?worker&url';
 export interface RepoWorker {
   connect(): AppHostClient;
   port(): MessagePort;
+  /** Hands a folder the page just picked to the worker (F59); resolves once the worker has it. */
+  shareLocalFolder(folder: { readonly id: string; readonly name: string; readonly handle: unknown }): Promise<void>;
   terminate(): void;
 }
 
@@ -38,6 +40,18 @@ export function startRepoWorker(): RepoWorker {
       return rpc;
     },
     port,
+    shareLocalFolder(folder) {
+      const channel = new MessageChannel();
+      const answered = new Promise<void>((resolve) => {
+        channel.port1.onmessage = () => {
+          channel.port1.close();
+          resolve();
+        };
+      });
+      const message: RepoLocalFolderMessage = { type: REPO_LOCAL_FOLDER, id: folder.id, name: folder.name, handle: folder.handle };
+      worker.postMessage(message, [channel.port2]);
+      return answered;
+    },
     terminate() {
       for (const rpc of connections) rpc.close();
       worker.terminate();

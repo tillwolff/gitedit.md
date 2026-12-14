@@ -44,7 +44,7 @@ export function osOf(nav: { readonly userAgent: string; readonly platform?: stri
  * of an installed app (the service worker's "Reload to update" is `app.web`), accounts and AI (later phases).
  */
 export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
-  const local = localFolderAccess();
+  const local = localFolderAccess({ share: (folder) => o.repo.shareLocalFolder(folder) });
   const host = withLocalPermission(o.repo.connect(), local.allow);
   const start = (url: string, name: string) => fromWorker(new Worker(trustedWorkerUrl(url), { type: 'module', name }) as unknown as DomPortLike);
   const workers = {
