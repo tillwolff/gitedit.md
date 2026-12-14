@@ -53,6 +53,8 @@ export interface TransformContext {
   readonly diagnostics: RelDiagnostic[];
   /** Relative line of the first Mermaid fence when the unit is a top-level Mermaid block. */
   mermaid?: { source: string; relLine: number };
+  /** Set when part of the unit fell back for a reason that may pass (a code grammar that did not load): not cached. */
+  incomplete?: boolean;
 }
 
 const OFFSET_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul', 'ol', 'blockquote', 'pre', 'table', 'tr', 'hr', 'dl', 'details', 'section']);
@@ -371,7 +373,9 @@ async function renderCode(ctx: TransformContext, ph: Placeholder): Promise<Eleme
   try {
     html = ctx.code ? await ctx.code.highlight(ph.value, ph.lang) : plainCodeHtml(ph.value);
   } catch {
+    // Its grammar did not load (offline): plain now, highlighted once it loads, so the block is not cached.
     html = plainCodeHtml(ph.value);
+    ctx.incomplete = true;
   }
   const header = el('div', { className: ['ge-code__header'] }, [
     el('span', { className: ['ge-code__lang'] }, label ? [{ type: 'text', value: label }] : []),
