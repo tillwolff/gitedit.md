@@ -153,21 +153,43 @@ export async function upload(credentials, key, body) {
   });
 }
 
-export async function serviceDomain() {
-  const { domains } = await railwayJson(['domain', 'list', '--service', SERVICE, '--json']);
+/** The generated (`*.up.railway.app`) domain of `service`, or `null`. */
+export async function serviceDomain(service = SERVICE) {
+  const { domains } = await railwayJson(['domain', 'list', '--service', service, '--json']);
   return domains.find((domain) => domain.type === 'service')?.domain ?? null;
 }
 
-export async function deploymentIds() {
-  return new Set((await railwayJson(['deployment', 'list', '--service', SERVICE, '--json'])).map((deployment) => deployment.id));
+/** The generated domain of `service`, created when it has none (IaC does not declare generated domains, D-24). */
+export async function ensureServiceDomain(service) {
+  const existing = await serviceDomain(service);
+  if (existing) return existing;
+  await railway(['domain', '--service', service, '--json'], { capture: true });
+  return (await serviceDomain(service)) ?? fail(`Railway created no domain for the ${service} service.`);
 }
 
-/** Waits until the deployment that `railway up` created (the newest one not in `before`) is live. */
-export async function waitForDeployment(before) {
+export async function deploymentIds(service = SERVICE) {
+  return new Set((await railwayJson(['deployment', 'list', '--service', service, '--json'])).map((deployment) => deployment.id));
+}
+
+/**
+ * The installers bucket first (Railway resolves a reference variable when it is saved, so the website's
+ * ${{installers.*}} references stay empty if IaC writes them before the bucket exists), then `railway config plan` on
+ * .railway/railway.ts and `railway config apply` when it shows changes (not in a dry run). Destructive changes stop it:
+ * the CLI asks for --confirm-destructive, which no script passes. Returns whether the bucket exists.
+ */
+export async function applyRailwayConfig(dryRun) {
+  const bucketReady = await ensureBucket(dryRun);
+  const plan = await railway(['config', 'plan', '--detailed-exit-code'], { okCodes: [0, 2] });
+  if (plan.code === 2 && !dryRun) await railway(['config', 'apply', '--yes']);
+  return bucketReady;
+}
+
+/** Waits until the deployment of `service` that `railway up` created (the newest one not in `before`) is live. */
+export async function waitForDeployment(before, service = SERVICE) {
   const deadline = Date.now() + 10 * 60_000;
   let last = '';
   while (Date.now() < deadline) {
-    const deployments = await railwayJson(['deployment', 'list', '--service', SERVICE, '--json']);
+    const deployments = await railwayJson(['deployment', 'list', '--service', service, '--json']);
     const deployment = deployments.find((candidate) => !before.has(candidate.id));
     if (deployment) {
       if (deployment.status === 'SUCCESS') return deployment;
@@ -179,5 +201,5 @@ export async function waitForDeployment(before) {
     }
     await sleep(5000);
   }
-  return fail('The deployment did not become live within 10 minutes; see `railway deployment list --service website`.');
+  return fail(`The deployment did not become live within 10 minutes; see \`railway deployment list --service ${service}\`.`);
 }

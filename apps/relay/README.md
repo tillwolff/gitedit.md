@@ -3,20 +3,59 @@
 The encrypted relay for GitEdit.md on the web (D-60): a WebSocket server that opens one TCP connection per socket to
 an allow-listed git host and forwards bytes both ways. The browser runs TLS itself (`@gitedit/tls`), so everything
 that passes through is ciphertext: the relay cannot read documents or tokens. It logs nothing and stores nothing.
-**Status: spike (S-8), hardened and tested locally; Docker image and Railway service come with the read-only web app
-(phase 2).**
+**Status: hardened and tested locally (F54); Docker image, Railway services (`relay`, `relay-beta`) and the deploy in
+the release workflows are ready, switched off until the outside review (`WEB_DEPLOY`, docs/RELEASING.md "The web app
+and the relay").**
 
 ## Responsibilities
 
 | File | What it holds |
 | --- | --- |
-| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, own DNS resolution and public addresses only, origin check, rate limits, byte, time and idle caps, flow control window, denied client builds, draining `close(graceMs)` |
-| `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused; `clientKey()`: IPv6 clients by /64 |
-| `src/rate-limit.ts` | New connections per minute and per hour, open connections per client key; nothing persisted |
-| `src/config.ts` | Settings from environment variables (`RELAY_ALLOWED_ORIGINS`, `RELAY_ALLOWED_HOSTS`, `RELAY_PRIVATE_HOSTS`, `RELAY_DENIED_CLIENTS`, `RELAY_TRUST_PROXY`, limits) |
+| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers, optional proof of work, flow control window, denied client builds, draining `close(graceMs)` |
+| `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused; `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv6 clients by /48 |
+| `src/rate-limit.ts` | New connections per minute and per hour, open connections per key (`allows()` then `open()`, so both levels are checked before either counts); nothing persisted |
+| `src/config.ts` | Settings from environment variables (below) |
 | `src/main.ts` | Entry point: listens on `$PORT`, drains on SIGTERM (`RELAY_DRAIN_MS`, default 60 s) so a deploy does not cut off a push |
+| `vite.build.config.ts`, `Dockerfile` | `pnpm --filter @gitedit/relay build` bundles everything into `dist/relay.mjs` (about 140 KB); the image is that file on `node:22-alpine`, as the `node` user, with a health check on `/healthz` |
 | `test/` | Integration tests with a local HTTPS `git http-backend` and TEST-ONLY certificates (`test/fixtures/tls/make-certs.py`) |
 | `spike/live.test.ts` | The live spike against github.com and badssl.com (`pnpm --filter @gitedit/relay spike:live`, never part of `pnpm test`) |
+
+## Running your own relay
+
+Companies can run the relay themselves, for example so their own GitLab or Gitea is reachable from the web app, or
+so nobody outside their network is in the path. Build the image from a checkout:
+
+```sh
+pnpm install
+pnpm --filter @gitedit/relay build
+docker build -t gitedit-relay apps/relay
+docker run -d --name gitedit-relay -p 8080:8080 \
+  -e RELAY_ALLOWED_ORIGINS=https://app.gitedit.md \
+  -e RELAY_ALLOWED_HOSTS=github.com,git.example.com \
+  -e RELAY_PRIVATE_HOSTS=git.example.com \
+  gitedit-relay
+```
+
+Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `https://` page) and stop it with
+`docker stop -t 75` so open connections can finish. Settings, all optional except the first:
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `RELAY_ALLOWED_ORIGINS` | (required) | Page origins of the web app, comma-separated |
+| `RELAY_ALLOWED_HOSTS` | github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org | Git hosts the relay connects to (port 443). Setting it replaces the list |
+| `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server |
+| `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry. Only behind a proxy that sets or appends it |
+| `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 24 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64 |
+| `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT` | 8 times the above | The same per IPv6 /48 |
+| `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total |
+| `RELAY_MAX_REFUSING` | 256 | Refused connections being told why at once; beyond it a bare HTTP 503 |
+| `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS` | 2 GiB, 30 min | Per connection, both directions together |
+| `RELAY_PROOF_OF_WORK_BITS` | off | 1 to 24: every connection first solves a SHA-256 puzzle of that many zero bits, against scripted abuse; tracks nobody. Each git request is a connection, so keep it low: 12 bits cost about 0.1 s per connection, 16 bits about 1 s (WebCrypto, measured in Node 22) |
+| `RELAY_DENIED_CLIENTS` | none | TLS client builds to refuse (prefixes of `build_id()`), after a TLS bug |
+| `RELAY_DRAIN_MS` | 60000 | How long open connections may finish after SIGTERM |
+| `PORT` | 8080 | Listening port |
+
+The relay logs nothing and stores nothing; it only prints the port it listens on.
 
 ## The live spike
 
@@ -44,7 +83,10 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
 
 - [x] Relay with hardening, flow control and drain; tests
 - [x] Live spike results from the maintainer's PC (D-60)
-- [ ] Dockerfile and a Railway service in `.railway/railway.ts` (phase 2), web deploys in the beta and release workflows
-- [ ] Optional proof-of-work before a connection against scripted abuse; a coarser second rate-limit level (IPv6 /48)
+- [x] Dockerfile and Railway services in `.railway/railway.ts`, web deploys in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
+- [x] Optional proof of work before a connection against scripted abuse; a coarser second rate-limit level (IPv6 /48)
+- [x] Refused connections cut after a second and capped; close-delimited bodies cut without close_notify tested
+- [ ] The first public deployment (owner's go-ahead, after the outside review)
+- [ ] Publish the image (GitHub Container Registry) so self-hosting needs no checkout
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)
 - [ ] Outside security review before the public relay opens; tell GitHub about the relay

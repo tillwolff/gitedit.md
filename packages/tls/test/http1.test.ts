@@ -168,6 +168,11 @@ describe('relay protocol', () => {
     expect(parseRelayMessage('{"type":"open","ok":true,"window":0}')).toBeUndefined();
     expect(parseRelayMessage('nope')).toBeUndefined();
     expect(parseRelayMessage('{"type":"error","code":"toString"}')).toEqual({ type: 'error', code: 'bad-request' });
+    const challenge = 'AAAAAAAAAAAAAAAAAAAAAA';
+    expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":16}`)).toEqual({ type: 'challenge', challenge, bits: 16 });
+    expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":25}`)).toBeUndefined();
+    expect(parseRelayMessage(`{"type":"challenge","challenge":"${challenge}","bits":0}`)).toBeUndefined();
+    expect(parseRelayMessage('{"type":"challenge","challenge":"short","bits":8}')).toBeUndefined();
   });
 
   it('parses client messages strictly', () => {
@@ -181,5 +186,14 @@ describe('relay protocol', () => {
     expect(parseClientMessage('{"type":"ack","bytes":-1}')).toBeUndefined();
     expect(parseClientMessage('{"type":"open","host":"a","port":1.5,"client":"c"}')).toBeUndefined();
     expect(parseClientMessage(`{"type":"open","host":"${'a'.repeat(2000)}","port":443,"client":"c"}`)).toBeUndefined();
+    expect(parseClientMessage('{"type":"open","host":"a","port":443,"client":"c","proof":"1z"}')).toEqual({
+      type: 'open',
+      host: 'a',
+      port: 443,
+      client: 'c',
+      proof: '1z',
+    });
+    expect(parseClientMessage('{"type":"open","host":"a","port":443,"client":"c","proof":"1 z"}')).toBeUndefined();
+    expect(parseClientMessage('{"type":"open","host":"a","port":443,"client":"c","proof":7}')).toBeUndefined();
   });
 });

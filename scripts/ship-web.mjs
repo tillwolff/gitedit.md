@@ -1,0 +1,186 @@
+// `pnpm ship:web --channel production|beta` (D-60, F54, F55): deploys a channel's web app (apps/web) and its encrypted
+// relay (apps/relay) to Railway. The Beta release and Release workflows run it after their publish job while the
+// repository variable WEB_DEPLOY is `true` (D-47); from a maintainer's machine it is the fallback. docs/RELEASING.md
+// "The web app and the relay" is the process around it.
+//
+//   pnpm ship:web --channel beta   the beta's services (web-beta, relay-beta); production: web, relay
+//   --dry-run       builds and stages both images, changing nothing on Railway
+//   --skip-checks   without the test suites
+//   --allow-dirty   deploy uncommitted changes
+//   --any-branch    ship from another branch than the channel's (stable, beta)
+//
+// Steps:
+//   1. Preflight: Node, the branch and a clean working tree, the Railway project.
+//   2. Checks: every suite of `pnpm test:all`, unless all of them passed on this very commit.
+//   3. Railway project: the bucket and .railway/railway.ts (`applyRailwayConfig`, shared with `pnpm ship`); then the
+//      generated domains of the channel's web and relay services (IaC does not declare them, D-24), so the relay's
+//      RELAY_ALLOWED_ORIGINS reference and the web build's relay URL have a domain to name.
+//   4. Relay: bundles apps/relay (dist/relay.mjs), stages it with its Dockerfile and deploys it with `railway up`. Railway
+//      gives the old deployment 75 s after SIGTERM (drainingSeconds), and the relay lets open connections finish for
+//      60 s, so a push in progress is not cut off. Smoke test: /healthz, a connection to github.com with the web app's
+//      origin, and a refusal for any other origin.
+//   5. Web app: builds apps/web with the relay's URL (VITE_RELAY_URL), stages dist/ with the Dockerfile and nginx.conf,
+//      deploys it. Smoke test: the start page, /demo and the service worker answer, with the CSP (Trusted Types) and HSTS.
+
+import { existsSync } from 'node:fs';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import {
+  applyRailwayConfig,
+  deploymentIds,
+  ensureServiceDomain,
+  railway,
+  railwayPath,
+  railwayProject,
+  serviceDomain,
+  waitForDeployment,
+} from './lib/railway.mjs';
+import { BASE_BRANCHES, CHANNELS } from './lib/release.mjs';
+import { checkNode, fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
+import { ensureTestsPass, seconds } from './lib/tests.mjs';
+import { checkRelay, WEB_SERVICES, webHeaderProblems } from './lib/web-deploy.mjs';
+
+const USAGE = 'pnpm ship:web --channel production|beta [--dry-run] [--skip-checks] [--allow-dirty] [--any-branch]';
+const NAMES = { production: 'GitEdit.md on the web', beta: 'GitEdit.md Beta on the web' };
+
+/** What each image copies (apps/relay/.dockerignore, the web app's Dockerfile). */
+const RELAY_FILES = ['Dockerfile', 'dist/relay.mjs'];
+const WEB_FILES = ['Dockerfile', 'nginx.conf', 'dist'];
+
+const step = stepper('ship:web');
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+/** The environment without the Railway token, for the builds this script starts. */
+const withoutRailway = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('RAILWAY_')));
+
+/** Copies `files` of `dir` into a new temporary folder (the `railway up` upload: the image's context and nothing else). */
+async function stage(dir, files, prefix) {
+  const folder = await mkdtemp(join(tmpdir(), `gitedit-${prefix}-`));
+  for (const file of files) await cp(join(root, dir, file), join(folder, file), { recursive: true });
+  return folder;
+}
+
+/** `railway up` of a staged folder into `service`, then waits until that deployment is live. */
+async function deploy(service, folder, message) {
+  const before = await deploymentIds(service);
+  await railway(['up', folder, '--path-as-root', '--service', service, '--ci', '--message', message]);
+  const deployment = await waitForDeployment(before, service);
+  console.log(`[ship:web] ${service}: deployment ${deployment.id} is live`);
+}
+
+/** Retries `check` for up to a minute: a new deployment may take a moment to take over the domain. */
+async function eventually(check) {
+  let lastError;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    try {
+      return await check();
+    } catch (error) {
+      lastError = error;
+      await sleep(5000);
+    }
+  }
+  throw lastError;
+}
+
+/** The start page (with its security headers), the demo and the service worker answer. */
+async function smokeTestWeb(origin) {
+  for (const path of ['/', '/demo', '/sw.js']) {
+    const response = await fetch(origin + path);
+    await response.body?.cancel();
+    if (!response.ok) fail(`${origin}${path} answered ${response.status}.`);
+    if (path === '/') {
+      const problems = webHeaderProblems(response.headers);
+      if (problems.length > 0) fail(`${origin}/: ${problems.join('; ')}.`);
+    }
+    console.log(`[ship:web] ${origin}${path}: ${response.status}`);
+  }
+}
+
+async function main() {
+  const started = Date.now();
+  const { values } = parseArgs({
+    options: {
+      channel: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
+      'skip-checks': { type: 'boolean', default: false },
+      'allow-dirty': { type: 'boolean', default: false },
+      'any-branch': { type: 'boolean', default: false },
+    },
+  });
+  const { channel } = values;
+  if (!CHANNELS.includes(channel)) fail(`Name the release channel. Usage: ${USAGE}`);
+  const dryRun = values['dry-run'];
+  const services = WEB_SERVICES[channel];
+  await checkNode();
+  const state = await gitState();
+
+  step(
+    `Preflight: ${NAMES[channel]} (${services.web}, ${services.relay}) from ${state.branch || 'a detached HEAD'} at ${state.short}${dryRun ? ' (dry run)' : ''}`,
+  );
+  const problems = [];
+  if (state.branch !== BASE_BRANCHES[channel] && !values['any-branch'])
+    problems.push(
+      `The ${channel} web app ships from ${BASE_BRANCHES[channel]}, not from ${state.branch || 'a detached HEAD'}; pass --any-branch to ship from here anyway.`,
+    );
+  if (state.dirty && !values['allow-dirty'])
+    problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
+  for (const text of problems) console.log(`[ship:web] ${dryRun ? 'warning' : 'error'}: ${text}`);
+  if (problems.length > 0 && !dryRun) fail(problems.length === 1 ? problems[0] : 'See the errors above.');
+  const project = await railwayProject();
+  console.log(`[ship:web] Railway project ${project.name} (${project.id}), CLI ${railwayPath()}`);
+  if (!existsSync(join(root, '.railway/node_modules/railway'))) await pnpm(['--dir', '.railway', 'install', '--frozen-lockfile']);
+
+  if (values['skip-checks']) step('Checks skipped (--skip-checks)');
+  else {
+    step('Checks: every suite of pnpm test:all');
+    await ensureTestsPass(state, 'ship:web');
+  }
+
+  step('Railway project (.railway/railway.ts) and the domains');
+  await applyRailwayConfig(dryRun);
+  const domain = async (service) =>
+    dryRun ? ((await serviceDomain(service).catch(() => null)) ?? `${service}.example.invalid`) : ensureServiceDomain(service);
+  const webOrigin = `https://${await domain(services.web)}`;
+  const relayUrl = `wss://${await domain(services.relay)}`;
+  console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}`);
+  const message = `${NAMES[channel]} (${state.short}${state.dirty ? ', uncommitted changes' : ''})`;
+  const env = withoutRailway(process.env);
+
+  step(`Relay (${services.relay})`);
+  await pnpm(['--filter', '@gitedit/relay', 'build'], { env });
+  const relayStage = await stage('apps/relay', RELAY_FILES, 'relay');
+  try {
+    if (dryRun) console.log(`[ship:web] staged ${relayStage}; try it with: docker build -t gitedit-relay "${relayStage}"`);
+    else await deploy(services.relay, relayStage, message);
+  } finally {
+    if (!dryRun) await rm(relayStage, { recursive: true, force: true });
+  }
+  if (!dryRun) {
+    // The `ws` package of the relay: Node's own WebSocket cannot send an Origin header.
+    const { WebSocket } = createRequire(join(root, 'apps/relay/package.json'))('ws');
+    const result = await eventually(() => checkRelay(WebSocket, relayUrl, webOrigin));
+    console.log(
+      `[ship:web] relay: /healthz ok, ${webOrigin} gets ${result === 'open' ? 'a connection to github.com' : 'a proof-of-work challenge'}, other origins are refused`,
+    );
+  }
+
+  step(`Web app (${services.web})`);
+  await pnpm(['--filter', '@gitedit/web', 'build'], { env: { ...env, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel } });
+  const webStage = await stage('apps/web', WEB_FILES, 'web');
+  try {
+    if (dryRun) {
+      console.log(`[ship:web] staged ${webStage}; try it with: docker build -t gitedit-web "${webStage}"`);
+      console.log(`\n[ship:web] dry run of ${NAMES[channel]} done: nothing on Railway was changed.`);
+      return;
+    }
+    await deploy(services.web, webStage, message);
+  } finally {
+    if (!dryRun) await rm(webStage, { recursive: true, force: true });
+  }
+  await eventually(() => smokeTestWeb(webOrigin));
+  console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl})`);
+}
+
+runMain('ship:web', main);

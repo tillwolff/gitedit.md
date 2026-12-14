@@ -14,7 +14,9 @@ no AI features. This app is its shell; `packages/platform-web` and the repo work
   is stored but recovery drafts in `sessionStorage`. The real services come with the repo worker.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
   website's "Try the demo" link (F48). `/demo/<name>` is kept for more demos and opens the default one for now.
-- Not deployed yet: the Railway service and the web deploy jobs come with the web plan's "Ship" phase.
+- Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
+  which builds this app with `VITE_RELAY_URL`, the channel's relay, and `VITE_CHANNEL`) are ready and switched off
+  until the owner sets `WEB_DEPLOY` (docs/RELEASING.md "The web app and the relay").
 
 ## Commands
 
@@ -65,4 +67,5 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11), NFR-08, D-21 (layout), D-22 (D
 - [ ] Real services over the repo worker; the demo repository seeded into OPFS
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [ ] "Reload to update" prompt, first-load budget, Firefox and WebKit in the Playwright suite
-- [ ] Railway service and the web deploy jobs in the beta and release workflows
+- [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
+- [ ] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`
