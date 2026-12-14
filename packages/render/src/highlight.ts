@@ -35,7 +35,11 @@ export interface ShikiHighlighterOptions {
 export interface ShikiHighlighter extends CodeHighlighter {
   /** The Shiki language id for an info-string language (`sh` → `shellscript`), `null` when unknown or plain text. */
   resolveLanguage(lang: string | null): string | null;
-  /** Loads grammars ahead of rendering (unknown ids are ignored). */
+  /**
+   * Loads grammars ahead of rendering (unknown ids are ignored). Never rejects: a grammar that does not load (offline
+   * before its chunk was cached) is skipped with a warning, `highlight` then rejects for it (callers show plain code),
+   * and its next use tries to load it again (some browsers fetch a module that failed only after a reload).
+   */
   load(langs: readonly string[]): Promise<void>;
   /** Grammars loaded so far (lazy loading is observable in tests and diagnostics). */
   loadedLanguages(): readonly string[];
@@ -186,7 +190,13 @@ export function createShikiHighlighter(o: ShikiHighlighterOptions = {}): ShikiHi
   let core: Promise<HighlighterCore> | undefined;
   const loading = new Map<string, Promise<void>>();
 
-  const getCore = () => (core ??= createHighlighterCore({ themes, langs: [], engine: createJavaScriptRegexEngine() }));
+  // A core that failed to start is started again on the next use.
+  const getCore = () =>
+    (core ??= createHighlighterCore({ themes, langs: [], engine: createJavaScriptRegexEngine() }).catch((err: unknown) => {
+      core = undefined;
+      throw err;
+    }));
+  const warned = new Set<string>();
 
   const resolveLanguage = (lang: string | null): string | null => {
     if (!lang) return null;
@@ -209,19 +219,19 @@ export function createShikiHighlighter(o: ShikiHighlighterOptions = {}): ShikiHi
 
   return {
     resolveLanguage,
-    // A grammar that does not load (offline before its chunk was cached, a failed deploy) leaves its code plain: never a
-    // failed render or an unhandled rejection. The next use tries to load it again.
     async load(langs) {
-      await Promise.all(langs.map((l) => resolveLanguage(l)).map((id) => (id ? ensure(id).catch(() => {}) : undefined)));
+      // A grammar that does not load fails no render (its code is shown plain); said once, as a broken deploy looks the same.
+      const skip = (id: string) => (err: unknown) => {
+        if (warned.has(id)) return;
+        warned.add(id);
+        console.warn(`[gitedit] render: the ${id} grammar did not load; its code is shown plain`, err);
+      };
+      await Promise.all(langs.map((l) => resolveLanguage(l)).map((id) => (id ? ensure(id).catch(skip(id)) : undefined)));
     },
     async highlight(code, lang) {
       const id = resolveLanguage(lang);
       if (!id || code.length > maxLength) return plainCodeHtml(code);
-      try {
-        await ensure(id);
-      } catch {
-        return plainCodeHtml(code);
-      }
+      await ensure(id);
       const hl = await getCore();
       if (themes.length === 1) return hl.codeToHtml(code, { lang: id, theme: themes[0]!.name! });
       return hl.codeToHtml(code, { lang: id, themes: { light: themes[0]!.name!, dark: themes[1]!.name! }, defaultColor: 'light-dark()' });
