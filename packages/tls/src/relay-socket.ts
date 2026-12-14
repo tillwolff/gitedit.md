@@ -1,6 +1,6 @@
 import { GitEditError } from '@gitedit/platform';
 
-import { RELAY_PATH_V1, parseRelayMessage, type ClientToRelay, type RelayErrorCode } from './relay-protocol';
+import { RELAY_PATH_V1, parseRelayMessage, solveChallenge, type ClientToRelay, type OpenRequest, type RelayErrorCode } from './relay-protocol';
 
 /**
  * The client end of the relay protocol (`relay-protocol.ts`, D-60): a WebSocket that, once open, carries the raw TCP
@@ -112,6 +112,7 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
       if (state === 'closed') return;
       const wasOpening = state === 'opening';
       state = 'closed';
+      solving.abort();
       options.signal?.removeEventListener('abort', onAbort);
       try {
         ws.close(1000);
@@ -127,8 +128,24 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
     }
     options.signal?.addEventListener('abort', onAbort);
 
+    const request: OpenRequest = { type: 'open', host: options.host, port: options.port ?? 443, client: options.client };
+    let challenged = false;
+    /** Stops the proof-of-work solver once the connection ends, however it ends (aborting `options.signal` ends it too). */
+    const solving = new AbortController();
+    /** The relay asks for proof of work (once per connection): solve it and send the same `open` with the proof. */
+    function answerChallenge(challenge: string, bits: number): void {
+      if (challenged) return end(relayError('bad-request'));
+      challenged = true;
+      solveChallenge(challenge, bits, solving.signal).then(
+        (proof) => {
+          if (state === 'opening') sendText({ ...request, proof });
+        },
+        () => end(options.signal?.aborted === true ? new GitEditError('CANCELLED', 'Cancelled.') : relayError('bad-request')),
+      );
+    }
+
     ws.addEventListener('open', () => {
-      sendText({ type: 'open', host: options.host, port: options.port ?? 443, client: options.client });
+      sendText(request);
     });
     ws.addEventListener('message', (event) => {
       if (state === 'closed') return;
@@ -137,6 +154,7 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
         if (message === undefined) return end(relayError('bad-request'));
         if (message.type === 'error') return end(relayError(message.code));
         if (message.type === 'end') return end(undefined);
+        if (message.type === 'challenge') return state === 'opening' ? answerChallenge(message.challenge, message.bits) : end(relayError('bad-request'));
         if (state === 'opening') {
           state = 'open';
           resolve(transport);

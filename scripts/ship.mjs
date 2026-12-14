@@ -70,10 +70,10 @@ import { parseReleaseNotes } from '../apps/website/src/release-notes.ts';
 import { resolveWebLinks } from '../apps/website/src/site-urls.ts';
 import { buildInstaller, finalizeBuild, loadBuild, saveBuild } from './lib/installer.mjs';
 import {
+  applyRailwayConfig,
   BUCKET,
   bucketCredentials,
   deploymentIds,
-  ensureBucket,
   hasBucket,
   railway,
   railwayPath,
@@ -374,12 +374,8 @@ async function main() {
   }
 
   step('Railway project (the bucket and .railway/railway.ts)');
-  // Bucket first: Railway resolves a reference variable when it is saved, so the service's ${{installers.*}}
-  // references stay empty if IaC writes them before the bucket exists.
-  const bucketReady = await ensureBucket(dryRun);
+  const bucketReady = await applyRailwayConfig(dryRun);
   if (bucketReady && !credentials) credentials = await bucketCredentials();
-  const plan = await railway(['config', 'plan', '--detailed-exit-code'], { okCodes: [0, 2] });
-  if (plan.code === 2 && !dryRun) await railway(['config', 'apply', '--yes']);
 
   step(`Desktop installers: ${PRODUCT_NAMES[channel]} ${version}`);
   let installers, updateInfo;

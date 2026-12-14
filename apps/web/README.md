@@ -41,7 +41,9 @@ the shared app's real services.
   in Changes, links to other websites in Settings > Checks), Settings > AI (WebSettingsAI), and instead of the app a
   page for phones and tablets (WebUnsupported, the demo too) and one for browsers without Trusted Types, OPFS or
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
-- Not deployed yet: the Railway service and the web deploy jobs come with the web plan's "Ship" phase.
+- Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
+  which builds this app with `VITE_RELAY_URL`, the channel's relay, and `VITE_CHANNEL`) are ready and switched off
+  until the owner sets `WEB_DEPLOY` (docs/RELEASING.md "The web app and the relay").
 
 ## Commands
 
@@ -109,4 +111,5 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [ ] First-load budget, Firefox and WebKit in the Playwright suite
-- [ ] Railway service and the web deploy jobs in the beta and release workflows
+- [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
+- [x] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`

@@ -74,12 +74,25 @@ export function isPublicAddress(address: string): boolean {
   return false;
 }
 
-/** The rate-limit key for a client address: the address itself for IPv4, its /64 for IPv6 (one home or host). */
+/**
+ * The rate-limit key for a client address: the address itself for IPv4, its /64 for IPv6 (one home or host). See
+ * {@link subnetKey} for the second, coarser level.
+ */
 export function clientKey(address: string): string {
   const v4 = isIP(address) === 6 ? mappedIPv4(address) : undefined;
   if (v4 !== undefined) return v4;
   if (isIP(address) !== 6) return address;
   return `${expandIPv6(address).slice(0, 4).join(':')}::/64`;
+}
+
+/**
+ * The second rate-limit level (D-60): an IPv6 client's /48, the usual allocation of one site, so a client with a whole
+ * /48 cannot multiply its limits by 65,536 /64s. `undefined` for IPv4 (and IPv4-mapped) clients, which have no such
+ * level.
+ */
+export function subnetKey(address: string): string | undefined {
+  if (isIP(address) !== 6 || mappedIPv4(address) !== undefined) return undefined;
+  return `${expandIPv6(address).slice(0, 3).join(':')}::/48`;
 }
 
 function expandIPv6(address: string): string[] {

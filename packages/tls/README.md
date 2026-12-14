@@ -14,8 +14,8 @@ compiled to WebAssembly, so the relay sees ciphertext: it can read neither docum
 | `wasm/` | The committed build (wasm-bindgen, `--target web`): `gitedit_tls_bg.wasm` (697 KB, 292 KB gzipped) and its glue |
 | `scripts/build-wasm.mjs` | `pnpm --filter @gitedit/tls build:wasm` rebuilds `wasm/`; `check:wasm` rebuilds into a temporary folder and fails when the committed files differ |
 | `src/wasm.ts` | `loadTls(source)`: loads the WebAssembly module once (a URL in the browser, bytes in Node) |
-| `src/relay-protocol.ts` | The relay's wire protocol v1 (also imported by the relay as `@gitedit/tls/protocol`) |
-| `src/relay-socket.ts` | `connectRelay()`: the WebSocket client of the protocol, with flow control (acks towards the relay, `bufferedAmount` towards the host) and the relay's errors as `GitEditError`s |
+| `src/relay-protocol.ts` | The relay's wire protocol v1 (also imported by the relay as `@gitedit/tls/protocol`), with the optional proof of work (`solveChallenge()`, WebCrypto SHA-256) |
+| `src/relay-socket.ts` | `connectRelay()`: the WebSocket client of the protocol, with flow control (acks towards the relay, `bufferedAmount` towards the host), the proof of work when the relay asks for it, and the relay's errors as `GitEditError`s |
 | `src/tls-stream.ts` | `connectTls()`: a TLS connection over a byte transport; certificate errors reject with `NETWORK`, `details.reason: 'tls-certificate'`, not retryable |
 | `src/http1.ts` | A strict, incremental HTTP/1.1 client (one request per connection): request serialization with header checks, response heads, `Content-Length`, chunked and close-delimited bodies |
 | `src/client.ts` | `createRelayHttp()`: requests with redirects inside the allowed hosts, a `fetch` for sign-in (the device flow), and `git`, isomorphic-git's `http` plugin |
