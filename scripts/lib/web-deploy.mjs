@@ -83,10 +83,18 @@ export async function checkRelay(WebSocket, relayUrl, webOrigin, options = {}) {
   return allowed;
 }
 
-/** The web app's security headers that must survive a deploy (apps/web/nginx.conf): the CSP with Trusted Types enforced, and HSTS. */
-export function webHeaderProblems(headers) {
+/**
+ * The web app's security headers that must survive a deploy (apps/web/nginx.conf): the CSP with Trusted Types enforced,
+ * its connect-src naming the channel's relay (`relayOrigin`, `wss://host`; the service's RELAY_ORIGIN), and HSTS.
+ */
+export function webHeaderProblems(headers, relayOrigin) {
   const problems = [];
   const csp = headers.get('content-security-policy') ?? '';
+  const connect = /(?:^|;)\s*connect-src([^;]*)/.exec(csp)?.[1]?.trim().split(/\s+/) ?? [];
+  if (relayOrigin !== undefined && !connect.includes(relayOrigin))
+    problems.push(
+      `the Content-Security-Policy's connect-src does not list the relay ${relayOrigin} (the web service's RELAY_ORIGIN), so the app cannot reach it`,
+    );
   if (!csp.includes("require-trusted-types-for 'script'")) problems.push('the Content-Security-Policy does not enforce Trusted Types');
   if (!/frame-ancestors 'none'/.test(csp)) problems.push("the Content-Security-Policy lets other sites frame the app (no frame-ancestors 'none')");
   if (!headers.get('strict-transport-security')) problems.push('there is no Strict-Transport-Security header');

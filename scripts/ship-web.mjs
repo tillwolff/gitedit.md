@@ -86,13 +86,13 @@ async function eventually(check) {
 }
 
 /** The start page (with its security headers), the demo and the service worker answer. */
-async function smokeTestWeb(origin) {
+async function smokeTestWeb(origin, relayUrl) {
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
     if (!response.ok) fail(`${origin}${path} answered ${response.status}.`);
     if (path === '/') {
-      const problems = webHeaderProblems(response.headers);
+      const problems = webHeaderProblems(response.headers, relayUrl);
       if (problems.length > 0) fail(`${origin}/: ${problems.join('; ')}.`);
     }
     console.log(`[ship:web] ${origin}${path}: ${response.status}`);
@@ -194,7 +194,7 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin));
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl));
   console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl})`);
 }
 
