@@ -365,6 +365,19 @@ export interface CurrentRepository {
   readonly spaces: readonly SpaceView[];
   /** `'shared'` when the docs root comes from `.gitedit/config.yml`, `'local'` for a user override, `'default'` for none. */
   readonly docsRootSource: 'shared' | 'local' | 'default';
+  /**
+   * Why this repository cannot be changed here (the git engine's `readOnlyReason`), or `null`. The web app shows
+   * repositories read-only until it writes (D-60, the web plan's phase 3): while set, the tree, the page menu and the
+   * folder page leave out their write actions (new page or diagram, rename, move, duplicate, convert, delete, fixes),
+   * and pages open read-only.
+   */
+  readonly readOnlyReason: string | null;
+  /**
+   * Files of the checked-out commit the app shows (pages, images, diagrams) that this copy of the repository does not
+   * have, because each alone is over the browser's download limit (the web app's sparse clone, D-60). They are in git
+   * but not on disk; the tree tells the user (WebLeftOut). Always empty on the desktop.
+   */
+  readonly leftOut: readonly RepoPath[];
 }
 
 export interface FolderInspectionView {

@@ -252,6 +252,38 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
     expect(within(menu).queryByRole('menuitem', { name: 'Find unused files' })).toBeNull();
   });
 
+  it('offers only what reads in a read-only repository (the web app, D-60): no write items, no "+", no rename, no keys that write', async () => {
+    const user = userEvent.setup();
+    mount(createMockServices({ startWithRepository: true, latencyMs: 0, readOnly: true }));
+    await waitFor(() => expect(rows().length).toBe(13));
+    fireEvent.contextMenu(row('Testing'), { clientX: 150, clientY: 496 });
+    let menu = await screen.findByRole('menu', { name: 'Page actions for Testing' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Copy relative link', 'Copy page as Markdown', 'Page history', 'Reveal in file manager', 'Export as PDF…', 'Export as HTML…']);
+    await user.keyboard('{Escape}');
+    // A folder: no New page, README, Rename, Move, Delete, nor "Find unused files" (it is for deleting).
+    fireEvent.contextMenu(row('guides'), { clientX: 150, clientY: 200 });
+    menu = await screen.findByRole('menu', { name: 'Page actions for guides' });
+    const folderItems = within(menu)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent ?? '');
+    expect(folderItems.filter((t) => /New|README|Rename|Move|Delete|unused/.test(t))).toEqual([]);
+    await user.keyboard('{Escape}');
+    // No "+" on the rows; F2, Delete, Ctrl N and Ctrl D on a row do nothing.
+    expect(within(tree()).queryAllByRole('button', { name: /^Add a page/ })).toEqual([]);
+    row('Testing').focus();
+    await user.keyboard('{F2}');
+    expect(within(tree()).queryByRole('textbox')).toBeNull();
+    await user.keyboard('{Delete}{Control>}n{/Control}{Control>}d{/Control}');
+    expect(useStructureStore.getState().dialog).toBeNull();
+    // Keyboard drag and drop (a move) does not start.
+    await user.keyboard('{Control>}{Shift>}D{/Shift}{/Control}');
+    expect(document.getElementById('ge-page-tree-dnd-help')?.textContent ?? '').not.toMatch(/^Moving/);
+  });
+
   it('exports a folder with every page in it, in tree order, as one document (FR-MD-13)', async () => {
     const user = userEvent.setup();
     const services = mount() as ReturnType<typeof createMockServices>;

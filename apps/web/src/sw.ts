@@ -11,7 +11,7 @@
  * own, so a tab never loads half its files from one version and half from the other.
  */
 import type { RepoAssetAnswer, RepoAssetRequest } from './repo-assets';
-import { parseRepoAssetUrl, repoAssetAllowed, repoAssetHeaders, SW_REPO_ASSET_REQUEST } from './sw-assets';
+import { parseByteRange, parseRepoAssetUrl, repoAssetAllowed, repoAssetHeaders, SW_REPO_ASSET_REQUEST } from './sw-assets';
 import { cacheName, isSkipWaiting, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
 
 /** Replaced at build time (vite.config.ts): the paths to cache at install and a hash of them and `index.html`. */
@@ -114,7 +114,19 @@ async function repoAsset(e: FetchEventLike): Promise<Response> {
   const a = await answer;
   channel.port1.close();
   if (!a.ok) return new Response(null, { status: a.status });
-  return new Response(e.request.method === 'HEAD' ? null : a.bytes, { status: 200, headers: repoAssetHeaders(target.path, target.rev, a.bytes.byteLength) });
+  const size = a.bytes.byteLength;
+  const headers = repoAssetHeaders(target.path, target.rev, size);
+  // Video and audio ask for parts to seek (`Range`); without a 206 some browsers cannot seek or play at all.
+  const range = parseByteRange(e.request.headers.get('Range'), size);
+  if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Length': '0', 'Content-Range': `bytes */${size}` } });
+  if (range) {
+    const part = a.bytes.subarray(range.start, range.end + 1);
+    return new Response(e.request.method === 'HEAD' ? null : part, {
+      status: 206,
+      headers: { ...headers, 'Content-Length': String(part.byteLength), 'Content-Range': `bytes ${range.start}-${range.end}/${size}` },
+    });
+  }
+  return new Response(e.request.method === 'HEAD' ? null : a.bytes, { status: 200, headers });
 }
 
 // "Reload to update": the page asks this waiting version to take over (only pages of this origin can post here).

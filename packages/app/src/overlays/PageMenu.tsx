@@ -17,6 +17,7 @@ import {
   revealInFileManager,
 } from '../dialogs/structure/actions';
 import { exportPages, printPages } from '../export/actions';
+import { useRepositoryReadOnly } from '../services/readOnly';
 
 /**
  * Page menu (design-specs/PageMenu.md "Source lives here"): the "More page actions" (⋯) menu of the page header.
@@ -28,7 +29,8 @@ import { exportPages, printPages } from '../export/actions';
  *
  * Header density (34 px items, icon stroke 1.9), 280 wide, anchored bottom-end 6 px under the ⋯ button; focus starts
  * on the first item, Esc / outside click close and return focus to the button. "Compare with previous version" is
- * disabled for a page without an earlier version; "Reveal in file manager" only exists on desktop.
+ * disabled for a page without an earlier version; "Reveal in file manager" only exists on desktop. A read-only repository
+ * (the web app's, D-60) leaves out Rename…, Duplicate, Move to…, Convert to page and Delete page….
  */
 export function PageMenu({ path }: { readonly path: string }) {
   const services = useServices();
@@ -45,6 +47,7 @@ export function PageMenu({ path }: { readonly path: string }) {
   const title = node?.title ?? (page.status === 'ready' ? page.value.title : path);
   const hasPrevious = page.status === 'ready' ? page.value.hasPreviousVersion : false;
   const agent = agentShown(useObservable(services.ai.availability));
+  const writable = useRepositoryReadOnly() === null;
   const close = () => setOverlay(null);
   // This page only (the tree's context menu exports a folder with the pages below it).
   const docs = !!services.system.documents;
@@ -112,11 +115,13 @@ export function PageMenu({ path }: { readonly path: string }) {
             Export as HTML…
           </MenuItem>
         ) : null}
-        <MenuSeparator />
-        <MenuItem id="rename" icon="pencil" shortcut="F2" isDisabled={!node} onAction={later(() => tree && node && renameNode(tree, node))}>
-          Rename…
-        </MenuItem>
-        {!isHome ? (
+        {writable ? <MenuSeparator /> : null}
+        {writable ? (
+          <MenuItem id="rename" icon="pencil" shortcut="F2" isDisabled={!node} onAction={later(() => tree && node && renameNode(tree, node))}>
+            Rename…
+          </MenuItem>
+        ) : null}
+        {writable && !isHome ? (
           <MenuItem
             id="duplicate"
             icon="copy"
@@ -127,17 +132,17 @@ export function PageMenu({ path }: { readonly path: string }) {
             Duplicate
           </MenuItem>
         ) : null}
-        {!isHome ? (
+        {writable && !isHome ? (
           <MenuItem id="move" icon="arrow-right" isDisabled={!node} onAction={later(() => tree && node && moveNode(tree, node))}>
             Move to…
           </MenuItem>
         ) : null}
-        {tree && node && isChildlessFolderPage(node, tree) ? (
+        {writable && tree && node && isChildlessFolderPage(node, tree) ? (
           <MenuItem id="leaf" icon="page" onAction={later(() => convertToLeaf(tree, node))}>
             Convert to page
           </MenuItem>
         ) : null}
-        {!isHome ? (
+        {writable && !isHome ? (
           <MenuItem id="delete" icon="trash" shortcut="Del" destructive isDisabled={!node} onAction={later(() => tree && node && deleteNode(tree, node))}>
             Delete page…
           </MenuItem>

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValueStore } from '@gitedit/platform';
@@ -170,6 +170,19 @@ describe('Settings on the web', () => {
     expect(screen.queryByTestId('ai-provider-anthropic')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Get the desktop app' }));
     expect(open).toHaveBeenCalledWith(DESKTOP_DOWNLOAD_URL);
+  });
+
+  it('Spelling: the built-in languages only, the others are in the desktop app (no download that would fail)', async () => {
+    mount(<SettingsScreen section="spelling" dialog="add-language" />);
+    expect(
+      await screen.findByText('The web app has the built-in languages for now. The desktop app downloads the others.', { selector: '.ge-settings-row__note' }),
+    ).toBeTruthy();
+    const dialog = screen.getByRole('dialog', { name: 'Add a spelling language' });
+    expect(within(dialog).queryAllByRole('button', { name: 'Download' })).toEqual([]);
+    const german = within(dialog).getByText('German (Germany)', { selector: '.ge-settings-langs__name' }).closest('li')!;
+    expect(german.textContent).toContain('In the desktop app');
+    const english = within(dialog).getByText('English (US)', { selector: '.ge-settings-langs__name' }).closest('li')!;
+    expect(english.textContent).toContain('Built in');
   });
 
   it('lists neither Git nor Updates', async () => {

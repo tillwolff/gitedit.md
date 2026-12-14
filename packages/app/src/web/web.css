@@ -395,3 +395,37 @@
   display: flex;
   gap: 12px;
 }
+
+/* WebLeftOut: the page tree's card for files the clone left out, and their list. */
+.ge-tree__left-out {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+}
+.ge-tree__changes > svg.ge-tree__left-out-icon {
+  color: var(--ge-warning);
+}
+.ge-left-out {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--ge-ink);
+}
+.ge-left-out p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-left-out__list {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-6);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}

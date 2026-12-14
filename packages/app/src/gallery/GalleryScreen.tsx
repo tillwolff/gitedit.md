@@ -512,6 +512,18 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&web=1&web-invite=ai',
   },
   {
+    board: 'WebReadOnly',
+    title: 'Web · a repository read-only in the browser (no write actions in the tree, page menu and folder page)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1',
+  },
+  {
+    board: 'WebLeftOut',
+    title: 'Web · files too large for the browser (the tree card; press it for the list)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1&web-left-out=1',
+  },
+  {
     board: 'WebSettingsAI',
     title: 'Web · Settings > AI',
     location: { route: { screen: 'settings', section: 'ai' }, overlay: null },

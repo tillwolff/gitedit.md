@@ -1,6 +1,7 @@
 import { GitEditError, toRelPath, type FileSystem, type RelPath } from '@gitedit/platform';
 import type { GitCapabilities } from '@gitedit/git';
 import { createIsoGitFs, sparseClone, type SparseCloneProgress, type SparseCloneResult } from '@gitedit/git/web';
+import { decode, DEFAULT_ENCODING, encode } from '@gitedit/text';
 import { isAssetPath, isMarkdownPath } from '@gitedit/workspace';
 
 /**
@@ -50,6 +51,29 @@ export function inWebCheckout(path: RelPath): boolean {
   return isMarkdownPath(path) || isAssetPath(path) || path.startsWith('.gitedit/') || SETTINGS_FILES.has(name);
 }
 
+/**
+ * Where a web clone notes what it left out (inside `.git`, so it goes with the repository and is never a page): the
+ * files the app wanted that were each over the pack limit (`SparseCloneResult.tooLarge`), as `{ "leftOut": [paths] }`.
+ */
+export const LEFT_OUT_FILE = '.git/gitedit-left-out.json' as RelPath;
+
+/** Writes {@link LEFT_OUT_FILE} (only when something was left out). */
+export async function writeLeftOut(fs: FileSystem, paths: readonly RelPath[]): Promise<void> {
+  if (paths.length === 0) return;
+  await fs.writeFile(LEFT_OUT_FILE, encode(`${JSON.stringify({ leftOut: paths })}\n`, DEFAULT_ENCODING));
+}
+
+/** Reads {@link LEFT_OUT_FILE}: the left-out paths, `[]` when there is none or it cannot be read. */
+export async function readLeftOut(fs: FileSystem): Promise<RelPath[]> {
+  try {
+    const data = JSON.parse(decode(await fs.readFile(LEFT_OUT_FILE)).text) as { leftOut?: unknown };
+    if (!Array.isArray(data.leftOut)) return [];
+    return data.leftOut.filter((p): p is RelPath => typeof p === 'string' && p !== '' && p.length <= 4096).slice(0, 10_000);
+  } catch {
+    return [];
+  }
+}
+
 /** isomorphic-git's `http` plugin: the relay's encrypted client (`@gitedit/tls`), or a test server. */
 export type HttpClient = Parameters<typeof sparseClone>[0]['http'];
 
@@ -77,6 +101,8 @@ export interface CloneIntoOptions {
   readonly http: HttpClient;
   readonly signal?: AbortSignal;
   readonly onProgress?: (p: SparseCloneProgress) => void;
+  /** The largest pack held in memory (default {@link WEB_MAX_PACK_BYTES}; tests set less). */
+  readonly maxPackBytes?: number;
 }
 
 /** Clones `url` into the empty folder behind `fs` (see {@link inWebCheckout}). */
@@ -86,7 +112,7 @@ export function cloneInto(o: CloneIntoOptions): Promise<SparseCloneResult> {
     http: o.http,
     url: o.url,
     include: (p) => inWebCheckout(toRelPath(p)),
-    maxPackBytes: WEB_MAX_PACK_BYTES,
+    maxPackBytes: o.maxPackBytes ?? WEB_MAX_PACK_BYTES,
     ...(o.signal ? { signal: o.signal } : {}),
     ...(o.onProgress ? { onProgress: o.onProgress } : {}),
   });

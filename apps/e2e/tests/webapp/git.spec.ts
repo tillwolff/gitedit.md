@@ -48,6 +48,13 @@ test('opens a public repository without signing in, then reads it offline', asyn
   const image = page.getByRole('img', { name: 'Pipeline' });
   await expect(image).toBeVisible();
   expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(120);
+  // Video and audio come in parts (Range), as players ask for them to seek.
+  const clip = (await image.getAttribute('src'))!.replace(/docs\/img\/pipeline\.svg.*$/, 'docs/media/clip.mp4');
+  const part = await page.evaluate(async (url) => {
+    const r = await fetch(url, { headers: { Range: 'bytes=2-5' } });
+    return { status: r.status, range: r.headers.get('Content-Range'), body: await r.text() };
+  }, clip);
+  expect(part).toEqual({ status: 206, range: 'bytes 2-5/10', body: '2345' });
 
   // Offline: the app, the repository, its pages and its history are all in the browser.
   await page.evaluate(async () => {

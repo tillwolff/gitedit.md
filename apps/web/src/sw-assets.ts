@@ -95,5 +95,28 @@ export function repoAssetHeaders(path: string, rev: string, size: number): Recor
     'Content-Security-Policy': REPO_ASSET_CSP,
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Cache-Control': /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(rev) ? 'max-age=31536000, immutable' : 'no-cache',
+    'Accept-Ranges': 'bytes',
   };
+}
+
+/**
+ * The part of a file a `Range` header asks for (RFC 9110 14.1.2), for video and audio, which browsers request in parts
+ * to seek: `null` for no header or one this does not serve in parts (several ranges, other units: the whole file is the
+ * answer, as the RFC allows), `'unsatisfiable'` for a range that starts past the end (416), else the bytes `start` to
+ * `end`, inclusive.
+ */
+export function parseByteRange(header: string | null, size: number): { readonly start: number; readonly end: number } | 'unsatisfiable' | null {
+  if (header === null) return null;
+  const m = /^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*$/i.exec(header);
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  const first = m[1] === '' ? null : Number(m[1]);
+  const last = m[2] === '' ? null : Number(m[2]);
+  if (first === null) {
+    // `bytes=-500`: the last 500 bytes.
+    if (last === 0 || size === 0) return 'unsatisfiable';
+    return { start: Math.max(0, size - last!), end: size - 1 };
+  }
+  if (last !== null && last < first) return null;
+  if (first >= size) return 'unsatisfiable';
+  return { start: first, end: Math.min(last ?? size - 1, size - 1) };
 }

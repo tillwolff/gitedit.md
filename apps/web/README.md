@@ -18,10 +18,15 @@ the shared app's real services.
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); signing in and local folders come in later phases and are not offered.
+  say "Read only in the browser for now", and the tree, the page menu and the folder page leave out their write
+  actions: `CurrentRepository.readOnlyReason`); signing in and local folders come in later phases and are not offered.
+  A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
+  not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
+  (WebLeftOut, `CurrentRepository.leftOut`).
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
-  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
-  server, or the very first visit before it controls the page) they do not load.
+  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`); a `Range` request (video and audio
+  seeking) gets the part it asks for (206). Without a service worker (the dev server, or the very first visit before it
+  controls the page) they do not load.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
@@ -108,11 +113,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
       the start page and Open repository, real services over the repo worker, repository images)
 - [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
-- [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
-      they answer `READ_ONLY`
-- [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)
-- [ ] `Range` requests for repository video and audio in the service worker
-- [ ] The demo repository seeded into OPFS (the demo still runs on the mock)
+- [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
+- [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
+- [x] `Range` requests for repository video and audio in the service worker
+- [ ] The demo repository seeded into OPFS (the demo still runs on the mock): moved to phase 3 (F56), once the web app
+      writes, so the demo keeps editing, committing and merging
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages

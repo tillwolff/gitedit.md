@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { ToastRegion } from '@gitedit/ui';
 import { useServices } from '../../services/context';
+import { repositoryReadOnly } from '../../services/readOnly';
 import { navigate, parseLocation } from '../../router';
 import { useUiStore } from '../../store';
 import { useCommand } from '../../shell/CommandLayer';
@@ -104,11 +105,13 @@ export function StructureHost() {
     return tree && node ? { tree, node } : null;
   };
   const isRoot = (t: NonNullable<ReturnType<typeof pageNode>>) => t.node.id === t.tree.rootId;
+  // A read-only repository (the web app's, D-60): F2, Delete and Ctrl/⌘ D change nothing and leave their keys alone.
+  const writable = () => repositoryReadOnly(services) === null;
   useCommand({
     id: 'page.rename',
     title: 'Rename page…',
     keys: ['F2'],
-    enabled: () => pageNode() !== null,
+    enabled: () => writable() && pageNode() !== null,
     run: () => {
       const t = pageNode();
       if (t) renameNode(t.tree, t.node);
@@ -119,7 +122,7 @@ export function StructureHost() {
     title: 'Delete page…',
     keys: ['Delete'],
     enabled: () => {
-      const t = pageNode();
+      const t = writable() ? pageNode() : null;
       return t !== null && !isRoot(t);
     },
     run: () => {
@@ -133,7 +136,7 @@ export function StructureHost() {
     keys: ['Mod+D'],
     inEditable: false,
     enabled: () => {
-      const t = pageNode();
+      const t = writable() ? pageNode() : null;
       return t !== null && !isRoot(t);
     },
     run: () => {
