@@ -4,15 +4,53 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isGitEditError } from '@gitedit/platform';
-import { connectRelay, createRelayHttp, readAll, type RelayHttp } from '@gitedit/tls';
+import { connectRelay, createRelayHttp, hasLeadingZeroBits, readAll, solveChallenge, type RelayHttp } from '@gitedit/tls';
 import * as isogit from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { clientKey, isPublicAddress, mappedIPv4 } from '../src/addresses';
+import { clientKey, isPublicAddress, mappedIPv4, subnetKey } from '../src/addresses';
 import { relayOptionsFromEnv } from '../src/config';
 import { RateLimiter } from '../src/rate-limit';
+import { createRelay, validProof } from '../src/relay';
 import { git, loadTlsForTests, makeBareRepo, startGitServer, startRelay, tempDir, TEST_CA, TEST_ORIGIN, type TestGitServer, type TestRelay } from './helpers';
+
+interface RawConnection {
+  /** Resolves with the first bytes the relay answered (the status line onwards). */
+  readonly answered: Promise<string>;
+  /** Resolves with all it answered once the socket closed. */
+  readonly closed: Promise<string>;
+  readonly socket: ReturnType<typeof connectTcp>;
+}
+
+/** Sends a raw WebSocket handshake (`extra` header lines) to the relay on `port` and never answers anything. */
+function rawConnection(port: number, extra = ''): RawConnection {
+  const socket = connectTcp(port, '127.0.0.1', () => {
+    socket.write(
+      `GET /v1 HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${extra}\r\n`,
+    );
+  });
+  let text = '';
+  let onFirst: (value: string) => void = () => undefined;
+  const answered = new Promise<string>((resolve) => (onFirst = resolve));
+  socket.on('data', (d: Buffer) => {
+    text += d.toString('latin1');
+    onFirst(text);
+  });
+  const closed = new Promise<string>((resolve) => {
+    socket.on('close', () => {
+      onFirst(text);
+      resolve(text);
+    });
+    socket.on('error', () => undefined);
+  });
+  return { answered, closed, socket };
+}
+
+/** {@link rawConnection}, resolving with all the relay answered once it closed. */
+function rawHandshake(port: number, extra = ''): Promise<string> {
+  return rawConnection(port, extra).closed;
+}
 
 /**
  * The encrypted relay and the in-browser TLS client together (D-60, spike exit criteria): git clone and push through
@@ -61,6 +99,14 @@ describe('addresses (D-60: the relay connects only to public addresses)', () => 
     expect(clientKey('::ffff:192.0.2.7')).toBe('192.0.2.7');
     expect(clientKey('192.0.2.7')).toBe('192.0.2.7');
   });
+
+  it('has a second, coarser level per IPv6 /48 and none for IPv4', () => {
+    expect(subnetKey('2001:db8:1:2::1')).toBe('2001:0db8:0001::/48');
+    expect(subnetKey('2001:db8:1:ffff:1::9')).toBe(subnetKey('2001:db8:1:2::1'));
+    expect(subnetKey('2001:db8:2:2::1')).not.toBe(subnetKey('2001:db8:1:2::1'));
+    expect(subnetKey('::ffff:192.0.2.7')).toBeUndefined();
+    expect(subnetKey('192.0.2.7')).toBeUndefined();
+  });
 });
 
 describe('RateLimiter', () => {
@@ -82,6 +128,36 @@ describe('RateLimiter', () => {
     concurrent.release('c');
     expect(concurrent.tryOpen('c')).toBe(true);
   });
+
+  it('checks without counting, so several levels can be checked before one counts', () => {
+    const limiter = new RateLimiter({ perMinute: 1, perHour: 10, maxConcurrent: 10, now: () => 0 });
+    expect(limiter.allows('a')).toBe(true);
+    expect(limiter.allows('a')).toBe(true);
+    limiter.open('a');
+    expect(limiter.allows('a')).toBe(false);
+    expect(limiter.tryOpen('a')).toBe(false);
+  });
+});
+
+describe('proof of work (optional)', () => {
+  it('checks the leading zero bits of the hash', () => {
+    expect(hasLeadingZeroBits(new Uint8Array([0, 0x0f, 0xff]), 12)).toBe(true);
+    expect(hasLeadingZeroBits(new Uint8Array([0, 0x10, 0xff]), 12)).toBe(false);
+    expect(hasLeadingZeroBits(new Uint8Array([0, 0]), 16)).toBe(true);
+    expect(hasLeadingZeroBits(new Uint8Array([0]), 9)).toBe(false);
+    expect(hasLeadingZeroBits(new Uint8Array([0x7f]), 1)).toBe(true);
+  });
+
+  it('accepts what the browser client solves', async () => {
+    const challenge = 'AAAAAAAAAAAAAAAAAAAAAA';
+    const proof = await solveChallenge(challenge, 10);
+    expect(validProof(challenge, proof, 10)).toBe(true);
+    expect(validProof('BBBBBBBBBBBBBBBBBBBBBB', proof, 10)).toBe(false);
+  });
+
+  it('refuses a relay setting outside 0 to 18 bits', () => {
+    expect(() => createRelay({ allowedHosts: [], allowedOrigins: [], proofOfWorkBits: 19 })).toThrow(RangeError);
+  });
 });
 
 describe('relayOptionsFromEnv', () => {
@@ -93,6 +169,11 @@ describe('relayOptionsFromEnv', () => {
     expect(options.perMinute).toBe(5);
     expect(options.trustProxy).toBe(true);
     expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_MAX_BYTES: '-1' })).toThrow(/RELAY_MAX_BYTES/);
+    expect(options.proofOfWorkBits).toBeUndefined();
+    const more = relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_PROOF_OF_WORK_BITS: '16', RELAY_SUBNET_PER_MINUTE: '50', RELAY_MAX_REFUSING: '9' });
+    expect(more.proofOfWorkBits).toBe(16);
+    expect(more.subnet?.perMinute).toBe(50);
+    expect(more.maxRefusing).toBe(9);
   });
 });
 
@@ -340,6 +421,167 @@ describe('relay and TLS client against a local git server', () => {
     const response = await http.request({ url: url('valid.test', '/cut') });
     const error = await readAll(response.body).catch((e: unknown) => e);
     expect((error as { details: { reason: string } }).details.reason).toBe('tls-truncated');
+  });
+
+  it('never takes a close-delimited body cut off without close_notify as complete', async () => {
+    const response = await http.request({ url: url('valid.test', '/cut-close-delimited') });
+    expect(response.headers['content-length']).toBeUndefined();
+    expect(response.headers['transfer-encoding']).toBeUndefined();
+    const error = await readAll(response.body).catch((e: unknown) => e);
+    expect((error as { details: { reason: string } }).details.reason).toBe('tls-truncated');
+  });
+
+  it('reads a close-delimited body that ends with close_notify', async () => {
+    const response = await http.request({ url: url('valid.test', '/close-delimited') });
+    expect(new TextDecoder().decode(await readAll(response.body))).toBe('complete body');
+  });
+
+  it('gives the slot back when the handshake fails on a bad Sec-WebSocket-Protocol', async () => {
+    const strict = await startRelay(server.port, { maxConcurrent: 1 });
+    try {
+      const port = Number(new URL(strict.url).port);
+      for (let i = 0; i < 3; i++) expect(await rawHandshake(port, 'Sec-WebSocket-Protocol: @bad\r\n')).toMatch(/^HTTP\/1\.1 400/);
+      const transport = await connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
+      expect(strict.relay.connections()).toBe(1);
+      transport.close();
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('cuts refused connections after a second and answers more than maxRefusing with a bare 503', async () => {
+    const strict = await startRelay(server.port, { allowMissingOrigin: false, maxRefusing: 1 });
+    try {
+      const port = Number(new URL(strict.url).port);
+      // Never answers the close frame: the relay must cut it on its own, sooner than the 5 s of an ordinary close.
+      const started = Date.now();
+      const lingering = rawConnection(port, 'Origin: https://evil.example\r\n');
+      expect(await lingering.answered).toMatch(/^HTTP\/1\.1 101/);
+      expect(await rawHandshake(port, 'Origin: https://evil.example\r\n')).toMatch(/^HTTP\/1\.1 503/);
+      const answer = await lingering.closed;
+      expect(answer).toContain('origin-not-allowed');
+      expect(Date.now() - started).toBeLessThan(4_500);
+      // The slot is free again.
+      expect(await rawHandshake(port, 'Origin: https://evil.example\r\n')).toMatch(/^HTTP\/1\.1 101/);
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('survives a bad frame on a refused connection (regression: it crashed the process)', async () => {
+    const strict = await startRelay(server.port, { allowMissingOrigin: false });
+    try {
+      const port = Number(new URL(strict.url).port);
+      const refused = rawConnection(port, 'Origin: https://evil.example\r\n');
+      expect(await refused.answered).toMatch(/^HTTP\/1\.1 101/);
+      // An unmasked text frame "hi": clients must mask theirs, so ws reports an error.
+      refused.socket.write(Buffer.from([0x81, 0x02, 0x68, 0x69]));
+      await refused.closed;
+      const base = strict.url.replace('ws://', 'http://');
+      expect(await (await fetch(`${base}/healthz`)).text()).toBe('ok');
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('counts nothing at the /64 level when the /48 level refuses', async () => {
+    const strict = await startRelay(server.port, { trustProxy: true, perMinute: 1, subnet: { maxConcurrent: 1 } });
+    try {
+      const open = (ip: string) =>
+        connectRelay({
+          relayUrl: strict.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, { headers: { 'x-forwarded-for': ip } }) as never,
+        });
+      const first = await open('2001:db8:1:1::1');
+      const refused = await open('2001:db8:1:2::1').catch((e: unknown) => (e as { details: { relayCode: string } }).details.relayCode);
+      expect(refused).toBe('rate-limited');
+      first.close();
+      // Its /64 allows one connection a minute, and the refused one was not counted.
+      await expect.poll(() => strict.relay.connections()).toBe(0);
+      (await open('2001:db8:1:2::1')).close();
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('rate-limits IPv6 clients per /48 too', async () => {
+    const strict = await startRelay(server.port, { trustProxy: true, perMinute: 1, subnet: { perMinute: 2 } });
+    try {
+      const open = (ip: string) =>
+        connectRelay({
+          relayUrl: strict.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, { headers: { 'x-forwarded-for': ip } }) as never,
+        }).then(
+          (t) => {
+            t.close();
+            return 'open';
+          },
+          (e: unknown) => (e as { details: { relayCode: string } }).details.relayCode,
+        );
+      expect(await open('2001:db8:1:1::1')).toBe('open');
+      expect(await open('2001:db8:1:1::2')).toBe('rate-limited'); // the same /64
+      expect(await open('2001:db8:1:2::1')).toBe('open');
+      expect(await open('2001:db8:1:3::1')).toBe('rate-limited'); // a third /64 of the same /48
+      expect(await open('2001:db8:2:1::1')).toBe('open');
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('asks for a proof of work when configured, and the client solves it', async () => {
+    const strict = await startRelay(server.port, { proofOfWorkBits: 8 });
+    try {
+      const client = createRelayHttp({ relayUrl: strict.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      const response = await client.fetch(url('valid.test', '/echo-json'), { method: 'POST', body: 'pow' });
+      expect(((await response.json()) as { body: string }).body).toBe('pow');
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('answers an open that brings a proof before any challenge with a challenge, not a connection', async () => {
+    const strict = await startRelay(server.port, { proofOfWorkBits: 8 });
+    try {
+      const ws = new WebSocket(`${strict.url}/v1`);
+      const first = new Promise<string>((resolve) => ws.once('message', (data: Buffer) => resolve(data.toString('utf8'))));
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'open', host: 'git.test', port: server.port, client: 'test', proof: '0' })));
+      expect(JSON.parse(await first)).toMatchObject({ type: 'challenge', bits: 8 });
+      ws.close();
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('ends a connection whose proof of work is wrong', async () => {
+    const strict = await startRelay(server.port, { proofOfWorkBits: 8 });
+    try {
+      const ws = new WebSocket(`${strict.url}/v1`);
+      const messages: string[] = [];
+      const closed = new Promise<void>((resolve) => ws.on('close', () => resolve()));
+      ws.on('message', (data: Buffer) => {
+        const text = data.toString('utf8');
+        messages.push(text);
+        const message = JSON.parse(text) as { type: string; challenge?: string };
+        if (message.type !== 'challenge' || message.challenge === undefined) return;
+        // A proof that is certainly wrong for this challenge (the challenge is random, so look for one).
+        let wrong = 0;
+        while (validProof(message.challenge, wrong.toString(36), 8)) wrong += 1;
+        ws.send(JSON.stringify({ type: 'open', host: 'git.test', port: server.port, client: 'test', proof: wrong.toString(36) }));
+      });
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'open', host: 'git.test', port: server.port, client: 'test' })));
+      await closed;
+      expect(JSON.parse(messages[0] ?? '{}')).toMatchObject({ type: 'challenge', bits: 8 });
+      expect(JSON.parse(messages[1] ?? '{}')).toEqual({ type: 'error', code: 'bad-request' });
+      expect(strict.relay.connections()).toBe(0);
+    } finally {
+      await strict.close();
+    }
   });
 
   it('closes a connection that exceeds its byte limit', async () => {

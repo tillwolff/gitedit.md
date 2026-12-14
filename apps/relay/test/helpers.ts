@@ -79,7 +79,7 @@ function context(stem: string) {
 /**
  * An HTTPS server on 127.0.0.1 that serves git's smart HTTP through `git http-backend` (CGI) for every repository
  * under `root`, with the test certificate matching the requested name (SNI). `/big?bytes=n` answers n bytes (flow
- * control tests).
+ * control tests); `/cut`, `/close-delimited` and `/cut-close-delimited` end their bodies in the ways a stream can end.
  */
 export async function startGitServer(root: string): Promise<TestGitServer> {
   const contexts = Object.fromEntries(Object.entries(CERTS).map(([host, stem]) => [host, context(stem)]));
@@ -124,8 +124,20 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
         res.end();
         return;
       }
+      if (url.pathname === '/close-delimited' || url.pathname === '/cut-close-delimited') {
+        // A body without Content-Length or chunking (HTTP/1.0 style): it ends when the TLS session does. Node's
+        // response object would send it chunked, so the answer is written to the TLS socket directly. `end()` sends
+        // close_notify; `destroy()` cuts the connection without it (what a malicious relay could do).
+        const cut = url.pathname === '/cut-close-delimited';
+        const socket = req.socket;
+        socket.write(`HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${cut ? 'partial body' : 'complete body'}`, () => {
+          if (cut) socket.destroy();
+          else socket.end();
+        });
+        return;
+      }
       if (url.pathname === '/cut') {
-        // A body without a length, cut off without close_notify (what a malicious relay could do).
+        // A chunked body cut off without close_notify (what a malicious relay could do).
         res.writeHead(200, { 'content-type': 'text/plain' });
         res.write('partial body');
         setTimeout(() => res.socket?.destroy(), 50);

@@ -5,6 +5,7 @@
   "description": "GitEdit.md's encrypted relay for the web app: forwards TLS bytes between the browser and allow-listed git hosts, reads and stores nothing (D-60).",
   "type": "module",
   "scripts": {
+    "build": "vite build --config vite.build.config.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "spike:live": "vitest run --config spike/vitest.config.ts"
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
-    "isomorphic-git": "1.45.10"
+    "isomorphic-git": "1.45.10",
+    "vite": "8.3.3"
   }
 }
