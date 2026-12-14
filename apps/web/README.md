@@ -17,7 +17,8 @@ the shared app's real services.
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
-  tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
+  tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
+  repository on the screen it showed (`src/reopen.ts`). Editing, committing and pulling are not there yet (pages
   say "Read only in the browser for now"); signing in comes in a later phase and is not offered; local folders are below.
 - **Local folders (experimental, Chromium only; D-61, F59).** Where the browser has the folder picker, the start page
   offers "Open local folder…" (Experimental): the folder opens in place as `/local/<id>` (`src/local-folders.ts` keeps
@@ -34,8 +35,9 @@ the shared app's real services.
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
   BroadcastChannel. Git writes and, for now, the working tree's writes answer `READ_ONLY` (the worker's host is
   `readOnly`); one tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
-  repository and starts over the next time. A git program, link checks and image downloads from other sites
-  `UNSUPPORTED`.
+  repository and starts over the next time. Spelling: English (US) ships with the app; other dictionaries are listed
+  as not installed, and installing them answers `NOT_IMPLEMENTED`. A git program, link checks and image downloads from
+  other sites `UNSUPPORTED`.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
@@ -79,6 +81,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | File | What it does |
 | --- | --- |
 | `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the mock for the demo, otherwise the real ones), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
+| `src/reopen.ts` | The tab's open repository in `sessionStorage`: on a reload (only a reload, not a link into the app) the tab opens it again before the app renders, so the app starts on the screen the URL names; one that is gone from this browser is forgotten. |
 | `src/real-services.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker; the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
 | `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
 | `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |

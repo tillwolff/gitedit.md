@@ -76,20 +76,37 @@ const readBytes = async (fs: IsoGitFs, path: string): Promise<Uint8Array | null>
 export function parseGitConfig(text: string): Map<string, string> {
   const out = new Map<string, string>();
   let section = '';
-  for (const raw of text.split(/\r?\n/)) {
+  // Plain string scans, no backtracking regular expressions: the file is the folder's, so any length (CodeQL).
+  for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#') || line.startsWith(';')) continue;
-    const head = /^\[\s*([A-Za-z0-9.-]+)(?:\s+"((?:[^"\\]|\\.)*)")?\s*\]/.exec(line);
-    if (head) {
-      section = head[2] !== undefined ? `${head[1]!.toLowerCase()}.${head[2]}` : head[1]!.toLowerCase();
+    if (line.startsWith('[')) {
+      const close = line.indexOf(']');
+      if (close < 0) continue;
+      const inner = line.slice(1, close).trim();
+      const quote = inner.indexOf('"');
+      if (quote < 0) section = inner.toLowerCase();
+      else {
+        const name = inner.slice(0, quote).trim().toLowerCase();
+        const sub = inner.slice(quote + 1, inner.lastIndexOf('"') > quote ? inner.lastIndexOf('"') : undefined).replace(/\\(.)/g, '$1');
+        section = `${name}.${sub}`;
+      }
       continue;
     }
-    const kv = /^([A-Za-z][A-Za-z0-9-]*)\s*(?:=\s*(.*))?$/.exec(line);
-    if (!kv || section === '') continue;
-    let value = kv[2] ?? 'true';
-    value = value.replace(/\s+[#;].*$/, '').trim();
-    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) value = value.slice(1, -1);
-    out.set(`${section}.${kv[1]!.toLowerCase()}`, value);
+    if (section === '') continue;
+    const eq = line.indexOf('=');
+    const key = (eq < 0 ? line : line.slice(0, eq)).trim();
+    if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(key)) continue;
+    let value = eq < 0 ? 'true' : line.slice(eq + 1).trim();
+    if (value.startsWith('"')) {
+      const end = value.indexOf('"', 1);
+      value = end < 0 ? value.slice(1) : value.slice(1, end);
+    } else {
+      // A comment starts at the first # or ; (values the keys read here never hold them).
+      const cut = [value.indexOf('#'), value.indexOf(';')].filter((i) => i >= 0);
+      if (cut.length > 0) value = value.slice(0, Math.min(...cut)).trim();
+    }
+    out.set(`${section}.${key.toLowerCase()}`, value);
   }
   return out;
 }

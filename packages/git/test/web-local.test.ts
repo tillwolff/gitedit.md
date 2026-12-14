@@ -292,5 +292,9 @@ describe('parseGitConfig', () => {
     expect(c.get('extensions.objectformat')).toBe('sha256');
     expect(c.get('remote.origin.url')).toBe('https://x.test/a.git');
     expect(c.get('core.autocrlf')).toBe('input');
+    // Long runs of whitespace and comment characters read in linear time (CodeQL: no backtracking expressions).
+    const long = parseGitConfig(`[core]\n\tA=${'\t'.repeat(100_000)}x\n${'\t#'.repeat(100_000)}\n[remote "a\\"b"]\n\turl = u`);
+    expect(long.get('core.a')).toBe('x');
+    expect(long.get('remote.a"b.url')).toBe('u');
   });
 });
