@@ -187,6 +187,15 @@ export function assertNoTestOnlyEnv(env: Readonly<Record<string, string | undefi
   if (set.length > 0) throw new Error(`[web] ${set.join(' and ')} must not be set in a ${env['VITE_CHANNEL']} build: unset ${set.length > 1 ? 'them' : 'it'}.`);
 }
 
+/** The in-browser git the repo worker runs (`packages/git`'s isomorphic-git), for Help / About's Git row. */
+const GIT_ENGINE = `isomorphic-git ${
+  (
+    JSON.parse(readFileSync(fileURLToPath(new URL('../../packages/git/node_modules/isomorphic-git/package.json', import.meta.url)), 'utf8')) as {
+      version: string;
+    }
+  ).version
+}`;
+
 /**
  * The commit of GitEdit.md's repository a build is made from (F58): `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
  * else the checkout's `HEAD` when the working tree has no changes, else `null` (changes not committed, or not a git
@@ -245,7 +254,11 @@ export default defineConfig(({ command, mode }) => {
   };
   return {
     resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
-    define: { __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION), __GITEDIT_SOURCE_COMMIT__: JSON.stringify(commit) },
+    define: {
+      __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION),
+      __GITEDIT_SOURCE_COMMIT__: JSON.stringify(commit),
+      __GITEDIT_GIT_ENGINE__: JSON.stringify(GIT_ENGINE),
+    },
     plugins: [
       react(),
       babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }),

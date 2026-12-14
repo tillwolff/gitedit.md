@@ -434,6 +434,27 @@ describe('AboutDialog (credits)', () => {
     expect(open).toHaveBeenLastCalledWith(`https://github.com/tillwolff/gitedit.md/tree/${commit}`);
   });
 
+  it('on the web, names the in-browser git and never asks to install git', async () => {
+    const web = { demo: false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), openDemo: vi.fn(), updateReady: new ValueStore(false), reloadToUpdate: vi.fn() };
+    const mock = createMockServices({ web });
+    const app = {
+      ...mock.app,
+      about: async () => ({
+        versions: [
+          { name: 'Browser', version: 'Mozilla/5.0' },
+          { name: 'Git', version: 'isomorphic-git 1.45.10' },
+        ],
+        git: null,
+      }),
+    };
+    renderWith({ ...mock, app }, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    expect(await within(dialog).findByText('isomorphic-git 1.45.10')).toBeTruthy();
+    expect(within(dialog).getAllByText('Git')).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('Not found');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
   it('links the repository when the build knows no commit, or a malformed one', () => {
     expect(sourceUrl(undefined)).toBe('https://github.com/tillwolff/gitedit.md');
     expect(sourceUrl('main')).toBe('https://github.com/tillwolff/gitedit.md');

@@ -54,7 +54,8 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
   const rows: { readonly name: string; readonly value: string; readonly mono?: boolean }[] = [
     { name: 'Version', value: info.version, mono: true },
     ...(details?.versions ?? []).map((v) => ({ name: v.name, value: v.version, mono: true })),
-    { name: 'Git', value: gitLabel, mono: gitVersion !== null },
+    // The web app has no git program: its git (isomorphic-git in the browser) is one of `versions`.
+    ...(web ? [] : [{ name: 'Git', value: gitLabel, mono: gitVersion !== null }]),
     ...(details?.git?.path ? [{ name: 'Git path', value: details.git.path, mono: true }] : []),
     { name: 'System', value: `${OS_LABEL[info.os]} · ${info.shell === 'desktop' ? 'desktop app' : info.shell === 'web' ? 'web app' : 'demo data'}` },
     ...(commit ? [{ name: 'Source', value: commit.slice(0, 12), mono: true }] : []),
@@ -81,7 +82,7 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
             </div>
           ))}
         </dl>
-        {details && (details.git === null || !details.git.supported) ? (
+        {!web && details && (details.git === null || !details.git.supported) ? (
           <p role="alert" className="ge-about__warning">
             GitEdit.md needs git 2.39 or newer. Install git or set its path in Settings.
           </p>
