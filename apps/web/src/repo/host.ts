@@ -31,7 +31,18 @@ import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { decode } from '@gitedit/text';
 import { Cursors } from './cursors';
-import { cloneInto, cloneProgressText, cloneUrlOf, repositoryNameOf, WEB_GIT_CAPS, WEB_MAX_PACK_BYTES, WEB_READ_ONLY_REASON, type GitHttpFactory } from './git';
+import {
+  cloneInto,
+  cloneProgressText,
+  cloneUrlOf,
+  readLeftOut,
+  repositoryNameOf,
+  WEB_GIT_CAPS,
+  WEB_MAX_PACK_BYTES,
+  WEB_READ_ONLY_REASON,
+  writeLeftOut,
+  type GitHttpFactory,
+} from './git';
 import {
   LOCAL_GIT_CAPS,
   LOCAL_READ_ONLY_REASON,
@@ -69,7 +80,8 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  * Cloning: one tab at a time clones into a folder (a Web Lock on its name; `LOCKED` in the others). A folder whose
  * clone has not finished carries a marker (`.incomplete-clones/<name>` next to `repos/`): it is not a repository
  * (`inspectFolder`, `openRepository`), and the next clone into it starts over, so a tab closed during a download never
- * leaves a repository that cannot be downloaded again.
+ * leaves a repository that cannot be downloaded again. Files the app wanted but each alone over the pack limit are left
+ * out (in git, not on disk); the clone notes them in `.git` and `openRepository` returns them as `leftOut` (WebLeftOut).
  * - OPFS has no watcher: the host reports its own writes to every watch on the repository (the workspace suppresses its
  *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
  *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
@@ -89,6 +101,8 @@ export interface RepoHostOptions {
   readonly locks?: LockManagerLike;
   /** isomorphic-git's `http` plugin (the relay's encrypted client); absent: cloning and fetching fail with `NETWORK`. */
   readonly http?: GitHttpFactory;
+  /** The largest pack a clone or fetch holds in memory (default `WEB_MAX_PACK_BYTES`; tests set less). */
+  readonly maxPackBytes?: number;
   /**
    * The headers git sends to a remote URL (the sign-in's `Authorization`, `./accounts.ts`), or `null` to go anonymous;
    * used by every request to a git host (clone, lazy blob fetches, and fetch, pull and push). Absent: anonymous.
@@ -215,6 +229,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   const opening = new Map<RepoId, Promise<RepoEntry>>();
   const conns = new Map<number, Conn>();
   const cursors = new Cursors();
+  const maxPack = o.maxPackBytes ?? WEB_MAX_PACK_BYTES;
   let nextConn = 1;
   let disposed = false;
 
@@ -659,7 +674,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           http: await http(),
           url,
           oids,
-          maxPackBytes: WEB_MAX_PACK_BYTES,
+          maxPackBytes: maxPack,
           ...(headers ? { headers } : {}),
           ...(signal ? { signal } : {}),
         });
@@ -714,11 +729,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       started = true;
       await markIncomplete(name, true);
       const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
+      const fs = createOpfsFileSystem(dir);
       const headers = await authFor(url);
-      await cloneInto({
-        fs: createOpfsFileSystem(dir),
+      const result = await cloneInto({
+        fs,
         url,
         http: await http(),
+        maxPackBytes: maxPack,
         ...(headers ? { headers } : {}),
         signal: ac.signal,
         onProgress: (p) => {
@@ -726,6 +743,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           progress(p.phase, t.message, t.fraction);
         },
       });
+      // Files the app wanted but each over the pack limit: `openRepository` reports them (WebLeftOut).
+      await writeLeftOut(fs, result.tooLarge);
       await markIncomplete(name, false);
       return locationOf(repoRootPath(name));
     } catch (err) {
@@ -769,7 +788,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         }
         entry.openers.add(conn.id);
         conn.opened.add(entry.id);
-        return { repoId: entry.id, location: entry.location, caps: entry.local ? LOCAL_GIT_CAPS : WEB_GIT_CAPS, fsCaps: entry.fs.caps };
+        return {
+          repoId: entry.id,
+          location: entry.location,
+          caps: entry.local ? LOCAL_GIT_CAPS : WEB_GIT_CAPS,
+          fsCaps: entry.fs.caps,
+          // A clone notes the files it left out (`writeLeftOut`); a local folder has every file.
+          leftOut: entry.local ? [] : await readLeftOut(entry.fs),
+        };
       },
       async closeRepository(repoId) {
         const entry = repos.get(repoId);

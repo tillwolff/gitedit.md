@@ -7,6 +7,7 @@ import { parseLocation, useLocation } from '../router';
 import { StructureHost } from '../dialogs/structure/StructureHost';
 import { useStructureStore } from '../dialogs/structure/store';
 import { structureToasts } from '../dialogs/structure/flow';
+import { commands } from '../shell/commands';
 import { PageMenu } from './PageMenu';
 
 const DEPLOY = 'docs/guides/deploy.md';
@@ -17,8 +18,8 @@ function Host({ path }: { readonly path: string }) {
   return overlay === 'page-menu' ? <PageMenu path={path} /> : null;
 }
 
-function mount(path = DEPLOY) {
-  const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+function mount(path = DEPLOY, o: { readonly readOnly?: boolean } = {}) {
+  const services = createMockServices({ startWithRepository: true, latencyMs: 0, ...o });
   location.hash = `#/page?path=${encodeURIComponent(path)}&mode=read&overlay=page-menu`;
   render(
     <ServicesProvider services={services}>
@@ -63,6 +64,33 @@ describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01,
     ]);
     expect(within(m).getAllByRole('separator')).toHaveLength(3);
     expect((await item(/Delete page/)).className).toMatch(/destructive/);
+  });
+
+  it('leaves out Rename, Duplicate, Move and Delete in a read-only repository (the web app, D-60), and F2, Del and Ctrl D do nothing', async () => {
+    const user = userEvent.setup();
+    mount(DEPLOY, { readOnly: true });
+    const m = await menu();
+    const names = within(m)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent);
+    expect(names).toEqual([
+      'Edit Markdown sourceCtrl /',
+      'Page history',
+      'Compare with previous version',
+      'Check this page',
+      'Copy relative link',
+      'Copy page as Markdown',
+      'Reveal in file manager',
+      'Print…',
+      'Export as PDF…',
+      'Export as HTML…',
+    ]);
+    expect(within(m).getAllByRole('separator')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // The page's shortcuts (F2, Del, Ctrl/⌘ D) are off too.
+    expect(['page.rename', 'page.delete', 'page.duplicate'].map((id) => commands.execute(id))).toEqual([false, false, false]);
+    expect(useStructureStore.getState().dialog).toBeNull();
   });
 
   it('Edit Markdown source opens Source mode, Page history and Compare open their screens', async () => {

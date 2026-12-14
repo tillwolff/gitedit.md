@@ -19,7 +19,11 @@ the shared app's real services.
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
   repository on the screen it showed (`src/reopen.ts`). Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); local folders are below.
+  say "Read only in the browser for now", and the tree, the page menu and the folder page leave out their write
+  actions: `CurrentRepository.readOnlyReason`); local folders are below.
+  A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
+  not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
+  (WebLeftOut, `CurrentRepository.leftOut`).
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -40,8 +44,9 @@ the shared app's real services.
   and reports other programs' changes (`FileSystemObserver` or polling; `src/repo/local.ts`). Editing and commits
   there come after the web app commits (F56).
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
-  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
-  server, or the very first visit before it controls the page) they do not load.
+  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`); a `Range` request (video and audio
+  seeking) gets the part it asks for (206). Without a service worker (the dev server, or the very first visit before it
+  controls the page) they do not load.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
@@ -155,11 +160,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Local folders, read-only (experimental, Chromium; D-61)
 - [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
-- [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
-      they answer `READ_ONLY`
-- [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)
-- [ ] `Range` requests for repository video and audio in the service worker
-- [ ] The demo repository seeded into OPFS (the demo still runs on the mock)
+- [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
+- [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
+- [x] `Range` requests for repository video and audio in the service worker
+- [ ] The demo repository seeded into OPFS (the demo still runs on the mock): moved to phase 3 (F56), once the web app
+      writes, so the demo keeps editing, committing and merging
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages

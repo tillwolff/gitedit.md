@@ -135,7 +135,14 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
     await ctx.ready();
     await allowFolder(root, 'open');
     const opened = await host.remote.openRepository(root);
-    const state = { repoId: opened.repoId, rootPath: opened.location.root, location: opened.location, gitCaps: opened.caps, fsCaps: opened.fsCaps };
+    const state = {
+      repoId: opened.repoId,
+      rootPath: opened.location.root,
+      location: opened.location,
+      gitCaps: opened.caps,
+      fsCaps: opened.fsCaps,
+      leftOut: opened.leftOut ?? [],
+    };
     await ws.registerRepository({
       repoId: opened.repoId,
       rootPath: opened.location.root,
@@ -468,6 +475,8 @@ function currentView(ctx: RealContext, r: OpenRepositoryState, c: ResolvedConfig
     docsRootLabel: docsRootLabel(c.space.root),
     spaces: c.repo.spaces.map((s) => ({ name: s.name, root: s.root, label: docsRootLabel(s.root), active: s.name === c.space.name })),
     docsRootSource: c.docsRootSource ?? (c.overrides.docsRoot !== undefined ? 'local' : c.fileExists ? 'shared' : 'default'),
+    readOnlyReason: r.gitCaps.readOnlyReason ?? null,
+    leftOut: r.leftOut,
   };
 }
 

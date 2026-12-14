@@ -5,6 +5,7 @@ import { useObservable, useQuery, useServices } from '../../services/context';
 import { plural, shortDate } from '../../services/format';
 import type { FolderIndexEntry, FolderIndexView } from '../../services/types';
 import { describeError } from '../../services/errors';
+import { useRepositoryReadOnly } from '../../services/readOnly';
 import { formatLocation, navigate } from '../../router';
 import { AppShell, PageHeader } from '../../shell/AppShell';
 import { Breadcrumb } from '../../components/Breadcrumb';
@@ -35,7 +36,9 @@ const SORT_OPTIONS = [
  * ("Edited today" with the status letter for uncommitted pages) and the folders without README.md with their page
  * counts (each opens its own folder index; the empty state only when there is neither), the sort ("Alphabetical", "Front matter order",
  * "Order file") and the note about hidden asset folders with "Show assets". Header: breadcrumb, "New page", and the
- * folder menu (not drawn: the tree context menu's folder actions).
+ * folder menu (not drawn: the tree context menu's folder actions). A read-only repository (the web app's, D-60) has no
+ * write actions here: no New page, no call to action, only the folder menu's Copy relative link, and the sort shows but
+ * cannot change.
  */
 export function FolderScreen({ path }: { readonly path: string }) {
   const services = useServices();
@@ -71,6 +74,8 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
   const nodeId = tree ? nodeIdForPath(tree, folder) : null;
   const node = nodeId ? tree?.nodes.get(nodeId) : undefined;
   const newPage = () => tree && openNewPage(tree, folder);
+  // A read-only repository (the web app's, D-60): no New page, README, diagram, rename, move or delete, and no new order.
+  const writable = useRepositoryReadOnly() === null;
   const routeOf = (p: FolderIndexEntry) => ({ screen: p.kind === 'folder' ? ('folder' as const) : ('page' as const), path: p.path });
   const open = (e: MouseEvent<HTMLAnchorElement>, p: FolderIndexEntry) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -95,30 +100,40 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
       <div data-testid="screen-folder" className="ge-folder-index">
         <PageHeader>
           <Breadcrumb items={f.breadcrumbs} />
-          <Button icon="plus" iconSize={15} hint={`Press to add a page to ${f.folder.name}`} onPress={newPage}>
-            New page
-          </Button>
+          {writable ? (
+            <Button icon="plus" iconSize={15} hint={`Press to add a page to ${f.folder.name}`} onPress={newPage}>
+              New page
+            </Button>
+          ) : null}
           <MenuTrigger>
             <IconButton icon="more-horizontal" label="More folder actions" hint="Press to see more folder actions" />
             <Menu aria-label={`Folder actions for ${f.folder.name}`} placement="bottom end">
-              <MenuItem id="new" icon="file-plus" shortcut={formatShortcut(os, ['Mod', 'N'])} onAction={newPage}>
-                New page
-              </MenuItem>
-              <MenuItem id="readme" icon="folder-page" onAction={() => void createFolderReadme(services, folder)}>
-                Create README for this folder
-              </MenuItem>
-              {services.diagrams.editorBase !== null ? (
+              {writable ? (
+                <MenuItem id="new" icon="file-plus" shortcut={formatShortcut(os, ['Mod', 'N'])} onAction={newPage}>
+                  New page
+                </MenuItem>
+              ) : null}
+              {writable ? (
+                <MenuItem id="readme" icon="folder-page" onAction={() => void createFolderReadme(services, folder)}>
+                  Create README for this folder
+                </MenuItem>
+              ) : null}
+              {writable && services.diagrams.editorBase !== null ? (
                 <MenuItem id="diagram" icon="shapes" onAction={() => tree && openNewDiagram(tree, folder)}>
                   New diagram
                 </MenuItem>
               ) : null}
-              <MenuSeparator />
-              <MenuItem id="rename" icon="pencil" isDisabled={!node} onAction={() => tree && node && renameNode(tree, node)}>
-                Rename folder…
-              </MenuItem>
-              <MenuItem id="move" icon="arrow-right" isDisabled={!node} onAction={() => tree && node && moveNode(tree, node)}>
-                Move folder to…
-              </MenuItem>
+              {writable ? <MenuSeparator /> : null}
+              {writable ? (
+                <MenuItem id="rename" icon="pencil" isDisabled={!node} onAction={() => tree && node && renameNode(tree, node)}>
+                  Rename folder…
+                </MenuItem>
+              ) : null}
+              {writable ? (
+                <MenuItem id="move" icon="arrow-right" isDisabled={!node} onAction={() => tree && node && moveNode(tree, node)}>
+                  Move folder to…
+                </MenuItem>
+              ) : null}
               <MenuItem id="link" icon="link" isDisabled={!node} onAction={() => node && void copyRelativeLink(services, node)}>
                 Copy relative link
               </MenuItem>
@@ -127,10 +142,12 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
                   Reveal in file manager
                 </MenuItem>
               ) : null}
-              <MenuSeparator />
-              <MenuItem id="delete" icon="trash" destructive isDisabled={!node} onAction={() => tree && node && deleteNode(tree, node)}>
-                Delete folder…
-              </MenuItem>
+              {writable ? <MenuSeparator /> : null}
+              {writable ? (
+                <MenuItem id="delete" icon="trash" destructive isDisabled={!node} onAction={() => tree && node && deleteNode(tree, node)}>
+                  Delete folder…
+                </MenuItem>
+              ) : null}
             </Menu>
           </MenuTrigger>
         </PageHeader>
@@ -141,18 +158,20 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
             </div>
             <h1 className="ge-folder-index__title">{f.folder.name}</h1>
             <p className="ge-folder-index__intro">This folder has no README.md, so GitEdit.md lists its pages here.</p>
-            <section className="ge-folder-index__callout" aria-label={`Make ${f.folder.name} a folder page`}>
-              <div className="ge-folder-index__callout-text">
-                <h2 className="ge-folder-index__callout-title">Make {f.folder.name} a folder page</h2>
-                <p className="ge-folder-index__callout-body">
-                  Creates <span className="ge-folder-index__mono">{f.folder.readmePath}</span>. The folder gets its own content and the pages below become its
-                  child pages. No links change.
-                </p>
-              </div>
-              <Button variant="primary" size={40} icon="plus" iconSize={15} onPress={() => void createFolderReadme(services, folder)}>
-                Create README for this folder
-              </Button>
-            </section>
+            {writable ? (
+              <section className="ge-folder-index__callout" aria-label={`Make ${f.folder.name} a folder page`}>
+                <div className="ge-folder-index__callout-text">
+                  <h2 className="ge-folder-index__callout-title">Make {f.folder.name} a folder page</h2>
+                  <p className="ge-folder-index__callout-body">
+                    Creates <span className="ge-folder-index__mono">{f.folder.readmePath}</span>. The folder gets its own content and the pages below become its
+                    child pages. No links change.
+                  </p>
+                </div>
+                <Button variant="primary" size={40} icon="plus" iconSize={15} onPress={() => void createFolderReadme(services, folder)}>
+                  Create README for this folder
+                </Button>
+              </section>
+            ) : null}
             <div className="ge-folder-index__list-header">
               <h2 className="ge-folder-index__count">{count}</h2>
               <Select
@@ -161,6 +180,7 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
                 placement="bottom end"
                 options={SORT_OPTIONS}
                 selectedKey={f.sort}
+                isDisabled={!writable}
                 onSelectionChange={(key) => {
                   if (key !== null && key !== f.sort)
                     void runEdit(services, { kind: 'setOrderMode', folder, mode: key as FolderIndexView['sort'] }, { navigate: 'none' });
@@ -170,9 +190,11 @@ function FolderIndex({ index: f }: { readonly index: FolderIndexView }) {
             {f.pages.length === 0 ? (
               <div className="ge-folder-index__empty">
                 <p>There are no pages in this folder yet.</p>
-                <Button icon="plus" iconSize={15} onPress={newPage}>
-                  New page
-                </Button>
+                {writable ? (
+                  <Button icon="plus" iconSize={15} onPress={newPage}>
+                    New page
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <ul className="ge-folder-index__list">
