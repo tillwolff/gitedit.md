@@ -3,7 +3,9 @@ import type { RealAccountsApi } from '@gitedit/app/services/real';
 import type { AppHostApi, AppHostClient, AppHostEvents } from '@gitedit/app/workers/core';
 import type { GitHostId } from '@gitedit/app/services';
 import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
+import { GitEditError } from '@gitedit/platform';
 import type { WebAccountsApi, WebAccountsEvents } from './accounts';
+import { localFolderSender, type SharedLocalFolder } from './local-share';
 import { ACCOUNTS_CONNECT, REPO_CONNECT, type AccountsConnectMessage, type RepoConnectMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
 
@@ -18,6 +20,11 @@ import repoWorkerUrl from './repo.worker.ts?worker&url';
 export interface RepoWorker {
   connect(): AppHostClient;
   port(): MessagePort;
+  /**
+   * Hands a folder the page just picked to the worker (F59, `local-share.ts`): resolves once the worker has it; rejects
+   * when it could not take it, or when the worker failed to start or was terminated.
+   */
+  shareLocalFolder(folder: SharedLocalFolder): Promise<void>;
   accounts(): RealAccountsApi;
   terminate(): void;
 }
@@ -25,9 +32,11 @@ export interface RepoWorker {
 export function startRepoWorker(): RepoWorker {
   const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: 'repo' });
   const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
+  const folders = localFolderSender(worker);
   // The script failed to load or threw at the top level: calls in flight fail instead of waiting for ever.
   worker.addEventListener('error', () => {
     for (const rpc of connections) rpc.close();
+    folders.fail(new GitEditError('RPC_CLOSED', 'The browser storage for repositories could not be opened.'));
   });
   const port = (): MessagePort => {
     const channel = new MessageChannel();
@@ -43,6 +52,7 @@ export function startRepoWorker(): RepoWorker {
       return rpc;
     },
     port,
+    shareLocalFolder: (folder) => folders.share(folder),
     accounts() {
       const channel = new MessageChannel();
       const message: AccountsConnectMessage = { type: ACCOUNTS_CONNECT };
@@ -61,6 +71,7 @@ export function startRepoWorker(): RepoWorker {
     },
     terminate() {
       for (const rpc of connections) rpc.close();
+      folders.fail(new GitEditError('RPC_CLOSED', 'The repo worker was stopped.'));
       worker.terminate();
     },
   };

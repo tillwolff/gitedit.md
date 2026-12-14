@@ -19,7 +19,7 @@ the shared app's real services.
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
   repository on the screen it showed (`src/reopen.ts`). Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); local folders come in a later phase and are not offered.
+  say "Read only in the browser for now"); local folders are below.
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -32,6 +32,13 @@ the shared app's real services.
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
   auth; a 401 or 403 answers `AUTH_REQUIRED` (no sign-in sent) or `AUTH_FAILED` (one was). Other tabs follow sign-ins
   and sign-outs over BroadcastChannel.
+- **Local folders (experimental, Chromium only; D-61, F59).** Where the browser has the folder picker, the start page
+  offers "Open local folder…" (Experimental): the folder opens in place as `/local/<id>` (`src/local-folders.ts` keeps
+  it in IndexedDB and asks for read permission again after a reload; rows say "Folder on this computer"). The repo
+  worker opens it only when the web engine can read it (else the reason: SHA-256, reftable, a split or sparse index,
+  a linked worktree, a pack over 100 MB), read-only, recognises a `core.autocrlf=true` checkout on the first status,
+  and reports other programs' changes (`FileSystemObserver` or polling; `src/repo/local.ts`). Editing and commits
+  there come after the web app commits (F56).
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
   server, or the very first visit before it controls the page) they do not load.
@@ -103,7 +110,8 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
-| `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, read-only caps, errors, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
 
 ## Layering
@@ -128,7 +136,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       the start page and Open repository, real services over the repo worker, repository images)
 - [x] Signing in (F56a): GitHub's device flow through the relay, tokens for GitLab.com, Bitbucket, Azure DevOps and
       Codeberg, encrypted in IndexedDB and used only in the repo worker, "Stay signed in"; private repositories clone
-- [ ] Editing, committing, pulling and pushing in the browser; local folders (later phases)
+- [ ] Editing, committing, pulling and pushing in the browser (later phases)
+- [x] Local folders, read-only (experimental, Chromium; D-61)
+- [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
 - [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
       they answer `READ_ONLY`

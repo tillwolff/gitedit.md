@@ -116,6 +116,10 @@ export function toFsError(e: unknown, path: string, what: string): GitEditError 
       return new GitEditError('CONFLICT', `Could not ${what} "${path}": the folder is not empty.`, { details: { ...details, reason: 'not-empty' }, cause: e });
     case 'TypeError':
       return new GitEditError('INVALID_PATH', `"${path}" is not a name the browser's storage accepts.`, { details, cause: e });
+    case 'NotAllowedError':
+    case 'SecurityError':
+      // A folder of the user's computer (the local folder mode) whose permission was taken back, or a system folder.
+      return new GitEditError('PERMISSION_DENIED', `Could not ${what} "${path}": the browser may not use this folder now.`, { details, cause: e });
     case 'AbortError':
       return new GitEditError('CANCELLED', `Cancelled: ${what} "${path}".`, { details, cause: e });
     default:
@@ -149,7 +153,11 @@ function tempName(): string {
 
 type Entry = { readonly kind: 'file'; readonly handle: OpfsFileHandle } | { readonly kind: 'dir'; readonly handle: OpfsDirectoryHandle };
 
-export function createOpfsFileSystem(root: OpfsDirectoryHandle): FileSystem {
+/**
+ * The file system over `root`. `caps`: what it reports, when `root` is not an OPFS folder but a folder of the computer
+ * the user picked (`LOCAL_FOLDER_CAPS`, the local folder mode: the same handle type and calls).
+ */
+export function createOpfsFileSystem(root: OpfsDirectoryHandle, o: { readonly caps?: FsCaps } = {}): FileSystem {
   /**
    * Changes run one at a time, so that two writes of one path in this worker cannot both pass their checks (only one
    * tab writes a repository: the writer lock). Reads do not wait.
@@ -309,7 +317,7 @@ export function createOpfsFileSystem(root: OpfsDirectoryHandle): FileSystem {
   }
 
   const fs: FileSystem = {
-    caps: OPFS_CAPS,
+    caps: o.caps ?? OPFS_CAPS,
 
     stat: async (p) => statOf(check(p)),
     statMany: async (ps) => Promise.all(ps.map(async (p) => statOf(check(p)))),

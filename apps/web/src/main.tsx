@@ -23,7 +23,7 @@ import { createRoot } from 'react-dom/client';
 import { App, formatLocation } from '@gitedit/app';
 import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
-import { ensurePersistentStorage } from '@gitedit/platform-web';
+import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platform-web';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
 import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
@@ -54,7 +54,8 @@ function startApp(): void {
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
-  const web = createWebShell(route.kind === 'demo', pageShellEnv());
+  // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
+  const web = createWebShell(route.kind === 'demo', pageShellEnv(), { localFolders: localFoldersSupported() });
   // Before the app renders, so a switch of versions while it loads is heard.
   if (import.meta.env.PROD) void registerServiceWorker(web.updates);
   const diag = document.documentElement.dataset;
