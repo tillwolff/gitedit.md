@@ -11,7 +11,9 @@ import { languageInUse, licenseLabel } from './model';
  * "Add a spelling language" (Settings board, Spelling → "Add language…"; FR-CHECK-13): the dictionary catalogue with
  * a filter, each row with its download size and licence and one of: "✓ Built in" / "✓ Installed" (in use), "Installed"
  * + "Add" (downloaded, not in use), "Download" (downloads once, then adds it), the download's progress with Cancel, or
- * the download's error with Retry. Adding writes `settings.spellcheck.languages` at once.
+ * the download's error with Retry. Adding writes `settings.spellcheck.languages` at once. The web app downloads no
+ * dictionaries yet (D-60; F57 brings them): it has the built-in ones, and the others say "In the desktop app" instead
+ * of offering a download that would fail.
  */
 export function AddLanguageDialog({ onClose }: { readonly onClose: () => void }) {
   const services = useServices();
@@ -24,6 +26,7 @@ export function AddLanguageDialog({ onClose }: { readonly onClose: () => void })
   const filterRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const chosen = settings.spellcheck.languages;
+  const canDownload = services.app.info.shell !== 'web';
   const query = filter.trim().toLowerCase();
   const rows = dictionaries.filter((d) => !query || `${d.name} ${d.lang}`.toLowerCase().includes(query));
 
@@ -91,6 +94,7 @@ export function AddLanguageDialog({ onClose }: { readonly onClose: () => void })
             dictionary={d}
             inUse={languageInUse(d.lang, chosen, dictionaries)}
             download={downloads.get(d.lang) ?? null}
+            canDownload={canDownload}
             onAdd={() => add(d)}
             onDownload={() => download(d)}
             onCancel={() => cancel(d)}
@@ -105,7 +109,11 @@ export function AddLanguageDialog({ onClose }: { readonly onClose: () => void })
         start={
           <span className="ge-settings-dialog__note">
             <Icon name="info" size={15} strokeWidth={1.9} />
-            <span>Dictionaries are downloaded once from a pinned list and checked before use. Spelling then works offline.</span>
+            <span>
+              {canDownload
+                ? 'Dictionaries are downloaded once from a pinned list and checked before use. Spelling then works offline.'
+                : 'The web app has the built-in languages for now. The desktop app downloads the others.'}
+            </span>
           </span>
         }
       >
@@ -121,6 +129,7 @@ function LanguageRow({
   dictionary: d,
   inUse,
   download,
+  canDownload,
   onAdd,
   onDownload,
   onCancel,
@@ -128,6 +137,8 @@ function LanguageRow({
   readonly dictionary: DictionaryView;
   readonly inUse: boolean;
   readonly download: DictionaryDownload | null;
+  /** `false` on the web: a language that is not installed says where it is instead of offering a download. */
+  readonly canDownload: boolean;
   readonly onAdd: () => void;
   readonly onDownload: () => void;
   readonly onCancel: () => void;
@@ -189,7 +200,8 @@ function LanguageRow({
               Add
             </Button>
           ) : null}
-          {!d.installed ? (
+          {!d.installed && !canDownload ? <span className="ge-settings-langs__tag">In the desktop app</span> : null}
+          {!d.installed && canDownload ? (
             <Button size={32} hint={`Press to download ${d.name} (${size}) and add it to your default languages`} onPress={onDownload}>
               Download
             </Button>

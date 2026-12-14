@@ -150,6 +150,10 @@ import { createAiService } from '../ai/service';
 import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type MockClaudeState } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
+/** The web app's reason (`apps/web` `WEB_READ_ONLY_REASON`) for the mock's read-only repository. */
+export const MOCK_READ_ONLY_REASON =
+  'The web app shows repositories read-only for now. Editing comes in the next version; until then, use the desktop app to edit.';
+
 export interface MockOptions {
   /**
    * Run as the web app (apps/web; dev:web `?web=1`, `&web-demo=1`, `&web-update=1`): `info.shell` is `web`, the web's
@@ -158,6 +162,13 @@ export interface MockOptions {
   readonly web?: WebShellService;
   /** With `web`: nothing in this browser yet (WebStart's first visit, dev:web `&web-first=1`). */
   readonly webFirstVisit?: boolean;
+  /**
+   * The repository is read-only, as the web app's are until it writes (D-60; dev:web `&web-read-only=1`): `readOnlyReason`
+   * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
+   */
+  readonly readOnly?: boolean;
+  /** Files the web app's clone left out as too large for the browser (dev:web `&web-left-out=1`; WebLeftOut). */
+  readonly leftOut?: readonly string[];
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
   readonly latencyMs?: number;
   /** Start with `acme/platform` open (skips Welcome). */
@@ -632,6 +643,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     docsRootLabel: `${DOCS}/`,
     docsRootSource: 'shared',
     spaces: [{ name: 'Docs', root: DOCS, label: `${DOCS}/`, active: true }],
+    readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
+    leftOut: options.leftOut ?? [],
   };
   const current = new ValueStore<CurrentRepository | null>(options.startWithRepository ? repoView : null);
   // Diagram drafts (NFR-05, D-28) follow the open repository; `seedDiagramDrafts` adds one for the overview diagram.
@@ -2515,7 +2528,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             fileInfo: fileInfo(),
             rendered: renderOf(path, text),
             oid: sha('0000000'),
-            readOnlyReason: null,
+            readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
           };
         }),
       render: (request) =>
@@ -2593,7 +2606,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             lastWrittenAt: null,
             deleted: false,
             conflict: null,
-            readOnlyReason: null,
+            readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
             error: null,
             movedTo: null,
           });

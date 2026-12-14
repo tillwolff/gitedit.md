@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Banner, Button } from '@gitedit/ui';
 import { useServices } from '../services/context';
+import { useRepositoryReadOnly } from '../services/readOnly';
 import type { RepoPath } from '../services/types';
 import { conversionFormat } from '../services/diagramRendering';
 import { convertPlainDiagram } from './actions';
@@ -17,7 +18,9 @@ export function PlainDiagramsBanner({ paths }: { readonly paths: readonly RepoPa
   if (paths.length === 0) return null;
   const ext = `.${conversionFormat(services.diagrams.defaultFormat())}`;
   const name = (p: RepoPath) => p.slice(p.lastIndexOf('/') + 1);
-  const canConvert = services.diagrams.editorBase !== null;
+  // Converting writes files: not in a read-only repository (the web app's, D-60).
+  const writable = useRepositoryReadOnly() === null;
+  const canConvert = writable && services.diagrams.editorBase !== null;
   const convert = async () => {
     setBusy(true);
     try {

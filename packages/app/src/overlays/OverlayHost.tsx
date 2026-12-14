@@ -10,6 +10,7 @@ import { MergeStart } from './MergeStart';
 import { DiagramEditorOverlay } from './DiagramEditor';
 import { DiagramViewerOverlay } from './DiagramViewer';
 import { UnusedFiles } from './UnusedFiles';
+import { useRepositoryReadOnly } from '../services/readOnly';
 
 /** D-28: the recovery dialog pulls in the diff views; it loads when it opens. */
 const RecoveryDialog = lazy(() => import('./recovery/RecoveryDialog').then((m) => ({ default: m.RecoveryDialog })));
@@ -17,10 +18,12 @@ const RecoveryDialog = lazy(() => import('./recovery/RecoveryDialog').then((m) =
 /**
  * Shows the overlay the URL names (`overlay=`, its `o.*` params): each overlay lives in a file of its own in this folder
  * (T24), this host only picks it. Escape closes every overlay but the diagram editor and the recovery dialog, which
- * handle it themselves.
+ * handle it themselves. In a read-only repository (the web app's, D-60) the diagram editor and the unused files (which
+ * deletes them) do not open, even from a URL.
  */
 export function OverlayHost() {
   const { overlay, route, overlayParams } = useLocation();
+  const readOnly = useRepositoryReadOnly() !== null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // The diagram editor and the recovery dialog handle Escape themselves (they confirm or keep state first).
@@ -66,11 +69,11 @@ export function OverlayHost() {
     case 'merge-start':
       return <MergeStart />;
     case 'diagram':
-      return <DiagramEditorOverlay />;
+      return readOnly ? null : <DiagramEditorOverlay />;
     case 'diagram-view':
       return <DiagramViewerOverlay />;
     case 'unused-files':
-      return <UnusedFiles key={overlayParams['folder'] ?? ''} folder={overlayParams['folder'] ?? null} onClose={() => setOverlay(null)} />;
+      return readOnly ? null : <UnusedFiles key={overlayParams['folder'] ?? ''} folder={overlayParams['folder'] ?? null} onClose={() => setOverlay(null)} />;
     case 'recovery':
       return (
         <Suspense fallback={null}>

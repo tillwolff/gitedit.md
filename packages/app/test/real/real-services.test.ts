@@ -83,6 +83,8 @@ describe('repositories (FR-REPO-01..07)', () => {
       docsRoot: 'docs',
       docsRootLabel: 'docs/',
       docsRootSource: 'shared',
+      readOnlyReason: null,
+      leftOut: [],
     });
     expect(r.landing.path).toBe('docs/README.md');
     const tree = h.services.workspace.tree.get()!;

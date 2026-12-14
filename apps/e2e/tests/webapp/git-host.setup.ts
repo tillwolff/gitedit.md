@@ -93,12 +93,15 @@ function makeRepository(root: string): void {
   const work = join(root, 'work');
   mkdirSync(join(work, 'docs', 'guides'), { recursive: true });
   mkdirSync(join(work, 'docs', 'img'), { recursive: true });
+  mkdirSync(join(work, 'docs', 'media'), { recursive: true });
   mkdirSync(join(work, 'src'), { recursive: true });
   git(work, ['init', '-q', '-b', 'main']);
   writeFileSync(join(work, 'README.md'), '# Platform\n\nThe platform team’s docs.\n');
   writeFileSync(join(work, 'docs', 'README.md'), '# Platform docs\n\n- [Deploy](guides/deploy.md)\n');
   writeFileSync(join(work, 'docs', 'guides', 'deploy.md'), '# Deploy\n\nFirst version of the guide.\n');
   writeFileSync(join(work, 'src', 'app.ts'), 'export const app = 1;\n');
+  // Not a real video: the Range test only reads its bytes in parts.
+  writeFileSync(join(work, 'docs', 'media', 'clip.mp4'), '0123456789');
   git(work, ['add', '-A']);
   git(work, ['commit', '-q', '-m', 'First pages'], '2026-12-01T09:00:00Z');
   writeFileSync(join(work, 'docs', 'guides', 'deploy.md'), '# Deploy\n\nRun the pipeline, then check the dashboard.\n\n![Pipeline](../img/pipeline.svg)\n');
