@@ -432,7 +432,7 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
     track,
     cancelTask: (id) => running.get(id)?.cancel(),
     onError,
-    displayPath: (absPath) => abbreviatePath(absPath, home),
+    displayPath: (absPath) => deps.displayPath?.(absPath) ?? abbreviatePath(absPath, home),
     absolutePath(path) {
       const r = repo.get();
       if (!r) return null;

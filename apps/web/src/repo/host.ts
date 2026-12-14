@@ -308,9 +308,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     entry.lock = null;
   }
 
+  /**
+   * The open repository `repoId`. The tab's other connections may use a repository one of them opened, as the
+   * desktop host's ports do: the page opens it, and the workspace and checks workers read it over their own ports.
+   */
   function getRepo(repoId: RepoId, conn: Conn): RepoEntry {
     const entry = repos.get(repoId);
-    if (!entry || !conn.opened.has(repoId)) throw new GitEditError('NO_REPOSITORY', 'This repository is not open.', { details: { repoId } });
+    if (!entry || (!conn.opened.has(repoId) && entry.openers.size === 0))
+      throw new GitEditError('NO_REPOSITORY', 'This repository is not open.', { details: { repoId } });
     return entry;
   }
 

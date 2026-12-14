@@ -16,6 +16,9 @@ describe('createWebShell', () => {
     shell.leaveDemo();
     expect(env.session.clear).toHaveBeenCalledTimes(2);
     expect(env.navigate).toHaveBeenLastCalledWith('/', 'assign');
+    shell.openDemo();
+    expect(env.session.clear).toHaveBeenCalledTimes(3);
+    expect(env.navigate).toHaveBeenLastCalledWith('/demo', 'assign');
   });
 
   it('works without session storage', () => {

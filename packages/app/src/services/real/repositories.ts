@@ -336,6 +336,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
       return { ok: true, transport, displayName: name };
     },
     async suggestCloneDestination(url) {
+      if (deps.cloneDestination) return deps.cloneDestination(url);
       const name = (trimTrailing(url.trim(), '/').split(/[/:]/).pop() ?? 'repository').replace(/\.git$/i, '') || 'repository';
       const home = deps.homeDir ?? null;
       const sep = (home ?? recentStore.get()[0]?.absPath ?? '').includes('\\') ? '\\' : '/';

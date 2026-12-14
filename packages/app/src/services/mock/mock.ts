@@ -14,6 +14,7 @@
  *   board's pages and a finished run.
  * - Error states: `mock.failNext('git.push', 'NON_FAST_FORWARD')`.
  */
+import { webRepoFolder } from '../../web/repoFolders';
 import { basename, Emitter, GitEditError, ValueStore, mapObservable, runTask, toRelPath, type ErrorCode, type Task } from '@gitedit/platform';
 import { DEFAULT_ENCODING, applyEdits, describeEncoding, type TextEdit } from '@gitedit/text';
 import {
@@ -110,6 +111,7 @@ import {
   MOCK_NOT_A_REPO,
   MOCK_NOW,
   MOCK_RECENT,
+  MOCK_WEB_RECENT,
   MOCK_REPO,
   MOCK_UNCONFIGURED_FOLDER,
   mockDocsRootPreview,
@@ -151,6 +153,8 @@ export interface MockOptions {
    * capabilities, no git program and no app updates (Settings hides them), and `app.web` is this.
    */
   readonly web?: WebShellService;
+  /** With `web`: nothing in this browser yet (WebStart's first visit, dev:web `&web-first=1`). */
+  readonly webFirstVisit?: boolean;
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
   readonly latencyMs?: number;
   /** Start with `acme/platform` open (skips Welcome). */
@@ -615,7 +619,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   const prefersDark = () => typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
   const theme = mapObservable(settings, (s) => (s.theme === 'system' ? (prefersDark() ? 'dark' : 'light') : s.theme));
 
-  const recent = new ValueStore<readonly RecentRepository[]>(MOCK_RECENT);
+  const recent = new ValueStore<readonly RecentRepository[]>(options.web ? (options.webFirstVisit ? [] : MOCK_WEB_RECENT) : MOCK_RECENT);
   const repoView: CurrentRepository = {
     id: MOCK_REPO.id,
     displayName: MOCK_REPO.displayName,
@@ -2135,7 +2139,10 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             : { ok: false, transport: null, displayName: null, message: 'Use an HTTPS or SSH URL.' };
         }),
       suggestCloneDestination: (url) =>
-        call('repositories.suggestCloneDestination', () => `/home/maria/src/${(url.split('/').pop() ?? 'repo').replace(/\.git$/, '')}`),
+        call('repositories.suggestCloneDestination', () =>
+          // The web app keeps one folder per address in the browser's storage (apps/web).
+          options.web ? (webRepoFolder(url) ?? '') : `/home/maria/src/${(url.split('/').pop() ?? 'repo').replace(/\.git$/, '')}`,
+        ),
       pickCloneDestination: () => call('repositories.pickCloneDestination', () => '/home/maria/src'),
       clone: (request) =>
         fakeTask(

@@ -29,7 +29,7 @@ afterEach(() => {
 
 function webShell(o: { demo?: boolean; updateReady?: boolean } = {}): WebShellService & { readonly ready: ValueStore<boolean> } {
   const ready = new ValueStore(o.updateReady ?? false);
-  return { demo: o.demo ?? false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), updateReady: ready, reloadToUpdate: vi.fn(), ready };
+  return { demo: o.demo ?? false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), openDemo: vi.fn(), updateReady: ready, reloadToUpdate: vi.fn(), ready };
 }
 
 function mount(node: React.ReactNode, web: WebShellService | null = webShell()): MockAppServices {

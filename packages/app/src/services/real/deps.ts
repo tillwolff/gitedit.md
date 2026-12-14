@@ -3,7 +3,16 @@ import type { Rpc } from '@gitedit/rpc';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '../../workers/api';
 import type { AppHostClient } from '../../workers/host';
 import type { ChecksFilePath } from '../checksFiles';
-import type { CompareService, DocumentOutputService, GitProgramView, GitService, MergeService, UpdateView, WindowFrameService } from '../types';
+import type {
+  CompareService,
+  DocumentOutputService,
+  GitProgramView,
+  GitService,
+  MergeService,
+  UpdateView,
+  WebShellService,
+  WindowFrameService,
+} from '../types';
 import type { RealContext } from './context';
 import type { AiBackend } from '../ai/env';
 
@@ -17,10 +26,22 @@ export interface RealServicesDeps {
   readonly capabilities: PlatformCapabilities;
   readonly version: string;
   readonly shell?: 'desktop' | 'web';
+  /** The web app's shell (`shell: 'web'`): the demo and its updates; becomes `app.web`. */
+  readonly web?: WebShellService;
   /** Component versions for Help / About (`Electron 44.5.1`, `Chromium …`, `Node …`). */
   readonly versions?: readonly { readonly name: string; readonly version: string }[];
   /** The user's home folder, for `~/…` display paths and the clone destination (`~/src/<name>`). */
   readonly homeDir?: string | null;
+  /**
+   * How a repository's folder is shown (Welcome's rows, worktrees). Default: home-abbreviated (`~/src/platform`). The
+   * web app shows the git host instead (WebStart board), as its folders are its own.
+   */
+  readonly displayPath?: (absPath: string) => string;
+  /**
+   * Where a clone of `url` goes (`repositories.suggestCloneDestination`). Default: `~/src/<name>` under `homeDir`. The
+   * web app keeps one folder per address (`/repos/<host>+<owner>+<name>`).
+   */
+  readonly cloneDestination?: (url: string) => string;
   readonly dialogs: Dialogs & {
     /** The clone destination's parent folder (desktop `MainApi.pickCloneDestination`); default `pickFolder`. */
     pickCloneDestination?(o?: { defaultPath?: string }): Promise<string | null>;

@@ -1,30 +1,39 @@
 /**
- * Web app entry: the shared app (`@gitedit/app`) in a browser tab. For now it runs on the mock services, the same
- * ones `pnpm dev:web` uses, with nothing leaving the browser: the real services come with the repo worker (OPFS
- * storage, in-browser git over the encrypted relay; see the web plan in apps/web/README.md).
+ * Web app entry: the shared app (`@gitedit/app`) in a browser tab.
  *
- * `/demo` (`route.ts`) starts with the sample repository open, as the website's demo link expects; any other path
- * starts at Welcome. Production builds register the service worker (`register-sw.ts`), so the app opens offline after
- * one visit.
+ * - `/demo` (`route.ts`) runs on the mock services, the same ones `pnpm dev:web` uses, and starts with the sample
+ *   repository open, as the website's demo link expects. Nothing leaves the browser and the demo never touches the
+ *   browser's storage.
+ * - Any other path runs the real services (`real-services.ts`) over the tab's repo worker (`repo/`: repositories in
+ *   OPFS, app data in IndexedDB, git over the encrypted relay; the web plan's phase 2, D-60) and starts at the web
+ *   start page (WebStart): open a public repository by its address, then read it, offline too. Repositories are
+ *   read-only until the web app writes (phase 3).
+ *
+ * Production builds register the service worker (`register-sw.ts`), so the app opens offline after one visit.
  *
  * Before anything else it checks the browser (`support.ts`): phones and tablets, and browsers without what the app
  * needs, get a page that says what to do instead of the app (WebUnsupported, WebUnsupportedBrowser boards).
  *
- * Outside the demo the tab also starts its repo worker (`repo/`: OPFS, IndexedDB) and checks that it answers, which
- * `data-repo-worker` reports (`ready` or `failed`); the app does not use it yet. The demo never touches the browser's
- * storage.
+ * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`) and `data-services`
+ * which services run (`mock` or `real`), for the Playwright suite.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, formatLocation } from '@gitedit/app';
 import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
+import { ensurePersistentStorage } from '@gitedit/platform-web';
+import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
 import { startRepoWorker } from './repo/client';
 import { routeOf } from './route';
+import { serveRepoAssets, type AssetHost } from './serve-assets';
 import { checkSupport, currentSupportEnv } from './support';
 import { PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
 import { createWebShell, pageShellEnv } from './web-shell';
+
+/** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
+declare const __GITEDIT_APP_VERSION__: string;
 
 const route = routeOf(location.pathname);
 document.documentElement.dataset['route'] = route.kind;
@@ -44,32 +53,48 @@ function startApp(): void {
   }
 
   const web = createWebShell(route.kind === 'demo', pageShellEnv());
-  const services = createMockServices({
-    latencyMs: 0,
-    startWithRepository: route.kind === 'demo',
-    // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-    draftStorage: globalThis.sessionStorage ?? null,
-    web,
-  });
   // Before the app renders, so a switch of versions while it loads is heard.
   if (import.meta.env.PROD) void registerServiceWorker(web.updates);
+  const diag = document.documentElement.dataset;
 
+  if (route.kind === 'demo') {
+    const services = createMockServices({
+      latencyMs: 0,
+      startWithRepository: true,
+      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
+      draftStorage: globalThis.sessionStorage ?? null,
+      web,
+    });
+    diag['services'] = 'mock';
+    root.render(
+      <StrictMode>
+        <App services={services} />
+      </StrictMode>,
+    );
+    return;
+  }
+
+  const repo = startRepoWorker();
+  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
+  diag['services'] = 'real';
+  repo
+    .connect()
+    .remote.ping()
+    .then(
+      () => (diag['repoWorker'] = 'ready'),
+      () => (diag['repoWorker'] = 'failed'),
+    );
+  // Once a repository is open, ask the browser to keep its storage (Firefox asks the user, so not on every start).
+  const offAsk = real.services.repositories.current.subscribe((r) => {
+    if (!r) return;
+    queueMicrotask(() => offAsk());
+    void ensurePersistentStorage();
+  });
+  // Repository images: the service worker asks this page for them (`repo-assets.ts`).
+  if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);
   root.render(
     <StrictMode>
-      <App services={services} />
+      <App services={real.services} />
     </StrictMode>,
   );
-
-  if (route.kind === 'app') {
-    const diag = document.documentElement.dataset;
-    try {
-      const host = startRepoWorker().connect();
-      host.remote.ping().then(
-        () => (diag['repoWorker'] = 'ready'),
-        () => (diag['repoWorker'] = 'failed'),
-      );
-    } catch {
-      diag['repoWorker'] = 'failed';
-    }
-  }
 }

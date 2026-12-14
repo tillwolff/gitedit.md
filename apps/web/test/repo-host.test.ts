@@ -132,6 +132,17 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.fsStat(id, rel('README.md'))).rejects.toMatchObject({ code: 'NO_REPOSITORY' });
   });
 
+  it("lets the tab's workers read a repository the page opened, until the page closes it", async () => {
+    const o = await origin({ 'README.md': 'hi' });
+    const t = await tab(o);
+    const page = t.connect().remote;
+    const worker = t.connect().remote; // the workspace worker's own port, which never opens the repository itself
+    const { repoId } = await page.openRepository('/repos/handbook');
+    expect(dec(await worker.fsReadFile(repoId, rel('README.md')))).toBe('hi');
+    await page.closeRepository(repoId);
+    await expect(worker.fsReadFile(repoId, rel('README.md'))).rejects.toMatchObject({ code: 'NO_REPOSITORY' });
+  });
+
   it('refuses a folder without .git', async () => {
     const o = await origin({ 'a.md': '' }, { git: false });
     const { remote } = (await tab(o)).connect();

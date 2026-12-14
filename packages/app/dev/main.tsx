@@ -24,7 +24,8 @@
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
  * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
- * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update" and `&web-invite=ai` the agent's invitation open;
+ * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories) and
+ * `&web-invite=ai` the agent's invitation open;
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
@@ -64,6 +65,12 @@ const web: WebShellService | null =
             location.reload();
           },
           leaveDemo: () => location.assign(withoutParam('web-demo')),
+          openDemo: () => {
+            const next = new URLSearchParams(location.search);
+            next.set('web-demo', '1');
+            next.set('repo', '1');
+            location.assign(`${location.pathname}?${next}`);
+          },
           updateReady,
           reloadToUpdate: () => location.replace(withoutParam('web-update')),
         };
@@ -106,7 +113,7 @@ const services = createMockServices({
   // first hover or focus of "Edit diagram", never on idle (D-30).
   drawioBase: `/__drawio/${DRAWIO_VERSION}/`,
   // The web app (apps/web) and its demo and update states.
-  ...(web ? { web } : {}),
+  ...(web ? { web, webFirstVisit: params.get('web-first') === '1' } : {}),
   // AI: the chat (and MCP clients) on for acme/platform, with a scripted provider.
   ...(AI_ACCESS.has(aiParam ?? '') || AI_ACCESS.has(mcpParam ?? '')
     ? {

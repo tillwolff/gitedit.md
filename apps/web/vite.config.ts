@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -10,6 +11,9 @@ import { precacheList } from './precache';
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
 export const WEBAPP_PORT = Number(process.env['GITEDIT_WEBAPP_PORT'] ?? 5320);
 
+/** `DEFAULT_RELAY_URL` of src/repo/relay-url.ts (which reads `import.meta.env`, so this file keeps its own; a test compares them). */
+export const PREVIEW_DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
+
 /** The image's nginx config: `vite preview` sends its security headers too ({@link previewLikeNginxPlugin}). */
 export const NGINX_CONF_PATH = fileURLToPath(new URL('./nginx.conf', import.meta.url));
 
@@ -17,12 +21,13 @@ const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 
 /**
  * The security headers nginx.conf sends on every answer (the `add_header ... always;` lines before the first
- * `location`): the CSP with Trusted Types, HSTS and the others. Headers with an nginx variable are left out.
+ * `location`): the CSP with Trusted Types, HSTS and the others. `${NAME}` is replaced from `env` as the image does at
+ * start (Dockerfile `NGINX_ENVSUBST_FILTER`); headers with an nginx variable are left out.
  */
-export function nginxSecurityHeaders(conf: string): [name: string, value: string][] {
+export function nginxSecurityHeaders(conf: string, env: Readonly<Record<string, string>> = {}): [name: string, value: string][] {
   const firstLocation = conf.search(/^\s*location\b/m);
-  const server = firstLocation < 0 ? conf : conf.slice(0, firstLocation);
-  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"([^"$]*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
+  const server = (firstLocation < 0 ? conf : conf.slice(0, firstLocation)).replace(/\$\{([A-Z_]+)\}/g, (all, name: string) => env[name] ?? all);
+  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
 }
 
 /**
@@ -34,7 +39,9 @@ function previewLikeNginxPlugin(): Plugin {
   return {
     name: 'gitedit-webapp-preview-like-nginx',
     configurePreviewServer(server) {
-      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'));
+      // The relay the build was made for, as the image fills it in from its environment (Dockerfile).
+      const relayOrigin = new URL(process.env['VITE_RELAY_URL'] || PREVIEW_DEFAULT_RELAY_URL).origin;
+      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'), { RELAY_ORIGIN: relayOrigin });
       server.middlewares.use((request, response, next) => {
         for (const [name, value] of headers) response.setHeader(name, value);
         // nginx.conf: the worker script is always revalidated, so a new deployment is found on the next visit.
@@ -93,16 +100,79 @@ function serviceWorkerPlugin(): Plugin {
   };
 }
 
+/**
+ * The same as apps/desktop's vite.renderer.config.ts (config files do not import each other). Worker bundles resolve packages with the `browser` condition like the page, but workers have no `document`:
+ * packages that ship a DOM build under `browser` and a DOM-free one under `worker` (micromark's
+ * `decode-named-character-reference` uses `document.createElement` in its browser build) must use the `worker`
+ * entry. This plugin swaps the resolved file for the package's `worker` export when there is one.
+ */
+function workerExportCondition(): Plugin {
+  const cache = new Map<string, Record<string, unknown> | null>();
+  const exportsOf = (pkgDir: string) => {
+    if (!cache.has(pkgDir)) {
+      try {
+        cache.set(pkgDir, (JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as { exports?: Record<string, unknown> }).exports ?? null);
+      } catch {
+        cache.set(pkgDir, null);
+      }
+    }
+    return cache.get(pkgDir) ?? null;
+  };
+  return {
+    name: 'gitedit:worker-export-condition',
+    enforce: 'pre',
+    async resolveId(id, importer, opts) {
+      if (!/^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/.test(id) || id.startsWith('@gitedit/')) return null;
+      const resolved = await this.resolve(id, importer, { ...opts, skipSelf: true });
+      if (!resolved || resolved.external) return resolved;
+      const name = id.startsWith('@') ? id.split('/').slice(0, 2).join('/') : id.split('/')[0]!;
+      const file = resolved.id.replace(/\\/g, '/');
+      const at = file.lastIndexOf(`/node_modules/${name}/`);
+      if (at < 0) return resolved;
+      const pkgDir = file.slice(0, at + `/node_modules/${name}`.length);
+      const exp = exportsOf(pkgDir);
+      if (!exp) return resolved;
+      const sub = id.slice(name.length);
+      const hasSubpaths = Object.keys(exp).some((k) => k.startsWith('.'));
+      const entry = hasSubpaths ? exp[sub ? `.${sub}` : '.'] : sub ? undefined : exp;
+      const worker = entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['worker'] : undefined;
+      return typeof worker === 'string' ? { ...resolved, id: join(dirname(join(pkgDir, 'package.json')), worker) } : resolved;
+    },
+  };
+}
+
+/**
+ * The dev server serves worker modules through the page's pipeline, so `worker.plugins` (build only) does not apply
+ * there. Packages whose `browser` build needs `document` are pinned to their DOM-free entry for page and workers
+ * alike in dev; the DOM-free build is equivalent, just larger.
+ */
+const DOM_FREE_IN_DEV = ['decode-named-character-reference'];
+function domFreeAliases() {
+  const require = createRequire(import.meta.url);
+  return DOM_FREE_IN_DEV.map((name) => {
+    // Resolve from micromark as @gitedit/markdown sees it (micromark is the importer of these packages).
+    const markdownDir = fileURLToPath(new URL('../../packages/markdown/', import.meta.url));
+    const micromark = realpathSync(join(markdownDir, 'node_modules', 'micromark'));
+    // Node's resolution uses the `default` condition, i.e. the DOM-free entry (the same file as `worker`).
+    return { find: new RegExp(`^${name}$`), replacement: require.resolve(name, { paths: [micromark] }) };
+  });
+}
+
 /** Files the React Compiler (Babel) runs on: only the packages with React components and hooks, and this app's entry. */
 const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?$/, /[\\/]apps[\\/]web[\\/]src[\\/].*\.tsx$/];
 
-export default defineConfig({
+/** The app's version: the desktop app's (`apps/desktop/package.json`), as both ship from one release (D-29). */
+const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
+
+export default defineConfig(({ command }) => ({
+  resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
+  define: { __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION) },
   plugins: [react(), babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }), previewLikeNginxPlugin(), serviceWorkerPlugin()],
   // `/demo` and every other path get index.html (src/route.ts), as in nginx.conf and the service worker.
   appType: 'spa',
   server: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
   preview: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [workerExportCondition()] },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -112,4 +182,4 @@ export default defineConfig({
       output: { entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
     },
   },
-});
+}));

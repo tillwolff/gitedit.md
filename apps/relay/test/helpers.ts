@@ -81,7 +81,7 @@ function context(stem: string) {
  * under `root`, with the test certificate matching the requested name (SNI). `/big?bytes=n` answers n bytes (flow
  * control tests).
  */
-export async function startGitServer(root: string): Promise<TestGitServer> {
+export async function startGitServer(root: string, port = 0): Promise<TestGitServer> {
   const contexts = Object.fromEntries(Object.entries(CERTS).map(([host, stem]) => [host, context(stem)]));
   const server: HttpsServer = createHttpsServer(
     {
@@ -171,7 +171,7 @@ export async function startGitServer(root: string): Promise<TestGitServer> {
       child.on('error', () => res.destroy());
     },
   );
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve));
   return {
     port: (server.address() as AddressInfo).port,
     root,
@@ -190,7 +190,7 @@ export interface TestRelay {
 }
 
 /** A relay on 127.0.0.1 that resolves every `.test` name to 127.0.0.1 and allows the git server's port. */
-export async function startRelay(gitPort: number, overrides: Partial<RelayOptions> = {}): Promise<TestRelay> {
+export async function startRelay(gitPort: number, overrides: Partial<RelayOptions> = {}, listenPort = 0): Promise<TestRelay> {
   const hosts = Object.keys(CERTS);
   const relay = createRelay({
     allowedHosts: hosts,
@@ -201,7 +201,7 @@ export async function startRelay(gitPort: number, overrides: Partial<RelayOption
     lookup: (host) => Promise.resolve(host.endsWith('.test') ? ['127.0.0.1'] : []),
     ...overrides,
   });
-  await new Promise<void>((resolve) => relay.server.listen(0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => relay.server.listen(listenPort, '127.0.0.1', resolve));
   const port = (relay.server.address() as AddressInfo).port;
   return { relay, url: `ws://127.0.0.1:${port}`, close: () => relay.close() };
 }

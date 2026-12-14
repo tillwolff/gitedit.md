@@ -37,9 +37,7 @@ export interface TestGitHost {
   readonly log: string[];
   /** Fails every request with this status while set (a host that is down or asks for a sign-in). */
   failWith: number | null;
-  request(
-    req: GitRequest,
-  ): Promise<{
+  request(req: GitRequest): Promise<{
     url: string;
     method?: string;
     statusCode: number;

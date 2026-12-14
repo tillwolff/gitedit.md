@@ -14,6 +14,7 @@ import { WindowControls } from './shell/WindowControls';
 import { rememberRouteBeforeSettings } from './screens/settings/backTarget';
 import { McpApprovalHost } from './ai/mcp';
 import { WebUpdatePrompt } from './web/UpdatePrompt';
+import { WebStart } from './web/WebStart';
 
 /**
  * Screens other than Welcome are split into their own chunks: the editor (ProseMirror, md-bridge), CodeMirror and the
@@ -99,7 +100,8 @@ function Screens() {
   if (REPOSITORY_SCREENS.has(route.screen) && !repo) return null;
   switch (route.screen) {
     case 'welcome':
-      return <WelcomeScreen />;
+      // The web app's start page (WebStart board, D-60) instead of Welcome.
+      return services.app.info.shell === 'web' ? <WebStart /> : <WelcomeScreen />;
     case 'setup':
       return <SetupScreen absPath={route.absPath} />;
     case 'page':

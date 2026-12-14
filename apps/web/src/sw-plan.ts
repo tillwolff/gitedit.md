@@ -6,6 +6,7 @@
  * - `/assets/*` (content-hashed, never changed in place) and the other precached files (icons, manifest): the cache
  *   first. Assets that are not precached (third-party parts a visit may never use, see `precache.ts`) are
  *   cached the first time they load.
+ * - `/repo-asset/*` (an image of a repository, `repo-assets.ts`): answered by the page that asked, from its repo worker.
  * - Anything else (other origins, non-GET, unknown paths): not touched, the browser fetches it as without a worker.
  *
  * A new deployment changes `sw.js` (the precache list and the version are in it), the browser installs the new worker
@@ -13,13 +14,15 @@
  * page keeps finding its lazily loaded chunks in the old cache). The "Reload to update" prompt comes later.
  */
 
+import { SW_REPO_ASSET_PREFIX } from './sw-assets';
+
 /** Every cache of the web app starts with this; the version follows. */
 export const CACHE_PREFIX = 'gitedit-web-';
 
 /** The file a navigation falls back to offline. */
 export const SHELL_PATH = '/index.html';
 
-export type FetchPlan = 'shell' | 'cache-first' | 'passthrough';
+export type FetchPlan = 'shell' | 'cache-first' | 'repo-asset' | 'passthrough';
 
 export interface RequestLike {
   readonly method: string;
@@ -41,6 +44,7 @@ export function planFetch(request: RequestLike, origin: string, precache: Readon
   if (url.origin !== origin) return 'passthrough';
   if (request.mode === 'navigate') return 'shell';
   if (url.pathname.startsWith('/assets/') || precache.has(url.pathname)) return 'cache-first';
+  if (url.pathname.startsWith(SW_REPO_ASSET_PREFIX)) return 'repo-asset';
   return 'passthrough';
 }
 

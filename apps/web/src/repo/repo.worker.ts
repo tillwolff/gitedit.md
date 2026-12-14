@@ -1,4 +1,6 @@
 /// <reference lib="webworker" />
+// isomorphic-git needs `Buffer`: installed before anything else runs.
+import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { openIdbAppDataStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
@@ -6,7 +8,7 @@ import { createRelayHttp, loadTls } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createRepoHost, type RepoHost } from './host';
 import { isRepoConnect } from './protocol';
-import { RELAY_URL } from './relay-url';
+import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
  * The repo worker (web plan: "Files"): one per tab, owns the tab's repositories in OPFS and its app data in IndexedDB,
@@ -28,7 +30,11 @@ const host: Promise<RepoHost> = (async () => {
     online: () => self.navigator.onLine,
     http: async () => {
       await loadTls(new URL(tlsWasmUrl, self.location.href));
-      return createRelayHttp({ relayUrl: RELAY_URL, userAgent: 'GitEdit.md (web)' }).git;
+      return createRelayHttp({
+        relayUrl: RELAY_URL,
+        userAgent: 'GitEdit.md (web)',
+        ...(TEST_ONLY_TLS_ROOTS ? { extraRootsPem: TEST_ONLY_TLS_ROOTS, mozillaRoots: false } : {}),
+      }).git;
     },
   });
 })();

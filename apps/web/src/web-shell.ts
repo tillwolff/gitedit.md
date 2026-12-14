@@ -48,6 +48,10 @@ export function createWebShell(demo: boolean, env: WebShellEnv): WebShell {
       env.session?.clear();
       env.navigate('/', 'assign');
     },
+    openDemo() {
+      env.session?.clear();
+      env.navigate('/demo', 'assign');
+    },
     reloadToUpdate() {
       asked = true;
       if (waiting && !replaced) waiting.postMessage(SKIP_WAITING);
