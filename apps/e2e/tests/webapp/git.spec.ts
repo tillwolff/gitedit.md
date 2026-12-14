@@ -55,6 +55,10 @@ test('opens a public repository without signing in, then reads it offline', asyn
     return { status: r.status, range: r.headers.get('Content-Range'), body: await r.text() };
   }, clip);
   expect(part).toEqual({ status: 206, range: 'bytes 2-5/10', body: '2345' });
+  // A reload (as "Reload to update" does) reopens the repository on the same page.
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible();
 
   // Offline: the app, the repository, its pages and its history are all in the browser.
   await page.evaluate(async () => {

@@ -86,6 +86,15 @@ describe('repo paths', () => {
 });
 
 describe('createRepoHost (the repo worker, files)', () => {
+  it('lists the spelling dictionaries: English (US) ships with the app, the others are not installed', async () => {
+    const { remote } = (await tab(await origin())).connect();
+    const list = await remote.dictionaryList();
+    expect(list.find((d) => d.lang === 'en-US')).toMatchObject({ installed: true, bundled: true });
+    expect(list.filter((d) => d.installed).map((d) => d.lang)).toEqual(['en-US']);
+    expect(list.length).toBeGreaterThan(1);
+    await expect(remote.dictionaryRead('de-DE')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('inspects folders: missing, a plain folder, a repository with a GitEdit config', async () => {
     const o = await origin({ '.gitedit/config.yml': '﻿spaces:\n  - docs\n' });
     await (await o.root.getDirectoryHandle('repos')).getDirectoryHandle('plain', { create: true });

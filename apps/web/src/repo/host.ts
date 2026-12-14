@@ -24,6 +24,7 @@ import type { RepoLocation } from '@gitedit/git';
 import { createIsoGitFs, createWebRepoReader, fetchBlobs, type WebRepoReader } from '@gitedit/git/web';
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
+import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { decode } from '@gitedit/text';
 import { Cursors } from './cursors';
 import {
@@ -655,10 +656,15 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       readPickedFile: async () => unsupported('Reading a chosen file by its path'),
 
       // checks and assets
-      dictionaryList: async () => notImplemented('web.dictionaryList'),
+      // English (US) ships with the app (the checks worker loads it itself); other languages are not installed, and
+      // installing them comes later in the web app.
+      dictionaryList: async () =>
+        DICTIONARY_CATALOGUE.map((d) => ({ lang: d.lang, installed: d.bundled === true, bundled: d.bundled === true, bytes: d.aff.bytes + d.dic.bytes })),
       dictionaryInstall: async () => notImplemented('web.dictionaryInstall'),
       dictionaryRemove: async () => notImplemented('web.dictionaryRemove'),
-      dictionaryRead: async () => notImplemented('web.dictionaryRead'),
+      dictionaryRead: async (lang) => {
+        throw new GitEditError('NOT_FOUND', 'This dictionary is not installed in the web app.', { details: { lang: String(lang) } });
+      },
       // Other sites do not answer a web page's requests (CORS), so neither can work from the browser.
       checkExternalLinks: async () => unsupported('Checking external links'),
       downloadImage: async () => unsupported('Downloading images from other websites'),
