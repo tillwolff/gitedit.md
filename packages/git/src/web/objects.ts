@@ -229,6 +229,40 @@ export async function writeTreeOf(s: ObjectStore, files: ReadonlyMap<RelPath, Tr
 }
 
 /**
+ * `commits` (as {@link commitsBetween} gives them) oldest first, every parent before its children whatever the commit
+ * dates say (a clock that was wrong on one machine); commits that do not depend on each other by commit date.
+ */
+export async function parentsFirst(s: ObjectStore, commits: readonly string[]): Promise<string[]> {
+  const inSet = new Set(commits);
+  const info = new Map<string, { parents: string[]; time: number; order: number }>();
+  for (const [order, oid] of commits.entries()) {
+    const c = await readCommit(s, oid);
+    info.set(oid, { parents: c.parent.filter((p) => inSet.has(p)), time: c.committer.timestamp, order });
+  }
+  const children = new Map<string, string[]>();
+  const waiting = new Map<string, number>();
+  for (const [oid, i] of info) {
+    waiting.set(oid, i.parents.length);
+    for (const p of i.parents) children.set(p, [...(children.get(p) ?? []), oid]);
+  }
+  // Older first; among equal times, the one commitsBetween lists later (it lists newest first).
+  const before = (a: string, b: string) => info.get(a)!.time - info.get(b)!.time || info.get(b)!.order - info.get(a)!.order;
+  const ready = commits.filter((oid) => waiting.get(oid) === 0);
+  const out: string[] = [];
+  while (ready.length > 0) {
+    ready.sort(before);
+    const next = ready.shift()!;
+    out.push(next);
+    for (const child of children.get(next) ?? []) {
+      const left = waiting.get(child)! - 1;
+      waiting.set(child, left);
+      if (left === 0) ready.push(child);
+    }
+  }
+  return out;
+}
+
+/**
  * The commits reachable from `include` but from none of `exclude` (`git rev-list include --not exclude`), newest
  * first. git's painting walk: commits are visited by commit date, each marked with the sides that reach it, and the
  * walk stops once every commit left to visit is reachable from `exclude`, so it reads the recent history, not all of

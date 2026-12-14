@@ -239,6 +239,61 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', (
     await expect(remote.gitStashPush(repoId, 'x')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 
+  it('a page written while a pull runs lands after it, so the pull never overwrites it (review)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const other = otherClone();
+    writeFileSync(join(other, 'docs', 'guides', 'setup.md'), '# Setup\n\nFrom someone else.\n');
+    git(other, ['commit', '-qam', 'Theirs']);
+    git(other, ['push', '-q']);
+    const before = await remote.fsStat(repoId, rel('docs/guides/setup.md'));
+    // The pull's fetch waits until the test lets it go.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let fetching!: () => void;
+    const started = new Promise<void>((resolve) => (fetching = resolve));
+    const request = server.request.bind(server);
+    server.request = async (req) => {
+      if (req.method === 'POST') {
+        fetching();
+        await gate;
+      }
+      return request(req);
+    };
+    const pull = remote.gitPull(repoId, 'pull', { strategy: 'rebase' });
+    await started;
+    // The editor writes the page it last read (ifMtime) and another one while the pull runs: both wait for it.
+    let landed = 0;
+    const onPage = remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nTyped during the pull.\n'), { ifMtime: before!.mtimeMs });
+    const onOther = remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nAlso typed.\n')).then(() => landed++);
+    void onPage.catch(() => {});
+    for (let i = 0; i < 5; i++) await settle();
+    expect(landed).toBe(0);
+    release();
+    expect(await pull).toMatchObject({ outcome: 'fast-forward' });
+    // The pull changed the page under the editor: its write is refused (the editor merges, D-37), nothing is lost.
+    await expect(onPage).rejects.toMatchObject({ code: 'CONFLICT' });
+    await onOther;
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/setup.md')))).toBe('# Setup\n\nFrom someone else.\n');
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['docs/guides/deploy.md']);
+  });
+
+  it('a page written during the first full status still shows in the next one (review)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const status = remote.gitStatus(repoId);
+    await remote.fsWriteFile(repoId, rel('README.md'), enc('# Platform\n\nEdited during the walk.\n'));
+    await status;
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md']);
+    // Twice more, from the journal only.
+    await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nAnd here.\n'));
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md', 'docs/guides/setup.md']);
+  });
+
   it('lets one tab write; the other hears of its commits and is refused until it closes the repository', async () => {
     const origin = newOrigin();
     const a = await tab(origin);

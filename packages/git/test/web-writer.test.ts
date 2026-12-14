@@ -4,7 +4,7 @@
  * (`git http-backend`) receives only new objects, and fetch, pull, branch switches and push behave as the CLI engine's.
  */
 import * as nodePath from 'node:path';
-import { mkdirSync, readdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
@@ -147,6 +147,14 @@ describe('commit messages', () => {
     expect(new TextDecoder().decode(out!)).toBe('A\nb\nc\nD\n');
     expect(mergeText(t('a\n'), t('b\n'), t('c\n'))).toBeNull();
     expect(mergeText(t('a\0'), t('b\0'), t('c\0'))).toBeNull();
+    // Bytes stay bytes: a BOM and a Latin-1 é in lines nobody changed come out as they went in (review).
+    const bytes = (...parts: (string | number[])[]) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...t(p)] : p)));
+    const bom = [0xef, 0xbb, 0xbf];
+    expect(mergeText(bytes(bom, 'a\nb\nc\n'), bytes(bom, 'A\nb\nc\n'), bytes(bom, 'a\nb\nC\n'))).toEqual(bytes(bom, 'A\nb\nC\n'));
+    expect(mergeText(bytes('a\ncaf', [0xe9], '\nc\n'), bytes('A\ncaf', [0xe9], '\nc\n'), bytes('a\ncaf', [0xe9], '\nC\n'))).toEqual(
+      bytes('A\ncaf', [0xe9], '\nC\n'),
+    );
+    expect(new TextDecoder().decode(mergeText(t('x\nü\ny\n'), t('X\nü\ny\n'), t('x\nü\nY\n'))!)).toBe('X\nü\nY\n');
   });
 });
 
@@ -216,6 +224,17 @@ describe('commit', () => {
     writeFiles(s.dir, { 'docs/x.md': 'x\n' });
     await w.stage(['docs/x.md' as RelPath]);
     await expect(w.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
+    // A line break or `<` would break the commit's header lines (review).
+    const bad = createWebRepoWriter({
+      fs: s.fs,
+      include: docs,
+      status: async () => [],
+      maxPackBytes: 1 << 20,
+      identity: async () => ({ name: 'Eve\ncommitter Mallory <m@x>', email: 'eve@example.com' }),
+    });
+    await expect(bad.commit({ message: 'x' })).rejects.toMatchObject({ code: 'CONFIG_INVALID', details: { reason: 'web-identity' } });
+    // An empty message stays empty with a sign-off, as git aborts it (review).
+    await expect(s.writer.commit({ message: '  \n', signoff: true })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 });
 
@@ -233,6 +252,10 @@ describe('unstage, discard, restore', () => {
     expect(porcelain(s.dir)).toBe('');
     // The files outside the checkout are still in the index, untouched.
     expect(git(s.dir, ['ls-files', '-t', 'src']).split('\n')).toEqual(['S src/deep/a/b.ts', 'S src/main.ts']);
+    // A path neither the version nor git knows is refused, as git restore does, and an untracked file stays (review).
+    writeFiles(s.dir, { 'docs/mine.md': 'mine\n' });
+    await expect(s.writer.restore(['docs/mine.md' as RelPath], { source: 'HEAD' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(porcelain(s.dir)).toBe('?? docs/mine.md');
   });
 });
 
@@ -318,6 +341,44 @@ describe('branches', () => {
     expect(git(s.dir, ['ls-files', 'docs/only-there.md'])).toBe('');
     expect(gitTry(s.dir, ['cat-file', '-e', 'HEAD:docs/only-there.md']).status).not.toBe(0);
     expect(readdirSync(nodePath.join(s.dir, 'docs'))).not.toContain('only-there.md');
+    expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
+  });
+
+  it('checks what is in the way before a switch changes anything, and replaces a folder by a file (review)', async () => {
+    // A folder named like a page (`docs/old.md/`), so both shapes are inside the checkout.
+    const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/old.md/inner.md': 'inner\n' } });
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/x']);
+    git(o, ['rm', '-rq', 'docs/old.md']);
+    writeFiles(o, { 'docs/old.md': 'one page now\n', 'docs/notes.md/a.md': 'a\n' });
+    git(o, ['add', '-A']);
+    git(o, ['commit', '-qm', 'reshape']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/x']);
+    await s.writer.fetch();
+    const headBefore = git(s.dir, ['rev-parse', 'HEAD']);
+
+    // A local branch `docs` cannot sit next to `docs/x`: refused before the files change.
+    await s.writer.createBranch('docs');
+    await expect(s.writer.checkout('origin/docs/x', { localChanges: 'carry' })).rejects.toMatchObject({ code: 'INVALID_REF' });
+    expect(git(s.dir, ['branch', '--show-current'])).toBe('main');
+    expect(porcelain(s.dir)).toBe('');
+    await s.writer.deleteBranch('docs');
+
+    // An untracked file where an incoming page needs a folder: refused, nothing changed.
+    writeFiles(s.dir, { 'docs/notes.md': 'my notes\n' });
+    await expect(s.writer.checkout('origin/docs/x', { localChanges: 'carry' })).rejects.toMatchObject({
+      code: 'DIRTY_WORKTREE',
+      details: { paths: ['docs/notes.md'], reason: 'in-the-way' },
+    });
+    expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(headBefore);
+    expect(porcelain(s.dir)).toBe('?? docs/notes.md');
+    rmSync(nodePath.join(s.dir, 'docs', 'notes.md'));
+
+    // The tracked folder `docs/old.md/` goes, the page `docs/old.md` comes.
+    await s.writer.checkout('origin/docs/x', { localChanges: 'carry' });
+    expect(porcelain(s.dir)).toBe('');
+    expect(readFileSync(nodePath.join(s.dir, 'docs', 'old.md'), 'utf8')).toBe('one page now\n');
+    expect(readFileSync(nodePath.join(s.dir, 'docs', 'notes.md', 'a.md'), 'utf8')).toBe('a\n');
     expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
   });
 
@@ -412,6 +473,23 @@ describe('fetch and pull', () => {
     expect(await s.writer.push()).toMatchObject({ outcome: 'pushed' });
     expect(git(s.bare, ['rev-list', '--count', '--merges', 'main'])).toBe('0');
     expect(git(s.bare, ['fsck', '--strict', '--no-dangling'])).toBe('');
+  });
+
+  it('replays parents before children even when a clock was wrong (review)', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/setup.md': '# Setup\n\nTheirs.\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    // The first local commit from a machine whose clock ran years ahead, the second one made here after it.
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne, first.\nTwo.\nThree.\n' });
+    git(s.dir, ['commit', '-qam', 'First, clock ahead'], { env: { GIT_COMMITTER_DATE: '2031-01-01T00:00:00Z', GIT_AUTHOR_DATE: '2031-01-01T00:00:00Z' } });
+    writeFiles(s.dir, { 'docs/guides/deploy.md': '# Deploy\n\nOne, first.\nTwo.\nThree, second.\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    await s.writer.commit({ message: 'Second' });
+    expect((await s.writer.pull({ strategy: 'rebase' })).outcome).toBe('rebased');
+    expect(git(s.dir, ['log', '--format=%s', '-4'])).toBe('Second\nFirst, clock ahead\ntheirs\nfirst');
+    expect(git(s.dir, ['show', 'HEAD:docs/guides/deploy.md'])).toBe('# Deploy\n\nOne, first.\nTwo.\nThree, second.');
   });
 
   it('merges with the merge strategy', async () => {

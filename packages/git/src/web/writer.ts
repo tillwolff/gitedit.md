@@ -39,6 +39,7 @@ import { readIndexEntries, writeIndexFile, type IndexEntry, type IndexEntryToWri
 import { looksBinary, mergeText, mergeTrees } from './merge';
 import {
   commitsBetween,
+  parentsFirst,
   diffTreeIds,
   DIR,
   flatTree,
@@ -388,11 +389,15 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function identity(): Promise<Ident> {
     const name = await config('user.name');
     const email = await config('user.email');
-    if (name && email) return { name, email };
-    const fallback = await o.identity?.().catch(() => null);
+    const fallback = name && email ? null : await o.identity?.().catch(() => null);
     const who = { name: name ?? fallback?.name ?? null, email: email ?? fallback?.email ?? null };
     if (!who.name || !who.email)
       throw new GitEditError('CONFIG_INVALID', 'Tell GitEdit your name and email before you commit: git writes them into every commit.', {
+        details: { reason: 'web-identity' },
+      });
+    // git writes them between `<` and `>` on one line of the commit: anything else would break the commit's header.
+    if (/[<>\r\n\0]/.test(who.name) || /[<>\s\0]/.test(who.email))
+      throw new GitEditError('CONFIG_INVALID', 'Your name or email for commits has a character git cannot write (<, > or a line break). Enter them again.', {
         details: { reason: 'web-identity' },
       });
     return { name: who.name, email: who.email };
@@ -468,6 +473,35 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       throw new GitEditError('DIRTY_WORKTREE', `Your uncommitted changes to ${fileList(blocked)} would be overwritten. Commit them or undo them first.`, {
         details: { paths: blocked },
       });
+    // A file where an incoming file needs a folder (or a folder where it needs a file) that the switch does not remove:
+    // found before anything changes, so a switch never stops halfway.
+    const removing = new Set(changes.filter((c) => !c.b && o.include(c.path)).map((c) => c.path as string));
+    const kindAt = (p: string) =>
+      fs.promises.lstat(`/${p}`).then(
+        (st: { isDirectory(): boolean }) => (st.isDirectory() ? 'dir' : 'file'),
+        () => null,
+      );
+    // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
+    const onlyRemoved = async (folder: string): Promise<boolean> => {
+      for (const name of (await fs.promises.readdir(`/${folder}`)) as string[]) {
+        const p = `${folder}/${name}`;
+        if ((await kindAt(p)) === 'dir' ? !(await onlyRemoved(p)) : !removing.has(p)) return false;
+      }
+      return true;
+    };
+    for (const c of changes) {
+      if (!c.b || !o.include(c.path)) continue;
+      const parts = c.path.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        const folder = parts.slice(0, i).join('/');
+        if (!removing.has(folder) && (await kindAt(folder)) === 'file') blocked.push(folder as RelPath);
+      }
+      if ((await kindAt(c.path)) === 'dir' && !(await onlyRemoved(c.path))) blocked.push(c.path);
+    }
+    if (blocked.length > 0)
+      throw new GitEditError('DIRTY_WORKTREE', `${fileList([...new Set(blocked)])} is in the way of the incoming files. Move or delete it first.`, {
+        details: { paths: [...new Set(blocked)], reason: 'in-the-way' },
+      });
     await ensureBlobs(wantBlobs, opts.signal);
     for (const m of mergeInputs) {
       const out = mergeText(await readBlob(m.base), m.ours, await readBlob(m.theirs));
@@ -481,14 +515,16 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     // Everything needed is here: now change the files, then the index.
     if (opts.signal?.aborted) throw new GitEditError('CANCELLED', 'Stopped.');
     const next = new Map<string, IndexEntryToWrite>(index.map((e) => [`${e.path}\0${e.stage}`, toWrite(e)]));
+    // Removals first: a file the switch deletes may be the folder of an incoming one.
+    for (const c of changes) {
+      if (c.b) continue;
+      next.delete(`${c.path}\0${0}`);
+      if (o.include(c.path)) await removeWorktree(c.path);
+    }
     for (const c of changes) {
       const key = `${c.path}\0${0}`;
       const inCheckout = o.include(c.path);
-      if (!c.b) {
-        next.delete(key);
-        if (inCheckout) await removeWorktree(c.path);
-        continue;
-      }
+      if (!c.b) continue;
       let stat: IndexEntryToWrite['stat'] = null;
       if (inCheckout) {
         const own = merged.get(c.path);
@@ -535,12 +571,14 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     return { remote, branch: merge.replace(/^refs\/heads\//, '') };
   }
 
-  async function trackingTips(remote: string): Promise<string[]> {
+  /** The remote's branches as this repository last fetched them, by the remote's own ref name (`refs/heads/x`). */
+  async function trackingTips(remote: string): Promise<Map<string, string>> {
     const names = await iso.listBranches({ fs, dir: DIR, gitdir: GITDIR, remote }).catch(() => [] as string[]);
-    const out: string[] = [];
+    const out = new Map<string, string>();
     for (const n of names) {
+      if (n === 'HEAD') continue;
       const oid = await refOid(store, `refs/remotes/${remote}/${n}`);
-      if (oid) out.push(oid);
+      if (oid) out.set(`refs/heads/${n}`, oid);
     }
     return out;
   }
@@ -681,13 +719,16 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const index = await readIndex();
         const wanted = new Map<RelPath, TreeFile>();
         for (const p of paths) for (const [path, f] of await filesUnder(tree, p)) wanted.set(path, f);
+        // A path neither that version nor the index knows: git restore refuses it too (and nothing changes).
+        const unknown = paths.filter((p) => ![...wanted.keys()].some((w) => under(w, p)) && !index.some((e) => under(e.path, p)));
+        if (unknown.length > 0)
+          throw new GitEditError('NOT_FOUND', `${fileList(unknown)} is not in that version, and git does not track it.`, { details: { paths: unknown } });
         await ensureBlobs([...wanted].filter(([p]) => o.include(p)).map(([, f]) => f.oid));
         const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
         for (const [path, f] of wanted) if (o.include(path)) stats.set(path, await writeWorktree(path, await readBlob(f.oid)));
         // Files under the paths that the source does not have: gone from the worktree (and the index with `staged`).
         const tracked = index.filter((e) => e.stage === 0 && paths.some((p) => under(e.path, p)) && !wanted.has(e.path));
         for (const e of tracked) if (!e.skipWorktree) await removeWorktree(e.path);
-        for (const p of paths) if (!wanted.has(p) && !index.some((e) => under(e.path, p))) await removeWorktree(p);
         if (!ro.staged) {
           // Only the worktree: entries whose content is unchanged get the new times.
           await writeIndex(
@@ -737,8 +778,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (!amended && (tree === baseTree || (h.oid === null && files.size === 0)))
           throw new GitEditError('NOTHING_TO_COMMIT', 'There are no staged changes to commit.');
         let message = cleanupMessage(co.message);
+        // Checked before the sign-off: a message of only a Signed-off-by line is empty to git too.
+        if (message === '') throw new GitEditError('INVALID_ARGUMENT', 'Write a commit message first.');
         if (co.signoff) message = appendSignoff(message, who);
-        if (cleanupMessage(message) === '') throw new GitEditError('INVALID_ARGUMENT', 'Write a commit message first.');
         const at = now();
         const oid = await writeCommit({
           message,
@@ -825,6 +867,12 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           if (existing) oid = existing;
           else {
             await branchFor(branch);
+            // Checked before any file changes: the branch could not be written after the switch.
+            const clash = await refClash(branch);
+            if (clash)
+              throw new GitEditError('INVALID_REF', `"${branch}" cannot be created because the branch "${clash}" exists.`, {
+                details: { name: branch, conflictsWith: clash },
+              });
             oid = tracking;
             createdFrom = target;
           }
@@ -893,8 +941,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (strategy === 'rebase') {
           po.onProgress?.({ phase: 'rebase', message: 'Putting your commits on top' });
           tip = theirs;
-          // Oldest first; merge commits are left out, as `git rebase` does.
-          const mine = (await commitsBetween(store, [ours], [theirs], po.signal)).toReversed();
+          // Oldest first, parents before children even when a clock was wrong; merge commits are left out, as `git
+          // rebase` does.
+          const mine = await parentsFirst(store, await commitsBetween(store, [ours], [theirs], po.signal));
           for (const oid of mine) {
             const c = await readCommit(store, oid);
             if (c.parent.length > 1) continue;

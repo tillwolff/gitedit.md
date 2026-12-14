@@ -50,8 +50,12 @@ export interface RefPushResult {
 export interface WebPushOptions extends RemoteOptions {
   readonly store: ObjectStore;
   readonly updates: readonly RefUpdate[];
-  /** Commits the remote is known to have besides its refs (this repository's remote-tracking branches). */
-  readonly known?: readonly string[];
+  /**
+   * Commits the remote had when this repository last fetched, by the remote's ref (`refs/heads/x` from
+   * `refs/remotes/origin/x`): those of refs the remote still advertises are taken as there, so a push after the remote
+   * moved on does not send history it already has. A ref the remote no longer has is not trusted (its commits may be gone).
+   */
+  readonly known?: ReadonlyMap<string, string>;
   /** The largest pack to send, in bytes. */
   readonly maxPackBytes?: number;
   readonly onProgress?: (p: { phase: 'connecting' | 'counting' | 'sending'; message: string }) => void;
@@ -172,7 +176,7 @@ export async function webPush(o: WebPushOptions): Promise<WebPushResult> {
 
   report({ phase: 'counting', message: 'Counting the new objects' });
   const tips = commands.filter((c) => c.next !== ZERO_OID).map((c) => c.next);
-  const known = [...new Set([...adv.refs.values(), ...(o.known ?? [])])];
+  const known = [...new Set([...adv.refs.values(), ...[...(o.known ?? new Map<string, string>())].filter(([ref]) => adv.refs.has(ref)).map(([, oid]) => oid)])];
   const oids = tips.length > 0 ? await objectsToSend(o.store, tips, known, o.signal) : [];
   let pack = new Uint8Array(0);
   if (tips.length > 0) {

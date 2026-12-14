@@ -5,13 +5,19 @@
  * app needs from the new commits are downloaded when a pull or a branch switch checks them out ({@link fetchBlobs}).
  *
  * A server without protocol version 2 or without `filter` gets isomorphic-git's own fetch (the whole new history with
- * its files), under the same pack size limit.
+ * its files); that one has no pack size limit and cannot be stopped halfway (every major git host speaks version 2).
+ *
+ * Branch names and object ids from the server are checked before they become refs: one that is not a valid branch
+ * name or id is left out.
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError } from '@gitedit/platform';
+import { branchNameProblem } from '../cli/refname';
 import { DIR, GITDIR, hasObject, isNotFound, type ObjectStore } from './objects';
 import { discoverV2, fetchPack, lsRefs, type RemoteOptions } from './remote';
 import { storePack } from './sparse-clone';
+
+const OID = /^[0-9a-f]{40}$/;
 
 export interface WebFetchOptions extends RemoteOptions {
   readonly store: ObjectStore;
@@ -61,7 +67,11 @@ export async function webFetch(o: WebFetchOptions): Promise<WebFetchResult> {
   let defaultBranch: string | null = null;
   if (caps?.lsRefs && caps.fetch?.has('filter')) {
     const refs = await lsRefs(o);
-    remoteBranches = new Map(refs.filter((r) => r.name.startsWith('refs/heads/')).map((r) => [r.name.slice('refs/heads/'.length), r.oid]));
+    remoteBranches = new Map(
+      refs
+        .filter((r) => r.name.startsWith('refs/heads/') && OID.test(r.oid) && branchNameProblem(r.name.slice('refs/heads/'.length)) === null)
+        .map((r) => [r.name.slice('refs/heads/'.length), r.oid]),
+    );
     const head = refs.find((r) => r.name === 'HEAD')?.target;
     defaultBranch = head?.startsWith('refs/heads/') ? head.slice('refs/heads/'.length) : null;
     const wants: string[] = [];

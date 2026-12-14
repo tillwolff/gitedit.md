@@ -106,6 +106,14 @@ export interface RepoHostOptions {
   readonly identity?: () => Promise<{ readonly name: string; readonly email: string } | null>;
 }
 
+/** What is wrong with a name and email for commits (git writes them as `name <email>` on one line), or `null`. */
+function identityProblem(name: string, email: string): 'name' | 'email' | null {
+  const bad = (v: string) => /[<>\r\n\0]/.test(v) || v.length > 256;
+  if (!name || bad(name)) return 'name';
+  if (!/^[^\s@]+@[^\s@]+$/.test(email) || bad(email)) return 'email';
+  return null;
+}
+
 /** App data key of the name and email the web app commits with, `{ name, email }`, when nothing else gives them. */
 export const WEB_IDENTITY_KEY = 'web.git-identity';
 
@@ -140,6 +148,19 @@ interface RepoEntry {
    * folder whose files are not known): then status walks everything once.
    */
   dirty: Set<RelPath> | null;
+  /** Bumped when the journal is dropped (`overflow`): a status that started before keeps it dropped. */
+  resets: number;
+  /** One set per running status: the paths written meanwhile, which its result may not show yet. */
+  readonly writtenDuring: Set<Set<RelPath>>;
+  /**
+   * The git write that changes the working tree (switch, pull, discard, restore, move) running or queued: the working
+   * tree's writes (`fsWriteFile`, …) wait for it, and it waits for those already running, so a page written in the
+   * meantime is never overwritten by it (it lands after it, where its `ifMtime` sees the change).
+   */
+  exclusive: Promise<void> | null;
+  /** Working-tree writes running now, and who waits for them to end. */
+  fsActive: number;
+  readonly fsIdle: (() => void)[];
   /** Connections that used the repository: they hear its `repo-change`. */
   readonly subscribers: Set<number>;
 }
@@ -228,13 +249,54 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   /** Files that may now differ from HEAD go into the status journal; `overflow` makes the next status walk everything. */
   function journal(entry: RepoEntry, events: readonly WatchEvent[]): void {
-    if (!entry.dirty) return;
     for (const e of events) {
       if (e.type === 'overflow') {
-        entry.dirty = null;
+        dropJournal(entry);
         return;
       }
-      entry.dirty.add(e.path);
+      markDirty(entry, [e.path]);
+    }
+  }
+
+  /** Paths that may differ from HEAD now: in the journal, and in the result of every status still running. */
+  function markDirty(entry: RepoEntry, paths: readonly RelPath[]): void {
+    for (const p of paths) {
+      entry.dirty?.add(p);
+      for (const during of entry.writtenDuring) during.add(p);
+    }
+  }
+
+  /** The next status walks everything (a folder moved, another tab changed git's state). */
+  function dropJournal(entry: RepoEntry): void {
+    entry.dirty = null;
+    entry.resets++;
+  }
+
+  /** A working-tree write: after the running or queued {@link RepoEntry.exclusive} git write. */
+  async function fsWrite<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
+    while (entry.exclusive) await entry.exclusive;
+    entry.fsActive++;
+    try {
+      return await fn();
+    } finally {
+      if (--entry.fsActive === 0) for (const wake of entry.fsIdle.splice(0)) wake();
+    }
+  }
+
+  /** A git write that changes the working tree: alone, after the writes already running ({@link RepoEntry.exclusive}). */
+  async function exclusively<T>(entry: RepoEntry, fn: () => Promise<T>): Promise<T> {
+    const before = entry.exclusive;
+    let done!: () => void;
+    const mine = new Promise<void>((resolve) => (done = resolve));
+    const tail = (before ?? Promise.resolve()).then(() => mine);
+    entry.exclusive = tail;
+    try {
+      if (before) await before;
+      while (entry.fsActive > 0) await new Promise<void>((resolve) => entry.fsIdle.push(resolve));
+      return await fn();
+    } finally {
+      done();
+      if (entry.exclusive === tail) entry.exclusive = null;
     }
   }
 
@@ -258,7 +320,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       const entry = repos.get(m.repoId);
       if (entry) {
         // Only the name and email for commits changed: the working tree did not.
-        if (m.kinds.some((k) => k !== 'config')) entry.dirty = null;
+        if (m.kinds.some((k) => k !== 'config')) dropJournal(entry);
         void announce(entry, m.kinds as RepoChangeKind[], false);
       }
     } else if (m.type === 'app-data-changed') {
@@ -404,6 +466,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           reader: null,
           writer: null,
           dirty: null,
+          resets: 0,
+          writtenDuring: new Set(),
+          exclusive: null,
+          fsActive: 0,
+          fsIdle: [],
           subscribers: new Set(),
         };
         repos.set(id, entry);
@@ -498,15 +565,22 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   async function statusOf(entry: RepoEntry, pathspec?: readonly RelPath[]): Promise<StatusEntry[]> {
     const reader = readerOf(entry);
     const known = entry.dirty ? new Set(entry.dirty) : null;
-    const all = await reader.status(known ? { paths: [...known] } : {});
-    // What is dirty now, plus what was written while this status ran.
+    const resets = entry.resets;
+    // What is dirty now: what this status found, plus what was written while it ran (it may have read those before).
     const now = new Set<RelPath>();
+    entry.writtenDuring.add(now);
+    let all: StatusEntry[];
+    try {
+      all = await reader.status(known ? { paths: [...known] } : {});
+    } finally {
+      entry.writtenDuring.delete(now);
+    }
     for (const e of all) {
       now.add(e.path);
       if (e.origPath) now.add(e.origPath);
     }
-    if (entry.dirty && known) for (const p of entry.dirty) if (!known.has(p)) now.add(p);
-    if (entry.dirty || !known) entry.dirty = now;
+    // Dropped meanwhile (a folder moved): the next status walks everything again.
+    if (entry.resets === resets) entry.dirty = now;
     if (!pathspec || pathspec.length === 0) return all;
     const under = (p: string) => pathspec.some((q) => q === '' || p === q || p.startsWith(`${q}/`));
     return all.filter((e) => under(e.path) || (e.origPath !== undefined && under(e.origPath)));
@@ -532,9 +606,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   async function savedIdentity(): Promise<{ name: string; email: string } | null> {
     const v = (await o.appData.get(WEB_IDENTITY_KEY).catch(() => null)) as { name?: unknown; email?: unknown } | null | undefined;
-    return v && typeof v.name === 'string' && typeof v.email === 'string' && v.name.trim() && v.email.trim()
-      ? { name: v.name.trim(), email: v.email.trim() }
-      : null;
+    if (!v || typeof v.name !== 'string' || typeof v.email !== 'string') return null;
+    // Written by saveIdentity, which checks it; any other write of the key (appDataSet) is checked here as well.
+    const [name, email] = [v.name.trim(), v.email.trim()];
+    return identityProblem(name, email) === null ? { name, email } : null;
   }
 
   /**
@@ -544,9 +619,9 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   async function saveIdentity(who: { readonly name: string; readonly email: string }): Promise<void> {
     const name = typeof who?.name === 'string' ? who.name.trim() : '';
     const email = typeof who?.email === 'string' ? who.email.trim() : '';
-    const bad = (v: string) => /[<>\r\n\0]/.test(v) || v.length > 256;
-    if (!name || bad(name)) throw new GitEditError('INVALID_ARGUMENT', 'Enter your name, without < or >.', { details: { reason: 'identity-name' } });
-    if (!/^[^\s@]+@[^\s@]+$/.test(email) || bad(email))
+    const problem = identityProblem(name, email);
+    if (problem === 'name') throw new GitEditError('INVALID_ARGUMENT', 'Enter your name, without < or >.', { details: { reason: 'identity-name' } });
+    if (problem === 'email')
       throw new GitEditError('INVALID_ARGUMENT', 'Enter an email address such as maria@example.com.', { details: { reason: 'identity-email' } });
     await o.appData.set(WEB_IDENTITY_KEY, { name, email });
     o.tabs.post({ type: 'app-data-changed', key: WEB_IDENTITY_KEY });
@@ -601,13 +676,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     kinds: readonly RepoChangeKind[],
     fn: (w: WebRepoWriter, entry: RepoEntry) => Promise<T>,
     paths: readonly RelPath[] = [],
+    o: { readonly worktree?: boolean } = {},
   ): Promise<T> {
     const entry = getRepo(repoId, conn);
     await requireWritable(entry);
     try {
-      return await fn(writerOf(entry), entry);
+      return await (o.worktree ? exclusively(entry, () => fn(writerOf(entry), entry)) : fn(writerOf(entry), entry));
     } finally {
-      for (const p of paths) entry.dirty?.add(p);
+      markDirty(entry, paths);
       await announce(entry, kinds, true);
     }
   }
@@ -623,6 +699,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     signal: AbortSignal | undefined,
     kinds: readonly RepoChangeKind[],
     fn: (w: WebRepoWriter, op: { signal: AbortSignal; onProgress: (p: { phase: string; message: string; fraction?: number }) => void }) => Promise<T>,
+    o: { readonly worktree?: boolean } = {},
   ): Promise<T> {
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
     const ac = new AbortController();
@@ -631,14 +708,20 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     signal?.addEventListener('abort', onAbort, { once: true });
     if (signal?.aborted) ac.abort();
     try {
-      return await gitWrite(conn, repoId, kinds, (w) =>
-        fn(w, {
-          signal: ac.signal,
-          onProgress: (p) => {
-            if (!conn.rpc.closed)
-              conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
-          },
-        }),
+      return await gitWrite(
+        conn,
+        repoId,
+        kinds,
+        (w) =>
+          fn(w, {
+            signal: ac.signal,
+            onProgress: (p) => {
+              if (!conn.rpc.closed)
+                conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
+            },
+          }),
+        [],
+        o,
       );
     } finally {
       tasks.delete(taskId);
@@ -749,10 +832,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async fsWriteFile(repoId, path, bytes, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        const st = await entry.fs.writeFile(path, bytes, opts);
-        changed(entry, [{ type: before ? 'update' : 'create', path }]);
-        return st;
+        return fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          const st = await entry.fs.writeFile(path, bytes, opts);
+          changed(entry, [{ type: before ? 'update' : 'create', path }]);
+          return st;
+        });
       },
       fsReadDir: async (repoId, path) => getRepo(repoId, conn).fs.readDir(path),
       async fsWalk(repoId, path, opts) {
@@ -764,32 +849,38 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       async fsMkdir(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        await entry.fs.mkdir(path, opts);
-        if (!before) changed(entry, [{ type: 'create', path }]);
+        await fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          await entry.fs.mkdir(path, opts);
+          if (!before) changed(entry, [{ type: 'create', path }]);
+        });
       },
       async fsRename(repoId, from, to, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const [src, dest] = await entry.fs.statMany([from, to]);
-        await entry.fs.rename(from, to, opts);
-        changed(
-          entry,
-          src?.kind === 'dir' || dest?.kind === 'dir'
-            ? [{ type: 'overflow' }]
-            : [
-                { type: 'delete', path: from },
-                { type: dest ? 'update' : 'create', path: to },
-              ],
-        );
+        await fsWrite(entry, async () => {
+          const [src, dest] = await entry.fs.statMany([from, to]);
+          await entry.fs.rename(from, to, opts);
+          changed(
+            entry,
+            src?.kind === 'dir' || dest?.kind === 'dir'
+              ? [{ type: 'overflow' }]
+              : [
+                  { type: 'delete', path: from },
+                  { type: dest ? 'update' : 'create', path: to },
+                ],
+          );
+        });
       },
       async fsRemove(repoId, path, opts) {
         const entry = getRepo(repoId, conn);
         await requireWritable(entry);
-        const before = await entry.fs.stat(path);
-        // OPFS has no trash; deleted pages stay in git history.
-        await entry.fs.remove(path, { recursive: opts?.recursive === true });
-        if (before) changed(entry, before.kind === 'dir' ? [{ type: 'overflow' }] : [{ type: 'delete', path }]);
+        await fsWrite(entry, async () => {
+          const before = await entry.fs.stat(path);
+          // OPFS has no trash; deleted pages stay in git history.
+          await entry.fs.remove(path, { recursive: opts?.recursive === true });
+          if (before) changed(entry, before.kind === 'dir' ? [{ type: 'overflow' }] : [{ type: 'delete', path }]);
+        });
       },
       fsTrueCase: async (repoId, path) => getRepo(repoId, conn).fs.trueCase(path),
       async watchStart(repoId, opts) {
@@ -865,6 +956,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
             if (await w.isTracked(from)) await w.recordMoves([{ from, to }]);
           },
           [from, to],
+          { worktree: true },
         );
       },
       gitRecordMoves: (repoId, moves) =>
@@ -877,8 +969,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         ),
       gitStage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.stage(paths), paths),
       gitUnstage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.unstage(paths), paths),
-      gitDiscard: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.discard(paths), paths),
-      gitRestore: (repoId, paths, ro) => gitWrite(conn, repoId, ['index'], (w) => w.restore(paths, ro), paths),
+      gitDiscard: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.discard(paths), paths, { worktree: true }),
+      gitRestore: (repoId, paths, ro) => gitWrite(conn, repoId, ['index'], (w) => w.restore(paths, ro), paths, { worktree: true }),
       async gitCommit(repoId, taskId, co) {
         // Signing needs keys the browser does not have; `sign: 'config'` follows a config that never asks for it here.
         if (co.sign === true) throw new GitEditError('UNSUPPORTED', 'Signed commits are not available in the browser.', { details: { reason: 'web-signing' } });
@@ -895,22 +987,37 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       gitCreateBranch: (repoId, name, start) => gitWrite(conn, repoId, ['refs'], (w) => w.createBranch(name, start)),
       gitDeleteBranch: (repoId, name, d) => gitWrite(conn, repoId, ['refs', 'config'], (w) => w.deleteBranch(name, d)),
       gitCheckout: (repoId, taskId, target, co) =>
-        gitTask(conn, repoId, taskId, co.signal, ['head', 'refs', 'index', 'config'], (w, op) => {
-          op.onProgress({ phase: 'checkout', message: 'Switching branches' });
-          return w.checkout(target, { localChanges: co.localChanges, signal: op.signal });
-        }),
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          co.signal,
+          ['head', 'refs', 'index', 'config'],
+          (w, op) => {
+            op.onProgress({ phase: 'checkout', message: 'Switching branches' });
+            return w.checkout(target, { localChanges: co.localChanges, signal: op.signal });
+          },
+          { worktree: true },
+        ),
       gitFetch: (repoId, taskId, fo) =>
         gitTask(conn, repoId, taskId, fo?.signal, ['fetch', 'refs'], (w, op) =>
           w.fetch({ ...(fo?.remote ? { remote: fo.remote } : {}), ...(fo?.prune !== undefined ? { prune: fo.prune } : {}), ...op }),
         ),
       gitPull: (repoId, taskId, po) =>
-        gitTask(conn, repoId, taskId, po.signal, ['fetch', 'refs', 'head', 'index'], (w, op) =>
-          w.pull({
-            strategy: po.strategy,
-            ...(po.remote ? { remote: po.remote } : {}),
-            ...(po.override !== undefined ? { override: po.override } : {}),
-            ...op,
-          }),
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          po.signal,
+          ['fetch', 'refs', 'head', 'index'],
+          (w, op) =>
+            w.pull({
+              strategy: po.strategy,
+              ...(po.remote ? { remote: po.remote } : {}),
+              ...(po.override !== undefined ? { override: po.override } : {}),
+              ...op,
+            }),
+          { worktree: true },
         ),
       gitPush: (repoId, taskId, po) =>
         gitTask(conn, repoId, taskId, po?.signal, ['refs', 'config'], (w, op) =>

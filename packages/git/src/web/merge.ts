@@ -14,8 +14,6 @@ import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import { diffTreeIds, DIR, flatTree, GITDIR, isNotFound, writeTreeOf, type ObjectStore, type TreeFile } from './objects';
 
-const dec = new TextDecoder('utf-8', { fatal: false });
-const enc = new TextEncoder();
 const LINES = /[^\n]*\n|[^\n]+$/g;
 
 /** git's test for binary content: a NUL in the first 8,000 bytes. */
@@ -38,13 +36,21 @@ export function mergeText(base: Uint8Array | null, ours: Uint8Array, theirs: Uin
   if (same(b, ours)) return theirs;
   if (same(b, theirs)) return ours;
   if (looksBinary(b) || looksBinary(ours) || looksBinary(theirs)) return null;
-  const lines = (x: Uint8Array) => dec.decode(x).match(LINES) ?? [];
+  // Lines of bytes, not of decoded text: a BOM, Latin-1 or any other encoding comes out exactly as it went in.
+  const lines = (x: Uint8Array) => toByteString(x).match(LINES) ?? [];
   let out = '';
   for (const block of diff3Merge(lines(ours), lines(b), lines(theirs))) {
     if ('conflict' in block) return null;
     out += block.ok.join('');
   }
-  return enc.encode(out);
+  return Uint8Array.from(out, (c) => c.charCodeAt(0));
+}
+
+/** One UTF-16 unit per byte (0 to 255), so `\n` still splits lines and every byte round-trips. */
+function toByteString(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return s;
 }
 
 export interface TreeMergeOptions {
