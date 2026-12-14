@@ -87,14 +87,56 @@ export async function opfsRoot(storage: { getDirectory?: () => Promise<unknown> 
   return (await storage.getDirectory()) as OpfsDirectoryHandle;
 }
 
+const domName = (e: unknown): string => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
+
+const STORAGE_CHECK = new TextEncoder().encode('GitEdit.md checks that this browser keeps the files it saves.\n');
+
+/**
+ * Whether the browser keeps what this site saves in `dir` (F58): writes a small file, reads it back and removes it.
+ * Some browsers give a page OPFS but keep nothing (writes succeed and the file stays empty; Playwright's WebKit on
+ * Windows, possibly private windows), which would otherwise fail a download halfway with a storage error. Throws
+ * `UNSUPPORTED` (`details.reason: 'no-storage'`) when the file does not come back the same, or the browser refuses with
+ * `SecurityError` or `UnknownError`; other errors (a full quota) as {@link toFsError} maps them.
+ */
+export async function checkOpfsKeepsFiles(dir: OpfsDirectoryHandle): Promise<void> {
+  const name = `.gitedit-storage-check-${[...crypto.getRandomValues(new Uint8Array(6))].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+  const noStorage = (cause?: unknown) =>
+    new GitEditError(
+      'UNSUPPORTED',
+      'This browser does not keep the files GitEdit.md saves for this site, so it cannot download a repository. A private window can do this: open GitEdit.md in a normal window or another browser.',
+      {
+        details: { reason: 'no-storage', ...(cause === undefined ? {} : { cause: domName(cause) || String(cause) }) },
+        ...(cause === undefined ? {} : { cause }),
+      },
+    );
+  let kept: boolean;
+  try {
+    const handle = await dir.getFileHandle(name, { create: true });
+    const w = await handle.createWritable({ keepExistingData: false });
+    try {
+      await w.write(STORAGE_CHECK);
+      await w.close();
+    } catch (e) {
+      await w.abort().catch(() => {});
+      throw e;
+    }
+    const back = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    kept = back.length === STORAGE_CHECK.length && back.every((b, i) => b === STORAGE_CHECK[i]);
+  } catch (e) {
+    const kind = domName(e);
+    throw kind === 'SecurityError' || kind === 'UnknownError' ? noStorage(e) : toFsError(e, '.gitedit-storage-check', 'write');
+  } finally {
+    await dir.removeEntry(name).catch(() => {});
+  }
+  if (!kept) throw noStorage();
+}
+
 /** The folder `path` below `root` (`a/b`), created when `create` is set. `NOT_FOUND` when missing. */
 export async function opfsDirectory(root: OpfsDirectoryHandle, path: string, o: { create?: boolean } = {}): Promise<OpfsDirectoryHandle> {
   let dir = root;
   for (const seg of path.split('/').filter((s) => s !== '')) dir = await call(() => dir.getDirectoryHandle(seg, { create: o.create === true }), path, 'open');
   return dir;
 }
-
-const domName = (e: unknown): string => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
 
 /** Maps an OPFS `DOMException` to the PAL's error codes (`NOT_FOUND`, `LOCKED`, `IO_ERROR`, ...). */
 export function toFsError(e: unknown, path: string, what: string): GitEditError {

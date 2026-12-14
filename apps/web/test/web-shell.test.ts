@@ -21,6 +21,12 @@ describe('createWebShell', () => {
     expect(env.navigate).toHaveBeenLastCalledWith('/demo', 'assign');
   });
 
+  it('names the commit the build was made from, when it knows one (F58)', () => {
+    expect(createWebShell(false, fakeEnv(), { sourceCommit: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
+    expect('sourceCommit' in createWebShell(false, fakeEnv(), { sourceCommit: null })).toBe(false);
+    expect('sourceCommit' in createWebShell(false, fakeEnv())).toBe(false);
+  });
+
   it('works without session storage', () => {
     const env = { ...fakeEnv(), session: null };
     createWebShell(true, env).startOverDemo();

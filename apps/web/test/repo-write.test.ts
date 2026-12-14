@@ -88,7 +88,8 @@ function otherClone(): string {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-describe('repo worker writes (phase 3: edit, commit and push, offline first)', () => {
+// Real git and a git server in every test: slow machines (Windows under load) need more than the default 5 s.
+describe('repo worker writes (phase 3: edit, commit and push, offline first)', { timeout: 30_000 }, () => {
   it('edits a page, commits it offline, and pushes it once online', async () => {
     let online = true;
     const origin = newOrigin();

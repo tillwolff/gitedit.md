@@ -190,6 +190,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // The web app's local folder mode (F59): a folder that is no repository, or one the browser cannot read (the
     // message says why: SHA-256, reftable, a split index, a linked worktree, a pack too large).
     'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
+    // The web app in a browser that does not keep the files a site saves (a private window; F58).
+    'no-storage': { title: 'This browser cannot keep repositories', severity: 'warning', actions: [A.dismiss] },
   },
   PERMISSION_DENIED: {
     // The web app's local folder mode: the browser asks again after a reload, and the user said no (or was not asked).
