@@ -16,11 +16,12 @@ on one repository"). **Status: implemented and unit-tested on in-memory stand-in
 | `OPFS_CAPS` | What the file system reports: case-sensitive, no normalization, no links or exec bit, folder renames by copy, watch `internal` (the repo worker reports its own writes), no trash, local. |
 | `openIdbAppDataStore({ indexedDB, keyRange, name })` | `AppDataStore` + `DraftStore` in the IndexedDB database `gitedit` (stores `appdata` and `drafts`; a draft's key is `repoId` + NUL + path), keys listed by prefix and sorted, `close()`. When a newer version of the app upgrades the database, an older tab closes its connection (its calls then fail) instead of blocking it, and an open that another tab blocks fails with `LOCKED` ("close the other tabs"). Values are structured-cloned (`DataCloneError` → `INVALID_ARGUMENT`); a full quota is `IO_ERROR` with `reason: 'quota'`. `UNSUPPORTED` without IndexedDB. |
 | `requestWriterLock(repoId, { wait, signal, locks })`, `writerLockName(repoId)` | The Web Lock `gitedit:repo-writer:<repoId>`: the tab that holds it writes the repository. Without `wait` it answers `null` at once when another tab holds it; with `wait` it queues (`signal` → `CANCELLED`). `release()` is idempotent; the browser releases it when the tab closes or crashes. `UNSUPPORTED` without Web Locks. |
-| `openTabChannel(create?)`, `TabMessage`, `isTabMessage`, `TAB_CHANNEL` | The BroadcastChannel `gitedit-tabs`: `fs-changed` (a repository's changes as PAL watch events, `overflow` to rescan) and `app-data-changed` (a key to read again, the desktop's HostApi v9 rule between windows). Incoming messages are checked; a tab never hears its own. |
+| `openTabChannel(create?)`, `TabMessage`, `isTabMessage`, `TAB_CHANNEL` | The BroadcastChannel `gitedit-tabs`: `fs-changed` (a repository's changes as PAL watch events, `overflow` to rescan) `app-data-changed` (a key to read again, the desktop's HostApi v9 rule between windows) and `accounts-changed` (a sign-in or sign-out: read the accounts again). Incoming messages are checked; a tab never hears its own. |
 | `createOpfsFileSystem(dir, { caps })` on a picked folder, `LOCAL_FOLDER_CAPS` | The local folder mode (D-61, F59): the same file system over a folder of the computer (`FileSystemDirectoryHandle` from the picker), reporting unknown case sensitivity, a watcher and no local-volume promise. `NotAllowedError` / `SecurityError` (permission taken back) are `PERMISSION_DENIED`. |
 | `localFoldersSupported(host?)`, `pickLocalFolder({ mode, host? })`, `folderPermission(handle, mode, { request })` | Whether the browser has `showDirectoryPicker` (Chromium), the picker (`null` when closed, `PERMISSION_DENIED` for folders the browser refuses), and the permission (`granted`, `prompt`, `denied`; `request` asks, in a window right after a press). |
 | `openLocalFolderStore({ indexedDB })`, `isLocalFolderId` | Picked folders across visits: their handles in the IndexedDB database `gitedit-local-folders` (its own, so the app data's schema stays), by a random 16-hex-digit id; the same folder picked again keeps its id (`isSameEntry`). |
 | `watchLocalFolder(handle, { onEvents, ignore, observer, intervalMs })` | Other programs' changes to a picked folder as PAL watch events: `FileSystemObserver` where the browser has it (moves as delete and create, `unknown` as `overflow`), else, and after the observer errors, polling file sizes and times (first look takes stock). |
+| `openSecretStore({ indexedDB, crypto, name })` | `SecretStore` (`get`, `set`, `delete`, `close`) for sign-in tokens (F56a, D-60): the IndexedDB database `gitedit-secrets` holds one **non-extractable** AES-GCM 256 key (`keys`, made on first use; two tabs racing keep the first) and the secrets encrypted with it (`secrets`: a fresh 12-byte IV each, the name as additional data, so a record moved to another name does not decrypt). A secret that no longer decrypts (another key, damaged) is deleted and read as `null`. The key never leaves the browser's crypto, and no token is ever stored in clear text. `UNSUPPORTED` without IndexedDB or WebCrypto. |
 | `ensurePersistentStorage(storage?)` | Asks once for persistent storage (so the browser does not evict repositories under pressure) and reports `{ persisted, usage, quota }`; never rejects. Windows only (`persist()` does not exist in workers); the page calls it when the first repository is created, since Firefox asks the user. |
 | `./testing`: `MemDir`, `memoryLocks()`, `memoryBroadcast()` | In-memory stand-ins for OPFS (writes commit on `close()`, entries in no particular order, the browser's error names, optional `move`, `opts.hooks` to fail or pause writes and moves), Web Locks and BroadcastChannel, for tests here and in `apps/web`. Not for production code. They do not model `NoModificationAllowedError` while another writable is open. |
 
@@ -35,13 +36,14 @@ on one repository"). **Status: implemented and unit-tested on in-memory stand-in
 
 ## Requirements
 
-NFR-05 (atomic writes, recovery drafts), NFR-10 (paths, names), FR-REPO-09 (change reporting). IMPLEMENTATION 2.6.
+NFR-05 (atomic writes, recovery drafts), NFR-07 (tokens encrypted at rest), NFR-10 (paths, names), FR-REPO-09 (change reporting). IMPLEMENTATION 2.6.
 
 ## TODO
 
 - [x] OPFS `FileSystem` (atomic writes, `ifMtime`, renames with and without `move()`, walk, trueCase)
 - [x] IndexedDB app data and drafts
 - [x] Web Locks writer lock, BroadcastChannel tab messages, persistent storage
+- [x] Encrypted secret store for sign-in tokens (`openSecretStore`, F56a)
 - [x] In-memory stand-ins (`./testing`) and unit tests; the real APIs run in Chromium through the repo worker
 - [ ] Storage pressure: warn before the quota is reached (`estimate()`), and what to do when the browser evicted a repository
 - [x] Local folder mode (File System Access API, Chromium only): a `FileSystem` over a folder the user picked, the

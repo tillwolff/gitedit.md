@@ -6,6 +6,7 @@ import type { ChecksFilePath } from '../checksFiles';
 import type {
   CompareService,
   DocumentOutputService,
+  GitHostId,
   GitProgramView,
   GitService,
   MergeService,
@@ -162,6 +163,10 @@ export interface RealAccountsApi {
    * returns the unsubscribe. Absent: only this window's own sign-in and sign-out change what it shows.
    */
   onChange?(listener: (status: AccountStatus) => void): () => void;
+  /** Web: "Stay signed in on this browser" for the sign-in by code that runs now (`AccountsService.setStaySignedIn`). */
+  setStaySignedIn?(on: boolean): Promise<void>;
+  /** Web: the other git hosts this shell signs in to by token (`gitlab`, …); absent: GitHub only. */
+  readonly hosts?: readonly GitHostId[];
 }
 
 /**

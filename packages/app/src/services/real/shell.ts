@@ -5,6 +5,8 @@ import type {
   AppInfoService,
   Attribution,
   GitHubAccountState,
+  GitHostId,
+  HostAccountState,
   GitProgramService,
   GitProgramView,
   SettingsService,
@@ -244,26 +246,41 @@ function mergeSettings(base: UserSettings, patch: Partial<UserSettings>): UserSe
 }
 
 /**
- * GitHub account (FR-REPO-03). The token lives in main / the host (`safeStorage`); the renderer only sees the account
- * state. `signIn` is the browser sign-in (desktop: GitHub's device flow in main, F3): main reports the code to enter
- * on GitHub as the `signing-in` state, and the call ends once the user did. A personal access token works too. The account is one for the whole app: a sign-in or sign-out in another window arrives as a change
- * (`RealAccountsApi.onChange`), so every window shows the account git pushes with.
+ * Git host accounts (FR-REPO-03). The token lives in main / the host (`safeStorage`) on the desktop and in the repo
+ * worker on the web (D-60); the UI only sees the account state. `signIn` is the sign-in by code (GitHub's device flow):
+ * the shell reports the code to enter on GitHub as the `signing-in` state, and the call ends once the user did. A
+ * personal access token works too. The account is one for the whole app: a sign-in or sign-out in another window or tab
+ * arrives as a change (`RealAccountsApi.onChange`), so every window shows the account git pushes with. On the web the
+ * other git hosts (`RealAccountsApi.hosts`) sign in by token, and the sign-in by code can stay signed in.
  */
 export function createAccountsService(ctx: RealContext): AccountsService {
   const api = ctx.deps.accounts;
   const github = new ValueStore<GitHubAccountState>(
     api ? { status: 'signed-out' } : { status: 'unavailable', reason: 'Sign-in is not available in this build.' },
   );
+  const hostIds = api?.hosts ?? [];
+  const signedOutHosts = Object.fromEntries(HOST_IDS.map((h) => [h, { status: 'signed-out' }])) as Record<GitHostId, HostAccountState>;
+  const hosts = new ValueStore<Readonly<Record<GitHostId, HostAccountState>>>(signedOutHosts);
+  const setHost = (s: AccountStatus) => {
+    if (!isHostId(s.provider) || !hostIds.includes(s.provider)) return;
+    hosts.set({ ...hosts.get(), [s.provider]: hostView(s) });
+  };
   if (api) {
     api.onChange?.((s) => {
       if (s.provider === 'github') github.set(accountView(s));
+      else setHost(s);
     });
     void api.status('github').then(
       (s) => github.set(accountView(s)),
       () => {},
     );
+    for (const h of hostIds)
+      void api.status(h).then(
+        (s) => setHost(s),
+        () => {},
+      );
   }
-  return {
+  const service: { -readonly [K in keyof AccountsService]: AccountsService[K] } = {
     github,
     signIn() {
       return ctx.track(
@@ -289,6 +306,32 @@ export function createAccountsService(ctx: RealContext): AccountsService {
       github.set(api ? { status: 'signed-out' } : github.get());
     },
   };
+  const setStay = api?.setStaySignedIn?.bind(api);
+  if (setStay) service.setStaySignedIn = (on: boolean) => setStay(on === true);
+  if (!api || hostIds.length === 0) return service;
+  return {
+    ...service,
+    hosts,
+    async signInToHost(host, token) {
+      if (!hostIds.includes(host)) throw new GitEditError('UNSUPPORTED', 'Signing in to this git host is not available here.');
+      if (!token.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter a token.');
+      const s = await api.signIn(host, { method: 'pat', token: token.trim() });
+      setHost(s);
+      return hostView(s);
+    },
+    async signOutOfHost(host) {
+      if (!hostIds.includes(host)) return;
+      await api.signOut(host);
+      hosts.set({ ...hosts.get(), [host]: { status: 'signed-out' } });
+    },
+  };
+}
+
+const HOST_IDS: readonly GitHostId[] = ['gitlab', 'bitbucket', 'azure', 'codeberg'];
+const isHostId = (v: string): v is GitHostId => (HOST_IDS as readonly string[]).includes(v);
+
+function hostView(s: AccountStatus): HostAccountState {
+  return s.state === 'signed-in' ? { status: 'signed-in', ...(s.login ? { login: s.login } : {}) } : { status: 'signed-out' };
 }
 
 function accountView(s: AccountStatus): GitHubAccountState {
@@ -300,9 +343,16 @@ function accountView(s: AccountStatus): GitHubAccountState {
         ...(s.avatarUrl ? { avatarUrl: s.avatarUrl } : {}),
         method: s.method === 'pat' ? 'token' : 'browser',
         ...(s.accessUrl && isAllowedExternalUrl(s.accessUrl) ? { accessUrl: s.accessUrl } : {}),
+        ...(s.staySignedIn !== undefined ? { staySignedIn: s.staySignedIn } : {}),
+        ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
       };
     case 'signing-in':
-      return { status: 'signing-in', ...(s.userCode ? { userCode: s.userCode } : {}), ...(s.verificationUri ? { verificationUri: s.verificationUri } : {}) };
+      return {
+        status: 'signing-in',
+        ...(s.userCode ? { userCode: s.userCode } : {}),
+        ...(s.verificationUri ? { verificationUri: s.verificationUri } : {}),
+        ...(s.staySignedIn !== undefined ? { staySignedIn: s.staySignedIn } : {}),
+      };
     case 'error':
       return { status: 'unavailable', reason: s.message };
     default:

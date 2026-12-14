@@ -36,3 +36,16 @@ export const isRepoLocalFolder = (data: unknown): data is RepoLocalFolderMessage
   (data as { type?: unknown }).type === REPO_LOCAL_FOLDER &&
   isLocalFolderId((data as { id?: unknown }).id) &&
   typeof (data as { name?: unknown }).name === 'string';
+
+/**
+ * A connection for the sign-in (`./accounts.ts`, D-60): the page asks for account states and starts sign-ins over it,
+ * and hears every change (`account-changed`). Tokens never cross it.
+ */
+export const ACCOUNTS_CONNECT = 'gitedit:accounts-connect';
+
+export interface AccountsConnectMessage {
+  readonly type: typeof ACCOUNTS_CONNECT;
+}
+
+export const isAccountsConnect = (data: unknown): data is AccountsConnectMessage =>
+  typeof data === 'object' && data !== null && (data as { type?: unknown }).type === ACCOUNTS_CONNECT;

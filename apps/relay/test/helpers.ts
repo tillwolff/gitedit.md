@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -80,8 +81,14 @@ function context(stem: string) {
  * An HTTPS server on 127.0.0.1 that serves git's smart HTTP through `git http-backend` (CGI) for every repository
  * under `root`, with the test certificate matching the requested name (SNI). `/big?bytes=n` answers n bytes (flow
  * control tests); `/cut`, `/close-delimited` and `/cut-close-delimited` end their bodies in the ways a stream can end.
+ * `handle` answers a request first when it returns `true` (the web app's suite: a fake GitHub sign-in and private
+ * repositories).
  */
-export async function startGitServer(root: string, port = 0): Promise<TestGitServer> {
+export async function startGitServer(
+  root: string,
+  port = 0,
+  handle?: (req: IncomingMessage, res: ServerResponse, url: URL) => boolean,
+): Promise<TestGitServer> {
   const contexts = Object.fromEntries(Object.entries(CERTS).map(([host, stem]) => [host, context(stem)]));
   const server: HttpsServer = createHttpsServer(
     {
@@ -92,6 +99,7 @@ export async function startGitServer(root: string, port = 0): Promise<TestGitSer
     },
     (req, res) => {
       const url = new URL(req.url ?? '/', 'https://git.test');
+      if (handle?.(req, res, url)) return;
       if (url.pathname === '/big') {
         const bytes = Number(url.searchParams.get('bytes') ?? '0');
         res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': String(bytes) });
@@ -113,7 +121,15 @@ export async function startGitServer(root: string, port = 0): Promise<TestGitSer
         req.on('data', (c: Buffer) => (body += c.toString('utf8')));
         req.on('end', () => {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ method: req.method, body, ua: req.headers['user-agent'], auth: req.headers.authorization ?? null }));
+          res.end(
+            JSON.stringify({
+              method: req.method,
+              body,
+              ua: req.headers['user-agent'],
+              auth: req.headers.authorization ?? null,
+              privateToken: req.headers['private-token'] ?? null,
+            }),
+          );
         });
         return;
       }

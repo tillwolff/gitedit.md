@@ -88,6 +88,11 @@ export interface RepoHostOptions {
   readonly locks?: LockManagerLike;
   /** isomorphic-git's `http` plugin (the relay's encrypted client); absent: cloning and fetching fail with `NETWORK`. */
   readonly http?: GitHttpFactory;
+  /**
+   * The headers git sends to a remote URL (the sign-in's `Authorization`, `./accounts.ts`), or `null` to go anonymous;
+   * used by every request to a git host (clone, lazy blob fetches, and fetch, pull and push). Absent: anonymous.
+   */
+  readonly auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
   /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
   readonly online?: () => boolean;
   /**
@@ -242,7 +247,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (m.type === 'fs-changed') {
       const entry = repos.get(m.repoId);
       if (entry) deliver(entry, m.events);
-    } else {
+    } else if (m.type === 'app-data-changed') {
       for (const c of conns.values()) if (!c.rpc.closed) c.rpc.emit('app-data-changed', { key: m.key });
     }
   });
@@ -627,6 +632,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return httpClient;
   };
 
+  const authFor = async (url: string): Promise<Readonly<Record<string, string>> | null> => (o.auth ? o.auth(url) : null);
+
   function readerOf(entry: RepoEntry): WebRepoReader {
     if (entry.reader) return entry.reader;
     const local = entry.local;
@@ -645,7 +652,16 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (o.online && !o.online()) return;
         const url = await entry.reader!.remoteUrl('origin');
         if (!url) return;
-        await fetchBlobs({ fs, http: await http(), url, oids, maxPackBytes: WEB_MAX_PACK_BYTES, ...(signal ? { signal } : {}) });
+        const headers = await authFor(url);
+        await fetchBlobs({
+          fs,
+          http: await http(),
+          url,
+          oids,
+          maxPackBytes: WEB_MAX_PACK_BYTES,
+          ...(headers ? { headers } : {}),
+          ...(signal ? { signal } : {}),
+        });
       },
     });
     return entry.reader;
@@ -685,10 +701,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       started = true;
       await markIncomplete(name, true);
       const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
+      const headers = await authFor(url);
       await cloneInto({
         fs: createOpfsFileSystem(dir),
         url,
         http: await http(),
+        ...(headers ? { headers } : {}),
         signal: ac.signal,
         onProgress: (p) => {
           const t = cloneProgressText(p);

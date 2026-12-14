@@ -40,8 +40,9 @@ export function osOf(nav: { readonly userAgent: string; readonly platform?: stri
  * worker, so file bytes never cross this thread. Repository images load from `/repo-asset/…` (`repo-assets.ts`).
  *
  * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`). What the browser
- * has no part in: other native dialogs, the file manager, windows, a git program, updates
- * of an installed app (the service worker's "Reload to update" is `app.web`), accounts and AI (later phases).
+ * has no part in: other native dialogs, the file manager, windows, a git program, updates of an installed app (the
+ * service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the
+ * page sees account states only.
  */
 export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
   const local = localFolderAccess({ share: (folder) => o.repo.shareLocalFolder(folder) });
@@ -87,6 +88,7 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     host,
     workers,
     ready,
+    accounts: o.repo.accounts(),
     // The web app's folders are its own (`/repos/<host>+<owner>+<name>`): rows show the git host instead.
     displayPath: (absPath) => webRepoHost(absPath) ?? (localFolderIdOf(absPath) !== null ? LOCAL_FOLDER_LABEL : absPath),
     cloneDestination: (url) => webRepoFolder(url) ?? '',

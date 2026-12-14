@@ -11,3 +11,4 @@ export * from './locks';
 export * from './channel';
 export * from './storage';
 export * from './local-folder';
+export * from './secrets';
