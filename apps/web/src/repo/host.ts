@@ -31,7 +31,6 @@ import {
 } from '@gitedit/git/web';
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { decode } from '@gitedit/text';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { Cursors } from './cursors';
@@ -61,6 +60,7 @@ import {
   splitLocalEvents,
   type LocalFolders,
 } from './local';
+import { createWebDictionaries, type WebDictionaries } from './dictionaries';
 import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
@@ -73,9 +73,10 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  * Repositories under `/repos/<name>` open, their working trees read, write, walk and watch, app data and drafts
  * persist. Git (the web plan's phase 2): `cloneRepository` makes a sparse partial clone over the relay (`./git.ts`), and
  * the git reads come from the web engine's reader (`@gitedit/git/web`), which fetches old versions of files on first
- * read when the tab is online. Git writes fail with `READ_ONLY` until phase 3 (`WEB_READ_ONLY_REASON`); creating a
- * repository, dictionaries and the checks that need the network fail with `NOT_IMPLEMENTED`, and what the web app will
- * never do (a git program, the system's file dialog) with `UNSUPPORTED`.
+ * read when the tab is online. Git writes fail with `READ_ONLY` in a repository opened read-only; creating a repository
+ * fails with `NOT_IMPLEMENTED`, and what the web app will never do (a git program, the system's file dialog, checking
+ * links to other sites) with `UNSUPPORTED`. Spelling dictionaries are downloaded into the origin's storage
+ * (`./dictionaries.ts`).
  *
  * Writing:
  * - Only one tab writes a repository: the first write takes the repository's Web Lock (`requestWriterLock`) and keeps
@@ -150,6 +151,8 @@ export interface RepoHostOptions {
   readonly localFolders?: LocalFolders;
   /** Watches a local folder (tests pass a fake); default `watchLocalFolder`. */
   readonly watchLocalFolder?: typeof watchLocalFolder;
+  /** Spelling dictionaries (`./dictionaries.ts`); default: downloaded from jsDelivr into the OPFS root's `dictionaries/`. */
+  readonly dictionaries?: WebDictionaries;
 }
 
 /** What is wrong with a name and email for commits (git writes them as `name <email>` on one line), or `null`. */
@@ -1092,6 +1095,31 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   }
 
+  const dictionaries = o.dictionaries ?? createWebDictionaries({ root: o.root, ...(o.locks ? { locks: o.locks } : {}) });
+
+  /** A dictionary download with a task id: cancellable with `taskCancel`, its progress reported as `task-progress`. */
+  async function dictionaryTask(
+    conn: Conn,
+    taskId: string,
+    signal: AbortSignal | undefined,
+    fn: (signal: AbortSignal, progress: (p: { phase: string; message: string; fraction?: number }) => void) => Promise<void>,
+  ): Promise<void> {
+    if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
+    const ac = new AbortController();
+    const onAbort = () => ac.abort();
+    tasks.set(taskId, ac);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) ac.abort();
+    try {
+      await fn(ac.signal, (p) => {
+        if (!conn.rpc.closed) conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
+      });
+    } finally {
+      tasks.delete(taskId);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** `checkOpfsKeepsFiles` once per worker; a failed check runs again on the next download. */
   let storageChecked: Promise<void> | null = null;
   function storageKeepsFiles(): Promise<void> {
@@ -1471,15 +1499,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       readPickedFile: async () => unsupported('Reading a chosen file by its path'),
 
       // checks and assets
-      // English (US) ships with the app (the checks worker loads it itself); other languages are not installed, and
-      // installing them comes later in the web app.
-      dictionaryList: async () =>
-        DICTIONARY_CATALOGUE.map((d) => ({ lang: d.lang, installed: d.bundled === true, bundled: d.bundled === true, bytes: d.aff.bytes + d.dic.bytes })),
-      dictionaryInstall: async () => notImplemented('web.dictionaryInstall'),
-      dictionaryRemove: async () => notImplemented('web.dictionaryRemove'),
-      dictionaryRead: async (lang) => {
-        throw new GitEditError('NOT_FOUND', 'This dictionary is not installed in the web app.', { details: { lang: String(lang) } });
-      },
+      // English (US) ships with the app (the checks worker loads it itself); the other languages are downloaded on
+      // demand into this origin's storage (`./dictionaries.ts`), shared by every tab.
+      dictionaryList: async () => dictionaries.list(),
+      dictionaryInstall: (lang, taskId, signal) => dictionaryTask(conn, taskId, signal, (s, progress) => dictionaries.install(String(lang), s, progress)),
+      dictionaryRemove: async (lang) => dictionaries.remove(String(lang)),
+      dictionaryRead: async (lang) => dictionaries.read(String(lang)),
       // Other sites do not answer a web page's requests (CORS), so neither can work from the browser.
       checkExternalLinks: async () => unsupported('Checking external links'),
       downloadImage: async () => unsupported('Downloading images from other websites'),

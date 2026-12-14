@@ -27,16 +27,17 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(csp.get('frame-ancestors')).toEqual(["'none'"]);
   });
 
-  it('connects only to its own origin, the relay and api.github.com, and frames nothing yet', () => {
+  it('connects only to its own origin, the relay, api.github.com and jsDelivr, and frames nothing yet', () => {
     // The relay's origin is filled in at start from the image's environment, by default the app's default relay;
-    // api.github.com allows browsers, so the sign-in checks a token there directly (D-60).
-    expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}', 'https://api.github.com']);
+    // api.github.com allows browsers, so the sign-in checks a token there directly (D-60); spelling dictionaries come
+    // from their pinned jsDelivr URLs, checked against the catalogue's hashes (F57).
+    expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}', 'https://api.github.com', 'https://cdn.jsdelivr.net']);
     const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
     expect(dockerfile).toMatch(/NGINX_ENVSUBST_FILTER=\^\(PORT\|RELAY_ORIGIN\)\$/);
     expect(/RELAY_ORIGIN=(\S+)/.exec(dockerfile)?.[1]).toBe(DEFAULT_RELAY_URL);
     expect(PREVIEW_DEFAULT_RELAY_URL).toBe(DEFAULT_RELAY_URL);
     const filled = new Map(nginxSecurityHeaders(conf, { RELAY_ORIGIN: 'wss://relay-beta.example' })).get('Content-Security-Policy') ?? '';
-    expect(filled).toContain("connect-src 'self' wss://relay-beta.example https://api.github.com;");
+    expect(filled).toContain("connect-src 'self' wss://relay-beta.example https://api.github.com https://cdn.jsdelivr.net;");
     expect(csp.get('frame-src')).toEqual(["'none'"]);
   });
 
