@@ -54,6 +54,8 @@ test('opens a public repository without signing in, then reads it offline', asyn
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), ready to edit.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
+  // Read-only (D-60): the tree has no New page button.
+  await expect(page.getByRole('button', { name: 'New page' })).toHaveCount(0);
   await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit' })).toBeEnabled();
@@ -62,6 +64,13 @@ test('opens a public repository without signing in, then reads it offline', asyn
   const image = page.getByRole('img', { name: 'Pipeline' });
   await expect(image).toBeVisible();
   expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(120);
+  // Video and audio come in parts (Range), as players ask for them to seek.
+  const clip = (await image.getAttribute('src'))!.replace(/docs\/img\/pipeline\.svg.*$/, 'docs/media/clip.mp4');
+  const part = await page.evaluate(async (url) => {
+    const r = await fetch(url, { headers: { Range: 'bytes=2-5' } });
+    return { status: r.status, range: r.headers.get('Content-Range'), body: await r.text() };
+  }, clip);
+  expect(part).toEqual({ status: 206, range: 'bytes 2-5/10', body: '2345' });
   // A reload (as "Reload to update" does) reopens the repository on the same page.
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible({ timeout: 30_000 });

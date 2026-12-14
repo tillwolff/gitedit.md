@@ -2,7 +2,15 @@ import { GitEditError } from '@gitedit/platform';
 import { describe, expect, it, vi } from 'vitest';
 import { REPO_ASSET_PREFIX, REPO_ASSET_REQUEST, isRepoAssetRequest, repoAssetUrl } from '../src/repo-assets';
 import { readRepoAsset, serveRepoAssets, type AssetHost } from '../src/serve-assets';
-import { SW_REPO_ASSET_PREFIX, SW_REPO_ASSET_REQUEST, parseRepoAssetUrl, repoAssetAllowed, repoAssetHeaders, repoAssetMime } from '../src/sw-assets';
+import {
+  SW_REPO_ASSET_PREFIX,
+  SW_REPO_ASSET_REQUEST,
+  parseByteRange,
+  parseRepoAssetUrl,
+  repoAssetAllowed,
+  repoAssetHeaders,
+  repoAssetMime,
+} from '../src/sw-assets';
 import { planFetch } from '../src/sw-plan';
 
 const ORIGIN = 'https://app.gitedit.md';
@@ -68,6 +76,25 @@ describe('repository assets (FR-MD-08, D-60)', () => {
     expect(fixed['Cache-Control']).toContain('immutable');
     expect(repoAssetHeaders('a.svg', 'worktree', 12)['Cache-Control']).toBe('no-cache');
     expect(repoAssetHeaders('a.svg', 'HEAD', 12)['Cache-Control']).toBe('no-cache');
+    expect(fixed['Accept-Ranges']).toBe('bytes');
+  });
+
+  it('answers the part of a video or audio file a Range header asks for, so players can seek', () => {
+    expect(parseByteRange(null, 1000)).toBeNull();
+    expect(parseByteRange('bytes=0-', 1000)).toEqual({ start: 0, end: 999 });
+    expect(parseByteRange('bytes=100-199', 1000)).toEqual({ start: 100, end: 199 });
+    expect(parseByteRange('bytes=900-5000', 1000)).toEqual({ start: 900, end: 999 });
+    expect(parseByteRange('bytes=-100', 1000)).toEqual({ start: 900, end: 999 });
+    expect(parseByteRange('bytes=-5000', 1000)).toEqual({ start: 0, end: 999 });
+    expect(parseByteRange('BYTES = 5 - 9', 1000)).toEqual({ start: 5, end: 9 });
+    // Past the end: 416.
+    expect(parseByteRange('bytes=1000-', 1000)).toBe('unsatisfiable');
+    expect(parseByteRange('bytes=-0', 1000)).toBe('unsatisfiable');
+    expect(parseByteRange('bytes=0-', 0)).toBe('unsatisfiable');
+    // A suffix of an empty file is the (empty) file itself.
+    expect(parseByteRange('bytes=-10', 0)).toBeNull();
+    // Not served in parts: the whole file (RFC 9110 lets a server ignore Range).
+    for (const h of ['bytes=0-1,5-9', 'items=0-5', 'bytes=9-5', 'bytes=-', 'bytes=a-b', '']) expect(parseByteRange(h, 1000)).toBeNull();
   });
 });
 
