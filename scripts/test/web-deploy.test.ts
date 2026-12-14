@@ -94,6 +94,18 @@ describe('the web app smoke test', () => {
     expect(webHeaderProblems(new Headers())).toHaveLength(3);
   });
 
+  it('needs the relay in connect-src, as an exact source', () => {
+    const relay = 'wss://relay-beta.example.app';
+    const csp = (connect: string) =>
+      new Headers({
+        'content-security-policy': `default-src 'self'; connect-src ${connect}; frame-ancestors 'none'; require-trusted-types-for 'script'`,
+        'strict-transport-security': 'max-age=31536000',
+      });
+    expect(webHeaderProblems(csp(`'self' ${relay}`), relay)).toEqual([]);
+    expect(webHeaderProblems(csp("'self'"), relay)).toEqual([expect.stringMatching(/connect-src does not list the relay/)]);
+    expect(webHeaderProblems(csp(`'self' ${relay}.evil.example`), relay)).toHaveLength(1);
+  });
+
   it('deploys each channel to its own services', () => {
     expect(WEB_SERVICES.production).toEqual({ web: 'web', relay: 'relay' });
     expect(WEB_SERVICES.beta).toEqual({ web: 'web-beta', relay: 'relay-beta' });

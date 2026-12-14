@@ -217,8 +217,8 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
   (`RELAY_DRAIN_MS`).
 - **Smoke tests.** The relay: `/healthz` answers `ok`, a page of the web app's origin gets a connection to github.com,
-  any other origin is refused. The web app: the start page with its CSP (Trusted Types) and HSTS, `/demo` and
-  `/sw.js`.
+  any other origin is refused. The web app: the start page with its CSP (Trusted Types, the relay in `connect-src`)
+  and HSTS, `/demo` and `/sw.js`.
 - **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
   web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
   relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with the value from `.railway/railway.ts`,
