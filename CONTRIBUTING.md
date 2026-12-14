@@ -74,6 +74,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | --- | --- | --- |
 | `packages/platform` | PAL interfaces, errors, events/observables, tasks, `RelPath` helpers (implemented) | NFR-10, NFR-12, NFR-05 (draft contract) |
 | `packages/platform-node` | Node fs (atomic writes, long paths), `@parcel/watcher`, process runner, app data/drafts | FR-REPO-09, FR-GIT-11..13, NFR-05, NFR-10 |
+| `packages/platform-web` | OPFS file system, IndexedDB app data/drafts, Web Locks writer lock, BroadcastChannel tab messages, persistent storage (the web app's PAL) | NFR-05, NFR-10, FR-REPO-09 |
 | `packages/platform-electron` | preload bridge contract (port purposes, including the checks worker's), `HostApi`/`MainApi`, CSP builder, `app://`/`gitedit-asset://`/`gitedit-render://`, hardening, renderer PAL proxies | NFR-07, NFR-08, FR-MD-07, FR-MD-08, FR-REPO-12 |
 | `packages/rpc` | typed birpc over every port type, errors, cancellation, transfer, events (implemented) | NFR-03, NFR-07 |
 | `packages/text` | byte <-> text codec, edits, offsets, hashes (implemented) | FR-EDIT-02, FR-EDIT-16, NFR-10 |
@@ -94,7 +95,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
-| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services until the repo worker lands | NFR-07, NFR-08 |
+| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services; the repo worker (`src/repo/`: the app's host API over `platform-web`, files only so far) | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
 | `apps/relay` | the encrypted relay for the web app (D-60): WebSocket to TCP for allow-listed git hosts on public addresses, origin check, rate limits, caps, flow control, drain on deploy; logs and stores nothing; the live spike (`spike:live`) | NFR-07, NFR-08 |
 | `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
@@ -120,6 +121,8 @@ tls ──► platform                                           (DOM-free, Node
 apps/relay ──► tls (protocol), node:*, ws
 text, rpc ──► platform                                     platform ──► nothing
 platform-node ──► platform, text, node:*                   platform-electron ──► platform, rpc, git (types), electron
+platform-web ──► platform                                  (browser APIs only: OPFS, IndexedDB, Web Locks, BroadcastChannel)
+apps/web ─────────────────► everything but node:* and electron (the repo worker in src/repo/ is its host)
 ```
 
 - Only `ui`, `app`, `editor` and the `./dom`/`./codemirror` entries touch the DOM.
@@ -240,7 +243,8 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 
 ## Deferred (not part of the MVP)
 
-- Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
+- The backend (`apps/backend`; IMPLEMENTATION 3.10). The web app (`apps/web`, `platform-web`; IMPLEMENTATION 3.2) is
+  being built
 - draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
 - GitHub pull request creation (FR-GIT-06); MergeStart may open the GitHub compare URL (`githubCompareUrl`). The
   desktop's browser sign-in (FR-REPO-03, GitHub's device flow through the GitEdit.md GitHub App) is built (F3)

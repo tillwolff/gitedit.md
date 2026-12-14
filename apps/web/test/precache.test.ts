@@ -34,16 +34,18 @@ describe('precacheList (what the service worker caches at install)', () => {
     asset('assets/KaTeX_Main-Regular-i.woff2'),
     asset('assets/harper-j.wasm'),
     asset('assets/pdf.worker.min-k.mjs'),
+    asset('assets/repo.worker-l.js'),
     asset('assets/index-a.js.map'),
   );
 
-  it('takes the shell, our own screens and what they import, styles and the app font', () => {
+  it('takes the shell, our own screens and what they import, styles, the app font and our workers', () => {
     expect(precacheList(bundle, 'assets/index-a.js', ['/favicon.svg', '/manifest.webmanifest'])).toEqual([
       '/assets/PageScreen-c.js',
       '/assets/geist-latin-wght-normal-h.woff2',
       '/assets/index-a.js',
       '/assets/index-g.css',
       '/assets/react-b.js',
+      '/assets/repo.worker-l.js',
       '/assets/shiki-core-d.js',
       '/favicon.svg',
       '/index.html',

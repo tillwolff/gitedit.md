@@ -8,7 +8,7 @@
  * - the entry chunk and everything it imports statically;
  * - every lazily loaded chunk of our own code (a module outside `node_modules`: the screens, dialogs, previews) and
  *   what it imports statically;
- * - every stylesheet and the app's own font (Geist).
+ * - every stylesheet, the app's own font (Geist) and our own workers (the repo worker).
  *
  * Left for first use: lazily loaded third-party chunks (Shiki's languages and themes, MathJax and its fonts, pdf.js and
  * its worker), WebAssembly and the other fonts (KaTeX).
@@ -32,6 +32,8 @@ export interface AssetInfo {
 
 const isOwnModule = (id: string | null): boolean => id !== null && !/[\\/]node_modules[\\/]/.test(id);
 const APP_FONT = /^assets\/geist[^/]*\.woff2$/i;
+/** Our own module workers (`./repo.worker.ts?worker&url` is emitted as `assets/repo.worker-<hash>.js`). */
+const OWN_WORKER = /^assets\/[\w-]+\.worker-[\w-]+\.js$/;
 
 /**
  * The URL paths to precache (sorted), from the bundle (`entry` names the HTML entry's chunk) and the files of `public/`
@@ -61,7 +63,8 @@ export function precacheList(
 
   for (const item of Object.values(bundle)) {
     if (item.type !== 'asset') continue;
-    if (item.fileName === 'index.html' || item.fileName.endsWith('.css') || APP_FONT.test(item.fileName)) picked.add(item.fileName);
+    if (item.fileName === 'index.html' || item.fileName.endsWith('.css') || APP_FONT.test(item.fileName) || OWN_WORKER.test(item.fileName))
+      picked.add(item.fileName);
   }
   picked.delete(swFileName);
   return [...[...picked].filter((f) => !f.endsWith('.map')).map((f) => `/${f}`), ...publicFiles].sort();

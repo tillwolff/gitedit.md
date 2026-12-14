@@ -177,7 +177,8 @@ index and search. `@gitedit/md-bridge` projects the text into ProseMirror for WY
 minimal text splice, so untouched bytes never change (FR-EDIT-02); Source mode is CodeMirror 6 on the same state.
 
 **Platform abstraction (PAL).** `@gitedit/platform` defines interfaces (fs, process, app data, tasks, events, errors);
-`platform-node` and `platform-electron` implement them. Domain packages depend only on the interfaces.
+`platform-node` and `platform-electron` implement them for the desktop, `platform-web` (OPFS, IndexedDB, Web Locks,
+BroadcastChannel; browser APIs only) for the web app's repo worker. Domain packages depend only on the interfaces.
 
 **Layering** (enforced by oxlint `no-restricted-imports` in `.oxlintrc.json`):
 - Domain packages (`platform`, `text`, `markdown`, `md-bridge`, `workspace`, `git`, `search`, `diff`, `render`) are
