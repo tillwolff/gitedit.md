@@ -61,18 +61,29 @@ export async function registerServiceWorker(listener: UpdateListener): Promise<v
   }
 }
 
-function watchForUpdates(reg: ServiceWorkerRegistration, container: ServiceWorkerContainer, listener: UpdateListener): void {
-  const diag = document.documentElement.dataset;
+/**
+ * Tells `listener` whether a new version waits, now and whenever a worker of `reg` changes state (exported for tests).
+ * Writes `data-sw-update="waiting"` for the Playwright suite.
+ */
+export function watchForUpdates(
+  reg: Pick<ServiceWorkerRegistration, 'waiting' | 'installing' | 'addEventListener' | 'update'>,
+  container: Pick<ServiceWorkerContainer, 'controller'>,
+  listener: UpdateListener,
+  diag: DOMStringMap = document.documentElement.dataset,
+): void {
   const report = () => {
-    // A waiting worker with a controller in place is an update; without one it is the first install, about to activate.
-    const waiting = reg.waiting && container.controller ? reg.waiting : null;
+    // A waiting worker next to another one that controls the page is an update. Without a controller it is the first
+    // install, about to activate; and WebKit may make that first worker the controller (`clients.claim()`) before it
+    // reports it `installed`, so a controller that is the waiting worker itself is the first install too.
+    const waiting = reg.waiting && container.controller && container.controller !== reg.waiting ? reg.waiting : null;
     if (waiting) diag['swUpdate'] = 'waiting';
     else delete diag['swUpdate'];
     listener.waiting(waiting);
   };
   const follow = (worker: ServiceWorker | null) =>
     worker?.addEventListener('statechange', () => {
-      if (worker.state === 'installed' || worker.state === 'redundant') report();
+      // `activated` as well: a first install that looked like an update for a moment is cleared once it runs.
+      if (worker.state === 'installed' || worker.state === 'redundant' || worker.state === 'activated') report();
     });
   report();
   // An install the browser started before `register()` answered (its own check after the navigation) fires no

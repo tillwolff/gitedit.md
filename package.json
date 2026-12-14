@@ -30,6 +30,8 @@
     "ship:beta": "node scripts/ship.mjs --channel beta",
     "ship:production": "node scripts/ship.mjs --channel production",
     "ship:web": "node scripts/ship-web.mjs",
+    "verify:web": "node scripts/verify-web.mjs",
+    "check:web-reproducible": "node scripts/check-web-reproducible.mjs",
     "release:commit": "node scripts/release-commit.mjs",
     "railway:check": "node scripts/railway-check.mjs",
     "sign:release": "node scripts/sign-release.mjs",

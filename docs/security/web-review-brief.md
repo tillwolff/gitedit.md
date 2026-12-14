@@ -1,0 +1,136 @@
+# Security review of GitEdit.md on the web: brief
+
+Status: open · Written: 2026-12-14 (F58) · Gates: the public relay and `WEB_DEPLOY` (docs/RELEASING.md "The web app and
+the relay") · Decisions: D-60 (encrypted relay, TLS in the browser), D-46 (AGPL-3.0)
+
+GitEdit.md on the web keeps people's repositories and git host tokens in their browser and reaches git hosts through
+our own relay, with TLS running in the page so the relay sees ciphertext only. The start page promises: "GitEdit
+doesn't store or have access to your files. Your git actions are encrypted, so we can't read any data that goes through
+our servers." Before the public relay opens, two reviews check that promise and the code around it:
+
+1. **A deep internal review**, once the web app's features are done (F55, F56, F57 and F59): several dedicated
+   reviewers (Claude subagents), each on one area below, each reading the code of that area in full and reporting
+   findings with a severity, a reproduction or a test, and a proposed fix. The maintainer asked for it on 2026-12-14,
+   with the repository data stored in the browser and the traffic through our relay first.
+2. **An outside review of the release candidate** by a security firm, with the internal review's findings fixed or
+   recorded, using this brief.
+
+Nothing is deployed for the public until both are done and their findings are fixed or accepted in writing.
+
+## What is in scope
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| The web app | `apps/web` (shell, service worker, repo worker), `packages/app` (shared UI, `shell: 'web'`), `packages/platform-web` | Runs fully in the browser on its own origin (such as `app.gitedit.md`, the beta on another), CSP with Trusted Types as HTTP headers (`apps/web/nginx.conf`) |
+| Browser storage | `packages/platform-web` (OPFS, IndexedDB, Web Locks, BroadcastChannel), `apps/web/src/repo/` | Repositories under `/repos/<host>+<owner>+<name>` in OPFS, app data and drafts in IndexedDB, one writer per repository across tabs |
+| Tokens | `apps/web/src/repo/accounts.ts`, `packages/platform-web` `openSecretStore`, `@gitedit/git/hosts` (F56): GitHub's device flow through the relay, personal access tokens for GitHub, GitLab.com, Bitbucket, Azure DevOps and Codeberg | Encrypted with a non-extractable WebCrypto key in IndexedDB, used only in the repo worker; the refresh token only with "Stay signed in on this browser"; other tabs follow over BroadcastChannel |
+| In-browser git | `packages/git` (web reader and writer), isomorphic-git, `docs/specs/web-git-parity.md` | Sparse clone, status, commit, pull, push, merge |
+| The TLS client | `packages/tls`: `rust/` (rustls 0.23 with ring and webpki-roots, wasm-bindgen), `src/` (relay protocol, TLS stream, our own HTTP/1.1 client) | Certificate checks against the Mozilla roots only; time and randomness from the browser |
+| The relay | `apps/relay` (`src/relay.ts`, `addresses.ts`, `rate-limit.ts`, `config.ts`), Docker image | Forwards bytes to allow-listed hosts on port 443; DNS, address, origin, rate, byte and time checks; logs and stores nothing |
+| The service worker | `apps/web/src/sw.ts`, `sw-plan.ts`, `sw-assets.ts`, `serve-assets.ts`, `register-sw.ts` | Offline shell and precache, repository images through `/repo-asset/`, "Reload to update" |
+| Sandboxed content | Mermaid, draw.io and the Office viewer on a sandbox origin (F55, F57) | Rendering untrusted repository content away from the app's origin |
+| Build and supply chain | `apps/web/vite.config.ts`, `first-load.ts`, `/build.json`, `pnpm verify:web`, `packages/tls/wasm` (committed build, `check:wasm`) | Reproducible builds, so what we serve can be checked against the source |
+
+Out of scope: the desktop app (reviewed with its own releases), the website (`apps/website`) except its links into the
+web app, GitHub's and the other git hosts' own security, and denial of service by volume against Railway.
+
+## What must hold
+
+- **Our servers never see documents or tokens.** Only ciphertext passes the relay; no request with repository content
+  or a token goes to any origin of ours. The relay learns the client's IP address and the git host it connects to,
+  for the length of a connection, and keeps neither.
+- **The relay is not an open proxy** and not a way into its own network: allow-listed hosts and port 443 only, its own
+  DNS answers only, no private, reserved or IPv4-embedding addresses, page origin checked, limits per address and
+  subnet, capped bytes and time.
+- **A token never leaves the repo worker in clear text** and is never readable by script on another origin, in the
+  sandbox origin, in a repository's content, in a URL, a log, a crash report or the service worker's caches.
+- **Repository content is untrusted.** Markdown, HTML, SVG, images, diagrams, file names, `.gitattributes`,
+  `.gitmodules`, git config and refs from a cloned repository can neither run script on the app's origin nor reach
+  another repository's data or a token.
+- **Storage stays on the device and in its origin.** No other origin (the sandbox origin, the website, the beta) can
+  read the app's OPFS, IndexedDB or caches; the demo never touches them.
+- **The code we serve is the code in the repository**, built reproducibly from the commit `/build.json` names.
+
+## Areas of the internal review (one reviewer each)
+
+Each reviewer gets this brief, its area's files and the decisions it names, and reports: what it checked, findings
+(severity, file and line, how to reproduce, a fix or a test that fails today), and what it could not check.
+
+1. **Repository data in the browser.** OPFS layout and names (`apps/web/src/repo/paths.ts`, `packages/platform-web`),
+   the `.git` rule and path checks in the repo worker's host (`host.ts`), the writer lock and BroadcastChannel messages
+   (can a tab or a worker of another origin speak on them?), IndexedDB contents (drafts, app data), what a cloned
+   repository's files, refs and config can do to the worker (path traversal through tree entries, symlinks, submodules,
+   huge objects, zip export), storage eviction and the "unpushed work" safety net, what stays after "remove repository"
+   and in the demo.
+2. **Tokens and sign-in.** The device flow through the relay, personal access tokens, the WebCrypto key (non-extractable,
+   where it lives, what an XSS on the app's origin could still do with it), where the token is decrypted and used, that
+   it never crosses into the page, other workers, logs, error messages or `GitEditError` details, "Stay signed in", sign
+   out, and redirects inside `createRelayHttp()` (can a redirect send the `Authorization` header to another host?).
+3. **Script injection and the origin.** The CSP and Trusted Types policies (`nginx.conf`, the policy names), every path
+   from repository content to the DOM (render output, `trustedHtml()`, file previews, SVG, the Office and PDF viewers),
+   the sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, `postMessage` checks both ways),
+   `isAllowedExternalUrl()`, links that open new tabs, clipboard and drag and drop.
+4. **The service worker.** What it caches (never user data: check `sw.ts` and the precache list), `/repo-asset/`
+   answers (types, `nosniff`, the CSP on them, SVG only as an image, which page is asked and whether another
+   client could ask for a repository's file), update and `skip-waiting` messages (who may send them), cache poisoning
+   across versions, behaviour offline and on a captive portal.
+5. **The relay.** `apps/relay/src` in full: the first-message parsing, host and port allow-list, DNS resolution and
+   the address checks (DNS rebinding between check and connect, IPv6 forms, `RELAY_PRIVATE_HOSTS`), origin check,
+   `RELAY_TRUST_PROXY` and `X-Forwarded-For`, rate limits at both levels, caps, the handshake timeout and socket cap,
+   flow control (a client that never acknowledges, one that floods), proof of work, draining, denied client builds,
+   what reaches stdout, and whether it could be used as a tunnel to github.com for abuse beyond our limits.
+6. **The TLS client and HTTP.** `packages/tls/rust` (rustls configuration, roots, time source, randomness, ALPN, what
+   happens on a bad certificate, close and truncation handling), the wasm-bindgen glue and `tls-stream.ts` (state
+   machine misuse, buffers, errors), our HTTP/1.1 parser (`http1.ts`: request smuggling, header injection from a
+   repository URL, chunked bodies, `Content-Length` edge cases, response size limits), the relay protocol client
+   (`relay-socket.ts`).
+7. **In-browser git.** isomorphic-git and our sparse layer against a hostile server: pack and object parsing, sizes
+   and memory, ref names and paths, `.gitmodules`, `.gitattributes` and filters, LFS pointers, what a malicious
+   repository can make a push send (can it push other repositories' data or a token?).
+8. **Build, deploy and supply chain.** Reproducibility (`pnpm check:web-reproducible`, `pnpm verify:web`), the
+   committed WebAssembly (`check:wasm`), dependencies on the web origin (lockfile, install scripts, CDN use such as the
+   dictionaries from jsDelivr), the Docker images and nginx config, `pnpm ship:web` (never a test-only TLS root,
+   secrets only where needed), the workflows that deploy (D-47), and the privacy policy's description of the relay.
+
+## Questions for the outside review
+
+1. Can the relay be made to connect anywhere other than an allow-listed host's public address on port 443, or to carry
+   anything to a host other than the one the client named? Can it be used to amplify traffic or exhaust it cheaply?
+2. Does the relay, the hosting provider (Railway) or anything else of ours ever see plaintext, a token or a repository
+   path? What does the relay learn about users, and is the privacy policy right about it?
+3. Is the TLS client sound: rustls's configuration, the certificate checks, the time and randomness sources from the
+   browser, the glue around the state machine, close handling and truncation? Is there a downgrade path?
+4. Is our HTTP/1.1 client safe against a hostile server or a man in the middle that controls the relay (which still
+   cannot break TLS): parsing, smuggling, redirects across hosts, header injection, memory use?
+5. Can repository content run script on the app's origin, reach the token, or read another repository? Does the
+   sandbox origin hold?
+6. Can another origin, a browser extension aside, read or change what the app keeps in OPFS, IndexedDB or the service
+   worker's caches? Is the WebCrypto design for tokens worth its cost against an XSS?
+7. Can we, or someone who takes over our deploy, serve different code to some users without it being detectable with
+   `pnpm verify:web`? It compares every file of the build and the security headers of `/` with one fetch from one
+   place, so a server that answers some users differently is not caught. What would make that stronger (published
+   hashes, a transparency log, signed builds, pinned base images)?
+
+## How to run it
+
+- Source: <https://github.com/tillwolff/gitedit.md>, the release candidate's commit (named in its `/build.json`).
+  `pnpm install`, then `pnpm dev:webapp` (no CSP, no service worker) or `pnpm --filter @gitedit/web build && pnpm
+  --filter @gitedit/web preview` (the image's headers). `apps/web/README.md` has the commands; `pnpm e2e:webapp` runs
+  the browser suite against a local git host and relay with TEST-ONLY certificates (`apps/relay/test/fixtures/tls`).
+- The relay: `pnpm --filter @gitedit/relay build`, `docker build -t gitedit-relay apps/relay`, settings in
+  `apps/relay/README.md`. Its tests: `pnpm vitest run --project relay`; the live check against github.com and
+  badssl.com: `pnpm --filter @gitedit/relay spike:live`.
+- The TLS client: `packages/tls/README.md` (Rust 1.97.0, clang, wasm-bindgen-cli 0.2.130;
+  `pnpm --filter @gitedit/tls check:wasm` rebuilds and compares).
+- A deployed candidate can be checked with `pnpm verify:web <url>`.
+
+## What we need back
+
+A report with every finding (severity, affected code, reproduction, recommended fix), an answer to each question above,
+and a short statement we may publish on the website next to the relay's description. Findings are fixed in pull
+requests that reference the report; the maintainer decides on anything accepted as is, recorded here under "Results".
+
+## Results
+
+None yet. The internal review runs once F55 to F57 and F59 are done; its findings and fixes are listed here, then the
+outside review's.

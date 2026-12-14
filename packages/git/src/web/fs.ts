@@ -49,11 +49,28 @@ export interface IsoGitStat {
   isSymbolicLink(): boolean;
 }
 
-/** Node-style error codes, which isomorphic-git checks (`err.code === 'ENOENT'`). */
+/**
+ * Node-style error codes, which isomorphic-git checks (`err.code === 'ENOENT'`). An `EIO` names what went wrong (the
+ * file system's message and the browser's error name, such as `QuotaExceededError`), since it is all that reaches the
+ * person when isomorphic-git passes it on.
+ */
 function nodeError(code: 'ENOENT' | 'EEXIST' | 'ENOTDIR' | 'EISDIR' | 'ENOTEMPTY' | 'EINVAL' | 'EIO', path: string, cause?: unknown): Error {
-  const e = new Error(`${code}: ${path}`, cause === undefined ? undefined : { cause }) as Error & { code: string };
+  const e = new Error(code === 'EIO' ? `${code}: ${path}${why(cause)}` : `${code}: ${path}`, cause === undefined ? undefined : { cause }) as Error & {
+    code: string;
+  };
   e.code = code;
   return e;
+}
+
+/** ` (<message>: <browser error>)` for an error under an `EIO`, or nothing. */
+function why(cause: unknown): string {
+  if (cause instanceof GitEditError) {
+    const name = cause.details?.['cause'];
+    const inner = cause.cause instanceof Error && cause.cause.message !== '' ? `: ${cause.cause.message}` : '';
+    return ` (${cause.message}${typeof name === 'string' && name !== '' && !cause.message.includes(name) ? ` ${name}${inner}` : ''})`;
+  }
+  if (cause instanceof Error) return ` (${cause.name}: ${cause.message})`;
+  return '';
 }
 
 function rethrow(e: unknown, path: string): never {

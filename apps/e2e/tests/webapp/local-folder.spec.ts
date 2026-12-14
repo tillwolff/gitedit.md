@@ -1,8 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
- * The local folder mode (experimental, Chromium only; F59) in a real Chromium under the enforced CSP: Open local
+ * The local folder mode (experimental, Chromium only; F59) in a real Chromium under the enforced CSP (the Chromium
+ * project only, `webapp.config.ts`; `smoke.spec.ts` checks that other browsers do not offer it): Open local
  * folder… opens a folder in place, read-only. Playwright cannot answer the browser's folder picker (it cancels
  * `showDirectoryPicker` once it intercepts file choosers), so it is replaced by one that hands back a folder of the
  * origin's own storage: a repository downloaded first with Open repository, which is the same kind of
