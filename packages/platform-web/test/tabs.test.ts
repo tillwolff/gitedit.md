@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isTabMessage, openTabChannel, TAB_CHANNEL, type TabMessage } from '../src/channel';
 import { requestWriterLock, writerLockName, type LockManagerLike } from '../src/locks';
 import { ensurePersistentStorage } from '../src/storage';
@@ -31,13 +31,20 @@ describe('requestWriterLock (one writer per repository across tabs)', () => {
     await expect(requestWriterLock('r', { locks: null })).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 
-  it('uses the runtime’s Web Locks when none are given', async () => {
-    const real = (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
-    if (real) {
+  it('uses the runtime’s Web Locks when none are given, and is UNSUPPORTED when it has none', async () => {
+    try {
+      const locks = memoryLocks();
+      vi.stubGlobal('navigator', { locks });
       const lock = await requestWriterLock('default-locks');
       expect(lock?.name).toBe(writerLockName('default-locks'));
+      // The runtime's manager holds it: another request for it gets null.
+      expect(await requestWriterLock('default-locks', { locks })).toBeNull();
       lock?.release();
-    } else await expect(requestWriterLock('default-locks')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+      vi.stubGlobal('navigator', {});
+      await expect(requestWriterLock('default-locks')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
