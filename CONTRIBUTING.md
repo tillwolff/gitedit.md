@@ -90,11 +90,13 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/spell` | our own Hunspell-compatible spell engine (affixes, compounds, casing, suggestions, diacritic folding for English), tokenizer, pinned dictionary catalogue, fetch of the bundled en-US dictionary and the test set (D-33) | FR-CHECK-12..15, FR-EDIT-17 |
 | `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, 21, FR-LINK-03/04 |
 | `packages/ai` | AI core (D-34): the shared tool set and `runTool`, scope policy, agent loop with limits and compaction, provider request/stream formats, prompts | FR-AI-08, 10..12, 14, 15, 17..20, 23..26, 31..33, 38, 42, 43 |
+| `packages/tls` | git over HTTPS from the browser (D-60): the TLS client (rustls with ring in WebAssembly, `rust/`, committed build in `wasm/`), the relay protocol and its WebSocket client with flow control, an HTTP/1.1 client, isomorphic-git's `http` plugin and a `fetch` for sign-in | FR-REPO-03, NFR-07, NFR-08 |
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
 | `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services until the repo worker lands | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
+| `apps/relay` | the encrypted relay for the web app (D-60): WebSocket to TCP for allow-listed git hosts on public addresses, origin check, rate limits, caps, flow control, drain on deploy; logs and stores nothing; the live spike (`spike:live`) | NFR-07, NFR-08 |
 | `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
 
@@ -114,12 +116,15 @@ preview ──► render, text, platform                         (root entry DOM
 workspace ──► git (types), markdown, text, platform        (DOM-free, Node-free)
 git, search, md-bridge, markdown ──► text, platform        (DOM-free, Node-free)
 spell ──► platform                                         (DOM-free, Node-free)
+tls ──► platform                                           (DOM-free, Node-free; WebSocket and WebAssembly)
+apps/relay ──► tls (protocol), node:*, ws
 text, rpc ──► platform                                     platform ──► nothing
 platform-node ──► platform, text, node:*                   platform-electron ──► platform, rpc, git (types), electron
 ```
 
 - Only `ui`, `app`, `editor` and the `./dom`/`./codemirror` entries touch the DOM.
-- Only `platform-node`, `platform-electron` and `apps/desktop` touch `node:*` or `electron`.
+- Only `platform-node`, `platform-electron`, `apps/desktop` and `apps/relay` (a server) touch `node:*`; only the first
+  three touch `electron`.
 - Domain packages never import `react`, `@gitedit/app` or `@gitedit/ui`.
 - No import cycles (`import/no-cycle` is an error). `pnpm lint` enforces the import rules above.
 - Workers: domain work runs in the workspace worker (`workspace`, `search`, `git` calls), the markdown worker

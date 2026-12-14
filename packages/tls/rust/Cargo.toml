@@ -1,0 +1,28 @@
+[package]
+name = "gitedit-tls"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "GitEdit.md's TLS client for the browser: rustls with ring and the Mozilla root list, compiled to WebAssembly (D-60)."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1"
+# "web": UnixTime::now() through web-time on wasm32-unknown-unknown (rustls's std build needs it; the client still passes its own JsTime).
+rustls-pki-types = { version = "1", features = ["std", "web"] }
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+# ring takes its randomness from crypto.getRandomValues() on wasm32-unknown-unknown.
+ring = { version = "0.17", features = ["wasm32_unknown_unknown_js"] }
+getrandom = { version = "0.2", features = ["js"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"
