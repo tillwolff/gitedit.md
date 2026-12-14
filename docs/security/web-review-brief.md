@@ -132,5 +132,32 @@ requests that reference the report; the maintainer decides on anything accepted 
 
 ## Results
 
-None yet. The internal review runs once F55 to F57 and F59 are done; its findings and fixes are listed here, then the
-outside review's.
+The internal review runs in two parts; findings are listed here once their fixes are merged, then the outside
+review's.
+
+**Part 1 (2026-12-14, on `develop` at 6d25c10): areas 1, 2, 4, 5 and 6**, one reviewer each. Nothing critical. Fixed
+in the relay and the TLS client (F58):
+
+- The relay forwarded any ClientHello, so a client could open an allowed host and ask the same front end (a CDN that
+  serves many sites) for another site. The client's first TLS record must now be a ClientHello naming exactly the
+  opened host, with no encrypted ClientHello (`apps/relay/src/client-hello.ts`).
+- About 84 IPv4 addresses could fill all connection slots. Now: 12 open connections per address (was 24), a second
+  level per IPv4 /24 (IPv6 /48 already had one), and a 16-bit proof of work for every new connection while more than
+  half of the slots are in use. An unsolved challenge holds its slot for at most 10 s plus four times its average
+  solving time.
+- A client that went away while the relay was paused (the git host not reading) stayed connected until the idle
+  timeout; the relay now pings while paused and ends the connection when the client's socket closes.
+- `RELAY_PRIVATE_HOSTS` could resolve to loopback, link-local (cloud metadata) and multicast addresses; these stay
+  refused now (loopback only with `RELAY_PRIVATE_LOOPBACK=1`). Public hosts: IPv6 only in global unicast.
+- Behind a proxy, an unreadable `X-Forwarded-For` fell back to the proxy's address (one shared limit for everyone);
+  such connections are refused now, and entries with a port are read.
+- A request body over 1 MiB (a push of a larger pack) was one WebSocket message over the relay's limit. The client
+  now sends at most 64 KiB per frame and encrypts in 16 KiB slices; the relay's limit is 256 KiB.
+- Smaller items: drain listeners added once per pause, text frames counted towards the byte cap, acks above the
+  bytes in flight refused, names resolved as absolute (`host.`), a 30 s TLS handshake timeout, one read at a time and
+  reads after a local close cancelled, interim 1xx answers skipped, header values with control characters refused,
+  error bodies read and their connections closed, invalid redirects and URLs reported without echoing them.
+
+The other part-1 findings (service worker, storage in the browser, sign-in tokens) are listed here as their fixes
+merge. **Part 2** (areas 3, 7 and 8, and a pass over what changed since part 1) runs once F55, F56b, F57 and the demo
+are merged.

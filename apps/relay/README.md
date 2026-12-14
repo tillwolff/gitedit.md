@@ -11,8 +11,9 @@ and the relay").**
 
 | File | What it holds |
 | --- | --- |
-| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work, flow control window, denied client builds, draining `close(graceMs)` |
-| `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused; `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv6 clients by /48 |
+| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, the ClientHello check, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work and proof of work while busy, flow control window, denied client builds, draining `close(graceMs)` |
+| `src/client-hello.ts` | `checkClientHello()`: the client's first TLS record must be a ClientHello naming exactly the host it opened, without an encrypted ClientHello, so the relay cannot reach other sites behind the same front end (a CDN) |
+| `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused, IPv6 only in global unicast (2000::/3); `isPrivateHostAddress()`: what a private host may resolve to (never loopback, link-local or multicast); `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv4 /24 and IPv6 /48 |
 | `src/rate-limit.ts` | New connections per minute and per hour, open connections per key (`allows()` then `open()`, so both levels are checked before either counts); nothing persisted |
 | `src/config.ts` | Settings from environment variables (below) |
 | `src/main.ts` | Entry point: listens on `$PORT`, drains on SIGTERM (`RELAY_DRAIN_MS`, default 60 s) so a deploy does not cut off a push |
@@ -45,14 +46,16 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | --- | --- | --- |
 | `RELAY_ALLOWED_ORIGINS` | (required) | Page origins of the web app, comma-separated |
 | `RELAY_ALLOWED_HOSTS` | github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org | Git hosts the relay connects to (port 443). Setting it replaces the list |
-| `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server |
-| `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry. Only behind a proxy that sets or appends it |
-| `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 24 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64 |
-| `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT` | 8 times the above | The same per IPv6 /48 |
+| `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server. Loopback, link-local (cloud metadata) and multicast addresses stay refused. Keep such a relay inside your network |
+| `RELAY_PRIVATE_LOOPBACK` | off | `1`: private hosts may also resolve to loopback (the relay runs on the git server's own machine) |
+| `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry (with or without a port); connections without a readable one are refused. Only behind a proxy that sets or appends it |
+| `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 12 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64. Raise `RELAY_MAX_CONCURRENT` when many people share one address (an office behind one NAT) |
+| `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT` | 8 times the above | The same per IPv4 /24 and IPv6 /48 |
 | `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total. Sockets in total, also those still in their handshake, are capped at four times this plus `RELAY_MAX_REFUSING`; a socket that sends no complete handshake within 10 s is closed (checked every second). Exposed directly rather than behind a proxy, also cap connections per address in your firewall |
 | `RELAY_MAX_REFUSING` | 256 | Refused connections being told why at once; beyond it a bare HTTP 503 |
 | `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS` | 2 GiB, 30 min | Per connection, both directions together |
 | `RELAY_PROOF_OF_WORK_BITS` | off | 1 to 18: every connection first solves a SHA-256 puzzle of that many zero bits, against scripted abuse; tracks nobody. Each git request is a connection, so keep it low: 12 bits cost about 0.1 s per connection, 16 bits about 1 s (WebCrypto, measured in Node 22) |
+| `RELAY_BUSY_PROOF_OF_WORK_BITS` | 16 | 0 to 18: the proof of work every new connection solves while more than half of `RELAY_MAX_CONNECTIONS` are in use, so a flood costs its sender while others still get in; `0` turns it off |
 | `RELAY_DENIED_CLIENTS` | none | TLS client builds to refuse (prefixes of `build_id()`), after a TLS bug |
 | `RELAY_DRAIN_MS` | 60000 | How long open connections may finish after SIGTERM |
 | `PORT` | 8080 | Listening port |
@@ -87,8 +90,11 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
 - [x] Live spike results from the maintainer's PC (D-60)
 - [x] Dockerfile and Railway services in `.railway/railway.ts`, web deploys in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
 - [x] Optional proof of work before a connection against scripted abuse; a coarser second rate-limit level (IPv6 /48)
+- [x] Internal security review, part 1 (F58): ClientHello must name the opened host, IPv4 /24 level, proof of work while
+  busy, clients gone while paused noticed, `X-Forwarded-For` with ports, private hosts never reach loopback or
+  link-local, 256 KiB messages (the client sends at most 64 KiB frames), text frames counted, acks checked
 - [x] Refused connections cut after a second and capped; close-delimited bodies cut without close_notify tested
 - [ ] The first public deployment (owner's go-ahead, after the outside review)
-- [ ] Publish the image (GitHub Container Registry) so self-hosting needs no checkout
+- [x] Publish the image (GitHub Container Registry) so self-hosting needs no checkout (release.yml, F58; the owner makes the package public once)
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)
 - [ ] Outside security review before the public relay opens; tell GitHub about the relay

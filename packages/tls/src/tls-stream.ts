@@ -21,7 +21,17 @@ export interface TlsConnectOptions {
   /** Trust the Mozilla root list (default `true`; tests turn it off to trust only their own CA). */
   readonly mozillaRoots?: boolean;
   readonly signal?: AbortSignal;
+  /**
+   * How long the relay and the TLS handshake may take before the connection fails with `NETWORK` (`reason: 'timeout'`);
+   * default 30 s (F58 review: a relay that accepts and then sends nothing must not hang a git command for ever).
+   */
+  readonly handshakeTimeoutMs?: number;
 }
+
+/** {@link TlsConnectOptions.handshakeTimeoutMs}'s default. */
+export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 30_000;
+/** Plaintext handed to rustls at a time, so a large request body never sits in WebAssembly memory whole. */
+const WRITE_SLICE = 16 * 1024;
 
 export interface TlsInfo {
   readonly protocol: string | undefined;
@@ -39,10 +49,14 @@ const READ_HIGH_WATER = 4 * 1024 * 1024;
 
 function tlsError(error: unknown, host: string): GitEditError {
   const message = error instanceof Error ? error.message : String(error);
-  const certificate = /certificate|UnknownIssuer|NotValidForName|Expired|BadSignature|CertNotValid/i.test(message);
+  const certificate = /certificate|UnknownIssuer|NotValidForName|Expired|NotValidYet|BadSignature|CertNotValid/i.test(message);
+  // A certificate that is "expired" or "not valid yet" is most often this computer's clock.
+  const clock = /Expired|NotValidYet/i.test(message);
   return new GitEditError(
     'NETWORK',
-    certificate ? `The certificate of ${host} is not trusted, so GitEdit.md does not connect.` : `The secure connection to ${host} failed.`,
+    certificate
+      ? `The certificate of ${host} is not trusted, so GitEdit.md does not connect.${clock ? ' Check that this computer’s date and time are right.' : ''}`
+      : `The secure connection to ${host} failed.`,
     { retryable: false, details: { reason: certificate ? 'tls-certificate' : 'tls', host, tls: message } },
   );
 }
@@ -144,17 +158,27 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
   const handshakeDone = new Promise<void>((resolve, reject) => {
     handshake = { resolve, reject };
   });
+  const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const timer = setTimeout(
+    () => fail(new GitEditError('NETWORK', `${options.host} did not answer in time.`, { retryable: true, details: { reason: 'timeout', host: options.host } })),
+    timeoutMs,
+  );
   pump(); // ClientHello
   try {
     await handshakeDone;
   } catch (error) {
+    clearTimeout(timer);
     freed = true;
     client.free();
     transport.close();
     throw error;
   }
+  clearTimeout(timer);
   const info: TlsInfo = { protocol: client.protocol, cipherSuite: client.cipher_suite, keyExchange: client.key_exchange, alpn: client.alpn };
 
+  let reading = false;
+  /** Closed by us: a pending or later read is cancelled, never taken as the end of the data. */
+  let closedHere = false;
   const release = (): void => {
     if (freed) return;
     freed = true;
@@ -164,42 +188,65 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
   return {
     info,
     async write(bytes) {
-      if (failure !== undefined) throw failure;
-      if (eof || freed) throw new GitEditError('NETWORK', `${options.host} closed the connection.`, { details: { reason: 'tls' } });
-      client.write_plaintext(bytes);
-      const out = client.take_ciphertext();
-      if (out.length > 0) await transport.send(out);
+      // In slices, each encrypted and sent before the next: memory stays bounded for any body size (F58 review).
+      let at = 0;
+      do {
+        if (failure !== undefined) throw failure;
+        if (eof || freed) throw new GitEditError('NETWORK', `${options.host} closed the connection.`, { details: { reason: 'tls' } });
+        const to = Math.min(bytes.length, at + WRITE_SLICE);
+        client.write_plaintext(at === 0 && to === bytes.length ? bytes : bytes.subarray(at, to));
+        at = to;
+        const out = client.take_ciphertext();
+        if (out.length > 0) await transport.send(out);
+      } while (at < bytes.length);
     },
     async read() {
-      for (;;) {
-        const next = queue.shift();
-        if (next !== undefined) {
-          queued -= next.length;
-          flushAck();
-          return next;
-        }
-        if (failure !== undefined) throw failure;
-        if (eof) return null;
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-        });
+      // One reader at a time: a second one would never be woken.
+      if (reading) throw new GitEditError('INTERNAL', 'Another read of this connection is pending.');
+      reading = true;
+      try {
+        return await readNext();
+      } finally {
+        reading = false;
       }
     },
     close() {
-      if (freed) return;
-      if (!eof && failure === undefined) {
-        try {
-          client.close();
-          const out = client.take_ciphertext();
-          if (out.length > 0) void transport.send(out).catch(() => undefined);
-        } catch {
-          // closing anyway
-        }
-      }
-      eof = true;
-      release();
-      transport.close();
-      notify();
+      closeStream();
     },
   };
+
+  async function readNext(): Promise<Uint8Array | null> {
+    for (;;) {
+      const next = queue.shift();
+      if (next !== undefined) {
+        queued -= next.length;
+        flushAck();
+        return next;
+      }
+      if (failure !== undefined) throw failure;
+      if (closedHere) throw new GitEditError('CANCELLED', `The connection to ${options.host} was closed.`);
+      if (eof) return null;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+    }
+  }
+
+  function closeStream(): void {
+    if (freed) return;
+    if (!eof && failure === undefined) {
+      closedHere = true;
+      try {
+        client.close();
+        const out = client.take_ciphertext();
+        if (out.length > 0) void transport.send(out).catch(() => undefined);
+      } catch {
+        // closing anyway
+      }
+    }
+    eof = true;
+    release();
+    transport.close();
+    notify();
+  }
 }

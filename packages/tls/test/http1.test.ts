@@ -87,12 +87,18 @@ describe('parseResponseHead', () => {
     expect(head).toEqual({ status: 200, statusText: 'OK', headers: { 'content-type': 'text/plain', 'set-cookie': 'a, b' } });
   });
 
-  it.each(['HTTP/2 200 OK', 'HTTP/1.1 20 OK', 'garbage', 'HTTP/1.1 200 OK\r\n folded', 'HTTP/1.1 200 OK\r\nno colon', 'HTTP/1.1 200 OK\r\nbad name: x'])(
-    'rejects %j',
-    (text) => {
-      expect(() => parseResponseHead(text)).toThrow(/invalid HTTP response/);
-    },
-  );
+  it.each([
+    'HTTP/2 200 OK',
+    'HTTP/1.1 20 OK',
+    'garbage',
+    'HTTP/1.1 200 OK\r\n folded',
+    'HTTP/1.1 200 OK\r\nno colon',
+    'HTTP/1.1 200 OK\r\nbad name: x',
+    'HTTP/1.1 200 OK\r\nLocation: /a\nb',
+    'HTTP/1.1 200 OK\r\nX: a\0b',
+  ])('rejects %j', (text) => {
+    expect(() => parseResponseHead(text)).toThrow(/invalid HTTP response/);
+  });
 });
 
 describe('serializeRequest', () => {
@@ -106,6 +112,11 @@ describe('serializeRequest', () => {
     expect(dec.decode(bytes)).toBe(
       'POST /o/r.git/git-upload-pack?x=1 HTTP/1.1\r\nHost: github.com\r\nAccept: a\r\nContent-Length: 2\r\nConnection: close\r\n\r\nhi',
     );
+  });
+
+  it('sends a header once, whatever the case of its name (the last one wins)', () => {
+    const bytes = serializeRequest({ method: 'GET', url: new URL('https://a.test/'), headers: { 'User-Agent': 'one', 'user-agent': 'two' } });
+    expect(dec.decode(bytes)).toBe('GET / HTTP/1.1\r\nHost: a.test\r\nuser-agent: two\r\nConnection: close\r\n\r\n');
   });
 
   it('refuses header injection', () => {
@@ -152,6 +163,29 @@ describe('sendRequest', () => {
   it('refuses an oversized head', async () => {
     const stream = fakeStream(enc.encode(`HTTP/1.1 200 OK\r\nX: ${'a'.repeat(70_000)}`));
     await expect(sendRequest(stream, { method: 'GET', url: new URL('https://a.test/x') })).rejects.toThrow(/header too large/);
+  });
+
+  it('refuses a head that ends beyond the limit even when it arrives in one piece', async () => {
+    const stream = fakeStream(enc.encode(`HTTP/1.1 200 OK\r\nX: ${'a'.repeat(70_000)}\r\n\r\n`));
+    await expect(sendRequest(stream, { method: 'GET', url: new URL('https://a.test/x') })).rejects.toThrow(/header too large/);
+  });
+
+  it('skips interim answers (100 Continue, 103 Early Hints) and reads the real one', async () => {
+    const stream = fakeStream(
+      enc.encode('HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok'),
+      [10, 40, 60],
+    );
+    const response = await sendRequest(stream, { method: 'GET', url: new URL('https://a.test/x') });
+    expect(response.status).toBe(200);
+    expect(dec.decode(await readAll(response.body))).toBe('ok');
+  });
+
+  it('closes the connection when the body is given up unread (an error answer the caller throws on)', async () => {
+    const stream = fakeStream(enc.encode('HTTP/1.1 500 Oops\r\nContent-Length: 1000\r\n\r\npartial'));
+    const response = await sendRequest(stream, { method: 'GET', url: new URL('https://a.test/x') });
+    expect(stream.closed).toBe(false);
+    await response.body.return?.(undefined);
+    expect(stream.closed).toBe(true);
   });
 
   it('has no body for 204 and HEAD', async () => {
