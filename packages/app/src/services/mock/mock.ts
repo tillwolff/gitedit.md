@@ -820,6 +820,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
       protectedBranches: [...MOCK_GIT.protectedBranches],
       currentIsProtected: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
       identity: { ...identity },
+      // The web app counts the commits only in this browser (its "only in this browser" banner); the demo has no remote.
+      ...(options.web && !options.web.demo ? { unpushed: ahead } : {}),
       caps: { hooks: true, signing: { gpg: true, ssh: true, x509: false, providerVerified: false }, version: 'git 2.52.0 (system)' },
       syncing,
     });
@@ -3122,6 +3124,9 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
                 identity = { name: who.name.trim(), email: who.email.trim() };
                 refreshGit();
               }),
+            // An empty zip (the end-of-central-directory record only): the download, not its content, is what the mock shows.
+            exportCopy: () =>
+              call('git.exportCopy', () => ({ fileName: 'platform.zip', bytes: Uint8Array.from([0x50, 0x4b, 5, 6, ...Array.from({ length: 18 }, () => 0)]) })),
           }
         : {}),
       commit: (request) =>

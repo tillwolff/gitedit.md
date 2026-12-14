@@ -5,9 +5,10 @@
  * git change. The git host is `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory
  * stand-ins of `@gitedit/platform-web/testing`.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RelPath, WatchEvent } from '@gitedit/platform';
@@ -292,6 +293,43 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', (
     // Twice more, from the journal only.
     await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nAnd here.\n'));
     expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md', 'docs/guides/setup.md']);
+  });
+
+  it('counts the commits only in this browser, and downloads a copy git opens as it is (NFR-05)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const web = remote as unknown as Required<Pick<AppGitHostApi, 'gitUnpushed' | 'repoExportZip'>>;
+    expect(await web.gitUnpushed(repoId)).toBe(0);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('a\n'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    await remote.gitCommit(repoId, 'a', { message: 'A' });
+    await remote.gitCreateBranch(repoId, 'docs/b');
+    await remote.gitCheckout(repoId, 'b', 'docs/b', { localChanges: 'carry' });
+    await remote.fsWriteFile(repoId, rel('docs/b.md'), enc('b\n'));
+    await remote.gitStage(repoId, [rel('docs/b.md')]);
+    await remote.gitCommit(repoId, 'b', { message: 'B' });
+    // The new branch is on no remote: both commits are only here.
+    expect(await web.gitUnpushed(repoId)).toBe(2);
+
+    const { fileName, bytes } = await web.repoExportZip(repoId);
+    expect(fileName).toBe('p.zip');
+    const files = unzipSync(bytes);
+    expect(Object.keys(files)).toContain('p/docs/b.md');
+    const dir = mkdtempSync(join(tmpdir(), 'ge-web-zip-'));
+    temps.push(dir);
+    for (const [name, data] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), data);
+    }
+    const copy = join(dir, 'p');
+    expect(git(copy, ['log', '--format=%s', '-3'])).toBe('B\nA\nChange 1');
+    expect(git(copy, ['branch', '--show-current'])).toBe('docs/b');
+    expect(git(copy, ['status', '--porcelain'])).toBe('');
+
+    expect(await remote.gitPush(repoId, 'pub', { branch: 'docs/b', setUpstream: true })).toMatchObject({ outcome: 'created' });
+    expect(await web.gitUnpushed(repoId)).toBe(0);
   });
 
   it('lets one tab write; the other hears of its commits and is refused until it closes the repository', async () => {

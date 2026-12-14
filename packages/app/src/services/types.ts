@@ -1518,6 +1518,11 @@ export interface GitStateView {
    * sync with or publish to. Absent while not known yet.
    */
   readonly hasRemote?: boolean;
+  /**
+   * The web app only: commits of this branch that no remote has, which exist only in this browser's storage (NFR-05;
+   * the "only in this browser" banner). Absent elsewhere and until counted.
+   */
+  readonly unpushed?: number;
 }
 
 export type ChangeGroup = 'unstaged' | 'staged' | 'conflicted';
@@ -1831,6 +1836,11 @@ export interface GitService {
    * email without `@`, or `<`, `>` or a line break in either. Absent in the desktop app (set them in git there).
    */
   saveIdentity?(identity: { readonly name: string; readonly email: string }): Promise<void>;
+  /**
+   * The web app only: the open repository with its git history as a zip file, to keep a copy outside the browser's
+   * storage ("Download a copy"; git and the desktop app open it as it is).
+   */
+  exportCopy?(): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   /**
    * Commit (optionally "Commit & push"). Hooks stream into the task log. `NOTHING_TO_COMMIT`, `HOOK_FAILED`,
    * `SIGNING_FAILED`, `LOCKED`. Conflicted files with no operation in progress (edits a pull or a stash could not put

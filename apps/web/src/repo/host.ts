@@ -34,6 +34,7 @@ import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/c
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { decode } from '@gitedit/text';
+import { zipSync } from 'fflate';
 import { Cursors } from './cursors';
 import {
   cloneInto,
@@ -628,6 +629,28 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     for (const entry of repos.values()) void announce(entry, ['config'], true);
   }
 
+  /**
+   * The repository as a zip (`<name>/` with its files and `.git`), for "Download a copy" (NFR-05: the browser may clear
+   * its storage): git and the desktop app open it as it is. Packs and images are stored, everything else deflated.
+   */
+  async function exportZip(entry: RepoEntry): Promise<{ fileName: string; bytes: Uint8Array }> {
+    const folder = entry.location.root.slice(entry.location.root.lastIndexOf('/') + 1);
+    const last = folder.slice(folder.lastIndexOf('+') + 1);
+    let name = last;
+    try {
+      name = decodeURIComponent(last);
+    } catch {
+      // keep it as it is
+    }
+    name = name.replace(/\.git$/, '').replace(/[^\w.-]+/g, '-') || 'repository';
+    const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
+    for await (const p of entry.fs.walk('' as RelPath)) {
+      const stored = /\.(pack|idx|png|jpe?g|gif|webp|zip|pdf|mp4|webm)$/i.test(p);
+      files[`${name}/${p}`] = [await entry.fs.readFile(p), { level: stored ? 0 : 6 }];
+    }
+    return { fileName: `${name}.zip`, bytes: zipSync(files) };
+  }
+
   /** The name and email for commits when the repository's git config has none: the one saved in GitEdit, else the account's. */
   async function fallbackIdentity(): Promise<{ name: string; email: string } | null> {
     return (await savedIdentity()) ?? (await o.identity?.().catch(() => null)) ?? null;
@@ -918,6 +941,17 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         return { ...id, name: id.name ?? fallback?.name ?? null, email: id.email ?? fallback?.email ?? null };
       },
       gitSaveIdentity: async (identity) => saveIdentity(identity),
+      gitUnpushed: async (repoId) => {
+        const entry = getRepo(repoId, conn);
+        // Reads only: no writer lock, so a tab that only reads (another one writes) still counts.
+        return createWebRepoWriter({
+          fs: createIsoGitFs(entry.fs),
+          include: inWebCheckout,
+          status: async () => [],
+          maxPackBytes: WEB_MAX_PACK_BYTES,
+        }).unpushed();
+      },
+      repoExportZip: async (repoId) => exportZip(getRepo(repoId, conn)),
       // GitEdit is the only writer of an OPFS repository, and its pulls never stop halfway (no merge or rebase in progress).
       gitOperation: async (repoId) => (getRepo(repoId, conn), null),
       gitConflicts: async (repoId) => (getRepo(repoId, conn), []),

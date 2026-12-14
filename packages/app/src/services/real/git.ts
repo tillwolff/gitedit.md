@@ -723,6 +723,14 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
             await h.gitSaveIdentity({ name: identity.name, email: identity.email });
             await core.reloadIdentity();
           },
+          async exportCopy() {
+            const id = await ready();
+            const h = host();
+            if (!h.repoExportZip) throw new GitEditError('UNSUPPORTED', 'This app keeps the repository in a folder of its own.');
+            // What the open pages show is in the copy.
+            await ctx.flushWrites();
+            return h.repoExportZip(id);
+          },
         }
       : {}),
     commit(request) {

@@ -10,6 +10,7 @@ import { createMockServices, type MockAppServices } from '../src/services/mock';
 import type { ChangesView, WebShellService } from '../src/services/types';
 import { commands, installKeyboardShortcuts } from '../src/shell/commands';
 import { DemoBanner } from '../src/web/DemoBanner';
+import { UnpushedBanner } from '../src/web/UnpushedBanner';
 import { AI_PAGE_URL, DESKTOP_DOWNLOAD_URL, useAgentInviteStore } from '../src/web/invites';
 import { RELEASE_NOTES_URL, WebUpdatePrompt } from '../src/web/UpdatePrompt';
 
@@ -188,6 +189,50 @@ describe('Name and email for commits on the web (no git config to edit)', () => 
     expect(await screen.findByText('Set your name and email (user.name, user.email) in git before you commit.')).toBeTruthy();
     expect(screen.queryByRole('group', { name: 'Your name and email' })).toBeNull();
     expect(s.git.saveIdentity).toBeUndefined();
+  });
+});
+
+describe('Only in this browser (NFR-05: commits no remote has)', () => {
+  it('says how many commits are only here, and Later hides it until there are more', async () => {
+    mount(<UnpushedBanner />);
+    const banner = await screen.findByText(/2 commits on .+ are not on the remote yet/);
+    expect(banner.closest('[role="alert"]')?.textContent).toContain('Only in this browser.');
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Later' }));
+    await until(() => screen.queryByText(/not on the remote yet/) === null);
+  });
+
+  it('downloads a copy of the repository as a zip', async () => {
+    const created: Blob[] = [];
+    const urls = vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => (created.push(b as Blob), 'blob:copy'));
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clicks: { download: string; href: string }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ download: this.download, href: this.href });
+    });
+    try {
+      const s = createMockServices({ startWithRepository: true, latencyMs: 0, web: webShell() });
+      services = s;
+      render(
+        <ServicesProvider services={s}>
+          <UnpushedBanner />
+        </ServicesProvider>,
+      );
+      await userEvent.click(await screen.findByRole('button', { name: 'Download a copy' }));
+      await until(() => clicks.length === 1);
+      expect(clicks[0]).toEqual({ download: 'platform.zip', href: 'blob:copy' });
+      expect(created[0]?.type).toBe('application/zip');
+    } finally {
+      urls.mockRestore();
+      revoke.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  it('is not in the demo, which has nowhere to push', async () => {
+    mount(<UnpushedBanner />, webShell({ demo: true }));
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByText(/not on the remote yet/)).toBeNull();
   });
 });
 

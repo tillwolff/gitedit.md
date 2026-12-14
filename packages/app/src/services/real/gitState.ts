@@ -123,6 +123,8 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
   let syncCount = 0;
   /** The repository's remotes (`git remote`), `null` until read: none means nothing to sync with or publish to. */
   let remoteCount: number | null = null;
+  /** The web app: commits of this branch no remote has (`GitStateView.unpushed`); `null` until counted. */
+  let unpushed: number | null = null;
   let generation = 0;
   let mergeOwned: (kind: 'merge' | 'rebase') => boolean = () => false;
 
@@ -182,6 +184,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
       caps: { hooks: r.gitCaps.hooks, signing: r.gitCaps.signing, version: r.gitCaps.version },
       syncing: syncCount > 0,
       ...(remoteCount !== null ? { hasRemote: remoteCount > 0 } : {}),
+      ...(unpushed !== null ? { unpushed } : {}),
     };
     const prev = state.get();
     if (!prev || JSON.stringify(prev) !== JSON.stringify(view)) state.set(view);
@@ -206,6 +209,17 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
   };
 
   /** Remotes live in the repository's config: read on open and when it changes (`git remote add` in a terminal). */
+  /** The web app only (its repo worker counts them): what exists only in this browser. */
+  const loadUnpushed = async (): Promise<void> => {
+    const h = host();
+    if (ctx.deps.shell !== 'web' || !h.gitUnpushed) return;
+    const gen = generation;
+    const n = await h.gitUnpushed(repoId());
+    if (gen !== generation || n === unpushed) return;
+    unpushed = n;
+    rebuildState();
+  };
+
   const loadRemotes = async (): Promise<void> => {
     const gen = generation;
     const list = await host().gitRemotes(repoId());
@@ -538,6 +552,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     if (gen !== generation) return;
     snapshot = snap;
     rebuildState();
+    void loadUnpushed().catch(() => {});
     clearTimer();
     await new Promise<void>((resolve) => {
       waiters.push(resolve);
@@ -563,6 +578,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     keptForOpen = new Set();
     defaultBranch = 'main';
     remoteCount = null;
+    unpushed = null;
     remotesWithBranches = null;
     clearTimer();
     rebuildState();
@@ -584,6 +600,7 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     if (!r || e.repoId !== r.repoId) return;
     snapshot = e.change.snapshot;
     const kinds = new Set(e.change.kinds);
+    if (kinds.has('head') || kinds.has('refs') || kinds.has('fetch')) void loadUnpushed().catch(() => {});
     if (kinds.has('config')) {
       void loadIdentity().catch(() => {});
       void loadRemotes().catch(() => {});
