@@ -19,6 +19,7 @@
 #   7. Web (D-60): `pnpm ship:web` deploys the web app, its encrypted relay and its sandbox origin (services web, relay
 #      and web-sandbox) from the release commit, only while the repository variable WEB_DEPLOY is `true` (otherwise the job is skipped). After the publish
 #      job, so the two never apply .railway/railway.ts at the same time.
+#      Then the relay's image for self-hosting goes to GitHub's container registry (ghcr.io/<owner>/gitedit-relay, F58).
 #   Beside them, the Microsoft Store packages (D-53): built on Windows from the release commit and kept as a workflow
 #   artifact (no secrets; the release does not wait for them). Once the website is published, "Submit to the Microsoft
 #   Store" hands them to Partner Center as a new submission (scripts/store-submit.mjs), with the Entra application's
@@ -290,6 +291,47 @@ jobs:
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
         run: pnpm ship:web --channel production --any-branch --skip-checks
+
+  relay-image:
+    name: Publish the relay image
+    # For companies that run the relay themselves (D-60, apps/relay/README.md "Running your own relay"): the image of
+    # the relay just deployed, as ghcr.io/<owner>/gitedit-relay:<version> and :latest, linked to this repository. After
+    # the web job, so it is skipped with it while WEB_DEPLOY is off. GitHub creates the package as private the first
+    # time: make it public once in its package settings.
+    needs: [commit, web]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @gitedit/relay build
+      - name: Build and push
+        env:
+          VERSION: ${{ needs.commit.outputs.version }}
+          SHA: ${{ needs.commit.outputs.sha }}
+          OWNER: ${{ github.repository_owner }}
+          REPOSITORY: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${OWNER,,}/gitedit-relay"
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.licenses=AGPL-3.0-only" \
+            --label "org.opencontainers.image.description=GitEdit.md's encrypted relay for the web app (D-60)" \
+            -t "$image:$VERSION" -t "$image:latest" apps/relay
+          docker push "$image:$VERSION"
+          docker push "$image:latest"
+          docker logout ghcr.io
 
   tag:
     name: Tag and GitHub Release

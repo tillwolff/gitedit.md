@@ -34,6 +34,9 @@ export function osOf(nav: { readonly userAgent: string; readonly platform?: stri
   return 'other';
 }
 
+/** The in-browser git (`vite.config.ts` `define`: `isomorphic-git <version>`). */
+declare const __GITEDIT_GIT_ENGINE__: string;
+
 /**
  * The real services in a browser tab (the web plan's phase 2, D-60): the shared app's `composeRealServices` over the
  * tab's repo worker (`repo/`: OPFS, IndexedDB, git over the relay) as its host, and the web app's workers
@@ -71,7 +74,11 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     version: o.version,
     shell: 'web',
     web: o.web,
-    versions: [{ name: 'Browser', version: navigator.userAgent }],
+    // Help / About: the browser, and the git this app runs in it instead of a git program.
+    versions: [
+      { name: 'Browser', version: navigator.userAgent },
+      { name: 'Git', version: __GITEDIT_GIT_ENGINE__ },
+    ],
     dialogs: {
       // "Open local folder…" (Chromium only): the browser's folder picker.
       pickFolder: async () => (o.web.localFolders && localFoldersSupported() ? local.pick() : null),

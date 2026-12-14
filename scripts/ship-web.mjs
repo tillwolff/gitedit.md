@@ -24,8 +24,8 @@
 //   5. Sandbox origin: builds apps/web-sandbox with the web app's origins built in (GITEDIT_SANDBOX_APP_ORIGINS), stages
 //      dist/ with the Dockerfile and nginx.conf, deploys it. Smoke test: each page answers, framed only by the web app.
 //   6. Web app: builds apps/web with the relay's URL (VITE_RELAY_URL) and the sandbox origin (VITE_SANDBOX_ORIGIN),
-//      stages dist/ with the Dockerfile and nginx.conf, deploys it. Smoke test: the start page, /demo and the service
-//      worker answer, with the CSP (Trusted Types, the relay, the sandbox) and HSTS.
+//      stages dist/ with the Dockerfile and nginx.conf, deploys it. Smoke test: /build.json names the commit, the start
+//      page, /demo and the service worker answer, with the CSP (Trusted Types, the relay, the sandbox) and HSTS.
 
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -91,7 +91,12 @@ async function eventually(check) {
 }
 
 /** The start page (with its security headers), the demo and the service worker answer. */
-async function smokeTestWeb(origin, relayUrl, sandboxOrigin) {
+async function smokeTestWeb(origin, relayUrl, sandboxOrigin, commit) {
+  // The deployed build names the commit it was made from (F58: the app links its source, `pnpm verify:web` rebuilds it).
+  const info = await (await fetch(`${origin}/build.json`)).json().catch(() => null);
+  if (info?.app !== 'GitEdit.md' || info.commit !== commit)
+    fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit ?? 'none (uncommitted changes)'}.`);
+  console.log(`[ship:web] ${origin}/build.json: commit ${commit?.slice(0, 7) ?? 'none (uncommitted changes)'}`);
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
@@ -216,9 +221,19 @@ async function main() {
   step(`Web app (${services.web})`);
   // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic. Nor a
   // test GitHub: the sign-in and its tokens would go there (vite.config.ts refuses both in a channel build too).
-  const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: _testGitHub, ...webEnv } = env;
+  // Only the variables the build is made with (so `pnpm verify:web` can rebuild it from /build.json): no other VITE_
+  // variable of this machine, so neither of those. The commit only when the working tree is clean (--allow-dirty): no
+  // commit is the source of a build with changes.
+  const webEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('VITE_') && name !== 'GITEDIT_SOURCE_COMMIT'));
+  const sourceCommit = state.dirty ? null : state.commit;
   await pnpm(['--filter', '@gitedit/web', 'build'], {
-    env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_SANDBOX_ORIGIN: sandboxOrigin, VITE_CHANNEL: channel },
+    env: {
+      ...webEnv,
+      VITE_RELAY_URL: relayUrl,
+      VITE_SANDBOX_ORIGIN: sandboxOrigin,
+      VITE_CHANNEL: channel,
+      ...(sourceCommit ? { GITEDIT_SOURCE_COMMIT: sourceCommit } : {}),
+    },
   });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {
@@ -231,7 +246,7 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sandboxOrigin));
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sandboxOrigin, sourceCommit));
   console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl}, sandbox ${sandboxOrigin})`);
 }
 

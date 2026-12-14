@@ -5,7 +5,20 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createRelay, type RelayOptions } from '../../apps/relay/src/relay';
-import { checkRelay, cspSources, relayHandshake, SANDBOX_PAGES, sandboxProblems, WEB_SERVICES, webHeaderProblems } from '../lib/web-deploy.mjs';
+import { readFileSync } from 'node:fs';
+import {
+  checkRelay,
+  cspSources,
+  DEFAULT_RELAY_URL,
+  nginxSecurityHeaders,
+  relayHandshake,
+  SANDBOX_PAGES,
+  sandboxFrameSource,
+  sandboxProblems,
+  WEB_SERVICES,
+  webHeaderProblems,
+} from '../lib/web-deploy.mjs';
+import { NGINX_CONF_PATH, nginxSecurityHeaders as viteNginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../../apps/web/vite.config';
 
 /**
  * `pnpm ship:web`'s smoke tests (D-60, F54): run here against a local relay, so a deploy cannot pass with a relay that
@@ -155,5 +168,30 @@ describe('the sandbox smoke test', () => {
       '/healthz answered 200 "no" instead of "ok"',
       '/ answered 200 instead of 404',
     ]);
+  });
+});
+
+describe('verify:web reads the same security headers and default relay as the web app (F58)', () => {
+  it('matches apps/web/vite.config.ts', () => {
+    const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
+    const env = { RELAY_ORIGIN: 'wss://relay.example', SANDBOX_ORIGIN: 'https://web-sandbox.example' };
+    expect(nginxSecurityHeaders(conf, env)).toEqual(viteNginxSecurityHeaders(conf, env));
+    expect(nginxSecurityHeaders(conf, env).length).toBeGreaterThan(3);
+    expect(new Map(nginxSecurityHeaders(conf, env)).get('Content-Security-Policy')).toContain('; frame-src https://web-sandbox.example;');
+    expect(DEFAULT_RELAY_URL).toBe(PREVIEW_DEFAULT_RELAY_URL);
+  });
+
+  it("fills in the sandbox origin as the preview does ('none' for anything but an origin)", () => {
+    for (const value of [
+      undefined,
+      null,
+      '',
+      'https://web-sandbox.example',
+      'http://localhost:5321',
+      'https://x.example/',
+      'https://x.example; script-src *',
+      'x',
+    ])
+      expect(sandboxFrameSource(value)).toBe(previewSandboxOrigin(value ?? undefined));
   });
 });

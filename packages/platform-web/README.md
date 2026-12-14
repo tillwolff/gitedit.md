@@ -44,6 +44,7 @@ NFR-05 (atomic writes, recovery drafts), NFR-07 (tokens encrypted at rest), NFR-
 - [x] IndexedDB app data and drafts
 - [x] Web Locks writer lock, BroadcastChannel tab messages, persistent storage
 - [x] Encrypted secret store for sign-in tokens (`openSecretStore`, F56a)
+- [x] `checkOpfsKeepsFiles`: whether the browser keeps what the site saves (F58; Playwright's WebKit on Windows does not)
 - [x] In-memory stand-ins (`./testing`) and unit tests; the real APIs run in Chromium through the repo worker
 - [ ] Storage pressure: warn before the quota is reached (`estimate()`), and what to do when the browser evicted a repository
 - [x] Local folder mode (File System Access API, Chromium only): a `FileSystem` over a folder the user picked, the

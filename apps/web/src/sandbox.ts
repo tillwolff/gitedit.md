@@ -9,7 +9,7 @@
  * Without one (a build that names none, `pnpm dev:webapp`), Word and PowerPoint files show their simple views, diagrams
  * cannot be edited and Mermaid diagrams say that they cannot be shown.
  */
-export const SANDBOX_ORIGIN: string | null = sandboxOrigin(import.meta.env.VITE_SANDBOX_ORIGIN as string | undefined);
+export const SANDBOX_ORIGIN: string | null = sandboxOrigin(import.meta.env.VITE_SANDBOX_ORIGIN);
 
 /** `value` if it is an http(s) origin (`https://host[:port]`, nothing after it), otherwise `null`. */
 export function sandboxOrigin(value: string | undefined): string | null {

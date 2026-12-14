@@ -31,7 +31,9 @@ dependency: the plugin is structural.
 Only needed when `rust/` changes. Needs Rust (`rust/rust-toolchain.toml` pins 1.97.0 and the wasm32 target), clang
 (ring compiles a few C and assembly files for wasm32) and `cargo install wasm-bindgen-cli --version 0.2.130 --locked`.
 Then `pnpm --filter @gitedit/tls build:wasm` and commit `wasm/`. The build is byte-for-byte reproducible with the
-pinned toolchain.
+pinned toolchain on Linux (Ubuntu 24.04 and its clang 18, where the committed build is made; on Windows use WSL): it
+maps the cargo registry and the crate to fixed paths, so neither the builder's home folder nor the checkout's place
+ends up in the panic messages. The Tests workflow rebuilds it and compares (job "TLS WebAssembly matches its source").
 
 ## Requirements
 
@@ -49,4 +51,4 @@ reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
 - [ ] HTTP keep-alive (one TLS handshake per request today)
 - [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
 - [ ] Fuzz the HTTP/1.1 parser; an outside review of the TLS glue before the public relay opens
-- [ ] `check:wasm` in CI on a runner with Rust
+- [x] `check:wasm` in CI on a runner with Rust (Tests workflow, Ubuntu 24.04, F58)
