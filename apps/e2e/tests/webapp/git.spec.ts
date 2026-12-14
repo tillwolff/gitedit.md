@@ -182,14 +182,22 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
     await form.getByRole('button', { name: /^Commit all 1 file$/ }).click();
     await expect(form.getByTestId('commit-done')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' })).toBeVisible();
+    // The page says the commit is only in this browser, and a copy of the repository downloads.
+    await page.goto(at(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`));
+    await expect(page.getByText(`1 commit on ${branch} is not on the remote yet.`, { exact: false })).toBeVisible({ timeout: 15_000 });
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download a copy' }).click();
+    expect((await download).suggestedFilename()).toBe('handbook.zip');
   } finally {
     await appNetwork.setOffline(false);
   }
   expect(onServer('acme/handbook.git', ['for-each-ref', '--format=%(refname)', `refs/heads/${branch}`])).toBe('');
 
-  // Online again: Publish pushes the branch with the commit, and the git host has exactly it; main is as it was.
-  await page.getByRole('button', { name: 'This branch is not on the remote yet. Publish it now' }).click();
+  // Online again: Publish (in the banner) pushes the branch with the commit, and the git host has exactly it; main is
+  // as it was, and the banner goes.
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(page.getByRole('button', { name: '0 commits to push, 0 to pull. Sync now' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('not on the remote yet', { exact: false })).toHaveCount(0);
   expect(onServer('acme/handbook.git', ['rev-parse', 'main'])).toBe(before);
   expect(onServer('acme/handbook.git', ['log', '-1', '--format=%s|%an|%ae|%P', branch])).toBe(
     `Explain where to look after a deploy|Jonas Weber|jonas@example.com|${before}`,

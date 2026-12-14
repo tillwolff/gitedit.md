@@ -29,6 +29,11 @@ the shared app's real services.
   A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
   not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
   (WebLeftOut, `CurrentRepository.leftOut`).
+- **Safety net (NFR-05).** The browser may clear its storage (Safari after 7 days without a visit, or when the disk is
+  full), so the app asks for persistent storage on the first open, and pages show "Only in this browser." while the
+  branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
+  copy (`repoExportZip`: the repository with its `.git` as a zip, `fflate`; git and the desktop app open it as it is) and
+  Later (hidden until there are more commits).
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -164,7 +169,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
       Playwright gate: edit, commit offline, publish online)
 - [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
-- [ ] The unpushed-work banner and a zip export of a repository (NFR-05, IMPLEMENTATION 3.7)
+- [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
+      history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
 - [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)

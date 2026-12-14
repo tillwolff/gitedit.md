@@ -5,9 +5,10 @@
  * git change. The git host is `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory
  * stand-ins of `@gitedit/platform-web/testing`.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RelPath, WatchEvent } from '@gitedit/platform';
@@ -16,7 +17,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import { createRepoHost, WEB_IDENTITY_KEY, type RepoHost, type RepoHostOptions } from '../src/repo/host';
+import { createRepoHost, exportNameOf, WEB_IDENTITY_KEY, type RepoHost, type RepoHostOptions } from '../src/repo/host';
 import { createTestGitHost, git, type TestGitHost } from './git-server';
 
 const rel = (p: string) => p as RelPath;
@@ -293,6 +294,72 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     // Twice more, from the journal only.
     await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nAnd here.\n'));
     expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['README.md', 'docs/guides/setup.md']);
+  });
+
+  it('counts the commits only in this browser, and downloads a copy git opens as it is (NFR-05)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const web = remote as unknown as Required<Pick<AppGitHostApi, 'gitUnpushed' | 'repoExportZip'>>;
+    expect(await web.gitUnpushed(repoId)).toBe(0);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('a\n'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    await remote.gitCommit(repoId, 'a', { message: 'A' });
+    await remote.gitCreateBranch(repoId, 'docs/b');
+    await remote.gitCheckout(repoId, 'b', 'docs/b', { localChanges: 'carry' });
+    await remote.fsWriteFile(repoId, rel('docs/b.md'), enc('b\n'));
+    await remote.gitStage(repoId, [rel('docs/b.md')]);
+    await remote.gitCommit(repoId, 'b', { message: 'B' });
+    // The new branch is on no remote: both commits are only here.
+    expect(await web.gitUnpushed(repoId)).toBe(2);
+
+    const { fileName, bytes } = await web.repoExportZip(repoId);
+    expect(fileName).toBe('p.zip');
+    const files = unzipSync(bytes);
+    expect(Object.keys(files)).toContain('p/docs/b.md');
+    const dir = mkdtempSync(join(tmpdir(), 'ge-web-zip-'));
+    temps.push(dir);
+    // Folders as entries of their own (git needs `.git/refs` and `.git/objects` even when empty).
+    expect(Object.keys(files)).toContain('p/.git/refs/');
+    for (const [name, data] of Object.entries(files)) {
+      if (name.endsWith('/')) {
+        mkdirSync(join(dir, name), { recursive: true });
+        continue;
+      }
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), data);
+    }
+    const copy = join(dir, 'p');
+    expect(git(copy, ['log', '--format=%s', '-3'])).toBe('B\nA\nChange 1');
+    expect(git(copy, ['fsck', '--connectivity-only', '--no-dangling'])).toBe('');
+    expect(git(copy, ['branch', '--show-current'])).toBe('docs/b');
+    expect(git(copy, ['status', '--porcelain'])).toBe('');
+
+    expect(await remote.gitPush(repoId, 'pub', { branch: 'docs/b', setUpstream: true })).toMatchObject({ outcome: 'created' });
+    expect(await web.gitUnpushed(repoId)).toBe(0);
+
+    // A copy asked for while a commit runs waits for it: its branch names a commit that is in the copy.
+    await remote.fsWriteFile(repoId, rel('docs/c.md'), enc('c\n'));
+    await remote.gitStage(repoId, [rel('docs/c.md')]);
+    const [committed, during] = await Promise.all([remote.gitCommit(repoId, 'c', { message: 'C' }), web.repoExportZip(repoId)]);
+    const zipped = unzipSync(during.bytes);
+    const head = new TextDecoder().decode(zipped['p/.git/refs/heads/docs/b']).trim();
+    expect([committed.oid, git(copy, ['rev-parse', 'HEAD'])]).toContain(head);
+    expect(Object.keys(zipped)).toContain(`p/.git/objects/${head.slice(0, 2)}/${head.slice(2)}`);
+    // Cancelled: nothing is made.
+    const ac = new AbortController();
+    ac.abort();
+    await expect(web.repoExportZip(repoId, ac.signal)).rejects.toMatchObject({ code: 'CANCELLED' });
+  });
+
+  it('names the copy after the repository, never . or .. (which would unpack beside the folder)', () => {
+    expect(exportNameOf('/repos/github.com+acme+handbook')).toBe('handbook');
+    expect(exportNameOf('/repos/github.com+acme+my%20docs.git')).toBe('my-docs');
+    expect(exportNameOf('/repos/host+a+..')).toBe('repository');
+    expect(exportNameOf('/repos/host+a+.')).toBe('repository');
+    expect(exportNameOf('/repos/host+a+..hidden')).toBe('hidden');
+    expect(exportNameOf('/repos/host+a+%E0%A4')).toBe('E0-A4');
   });
 
   it('lets one tab write; the other hears of its commits and is refused until it closes the repository', async () => {

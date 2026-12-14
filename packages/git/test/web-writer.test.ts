@@ -318,6 +318,58 @@ describe('push', () => {
   });
 });
 
+describe('unpushed', () => {
+  // What git counts as only here: `git rev-list --count HEAD --not --remotes`.
+  const gitCount = (dir: string) => Number(git(dir, ['rev-list', '--count', 'HEAD', '--not', '--remotes']));
+  const commit = async (s: Awaited<ReturnType<typeof setup>>, text: string) => {
+    writeFiles(s.dir, { 'docs/guides/deploy.md': `${text}\n` });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    return s.writer.commit({ message: text });
+  };
+
+  it('counts the commits no remote-tracking branch has, as git does', async () => {
+    const s = await setup();
+    expect(await s.writer.unpushed()).toBe(0);
+    await commit(s, 'one');
+    await commit(s, 'two');
+    expect(await s.writer.unpushed()).toBe(2);
+    expect(gitCount(s.dir)).toBe(2);
+    // A branch without an upstream: its own commit and the two of main below it.
+    await s.writer.createBranch('docs/new');
+    await s.writer.checkout('docs/new', { localChanges: 'carry' });
+    await commit(s, 'three');
+    expect(await s.writer.unpushed()).toBe(3);
+    expect(gitCount(s.dir)).toBe(3);
+    // Published: only main's two are left, and they are on the remote too once main is pushed.
+    await s.writer.push({ setUpstream: true });
+    expect(await s.writer.unpushed()).toBe(0);
+    await s.writer.checkout('main', { localChanges: 'carry' });
+    expect(await s.writer.unpushed()).toBe(0);
+    expect(gitCount(s.dir)).toBe(0);
+  });
+
+  it('is 0 behind the remote, and when nothing was fetched to compare with', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    await s.writer.fetch();
+    expect(await s.writer.unpushed()).toBe(0);
+    expect(gitCount(s.dir)).toBe(0);
+    await commit(s, 'mine');
+    expect(await s.writer.unpushed()).toBe(1);
+    // A remote-tracking branch pruned away (the remote deleted it): the others still count.
+    git(s.dir, ['update-ref', 'refs/remotes/origin/gone', 'HEAD']);
+    expect(await s.writer.unpushed()).toBe(0);
+    git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/gone']);
+    expect(await s.writer.unpushed()).toBe(1);
+    // No remote-tracking branch at all: nothing to compare with, so nothing is counted (rather than all history).
+    git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/main']);
+    expect(await s.writer.unpushed()).toBe(0);
+  });
+});
+
 describe('branches', () => {
   it('switch files, keep uncommitted changes that do not overlap, refuse ones that do', async () => {
     const s = await setup();

@@ -115,6 +115,13 @@ export interface WebRepoWriter {
   pull(o: WebRemoteOp & { strategy: 'merge' | 'rebase' | 'ff-only'; override?: boolean }): Promise<PullResult>;
   push(o?: WebRemoteOp & { setUpstream?: boolean; branch?: string; forceWithLease?: boolean }): Promise<PushResult>;
   deleteRemoteBranch(trackingName: string, o?: Omit<WebRemoteOp, 'remote'>): Promise<DeleteRemoteBranchResult>;
+  /**
+   * How many commits of the current branch no remote has, as far as this repository knows (its remote-tracking
+   * branches): the work that exists only here (the web app's "only in this browser" banner, NFR-05).
+   */
+  unpushed(signal?: AbortSignal): Promise<number>;
+  /** Runs `fn` between this writer's writes (in its queue), so it reads the repository with no write halfway done. */
+  idle<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 interface Ident {
@@ -1018,6 +1025,19 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const outcome: PushResult['outcome'] = ref.status === 'up-to-date' ? 'up-to-date' : ref.old === ZERO_OID ? 'created' : 'pushed';
         return { remote, ref: dest, outcome, remoteMessages: r.remoteMessages };
       }),
+
+    unpushed: (signal) =>
+      write(async () => {
+        const h = await head();
+        if (!h.oid) return 0;
+        const tips: string[] = [];
+        for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
+        // Nothing fetched to compare with (no remote): not counted, rather than the whole history.
+        if (tips.length === 0) return 0;
+        return (await commitsBetween(store, [h.oid], tips, signal)).length;
+      }),
+
+    idle: (fn) => write(fn),
 
     deleteRemoteBranch: (trackingName, po = {}) =>
       write(async () => {

@@ -13,6 +13,7 @@ import { Breadcrumb } from '../../components/Breadcrumb';
 import { ReadLayout } from './read/ReadView';
 import { PlainDiagramsBanner } from '../../diagrams/PlainDiagramsBanner';
 import { DemoBanner } from '../../web/DemoBanner';
+import { UnpushedBanner } from '../../web/UnpushedBanner';
 import { plainDiagramRefs } from '../../diagrams/plainDiagrams';
 import { EditView } from './edit/EditView';
 import { SourceView } from './source/SourceView';
@@ -330,6 +331,8 @@ function PageContent({
   const notices: ReactNode[] = [];
   // The web app's demo repository (WebEditorDemo): above every other notice.
   if (services.app.web?.demo) notices.push(<DemoBanner key="demo" web={services.app.web} />);
+  // The web app: commits that exist only in this browser's storage (NFR-05).
+  else if (services.app.web) notices.push(<UnpushedBanner key="unpushed" />);
   // D-36: a write that failed (the text stays in the editor; the next change tries again).
   const writeError = writeFailure && !deletedOnDisk ? describeError(new GitEditError(writeFailure.code, writeFailure.message)) : null;
   if (writeError)

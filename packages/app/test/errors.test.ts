@@ -164,6 +164,7 @@ describe('describeError (T23)', () => {
       ['NOT_FOUND', 'remote-missing'],
       ['PATH_TOO_LONG', 'git-long-paths'],
       ['UNSUPPORTED', 'linked-repository'],
+      ['UNSUPPORTED', 'local-folder-export'],
       ['UNSUPPORTED', 'no-storage'],
     ];
     const errors = [

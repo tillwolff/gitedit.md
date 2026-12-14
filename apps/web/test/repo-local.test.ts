@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
 import type { RelPath, WatchEvent } from '@gitedit/platform';
 import {
   createOpfsFileSystem,
@@ -21,7 +22,6 @@ import {
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
-import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { LOCAL_GIT_CAPS, localFolderIdOf, localRootPath, localWatchIgnored, splitLocalEvents } from '../src/repo/local';
 import { git } from './git-server';
@@ -168,6 +168,10 @@ describe('opening a folder of the computer (read-only)', () => {
     // Nothing is written: not the files, not git.
     await expect(remote.fsWriteFile(opened.repoId, rel('docs/new.md'), enc('x'))).rejects.toMatchObject({ code: 'READ_ONLY' });
     await expect(remote.gitCommit(opened.repoId, 'task-1', { message: 'x' } as never)).rejects.toMatchObject({ code: 'READ_ONLY' });
+    // It is on the computer already: no "Only in this browser." banner and nothing to download (NFR-05).
+    const web = remote as unknown as Required<Pick<AppGitHostApi, 'gitUnpushed' | 'repoExportZip'>>;
+    expect(await web.gitUnpushed(opened.repoId)).toBe(0);
+    await expect(web.repoExportZip(opened.repoId)).rejects.toMatchObject({ code: 'UNSUPPORTED' });
   });
 
   it('a checkout Git for Windows made with core.autocrlf=true shows no changes, as in git (the plan: 320 against 20)', async () => {
