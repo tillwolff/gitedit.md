@@ -477,7 +477,7 @@ describe('merge', () => {
     expect(r.tree).toBe(expected.treeOid);
   });
 
-  it('gap: a file renamed on one side and edited on the other conflicts, where git merges it cleanly', async () => {
+  it("isomorphic-git's own merge conflicts on a file renamed on one side and edited on the other, where git merges it cleanly (ours does: web-merge.test.ts)", async () => {
     const dir = tempDir('gemerge-');
     git(dir, ['init', '-q', '-b', 'main']);
     const page = Array.from({ length: 30 }, (_, i) => `line ${i} of the guide`).join('\n') + '\n';

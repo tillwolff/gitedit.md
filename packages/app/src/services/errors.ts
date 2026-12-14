@@ -161,9 +161,9 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // Edits a pull or a stash could not put back cleanly, with no merge in progress: the message names the files that
     // still have both versions; they are sorted out in the page, not in the merge screen.
     overlap: { title: 'Sort out the overlapping changes first', severity: 'warning', actions: [A.changes, A.dismiss] },
-    // The web app refused a pull before changing anything (no merge in progress, nothing to open in the merge screen):
-    // the message names the files and the way on.
-    'web-conflict': { title: 'These changes cannot be combined in the browser yet', severity: 'warning', actions: [A.changes, A.dismiss] },
+    // The web app refused a pull that rebases before changing anything (it cannot stop a rebase halfway): the message
+    // names the files; merging instead stops at the conflicts for the merge screen.
+    'web-conflict': { title: "Your commits and the remote's overlap", severity: 'warning', actions: [A.mergeOnce, A.changes, A.dismiss] },
   },
   NOT_FOUND: {
     // The web app, offline: a file this switch or pull needs was never downloaded (the message says to connect).

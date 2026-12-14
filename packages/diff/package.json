@@ -7,7 +7,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./codemirror": "./src/codemirror.ts"
+    "./codemirror": "./src/codemirror.ts",
+    "./merge3": "./src/merge3.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
