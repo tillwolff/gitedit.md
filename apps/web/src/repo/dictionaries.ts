@@ -63,7 +63,8 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
 
   const entry = (lang: string): DictionaryInfo => {
     const info = catalogue.find((d) => d.lang === lang);
-    if (!info) throw new GitEditError('INVALID_ARGUMENT', `"${String(lang)}" is not a language of the dictionary catalogue.`, { details: { lang: String(lang) } });
+    if (!info)
+      throw new GitEditError('INVALID_ARGUMENT', `"${String(lang)}" is not a language of the dictionary catalogue.`, { details: { lang: String(lang) } });
     return info;
   };
 
@@ -262,7 +263,12 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
       const dir = await folder(info.lang, false);
       const [aff, dic] = dir ? await Promise.all([readFile(dir, 'index.aff'), readFile(dir, 'index.dic')]) : [null, null];
       if (!aff || !dic) throw missing('not installed');
-      if (aff.byteLength !== info.aff.bytes || dic.byteLength !== info.dic.bytes || (await sha256Hex(aff)) !== info.aff.sha256 || (await sha256Hex(dic)) !== info.dic.sha256)
+      if (
+        aff.byteLength !== info.aff.bytes ||
+        dic.byteLength !== info.dic.bytes ||
+        (await sha256Hex(aff)) !== info.aff.sha256 ||
+        (await sha256Hex(dic)) !== info.dic.sha256
+      )
         throw missing('damaged');
       return { aff, dic };
     },

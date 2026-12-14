@@ -1112,7 +1112,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (signal?.aborted) ac.abort();
     try {
       await fn(ac.signal, (p) => {
-        if (!conn.rpc.closed) conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
+        if (!conn.rpc.closed)
+          conn.rpc.emit('task-progress', { taskId, phase: p.phase, message: p.message, ...(p.fraction !== undefined ? { fraction: p.fraction } : {}) });
       });
     } finally {
       tasks.delete(taskId);

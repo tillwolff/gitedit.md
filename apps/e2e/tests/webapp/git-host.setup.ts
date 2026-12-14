@@ -128,9 +128,21 @@ function makeParityRepository(root: string): void {
   mkdirSync(join(work, 'docs', 'runbooks'), { recursive: true });
   git(work, ['init', '-q', '-b', 'main']);
   writeFileSync(join(work, 'docs', 'README.md'), '# Team handbook\n\n- [Local development](guides/local-development.md)\n- [Keys](runbooks/keys.md)\n');
-  const setup = ['# Local development', '', 'Install Node and pnpm, then run the install once.', '', '## Start', '', 'Run the dev server and open the app.', ''];
+  const setup = [
+    '# Local development',
+    '',
+    'Install Node and pnpm, then run the install once.',
+    '',
+    '## Start',
+    '',
+    'Run the dev server and open the app.',
+    '',
+  ];
   writeFileSync(join(work, 'docs', 'setup.md'), setup.join('\n'));
-  writeFileSync(join(work, 'docs', 'runbooks', 'keys.md'), '# Keys\n\nOnce a year, rotate the signing keys and tell the team.\n\nThis is a example of a sentence.\n');
+  writeFileSync(
+    join(work, 'docs', 'runbooks', 'keys.md'),
+    '# Keys\n\nOnce a year, rotate the signing keys and tell the team.\n\nThis is a example of a sentence.\n',
+  );
   git(work, ['add', '-A']);
   git(work, ['commit', '-q', '-m', 'Write the setup guide'], '2026-11-01T09:00:00Z');
   mkdirSync(join(work, 'docs', 'guides'), { recursive: true });

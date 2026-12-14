@@ -9,7 +9,11 @@ const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
 
 const AFF = enc('SET UTF-8\n');
 const DIC = enc('2\nHaus\nTür\n');
-const file = (name: string, bytes: Uint8Array) => ({ url: `https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/${name}`, bytes: bytes.byteLength, sha256: sha(bytes) });
+const file = (name: string, bytes: Uint8Array) => ({
+  url: `https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/${name}`,
+  bytes: bytes.byteLength,
+  sha256: sha(bytes),
+});
 const DE: DictionaryInfo = {
   lang: 'de-DE',
   name: 'German (Germany)',
@@ -83,10 +87,20 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
 
   it('installs nothing when a file does not match its pinned size or hash, or the CDN fails', async () => {
     const root = new MemDir();
-    const tampered = createWebDictionaries({ root, fetch: cdn({ bytes: (u) => (u.endsWith('.dic') ? enc('2\nHaus\nTuer\n') : AFF) }).fetch, locks: memoryLocks(), catalogue: [DE] });
+    const tampered = createWebDictionaries({
+      root,
+      fetch: cdn({ bytes: (u) => (u.endsWith('.dic') ? enc('2\nHaus\nTuer\n') : AFF) }).fetch,
+      locks: memoryLocks(),
+      catalogue: [DE],
+    });
     await expect(tampered.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/checksum/) });
     expect((await tampered.list())[0]!.installed).toBe(false);
-    const longer = createWebDictionaries({ root, fetch: cdn({ bytes: () => enc('much longer than the pinned file') }).fetch, locks: memoryLocks(), catalogue: [DE] });
+    const longer = createWebDictionaries({
+      root,
+      fetch: cdn({ bytes: () => enc('much longer than the pinned file') }).fetch,
+      locks: memoryLocks(),
+      catalogue: [DE],
+    });
     await expect(longer.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/size/) });
     const down = createWebDictionaries({ root, fetch: cdn({ status: 503 }).fetch, locks: memoryLocks(), catalogue: [DE] });
     await expect(down.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'NETWORK', retryable: true });

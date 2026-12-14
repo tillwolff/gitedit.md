@@ -15,8 +15,7 @@ import { GitEditError } from '@gitedit/platform';
  * - **Export as PDF** (`pdf: 'print'`): browsers write PDFs only from their print dialog, so the app opens it there and
  *   says to choose Save as PDF (`packages/app/src/export/actions.ts`).
  */
-export function createWebDocuments(o: { readonly document?: Document } = {}): DocumentOutputService {
-  const doc = o.document ?? document;
+export function createWebDocuments(): DocumentOutputService {
   const targets = new Map<string, ExportFileTarget>();
   let next = 0;
 
@@ -33,12 +32,12 @@ export function createWebDocuments(o: { readonly document?: Document } = {}): Do
       if (!known || !targets.delete(target.id)) throw new GitEditError('NOT_FOUND', 'Choose where to save the file again.');
       if (known.format !== 'html') throw new GitEditError('UNSUPPORTED', 'The browser saves PDFs from its print dialog.');
       const url = URL.createObjectURL(new Blob([exported.html], { type: 'text/html;charset=utf-8' }));
-      const a = doc.createElement('a');
+      const a = document.createElement('a');
       a.href = url;
       a.download = known.name;
       a.rel = 'noopener';
       a.hidden = true;
-      doc.body.append(a);
+      document.body.append(a);
       try {
         a.click();
       } finally {
@@ -49,7 +48,7 @@ export function createWebDocuments(o: { readonly document?: Document } = {}): Do
     },
     async print(exported, opts) {
       if (opts?.signal?.aborted) throw new GitEditError('CANCELLED', 'Printing was cancelled.');
-      const frame = doc.createElement('iframe');
+      const frame = document.createElement('iframe');
       frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
       frame.setAttribute('aria-hidden', 'true');
       frame.tabIndex = -1;
@@ -70,7 +69,7 @@ export function createWebDocuments(o: { readonly document?: Document } = {}): Do
             { once: true },
           );
           frame.srcdoc = trustedHtml(exported.html);
-          doc.body.append(frame);
+          document.body.append(frame);
         });
         const win = frame.contentWindow;
         if (!win) throw new GitEditError('UNSUPPORTED', 'This browser cannot print from here.');

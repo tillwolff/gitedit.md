@@ -165,7 +165,10 @@ describe('createWebRepoReader against the CLI engine', () => {
     // A move staged but not committed: followed from the name it has at HEAD.
     git(dir, ['mv', page, 'docs/guides/deploying.md']);
     try {
-      const staged = (await collect(cli.log({ rev: 'HEAD', paths: ['docs/guides/deploying.md' as RelPath], follow: true }))).map((c) => [c.oid, c.pathAtCommit]);
+      const staged = (await collect(cli.log({ rev: 'HEAD', paths: ['docs/guides/deploying.md' as RelPath], follow: true }))).map((c) => [
+        c.oid,
+        c.pathAtCommit,
+      ]);
       expect(staged.length).toBe(expected.length);
       expect(
         (await web.log({ rev: 'HEAD', paths: ['docs/guides/deploying.md' as RelPath], follow: true, limit: 100 })).items.map((c) => [c.oid, c.pathAtCommit]),

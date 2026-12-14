@@ -279,7 +279,9 @@ describe('Settings on the web', () => {
 
   it('Spelling: downloads the other languages as the desktop app does (F57)', async () => {
     mount(<SettingsScreen section="spelling" dialog="add-language" />);
-    expect(await screen.findByText('A dictionary is downloaded once per language, then spelling works offline.', { selector: '.ge-settings-row__note' })).toBeTruthy();
+    expect(
+      await screen.findByText('A dictionary is downloaded once per language, then spelling works offline.', { selector: '.ge-settings-row__note' }),
+    ).toBeTruthy();
     const dialog = screen.getByRole('dialog', { name: 'Add a spelling language' });
     const german = within(dialog).getByText('German (Germany)', { selector: '.ge-settings-langs__name' }).closest('li')!;
     expect(within(german).getByRole('button', { name: 'Download' })).toBeTruthy();

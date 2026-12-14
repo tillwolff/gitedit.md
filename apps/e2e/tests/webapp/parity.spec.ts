@@ -33,8 +33,8 @@ async function pageMenu(page: Page, item: string): Promise<void> {
  */
 async function stubPrintDialogs(page: Page): Promise<() => Promise<{ title: string; text: string }[]>> {
   await page.evaluate(() => {
-    const w = window as unknown as { __printed: { title: string; text: string }[] };
-    w.__printed = [];
+    const w = window as unknown as { gePrinted: { title: string; text: string }[] };
+    w.gePrinted = [];
     new MutationObserver((records) => {
       for (const r of records)
         for (const n of r.addedNodes)
@@ -43,7 +43,7 @@ async function stubPrintDialogs(page: Page): Promise<() => Promise<{ title: stri
             const stub = () => {
               const win = frame.contentWindow!;
               win.print = () => {
-                w.__printed.push({ title: frame.contentDocument!.title, text: frame.contentDocument!.body.textContent ?? '' });
+                w.gePrinted.push({ title: frame.contentDocument!.title, text: frame.contentDocument!.body.textContent ?? '' });
                 win.dispatchEvent(new Event('afterprint'));
               };
             };
@@ -52,7 +52,7 @@ async function stubPrintDialogs(page: Page): Promise<() => Promise<{ title: stri
           }
     }).observe(document.body, { childList: true });
   });
-  return () => page.evaluate(() => (window as unknown as { __printed: { title: string; text: string }[] }).__printed);
+  return () => page.evaluate(() => (window as unknown as { gePrinted: { title: string; text: string }[] }).gePrinted);
 }
 
 test('searches, follows a page across its rename, prints and exports in the browser (F57)', async ({ page }) => {

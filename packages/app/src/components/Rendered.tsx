@@ -249,8 +249,8 @@ export function Rendered(props: RenderedProps) {
   useEffect(() => {
     const el = ref.current;
     if (!el || !viewDiagrams) return;
-    const diagramAt = (target: EventTarget | null) => {
-      const img = (target as Element | null)?.closest?.('img[data-asset-path]');
+    const diagramAt = (at: EventTarget | null) => {
+      const img = (at as Element | null)?.closest?.('img[data-asset-path]');
       const p = img instanceof HTMLElement ? img.dataset['assetPath'] : undefined;
       return p && isDiagramAsset(p) && !(rev !== null && isPlainDiagramPath(p)) ? p : null;
     };

@@ -106,9 +106,7 @@ export function AddLanguageDialog({ onClose }: { readonly onClose: () => void })
         start={
           <span className="ge-settings-dialog__note">
             <Icon name="info" size={15} strokeWidth={1.9} />
-            <span>
-              Dictionaries are downloaded once from a pinned list and checked before use. Spelling then works offline.
-            </span>
+            <span>Dictionaries are downloaded once from a pinned list and checked before use. Spelling then works offline.</span>
           </span>
         }
       >
