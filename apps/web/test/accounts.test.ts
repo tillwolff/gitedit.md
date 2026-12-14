@@ -5,9 +5,9 @@
  */
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AccountStatus } from '@gitedit/platform';
+import { GitEditError, type AccountStatus } from '@gitedit/platform';
 import { defaultSleep, gitHubAppConfig, type GitHubFetch } from '@gitedit/git/hosts';
-import { openSecretStore, openTabChannel, type BroadcastChannelLike } from '@gitedit/platform-web';
+import { openSecretStore, openTabChannel, type BroadcastChannelLike, type SecretStore } from '@gitedit/platform-web';
 import { memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createWebAccounts, type WebAccounts } from '../src/repo/accounts';
 
@@ -112,12 +112,26 @@ function world() {
   const idb = new IDBFactory();
   const locks = memoryLocks();
   const broadcast: (name: string) => BroadcastChannelLike = memoryBroadcast();
-  /** A tab's repo worker: its own accounts over the shared browser storage. */
-  async function tab() {
-    const secrets = await openSecretStore({ indexedDB: idb });
+  /**
+   * A tab's repo worker: its own accounts over the shared browser storage. `deaf`: it does not hear the other tabs yet
+   * (their message is still on its way); `failReads`: its first reads of the store fail.
+   */
+  async function tab(opts: { deaf?: boolean; failReads?: number } = {}) {
+    const store = await openSecretStore({ indexedDB: idb });
+    let failReads = opts.failReads ?? 0;
+    const secrets: SecretStore = {
+      ...store,
+      get: async (name) => {
+        if (failReads > 0) {
+          failReads--;
+          throw new GitEditError('IO_ERROR', 'The store could not be read.');
+        }
+        return store.get(name);
+      },
+    };
     const accounts = createWebAccounts({
       secrets,
-      tabs: openTabChannel(broadcast),
+      ...(opts.deaf ? {} : { tabs: openTabChannel(broadcast) }),
       locks,
       relayFetch: async () => hosts.fetch,
       apiFetch: hosts.fetch,
@@ -310,6 +324,64 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     await other.api.signOut('gitlab');
     await until(() => t.changes.at(-1)?.provider === 'gitlab' && t.changes.at(-1)?.state === 'signed-out');
     expect(await t.accounts.auth('https://gitlab.com/acme/docs.git')).toBeNull();
+  });
+
+  it('a renewal in a tab that has not heard of a sign-out yet does not undo it (review)', async () => {
+    const w = world();
+    const a = await w.tab({ deaf: true });
+    const run = a.api.signIn('github', { method: 'device' });
+    await until(showsCode(a.changes));
+    await a.api.setStaySignedIn(true);
+    await run;
+    const b = await w.tab();
+    expect(await b.api.status('github')).toMatchObject({ state: 'signed-in' });
+    await b.api.signOut('github');
+    expect(await w.stored()).toBeNull();
+    const renewals = () => w.hosts.state.calls.filter((c) => c === 'POST github.com/login/oauth/access_token').length;
+    const before = renewals();
+    await w.timers.advance(8 * HOUR - 5 * 60_000);
+    await until(() => a.changes.at(-1)?.state === 'signed-out');
+    expect(renewals()).toBe(before);
+    expect(await w.stored()).toBeNull();
+    expect(await a.accounts.auth('https://github.com/acme/private.git')).toBeNull();
+  });
+
+  it('a renewal adopts a new sign-in made in another tab instead of renewing the old one (review)', async () => {
+    const w = world();
+    const a = await w.tab({ deaf: true });
+    const run = a.api.signIn('github', { method: 'device' });
+    await until(showsCode(a.changes));
+    await a.api.setStaySignedIn(true);
+    await run;
+    const b = await w.tab();
+    await b.api.signIn('github', { method: 'pat', token: 'github_pat_good' });
+    await w.timers.advance(8 * HOUR - 5 * 60_000);
+    await until(() => (a.changes.at(-1) as { method?: string } | undefined)?.method === 'pat');
+    expect(await w.stored()).toMatchObject({ method: 'pat', tokens: { accessToken: 'github_pat_good' } });
+    expect(await a.accounts.auth('https://github.com/x/y')).toEqual(basic('maria-keller', 'github_pat_good'));
+  });
+
+  it('a sign-in that ends in one tab does not remove a newer sign-in from another tab (review)', async () => {
+    const w = world();
+    const a = await w.tab({ deaf: true });
+    await a.api.signIn('github', { method: 'device' });
+    await w.timers.advance(HOUR);
+    const b = await w.tab();
+    w.hosts.state.pendingPolls = 1;
+    await b.api.signIn('github', { method: 'device' });
+    expect((await w.stored())?.tokens['accessToken']).toBe('ghu_access2');
+    await w.timers.advance(7 * HOUR);
+    expect(a.changes.at(-1)).toEqual({ provider: 'github', state: 'signed-out' });
+    expect((await w.stored())?.tokens['accessToken']).toBe('ghu_access2');
+    expect(await (await w.tab()).api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
+  });
+
+  it('reads the sign-ins again when the first read failed (review)', async () => {
+    const w = world();
+    await (await w.tab()).api.signIn('github', { method: 'pat', token: 'github_pat_good' });
+    const t = await w.tab({ failReads: 1 });
+    expect(await t.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await t.api.status('github')).toMatchObject({ state: 'signed-in', method: 'pat' });
   });
 
   it('a GitHub sign-in in one tab reaches the others', async () => {

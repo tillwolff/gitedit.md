@@ -121,7 +121,15 @@ export async function startGitServer(
         req.on('data', (c: Buffer) => (body += c.toString('utf8')));
         req.on('end', () => {
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ method: req.method, body, ua: req.headers['user-agent'], auth: req.headers.authorization ?? null }));
+          res.end(
+            JSON.stringify({
+              method: req.method,
+              body,
+              ua: req.headers['user-agent'],
+              auth: req.headers.authorization ?? null,
+              privateToken: req.headers['private-token'] ?? null,
+            }),
+          );
         });
         return;
       }

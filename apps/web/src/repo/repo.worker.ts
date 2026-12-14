@@ -51,6 +51,8 @@ const apiFetch: GitHubFetch = (url, init) =>
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     cache: 'no-store',
+    // The profile check never redirects; a redirect is refused rather than followed with the token.
+    redirect: 'error',
   });
 
 const tabs = openTabChannel();

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
-import { NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL } from '../vite.config';
+import { assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL } from '../vite.config';
 import { DEFAULT_RELAY_URL } from '../src/repo/relay-url';
 
 const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
@@ -62,5 +62,17 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(conf).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;/);
     expect(conf).toMatch(/location \^~ \/repo-asset\/ \{\s*return 404;/);
     expect(conf).toMatch(/location \/ \{\s*try_files \$uri \/index\.html;/);
+  });
+});
+
+describe('a channel build (pnpm ship:web)', () => {
+  it('refuses the test-only TLS roots and the test GitHub, which would get the sign-ins', () => {
+    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'beta', VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: 'https://valid.test:1' })).toThrow(
+      /VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN must not be set in a beta build/,
+    );
+    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production', VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: 'PEM' })).toThrow(/TLS_ROOTS/);
+    expect(() => assertNoTestOnlyEnv({ VITE_CHANNEL: 'production' })).not.toThrow();
+    // The Playwright suite's build has no channel.
+    expect(() => assertNoTestOnlyEnv({ VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: 'https://valid.test:1' })).not.toThrow();
   });
 });

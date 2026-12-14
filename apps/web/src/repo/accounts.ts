@@ -269,10 +269,13 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   /** Reads every stored account (once at start; again when another tab changed one). */
   let loaded: Promise<void> | null = null;
   const load = (): Promise<void> => {
-    loaded ??= reload();
+    // A first read that failed (storage trouble) is tried again on the next call.
+    loaded ??= reload().then((ok) => {
+      if (!ok) loaded = null;
+    });
     return loaded;
   };
-  async function reload(report = false): Promise<void> {
+  async function reload(report = false): Promise<boolean> {
     try {
       const before = { github: JSON.stringify(githubView()), hosts: OTHER_HOSTS.map((h) => JSON.stringify(hostView(h))) };
       github = await readGitHub();
@@ -289,8 +292,10 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
           if (JSON.stringify(hostView(h)) !== before.hosts[i]) emit(hostView(h));
         });
       }
+      return true;
     } catch (err) {
       o.log?.('the sign-ins could not be read', err);
+      return false;
     }
   }
   const offTabs = o.tabs?.subscribe((m) => {
@@ -305,9 +310,13 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     if (!a || a.method !== 'device' || a.tokens.expiresAt === undefined || a.tokens.expiresAt > now()) return false;
     if (a.stay && a.tokens.refreshToken) return false;
     github = null;
+    stopTimer();
+    // Only the expired record: another tab may have signed in again since this one last read it.
     void serial(async () => {
-      if (github === null) await o.secrets.delete(secretName('github')).catch(() => {});
-    });
+      if (github !== null) return;
+      const stored = await readGitHub();
+      if (stored?.tokens.accessToken === a.tokens.accessToken) await o.secrets.delete(secretName('github'));
+    }).catch((err: unknown) => o.log?.('the expired GitHub sign-in could not be removed', err));
     return true;
   }
 
@@ -356,15 +365,11 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       if (!a?.tokens.refreshToken || disposed) return;
       try {
         await withRefreshLock(async () => {
-          // Another tab may have renewed it meanwhile: GitHub's refresh tokens work once, so use what it stored.
+          // Another tab may have changed the sign-in meanwhile: renewed it (GitHub's refresh tokens work once), signed
+          // out or signed in again. Then what it stored is the sign-in, and renewing ours would undo its change.
           const stored = await readGitHub();
           if (github !== a || disposed) return;
-          if (
-            stored &&
-            stored.tokens.refreshToken &&
-            stored.tokens.refreshToken !== a.tokens.refreshToken &&
-            (stored.tokens.expiresAt ?? 0) > (a.tokens.expiresAt ?? 0)
-          ) {
+          if (stored?.tokens.accessToken !== a.tokens.accessToken) {
             github = stored;
             schedule();
             emit(githubView());

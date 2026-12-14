@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type UserConfig } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import { precacheList } from './precache';
@@ -164,7 +164,17 @@ const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?
 /** The app's version: the desktop app's (`apps/desktop/package.json`), as both ship from one release (D-29). */
 const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
 
-export default defineConfig(({ command }) => ({
+/** Variables only the Playwright suite sets: never in a channel's build (`VITE_CHANNEL`, `pnpm ship:web`), also not from an `.env` file. */
+const TEST_ONLY_ENV = ['VITE_GITEDIT_TEST_ONLY_TLS_ROOTS', 'VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN'];
+
+/** Throws when a channel build would carry a test-only variable (a test CA, a fake GitHub that would get the sign-ins). */
+export function assertNoTestOnlyEnv(env: Readonly<Record<string, string | undefined>>): void {
+  if (!env['VITE_CHANNEL']) return;
+  const set = TEST_ONLY_ENV.filter((name) => env[name]);
+  if (set.length > 0) throw new Error(`[web] ${set.join(' and ')} must not be set in a ${env['VITE_CHANNEL']} build: unset ${set.length > 1 ? 'them' : 'it'}.`);
+}
+
+const config = (command: 'build' | 'serve'): UserConfig => ({
   resolve: command === 'serve' ? { alias: domFreeAliases() } : {},
   define: { __GITEDIT_APP_VERSION__: JSON.stringify(APP_VERSION) },
   plugins: [react(), babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }), previewLikeNginxPlugin(), serviceWorkerPlugin()],
@@ -182,4 +192,9 @@ export default defineConfig(({ command }) => ({
       output: { entryFileNames: (chunk) => (chunk.name === 'sw' ? 'sw.js' : 'assets/[name]-[hash].js') },
     },
   },
-}));
+});
+
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build') assertNoTestOnlyEnv(loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_'));
+  return config(command);
+});
