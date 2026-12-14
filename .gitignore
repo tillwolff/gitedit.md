@@ -141,6 +141,8 @@ vite.config.ts.timestamp-*
 # GitEdit.md build and test outputs
 .turbo/
 dist-web/
+# The web app's demo repository, made at build time from tools/fixture-repo (apps/web/demo-repo.ts)
+apps/web/.demo/
 release/
 test-results/
 playwright-report/
