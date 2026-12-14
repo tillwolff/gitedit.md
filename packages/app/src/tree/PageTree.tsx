@@ -56,6 +56,8 @@ import './tree.css';
  *   Navigating to a page hidden in a collapsed folder reveals it (`workspace.reveal`) and scrolls it into view.
  *   Clicking a row opens it and expands it; clicking the row of the page already on screen collapses it instead.
  * - Drops plan a `move` (into a folder) or a `reorder` (same folder); the WorkspaceEdit flow previews and applies.
+ * - A read-only repository (the web app's, D-60) has no write actions: rows cannot be dragged or renamed, the rows'
+ *   "+" and the keys for new page, child page, duplicate and delete do nothing.
  *
  * `'use no memo'`: headless-tree and TanStack Virtual are mutable instances whose methods read fresh state; the
  * React Compiler would cache their results by instance identity. Memoization here is explicit instead.
@@ -66,7 +68,7 @@ export function PageTree({ filter }: { readonly filter: string }) {
   const treeState = useObservable(services.workspace.treeState);
   const repo = useObservable(services.repositories.current);
   if (!snapshot) return <div className="ge-page-tree__scroll" aria-busy="true" />;
-  return <PageTreeView snapshot={snapshot} treeState={treeState} filter={filter} repoKey={repo?.id ?? ''} />;
+  return <PageTreeView snapshot={snapshot} treeState={treeState} filter={filter} repoKey={repo?.id ?? ''} readOnly={(repo?.readOnlyReason ?? null) !== null} />;
 }
 
 const ROW_HEIGHT = 30;
@@ -92,11 +94,14 @@ function PageTreeView({
   treeState,
   filter,
   repoKey,
+  readOnly,
 }: {
   readonly snapshot: TreeSnapshot;
   readonly treeState: TreeUiState;
   readonly filter: string;
   readonly repoKey: string;
+  /** The repository cannot be changed here (`CurrentRepository.readOnlyReason`). */
+  readonly readOnly: boolean;
 }) {
   'use no memo';
   const services = useServices();
@@ -179,6 +184,8 @@ function PageTreeView({
     openTreeMenu({ nodeId: id, x: (r?.left ?? 0) + 24, y: r?.bottom ?? 0 });
   };
   const notBusy = (t: TreeInstance<TreeNode>) => !t.isRenamingItem() && !t.getState().dnd;
+  // The keys that change the repository (new page, child page, duplicate, delete) do nothing in a read-only one.
+  const mayWrite = (t: TreeInstance<TreeNode>) => !readOnly && notBusy(t);
   const focusedNode = (t: TreeInstance<TreeNode>) => {
     const id = t.getFocusedItem()?.getId();
     return id && id !== TREE_ROOT_ID ? nodeOf(id) : undefined;
@@ -195,9 +202,9 @@ function PageTreeView({
       getChildren: (id) => [...model.childrenOf(id)],
     },
     indent: 16,
-    canReorder: !model.filtering,
+    canReorder: !model.filtering && !readOnly,
     reorderAreaPercentage: 0.3,
-    canDrag: (items) => items.length === 1 && canDragNode(model, items[0]!.getId()),
+    canDrag: (items) => !readOnly && items.length === 1 && canDragNode(model, items[0]!.getId()),
     canDrop: (items, target) => {
       const dragged = items[0];
       if (!dragged) return false;
@@ -209,7 +216,7 @@ function PageTreeView({
     canRename: (item) => {
       const id = item.getId();
       const n = nodeOf(id);
-      if (!n || n.kind === 'asset' || n.kind === 'assetFolder') return false;
+      if (readOnly || !n || n.kind === 'asset' || n.kind === 'assetFolder') return false;
       return !(model.isHome(id) && treeState.labels === 'filename');
     },
     onRename: (item, value) => {
@@ -239,7 +246,7 @@ function PageTreeView({
       customNewPage: {
         hotkey: 'MetaOrControl+KeyN',
         preventDefault: true,
-        isEnabled: notBusy,
+        isEnabled: mayWrite,
         handler: (_e, t) => {
           const n = focusedNode(t);
           if (n && n.kind !== 'asset' && n.kind !== 'assetFolder') newPageFrom(snapshot, n);
@@ -248,7 +255,7 @@ function PageTreeView({
       customChildPage: {
         hotkey: 'MetaOrControl+Shift+KeyN',
         preventDefault: true,
-        isEnabled: notBusy,
+        isEnabled: mayWrite,
         handler: (_e, t) => {
           const n = focusedNode(t);
           if (n && n.kind !== 'asset' && n.kind !== 'assetFolder') newChildPage(snapshot, n);
@@ -257,7 +264,7 @@ function PageTreeView({
       customDuplicate: {
         hotkey: 'MetaOrControl+KeyD',
         preventDefault: true,
-        isEnabled: notBusy,
+        isEnabled: mayWrite,
         handler: (_e, t) => {
           const n = focusedNode(t);
           if (n && n.pagePath && n.id !== snapshot.rootId) void duplicateNode(services, n);
@@ -266,7 +273,7 @@ function PageTreeView({
       customDelete: {
         hotkey: 'Delete',
         preventDefault: true,
-        isEnabled: notBusy,
+        isEnabled: mayWrite,
         handler: (_e, t) => {
           const n = focusedNode(t);
           if (n && n.kind !== 'asset' && n.kind !== 'assetFolder') deleteNode(snapshot, n);
@@ -275,7 +282,7 @@ function PageTreeView({
       customDeleteMac: {
         hotkey: 'Meta+Backspace',
         preventDefault: true,
-        isEnabled: notBusy,
+        isEnabled: mayWrite,
         handler: (_e, t) => {
           const n = focusedNode(t);
           if (n && n.kind !== 'asset' && n.kind !== 'assetFolder') deleteNode(snapshot, n);
@@ -498,7 +505,9 @@ function PageTreeView({
                       ),
                     }
                   : {})}
-                {...(!isAsset ? { addHint: addHintFor(n, n.title, isHome), onAdd: () => (isHome ? newPageFrom(snapshot, n) : newChildPage(snapshot, n)) } : {})}
+                {...(!isAsset && !readOnly
+                  ? { addHint: addHintFor(n, n.title, isHome), onAdd: () => (isHome ? newPageFrom(snapshot, n) : newChildPage(snapshot, n)) }
+                  : {})}
                 className={cx(dragging && 'is-dragged', renaming && 'is-renaming')}
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${v.start}px)` }}
               />

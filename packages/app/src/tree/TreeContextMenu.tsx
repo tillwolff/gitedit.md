@@ -24,6 +24,7 @@ import { convertPlainDiagram } from '../diagrams/actions';
 import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
 import { isPlainDiagramPath } from '../services/diagramRendering';
 import { exportPages } from '../export/actions';
+import { useRepositoryReadOnly } from '../services/readOnly';
 import { pagesOfNode } from '../export/document';
 import { copyContextBundle } from '../ai/contextBundle';
 import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVersion } from './model';
@@ -43,6 +44,9 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
  * tree order; the item says how many pages come along. "Copy page as Markdown" (a page alone) and "Copy pages as
  * Markdown" (a page with pages below it, a folder with pages; FR-AI-04, F14) copy the same pages as text for an AI tool.
+ * In a read-only repository (the web app's, D-60) every item that would change it is left out: New page, New child
+ * page, Create README, New diagram, Rename, Duplicate, Move to…, the conversions, Edit diagram, the fixes, Delete and
+ * Find unused files (it is for deleting them).
  */
 export function TreeContextMenu({
   node,
@@ -70,10 +74,11 @@ export function TreeContextMenu({
   const canDiagram = services.diagrams.editorBase !== null;
   const diagram = isDiagramNode(node);
   const warmEditor = useWarmDiagramEditor();
+  const readOnly = useRepositoryReadOnly() !== null;
 
   const items: ReactNode[] = [];
   const sep = (k: string) => items.push(<MenuSeparator key={`sep-${k}`} />);
-  if (!isAsset) {
+  if (!isAsset && !readOnly) {
     items.push(
       <MenuItem key="new" id="new" icon="file-plus" shortcut={formatShortcut(os, ['Mod', 'N'])} onAction={() => newPageFrom(tree, node)}>
         New page
@@ -149,7 +154,7 @@ export function TreeContextMenu({
         </MenuItem>,
       );
   }
-  if (diagram && canDiagram) {
+  if (diagram && canDiagram && !readOnly) {
     items.push(
       <MenuItem key="edit-diagram" id="edit-diagram" icon="shapes" {...warmEditor} onAction={() => openDiagramEditor(node.path)}>
         Edit diagram
@@ -237,7 +242,7 @@ export function TreeContextMenu({
       </MenuItem>,
     );
   // FR-ASSET-09: the files of this folder no page links to (the docs root's: all of them).
-  if (isHome || isFolder || node.kind === 'folderPage' || node.kind === 'assetFolder')
+  if (!readOnly && (isHome || isFolder || node.kind === 'folderPage' || node.kind === 'assetFolder'))
     items.push(
       <MenuItem key="unused-files" id="unused-files" icon="image" onAction={() => setOverlay('unused-files', isHome ? {} : { folder: node.path })}>
         Find unused files
@@ -277,7 +282,7 @@ export function TreeContextMenu({
       </MenuItem>,
     );
   }
-  if (fixes.length) {
+  if (fixes.length && !readOnly) {
     sep('c');
     for (const w of fixes)
       items.push(
@@ -292,7 +297,7 @@ export function TreeContextMenu({
         </MenuItem>,
       );
   }
-  if (!isAsset && !isHome) {
+  if (!isAsset && !isHome && !readOnly) {
     sep('d');
     items.push(
       <MenuItem key="delete" id="delete" icon="trash" shortcut="Del" destructive onAction={() => deleteNode(tree, node)}>

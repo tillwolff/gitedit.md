@@ -26,6 +26,9 @@ the shared app's real services.
   browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
   conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) are
   read-only.
+  A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
+  not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
+  (WebLeftOut, `CurrentRepository.leftOut`).
 - **Safety net (NFR-05).** The browser may clear its storage (Safari after 7 days without a visit, or when the disk is
   full), so the app asks for persistent storage on the first open, and pages show "Only in this browser." while the
   branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
@@ -51,8 +54,9 @@ the shared app's real services.
   and reports other programs' changes (`FileSystemObserver` or polling; `src/repo/local.ts`). Editing and commits
   there come after the web app commits (F56).
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
-  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
-  server, or the very first visit before it controls the page) they do not load.
+  asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`); a `Range` request (video and audio
+  seeking) gets the part it asks for (206). Without a service worker (the dev server, or the very first visit before it
+  controls the page) they do not load.
 - The **repo worker** (`src/repo/`) serves the app's host API: repositories under `/repos/<name>` in OPFS open, read,
   write, walk and watch; git reads (status, log, blobs, diffs' inputs) come from `@gitedit/git`'s web reader; app data
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
@@ -170,11 +174,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Local folders, read-only (experimental, Chromium; D-61)
 - [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
-- [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
-      they answer `READ_ONLY`
-- [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)
-- [ ] `Range` requests for repository video and audio in the service worker
-- [ ] The demo repository seeded into OPFS (the demo still runs on the mock)
+- [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
+- [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
+- [x] `Range` requests for repository video and audio in the service worker
+- [ ] The demo repository seeded into OPFS (the demo still runs on the mock): moved to phase 3 (F56), once the web app
+      writes, so the demo keeps editing, committing and merging
 - [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages

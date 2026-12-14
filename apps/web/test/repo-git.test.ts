@@ -4,6 +4,7 @@
  * `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory stand-ins of
  * `@gitedit/platform-web/testing`.
  */
+import { createHash } from 'node:crypto';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
@@ -35,6 +36,7 @@ async function tab(
     readOnly?: boolean;
     root?: MemDir;
     locks?: LockManagerLike;
+    maxPackBytes?: number;
     auth?: (url: string) => Promise<Readonly<Record<string, string>> | null>;
   } = {},
 ) {
@@ -229,6 +231,30 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     const marks: string[] = [];
     for await (const [name] of (await root.getDirectoryHandle('.incomplete-clones')).entries()) marks.push(name);
     expect(marks).toEqual([]);
+  });
+
+  it('leaves out a file too large for the browser, keeps the repository clean, and reports it when opened (WebLeftOut)', async () => {
+    // 48 KB that hardly compress (SHA-256 digests, the same on every run), with packs capped at 16 KB.
+    const big = Array.from({ length: 1100 }, (_, i) => createHash('sha256').update(`huge ${i}`).digest('base64')).join('');
+    server.addRepo('acme/platform.git', [{ ...PAGES[0], 'docs/img/huge.png': big }, PAGES[1]!]);
+    const { remote, root } = await tab({ maxPackBytes: 16 * 1024 });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const opened = await remote.openRepository('/repos/p');
+    expect(opened.leftOut).toEqual(['docs/img/huge.png']);
+    await expect(remote.fsStat(opened.repoId, rel('docs/img/huge.png'))).resolves.toBeNull();
+    expect(dec(await remote.fsReadFile(opened.repoId, rel('docs/img/logo.png')))).toBe('PNG');
+    // In git (skip-worktree), so nothing shows as deleted.
+    expect(await remote.gitStatus(opened.repoId)).toEqual([]);
+    // Another tab opens the repository and is told the same (the list is kept with the repository).
+    const other = await tab({ root });
+    expect((await other.remote.openRepository('/repos/p')).leftOut).toEqual(['docs/img/huge.png']);
+  });
+
+  it('reports nothing left out when every file fit', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const { remote } = await tab();
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    expect((await remote.openRepository('/repos/p')).leftOut).toEqual([]);
   });
 
   it('refuses every write of the working tree in a read-only host, as git writes, and still reads', async () => {

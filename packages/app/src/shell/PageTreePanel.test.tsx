@@ -99,3 +99,50 @@ describe('PageTreePanel: repository menu', () => {
     expect(route()).toEqual({ screen: 'page', path: 'docs/guides/deploy.md' });
   });
 });
+
+describe('PageTreePanel: a read-only repository (the web app, D-60)', () => {
+  it('has no New page button and no "Find unused files"', async () => {
+    const user = userEvent.setup();
+    mount(createMockServices({ startWithRepository: true, latencyMs: 0, readOnly: true }));
+    expect(screen.queryByRole('button', { name: 'New page' })).toBeNull();
+    await user.click(repoButton());
+    const menu = screen.getByRole('menu');
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Switch repository…', 'Settings', 'Close repository']);
+  });
+
+  it('a repository open for writing has the New page button and no left-out card', () => {
+    mount();
+    expect(screen.getByRole('button', { name: 'New page' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /left out/ })).toBeNull();
+  });
+
+  it('lists the files the clone left out as too large for the browser (WebLeftOut)', async () => {
+    const user = userEvent.setup();
+    const open = vi.fn(async () => {});
+    const services = createMockServices({
+      startWithRepository: true,
+      latencyMs: 0,
+      readOnly: true,
+      leftOut: ['docs/media/launch-video.mp4', 'docs/img/scan.png'],
+    });
+    vi.spyOn(services.system, 'openExternal').mockImplementation(open);
+    mount(services);
+    const card = screen.getByRole('button', { name: '2 files left out, too large for the browser' });
+    expect(card.textContent).toBe('2 files left outToo large for the browser');
+    await user.click(card);
+    const dialog = await screen.findByRole('dialog', { name: 'Some files are too large for the browser' });
+    expect(
+      within(within(dialog).getByRole('list', { name: 'Files left out' }))
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['docs/media/launch-video.mp4', 'docs/img/scan.png']);
+    await user.click(within(dialog).getByRole('link', { name: 'Get the desktop app' }));
+    expect(open).toHaveBeenCalledWith('https://gitedit.md/#download');
+    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
