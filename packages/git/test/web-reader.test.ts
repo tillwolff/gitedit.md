@@ -182,7 +182,12 @@ describe('createWebRepoReader against the CLI engine', () => {
     writeFiles(dir, { [page]: '# Deploy\n\nChanged in the worktree.\n', 'docs/new.md': '# New\n' });
     try {
       const view = (cs: Awaited<ReturnType<WebRepoReader['diffTrees']>>) => cs.map((c) => `${c.status} ${c.path} ${c.newOid}`);
-      expect(view(await web.diffTrees('HEAD', '@worktree'))).toEqual(view(await cli.diffTrees('HEAD', '@worktree')));
+      const webChanges = view(await web.diffTrees('HEAD', '@worktree'));
+      expect(webChanges).toEqual(['M docs/guides/deploy.md undefined', 'A docs/new.md undefined']);
+      // isomorphic-git wrote this index; git for Windows takes its stat data as stale, so `diff-index` would list every
+      // file. The desktop runs `git status` (which refreshes the index) before such a diff; so does this test.
+      git(dir, ['status', '--porcelain']);
+      expect(webChanges).toEqual(view(await cli.diffTrees('HEAD', '@worktree')));
     } finally {
       git(dir, ['checkout', '-q', '--', page]);
       git(dir, ['clean', '-qf', 'docs/new.md']);
