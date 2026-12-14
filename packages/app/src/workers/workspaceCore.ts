@@ -811,7 +811,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         encoding: f.encoding,
         oid: f.oid,
         mtimeMs: f.stat.mtimeMs,
-        readOnlyReason: f.readOnlyReason ?? null,
+        // A repository the shell shows read-only (the web app until it writes, D-60) makes every page read-only.
+        readOnlyReason: f.readOnlyReason ?? w.ports.git.caps.readOnlyReason ?? null,
         undecodable,
       };
     },

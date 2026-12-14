@@ -28,7 +28,8 @@ export type Overlay =
   | 'unused-files';
 
 export type Route =
-  | { readonly screen: 'welcome' }
+  /** The start page; on the web app `dialog` is a dialog of its own open over it (WebStart, D-60). */
+  | { readonly screen: 'welcome'; readonly dialog?: WelcomeDialog }
   /** Setup ("Open repository · Step 2 of 2") for a folder without a docs root. */
   | { readonly screen: 'setup'; readonly absPath: string }
   /**
@@ -68,6 +69,10 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Dialogs of the Settings screen that have an address: "Add a spelling language", "My dictionary" (Spelling), "AI activity" (AI). */
 export const SETTINGS_DIALOGS = ['add-language', 'words', 'ai-activity'] as const;
 export type SettingsDialog = (typeof SETTINGS_DIALOGS)[number];
+
+/** Dialogs of the web app's start page that have an address: Open repository (WebOpenRepo board), How this works (WebHowItWorks board). */
+export const WELCOME_DIALOGS = ['open-repository', 'how-it-works'] as const;
+export type WelcomeDialog = (typeof WELCOME_DIALOGS)[number];
 
 /** The tabs of Settings > AI. */
 export const SETTINGS_AI_TABS = ['chat', 'mcp'] as const;
@@ -188,7 +193,7 @@ export function parseLocation(hash: string): Location {
       };
       break;
     default:
-      route = { screen: 'welcome' };
+      route = { screen: 'welcome', ...(name === 'welcome' ? oneOf('dialog', get('dialog'), WELCOME_DIALOGS) : {}) };
   }
   return { route, overlay, overlayParams };
 }

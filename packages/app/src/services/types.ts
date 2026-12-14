@@ -313,6 +313,8 @@ export interface WebShellService {
   startOverDemo(): void;
   /** Leaves the demo for the web app's start, where your own repositories open. */
   leaveDemo(): void;
+  /** Opens the demo from the start page ("Open the demo", WebStart board's first visit). */
+  openDemo(): void;
   /**
    * A newer version was deployed and is ready to use (the service worker installed it, or another tab already switched
    * to it; WebEditorUpdate). `false` until then.

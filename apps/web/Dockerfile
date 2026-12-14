@@ -11,10 +11,12 @@
 # and deploys them to the channel's web service (docs/RELEASING.md "The web app and the relay").
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
-# The image's entrypoint renders /etc/nginx/templates/*.template into conf.d at start. Only PORT is substituted, so
-# nginx's own $variables in the config stay as they are.
+# The image's entrypoint renders /etc/nginx/templates/*.template into conf.d at start. Only PORT and RELAY_ORIGIN (the
+# relay the app was built for, VITE_RELAY_URL, as the CSP's connect-src allows it) are substituted, so nginx's own
+# $variables in the config stay as they are.
 ENV PORT=8080 \
-    NGINX_ENVSUBST_FILTER=^PORT$
+    RELAY_ORIGIN=wss://relay.gitedit.md \
+    NGINX_ENVSUBST_FILTER=^(PORT|RELAY_ORIGIN)$
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY dist/ /usr/share/nginx/html/
 EXPOSE 8080

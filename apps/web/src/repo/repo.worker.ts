@@ -1,21 +1,44 @@
 /// <reference lib="webworker" />
+// isomorphic-git needs `Buffer`: installed before anything else runs.
+import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { openIdbAppDataStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
+import { createRelayHttp, loadTls } from '@gitedit/tls';
+import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createRepoHost, type RepoHost } from './host';
 import { isRepoConnect } from './protocol';
+import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
  * The repo worker (web plan: "Files"): one per tab, owns the tab's repositories in OPFS and its app data in IndexedDB,
  * and serves every connection the page hands it (`repo-connect` with a `MessagePort`). Asking the browser to keep the
  * storage (`ensurePersistentStorage`) is the page's job (`persist()` exists only in windows); it asks when the first
  * repository is created, not on every start, since Firefox shows a prompt for it.
+ *
+ * Git hosts are reached through the relay with TLS in this worker (D-60): the TLS client's WebAssembly loads on the
+ * first clone or fetch, so reading a repository offline never needs it.
  */
 declare const self: DedicatedWorkerGlobalScope;
 
 const host: Promise<RepoHost> = (async () => {
   const [root, appData] = await Promise.all([opfsRoot(), openIdbAppDataStore()]);
-  return createRepoHost({ root, appData, tabs: openTabChannel() });
+  return createRepoHost({
+    root,
+    appData,
+    tabs: openTabChannel(),
+    online: () => self.navigator.onLine,
+    // Phase 2 of the web plan: repositories are read-only in the browser (WEB_READ_ONLY_REASON).
+    readOnly: true,
+    http: async () => {
+      await loadTls(new URL(tlsWasmUrl, self.location.href));
+      return createRelayHttp({
+        relayUrl: RELAY_URL,
+        userAgent: 'GitEdit.md (web)',
+        ...(TEST_ONLY_TLS_ROOTS ? { extraRootsPem: TEST_ONLY_TLS_ROOTS, mozillaRoots: false } : {}),
+      }).git;
+    },
+  });
 })();
 host.catch((err: unknown) => console.error('[repo-worker] could not start', err));
 

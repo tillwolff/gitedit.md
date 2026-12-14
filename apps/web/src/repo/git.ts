@@ -1,0 +1,129 @@
+import { GitEditError, toRelPath, type FileSystem, type RelPath } from '@gitedit/platform';
+import type { GitCapabilities } from '@gitedit/git';
+import { createIsoGitFs, sparseClone, type SparseCloneProgress, type SparseCloneResult } from '@gitedit/git/web';
+import { isAssetPath, isMarkdownPath } from '@gitedit/workspace';
+
+/**
+ * Git in the repo worker (the web plan's phase 2, "read-only web app"; D-12, D-60): a repository is opened in the
+ * browser by a sparse partial clone over the relay (`@gitedit/git/web`'s `sparseClone`), then read with the web engine's
+ * reader. Writing (commit, branches, pull, push) comes with phase 3; until then the repository is read-only.
+ */
+
+/** Why repositories are read-only in this version of the web app (`GitCapabilities.readOnlyReason`). */
+export const WEB_READ_ONLY_REASON =
+  'The web app shows repositories read-only for now. Editing comes in the next version; until then, use the desktop app to edit.';
+
+/** What git can do on the web: isomorphic-git with our sparse clone, reads only for now. */
+export const WEB_GIT_CAPS: GitCapabilities = {
+  engine: 'web-isogit',
+  version: 'isomorphic-git 1.45',
+  objectFormats: ['sha1'],
+  transports: ['https'],
+  hooks: false,
+  credentialHelpers: false,
+  signing: { gpg: false, ssh: false, x509: false, providerVerified: true },
+  attributes: 'eol+lfs',
+  lfs: 'none',
+  partialClone: true,
+  sparseCones: true,
+  lazyHistory: true,
+  rebase: 'linear-cherry-pick',
+  blame: 'provider',
+  renames: 'builtin',
+  externalWriters: false,
+  readOnlyReason: WEB_READ_ONLY_REASON,
+};
+
+/** The largest pack the browser holds in memory (docs/specs/web-git-parity.md: memory is about 6 times the pack). */
+export const WEB_MAX_PACK_BYTES = 100 * 1024 * 1024;
+
+/** Root files the app reads besides pages and assets (settings, ignore rules, the checks' word lists). */
+const SETTINGS_FILES = new Set(['.gitignore', '.gitattributes', '.markdownlint.json', '.markdownlint.jsonc', '.markdownlint.yaml', '.vale.ini', 'mkdocs.yml']);
+
+/**
+ * The files a web clone downloads and checks out: pages, assets (images, diagrams, attachments), GitEdit's own
+ * settings (`.gitedit/`) and ignore rules; not the rest of the code ("GitEdit.md downloads your pages, images and
+ * diagrams with their history, not the rest of the code", WebOpenRepo board).
+ */
+export function inWebCheckout(path: RelPath): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  return isMarkdownPath(path) || isAssetPath(path) || path.startsWith('.gitedit/') || SETTINGS_FILES.has(name);
+}
+
+/** isomorphic-git's `http` plugin: the relay's encrypted client (`@gitedit/tls`), or a test server. */
+export type HttpClient = Parameters<typeof sparseClone>[0]['http'];
+
+/** Makes the `http` plugin when the first request needs it (loading the TLS client's WebAssembly). */
+export type GitHttpFactory = () => Promise<HttpClient>;
+
+/** The address a web clone uses: HTTPS only, no credentials, no query or fragment. */
+export function cloneUrlOf(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    throw new GitEditError('INVALID_ARGUMENT', 'This is not a repository address.', { details: { url } });
+  }
+  if (u.protocol !== 'https:') throw new GitEditError('UNSUPPORTED', 'Browsers can only use HTTPS addresses.', { details: { reason: 'not-https' } });
+  if (u.username !== '' || u.password !== '') throw new GitEditError('INVALID_ARGUMENT', 'Leave the user name and password out of the address.');
+  u.search = '';
+  u.hash = '';
+  return u.toString().replace(/\/+$/, '');
+}
+
+export interface CloneIntoOptions {
+  readonly fs: FileSystem;
+  readonly url: string;
+  readonly http: HttpClient;
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (p: SparseCloneProgress) => void;
+}
+
+/** Clones `url` into the empty folder behind `fs` (see {@link inWebCheckout}). */
+export function cloneInto(o: CloneIntoOptions): Promise<SparseCloneResult> {
+  return sparseClone({
+    fs: createIsoGitFs(o.fs),
+    http: o.http,
+    url: o.url,
+    include: (p) => inWebCheckout(toRelPath(p)),
+    maxPackBytes: WEB_MAX_PACK_BYTES,
+    ...(o.signal ? { signal: o.signal } : {}),
+    ...(o.onProgress ? { onProgress: o.onProgress } : {}),
+  });
+}
+
+/** The task-progress text for a clone's phase (the WebOpenRepo board's progress line). */
+export function cloneProgressText(p: SparseCloneProgress): { message: string; fraction?: number } {
+  const mb = (b: number) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
+  switch (p.phase) {
+    case 'connecting':
+      return { message: 'Connecting' };
+    case 'history':
+      return { message: p.bytes ? `Downloading the history · ${mb(p.bytes)}` : 'Downloading the history' };
+    case 'files':
+      return {
+        message: `Downloading files · ${p.completed ?? 0} of ${p.total ?? 0}`,
+        ...(p.total ? { fraction: 0.1 + 0.6 * ((p.completed ?? 0) / p.total) } : {}),
+      };
+    case 'writing':
+      return {
+        message: `Saving files in this browser · ${p.completed ?? 0} of ${p.total ?? 0}`,
+        ...(p.total ? { fraction: 0.7 + 0.3 * ((p.completed ?? 0) / p.total) } : {}),
+      };
+  }
+}
+
+/** `acme/platform` for `https://github.com/acme/platform.git`: the last two path segments, without `.git`. */
+export function repositoryNameOf(url: string): string {
+  let path: string;
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    return url;
+  }
+  const parts = path
+    .replace(/\.git$/i, '')
+    .split('/')
+    .filter((p) => p !== '');
+  return parts.slice(-2).join('/') || url;
+}

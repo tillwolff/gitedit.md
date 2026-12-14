@@ -1,0 +1,201 @@
+/**
+ * The repo worker's git (the web plan's phase 2, "read-only web app"; D-12, D-60): a public repository opened into
+ * the browser's storage by a sparse partial clone, then read offline, old versions fetched when online. The git host is
+ * `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory stand-ins of
+ * `@gitedit/platform-web/testing`.
+ */
+import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { RelPath } from '@gitedit/platform';
+import { openIdbAppDataStore, openTabChannel, type LockManagerLike } from '@gitedit/platform-web';
+import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
+import { createLoopbackPair, createRpc } from '@gitedit/rpc';
+import type { AppHostEvents } from '@gitedit/app/workers/core';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
+import { createRepoHost, type RepoHost } from '../src/repo/host';
+import { cloneProgressText, cloneUrlOf, inWebCheckout, repositoryNameOf, WEB_GIT_CAPS } from '../src/repo/git';
+import { createTestGitHost, git, type TestGitHost } from './git-server';
+
+const rel = (p: string) => p as RelPath;
+const dec = (b: Uint8Array) => new TextDecoder().decode(b);
+
+let server: TestGitHost;
+const hosts: RepoHost[] = [];
+beforeEach(() => {
+  server = createTestGitHost();
+});
+afterEach(async () => {
+  for (const h of hosts.splice(0)) await h.dispose();
+  server.dispose();
+});
+
+async function tab(o: { online?: () => boolean; readOnly?: boolean; root?: MemDir; locks?: LockManagerLike } = {}) {
+  const { root = new MemDir(), locks = memoryLocks(), ...rest } = o;
+  const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+  const host = createRepoHost({ root, appData, tabs: openTabChannel(memoryBroadcast()), locks, http: async () => server, ...rest });
+  hosts.push(host);
+  const [a, b] = createLoopbackPair();
+  host.connect(b);
+  const rpc = createRpc<AppGitHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
+  const progress: AppHostEvents['task-progress'][] = [];
+  rpc.on('task-progress', (p) => progress.push(p));
+  return { root, remote: rpc.remote, progress };
+}
+
+const PAGES: Record<string, string>[] = [
+  { 'docs/guides/deploy.md': '# Deploy\n\nFirst version.\n', 'docs/img/logo.png': 'PNG', 'src/app.ts': 'export {};\n', 'README.md': '# Platform\n' },
+  { 'docs/guides/deploy.md': '# Deploy\n\nSecond version.\n', 'package.json': '{}\n' },
+];
+
+describe('web clone settings', () => {
+  it('downloads pages, assets and settings, not the code', () => {
+    const pages = [
+      'docs/a.md',
+      'README.md',
+      'docs/img/a.png',
+      'diagrams/flow.drawio.svg',
+      'files/spec.pdf',
+      '.gitedit/config.yml',
+      '.gitignore',
+      'docs/.gitignore',
+    ];
+    expect(pages.filter((p) => !inWebCheckout(rel(p)))).toEqual([]);
+    expect(['src/app.ts', 'package.json', 'Dockerfile', 'go.mod'].filter((p) => inWebCheckout(rel(p)))).toEqual([]);
+  });
+
+  it('takes HTTPS addresses only, without credentials', () => {
+    expect(cloneUrlOf(' https://github.com/acme/platform/?tab=readme#top ')).toBe('https://github.com/acme/platform');
+    expect(() => cloneUrlOf('git@github.com:acme/platform.git')).toThrow(/not a repository address/);
+    expect(() => cloneUrlOf('http://github.com/acme/platform')).toThrow(/HTTPS/);
+    expect(() => cloneUrlOf('https://me:secret@github.com/acme/platform')).toThrow(/password/);
+    expect(repositoryNameOf('https://github.com/acme/platform.git')).toBe('acme/platform');
+  });
+
+  it('reports progress as the board words it', () => {
+    expect(cloneProgressText({ phase: 'files', completed: 412, total: 690 })).toMatchObject({ message: 'Downloading files · 412 of 690' });
+    expect(cloneProgressText({ phase: 'writing', completed: 690, total: 690 }).fraction).toBe(1);
+    expect(WEB_GIT_CAPS.readOnlyReason).toMatch(/read-only/);
+  });
+});
+
+describe('repo worker git (phase 2: open a public repository, then read it offline)', () => {
+  it('clones a public repository into the browser, then reads it like the desktop host', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const { remote, root, progress } = await tab();
+    const loc = await remote.cloneRepository('clone-1', server.url('acme/platform.git'), '/repos/github.com+acme+platform');
+    expect(loc).toMatchObject({ root: '/repos/github.com+acme+platform', gitDir: '/repos/github.com+acme+platform/.git' });
+    expect(new Set(progress.map((p) => p.phase))).toEqual(new Set(['connecting', 'history', 'files', 'writing']));
+    expect(progress.every((p) => p.taskId === 'clone-1')).toBe(true);
+    // Only pages and assets are in the browser's storage.
+    const repo = await (await root.getDirectoryHandle('repos')).getDirectoryHandle('github.com+acme+platform');
+    const names: string[] = [];
+    for await (const [name] of repo.entries()) names.push(name);
+    expect(names.sort()).toEqual(['.git', 'README.md', 'docs']);
+
+    expect(await remote.inspectFolder('/repos/github.com+acme+platform')).toMatchObject({
+      displayName: 'acme/platform',
+      originUrl: server.url('acme/platform.git'),
+    });
+    const { repoId, caps } = await remote.openRepository('/repos/github.com+acme+platform');
+    expect(caps.readOnlyReason).toBeTruthy();
+    const snap = await remote.gitSnapshot(repoId);
+    expect(snap.head).toMatchObject({ branch: 'main', detached: false });
+    expect(snap.upstream).toMatchObject({ name: 'origin/main', ahead: 0, behind: 0 });
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nSecond version.\n');
+    const log = await remote.gitLog(repoId, { rev: 'HEAD', paths: [rel('docs/guides/deploy.md')], limit: 10 });
+    expect(log.items.map((c) => c.subject)).toEqual(['Change 2', 'Change 1']);
+    expect((await remote.gitBranches(repoId, { includeRemote: true })).map((b) => b.name)).toEqual(['main', 'origin/main']);
+
+    // An old version is not in the browser yet: it comes from the git host on first read.
+    const before = server.log.length;
+    const old = await remote.gitReadBlob(repoId, log.items[1]!.oid, rel('docs/guides/deploy.md'));
+    expect(dec(old.bytes)).toBe('# Deploy\n\nFirst version.\n');
+    expect(server.log.length).toBeGreaterThan(before);
+    // ...and stays: read again with the host down.
+    server.failWith = 503;
+    expect(dec((await remote.gitReadBlob(repoId, log.items[1]!.oid, rel('docs/guides/deploy.md'))).bytes)).toBe('# Deploy\n\nFirst version.\n');
+  });
+
+  it('reads offline: the files, the history, and a clear error for a version never downloaded', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    let online = true;
+    const { remote } = await tab({ online: () => online });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    online = false;
+    server.failWith = 503;
+    const { repoId } = await remote.openRepository('/repos/p');
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    const log = await remote.gitLog(repoId, { rev: 'HEAD', limit: 10 });
+    expect(log.items).toHaveLength(2);
+    await expect(remote.gitReadBlob(repoId, log.items[1]!.oid, rel('docs/guides/deploy.md'))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      details: { reason: 'not-downloaded' },
+    });
+  });
+
+  it('keeps nothing of a clone that failed or was stopped, and refuses one that is already there', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const { remote, root } = await tab();
+    server.failWith = 401;
+    await expect(remote.cloneRepository('a', server.url('acme/private.git'), '/repos/x')).rejects.toMatchObject({ code: 'AUTH_REQUIRED' });
+    server.failWith = 404;
+    await expect(remote.cloneRepository('b', server.url('acme/none.git'), '/repos/x')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    server.failWith = null;
+    const ac = new AbortController();
+    const stopped = remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/x', { signal: ac.signal });
+    ac.abort();
+    await expect(stopped).rejects.toMatchObject({ code: 'CANCELLED' });
+    const repos = await root.getDirectoryHandle('repos');
+    await expect(repos.getDirectoryHandle('x')).rejects.toBeDefined();
+
+    await remote.cloneRepository('d', server.url('acme/platform.git'), '/repos/x');
+    await expect(remote.cloneRepository('e', server.url('acme/platform.git'), '/repos/x')).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });
+    await expect(remote.cloneRepository('f', 'git@github.com:acme/platform.git', '/repos/y')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(remote.cloneRepository('g', server.url('acme/platform.git'), '/elsewhere')).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    expect(git(server.root, ['--git-dir', 'acme/platform.git', 'rev-list', '--count', 'main'])).toBe('2');
+  });
+
+  it('starts over after a clone that never finished, and clones into a folder in one tab at a time', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const root = new MemDir();
+    const locks = memoryLocks();
+    const { remote } = await tab({ root, locks });
+    // The tab closed during the download: part of the repository and the marker are left.
+    const half = await (await root.getDirectoryHandle('repos', { create: true })).getDirectoryHandle('p', { create: true });
+    await half.getDirectoryHandle('.git', { create: true });
+    await (await root.getDirectoryHandle('.incomplete-clones', { create: true })).getFileHandle('p', { create: true });
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: false, repository: null });
+    await expect(remote.openRepository('/repos/p')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
+
+    // Another tab is cloning into the folder.
+    let release!: () => void;
+    const otherTab = new Promise<void>((r) => (release = r));
+    void locks.request('gitedit:repo-clone:p', { mode: 'exclusive' }, () => otherTab);
+    await expect(remote.cloneRepository('a', server.url('acme/platform.git'), '/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    release();
+    await otherTab;
+
+    await remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/p');
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: true, repository: { root: '/repos/p' } });
+    const { repoId } = await remote.openRepository('/repos/p');
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    const marks: string[] = [];
+    for await (const [name] of (await root.getDirectoryHandle('.incomplete-clones')).entries()) marks.push(name);
+    expect(marks).toEqual([]);
+  });
+
+  it('refuses every write of the working tree in a read-only host, as git writes, and still reads', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const { remote } = await tab({ readOnly: true });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const refused = { code: 'READ_ONLY', details: { reason: 'web-read-only' } };
+    await expect(remote.fsWriteFile(repoId, rel('docs/new.md'), new TextEncoder().encode('# New\n'))).rejects.toMatchObject(refused);
+    await expect(remote.fsMkdir(repoId, rel('docs/new'))).rejects.toMatchObject(refused);
+    await expect(remote.fsRename(repoId, rel('README.md'), rel('README2.md'))).rejects.toMatchObject(refused);
+    await expect(remote.fsRemove(repoId, rel('README.md'))).rejects.toMatchObject(refused);
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+  });
+});

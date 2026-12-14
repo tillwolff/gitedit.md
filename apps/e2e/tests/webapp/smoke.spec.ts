@@ -3,17 +3,18 @@ import { watchProblems } from './problems';
 
 /**
  * The web app (apps/web) built and served like its Docker image, under nginx.conf's CSP with Trusted Types enforced:
- * Welcome at `/` with the repo worker running, the website's demo link `/demo` (F48), and the service worker that keeps
+ * the start page at `/` with the repo worker running, the website's demo link `/demo` (F48), and the service worker that keeps
  * the app working offline after one visit. Every test fails on a CSP violation or an uncaught error.
  */
 
-test('Welcome opens at the root under the enforced CSP', async ({ page }) => {
+test('the start page opens at the root under the enforced CSP', async ({ page }) => {
   const problems = watchProblems(page);
   const response = await page.goto('/');
   const csp = response?.headers()['content-security-policy'] ?? '';
   expect(csp).toContain("require-trusted-types-for 'script'");
-  await expect(page.getByRole('button', { name: /Open folder/ })).toBeVisible();
-  await expect(page.getByText('Recent repositories')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
+  await expect(page.getByText('Repositories in this browser')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
   // The repo worker started under the CSP (worker-src, the gitedit-worker policy) and opened OPFS and IndexedDB.
   await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
   problems.check();
@@ -63,7 +64,7 @@ test('the app opens offline after one visit (service worker)', async ({ page, co
   try {
     // Answered by the worker (from its cache: the network is off), not by the browser's own cache.
     expect((await page.goto('/'))?.fromServiceWorker()).toBe(true);
-    await expect(page.getByRole('button', { name: /Open folder/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await page.goto('/demo');
     await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();

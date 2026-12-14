@@ -476,6 +476,24 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&ai=edit&ai-demo=open',
   },
   {
+    board: 'WebStart',
+    title: 'Web · start page, repositories in this browser (dev:web &web-first=1: a first visit, with the demo)',
+    location: { route: { screen: 'welcome' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebOpenRepo',
+    title: 'Web · Open repository (a public repository by its HTTPS address)',
+    location: { route: { screen: 'welcome', dialog: 'open-repository' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebHowItWorks',
+    title: 'Web · How this works',
+    location: { route: { screen: 'welcome', dialog: 'how-it-works' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
     board: 'WebEditorDemo',
     title: 'Web · the demo repository',
     location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },

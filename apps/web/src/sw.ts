@@ -10,6 +10,8 @@
  * asks it to take over (`skip-waiting`, the app's "Reload to update", `register-sw.ts`). It never skips waiting on its
  * own, so a tab never loads half its files from one version and half from the other.
  */
+import type { RepoAssetAnswer, RepoAssetRequest } from './repo-assets';
+import { parseRepoAssetUrl, repoAssetAllowed, repoAssetHeaders, SW_REPO_ASSET_REQUEST } from './sw-assets';
 import { cacheName, isSkipWaiting, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
 
 /** Replaced at build time (vite.config.ts): the paths to cache at install and a hash of them and `index.html`. */
@@ -22,7 +24,11 @@ interface ExtendableEventLike extends Event {
 }
 interface FetchEventLike extends ExtendableEventLike {
   readonly request: Request;
+  readonly clientId: string;
   respondWith(r: Promise<Response>): void;
+}
+interface ClientLike {
+  postMessage(message: unknown, transfer: Transferable[]): void;
 }
 interface ExtendableMessageEventLike extends ExtendableEventLike {
   readonly data: unknown;
@@ -30,7 +36,7 @@ interface ExtendableMessageEventLike extends ExtendableEventLike {
 }
 interface ServiceWorkerScopeLike {
   readonly location: { readonly origin: string };
-  readonly clients: { claim(): Promise<void> };
+  readonly clients: { claim(): Promise<void>; get(id: string): Promise<ClientLike | undefined> };
   skipWaiting(): Promise<void>;
   addEventListener(type: 'install' | 'activate', l: (e: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', l: (e: FetchEventLike) => void): void;
@@ -78,6 +84,39 @@ async function cacheFirst(request: Request): Promise<Response> {
   return response;
 }
 
+/** How long the page may take to read an asset before the request fails. */
+const ASSET_TIMEOUT_MS = 30_000;
+
+/**
+ * An image of a repository (`repo-assets.ts`): the page that asked reads it from its repo worker. Only that page can
+ * answer, so an asset never comes from another tab's repository.
+ */
+async function repoAsset(e: FetchEventLike): Promise<Response> {
+  const target = parseRepoAssetUrl(e.request.url, scope.location.origin);
+  if (!target || !repoAssetAllowed(target.path, e.request.destination)) return new Response(null, { status: 403 });
+  const client = e.clientId ? await scope.clients.get(e.clientId) : undefined;
+  if (!client) return new Response(null, { status: 404 });
+  const channel = new MessageChannel();
+  const answer = new Promise<RepoAssetAnswer>((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, status: 504 }), ASSET_TIMEOUT_MS);
+    channel.port1.addEventListener(
+      'message',
+      (m: MessageEvent<RepoAssetAnswer>) => {
+        clearTimeout(timer);
+        resolve(m.data);
+      },
+      { once: true },
+    );
+    channel.port1.start();
+  });
+  const request: RepoAssetRequest = { type: SW_REPO_ASSET_REQUEST, ...target };
+  client.postMessage(request, [channel.port2]);
+  const a = await answer;
+  channel.port1.close();
+  if (!a.ok) return new Response(null, { status: a.status });
+  return new Response(e.request.method === 'HEAD' ? null : a.bytes, { status: 200, headers: repoAssetHeaders(target.path, target.rev, a.bytes.byteLength) });
+}
+
 // "Reload to update": the page asks this waiting version to take over (only pages of this origin can post here).
 scope.addEventListener('message', (e) => {
   if (isSkipWaiting(e.data)) e.waitUntil(scope.skipWaiting());
@@ -87,4 +126,5 @@ scope.addEventListener('fetch', (e) => {
   const plan = planFetch(e.request, scope.location.origin, PRECACHE);
   if (plan === 'shell') e.respondWith(shell(e.request));
   else if (plan === 'cache-first') e.respondWith(cacheFirst(e.request));
+  else if (plan === 'repo-asset') e.respondWith(repoAsset(e));
 });

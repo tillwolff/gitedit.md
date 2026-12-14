@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
-import { NGINX_CONF_PATH, nginxSecurityHeaders } from '../vite.config';
+import { NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL } from '../vite.config';
+import { DEFAULT_RELAY_URL } from '../src/repo/relay-url';
 
 const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
 const headers = new Map(nginxSecurityHeaders(conf));
@@ -26,8 +27,15 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(csp.get('frame-ancestors')).toEqual(["'none'"]);
   });
 
-  it('connects only to its own origin and frames nothing yet', () => {
-    expect(csp.get('connect-src')).toEqual(["'self'"]);
+  it('connects only to its own origin and the relay, and frames nothing yet', () => {
+    // The relay's origin is filled in at start from the image's environment, by default the app's default relay.
+    expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}']);
+    const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+    expect(dockerfile).toMatch(/NGINX_ENVSUBST_FILTER=\^\(PORT\|RELAY_ORIGIN\)\$/);
+    expect(/RELAY_ORIGIN=(\S+)/.exec(dockerfile)?.[1]).toBe(DEFAULT_RELAY_URL);
+    expect(PREVIEW_DEFAULT_RELAY_URL).toBe(DEFAULT_RELAY_URL);
+    const filled = new Map(nginxSecurityHeaders(conf, { RELAY_ORIGIN: 'wss://relay-beta.example' })).get('Content-Security-Policy') ?? '';
+    expect(filled).toContain("connect-src 'self' wss://relay-beta.example;");
     expect(csp.get('frame-src')).toEqual(["'none'"]);
   });
 
@@ -49,8 +57,9 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     );
   });
 
-  it('serves the app for every path but missing built files', () => {
+  it("serves the app for every path but missing built files and repository assets (those are the service worker's)", () => {
     expect(conf).toMatch(/location \/assets\/ \{\s*try_files \$uri =404;/);
+    expect(conf).toMatch(/location \^~ \/repo-asset\/ \{\s*return 404;/);
     expect(conf).toMatch(/location \/ \{\s*try_files \$uri \/index\.html;/);
   });
 });

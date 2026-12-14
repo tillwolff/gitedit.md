@@ -9,3 +9,4 @@ export * from './router';
 export { useUiStore, type UiState } from './store';
 export { requestOpenRepository } from './openRequest';
 export { trustedHtml, trustedWorkerUrl } from './lib/trusted';
+export { WEB_REPOS_ROOT, webRepoFolder, webRepoHost } from './web/repoFolders';

@@ -33,6 +33,13 @@ export interface MemOptions {
   hooks?: MemHooks;
 }
 
+/** A copy in a buffer of its own: Node's `Buffer#slice` is a view, often into a shared pool (isomorphic-git writes Buffers). */
+function copy(b: Uint8Array): Uint8Array<ArrayBuffer> {
+  const c = new Uint8Array(b.byteLength);
+  c.set(b);
+  return c;
+}
+
 class MemFile implements OpfsFileHandle {
   readonly kind = 'file' as const;
   bytes = new Uint8Array();
@@ -45,8 +52,8 @@ class MemFile implements OpfsFileHandle {
     if (!opts.move) (this as { move?: unknown }).move = undefined;
   }
   async getFile(): Promise<OpfsFileData> {
-    const bytes = this.bytes.slice();
-    const data = (b: Uint8Array) => ({ arrayBuffer: async () => b.slice().buffer as ArrayBuffer });
+    const bytes = copy(this.bytes);
+    const data = (b: Uint8Array) => ({ arrayBuffer: async () => copy(b).buffer as ArrayBuffer });
     return { size: bytes.length, lastModified: this.lastModified, ...data(bytes), slice: (s?: number, e?: number) => data(bytes.slice(s, e)) };
   }
   async createWritable(): Promise<OpfsWritable> {
@@ -56,7 +63,7 @@ class MemFile implements OpfsFileHandle {
       write: async (d) => {
         if (!open) throw err('TypeError');
         await this.opts.hooks?.write?.(this.name);
-        pending = d.slice();
+        pending = copy(d);
       },
       close: async () => {
         if (!open) throw err('TypeError');

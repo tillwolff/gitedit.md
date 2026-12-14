@@ -10,3 +10,29 @@ export { comparePathBytes, detectRenames, type DetectRenamesOptions, type Detect
 export { copiedBytes, estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SimilaritySide, type SpanHash } from './similarity';
 export { restoreIndexModes, webStage, type WebStageOptions } from './stage';
 export { webStatus, type WebStatusOptions } from './status';
+export { writeIndexFile, type IndexEntryToWrite } from './index-file';
+export {
+  DELIM,
+  discoverV2,
+  fetchPack,
+  FLUSH,
+  isPackTooLarge,
+  lsRefs,
+  pkt,
+  readPkts,
+  type FetchPackOptions,
+  type Pkt,
+  type RemoteOptions,
+  type RemoteRef,
+  type V2Capabilities,
+} from './remote';
+export {
+  DEFAULT_MAX_PACK_BYTES,
+  fetchBlobs,
+  sparseClone,
+  type FetchBlobsOptions,
+  type SparseCloneOptions,
+  type SparseCloneProgress,
+  type SparseCloneResult,
+} from './sparse-clone';
+export { createWebRepoReader, isoDate, type WebRepoReader, type WebRepoReaderOptions } from './reader';

@@ -5,7 +5,8 @@ in the host utility process on a `ProcessRunner` port), status helpers and the `
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
 2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
 first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
-([web git parity spike](../../docs/specs/web-git-parity.md)); the engine itself is not written yet.**
+([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
+and the reads the web app's read-only repositories need (D-60); the rest of the engine is not written yet.**
 
 ## Responsibilities
 
@@ -30,7 +31,10 @@ first building blocks (`./web`, isomorphic-git), parity-tested against the CLI e
 | `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
 | `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
 | `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
-| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides |
+| `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
+| `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
+| `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log, tree diffs with renames, merge base, branches, tags, remotes, config) |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
@@ -327,6 +331,8 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
 - [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
       ([report](../../docs/specs/web-git-parity.md))
+- [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
+      `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
 - [ ] Web engine: merge with rename detection (isomorphic-git's merge conflicts on a rename plus an edit), `.gitattributes`
       line endings in status and staging, an index refresh that keeps modes, trees rebuilt only along changed paths on
       commit, pack size limit, sparse partial clone (protocol v2 `filter`), NFD file names, `GitEditError` wrapping

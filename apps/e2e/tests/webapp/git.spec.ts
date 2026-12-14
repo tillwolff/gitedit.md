@@ -1,0 +1,84 @@
+import { expect, test, type Page } from '@playwright/test';
+import { watchProblems } from './problems';
+
+/**
+ * The web plan's phase 2 gate (D-60): open a public repository without signing in, then read it offline. The app is
+ * built for the local relay and git host of `git-host.setup.ts` (`webapp.config.ts`): the clone runs through the relay
+ * with TLS in the tab, as it does against GitHub. Under the enforced CSP; fails on a violation or an uncaught error.
+ */
+
+const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/acme/platform.git`;
+const PRIVACY = "GitEdit doesn't store or have access to your files. Your git actions are encrypted, so we can't read any data that goes through our servers.";
+
+async function openRepository(page: Page, url: string): Promise<void> {
+  await page.getByRole('button', { name: /Open repository/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Open repository' });
+  await dialog.getByRole('textbox', { name: 'Repository address' }).fill(url);
+  await dialog.getByRole('button', { name: 'Open', exact: true }).click();
+}
+
+test('opens a public repository without signing in, then reads it offline', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const problems = watchProblems(page);
+  await page.goto('/');
+  await expect(page.getByText(PRIVACY, { exact: true })).toBeVisible();
+  // A first visit offers the demo.
+  await expect(page.getByRole('heading', { name: 'Try it with the demo repository' })).toBeVisible();
+
+  // An SSH address gets the HTTPS address of the same repository offered.
+  await page.getByRole('button', { name: /Open repository/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Open repository' });
+  const field = dialog.getByRole('textbox', { name: 'Repository address' });
+  await field.fill('git@github.com:acme/platform.git');
+  await expect(dialog.getByText('Browsers can’t use SSH addresses. Use the HTTPS address of the same repository.')).toBeVisible();
+  await dialog.getByRole('button', { name: /Use this address/ }).click();
+  await expect(field).toHaveValue('https://github.com/acme/platform.git');
+  await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await openRepository(page, REPO_URL);
+  // Downloaded into the browser and opened at the docs root the repository suggests (docs/), read-only.
+  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
+  await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`);
+  await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
+  // The image comes from the repository in the browser.
+  const image = page.getByRole('img', { name: 'Pipeline' });
+  await expect(image).toBeVisible();
+  expect(await image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(120);
+
+  // Offline: the app, the repository, its pages and its history are all in the browser.
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+  });
+  await context.setOffline(true);
+  try {
+    await page.goto('/');
+    const row = page.getByRole('button', { name: /^acme\/platform, valid\.test/ });
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible();
+    await page.goto(`/#/page?path=${encodeURIComponent('docs/README.md')}`);
+    await expect(page.getByRole('heading', { level: 1, name: /^Platform docs/ })).toBeVisible();
+    await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`);
+    await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Pipeline' })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+  problems.check();
+});
+
+test('a repository that is not there says so, and nothing is kept', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto('/');
+  await openRepository(page, REPO_URL.replace('platform.git', 'missing.git'));
+  const dialog = page.getByRole('dialog', { name: 'Open repository' });
+  await expect(dialog.getByRole('alert').or(dialog.getByRole('status'))).toBeVisible({ timeout: 30_000 });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: 'Try it with the demo repository' })).toBeVisible();
+  problems.check();
+});

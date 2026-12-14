@@ -24,7 +24,7 @@ test('the demo shows its banner, and Start over puts it back the way it started'
   await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/demo');
   await page.getByRole('button', { name: 'Open your own repository' }).click();
-  await expect(page.getByRole('button', { name: /Open folder/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/');
   problems.check();
 });

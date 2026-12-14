@@ -39,6 +39,8 @@ export function createAppInfoService(ctx: RealContext): AppInfoService {
     async about() {
       await ctx.ready();
       let git: AboutInfo['git'] = null;
+      // The web app has no git program (isomorphic-git in the repo worker, D-60).
+      if (deps.shell === 'web') return { versions: deps.versions ?? [], git };
       try {
         const g = (await ctx.host.remote.gitProgram()).inUse;
         if (g) git = { version: `git ${g.version} (${g.source === 'bundled' ? 'bundled' : 'system'})`, path: g.path, source: g.source, supported: g.supported };
@@ -49,6 +51,7 @@ export function createAppInfoService(ctx: RealContext): AppInfoService {
     },
     ...(gitProgram ? { gitProgram } : {}),
     ...(updates ? { updates } : {}),
+    ...(deps.web ? { web: deps.web } : {}),
   };
 }
 

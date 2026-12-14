@@ -1,0 +1,93 @@
+import { trustedWorkerUrl, webRepoFolder, webRepoHost } from '@gitedit/app';
+import { composeRealServices, type RealServicesComposition } from '@gitedit/app/services/real';
+import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '@gitedit/app/workers/api';
+import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform';
+import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
+import type { RepoWorker } from './repo/client';
+import { repoAssetUrl } from './repo-assets';
+import type { WebShell } from './web-shell';
+import workspaceWorkerUrl from './workers/workspace.worker.ts?worker&url';
+import markdownWorkerUrl from './workers/markdown.worker.ts?worker&url';
+import checksWorkerUrl from './workers/checks.worker.ts?worker&url';
+
+/** What the web app can do (`app.info.capabilities`): clone, but no native dialogs, windows, hooks, host paths or trash. */
+export const WEB_CAPABILITIES = {
+  nativeFolderDialog: false,
+  clone: true,
+  revealInFileManager: false,
+  multipleWindows: false,
+  gitHooks: false,
+  hostPaths: false,
+  trash: false,
+} as const;
+
+/** The system the browser runs on, for shortcuts (`Ctrl` or `⌘`). */
+export function osOf(nav: { readonly userAgent: string; readonly platform?: string }): OsId {
+  const s = `${nav.platform ?? ''} ${nav.userAgent}`;
+  if (/Mac|iPhone|iPad/i.test(s)) return 'mac';
+  if (/Win/i.test(s)) return 'win';
+  if (/Linux|X11|CrOS/i.test(s)) return 'linux';
+  return 'other';
+}
+
+/**
+ * The real services in a browser tab (the web plan's phase 2, D-60): the shared app's `composeRealServices` over the
+ * tab's repo worker (`repo/`: OPFS, IndexedDB, git over the relay) as its host, and the web app's workers
+ * (`workers/`: workspace, markdown, checks); the workspace and checks workers get a port of their own to the repo
+ * worker, so file bytes never cross this thread. Repository images load from `/repo-asset/…` (`repo-assets.ts`).
+ *
+ * What the browser has no part in: native dialogs (no Open folder), the file manager, windows, a git program, updates
+ * of an installed app (the service worker's "Reload to update" is `app.web`), accounts and AI (later phases).
+ */
+export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
+  const host = o.repo.connect();
+  const start = (url: string, name: string) => fromWorker(new Worker(trustedWorkerUrl(url), { type: 'module', name }) as unknown as DomPortLike);
+  const workers = {
+    workspace: createRpc<WorkspaceWorkerApi, Record<string, never>, WorkspaceWorkerEvents>(
+      start(workspaceWorkerUrl, 'workspace'),
+      {},
+      { name: 'page->workspace-worker' },
+    ),
+    markdown: createRpc<MarkdownWorkerApi>(start(markdownWorkerUrl, 'markdown'), {}, { name: 'page->markdown-worker' }),
+    checks: createRpc<ChecksWorkerApi, Record<string, never>, ChecksWorkerEvents>(start(checksWorkerUrl, 'checks'), {}, { name: 'page->checks-worker' }),
+  };
+  const attach = async () => {
+    const ws = o.repo.port();
+    const ck = o.repo.port();
+    await Promise.all([workers.workspace.remote.attachHost(transfer(ws, [ws])), workers.checks.remote.attachHost(transfer(ck, [ck]))]);
+  };
+  const ready = attach();
+  ready.catch(() => {});
+  return composeRealServices({
+    os: osOf(navigator),
+    capabilities: WEB_CAPABILITIES,
+    version: o.version,
+    shell: 'web',
+    web: o.web,
+    versions: [{ name: 'Browser', version: navigator.userAgent }],
+    dialogs: {
+      pickFolder: async () => null,
+      pickFiles: async () => [],
+    },
+    external: {
+      async open(url) {
+        if (!isAllowedExternalUrl(url)) throw new GitEditError('PERMISSION_DENIED', 'Only web and email links open outside the app.', { details: { url } });
+        window.open(url, '_blank', 'noopener,noreferrer');
+      },
+      async revealInFileManager() {
+        throw new GitEditError('UNSUPPORTED', 'The web app keeps repositories in the browser, not in a folder you can show.');
+      },
+    },
+    host,
+    workers,
+    ready,
+    // The web app's folders are its own (`/repos/<host>+<owner>+<name>`): rows show the git host instead.
+    displayPath: (absPath) => webRepoHost(absPath) ?? absPath,
+    cloneDestination: (url) => webRepoFolder(url) ?? '',
+    // Repository images from the service worker, which asks this page (`serve-assets.ts`).
+    assetUrl: repoAssetUrl,
+    // Word and PowerPoint files show their simple views until the web app has its sandbox origin.
+    officeViewerUrl: null,
+    clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
+  });
+}

@@ -6,6 +6,8 @@ import { GitEditError } from '@gitedit/platform';
  * is what the shared app sees as a repository root ("host path"); nothing outside `/repos/` can be opened.
  */
 export const REPOS_DIR = 'repos';
+/** Next to `repos/`: one empty file per repository folder whose clone has not finished (`host.ts`). */
+export const INCOMPLETE_DIR = '.incomplete-clones';
 
 /** The root path of the repository named `name`. */
 export const repoRootPath = (name: string): string => `/${REPOS_DIR}/${name}`;
