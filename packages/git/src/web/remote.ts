@@ -87,7 +87,12 @@ export interface RemoteOptions {
   readonly signal?: AbortSignal;
 }
 
-const base = (url: string) => url.replace(/\/+$/, '');
+/** `url` without its trailing slashes (a loop, not a regex: linear on any input). */
+function base(url: string): string {
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47 /* / */) end--;
+  return url.slice(0, end);
+}
 const AGENT = 'git/gitedit.md';
 
 async function* asyncOf(...parts: Uint8Array[]): AsyncIterableIterator<Uint8Array> {

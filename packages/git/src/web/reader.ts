@@ -114,6 +114,31 @@ function folderMayMatch(folder: string, pathspec: readonly string[] | undefined)
   return pathspec.some((p) => p === '' || p === '.' || p === folder || p.startsWith(`${folder}/`) || folder.startsWith(`${p.replace(/\/$/, '')}/`));
 }
 
+/**
+ * A revision split into its name and git's suffixes (`main~2^{tree}` → `main`, `['~2', '^{tree}']`), or `null` when
+ * something else follows the name. A ref name never holds `~` or `^` (git check-ref-format), so the name ends at the
+ * first of them; the suffixes are read with a sticky regex, one at a time (linear on any input).
+ */
+export function splitRevision(rev: string): { name: string; suffixes: string[] } | null {
+  let at = rev.length;
+  for (let i = 0; i < rev.length; i++) {
+    const c = rev[i];
+    if (c === '~' || c === '^') {
+      at = i;
+      break;
+    }
+  }
+  const suffixes: string[] = [];
+  const token = /~\d*|\^\{[a-z]*\}|\^\d*/y;
+  token.lastIndex = at;
+  while (token.lastIndex < rev.length) {
+    const m = token.exec(rev);
+    if (!m) return null;
+    suffixes.push(m[0]);
+  }
+  return { name: rev.slice(0, at), suffixes };
+}
+
 export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   const { fs } = o;
   const cache = {};
@@ -201,10 +226,10 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
 
   /** `rev` with git's suffixes: `~n`, `^`, `^n`, `^{commit}`, `^{tree}`, `^{}`. */
   async function resolve(rev: string): Promise<Oid> {
-    const m = /^(.*?)((?:~\d*|\^\d*|\^\{[a-z]*\})*)$/.exec(rev.trim());
-    if (!m) throw new GitEditError('INVALID_REF', `"${rev}" is not a revision.`, { details: { rev } });
-    let oid = await resolveName(m[1]!);
-    const suffixes = m[2]!.match(/~\d*|\^\{[a-z]*\}|\^\d*/g) ?? [];
+    const parsed = splitRevision(rev.trim());
+    if (!parsed) throw new GitEditError('INVALID_REF', `"${rev}" is not a revision.`, { details: { rev } });
+    let oid = await resolveName(parsed.name);
+    const suffixes = parsed.suffixes;
     for (const s of suffixes) {
       if (s === '^{tree}') {
         oid = (await readCommit(await peelToCommit(oid))).tree;
@@ -391,10 +416,10 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       starts = [...refs];
     } else {
       const rev = opts.rev ?? 'HEAD';
-      const range = /^(.*)\.\.(.*)$/.exec(rev);
-      if (range) {
-        exclude = await reachable([await peelToCommit(await resolve(range[1] || 'HEAD'))]);
-        starts = [await peelToCommit(await resolve(range[2] || 'HEAD'))];
+      const dots = rev.indexOf('..');
+      if (dots >= 0) {
+        exclude = await reachable([await peelToCommit(await resolve(rev.slice(0, dots) || 'HEAD'))]);
+        starts = [await peelToCommit(await resolve(rev.slice(dots + 2) || 'HEAD'))];
       } else {
         try {
           starts = [await peelToCommit(await resolve(rev))];

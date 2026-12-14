@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import type { CliRepo, CommitInfo, RepoLocation } from '../src/index';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
-import { createWebRepoReader, isoDate, type WebRepoReader } from '../src/web/reader';
+import { createWebRepoReader, isoDate, splitRevision, type WebRepoReader } from '../src/web/reader';
 import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { createHttpBackend, type HttpBackend } from './helpers/http-backend';
 import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, openRepo, tempDir, writeFiles } from './helpers/node';
@@ -102,6 +102,7 @@ describe('createWebRepoReader against the CLI engine', () => {
     const { web, cli, dir } = await both();
     const short = git(dir, ['rev-parse', '--short', 'HEAD']);
     for (const rev of ['HEAD', 'HEAD~1', 'HEAD^', 'main', 'origin/main', 'refs/heads/main', short]) expect(await web.resolve(rev)).toBe(await cli.resolve(rev));
+    for (const rev of ['HEAD^{commit}~1', 'HEAD~1^0', 'HEAD^{}']) expect(await web.resolve(rev)).toBe(await cli.resolve(rev));
     await expect(web.resolve('no-such-branch')).rejects.toMatchObject({ code: 'INVALID_REF' });
   });
 
@@ -228,5 +229,18 @@ describe('createWebRepoReader on a sparse partial clone', () => {
     expect(blob).not.toBe(git(dir, ['rev-parse', `${old}:${page}`]));
     await expect(failing.readBlobs([blob, blob])).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(downloads).toBe(1);
+  });
+});
+
+describe('splitRevision (linear on any input)', () => {
+  it("splits a revision into its name and git's suffixes, and refuses anything else after the name", () => {
+    expect(splitRevision('main~2^{tree}')).toEqual({ name: 'main', suffixes: ['~2', '^{tree}'] });
+    expect(splitRevision('origin/main^^2~')).toEqual({ name: 'origin/main', suffixes: ['^', '^2', '~'] });
+    expect(splitRevision('HEAD')).toEqual({ name: 'HEAD', suffixes: [] });
+    expect(splitRevision('main~x')).toBeNull();
+    expect(splitRevision('main^{tree')).toBeNull();
+    // Inputs that made the old regular expressions slow (CodeQL): answered at once.
+    expect(splitRevision('^{{}}'.repeat(20_000))).toBeNull();
+    expect(splitRevision(`^{{${'}}^{{'.repeat(20_000)}`)).toBeNull();
   });
 });
