@@ -204,7 +204,7 @@ export interface BuildInfo {
   readonly app: 'GitEdit.md';
   readonly version: string;
   readonly commit: string | null;
-  /** `VITE_RELAY_URL` as the build used it ('' for the default relay). */
+  /** `VITE_RELAY_URL` as the build used it ('' when not set or empty: the default relay). */
   readonly relayUrl: string;
   /** `VITE_CHANNEL` ('' when not set). */
   readonly channel: string;

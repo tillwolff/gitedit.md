@@ -201,8 +201,9 @@ code never carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) 
 Release workflows run it in their job "Deploy the web app and the relay", after the publish job, from the same commit.
 
 - **Off until the owner turns it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
-  (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the outside security
-  review (D-60). Until then `pnpm ship` still creates the four services when it applies `.railway/railway.ts`, but
+  (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the deep internal
+  security review and then the outside review of the release candidate (D-60, F58; the brief for the reviewers is
+  [docs/security/web-review-brief.md](security/web-review-brief.md)). Until then `pnpm ship` still creates the four services when it applies `.railway/railway.ts`, but
   they stay empty: no deployment and no domain.
 - **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
   accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
@@ -217,8 +218,13 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
   (`RELAY_DRAIN_MS`).
 - **Smoke tests.** The relay: `/healthz` answers `ok`, a page of the web app's origin gets a connection to github.com,
-  any other origin is refused. The web app: the start page with its CSP (Trusted Types, the relay in `connect-src`)
-  and HSTS, `/demo` and `/sw.js`.
+  any other origin is refused. The web app: `/build.json` names the deployed commit, the start page with its CSP
+  (Trusted Types, the relay in `connect-src`) and HSTS, `/demo` and `/sw.js`.
+- **Anyone can check what is served (F58).** The web app is built from the commit `/build.json` names
+  (`GITEDIT_SOURCE_COMMIT`), About links that commit's source, and the build is reproducible on Linux: `pnpm
+  verify:web https://app.gitedit.md` in a clean checkout of that commit rebuilds it and compares every file the server
+  sends. The Tests workflow's "Web app builds reproducibly" job keeps it so; deploy from a machine on Linux (or WSL) so
+  that a deployed build stays checkable.
 - **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
   web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
   relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with the value from `.railway/railway.ts`,

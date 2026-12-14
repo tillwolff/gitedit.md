@@ -67,7 +67,14 @@ async function main() {
   step('Building that commit with the same inputs');
   const out = await mkdtemp(join(tmpdir(), 'gitedit-verify-web-'));
   try {
-    const env = { ...process.env, VITE_RELAY_URL: info.relayUrl, VITE_CHANNEL: info.channel, GITEDIT_SOURCE_COMMIT: info.commit };
+    // As the deploy built it: a variable the build had empty or not at all is left out (Vite tells the two apart).
+    const env = { ...process.env, GITEDIT_SOURCE_COMMIT: info.commit };
+    for (const [name, value] of [
+      ['VITE_RELAY_URL', info.relayUrl],
+      ['VITE_CHANNEL', info.channel],
+    ])
+      if (value) env[name] = value;
+      else delete env[name];
     delete env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS;
     await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env });
 

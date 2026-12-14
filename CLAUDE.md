@@ -44,7 +44,9 @@ pnpm test                        # every Vitest project once
 pnpm e2e                         # builds desktop, then Playwright web + electron projects (apps/e2e)
 pnpm e2e:web / pnpm e2e:electron
 pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
-pnpm e2e:webapp                  # builds the web app, serves it with nginx's CSP: smoke test (demo, offline, Trusted Types)
+pnpm e2e:webapp                  # builds the web app, serves it with nginx's CSP: smoke test (demo, offline, Trusted Types, first load) in Chromium, Firefox and WebKit
+pnpm check:web-reproducible      # the web app's build is the same from a second checkout (clean tree; Linux)
+pnpm verify:web <url>            # rebuilds the commit a deployed web app names in /build.json and compares every file
 pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website, webapp), several at once; --bail, --only a,b, --serial
 pnpm test:live-ai                # AI checks against real models (GITEDIT_LIVE_ANTHROPIC_API_KEY; skips without); not in test:all
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
@@ -130,7 +132,8 @@ pnpm vitest run --project app -t "commit form"       # tests whose name matches
 pnpm --filter @gitedit/ui e2e                        # package-level Playwright suites (ui, editor) run via apps/e2e
 ```
 
-Playwright's Chromium is installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
+Playwright's browsers are installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit`
+(Firefox and WebKit only for `pnpm e2e:webapp`; `GITEDIT_WEBAPP_BROWSERS=chromium` runs it without them).
 Sample repositories matching the design boards: `node tools/fixture-repo/create.mjs <dest> [--state changes|clean|merge-ready|merging]`.
 
 Before handing in: `pnpm typecheck`, `pnpm lint`, `pnpm test`, plus `pnpm e2e` when touching the shell, app or services

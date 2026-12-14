@@ -1,5 +1,5 @@
-# Every test suite (`pnpm test:all`, as parallel jobs on Windows), the reproducible TLS WebAssembly check (Linux) and a
-# Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for the pull requests into beta and stable.
+# Every test suite (`pnpm test:all`, as parallel jobs on Windows), the reproducible builds of the TLS WebAssembly and
+# the web app (Linux) and a Windows installer build (D-47), called by beta-pr.yml and release-pr.yml for the pull requests into beta and stable.
 # Needs no secrets.
 name: Tests
 
@@ -102,6 +102,20 @@ jobs:
           cargo install wasm-bindgen-cli --version "$version" --locked
       - name: Rebuild and compare
         run: node packages/tls/scripts/build-wasm.mjs --check
+
+  web-reproducible:
+    name: Web app builds reproducibly
+    # The web app's build is the same from any checkout of a commit (F58), so anyone can check a deployed version with
+    # `pnpm verify:web`. Ubuntu 24.04, where beta.yml and release.yml build the deployed web app.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm check:web-reproducible
 
   installer:
     name: Windows installer
