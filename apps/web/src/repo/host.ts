@@ -20,10 +20,13 @@ import {
   type WriterLock,
 } from '@gitedit/platform-web';
 import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
-import type { GitCapabilities, RepoLocation } from '@gitedit/git';
-import type { AppHostApi, AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
+import type { RepoLocation } from '@gitedit/git';
+import { createIsoGitFs, createWebRepoReader, fetchBlobs, type WebRepoReader } from '@gitedit/git/web';
+import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { decode } from '@gitedit/text';
 import { Cursors } from './cursors';
+import { cloneInto, cloneProgressText, cloneUrlOf, repositoryNameOf, WEB_GIT_CAPS, WEB_MAX_PACK_BYTES, WEB_READ_ONLY_REASON, type GitHttpFactory } from './git';
 import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
@@ -33,10 +36,12 @@ import { hasGitSegment, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWo
  * connection (the page, the workspace worker) gets its own RPC endpoint; events go to the connection they belong to,
  * like on the desktop.
  *
- * This is the skeleton for files: repositories under `/repos/<name>` open, their working trees read, write, walk and
- * watch, app data and drafts persist. Git (isomorphic-git), creating and cloning repositories, dictionaries and the
- * checks that need the network come next; until then they fail with `NOT_IMPLEMENTED`, and what the web app will never
- * do (a git program, the system's file dialog) with `UNSUPPORTED`.
+ * Repositories under `/repos/<name>` open, their working trees read, write, walk and watch, app data and drafts
+ * persist. Git (the web plan's phase 2): `cloneRepository` makes a sparse partial clone over the relay (`./git.ts`), and
+ * the git reads come from the web engine's reader (`@gitedit/git/web`), which fetches old versions of files on first
+ * read when the tab is online. Git writes fail with `READ_ONLY` until phase 3 (`WEB_READ_ONLY_REASON`); creating a
+ * repository, dictionaries and the checks that need the network fail with `NOT_IMPLEMENTED`, and what the web app will
+ * never do (a git program, the system's file dialog) with `UNSUPPORTED`.
  *
  * Writing:
  * - Only one tab writes a repository: the first write takes the repository's Web Lock (`requestWriterLock`) and keeps
@@ -54,6 +59,10 @@ export interface RepoHostOptions {
   readonly tabs: TabChannel;
   /** Default `navigator.locks`. */
   readonly locks?: LockManagerLike;
+  /** isomorphic-git's `http` plugin (the relay's encrypted client); absent: cloning and fetching fail with `NETWORK`. */
+  readonly http?: GitHttpFactory;
+  /** Whether the tab is online (`navigator.onLine`); offline, old versions are not fetched. Default: online. */
+  readonly online?: () => boolean;
 }
 
 export interface RepoHost {
@@ -63,27 +72,6 @@ export interface RepoHost {
   openRepositoryIds(): RepoId[];
   dispose(): Promise<void>;
 }
-
-/** What git can do on the web so far: nothing yet (isomorphic-git comes next), so the app treats it as read-only. */
-export const WEB_GIT_CAPS: GitCapabilities = {
-  engine: 'web-isogit',
-  version: 'isomorphic-git (not loaded yet)',
-  objectFormats: ['sha1'],
-  transports: ['https'],
-  hooks: false,
-  credentialHelpers: false,
-  signing: { gpg: false, ssh: false, x509: false, providerVerified: true },
-  attributes: 'eol+lfs',
-  lfs: 'none',
-  partialClone: false,
-  sparseCones: false,
-  lazyHistory: false,
-  rebase: 'linear-cherry-pick',
-  blame: 'provider',
-  renames: 'builtin',
-  externalWriters: false,
-  readOnlyReason: 'Git is not available in the web app yet.',
-};
 
 interface Watch {
   readonly conn: Conn;
@@ -98,6 +86,8 @@ interface RepoEntry {
   readonly watches: Map<string, Watch>;
   lock: WriterLock | null;
   locking: Promise<WriterLock | null> | null;
+  /** The web engine's reads, made on the first git call. */
+  reader: WebRepoReader | null;
 }
 
 interface Conn {
@@ -258,8 +248,19 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     } catch {
       hasRepoConfig = false;
     }
-    // The origin URL comes from git's config once isomorphic-git reads it.
-    return { ...base, absPath: root, exists: true, isDirectory: true, repository: locationOf(root), hasRepoConfig };
+    const originUrl = await createWebRepoReader({ fs: createIsoGitFs(createOpfsFileSystem(dir)), location: locationOf(root) })
+      .remoteUrl('origin')
+      .catch(() => null);
+    return {
+      ...base,
+      absPath: root,
+      exists: true,
+      isDirectory: true,
+      repository: locationOf(root),
+      hasRepoConfig,
+      originUrl,
+      displayName: originUrl ? repositoryNameOf(originUrl) : name,
+    };
   }
 
   async function openEntry(name: string): Promise<RepoEntry> {
@@ -280,6 +281,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           watches: new Map(),
           lock: null,
           locking: null,
+          reader: null,
         };
         repos.set(id, entry);
         return entry;
@@ -316,7 +318,88 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     throw new GitEditError('UNSUPPORTED', `${what} is not available in the web app.`, { details: { what } });
   };
 
-  function apiFor(conn: Conn): AppHostApi {
+  const readOnly = async (): Promise<never> => {
+    throw new GitEditError('READ_ONLY', WEB_READ_ONLY_REASON, { details: { reason: 'web-read-only' } });
+  };
+
+  /** Running clones by task id (`taskCancel`). */
+  const tasks = new Map<string, AbortController>();
+  let httpClient: ReturnType<GitHttpFactory> | null = null;
+  const http = (): ReturnType<GitHttpFactory> => {
+    if (!o.http) return Promise.reject(new GitEditError('NETWORK', 'The web app has no connection to git hosts here.', { retryable: false }));
+    httpClient ??= o.http().catch((err: unknown) => {
+      httpClient = null;
+      throw err;
+    });
+    return httpClient;
+  };
+
+  function readerOf(entry: RepoEntry): WebRepoReader {
+    if (entry.reader) return entry.reader;
+    const fs = createIsoGitFs(entry.fs);
+    entry.reader = createWebRepoReader({
+      fs,
+      location: entry.location,
+      // Old versions of files and files outside the checkout come from the git host on first read, when online.
+      fetchMissing: async (oids, signal) => {
+        if (o.online && !o.online()) return;
+        const url = await entry.reader!.remoteUrl('origin');
+        if (!url) return;
+        await fetchBlobs({ fs, http: await http(), url, oids, maxPackBytes: WEB_MAX_PACK_BYTES, ...(signal ? { signal } : {}) });
+      },
+    });
+    return entry.reader;
+  }
+
+  async function cloneRepository(conn: Conn, taskId: string, rawUrl: string, absDest: string, signal?: AbortSignal): Promise<RepoLocation> {
+    if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId))
+      throw new GitEditError('INVALID_ARGUMENT', 'cloneRepository: the task id is missing or in use.');
+    const url = cloneUrlOf(String(rawUrl));
+    const name = repoNameOf(absDest);
+    if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absDest } });
+    const repos = await o.root.getDirectoryHandle(REPOS_DIR, { create: true });
+    let existing: OpfsDirectoryHandle | null = null;
+    try {
+      existing = await repos.getDirectoryHandle(name);
+    } catch {
+      existing = null;
+    }
+    if (existing) {
+      for await (const _ of existing.entries())
+        throw new GitEditError('ALREADY_EXISTS', 'This repository is already in this browser.', { details: { path: repoRootPath(name) } });
+    }
+    const ac = new AbortController();
+    tasks.set(taskId, ac);
+    const onAbort = () => ac.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) ac.abort();
+    const progress = (phase: string, message: string, fraction?: number) => {
+      if (!conn.rpc.closed) conn.rpc.emit('task-progress', { taskId, phase, message, ...(fraction !== undefined ? { fraction } : {}) });
+    };
+    const dir = existing ?? (await repos.getDirectoryHandle(name, { create: true }));
+    try {
+      await cloneInto({
+        fs: createOpfsFileSystem(dir),
+        url,
+        http: await http(),
+        signal: ac.signal,
+        onProgress: (p) => {
+          const t = cloneProgressText(p);
+          progress(p.phase, t.message, t.fraction);
+        },
+      });
+      return locationOf(repoRootPath(name));
+    } catch (err) {
+      // Nothing is kept of a clone that did not finish (the WebOpenRepo board: "Closing it stops the download; nothing is kept").
+      await repos.removeEntry(name, { recursive: true }).catch(() => {});
+      throw err;
+    } finally {
+      tasks.delete(taskId);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
+  function apiFor(conn: Conn): AppGitHostApi {
     return {
       ...createPingHandler('repo-host'),
 
@@ -326,7 +409,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       useAutomaticGit: async () => unsupported('Choosing a git program'),
       inspectFolder: async (absPath) => inspectFolder(absPath),
       initRepository: async () => notImplemented('web.initRepository'),
-      cloneRepository: async () => notImplemented('web.cloneRepository'),
+      cloneRepository: async (taskId, url, absDest, opts) => cloneRepository(conn, taskId, url, absDest, opts?.signal),
       async openRepository(absRoot) {
         const name = repoNameOf(absRoot);
         if (name === null) throw new GitEditError('NOT_A_REPOSITORY', 'The web app opens only its own repositories.', { details: { path: absRoot } });
@@ -411,18 +494,58 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         for (const entry of repos.values()) entry.watches.delete(watchId);
       },
 
-      // git: isomorphic-git comes next
-      gitSnapshot: async () => notImplemented('web.gitSnapshot'),
-      gitStatus: async () => notImplemented('web.gitStatus'),
-      gitMove: async () => notImplemented('web.gitMove'),
-      gitRecordMoves: async () => notImplemented('web.gitRecordMoves'),
-      gitIndexEntries: async () => notImplemented('web.gitIndexEntries'),
-      gitResolve: async () => notImplemented('web.gitResolve'),
-      gitReadBlob: async () => notImplemented('web.gitReadBlob'),
-      gitReadBlobs: async () => notImplemented('web.gitReadBlobs'),
-      gitLog: async () => notImplemented('web.gitLog'),
-      gitDiffTrees: async () => notImplemented('web.gitDiffTrees'),
-      gitConflictMarkerSizes: async () => notImplemented('web.gitConflictMarkerSizes'),
+      // git reads: the web engine's reader (`@gitedit/git/web`); writes wait for the web plan's phase 3
+      gitSnapshot: async (repoId) => readerOf(getRepo(repoId, conn)).snapshot(),
+      gitStatus: async (repoId, opts) => readerOf(getRepo(repoId, conn)).status(opts?.pathspec ? { pathspec: opts.pathspec } : {}),
+      gitIndexEntries: async (repoId, opts) => readerOf(getRepo(repoId, conn)).indexEntries(opts),
+      gitResolve: async (repoId, rev) => readerOf(getRepo(repoId, conn)).resolve(rev),
+      gitReadBlob: async (repoId, rev, path) => readerOf(getRepo(repoId, conn)).readBlob(rev, path),
+      gitReadBlobs: async (repoId, oids, opts) => readerOf(getRepo(repoId, conn)).readBlobs(oids, opts?.signal),
+      gitLog: async (repoId, opts) => readerOf(getRepo(repoId, conn)).log(opts),
+      gitDiffTrees: async (repoId, a, b, opts) => readerOf(getRepo(repoId, conn)).diffTrees(a, b, opts ?? {}),
+      gitMergeBase: async (repoId, a, b) => readerOf(getRepo(repoId, conn)).mergeBase(a, b),
+      gitCountCommits: async (repoId, from, to) => readerOf(getRepo(repoId, conn)).countCommits(from, to),
+      gitBranches: async (repoId, opts) => readerOf(getRepo(repoId, conn)).branches(opts),
+      gitTags: async (repoId) => readerOf(getRepo(repoId, conn)).tags(),
+      gitRemotes: async (repoId) => readerOf(getRepo(repoId, conn)).remotes(),
+      gitRemoteUrl: async (repoId, remote) => readerOf(getRepo(repoId, conn)).remoteUrl(remote),
+      gitConfig: async (repoId, key) => readerOf(getRepo(repoId, conn)).config(key),
+      gitIdentity: async (repoId) => readerOf(getRepo(repoId, conn)).identity(),
+      // GitEdit is the only writer of an OPFS repository and runs no merge or rebase yet.
+      gitOperation: async (repoId) => (getRepo(repoId, conn), null),
+      gitConflicts: async (repoId) => (getRepo(repoId, conn), []),
+      gitConflictMarkerSizes: async (repoId) => (getRepo(repoId, conn), []),
+      gitStashes: async (repoId) => (getRepo(repoId, conn), []),
+      async gitRefresh(repoId) {
+        getRepo(repoId, conn);
+        return null;
+      },
+      gitPruneWorktrees: async (repoId) => void getRepo(repoId, conn),
+      async taskCancel(taskId) {
+        tasks.get(taskId)?.abort();
+      },
+      gitMove: readOnly,
+      gitRecordMoves: readOnly,
+      gitStage: readOnly,
+      gitUnstage: readOnly,
+      gitDiscard: readOnly,
+      gitCommit: readOnly,
+      gitCreateBranch: readOnly,
+      gitDeleteBranch: readOnly,
+      gitCheckout: readOnly,
+      gitFetch: readOnly,
+      gitPull: readOnly,
+      gitPush: readOnly,
+      gitDeleteRemoteBranch: readOnly,
+      gitStashPush: readOnly,
+      gitStashApply: readOnly,
+      gitStashDrop: readOnly,
+      gitMergeTree: readOnly,
+      gitMerge: readOnly,
+      gitResolve3: readOnly,
+      gitContinueOperation: readOnly,
+      gitAbortOperation: readOnly,
+      gitRestore: readOnly,
 
       // app data: the other tabs read a key again when this one wrote it (the desktop's v9 rule between windows)
       appDataGet: async (key) => o.appData.get(key),
@@ -458,7 +581,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       if (disposed) throw new GitEditError('RPC_CLOSED', 'The repo worker is shutting down.');
       const id = nextConn++;
       const conn: Conn = { id, rpc: undefined as unknown as Conn['rpc'], opened: new Set(), watches: new Set() };
-      const rpc = createRpc<Record<string, never>, AppHostApi, Record<string, never>, AppHostEvents>(endpoint, apiFor(conn), { name: 'repo-host', validate });
+      const rpc = createRpc<Record<string, never>, AppGitHostApi, Record<string, never>, AppHostEvents>(endpoint, apiFor(conn), {
+        name: 'repo-host',
+        validate,
+      });
       conn.rpc = rpc;
       conns.set(id, conn);
       rpc.onClose(() => {

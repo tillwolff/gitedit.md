@@ -18,7 +18,9 @@
     "@gitedit/platform-web": "workspace:*",
     "@gitedit/rpc": "workspace:*",
     "@gitedit/text": "workspace:*",
+    "@gitedit/tls": "workspace:*",
     "@gitedit/ui": "workspace:*",
+    "@gitedit/workspace": "workspace:*",
     "picomatch": "^4.0.7",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"

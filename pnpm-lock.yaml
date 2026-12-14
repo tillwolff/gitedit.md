@@ -214,9 +214,15 @@ importers:
       '@gitedit/text':
         specifier: workspace:*
         version: link:../../packages/text
+      '@gitedit/tls':
+        specifier: workspace:*
+        version: link:../../packages/tls
       '@gitedit/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@gitedit/workspace':
+        specifier: workspace:*
+        version: link:../../packages/workspace
       picomatch:
         specifier: ^4.0.7
         version: 4.0.7

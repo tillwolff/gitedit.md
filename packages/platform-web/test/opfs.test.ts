@@ -38,6 +38,16 @@ describe('createOpfsFileSystem (the working tree in the browser, PAL FileSystem)
     expect(await code(fs.writeFile('other/a.md', bytes))).toBe('NOT_FOUND');
   });
 
+  it('writes only the bytes of a view, not the rest of its buffer (isomorphic-git writes pooled Buffers)', async () => {
+    const { fs } = setup();
+    const pool = enc('xxPACKyy');
+    const view = pool.subarray(2, 6);
+    await fs.writeFile('a.pack', view);
+    pool.set(enc('ZZZZ'), 2); // the pool is reused after the write
+    expect(dec(await fs.readFile('a.pack'))).toBe('PACK');
+    expect((await fs.readFile('a.pack')).buffer.byteLength).toBe(4);
+  });
+
   it('refuses paths that are not canonical RelPaths', async () => {
     const { fs } = setup();
     for (const p of ['../x', '/abs', 'a//b', './a', 'a/', 'C:/x', 'a\\b']) expect(await code(fs.stat(p))).toMatch(/INVALID_PATH|OUTSIDE_WORKSPACE/);

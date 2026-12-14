@@ -5,6 +5,7 @@ import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type Lo
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createLoopbackPair, createRpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { AppHostApi, AppHostEvents } from '@gitedit/app/workers/core';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { repoIdOf, repoNameOf } from '../src/repo/paths';
 
@@ -233,12 +234,14 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await a.remote.draftList()).toEqual([]);
   });
 
-  it('answers what is not built yet with NOT_IMPLEMENTED and what the web cannot do with UNSUPPORTED', async () => {
+  it('answers what is not built yet with NOT_IMPLEMENTED, git writes with READ_ONLY and what the web cannot do with UNSUPPORTED', async () => {
     const o = await origin();
     const { remote } = (await tab(o)).connect();
     const { repoId } = await remote.openRepository('/repos/handbook');
-    await expect(remote.gitSnapshot(repoId)).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+    await expect(remote.initRepository('/repos/new')).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
+    await expect((remote as unknown as AppGitHostApi).gitStage(repoId, [rel('a.md')])).rejects.toMatchObject({ code: 'READ_ONLY' });
+    await expect((remote as unknown as AppGitHostApi).gitPush(repoId, 't')).rejects.toMatchObject({ code: 'READ_ONLY' });
+    await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NETWORK' });
     await expect(remote.probeGit()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     await expect(remote.downloadImage('https://example.com/a.png')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     expect(await remote.ping()).toMatchObject({ from: 'repo-host' });
