@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GitEditError, type FileSystem } from '@gitedit/platform';
-import { createOpfsFileSystem, toFsError } from '../src/opfs';
+import { checkOpfsKeepsFiles, createOpfsFileSystem, toFsError } from '../src/opfs';
 import { MemDir } from '../src/testing';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -261,5 +261,38 @@ describe('toFsError', () => {
     await fs.mkdir('empty');
     await fs.writeFile('full/x.md', enc('x'), { mkdirp: true });
     expect(await code(fs.rename('docs', 'full', { overwrite: true }))).toBe('ALREADY_EXISTS');
+  });
+});
+
+describe('checkOpfsKeepsFiles (F58)', () => {
+  it('passes where files are kept, and leaves nothing behind', async () => {
+    const root = new MemDir();
+    await checkOpfsKeepsFiles(root);
+    expect(names(root)).toEqual([]);
+  });
+
+  it('says the browser keeps no files when a written file comes back empty (Playwright WebKit on Windows)', async () => {
+    const root = new MemDir();
+    const real = root.getFileHandle.bind(root);
+    // Writes that succeed and keep nothing.
+    root.getFileHandle = async (name, o) => {
+      const handle = await real(name, o);
+      handle.createWritable = async () => ({ write: async () => {}, close: async () => {}, abort: async () => {} });
+      return handle;
+    };
+    const err = await checkOpfsKeepsFiles(root).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitEditError);
+    expect((err as GitEditError).code).toBe('UNSUPPORTED');
+    expect((err as GitEditError).details).toEqual({ reason: 'no-storage' });
+    expect((err as GitEditError).message).toMatch(/does not keep the files GitEdit\.md saves/);
+    expect(names(root)).toEqual([]);
+  });
+
+  it('says so, with the browser error, when writing fails', async () => {
+    const root = new MemDir('', { move: true, hooks: { write: () => Promise.reject(new DOMException('The operation failed', 'UnknownError')) } });
+    const err = (await checkOpfsKeepsFiles(root).catch((e: unknown) => e)) as GitEditError;
+    expect(err.code).toBe('UNSUPPORTED');
+    expect(err.details).toEqual({ reason: 'no-storage', cause: 'UnknownError' });
+    expect(names(root)).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { browserKeepsFiles, expect, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
 import { APPROVE_DEVICE_PATH, FAKE_USER_CODE } from './git-host.setup';
 
@@ -9,7 +9,7 @@ import { APPROVE_DEVICE_PATH, FAKE_USER_CODE } from './git-host.setup';
  */
 const PRIVATE_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/acme/private.git`;
 
-test('signs in to GitHub by code, then opens a private repository', async ({ page, request }) => {
+test('signs in to GitHub by code, then opens a private repository', async ({ page, request, browserName }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await page.goto('/');
@@ -42,8 +42,14 @@ test('signs in to GitHub by code, then opens a private repository', async ({ pag
   // The private repository opens now, with the sign-in's token sent only from the repo worker.
   await page.getByRole('button', { name: /Open repository/ }).click();
   await open.getByRole('textbox', { name: 'Repository address' }).fill(PRIVATE_URL);
+  const keepsFiles = await browserKeepsFiles(page);
   await open.getByRole('button', { name: 'Open', exact: true }).click();
-  await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  if (keepsFiles) await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  else {
+    // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
+    expect(browserName).toBe('webkit');
+    await expect(open.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
+  }
 
   // The sign-in survives a reload, and no token is readable from the page's storage.
   await page.goto('/');

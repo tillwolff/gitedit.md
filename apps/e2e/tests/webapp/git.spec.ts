@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { browserKeepsFiles, expect, KEEPS_NO_FILES, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -38,6 +38,15 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await expect(field).toHaveValue('https://github.com/acme/platform.git');
   await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  if (!(await browserKeepsFiles(page))) {
+    // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
+    expect(browserName).toBe('webkit');
+    await openRepository(page, REPO_URL);
+    await expect(dialog.getByText(KEEPS_NO_FILES)).toBeVisible({ timeout: 30_000 });
+    problems.check();
+    return;
+  }
 
   await openRepository(page, REPO_URL);
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), read-only.

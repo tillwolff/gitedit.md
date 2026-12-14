@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request as forward, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test as base } from '@playwright/test';
+import { test as base, type Page } from '@playwright/test';
 
 export { expect } from '@playwright/test';
 
@@ -32,6 +32,10 @@ export interface AppNetwork {
  *   Chromium and Firefox switch the browser's network off (`navigator.onLine` is false there, and the relay is out of
  *   reach too); in WebKit only the app's server goes away, so those two browsers are the ones that show nothing else is
  *   asked for.
+ * - Its OPFS on Windows keeps nothing: writes succeed and every file stays empty. A test that downloads a repository
+ *   checks the browser first (`browserKeepsFiles`, with the browser's own API) and, where it keeps nothing (only
+ *   WebKit may), expects the app to say so before it downloads anything. Playwright's WebKit on Linux and macOS keeps
+ *   files and runs the whole test.
  */
 export const test = base.extend<{ appNetwork: AppNetwork }>({
   context: async ({ context, browserName, playwright, headless, launchOptions, contextOptions, baseURL, viewport }, use) => {
@@ -124,3 +128,29 @@ function listen(server: Server, port: number): Promise<boolean> {
     server.listen(port, '127.0.0.1');
   });
 }
+
+/**
+ * Whether the browser keeps what a page writes to its origin's storage (OPFS): Playwright's WebKit on Windows does not
+ * (every write succeeds and the file stays empty), so nothing can be downloaded there and the app says so instead
+ * (`checkOpfsKeepsFiles`). Checked with the browser's own API, so nothing of the app's can make it false.
+ */
+export function browserKeepsFiles(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const name = `e2e-storage-check-${Math.random().toString(16).slice(2)}`;
+    try {
+      const handle = await root.getFileHandle(name, { create: true });
+      const w = await handle.createWritable();
+      await w.write('kept');
+      await w.close();
+      return (await (await handle.getFile()).text()) === 'kept';
+    } catch {
+      return false;
+    } finally {
+      await root.removeEntry(name).catch(() => {});
+    }
+  });
+}
+
+/** What the app says when the browser keeps no files (`checkOpfsKeepsFiles`). */
+export const KEEPS_NO_FILES = /does not keep the files GitEdit\.md saves for this site/;

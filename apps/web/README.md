@@ -167,9 +167,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [ ] Third-party notices served with the web app (the desktop's `THIRD-PARTY-NOTICES.txt` from the bundles' modules,
       `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
-- [ ] A clear page when the browser gives the origin no file storage (OPFS fails, as in WebKit's ephemeral contexts and
-      possibly Safari's Private Browsing): today the repo worker does not start and the start page reports host calls
-      that are missing
+- [x] A download first checks that the browser keeps the files it saves (`checkOpfsKeepsFiles`) and says so when it
+      does not (Playwright's WebKit on Windows keeps nothing; possibly private windows) (F58)
+- [ ] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in WebKit's
+      ephemeral contexts): today the repo worker does not start and the start page reports host calls that are missing
 - [ ] Load KaTeX on first use: 447 KB of the start page's code (minified) for pages that have math
 - [ ] Start the workspace, markdown and checks workers when a repository opens, not on the start page (921 KB gzip of
       workers with the repo worker)
