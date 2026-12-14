@@ -7,10 +7,10 @@ import { CommitForm } from '../src/screens/changes/CommitForm';
 import { SettingsScreen } from '../src/screens/settings/SettingsScreen';
 import { ServicesProvider } from '../src/services/context';
 import { createMockServices, type MockAppServices } from '../src/services/mock';
-import type { ChangesView, WebShellService } from '../src/services/types';
+import type { ChangesView, GitStateView, WebShellService } from '../src/services/types';
 import { commands, installKeyboardShortcuts } from '../src/shell/commands';
 import { DemoBanner } from '../src/web/DemoBanner';
-import { UnpushedBanner } from '../src/web/UnpushedBanner';
+import { UnpushedBanner, unpushedShown } from '../src/web/UnpushedBanner';
 import { AI_PAGE_URL, DESKTOP_DOWNLOAD_URL, useAgentInviteStore } from '../src/web/invites';
 import { RELEASE_NOTES_URL, WebUpdatePrompt } from '../src/web/UpdatePrompt';
 
@@ -193,13 +193,35 @@ describe('Name and email for commits on the web (no git config to edit)', () => 
 });
 
 describe('Only in this browser (NFR-05: commits no remote has)', () => {
-  it('says how many commits are only here, and Later hides it until there are more', async () => {
-    mount(<UnpushedBanner />);
+  it('says how many commits are only here, and Later hides it until HEAD moves, also on the next page', async () => {
+    const s = mount(<UnpushedBanner />);
     const banner = await screen.findByText(/2 commits on .+ are not on the remote yet/);
-    expect(banner.closest('[role="alert"]')?.textContent).toContain('Only in this browser.');
+    // A lasting notice, not an alert that interrupts on every page.
+    expect(banner.closest('[role="status"]')?.textContent).toContain('Only in this browser.');
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Later' }));
     await until(() => screen.queryByText(/not on the remote yet/) === null);
+    // Another page mounts its own banner: still hidden.
+    cleanup();
+    render(
+      <ServicesProvider services={s}>
+        <UnpushedBanner />
+      </ServicesProvider>,
+    );
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByText(/not on the remote yet/)).toBeNull();
+  });
+
+  it('Later is per commit: after a push, new commits show it again (and so does another branch)', () => {
+    const s = createMockServices({ startWithRepository: true, latencyMs: 0, web: webShell() });
+    const git = { unpushed: 2, hasRemote: true, operation: null, headSha: 'a'.repeat(40) } as unknown as GitStateView;
+    expect(unpushedShown(s, git, 'r1', new Map())).toBe(2);
+    const hidden = new Map([['r1', 'a'.repeat(40)]]);
+    expect(unpushedShown(s, git, 'r1', hidden)).toBe(0);
+    // Pushed (0), then one new commit: fewer than when Later was pressed, and still shown.
+    expect(unpushedShown(s, { ...git, unpushed: 0 }, 'r1', hidden)).toBe(0);
+    expect(unpushedShown(s, { ...git, unpushed: 1, headSha: 'b'.repeat(40) }, 'r1', hidden)).toBe(1);
+    expect(unpushedShown(s, git, 'r2', hidden)).toBe(2);
   });
 
   it('downloads a copy of the repository as a zip', async () => {

@@ -164,6 +164,7 @@ describe('describeError (T23)', () => {
       ['NOT_FOUND', 'remote-missing'],
       ['PATH_TOO_LONG', 'git-long-paths'],
       ['UNSUPPORTED', 'linked-repository'],
+      ['UNSUPPORTED', 'local-folder-export'],
     ];
     const errors = [
       ...CODES.map((code) => new GitEditError(code, 'x')),

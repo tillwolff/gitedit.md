@@ -120,6 +120,8 @@ export interface WebRepoWriter {
    * branches): the work that exists only here (the web app's "only in this browser" banner, NFR-05).
    */
   unpushed(signal?: AbortSignal): Promise<number>;
+  /** Runs `fn` between this writer's writes (in its queue), so it reads the repository with no write halfway done. */
+  idle<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 interface Ident {
@@ -1034,6 +1036,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (tips.length === 0) return 0;
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
       }),
+
+    idle: (fn) => write(fn),
 
     deleteRemoteBranch: (trackingName, po = {}) =>
       write(async () => {

@@ -125,6 +125,8 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
   let remoteCount: number | null = null;
   /** The web app: commits of this branch no remote has (`GitStateView.unpushed`); `null` until counted. */
   let unpushed: number | null = null;
+  /** The latest count started: an older one that ends later does not overwrite it. */
+  let unpushedSeq = 0;
   let generation = 0;
   let mergeOwned: (kind: 'merge' | 'rebase') => boolean = () => false;
 
@@ -208,18 +210,20 @@ export function createGitCore(ctx: RealContext, pages: PagesModule, pageService:
     return identityLoad;
   };
 
-  /** Remotes live in the repository's config: read on open and when it changes (`git remote add` in a terminal). */
   /** The web app only (its repo worker counts them): what exists only in this browser. */
   const loadUnpushed = async (): Promise<void> => {
     const h = host();
     if (ctx.deps.shell !== 'web' || !h.gitUnpushed) return;
     const gen = generation;
+    // Counts overlap (after a write and on its repo-change): only the latest one may set it.
+    const seq = ++unpushedSeq;
     const n = await h.gitUnpushed(repoId());
-    if (gen !== generation || n === unpushed) return;
+    if (gen !== generation || seq !== unpushedSeq || n === unpushed) return;
     unpushed = n;
     rebuildState();
   };
 
+  /** Remotes live in the repository's config: read on open and when it changes (`git remote add` in a terminal). */
   const loadRemotes = async (): Promise<void> => {
     const gen = generation;
     const list = await host().gitRemotes(repoId());

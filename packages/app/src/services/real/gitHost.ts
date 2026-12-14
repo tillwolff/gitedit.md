@@ -38,7 +38,7 @@ export interface AppGitHostApi extends AppHostApi {
   /** The web app's repo worker only: commits of the current branch no remote has (`GitStateView.unpushed`). */
   gitUnpushed?(repoId: RepoId): Promise<number>;
   /** The web app's repo worker only: the repository with its `.git` as a zip ("Download a copy"). */
-  repoExportZip?(repoId: RepoId): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  repoExportZip?(repoId: RepoId, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   gitOperation(repoId: RepoId): Promise<OperationState | null>;
   gitStage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;
   gitUnstage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;

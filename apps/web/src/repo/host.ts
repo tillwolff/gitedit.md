@@ -13,7 +13,7 @@ import {
   type TabChannel,
   type WriterLock,
 } from '@gitedit/platform-web';
-import { createPingHandler, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
+import { createPingHandler, createRpc, transfer, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
 import {
   createIsoGitFs,
@@ -32,7 +32,7 @@ import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/c
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { decode } from '@gitedit/text';
-import { zipSync } from 'fflate';
+import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { Cursors } from './cursors';
 import {
   cloneInto,
@@ -93,6 +93,26 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  * checked first (`PERMISSION_DENIED` when the page has to ask again); a watcher reports what other programs change,
  * the working tree's files to the watches and the git folder's as `repo-change`.
  */
+
+/**
+ * The zip's file and folder name for "Download a copy": the repository's name from its folder
+ * (`/repos/<host>+<owner>+<name>`), without `.git`, only letters, digits, `.`, `_` and `-`, and never `.` or `..` (which
+ * would put the files beside the folder the zip is extracted into).
+ */
+export function exportNameOf(root: string): string {
+  const folder = root.slice(root.lastIndexOf('/') + 1);
+  let name = folder.slice(folder.lastIndexOf('+') + 1);
+  try {
+    name = decodeURIComponent(name);
+  } catch {
+    // keep it as it is
+  }
+  name = name
+    .replace(/\.git$/, '')
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/^[.-]+/, '');
+  return name === '' ? 'repository' : name;
+}
 
 export interface RepoHostOptions {
   /** This origin's OPFS root (`opfsRoot()`); repositories are its `repos/<name>` folders. */
@@ -874,27 +894,94 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   }
 
   /**
-   * The repository as a zip (`<name>/` with its files and `.git`), for "Download a copy" (NFR-05: the browser may clear
-   * its storage): git and the desktop app open it as it is. Packs and images are stored, everything else deflated.
+   * The repository as a zip (`<name>/` with its files, folders and `.git`), for "Download a copy" (NFR-05: the browser
+   * may clear its storage): git and the desktop app open it as it is. It runs between this tab's writes (the working
+   * tree's and git's), reads the refs and the index before the objects (objects are written before the refs that name
+   * them, so a write in another tab cannot leave a ref without its object), skips files that went away meanwhile, and
+   * builds the zip file by file. Packs, loose objects (zlib already) and images are stored, everything else deflated.
    */
-  async function exportZip(entry: RepoEntry): Promise<{ fileName: string; bytes: Uint8Array }> {
+  async function exportZip(entry: RepoEntry, signal?: AbortSignal): Promise<{ fileName: string; bytes: Uint8Array }> {
     if (entry.local)
-      throw new GitEditError('UNSUPPORTED', 'This folder is already on your computer: there is nothing to download.', { details: { reason: 'local-folder' } });
-    const folder = entry.location.root.slice(entry.location.root.lastIndexOf('/') + 1);
-    const last = folder.slice(folder.lastIndexOf('+') + 1);
-    let name = last;
-    try {
-      name = decodeURIComponent(last);
-    } catch {
-      // keep it as it is
-    }
-    name = name.replace(/\.git$/, '').replace(/[^\w.-]+/g, '-') || 'repository';
-    const files: Record<string, [Uint8Array, { level: 0 | 6 }]> = {};
-    for await (const p of entry.fs.walk('' as RelPath)) {
-      const stored = /\.(pack|idx|png|jpe?g|gif|webp|zip|pdf|mp4|webm)$/i.test(p);
-      files[`${name}/${p}`] = [await entry.fs.readFile(p), { level: stored ? 0 : 6 }];
-    }
-    return { fileName: `${name}.zip`, bytes: zipSync(files) };
+      throw new GitEditError('UNSUPPORTED', 'This folder is already on your computer: there is nothing to download.', {
+        details: { reason: 'local-folder-export' },
+      });
+    const name = exportNameOf(entry.location.root);
+    const cancelled = () => {
+      if (signal?.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
+    };
+    return exclusively(entry, () =>
+      writerOf(entry).idle(async () => {
+        const chunks: Uint8Array[] = [];
+        let failed: unknown = null;
+        const zip = new Zip((err, chunk) => {
+          if (err) failed ??= err;
+          else chunks.push(chunk);
+        });
+        const addDir = (path: string) => {
+          const dir = new ZipPassThrough(`${name}/${path}/`);
+          zip.add(dir);
+          dir.push(new Uint8Array(), true);
+        };
+        const add = (path: string, bytes: Uint8Array) => {
+          const stored = /^\.git\/objects\/|\.(pack|idx|png|jpe?g|gif|webp|zip|pdf|mp4|webm)$/i.test(path);
+          const file = stored ? new ZipPassThrough(`${name}/${path}`) : new ZipDeflate(`${name}/${path}`, { level: 6 });
+          zip.add(file);
+          file.push(bytes, true);
+        };
+        const read = async (p: RelPath): Promise<Uint8Array | null> => {
+          try {
+            return await entry.fs.readFile(p);
+          } catch (err) {
+            if (err instanceof GitEditError && err.code === 'NOT_FOUND') return null;
+            throw err;
+          }
+        };
+        const kinds = new Map<RelPath, FileKind>();
+        const walk = async (from: RelPath, skip: (p: RelPath) => boolean = () => false) => {
+          const out: RelPath[] = [];
+          const walking = entry.fs.walk(from, {
+            includeDirs: true,
+            ignore: (p, kind) => (kinds.set(p, kind), skip(p)),
+            ...(signal ? { signal } : {}),
+          });
+          for await (const p of walking) out.push(p);
+          return out;
+        };
+        const first = ['.git/HEAD', '.git/packed-refs', '.git/index', '.git/config'] as RelPath[];
+        const refs = await walk('.git/refs' as RelPath);
+        const done = new Set<RelPath>();
+        for (const p of [...first, ...refs]) {
+          cancelled();
+          done.add(p);
+          if (kinds.get(p) === 'dir') {
+            addDir(p);
+            continue;
+          }
+          const bytes = await read(p);
+          if (bytes) add(p, bytes);
+        }
+        for (const p of await walk('' as RelPath, (q) => done.has(q))) {
+          cancelled();
+          // Folders too: git needs `.git/refs` and `.git/objects` even when they are empty.
+          if (kinds.get(p) === 'dir') {
+            addDir(p);
+            continue;
+          }
+          const bytes = await read(p);
+          if (bytes) add(p, bytes);
+        }
+        zip.end();
+        if (failed) throw new GitEditError('IO_ERROR', 'The copy could not be made.', { cause: failed });
+        const size = chunks.reduce((n, c) => n + c.length, 0);
+        const bytes = new Uint8Array(size);
+        let at = 0;
+        for (const c of chunks) {
+          bytes.set(c, at);
+          at += c.length;
+        }
+        return { fileName: `${name}.zip`, bytes };
+      }),
+    );
   }
 
   /** The name and email for commits when the repository's git config has none: the one saved in GitEdit, else the account's. */
@@ -1204,15 +1291,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         const entry = getRepo(repoId, conn);
         // A local folder is on the user's computer: the browser clearing its storage cannot lose it.
         if (entry.local) return 0;
-        // Reads only: no writer lock, so a tab that only reads (another one writes) still counts.
-        return createWebRepoWriter({
-          fs: createIsoGitFs(entry.fs),
-          include: inWebCheckout,
-          status: async () => [],
-          maxPackBytes: WEB_MAX_PACK_BYTES,
-        }).unpushed();
+        // Reads only (no writer lock, so a tab that only reads still counts), with the writer's object cache.
+        return writerOf(entry).unpushed();
       },
-      repoExportZip: async (repoId) => exportZip(getRepo(repoId, conn)),
+      async repoExportZip(repoId, signal) {
+        const copy = await exportZip(getRepo(repoId, conn), signal);
+        // Moved to the page, not copied: a repository can be large.
+        return transfer(copy, [copy.bytes.buffer]);
+      },
       // GitEdit is the only writer of an OPFS repository, and its pulls never stop halfway (no merge or rebase in progress).
       // A local folder's merge that desktop git left open shows as conflicted files in the status; the web app does not
       // continue it.

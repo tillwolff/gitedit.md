@@ -1843,9 +1843,9 @@ export interface GitService {
   saveIdentity?(identity: { readonly name: string; readonly email: string }): Promise<void>;
   /**
    * The web app only: the open repository with its git history as a zip file, to keep a copy outside the browser's
-   * storage ("Download a copy"; git and the desktop app open it as it is).
+   * storage ("Download a copy"; git and the desktop app open it as it is). Cancelled with `signal` (`CANCELLED`).
    */
-  exportCopy?(): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  exportCopy?(signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   /**
    * Commit (optionally "Commit & push"). Hooks stream into the task log. `NOTHING_TO_COMMIT`, `HOOK_FAILED`,
    * `SIGNING_FAILED`, `LOCKED`. Conflicted files with no operation in progress (edits a pull or a stash could not put
