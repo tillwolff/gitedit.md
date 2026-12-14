@@ -72,6 +72,27 @@ Fixed in the web layer, because isomorphic-git gets them wrong:
 | Every mode fix rewrites the index | `updateIndex` writes the whole index per entry; fine for a few scripts and symlinks, slow for many. | One batched index write, with the index refresh above. |
 | Errors | isomorphic-git and the adapter throw their own errors, not `GitEditError`. | The web engine wraps them in `ErrorCode`s with guided actions, as the CLI engine's `classifyGitFailure`. |
 
+## Local folder mode: the known problems checked again (F59)
+
+The web plan's local folder mode opens a folder of the user's computer that desktop git made and still writes
+(File System Access API, Chromium only, experimental; D-61). The plan lists its known problems and asks to check each
+again against real git before building on it. `packages/git/test/web-local.test.ts` does, with git 2.43 here and the
+git on the maintainer's Windows PC; `apps/web/test/repo-local.test.ts` runs the same cases through the repo worker.
+
+| Known problem (web plan) | Checked against git | What the web app does now |
+| --- | --- | --- |
+| Line endings: global and system config are out of reach (Git for Windows sets `core.autocrlf=true`) | Confirmed: a checkout made with it is clean to git and fully "modified" to isomorphic-git (20 of 20 files in the test). With `core.autocrlf=true` given to isomorphic-git 1.45.10 the status matches git, files committed with CRLF included (its "safer autocrlf"). `* text=auto eol=crlf` in `.gitattributes`: the same. A file saved with CRLF after a `* text=auto` checkout is a change to git (until staged) but none in `git diff`; the web shows none. | The first status of a folder without its own `core.autocrlf` looks at the changed files: when at least 3 of them, and at least 80% of them, differ from the index only in CRLF (statuses that start meanwhile wait for that look), the setting is added for the browser (`createLocalIsoGitFs`, put before the repository's config, so the repository's own value still wins; never written). `.gitattributes` converting every file adds it from the start. No question asked, unlike the plan (D-61). |
+| Name and email from the global config | Out of reach, as expected (the reader sees only the repository's config). | Nothing yet: only commits need them (write phase). |
+| No atomic `index.lock` | git refuses to write the index while `index.lock` exists (tested), so a lock the browser holds keeps desktop git out. The File System Access API has no exclusive create: taking the lock is check-then-create, best effort. | Read-only, so nothing is written. The snapshot reports another program's `index.lock`, `HEAD.lock` and `config.lock`. |
+| Index v3 and v4, split index, reftable, SHA-256 | isomorphic-git 1.45.10 reads index v2 and v3 (unchanged since 1.45). v4: refused by isomorphic-git; our index reader reads it, and rewritten as v3 the status equals git's (tested). Split index (`link` extension), sparse index (`sdir`), SHA-256 and reftable (git 2.45+, skipped where git is older): not readable. Linked worktrees: the git folder is outside the picked folder. | v4 is read as v3 in memory (`indexV4AsV3`). The rest does not open, with the reason (`inspectLocalRepository`, `UNSUPPORTED` with `reason: 'local-folder'`). A plain sparse checkout (skip-worktree entries) opens. |
+| isomorphic-git holds whole packs in memory | As measured above (about 6 times the pack while cloning; the whole pack to read one object). | A folder with a pack over 100 MB (`WEB_MAX_PACK_BYTES`) does not open: even reading would load it whole. |
+| Changes made by other programs | `FileSystemObserver` reports created, changed, removed and moved files (Chromium 133+; not covered by a test here: the tests use a stand-in, the Playwright test only opens the folder). | `watchLocalFolder`: the observer, or polling file sizes and times every 2 s (not `.git/objects`, `.git/logs`, `node_modules`). Working tree changes go to the watches; git folder changes become `repo-change` with a fresh snapshot. |
+| Hooks, credential helpers, commit signing | Not available in the browser, as planned. | Detected (`.git/hooks`, `core.hooksPath`, `.husky`, `.pre-commit-config.yaml`, `commit.gpgsign`) and reported as limits for the write phase; they do not stop the folder from opening. |
+
+Still to do for the write phase (after F56): `index.lock` around index writes with a check that the index did not change
+before the commit, name and email kept in app data, `readwrite` permission, `.gitattributes` per file instead of the
+whole-repository rule above, and our own index refresh so a desktop index does not hash every file on each status.
+
 ## Measurements
 
 Linux container, isomorphic-git 1.45.10, git 2.43 (the parity tests also pass on Windows with git 2.49). Node runs use the adapter over a Node `FileSystem`; Chromium runs use

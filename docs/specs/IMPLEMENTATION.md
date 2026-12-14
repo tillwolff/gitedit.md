@@ -344,6 +344,9 @@ The docs-root picker (FR-REPO-05) is an in-app tree picker in every shell. Nativ
 **Local-folder mode.**
 - Uses the File System Access API (`showDirectoryPicker`), so it is Chromium only (Q-06).
 - Git capabilities are limited here (section 5.1).
+- Experimental and read-only for now: what opens, what is refused and how CRLF checkouts are recognised is
+  [D-61](../decisions/D-61-local-folder-mode.md); the known problems rechecked against git are in
+  [web-git-parity.md](web-git-parity.md#local-folder-mode-the-known-problems-checked-again-f59).
 
 **Multiple tabs.** A Web Locks leader per repo is the only writer. BroadcastChannel carries change events to the other tabs.
 
