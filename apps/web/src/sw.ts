@@ -64,11 +64,20 @@ scope.addEventListener('activate', (e) => {
 async function shell(request: Request): Promise<Response> {
   try {
     return await fetch(request);
-  } catch (err) {
+  } catch {
     const cached = await caches.match(SHELL_PATH, { cacheName: CACHE, ignoreVary: true });
     if (cached) return cached;
-    throw err;
+    return unreachable();
   }
+}
+
+/**
+ * The answer when the network fails and no cache has the file: a network error, which is what the page gets either way.
+ * Answering with it rather than rejecting `respondWith` keeps the failure out of the browser's uncaught errors (WebKit
+ * reports a rejected `respondWith` as one, for every grammar and font an offline page asks for).
+ */
+function unreachable(): Response {
+  return Response.error();
 }
 
 async function cacheFirst(request: Request): Promise<Response> {
@@ -77,7 +86,12 @@ async function cacheFirst(request: Request): Promise<Response> {
   // sends `Vary: Origin` or `Vary: Accept-Encoding` must not make the cached copy unusable. These files never vary.
   const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
-  const response = await fetch(request);
+  let response: Response;
+  try {
+    response = await fetch(request);
+  } catch {
+    return unreachable();
+  }
   // Content-hashed assets never change, so a whole, good answer is kept (one not precached: loaded on first use). Keeping
   // it is best effort: a full quota or a browser without storage must not fail a request that worked.
   if (response.status === 200 && response.type === 'basic') void cache.put(request, response.clone()).catch(() => {});

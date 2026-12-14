@@ -39,7 +39,9 @@ test('the agent button and Ctrl L show where the agent is', async ({ page }) => 
   await expect(invite).toContainText('The agent works in the desktop app');
   await page.keyboard.press('Escape');
   await expect(invite).toBeHidden();
-  await page.keyboard.press('Control+l');
+  // Cmd L where the browser says it runs on a Mac (Playwright's WebKit does on every system: `osOf`), else Ctrl L.
+  const mod = await page.evaluate(() => (/Mac|iPhone|iPad/i.test(`${navigator.platform} ${navigator.userAgent}`) ? 'Meta' : 'Control'));
+  await page.keyboard.press(`${mod}+l`);
   await expect(invite).toBeVisible();
   problems.check();
 });
