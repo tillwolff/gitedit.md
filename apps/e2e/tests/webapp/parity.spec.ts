@@ -7,8 +7,8 @@ import { watchProblems } from './problems';
 /**
  * Feature parity on the web (the web plan's phase 4, F57): what a repository opened in the browser does as in the
  * desktop app. Search finds page text, page history follows a page across its rename, Export as HTML downloads the
- * page, and Print and Export as PDF open the browser's print dialog. Under the enforced CSP; fails on a violation or an
- * uncaught error.
+ * page, Print and Export as PDF open the browser's print dialog, and grammar checks load Harper's WebAssembly. Under
+ * the enforced CSP; fails on a violation or an uncaught error.
  */
 
 const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/${PARITY_REPO_PATH}`;
@@ -116,5 +116,30 @@ test('searches, follows a page across its rename, prints and exports in the brow
   }
   // The frames are gone once the dialogs closed.
   await expect(page.locator('iframe[srcdoc]')).toHaveCount(0);
+  problems.check();
+});
+
+test('checks grammar with Harper in the browser (F57, FR-CHECK-22)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = watchProblems(page);
+  await page.goto('/');
+  test.skip(!(await browserKeepsFiles(page)), 'This browser keeps no files (Playwright WebKit on Windows): git.spec.ts checks what the app says.');
+  await openRepository(page);
+  await page.goto('/#/settings?section=spelling');
+  const grammar = page.getByRole('switch', { name: /Check grammar and style/ });
+  // The switch's input is visually hidden; its label (the track) takes the click.
+  await grammar.locator('xpath=ancestor::label[1]').click();
+  await expect(grammar).toBeChecked();
+  await page.goto(`/#/page?path=${encodeURIComponent('docs/runbooks/keys.md')}`);
+  await expect(page.locator('.ge-markdown').first()).toContainText('This is a example of a sentence.');
+  await page.getByTestId('checks-run').click();
+  await page.getByRole('menuitem', { name: /^This page/ }).click();
+  // Harper's WebAssembly loads on this first use (the first-load budget leaves it out of the first visit).
+  const toggle = page.getByTestId('checks-toggle');
+  await expect(toggle).toContainText(/\d+ problems?/, { timeout: 60_000 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const panel = page.getByTestId('problems-panel');
+  await expect(panel).toContainText('Incorrect indefinite article');
+  await expect(panel).toContainText('grammar/grammar');
   problems.check();
 });
