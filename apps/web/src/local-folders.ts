@@ -7,6 +7,7 @@ import {
   type LocalFolderStore,
   type PickerHost,
 } from '@gitedit/platform-web';
+import type { SharedLocalFolder } from './repo/local-share';
 import { localFolderIdOf, localRootPath } from './repo/paths';
 
 /** What a local folder's row says instead of a path: the browser never tells a page where a picked folder is. */
@@ -19,13 +20,15 @@ export const LOCAL_FOLDER_LABEL = 'Folder on this computer';
  * something: so before the repo worker opens a local folder, this asks (the press on the start page's row or button
  * is still fresh). Read access only for now: git in the browser only reads local folders. A folder picked in this visit
  * goes to the repo worker directly (`share`), and its handle is kept here too: neither reads it back from the store.
+ * Picking still reads the store's handles (`add` compares them with `isSameEntry` to keep a folder's id), which
+ * Chromium on Windows survives for folders of the computer but not for the origin's own storage (the e2e stand-in's).
  */
 export function localFolderAccess(
   o: {
     readonly store?: () => Promise<LocalFolderStore>;
     readonly picker?: PickerHost;
     /** Hands a picked folder to the repo worker (`RepoWorker.shareLocalFolder`), so it never reads it back from the store. */
-    readonly share?: (folder: { readonly id: string; readonly name: string; readonly handle: LocalDirectoryHandle }) => Promise<void>;
+    readonly share?: (folder: SharedLocalFolder) => Promise<void>;
   } = {},
 ) {
   let store: Promise<LocalFolderStore> | null = null;
@@ -52,14 +55,14 @@ export function localFolderAccess(
     async allow(absPath: string): Promise<void> {
       const id = localFolderIdOf(absPath);
       if (id === null) return;
-      let handle = known.get(id);
-      if (!handle) {
-        handle = (await (await open()).get(id))?.handle;
+      if (!known.has(id)) {
+        const stored = (await (await open()).get(id))?.handle;
         // Unknown here: the repo worker says so (the folder is not there any more).
-        if (!handle) return;
-        known.set(id, handle);
+        if (!stored) return;
+        // A folder picked again while this read was on its way is the newer one: keep that.
+        if (!known.has(id)) known.set(id, stored);
       }
-      await folderPermission(handle, 'read', { request: true });
+      await folderPermission(known.get(id)!, 'read', { request: true });
     },
   };
 }

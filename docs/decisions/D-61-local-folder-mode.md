@@ -46,6 +46,9 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   id; the app names them `/local/<id>` and shows "Folder on this computer" (the browser never tells a page a folder's
   path). The page asks for the permission again before the repo worker opens one (only a window may ask, right after a
   press). The start page offers "Open local folder…", marked Experimental, only where the browser has the picker.
+  A folder picked in this visit goes from the page to the repo worker by `postMessage`, and both keep its handle in
+  memory: neither reads it back from IndexedDB in that visit. Chromium 153 on Windows crashes the whole browser
+  reading a folder handle of the origin's own storage (OPFS) back from IndexedDB, while posting the same handle works.
 
 ## Consequences
 
@@ -53,6 +56,11 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   index never matches the browser's file times (2 to 3 s on 5,000 pages).
 - A `.gitattributes` with rules for some files only, or `core.autocrlf=input` set globally, is not seen: a few files may
   show as changed that git does not show, until the write phase reads `.gitattributes` per file.
+- The e2e test cannot answer the browser's folder picker (Playwright cancels it), so its stand-in picker returns an
+  OPFS folder. Reopening on the next visit has to read the handle back from IndexedDB, so that test is skipped on
+  Windows, and CI runs `e2e:webapp` only on Windows: it runs on Linux and macOS machines only. Folders of the computer
+  are a different kind of handle, read back from IndexedDB by many web apps; reopening one after a reload is checked by
+  hand in Chrome on Windows before the mode loses its Experimental label.
 - The write phase must: take `index.lock` before writing the index and check the index did not change before the
   commit, ask for the user's name and email (global config is out of reach), say that hooks and signing do not run,
   ask for `readwrite` permission, and stop refusing writes in `createLocalIsoGitFs`.

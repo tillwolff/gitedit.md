@@ -1,7 +1,9 @@
 import { trustedWorkerUrl } from '@gitedit/app';
 import type { AppHostApi, AppHostClient, AppHostEvents } from '@gitedit/app/workers/core';
 import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
-import { REPO_CONNECT, REPO_LOCAL_FOLDER, type RepoConnectMessage, type RepoLocalFolderMessage } from './protocol';
+import { GitEditError } from '@gitedit/platform';
+import { localFolderSender, type SharedLocalFolder } from './local-share';
+import { REPO_CONNECT, type RepoConnectMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
 
 /**
@@ -14,17 +16,22 @@ import repoWorkerUrl from './repo.worker.ts?worker&url';
 export interface RepoWorker {
   connect(): AppHostClient;
   port(): MessagePort;
-  /** Hands a folder the page just picked to the worker (F59); resolves once the worker has it. */
-  shareLocalFolder(folder: { readonly id: string; readonly name: string; readonly handle: unknown }): Promise<void>;
+  /**
+   * Hands a folder the page just picked to the worker (F59, `local-share.ts`): resolves once the worker has it; rejects
+   * when it could not take it, or when the worker failed to start or was terminated.
+   */
+  shareLocalFolder(folder: SharedLocalFolder): Promise<void>;
   terminate(): void;
 }
 
 export function startRepoWorker(): RepoWorker {
   const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: 'repo' });
   const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
+  const folders = localFolderSender(worker);
   // The script failed to load or threw at the top level: calls in flight fail instead of waiting for ever.
   worker.addEventListener('error', () => {
     for (const rpc of connections) rpc.close();
+    folders.fail(new GitEditError('RPC_CLOSED', 'The browser storage for repositories could not be opened.'));
   });
   const port = (): MessagePort => {
     const channel = new MessageChannel();
@@ -40,20 +47,10 @@ export function startRepoWorker(): RepoWorker {
       return rpc;
     },
     port,
-    shareLocalFolder(folder) {
-      const channel = new MessageChannel();
-      const answered = new Promise<void>((resolve) => {
-        channel.port1.onmessage = () => {
-          channel.port1.close();
-          resolve();
-        };
-      });
-      const message: RepoLocalFolderMessage = { type: REPO_LOCAL_FOLDER, id: folder.id, name: folder.name, handle: folder.handle };
-      worker.postMessage(message, [channel.port2]);
-      return answered;
-    },
+    shareLocalFolder: (folder) => folders.share(folder),
     terminate() {
       for (const rpc of connections) rpc.close();
+      folders.fail(new GitEditError('RPC_CLOSED', 'The repo worker was stopped.'));
       worker.terminate();
     },
   };

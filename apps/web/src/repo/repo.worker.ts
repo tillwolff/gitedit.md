@@ -7,6 +7,7 @@ import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createRepoHost, type RepoHost } from './host';
+import { receiveLocalFolder } from './local-share';
 import { isRepoConnect, isRepoLocalFolder } from './protocol';
 import { RELAY_URL, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
@@ -37,8 +38,9 @@ const localFolders = {
       throw err;
     });
     const rec = await (await folders).get(id);
-    if (rec) known.set(id, { name: rec.name, handle: rec.handle });
-    return rec;
+    // A folder the page handed over while this read was on its way is the newer one: keep that.
+    if (rec && !known.has(id)) known.set(id, { name: rec.name, handle: rec.handle });
+    return known.get(id) ?? rec;
   },
 };
 
@@ -67,9 +69,7 @@ host.catch((err: unknown) => console.error('[repo-worker] could not start', err)
 self.addEventListener('message', (e: MessageEvent) => {
   const port = e.ports[0];
   if (isRepoLocalFolder(e.data)) {
-    known.set(e.data.id, { name: e.data.name, handle: e.data.handle as LocalDirectoryHandle });
-    port?.postMessage(null);
-    port?.close();
+    if (port) receiveLocalFolder(port, e.data, (f) => known.set(f.id, { name: f.name, handle: f.handle }));
     return;
   }
   if (!isRepoConnect(e.data) || !port) return;
