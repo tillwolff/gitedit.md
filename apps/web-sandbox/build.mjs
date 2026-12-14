@@ -46,11 +46,13 @@ export const BUILD_INFO = 'sandbox.json';
  * array of those origins in one of its scripts, in any of the quotes the minifier picks (it writes template literals).
  */
 export async function hasBuiltInOrigins(dir, appOrigins) {
-  const quoted = appOrigins.map((origin, i) => `(["'\`])${origin.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\${i + 1}`);
-  const array = new RegExp(`\\[${quoted.join(',')}\\]`);
+  // Plain substrings, no pattern: the minifier writes the whole array in one kind of quote.
+  const arrays = ['"', "'", '`'].map((q) => `[${appOrigins.map((origin) => `${q}${origin}${q}`).join(',')}]`);
   const assets = resolve(dir, 'assets');
   for (const name of await readdir(assets)) {
-    if (name.endsWith('.js') && array.test(await readFile(resolve(assets, name), 'utf8'))) return true;
+    if (!name.endsWith('.js')) continue;
+    const text = await readFile(resolve(assets, name), 'utf8');
+    if (arrays.some((array) => text.includes(array))) return true;
   }
   return false;
 }
