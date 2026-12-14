@@ -82,7 +82,7 @@ export interface RemoteOptions {
   readonly http: HttpClient;
   /** The repository's URL (`https://github.com/acme/platform` or `.git`); `info/refs` and the services hang below it. */
   readonly url: string;
-  /** Extra headers (an `Authorization` once signing in exists). */
+  /** Extra headers: the sign-in's `Authorization` for the host (the web app's repo worker, D-60). */
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
 }
@@ -99,12 +99,33 @@ async function* asyncOf(...parts: Uint8Array[]): AsyncIterableIterator<Uint8Arra
   for (const p of parts) yield p;
 }
 
-function httpFailure(status: number, statusMessage: string, url: string): GitEditError {
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'The git host';
+  }
+}
+
+/**
+ * The error for a git server's answer. Without credentials a 401 or 403 means "sign in" (`AUTH_REQUIRED`); with them,
+ * the host refused the sign-in (`AUTH_FAILED`). Hosts answer 404 for a private repository the sign-in cannot reach.
+ */
+function httpFailure(status: number, statusMessage: string, url: string, headers: Readonly<Record<string, string>> | undefined): GitEditError {
+  const host = hostOf(url);
+  const signedIn = headers !== undefined && Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
   if (status === 401 || status === 403)
-    return new GitEditError('AUTH_REQUIRED', 'This repository needs a sign-in. The web app opens public repositories for now.', {
-      details: { status, url },
-    });
-  if (status === 404) return new GitEditError('NOT_FOUND', 'There is no repository at this address, or it is private.', { details: { status, url } });
+    return signedIn
+      ? new GitEditError('AUTH_FAILED', `${host} did not accept your sign-in for this repository. Sign in again, or check that your token can reach it.`, {
+          details: { status, url, host },
+        })
+      : new GitEditError('AUTH_REQUIRED', `This repository needs a sign-in. Sign in to ${host} to open it.`, { details: { status, url, host } });
+  if (status === 404)
+    return new GitEditError(
+      'NOT_FOUND',
+      signedIn ? 'There is no repository at this address, or your sign-in cannot reach it.' : 'There is no repository at this address, or it is private.',
+      { details: { status, url, host, ...(signedIn ? {} : { reason: 'maybe-private' }) } },
+    );
   return new GitEditError('NETWORK', `The git server answered ${status} ${statusMessage}.`, { retryable: status >= 500, details: { status, url } });
 }
 
@@ -120,7 +141,7 @@ export async function discoverV2(o: RemoteOptions): Promise<V2Capabilities | nul
     headers: { ...o.headers, 'Git-Protocol': 'version=2', 'User-Agent': AGENT },
     ...(o.signal ? { signal: o.signal } : {}),
   });
-  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url);
+  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url, o.headers);
   let caps: string[] = [];
   for await (const p of readPkts(res.body)) {
     if (p.kind === 'data') caps.push(text(p));
@@ -159,7 +180,7 @@ async function command(o: RemoteOptions, name: string, args: readonly string[]):
     body: asyncOf(body),
     ...(o.signal ? { signal: o.signal } : {}),
   });
-  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url);
+  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url, o.headers);
   return res.body;
 }
 

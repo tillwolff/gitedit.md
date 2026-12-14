@@ -17,8 +17,21 @@ the shared app's real services.
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
   size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
-  tree, search, history and diffs from the local repository. Editing, committing and pulling are not there yet (pages
-  say "Read only in the browser for now"); signing in and local folders come in later phases and are not offered.
+  tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
+  repository on the screen it showed (`src/reopen.ts`). Editing, committing and pulling are not there yet (pages
+  say "Read only in the browser for now"); local folders come in a later phase and are not offered.
+- **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
+  private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
+  relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
+  Azure DevOps and Codeberg with a **personal access token**, "Other server" says that it needs a relay of your own.
+  The tokens live only in the repo worker (`src/repo/accounts.ts`), encrypted with a non-extractable AES-GCM key in
+  IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
+  refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
+  under a Web Lock); without it the sign-in ends when the 8-hour token does. `api.github.com` (the profile check) is
+  reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
+  relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
+  auth; a 401 or 403 answers `AUTH_REQUIRED` (no sign-in sent) or `AUTH_FAILED` (one was). Other tabs follow sign-ins
+  and sign-outs over BroadcastChannel.
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`). Without a service worker (the dev
   server, or the very first visit before it controls the page) they do not load.
@@ -27,11 +40,14 @@ the shared app's real services.
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
   BroadcastChannel. Git writes and, for now, the working tree's writes answer `READ_ONLY` (the worker's host is
   `readOnly`); one tab at a time clones into a folder, and a clone that never finished (the tab closed) is not a
-  repository and starts over the next time. A git program, link checks and image downloads from other sites
-  `UNSUPPORTED`.
+  repository and starts over the next time. Spelling: English (US) ships with the app; other dictionaries are listed
+  as not installed, and installing them answers `NOT_IMPLEMENTED`. A git program, link checks and image downloads from
+  other sites `UNSUPPORTED`.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
+  `VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN` points the GitHub sign-in at that test host (device flow, `/api/user` and
+  git through the relay); never set in a deployed build.
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
@@ -86,6 +102,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | File | What it does |
 | --- | --- |
 | `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the mock for the demo, otherwise the real ones), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
+| `src/reopen.ts` | The tab's open repository in `sessionStorage`: on a reload (only a reload, not a link into the app) the tab opens it again before the app renders, so the app starts on the screen the URL names; one that is gone from this browser is forgotten. |
 | `src/real-services.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker; the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
 | `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
 | `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
@@ -99,6 +116,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
+| `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the read-only git capabilities; the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `public/` | Manifest, icons. |
@@ -111,7 +129,8 @@ APIs are wrapped in `packages/platform-web` (PAL implementations, browser APIs o
 
 ## Requirements and decisions
 
-NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-05 (drafts in IndexedDB), FR-MD-08
+NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in the repo worker), NFR-08, FR-REPO-03
+(sign-in), NFR-05 (drafts in IndexedDB), FR-MD-08
 (repository images), D-21 (layout), D-22 (Docker image), D-60 (the web version), F48 (the website's demo).
 
 ## TODO
@@ -122,7 +141,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [x] `packages/platform-web` (OPFS, IndexedDB app data, Web Locks, BroadcastChannel) and the repo worker `HostApi` for files
 - [x] Open a public repository without signing in and read it offline (phase 2: sparse clone over the relay, git reads,
       the start page and Open repository, real services over the repo worker, repository images)
-- [ ] Editing, committing, pulling and pushing in the browser; signing in; local folders (later phases)
+- [x] Signing in (F56a): GitHub's device flow through the relay, tokens for GitLab.com, Bitbucket, Azure DevOps and
+      Codeberg, encrypted in IndexedDB and used only in the repo worker, "Stay signed in"; private repositories clone
+- [ ] Editing, committing, pulling and pushing in the browser; local folders (later phases)
+- [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
 - [ ] Hide the file tree's write actions (new page, rename, delete, image drop) in read-only repositories; until then
       they answer `READ_ONLY`
 - [ ] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`)

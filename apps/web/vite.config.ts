@@ -4,7 +4,7 @@ import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import { firstLoadReport, formatFirstLoad, gzipSize } from './first-load';
@@ -177,6 +177,16 @@ const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?
 /** The app's version: the desktop app's (`apps/desktop/package.json`), as both ship from one release (D-29). */
 const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/package.json', import.meta.url)), 'utf8')) as { version: string }).version;
 
+/** Variables only the Playwright suite sets: never in a channel's build (`VITE_CHANNEL`, `pnpm ship:web`), also not from an `.env` file. */
+const TEST_ONLY_ENV = ['VITE_GITEDIT_TEST_ONLY_TLS_ROOTS', 'VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN'];
+
+/** Throws when a channel build would carry a test-only variable (a test CA, a fake GitHub that would get the sign-ins). */
+export function assertNoTestOnlyEnv(env: Readonly<Record<string, string | undefined>>): void {
+  if (!env['VITE_CHANNEL']) return;
+  const set = TEST_ONLY_ENV.filter((name) => env[name]);
+  if (set.length > 0) throw new Error(`[web] ${set.join(' and ')} must not be set in a ${env['VITE_CHANNEL']} build: unset ${set.length > 1 ? 'them' : 'it'}.`);
+}
+
 /**
  * The commit of GitEdit.md's repository a build is made from (F58): `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
  * else the checkout's `HEAD` when the working tree has no changes, else `null` (changes not committed, or not a git
@@ -223,7 +233,8 @@ function buildInfoPlugin(info: BuildInfo): Plugin {
   };
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build') assertNoTestOnlyEnv(loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_'));
   const commit = sourceCommit();
   const info: BuildInfo = {
     app: 'GitEdit.md',

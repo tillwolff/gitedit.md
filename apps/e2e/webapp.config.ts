@@ -50,7 +50,8 @@ const BROWSERS = (process.env['GITEDIT_WEBAPP_BROWSERS'] ?? ALL_BROWSERS.join(',
  *
  * The build reaches git hosts through a local relay (`VITE_RELAY_URL`) and trusts only apps/relay's test
  * certificate authority (`VITE_GITEDIT_TEST_ONLY_TLS_ROOTS`), so the git tests open repositories from a local HTTPS git
- * host (`valid.test`) as the deployed app opens them from GitHub. `globalSetup` starts both.
+ * host (`valid.test`) as the deployed app opens them from GitHub, and signs in to a fake GitHub on that host
+ * (`VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN`). `globalSetup` starts both.
  */
 export default defineConfig({
   testDir: 'tests/webapp',
@@ -66,6 +67,11 @@ export default defineConfig({
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
     timeout: 180_000,
-    env: { VITE_RELAY_URL: RELAY_URL, VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: TEST_CA },
+    env: {
+      VITE_RELAY_URL: RELAY_URL,
+      VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: TEST_CA,
+      // The sign-in goes to the fake GitHub on the local git host (`git-host.setup.ts`), through the relay.
+      VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN: `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}`,
+    },
   },
 });

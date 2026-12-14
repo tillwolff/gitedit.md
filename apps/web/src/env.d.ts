@@ -8,4 +8,6 @@ interface ImportMetaEnv {
   readonly VITE_RELAY_URL?: string;
   /** Test builds only: PEM roots the TLS client trusts instead of the Mozilla roots (`repo/relay-url.ts`). */
   readonly VITE_GITEDIT_TEST_ONLY_TLS_ROOTS?: string;
+  /** Test builds only: a local GitHub the sign-in talks to instead of github.com (`repo/relay-url.ts`). */
+  readonly VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN?: string;
 }

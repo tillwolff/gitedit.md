@@ -74,8 +74,8 @@ interception: behind a proxy that re-signs TLS the client refuses every host (`U
 
 ## Layering
 
-A server app: `node:*`, `ws` and `@gitedit/tls/protocol`. The live spike also borrows the desktop app's device flow
-(`apps/desktop/src/main/github-device-flow.ts`), which moves to a shared package with the web app's sign-in.
+A server app: `node:*`, `ws` and `@gitedit/tls/protocol`. The live spike also borrows GitHub's device flow from
+`@gitedit/git/hosts`, which the desktop and web sign-ins share.
 
 ## Requirements
 

@@ -464,7 +464,13 @@ export interface RepositoryService {
 
 export type GitHubAccountState =
   | { readonly status: 'signed-out' }
-  | { readonly status: 'signing-in'; readonly userCode?: string; readonly verificationUri?: string }
+  | {
+      readonly status: 'signing-in';
+      readonly userCode?: string;
+      readonly verificationUri?: string;
+      /** Web: "Stay signed in on this browser" for this sign-in (WebSignIn board); absent on the desktop. */
+      readonly staySignedIn?: boolean;
+    }
   | {
       readonly status: 'signed-in';
       readonly login: string;
@@ -476,20 +482,39 @@ export type GitHubAccountState =
        * app may reach (its sign-in works only there).
        */
       readonly accessUrl?: string;
+      /** Web, sign-in by code: whether it renews itself; otherwise it ends at `expiresAt` (ms since the epoch). */
+      readonly staySignedIn?: boolean;
+      readonly expiresAt?: number;
     }
   | { readonly status: 'unavailable'; readonly reason: string };
+
+/** The git hosts other than GitHub the web app signs in to with a personal access token (D-60, WebSignIn board). */
+export type GitHostId = 'gitlab' | 'bitbucket' | 'azure' | 'codeberg';
+
+/** The web app's sign-in to one of those hosts; `login` is absent where the host's token is kept without a check. */
+export type HostAccountState = { readonly status: 'signed-out' } | { readonly status: 'signed-in'; readonly login?: string };
 
 export interface AccountsService {
   readonly github: Observable<GitHubAccountState>;
   /**
-   * Signs in in the browser: GitHub's device flow on desktop (F3), OAuth on the web (G1). While it runs, `github` is
-   * `signing-in` with the code to enter on GitHub; the task ends once the user did. `UNSUPPORTED` when the shell has no
-   * browser sign-in (the dialog then asks for a token); `AUTH_FAILED` when the user declined on GitHub or the code
-   * expired.
+   * Signs in by code: GitHub's device flow, on the desktop in main (F3), on the web in the repo worker through the relay
+   * (D-60). While it runs, `github` is `signing-in` with the code to enter on GitHub; the task ends once the user did.
+   * `UNSUPPORTED` when the shell has no browser sign-in (the dialog then asks for a token); `AUTH_FAILED` when the user
+   * declined on GitHub or the code expired.
    */
   signIn(): Task<GitHubAccountState>;
   signInWithToken(token: string): Promise<GitHubAccountState>;
   signOut(): Promise<void>;
+  /**
+   * Web only (WebSignIn board): "Stay signed in on this browser" for the sign-in by code that runs now. On: the refresh
+   * token is kept (encrypted) and the sign-in renews itself; off: it ends after 8 hours.
+   */
+  setStaySignedIn?(on: boolean): Promise<void>;
+  /** Web only: the sign-ins to the other git hosts, by personal access token (D-60). Absent on the desktop. */
+  readonly hosts?: Observable<Readonly<Record<GitHostId, HostAccountState>>>;
+  /** Web only: checks the token with the host where it can (GitLab.com, Codeberg), then keeps it encrypted in this browser. */
+  signInToHost?(host: GitHostId, token: string): Promise<HostAccountState>;
+  signOutOfHost?(host: GitHostId): Promise<void>;
 }
 
 // =====================================================================================================================

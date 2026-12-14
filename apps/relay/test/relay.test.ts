@@ -276,7 +276,7 @@ describe('relay and TLS client against a local git server', () => {
   it('sends small JSON requests (the sign-in path)', async () => {
     const response = await http.fetch(url('valid.test', '/echo-json'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' });
     expect(response.ok).toBe(true);
-    expect(await response.json()).toEqual({ method: 'POST', body: '{"a":1}', ua: 'GitEdit.md tests', auth: null });
+    expect(await response.json()).toEqual({ method: 'POST', body: '{"a":1}', ua: 'GitEdit.md tests', auth: null, privateToken: null });
   });
 
   it('streams a large answer through a small flow-control window', async () => {
@@ -423,11 +423,13 @@ describe('relay and TLS client against a local git server', () => {
   });
 
   it('keeps credentials on same-origin redirects and drops them on cross-origin ones', async () => {
-    const auth = { Authorization: 'Basic c2VjcmV0' };
-    const same = await http.fetch(url('git.test', '/redirect-same'), { headers: auth });
-    expect(((await same.json()) as { auth: string | null }).auth).toBe('Basic c2VjcmV0');
-    const cross = await http.fetch(url('git.test', '/redirect-cross'), { headers: auth });
-    expect(((await cross.json()) as { auth: string | null }).auth).toBeNull();
+    // PRIVATE-TOKEN: GitLab's token header (the web sign-in's token check, F56a).
+    const auth = { Authorization: 'Basic c2VjcmV0', 'PRIVATE-TOKEN': 'glpat-secret' };
+    type Echo = { auth: string | null; privateToken: string | null };
+    const same = (await (await http.fetch(url('git.test', '/redirect-same'), { headers: auth })).json()) as Echo;
+    expect(same).toMatchObject({ auth: 'Basic c2VjcmV0', privateToken: 'glpat-secret' });
+    const cross = (await (await http.fetch(url('git.test', '/redirect-cross'), { headers: auth })).json()) as Echo;
+    expect(cross).toMatchObject({ auth: null, privateToken: null });
   });
 
   it('returns the redirect itself when asked not to follow it', async () => {

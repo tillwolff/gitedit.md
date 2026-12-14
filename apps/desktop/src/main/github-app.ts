@@ -1,28 +1,18 @@
-import type { GitHubAppConfig } from './github-device-flow';
+import { GITHUB_APP_CLIENT_ID, GITHUB_APP_SLUG, gitHubAppConfig, type GitHubAppConfig } from '@gitedit/git/hosts';
 
 /**
- * The GitEdit.md GitHub App (F3, D-14, IMPLEMENTATION 3.10) the desktop app signs in with in the browser (device flow).
- * A GitHub App's client ID is public and the device flow needs no client secret, so both are in the source. Its token
- * reaches only the repositories the app is installed on, so the account dialog links to where the user chooses them.
- *
- * The app is github.com/apps/gitedit-md, owned by the maintainer's account (registered 2026-12-08): repository
- * permissions Contents and Pull requests read and write, Checks, Commit statuses and Metadata read-only; no account
- * permissions, no webhook, no callback URL, no client secret; expiring user tokens; device flow on; installable by any
- * account. GitHub only lets an app be installed once it has a private key; GitEdit.md never uses one.
+ * The GitEdit.md GitHub App (F3, D-14, IMPLEMENTATION 3.10) the desktop app signs in with in the browser (device flow):
+ * the built-in one (`@gitedit/git/hosts`, shared with the web app), which a development build can replace through the
+ * environment.
  *
  * Empty client ID: a build without a GitHub App, and "Sign in to GitHub" asks for a personal access token instead.
  * {@link GITHUB_APP_CLIENT_ID_ENV} and {@link GITHUB_APP_SLUG_ENV} point a development build at another app (tests, a
  * development app); a fork changes the constants.
  */
-export const GITHUB_APP_CLIENT_ID = 'Iv23liwRsPWLLzF2Oszs';
-/** The app's URL name (`github.com/apps/<slug>`). */
-export const GITHUB_APP_SLUG = 'gitedit-md';
+export { GITHUB_APP_CLIENT_ID, GITHUB_APP_SLUG };
 
 export const GITHUB_APP_CLIENT_ID_ENV = 'GITEDIT_GITHUB_APP_CLIENT_ID';
 export const GITHUB_APP_SLUG_ENV = 'GITEDIT_GITHUB_APP_SLUG';
-
-const CLIENT_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
 
 /**
  * The app this run signs in with: in a development build the environment's, else the built-in one. A packaged build
@@ -30,10 +20,7 @@ const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,98}[a-z0-9])?$/;
  * would install that app on the user's repositories). Malformed values count as none.
  */
 export function gitHubApp(env: Readonly<Record<string, string | undefined>>, packaged: boolean): GitHubAppConfig {
-  const clientId = ((!packaged && env[GITHUB_APP_CLIENT_ID_ENV]) || GITHUB_APP_CLIENT_ID).trim();
-  const slug = ((!packaged && env[GITHUB_APP_SLUG_ENV]) || GITHUB_APP_SLUG).trim().toLowerCase();
-  if (!CLIENT_ID_RE.test(clientId)) return { clientId: '' };
-  return { clientId, ...(SLUG_RE.test(slug) ? { installUrl: `https://github.com/apps/${slug}/installations/new` } : {}) };
+  return gitHubAppConfig((!packaged && env[GITHUB_APP_CLIENT_ID_ENV]) || GITHUB_APP_CLIENT_ID, (!packaged && env[GITHUB_APP_SLUG_ENV]) || GITHUB_APP_SLUG);
 }
 
 /**

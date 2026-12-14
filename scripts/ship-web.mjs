@@ -133,6 +133,8 @@ async function main() {
     );
   if (process.env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS)
     problems.push('VITE_GITEDIT_TEST_ONLY_TLS_ROOTS is set: a deployed web app must trust only the Mozilla roots. Unset it.');
+  if (process.env.VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN)
+    problems.push('VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN is set: a deployed web app must sign in to github.com only. Unset it.');
   if (state.dirty && !values['allow-dirty'])
     problems.push('The working tree has uncommitted changes: a release ships a commit. Commit them (or pass --allow-dirty).');
   for (const text of problems) console.log(`[ship:web] ${dryRun ? 'warning' : 'error'}: ${text}`);
@@ -186,10 +188,11 @@ async function main() {
   }
 
   step(`Web app (${services.web})`);
-  // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic.
+  // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic. Nor a
+  // test GitHub: the sign-in and its tokens would go there (vite.config.ts refuses both in a channel build too).
   // Only the variables the build is made with (so `pnpm verify:web` can rebuild it from /build.json): no other VITE_
-  // variable of this machine, so no test-only TLS root either. The commit only when the working tree is clean
-  // (--allow-dirty): no commit is the source of a build with changes.
+  // variable of this machine, so neither of those. The commit only when the working tree is clean (--allow-dirty): no
+  // commit is the source of a build with changes.
   const webEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('VITE_') && name !== 'GITEDIT_SOURCE_COMMIT'));
   const sourceCommit = state.dirty ? null : state.commit;
   await pnpm(['--filter', '@gitedit/web', 'build'], {

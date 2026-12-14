@@ -7,7 +7,8 @@
  * - Any other path runs the real services (`real-services.ts`) over the tab's repo worker (`repo/`: repositories in
  *   OPFS, app data in IndexedDB, git over the encrypted relay; the web plan's phase 2, D-60) and starts at the web
  *   start page (WebStart): open a public repository by its address, then read it, offline too. Repositories are
- *   read-only until the web app writes (phase 3).
+ *   read-only until the web app writes (phase 3). A reload reopens the tab's repository before the app renders, so
+ *   it starts where the tab was (`reopen.ts`).
  *
  * Production builds register the service worker (`register-sw.ts`), so the app opens offline after one visit.
  *
@@ -25,6 +26,7 @@ import '@gitedit/app/styles.css';
 import { ensurePersistentStorage } from '@gitedit/platform-web';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
+import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
 import { startRepoWorker } from './repo/client';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
@@ -64,7 +66,7 @@ function startApp(): void {
       latencyMs: 0,
       startWithRepository: true,
       // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-      draftStorage: globalThis.sessionStorage ?? null,
+      draftStorage: tabStorage(),
       web,
     });
     diag['services'] = 'mock';
@@ -92,11 +94,15 @@ function startApp(): void {
     queueMicrotask(() => offAsk());
     void ensurePersistentStorage();
   });
+  // A reload (or "Reload to update") reopens the tab's repository first, so the app starts on the screen it showed.
+  const reopened = keepRepositoryAcrossReloads({ storage: tabStorage(), repositories: real.services.repositories, reloaded: isReload() });
   // Repository images: the service worker asks this page for them (`repo-assets.ts`).
   if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);
-  root.render(
-    <StrictMode>
-      <App services={real.services} />
-    </StrictMode>,
+  void reopened.then(() =>
+    root.render(
+      <StrictMode>
+        <App services={real.services} />
+      </StrictMode>,
+    ),
   );
 }
