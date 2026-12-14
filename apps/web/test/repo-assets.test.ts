@@ -91,6 +91,8 @@ describe('repository assets (FR-MD-08, D-60)', () => {
     expect(parseByteRange('bytes=1000-', 1000)).toBe('unsatisfiable');
     expect(parseByteRange('bytes=-0', 1000)).toBe('unsatisfiable');
     expect(parseByteRange('bytes=0-', 0)).toBe('unsatisfiable');
+    // A suffix of an empty file is the (empty) file itself.
+    expect(parseByteRange('bytes=-10', 0)).toBeNull();
     // Not served in parts: the whole file (RFC 9110 lets a server ignore Range).
     for (const h of ['bytes=0-1,5-9', 'items=0-5', 'bytes=9-5', 'bytes=-', 'bytes=a-b', '']) expect(parseByteRange(h, 1000)).toBeNull();
   });

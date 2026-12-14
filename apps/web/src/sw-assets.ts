@@ -112,8 +112,9 @@ export function parseByteRange(header: string | null, size: number): { readonly 
   const first = m[1] === '' ? null : Number(m[1]);
   const last = m[2] === '' ? null : Number(m[2]);
   if (first === null) {
-    // `bytes=-500`: the last 500 bytes.
-    if (last === 0 || size === 0) return 'unsatisfiable';
+    // `bytes=-500`: the last 500 bytes. Of an empty file that is the whole (empty) file (RFC 9110 14.1.1).
+    if (last === 0) return 'unsatisfiable';
+    if (size === 0) return null;
     return { start: Math.max(0, size - last!), end: size - 1 };
   }
   if (last !== null && last < first) return null;

@@ -117,7 +117,8 @@ async function repoAsset(e: FetchEventLike): Promise<Response> {
   const size = a.bytes.byteLength;
   const headers = repoAssetHeaders(target.path, target.rev, size);
   // Video and audio ask for parts to seek (`Range`); without a 206 some browsers cannot seek or play at all.
-  const range = parseByteRange(e.request.headers.get('Range'), size);
+  // Only GET has ranges (RFC 9110 14.2): a HEAD gets the whole file's headers.
+  const range = e.request.method === 'GET' ? parseByteRange(e.request.headers.get('Range'), size) : null;
   if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Length': '0', 'Content-Range': `bytes */${size}` } });
   if (range) {
     const part = a.bytes.subarray(range.start, range.end + 1);

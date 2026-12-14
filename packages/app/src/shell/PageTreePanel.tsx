@@ -21,8 +21,9 @@ import './repo-menu.css';
  *   (FR-TREE-11) and New page (in the folder of the page on screen, FR-TREE-06).
  * - Filter (FR-TREE-12; ↓ moves into the tree), the tree itself ({@link PageTree}), and the changes card
  *   "4 changes / in 3 pages, not committed" → Changes (FR-GIT-01), hidden when there is nothing to commit.
- * - A read-only repository (the web app's, D-60) has no New page button and no "Find unused files" (it is for deleting). Files the web app's clone left out as too large
- *   for the browser get a card in the footer that lists them (WebLeftOut).
+ * - A read-only repository (the web app's, D-60) has no New page button and no "Find unused files" (it is for
+ *   deleting). Files the web app's clone left out as too large for the browser get a card in the footer that lists
+ *   them (WebLeftOut).
  */
 export function PageTreePanel() {
   const services = useServices();

@@ -1,6 +1,7 @@
 import { diagramFormatOf } from '@gitedit/drawio';
 import { Button, Icon, IconButton, Spinner } from '@gitedit/ui';
 import { useQuery, useServices } from '../../services/context';
+import { useRepositoryReadOnly } from '../../services/readOnly';
 import type { RepoPath } from '../../services/types';
 import { conversionFormat } from '../../services/diagramRendering';
 import { AppShell, PageHeader } from '../../shell/AppShell';
@@ -32,7 +33,9 @@ export function DiagramScreen({ path }: { readonly path: RepoPath }) {
   const warmEditor = useWarmDiagramEditor();
   const crumbs = useQuery(() => services.workspace.breadcrumbs(path), [path]);
   const name = path.slice(path.lastIndexOf('/') + 1);
-  const canEdit = services.diagrams.editorBase !== null && format !== null;
+  // Edit and Convert are not offered in a read-only repository (the web app's, D-60).
+  const writable = useRepositoryReadOnly() === null;
+  const canEdit = writable && services.diagrams.editorBase !== null && format !== null;
   const plain = format === 'drawio';
   const target = `.${conversionFormat(services.diagrams.defaultFormat())}`;
 

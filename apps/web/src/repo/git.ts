@@ -68,7 +68,16 @@ export async function readLeftOut(fs: FileSystem): Promise<RelPath[]> {
   try {
     const data = JSON.parse(decode(await fs.readFile(LEFT_OUT_FILE)).text) as { leftOut?: unknown };
     if (!Array.isArray(data.leftOut)) return [];
-    return data.leftOut.filter((p): p is RelPath => typeof p === 'string' && p !== '' && p.length <= 4096).slice(0, 10_000);
+    const paths: RelPath[] = [];
+    for (const p of data.leftOut.slice(0, 10_000)) {
+      if (typeof p !== 'string' || p === '' || p.length > 4096) continue;
+      try {
+        paths.push(toRelPath(p));
+      } catch {
+        // Not a repository path: left out of the list.
+      }
+    }
+    return paths;
   } catch {
     return [];
   }

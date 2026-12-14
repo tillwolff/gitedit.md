@@ -254,7 +254,8 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
 
   it('offers only what reads in a read-only repository (the web app, D-60): no write items, no "+", no rename, no keys that write', async () => {
     const user = userEvent.setup();
-    mount(createMockServices({ startWithRepository: true, latencyMs: 0, readOnly: true }));
+    const services = mount(createMockServices({ startWithRepository: true, latencyMs: 0, readOnly: true }));
+    const plan = vi.spyOn(services.workspace, 'plan');
     await waitFor(() => expect(rows().length).toBe(13));
     fireEvent.contextMenu(row('Testing'), { clientX: 150, clientY: 496 });
     let menu = await screen.findByRole('menu', { name: 'Page actions for Testing' });
@@ -277,8 +278,16 @@ describe('PageTree (PageTree.md; FR-TREE-01..15, NFR-11)', () => {
     row('Testing').focus();
     await user.keyboard('{F2}');
     expect(within(tree()).queryByRole('textbox')).toBeNull();
-    await user.keyboard('{Delete}{Control>}n{/Control}{Control>}d{/Control}');
+    await user.keyboard('{Delete}');
     expect(useStructureStore.getState().dialog).toBeNull();
+    await user.keyboard('{Control>}n{/Control}');
+    expect(useStructureStore.getState().dialog).toBeNull();
+    // Duplicate plans at once, without a dialog: nothing is planned.
+    act(() => row('Testing').focus());
+    await user.keyboard('{Control>}d{/Control}');
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(plan).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(13);
     // Keyboard drag and drop (a move) does not start.
     await user.keyboard('{Control>}{Shift>}D{/Shift}{/Control}');
     expect(document.getElementById('ge-page-tree-dnd-help')?.textContent ?? '').not.toMatch(/^Moving/);
