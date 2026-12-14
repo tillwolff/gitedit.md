@@ -21,12 +21,20 @@ afterEach(() => {
   services = null;
 });
 
-function webShell(): WebShellService {
-  return { demo: false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), openDemo: vi.fn(), updateReady: new ValueStore(false), reloadToUpdate: vi.fn() };
+function webShell(o: { localFolders?: boolean } = {}): WebShellService {
+  return {
+    demo: false,
+    startOverDemo: vi.fn(),
+    leaveDemo: vi.fn(),
+    openDemo: vi.fn(),
+    updateReady: new ValueStore(false),
+    reloadToUpdate: vi.fn(),
+    ...(o.localFolders ? { localFolders: true } : {}),
+  };
 }
 
-function mount(node: React.ReactNode, o: { first?: boolean } = {}): { services: MockAppServices; web: WebShellService } {
-  const web = webShell();
+function mount(node: React.ReactNode, o: { first?: boolean; localFolders?: boolean } = {}): { services: MockAppServices; web: WebShellService } {
+  const web = webShell(o);
   services = createMockServices({ latencyMs: 0, web, webFirstVisit: o.first ?? false });
   render(<ServicesProvider services={services}>{node}</ServicesProvider>);
   return { services, web };
@@ -81,7 +89,7 @@ describe('the start page (WebStart board)', () => {
     );
     expect(screen.getByText(WEB_PRIVACY_TEXT)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Docs that live in git.' })).toBeTruthy();
-    // Signing in is there (WebSignIn, F56); local folders come in a later phase of the web plan.
+    // Signing in is there (WebSignIn, F56); local folders only where the browser opens them (Chromium).
     expect(screen.getByRole('button', { name: /Sign in to GitHub.*for private repos and push/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /local folder/i })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Open the demo' }));
@@ -115,6 +123,15 @@ describe('the start page (WebStart board)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(location.hash).toBe('#/welcome');
+  });
+
+  it('offers Open local folder, marked experimental, where the browser opens folders of the computer (F59)', async () => {
+    const { services } = mount(<WebStart />, { localFolders: true });
+    const pick = vi.spyOn(services.repositories, 'pickFolder').mockResolvedValue(null);
+    const button = screen.getByRole('button', { name: /Open local folder…/ });
+    expect(button.textContent).toContain('Experimental');
+    await userEvent.click(button);
+    expect(pick).toHaveBeenCalledOnce();
   });
 
   it('opens Open repository from its address (the gallery links to it)', async () => {

@@ -22,6 +22,8 @@ export const WEB_PRIVACY_TEXT =
  * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a repository by its HTTPS address, downloaded into this browser.
  * - Sign in to GitHub (WebSignIn, `#/welcome?dialog=sign-in&host=…`): GitHub by code or token, the other git hosts by
  *   token, for private repositories and push; signed in, the button names the account.
+ * - Open local folder… (Experimental; only where the browser can open folders of the computer, `web.localFolders`: Chrome
+ *   and Edge): the browser's folder picker, then the folder opens in place, read-only for now (the local folder mode, F59).
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead.
  * - AI is in the desktop app.
@@ -93,6 +95,11 @@ export function WebStart() {
               >
                 {signIn.label}
               </Button>
+              {web?.localFolders ? (
+                <Button variant="secondary" size={48} icon="folder" iconSize={18} trailing="Experimental" onPress={() => void opener.openFolder()}>
+                  Open local folder…
+                </Button>
+              ) : null}
             </div>
             <p className="ge-web-start__hosts">
               GitHub, GitLab, Bitbucket, Azure DevOps, Codeberg or any HTTPS git server. Public repositories open without signing in.
