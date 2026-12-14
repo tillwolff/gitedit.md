@@ -8,6 +8,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import { firstLoadReport, formatFirstLoad, gzipSize } from './first-load';
+import { ensureDemoRepoZip } from './demo-repo';
 import { precacheList } from './precache';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
@@ -109,6 +110,19 @@ function serviceWorkerPlugin(): Plugin {
       const report = firstLoadReport(bundle as unknown as Parameters<typeof firstLoadReport>[0], entry, precache, sizeOf);
       if (report.problems.length > 0) this.error(`First-load budget (apps/web/first-load.ts):\n- ${report.problems.join('\n- ')}`);
       this.info(formatFirstLoad(report));
+    },
+  };
+}
+
+/**
+ * The demo's sample repository (`demo-repo.ts`): made before the build or the dev server starts, so the page's
+ * `?url` import of `.demo/demo-platform.zip` finds it.
+ */
+function demoRepoPlugin(): Plugin {
+  return {
+    name: 'gitedit-webapp-demo-repo',
+    config() {
+      ensureDemoRepoZip();
     },
   };
 }
@@ -260,6 +274,7 @@ export default defineConfig(({ command, mode }) => {
       __GITEDIT_GIT_ENGINE__: JSON.stringify(GIT_ENGINE),
     },
     plugins: [
+      demoRepoPlugin(),
       react(),
       babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }),
       previewLikeNginxPlugin(),

@@ -173,3 +173,9 @@ export const KEEPS_NO_FILES = /does not keep the files GitEdit\.md saves for thi
 export function expectKeepsNoFilesHere(browserName: string): void {
   expect(`${browserName} on ${process.platform}`).toBe('webkit on win32');
 }
+
+/**
+ * How long the demo may take to show its first page: it unpacks a git repository into the browser's storage and opens
+ * it first (about 3 s on a fast machine, apps/web/src/repo/demo.ts).
+ */
+export const DEMO_START = { timeout: 20_000 } as const;

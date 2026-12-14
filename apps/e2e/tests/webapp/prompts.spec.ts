@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { DEMO_START, expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /** The built service worker `vite preview` serves (webapp.config.ts). */
@@ -18,11 +18,11 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebK
 test('the demo shows its banner, and Start over puts it back the way it started', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto(`/demo#/page?path=${encodeURIComponent('docs/guides/testing.md')}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible(DEMO_START);
   await expect(page.getByText('It lives only in this browser and has nowhere to push.')).toBeVisible();
   await page.getByRole('button', { name: 'Start over' }).click();
   // Back on the deploy guide it opens with.
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   expect(new URL(page.url()).pathname).toBe('/demo');
   await page.getByRole('button', { name: 'Open your own repository' }).click();
   await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
@@ -33,7 +33,7 @@ test('the demo shows its banner, and Start over puts it back the way it started'
 test('the agent button and Ctrl L show where the agent is', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await page.getByTestId('agent-button').click();
   const invite = page.getByTestId('desktop-invite-ai');
   await expect(invite).toContainText('The agent works in the desktop app');
@@ -71,7 +71,7 @@ test('a browser without what the app needs is asked to update; the demo still ru
   await expect(page.getByRole('link', { name: 'Get the desktop app' })).toHaveAttribute('href', 'https://gitedit.md/#download');
   await expect(page.locator('html')).toHaveAttribute('data-support', 'old-browser');
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   problems.check();
 });
 
@@ -97,11 +97,11 @@ async function newVersionTest(page: Page, context: BrowserContext, browserName: 
     });
   };
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await controlled(page);
   const other = await context.newPage();
   await other.goto('/demo');
-  await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await controlled(other);
   // A mark that a reload would lose.
   await other.evaluate(() => ((globalThis as { __notReloaded?: boolean }).__notReloaded = true));
@@ -126,7 +126,7 @@ async function newVersionTest(page: Page, context: BrowserContext, browserName: 
     const reloaded = page.waitForEvent('framenavigated');
     await page.getByRole('button', { name: 'Reload to update' }).click();
     await reloaded;
-    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
     await expect(prompt).toBeHidden();
     // Another check finds nothing newer: the new version runs and nothing waits.
     const state = await page.evaluate(async () => {
@@ -142,7 +142,7 @@ async function newVersionTest(page: Page, context: BrowserContext, browserName: 
     const otherReloaded = other.waitForEvent('framenavigated');
     await other.getByRole('button', { name: 'Reload to update' }).click();
     await otherReloaded;
-    await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+    await expect(other.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
     await expect(other.getByTestId('web-update')).toBeHidden();
   } finally {
     await swapIn(original);

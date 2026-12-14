@@ -3,8 +3,8 @@
  * starts:
  * - Phones and tablets get "Open GitEdit.md on a computer" (decided 13 Dec 2026: computer browsers only), the demo too.
  * - The app itself needs Trusted Types (the CSP's protection of the sign-in, IMPLEMENTATION 3.11) and OPFS with
- *   `createWritable()` (repositories in the browser); without them it asks to update the browser. The demo needs
- *   neither (no sign-in, no storage), so it runs anyway.
+ *   `createWritable()` (repositories in the browser); without them it asks to update the browser. The demo runs
+ *   anyway: on the mock services, without storage, where the app could not.
  */
 export type BrowserName = 'Safari' | 'Firefox' | 'Edge' | 'Chrome' | 'browser';
 
@@ -39,9 +39,13 @@ export function isPhoneOrTablet(env: Pick<SupportEnv, 'userAgent' | 'mobile' | '
 
 export function checkSupport(env: SupportEnv, o: { readonly demo: boolean }): Support {
   if (isPhoneOrTablet(env)) return { kind: 'phone' };
-  if (o.demo) return { kind: 'ok' };
-  if (!env.trustedTypes || !env.opfs || !env.createWritable) return { kind: 'old-browser', browser: browserName(env.userAgent) };
-  return { kind: 'ok' };
+  if (o.demo || appSupported(env)) return { kind: 'ok' };
+  return { kind: 'old-browser', browser: browserName(env.userAgent) };
+}
+
+/** Whether the app itself runs here (Trusted Types, OPFS with `createWritable()`); the demo uses its real services then. */
+export function appSupported(env: SupportEnv): boolean {
+  return env.trustedTypes && env.opfs && env.createWritable;
 }
 
 /** The `SupportEnv` of this window. */
