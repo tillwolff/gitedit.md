@@ -6,6 +6,7 @@ Specifications and decisions for GitEdit.md. Code-level documentation lives in e
 | --- | --- |
 | [specs/REQUIREMENTS.md](specs/REQUIREMENTS.md) | What we build: vision, scope, functional (`FR-*`) and non-functional (`NFR-*`) requirements |
 | [specs/IMPLEMENTATION.md](specs/IMPLEMENTATION.md) | How we build it: architecture, tech stack, key decisions D-01 to D-20, spikes (`S-*`), open questions (`Q-*`) |
+| [specs/web-git-parity.md](specs/web-git-parity.md) | Web git parity spike: isomorphic-git on OPFS against the desktop CLI engine, gaps, fixes and measurements |
 | [decisions/](decisions/README.md) | Architecture decision records from D-21 onwards |
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | What changed in each desktop version, for end users; every PR extends `## Next` (D-29) and the website's release notes page is built from it |
 

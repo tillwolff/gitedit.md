@@ -7,8 +7,8 @@
 #   docker build -t gitedit-web apps/web
 #   docker run --rm -p 8080:8080 gitedit-web
 #
-# Railway sets PORT; nginx listens on $PORT (default 8080). Not deployed yet: the Railway service and the web deploy
-# jobs come with the web app's release (see README.md).
+# Railway sets PORT; nginx listens on $PORT (default 8080). `pnpm ship:web` (scripts/ship-web.mjs) stages the same files
+# and deploys them to the channel's web service (docs/RELEASING.md "The web app and the relay").
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 # The image's entrypoint renders /etc/nginx/templates/*.template into conf.d at start. Only PORT is substituted, so
