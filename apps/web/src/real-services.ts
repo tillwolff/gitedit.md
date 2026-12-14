@@ -5,6 +5,7 @@ import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform
 import { localFoldersSupported } from '@gitedit/platform-web';
 import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
 import { LOCAL_FOLDER_LABEL, localFolderAccess, withLocalPermission } from './local-folders';
+import { createWebDocuments } from './documents';
 import type { RepoWorker } from './repo/client';
 import { localFolderIdOf } from './repo/paths';
 import { repoAssetUrl } from './repo-assets';
@@ -42,10 +43,10 @@ declare const __GITEDIT_GIT_ENGINE__: string;
  * (`workers/`: workspace, markdown, checks); the workspace and checks workers get a port of their own to the repo
  * worker, so file bytes never cross this thread. Repository images load from `/repo-asset/…` (`repo-assets.ts`).
  *
- * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`). What the browser
- * has no part in: other native dialogs, the file manager, windows, a git program, updates of an installed app (the
- * service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the
- * page sees account states only.
+ * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`); print and export
+ * go through the browser's print dialog and downloads (`documents.ts`). What the browser has no part in: other native
+ * dialogs, the file manager, windows, a git program, updates of an installed app (the service worker's "Reload to
+ * update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the page sees account states only.
  */
 export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
   const local = localFolderAccess({ share: (folder) => o.repo.shareLocalFolder(folder) });
@@ -104,5 +105,7 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     // Word and PowerPoint files show their simple views until the web app has its sandbox origin.
     officeViewerUrl: null,
     clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
+    // Print and export (F57): the browser's print dialog (also for PDFs) and HTML as a download.
+    documents: createWebDocuments(),
   });
 }

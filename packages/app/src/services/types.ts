@@ -3202,6 +3202,12 @@ export interface DocumentOutputService {
   writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
   /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
   print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
+  /**
+   * How Export as PDF works. `file` (default, desktop): the Save dialog, then the shell writes the PDF. `print` (the web
+   * app, F57: browsers cannot write a PDF themselves): the print dialog, where the user chooses Save as PDF; the app
+   * says so first.
+   */
+  readonly pdf?: 'file' | 'print';
 }
 
 export interface WindowFrameState {
