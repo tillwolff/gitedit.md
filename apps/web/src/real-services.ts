@@ -2,8 +2,11 @@ import { trustedWorkerUrl, webRepoFolder, webRepoHost } from '@gitedit/app';
 import { composeRealServices, type RealServicesComposition } from '@gitedit/app/services/real';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '@gitedit/app/workers/api';
 import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform';
+import { localFoldersSupported } from '@gitedit/platform-web';
 import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
+import { LOCAL_FOLDER_LABEL, localFolderAccess, withLocalPermission } from './local-folders';
 import type { RepoWorker } from './repo/client';
+import { localFolderIdOf } from './repo/paths';
 import { repoAssetUrl } from './repo-assets';
 import type { WebShell } from './web-shell';
 import workspaceWorkerUrl from './workers/workspace.worker.ts?worker&url';
@@ -39,12 +42,14 @@ declare const __GITEDIT_GIT_ENGINE__: string;
  * (`workers/`: workspace, markdown, checks); the workspace and checks workers get a port of their own to the repo
  * worker, so file bytes never cross this thread. Repository images load from `/repo-asset/…` (`repo-assets.ts`).
  *
- * What the browser has no part in: native dialogs (no Open folder), the file manager, windows, a git program, updates
- * of an installed app (the service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker
- * (`repo/accounts.ts`): the page sees account states only.
+ * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`). What the browser
+ * has no part in: other native dialogs, the file manager, windows, a git program, updates of an installed app (the
+ * service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the
+ * page sees account states only.
  */
 export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
-  const host = o.repo.connect();
+  const local = localFolderAccess({ share: (folder) => o.repo.shareLocalFolder(folder) });
+  const host = withLocalPermission(o.repo.connect(), local.allow);
   const start = (url: string, name: string) => fromWorker(new Worker(trustedWorkerUrl(url), { type: 'module', name }) as unknown as DomPortLike);
   const workers = {
     workspace: createRpc<WorkspaceWorkerApi, Record<string, never>, WorkspaceWorkerEvents>(
@@ -74,7 +79,8 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
       { name: 'Git', version: __GITEDIT_GIT_ENGINE__ },
     ],
     dialogs: {
-      pickFolder: async () => null,
+      // "Open local folder…" (Chromium only): the browser's folder picker.
+      pickFolder: async () => (o.web.localFolders && localFoldersSupported() ? local.pick() : null),
       pickFiles: async () => [],
     },
     external: {
@@ -91,7 +97,7 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
     ready,
     accounts: o.repo.accounts(),
     // The web app's folders are its own (`/repos/<host>+<owner>+<name>`): rows show the git host instead.
-    displayPath: (absPath) => webRepoHost(absPath) ?? absPath,
+    displayPath: (absPath) => webRepoHost(absPath) ?? (localFolderIdOf(absPath) !== null ? LOCAL_FOLDER_LABEL : absPath),
     cloneDestination: (url) => webRepoFolder(url) ?? '',
     // Repository images from the service worker, which asks this page (`serve-assets.ts`).
     assetUrl: repoAssetUrl,

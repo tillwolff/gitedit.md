@@ -32,7 +32,7 @@ export const SKIP_WAITING = { type: 'skip-waiting' } as const;
  * "Reload to update" asks the waiting service worker to take over (`SKIP_WAITING`); `register-sw.ts` reloads this tab
  * once it controls the page. With no waiting worker (another tab already switched, `updates.replaced`) it just reloads.
  */
-export function createWebShell(demo: boolean, env: WebShellEnv, o: { readonly sourceCommit?: string | null } = {}): WebShell {
+export function createWebShell(demo: boolean, env: WebShellEnv, o: { readonly sourceCommit?: string | null; readonly localFolders?: boolean } = {}): WebShell {
   const updateReady = new ValueStore(false);
   let waiting: ServiceWorkerLike | null = null;
   let replaced = false;
@@ -40,6 +40,7 @@ export function createWebShell(demo: boolean, env: WebShellEnv, o: { readonly so
   return {
     demo,
     ...(o.sourceCommit ? { sourceCommit: o.sourceCommit } : {}),
+    localFolders: !demo && o.localFolders === true,
     updateReady,
     startOverDemo() {
       env.session?.clear();

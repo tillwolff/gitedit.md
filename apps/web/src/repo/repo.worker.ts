@@ -3,13 +3,22 @@
 import './buffer-global';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { gitHubAppConfig, type GitHubFetch } from '@gitedit/git/hosts';
-import { openIdbAppDataStore, openSecretStore, openTabChannel, opfsRoot } from '@gitedit/platform-web';
+import {
+  openIdbAppDataStore,
+  openLocalFolderStore,
+  openSecretStore,
+  openTabChannel,
+  opfsRoot,
+  type LocalDirectoryHandle,
+  type LocalFolderStore,
+} from '@gitedit/platform-web';
 import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls, type RelayHttp } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createWebAccounts, type WebAccounts, type WebAccountsApi, type WebAccountsEvents } from './accounts';
 import { createRepoHost, type RepoHost } from './host';
-import { isAccountsConnect, isRepoConnect } from './protocol';
+import { receiveLocalFolder } from './local-share';
+import { isAccountsConnect, isRepoConnect, isRepoLocalFolder } from './protocol';
 import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
@@ -18,11 +27,33 @@ import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay
  * storage (`ensurePersistentStorage`) is the page's job (`persist()` exists only in windows); it asks when the first
  * repository is created, not on every start, since Firefox shows a prompt for it.
  *
+ * Folders of the user's computer (the local folder mode, F59) come from the page's store of picked folders
+ * (`openLocalFolderStore`), opened on first use: a handle the page kept there can be read here once the user allowed it.
+ * A folder picked in this visit comes straight from the page (`repo-local-folder`), so it is never read back from there.
+ *
  * Git hosts are reached through the relay with TLS in this worker (D-60): the TLS client's WebAssembly loads on the
  * first clone, fetch or sign-in, so reading a repository offline never needs it. The sign-ins live here too
  * (`./accounts.ts`): tokens never leave this worker, and every request to a git host gets its headers from them.
  */
 declare const self: DedicatedWorkerGlobalScope;
+
+let folders: Promise<LocalFolderStore> | null = null;
+/** Folders the page handed over in this visit (`repo-local-folder`), and the ones read once from the store. */
+const known = new Map<string, { readonly name: string; readonly handle: LocalDirectoryHandle }>();
+const localFolders = {
+  get: async (id: string) => {
+    const kept = known.get(id);
+    if (kept) return kept;
+    folders ??= openLocalFolderStore().catch((err: unknown) => {
+      folders = null;
+      throw err;
+    });
+    const rec = await (await folders).get(id);
+    // A folder the page handed over while this read was on its way is the newer one: keep that.
+    if (rec && !known.has(id)) known.set(id, { name: rec.name, handle: rec.handle });
+    return known.get(id) ?? rec;
+  },
+};
 
 let relay: Promise<RelayHttp> | null = null;
 /** The relay's HTTP client, made on first use (loading the TLS WebAssembly). */
@@ -78,6 +109,7 @@ const host: Promise<RepoHost> = (async () => {
     online: () => self.navigator.onLine,
     // Phase 2 of the web plan: repositories are read-only in the browser (WEB_READ_ONLY_REASON).
     readOnly: true,
+    localFolders,
     http: async () => (await relayHttp()).git,
     // Without a sign-in store (no WebCrypto), git goes anonymous.
     auth: async (url) => (await accounts.catch(() => null))?.auth(url) ?? null,
@@ -111,6 +143,10 @@ function serveAccounts(port: MessagePort): void {
 
 self.addEventListener('message', (e: MessageEvent) => {
   const port = e.ports[0];
+  if (isRepoLocalFolder(e.data)) {
+    if (port) receiveLocalFolder(port, e.data, (f) => known.set(f.id, { name: f.name, handle: f.handle }));
+    return;
+  }
   if (isAccountsConnect(e.data) && port) return serveAccounts(port);
   if (!isRepoConnect(e.data) || !port) return;
   host.then(

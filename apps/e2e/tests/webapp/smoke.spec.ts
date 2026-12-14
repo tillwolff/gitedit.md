@@ -30,6 +30,16 @@ test('the start page opens at the root under the enforced CSP', async ({ page })
   expect(sink).toBe('blocked');
 });
 
+test('Open local folder is offered only by a browser with a folder picker (Chromium)', async ({ page, browserName }) => {
+  const problems = watchProblems(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
+  const local = page.getByRole('button', { name: /Open local folder…/ });
+  if (browserName === 'chromium') await expect(local).toBeVisible();
+  else await expect(local).toHaveCount(0);
+  problems.check();
+});
+
 test('/demo opens the sample repository on its deploy guide', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');

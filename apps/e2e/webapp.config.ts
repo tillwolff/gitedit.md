@@ -63,7 +63,12 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: 'test-results/webapp',
   use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure', viewport: { width: 1440, height: 1000 } },
-  projects: BROWSERS.map((browserName) => ({ name: browserName, use: { browserName } })),
+  // The local folder mode needs Chromium's folder picker (F59); smoke.spec.ts checks that the others do not offer it.
+  projects: BROWSERS.map((browserName) => ({
+    name: browserName,
+    use: { browserName },
+    ...(browserName === 'chromium' ? {} : { testIgnore: /local-folder\.spec\.ts$/ }),
+  })),
   webServer: {
     command: `pnpm --filter @gitedit/web exec vite build --outDir "${OUT_DIR}" --emptyOutDir && pnpm --filter @gitedit/web exec vite preview --outDir "${OUT_DIR}" --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}`,
