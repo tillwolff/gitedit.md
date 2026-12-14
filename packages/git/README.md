@@ -6,7 +6,8 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
 first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
 ([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
-and the reads the web app's read-only repositories need (D-60); the rest of the engine is not written yet.**
+the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
+pull, push); stashes and branch merges are not written yet.**
 
 ## Responsibilities
 
@@ -34,12 +35,16 @@ and the reads the web app's read-only repositories need (D-60); the rest of the 
 | `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides |
 | `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
 | `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
+| `src/web/objects.ts` | Object helpers of the writer: tree reading and diffing, `writeTreeOf` (rewrites only the trees along changed paths), `commitsBetween` (a painting walk), `isAncestor` |
+| `src/web/merge.ts` | `mergeText` (line-based three-way merge, `diff3` 0.0.3, as isomorphic-git uses) and `mergeTrees` (no rename detection yet) |
+| `src/web/fetch.ts`, `src/web/push.ts` | `webFetch` (protocol v2 with `haves` and `filter blob:none`, refs, prune, `FETCH_HEAD`) and `webPush` (receive-pack with only the objects the remote lacks, lease and fast-forward checks, `report-status`) |
+| `src/web/writer.ts` | `createWebRepoWriter`: the web app's git writes with the CLI engine's semantics (stage, unstage, discard, restore, commit with git's message cleanup and sign-off, branches, switch carrying edits, fetch, pull by merge, fast-forward or rebase, push, delete a remote branch); `cleanupMessage`, `appendSignoff`, `lineStat` |
 | `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log, tree diffs with renames, merge base, branches, tags, remotes, config) |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
 
-Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `isomorphic-git` (pinned; it needs a `Buffer`
+Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `isomorphic-git` and `diff3` (pinned; it needs a `Buffer`
 polyfill on `globalThis` in browsers). DOM-free and Node-free: the CLI driver only talks to a
 `ProcessRunner` and `FileSystem`s opened on host directories (git dirs, worktree), so it unit-tests with fake runners
 and runs in the host. Only `test/` imports `node:*`.
@@ -333,9 +338,9 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       ([report](../../docs/specs/web-git-parity.md))
 - [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
       `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
-- [ ] Web engine: merge with rename detection (isomorphic-git's merge conflicts on a rename plus an edit), `.gitattributes`
-      line endings in status and staging, an index refresh that keeps modes, trees rebuilt only along changed paths on
-      commit, pack size limit, sparse partial clone (protocol v2 `filter`), NFD file names, `GitEditError` wrapping
+- [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [ ] Web engine: stashes, branch merges with the merge session, merge with rename detection, `.gitattributes` line
+      endings in status and staging, an index refresh that keeps modes, NFD file names, `GitEditError` wrapping
 
 ## Tests
 

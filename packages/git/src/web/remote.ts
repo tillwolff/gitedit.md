@@ -99,11 +99,29 @@ async function* asyncOf(...parts: Uint8Array[]): AsyncIterableIterator<Uint8Arra
   for (const p of parts) yield p;
 }
 
-function httpFailure(status: number, statusMessage: string, url: string): GitEditError {
-  if (status === 401 || status === 403)
-    return new GitEditError('AUTH_REQUIRED', 'This repository needs a sign-in. The web app opens public repositories for now.', {
-      details: { status, url },
-    });
+/** The host name of a URL, for the "Sign in" action of an authentication error. */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+/** Whether `headers` carry credentials (`Authorization`, any spelling). */
+const sendsCredentials = (headers: Readonly<Record<string, string>> | undefined) => Object.keys(headers ?? {}).some((k) => k.toLowerCase() === 'authorization');
+
+/**
+ * The error for a git host's HTTP status: `AUTH_REQUIRED` (401/403 without credentials) or `AUTH_FAILED` (with
+ * them), both with `details.host` for the app's "Sign in"; `NOT_FOUND`; otherwise `NETWORK`.
+ */
+export function httpFailure(status: number, statusMessage: string, url: string, headers?: Readonly<Record<string, string>>): GitEditError {
+  if (status === 401 || status === 403) {
+    const host = hostOf(url);
+    return sendsCredentials(headers)
+      ? new GitEditError('AUTH_FAILED', `${host || 'The git host'} did not accept the sign-in. Sign in again.`, { details: { status, url, host } })
+      : new GitEditError('AUTH_REQUIRED', `${host || 'The git host'} asks you to sign in for this.`, { details: { status, url, host } });
+  }
   if (status === 404) return new GitEditError('NOT_FOUND', 'There is no repository at this address, or it is private.', { details: { status, url } });
   return new GitEditError('NETWORK', `The git server answered ${status} ${statusMessage}.`, { retryable: status >= 500, details: { status, url } });
 }
@@ -120,7 +138,7 @@ export async function discoverV2(o: RemoteOptions): Promise<V2Capabilities | nul
     headers: { ...o.headers, 'Git-Protocol': 'version=2', 'User-Agent': AGENT },
     ...(o.signal ? { signal: o.signal } : {}),
   });
-  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url);
+  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url, o.headers);
   let caps: string[] = [];
   for await (const p of readPkts(res.body)) {
     if (p.kind === 'data') caps.push(text(p));
@@ -159,7 +177,7 @@ async function command(o: RemoteOptions, name: string, args: readonly string[]):
     body: asyncOf(body),
     ...(o.signal ? { signal: o.signal } : {}),
   });
-  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url);
+  if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url, o.headers);
   return res.body;
 }
 
@@ -198,6 +216,11 @@ export interface FetchPackOptions extends RemoteOptions {
   readonly wants: readonly string[];
   /** `blob:none` for history without file contents. */
   readonly filter?: string;
+  /**
+   * Commits this repository has (its branches' tips): the server leaves out what they reach, so a fetch downloads only
+   * what is new. Without them the pack holds everything the wants reach.
+   */
+  readonly haves?: readonly string[];
   /** Largest pack to accept, in bytes (it is held in memory); above it `TOO_LARGE`. */
   readonly maxBytes: number;
   /** Bytes received so far (the pack data only). */
@@ -215,7 +238,14 @@ export function isPackTooLarge(e: unknown): boolean {
  */
 export async function fetchPack(o: FetchPackOptions): Promise<Uint8Array> {
   if (o.wants.length === 0) throw new GitEditError('INVALID_ARGUMENT', 'Nothing to fetch.');
-  const args = ['ofs-delta', 'no-progress', ...(o.filter ? [`filter ${o.filter}`] : []), ...o.wants.map((w) => `want ${w}`), 'done'];
+  const args = [
+    'ofs-delta',
+    'no-progress',
+    ...(o.filter ? [`filter ${o.filter}`] : []),
+    ...o.wants.map((w) => `want ${w}`),
+    ...(o.haves ?? []).map((h) => `have ${h}`),
+    'done',
+  ];
   // Stops the response as soon as the pack is too large, so the rest is not downloaded.
   const stop = new AbortController();
   const onAbort = () => stop.abort(o.signal?.reason);

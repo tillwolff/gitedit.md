@@ -46,7 +46,8 @@ export interface WebRepoReaderOptions {
 
 export interface WebRepoReader {
   snapshot(): Promise<RepoSnapshot>;
-  status(o?: { pathspec?: readonly RelPath[] }): Promise<StatusEntry[]>;
+  /** `paths`: only these may have changed (see `WebStatusOptions.paths`); `pathspec` filters the result. */
+  status(o?: { pathspec?: readonly RelPath[]; paths?: readonly RelPath[] }): Promise<StatusEntry[]>;
   indexEntries(o: { prefix?: RelPath; cursor: string | null; limit?: number }): Promise<{
     entries: { path: RelPath; oid: Oid; mode: string; stage: 0 | 1 | 2 | 3 }[];
     cursor: string | null;
@@ -536,7 +537,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       };
     },
     async status(opts = {}) {
-      const all = await webStatus({ fs, dir: DIR, gitdir: GITDIR, cache, renameCache, execBit: false });
+      const all = await webStatus({ fs, dir: DIR, gitdir: GITDIR, cache, renameCache, execBit: false, ...(opts.paths ? { paths: opts.paths } : {}) });
       return opts.pathspec && opts.pathspec.length > 0
         ? all.filter((e) => underPathspec(e.path, opts.pathspec) || (e.origPath !== undefined && underPathspec(e.origPath, opts.pathspec)))
         : all;

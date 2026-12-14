@@ -77,7 +77,7 @@ interface TreeFile {
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
 /** Writes a pack and its index into the repository; `promisor` marks it as coming from a partial clone. */
-async function storePack(o: { fs: IsoGitFs; cache?: object }, pack: Uint8Array, promisor: boolean): Promise<void> {
+export async function storePack(o: { fs: IsoGitFs; cache?: object }, pack: Uint8Array, promisor: boolean): Promise<void> {
   const name = `pack-${hex(pack.subarray(pack.length - 20))}`;
   const dir = `${GITDIR}/objects/pack`;
   await o.fs.promises.writeFile(`${dir}/${name}.pack`, pack);
