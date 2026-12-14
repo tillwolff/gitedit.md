@@ -87,6 +87,12 @@ test('the app opens offline after one visit (service worker)', async ({ page, ap
       }),
     )
     .toBe(true);
+  problems.check();
+  // Offline, the demo's page asks for code grammars and math fonts no cache holds (they load on first use, and the first
+  // visit loaded them before the service worker controlled it); the app shows that code plain. WebKit also reports
+  // every such failed load as an uncaught error of the page (`TypeError: Load failed` and the file's address): those
+  // two, for the app's own files, are no error of the app's.
+  if (browserName === 'webkit') problems.allow((p) => p === 'uncaught: TypeError: Load failed' || /^uncaught: \S*\/assets\/[\w.-]+\.?$/.test(p));
   await appNetwork.setOffline(true);
   try {
     // Answered by the worker (from its cache: the network is off), not by the browser's own cache. Only Chromium tells
