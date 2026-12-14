@@ -1,6 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { watchProblems } from './problems';
 
 /** The built service worker `vite preview` serves (webapp.config.ts). */
@@ -66,7 +66,7 @@ test('a browser without what the app needs is asked to update; the demo still ru
     delete (FileSystemFileHandle.prototype as { createWritable?: unknown }).createWritable;
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: /^Update (Chrome|your browser) to use GitEdit\.md$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /^Update (Chrome|Firefox|Safari|your browser) to use GitEdit\.md$/ })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Get the desktop app' })).toHaveAttribute('href', 'https://gitedit.md/#download');
   await expect(page.locator('html')).toHaveAttribute('data-support', 'old-browser');
   await page.goto('/demo');
@@ -74,7 +74,20 @@ test('a browser without what the app needs is asked to update; the demo still ru
   problems.check();
 });
 
-test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context }) => {
+test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context, browserName }) => {
+  // The browsers' projects run in parallel against the same build: one test at a time changes the served `sw.js`, and
+  // it holds the lock from before its pages install a worker until the file is back, so no page of another browser's
+  // test has installed the changed version (waiting for the lock is part of the test's time).
+  test.setTimeout(150_000);
+  const unlock = await lockServedWorker();
+  try {
+    await newVersionTest(page, context, browserName);
+  } finally {
+    await unlock();
+  }
+});
+
+async function newVersionTest(page: Page, context: BrowserContext, browserName: string): Promise<void> {
   const problems = watchProblems(page);
   const controlled = async (p: Page) => {
     await p.evaluate(async () => {
@@ -95,11 +108,11 @@ test('a new version waits until "Reload to update", which reloads into it; other
   // A new deployment: `sw.js` changes. The browser fetches it past Playwright's routing, so the served file itself
   // changes, to another version of the same length (the static server sent its size at start), swapped in at once
   // (a rename) and kept until the end, so the browser's own checks after the reload find the same version.
-  // The browsers' projects run in parallel against the same build: one test at a time changes the served file.
-  const unlock = await lockServedWorker();
   const original = await readFile(SW_FILE, 'utf8');
   const version = /"([0-9a-f]{16})"/.exec(original)?.[1];
-  const next = [...(version ?? '')].map((c) => (c === 'f' ? '0' : 'f')).join('');
+  // Another version per browser, so no browser's test ever finds the version another one installed.
+  const shift = 1 + ['chromium', 'firefox', 'webkit'].indexOf(browserName);
+  const next = [...(version ?? '')].map((c) => ((parseInt(c, 16) + shift) % 16).toString(16)).join('');
   try {
     expect(version).toBeTruthy();
     await swapIn(original.replace(`"${version}"`, `"${next}"`));
@@ -132,11 +145,10 @@ test('a new version waits until "Reload to update", which reloads into it; other
     await expect(other.getByTestId('web-update')).toBeHidden();
   } finally {
     await swapIn(original);
-    await unlock();
     await other.close();
   }
   problems.check();
-});
+}
 
 /**
  * Waits until no other test (in another browser's worker process) changes the served `sw.js`, then holds it: a folder
@@ -149,7 +161,7 @@ async function lockServedWorker(): Promise<() => Promise<void>> {
       await mkdir(lock);
       return () => rm(lock, { recursive: true, force: true });
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries > 600) throw err;
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || tries > 1200) throw err;
       await new Promise((r) => setTimeout(r, 100));
     }
   }

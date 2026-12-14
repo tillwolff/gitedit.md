@@ -56,7 +56,7 @@ export interface AssetInfo {
 const isOwnModule = (id: string | null): boolean => id !== null && !/[\\/]node_modules[\\/]/.test(id);
 const APP_FONT = /^assets\/geist[^/]*\.woff2$/i;
 /** Our own module workers (`./repo.worker.ts?worker&url` is emitted as `assets/repo.worker-<hash>.js`). */
-const OWN_WORKER = /^assets\/[\w-]+\.worker-[\w-]+\.js$/;
+export const OWN_WORKER = /^assets\/[\w-]+\.worker-[\w-]+\.js$/;
 
 /**
  * The URL paths to precache (sorted), from the bundle (`entry` names the HTML entry's chunk) and the files of `public/`

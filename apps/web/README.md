@@ -44,14 +44,17 @@ the shared app's real services.
   page for phones and tablets (WebUnsupported, the demo too) and one for browsers without Trusted Types, OPFS or
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
 - **First-load budget (F58).** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
-  it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files) under
-  1,300 KB, the precache under 3,000 KB (1,159 and 2,715 KB in December 2026). Harper, draw.io, MathJax and pdf.js are
+  it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files and
+  our four workers, which start at once) under 2,300 KB, the precache under 3,000 KB (2,082 and 2,715 KB in December
+  2026). Precached workers may not import files that are not precached. Harper, draw.io, MathJax and pdf.js are
   never precached or on the start page (`FIRST_USE` in `precache.ts`); a Playwright test checks a first visit.
 - **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
   check:web-reproducible`, in the Tests workflow), so `pnpm verify:web <url>` can rebuild a deployed version and
-  compare every file it serves.
+  compare every file it serves and the security headers of `/` (nginx.conf's). The build reads its variables by key
+  (`src/env.d.ts`), so no other `VITE_*` variable of the build machine ends up in it, and names a commit only when the
+  working tree is clean.
 - Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
   which builds this app with `VITE_RELAY_URL`, the channel's relay, and `VITE_CHANNEL`) are ready and switched off
   until the owner sets `WEB_DEPLOY` (docs/RELEASING.md "The web app and the relay").
@@ -133,6 +136,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule), NFR-08, NFR-0
 - [ ] Third-party notices served with the web app (the desktop's `THIRD-PARTY-NOTICES.txt` from the bundles' modules,
       `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
 - [ ] Load KaTeX on first use: 447 KB of the start page's code (minified) for pages that have math
+- [ ] Start the workspace, markdown and checks workers when a repository opens, not on the start page (921 KB gzip of
+      workers with the repo worker)
 - [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
       origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
       the public relay opens

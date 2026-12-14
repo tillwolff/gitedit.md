@@ -23,7 +23,7 @@ Nothing is deployed for the public until both are done and their findings are fi
 | --- | --- | --- |
 | The web app | `apps/web` (shell, service worker, repo worker), `packages/app` (shared UI, `shell: 'web'`), `packages/platform-web` | Runs fully in the browser on its own origin (such as `app.gitedit.md`, the beta on another), CSP with Trusted Types as HTTP headers (`apps/web/nginx.conf`) |
 | Browser storage | `packages/platform-web` (OPFS, IndexedDB, Web Locks, BroadcastChannel), `apps/web/src/repo/` | Repositories under `/repos/<host>+<owner>+<name>` in OPFS, app data and drafts in IndexedDB, one writer per repository across tabs |
-| Tokens | F56 (sign-in): GitHub's device flow through the relay, personal access tokens for other hosts | Encrypted with a non-extractable WebCrypto key in IndexedDB, used only in the repo worker; the refresh token only with "Stay signed in" |
+| Tokens | F56 (sign-in, not built yet): GitHub's device flow through the relay, personal access tokens for other hosts | Planned: encrypted with a non-extractable WebCrypto key in IndexedDB, used only in the repo worker; the refresh token only with "Stay signed in" |
 | In-browser git | `packages/git` (web reader and writer), isomorphic-git, `docs/specs/web-git-parity.md` | Sparse clone, status, commit, pull, push, merge |
 | The TLS client | `packages/tls`: `rust/` (rustls 0.23 with ring and webpki-roots, wasm-bindgen), `src/` (relay protocol, TLS stream, our own HTTP/1.1 client) | Certificate checks against the Mozilla roots only; time and randomness from the browser |
 | The relay | `apps/relay` (`src/relay.ts`, `addresses.ts`, `rate-limit.ts`, `config.ts`), Docker image | Forwards bytes to allow-listed hosts on port 443; DNS, address, origin, rate, byte and time checks; logs and stores nothing |
@@ -107,7 +107,9 @@ Each reviewer gets this brief, its area's files and the decisions it names, and 
 6. Can another origin, a browser extension aside, read or change what the app keeps in OPFS, IndexedDB or the service
    worker's caches? Is the WebCrypto design for tokens worth its cost against an XSS?
 7. Can we, or someone who takes over our deploy, serve different code to some users without it being detectable with
-   `pnpm verify:web`? What would make that stronger (published hashes, a transparency log, signed builds)?
+   `pnpm verify:web`? It compares every file of the build and the security headers of `/` with one fetch from one
+   place, so a server that answers some users differently is not caught. What would make that stronger (published
+   hashes, a transparency log, signed builds, pinned base images)?
 
 ## How to run it
 

@@ -179,7 +179,8 @@ const APP_VERSION = (JSON.parse(readFileSync(fileURLToPath(new URL('../desktop/p
 
 /**
  * The commit of GitEdit.md's repository a build is made from (F58): `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
- * else the checkout's `HEAD`, else `null` (not a git checkout). The app links its source tree (AGPL-3.0 section 13) and
+ * else the checkout's `HEAD` when the working tree has no changes, else `null` (changes not committed, or not a git
+ * checkout: no commit is the source of such a build). The app links its source tree (AGPL-3.0 section 13) and
  * `/build.json` names it, so anyone can rebuild the version they use and compare (`pnpm verify:web`).
  */
 export function sourceCommit(
@@ -192,8 +193,9 @@ export function sourceCommit(
     return given;
   }
   try {
-    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return /^[0-9a-f]{40}$/.test(head) ? head : null;
+    const git = (args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const head = git(['rev-parse', 'HEAD']);
+    return /^[0-9a-f]{40}$/.test(head) && git(['status', '--porcelain']) === '' ? head : null;
   } catch {
     return null;
   }
@@ -204,10 +206,10 @@ export interface BuildInfo {
   readonly app: 'GitEdit.md';
   readonly version: string;
   readonly commit: string | null;
-  /** `VITE_RELAY_URL` as the build used it ('' when not set or empty: the default relay). */
-  readonly relayUrl: string;
-  /** `VITE_CHANNEL` ('' when not set). */
-  readonly channel: string;
+  /** `VITE_RELAY_URL` as the build had it (`null`: not set, the default relay). */
+  readonly relayUrl: string | null;
+  /** `VITE_CHANNEL` as the build had it (`null`: not set). */
+  readonly channel: string | null;
 }
 
 /** Writes `/build.json` ({@link BuildInfo}); not precached, so it always names the deployed build. */
@@ -227,8 +229,8 @@ export default defineConfig(({ command }) => {
     app: 'GitEdit.md',
     version: APP_VERSION,
     commit,
-    relayUrl: process.env['VITE_RELAY_URL'] ?? '',
-    channel: process.env['VITE_CHANNEL'] ?? '',
+    relayUrl: process.env['VITE_RELAY_URL'] ?? null,
+    channel: process.env['VITE_CHANNEL'] ?? null,
   };
   return {
     resolve: command === 'serve' ? { alias: domFreeAliases() } : {},

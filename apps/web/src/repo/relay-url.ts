@@ -6,11 +6,11 @@
  */
 export const DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
 
-export const RELAY_URL: string = (import.meta.env['VITE_RELAY_URL'] as string | undefined) || DEFAULT_RELAY_URL;
+export const RELAY_URL: string = import.meta.env.VITE_RELAY_URL || DEFAULT_RELAY_URL;
 
 /**
  * Test builds only (`pnpm e2e:webapp`): the PEM certificates the TLS client trusts instead of the Mozilla roots, so the
  * Playwright suite can reach its local git host (`valid.test`, apps/relay's test certificates). Never set for a build
  * that is deployed: unset, the client trusts the Mozilla roots only.
  */
-export const TEST_ONLY_TLS_ROOTS: string | undefined = (import.meta.env['VITE_GITEDIT_TEST_ONLY_TLS_ROOTS'] as string | undefined) || undefined;
+export const TEST_ONLY_TLS_ROOTS: string | undefined = import.meta.env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS || undefined;

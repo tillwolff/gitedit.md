@@ -33,9 +33,8 @@ async function hashes(dir) {
 
 /** Builds apps/web of the checkout at `checkout` into `out`, as a deploy does (no test-only TLS roots). */
 async function build(checkout, out) {
-  const env = { ...process.env };
-  delete env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS;
-  delete env.GITEDIT_SOURCE_COMMIT;
+  // No VITE_ variable of this machine (a deploy sets only its own) and the commit from the checkout.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITE_') && name !== 'GITEDIT_SOURCE_COMMIT'));
   await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env, cwd: checkout });
 }
 

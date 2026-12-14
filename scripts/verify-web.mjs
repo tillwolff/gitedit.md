@@ -17,7 +17,8 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { fail, gitState, pnpm, runMain, stepper } from './lib/run.mjs';
+import { fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
+import { DEFAULT_RELAY_URL, nginxSecurityHeaders } from './lib/web-deploy.mjs';
 
 const USAGE = 'pnpm verify:web <url of the web app> [--keep]';
 const step = stepper('verify:web');
@@ -55,7 +56,11 @@ async function main() {
   if (!response.ok) fail(`${origin}/build.json answered ${response.status}: not a GitEdit.md web app, or one built before F58.`);
   const info = await response.json();
   if (info?.app !== 'GitEdit.md' || !/^[0-9a-f]{40}$/.test(info.commit ?? '')) fail(`${origin}/build.json names no commit: ${JSON.stringify(info)}`);
-  console.log(`[verify:web] GitEdit.md ${info.version}, commit ${info.commit}, relay ${info.relayUrl || '(default)'}, channel ${info.channel || '(none)'}`);
+  // Printed as JSON: the values come from the server.
+  console.log(
+    `[verify:web] GitEdit.md ${JSON.stringify(info.version)}, commit ${info.commit}, relay ${JSON.stringify(info.relayUrl)}, channel ${JSON.stringify(info.channel)}`,
+  );
+  for (const name of ['relayUrl', 'channel']) if (info[name] !== null && typeof info[name] !== 'string') fail(`${origin}/build.json: ${name} is not a string.`);
 
   const state = await gitState();
   if (state.commit !== info.commit || state.dirty)
@@ -67,15 +72,11 @@ async function main() {
   step('Building that commit with the same inputs');
   const out = await mkdtemp(join(tmpdir(), 'gitedit-verify-web-'));
   try {
-    // As the deploy built it: a variable the build had empty or not at all is left out (Vite tells the two apart).
-    const env = { ...process.env, GITEDIT_SOURCE_COMMIT: info.commit };
-    for (const [name, value] of [
-      ['VITE_RELAY_URL', info.relayUrl],
-      ['VITE_CHANNEL', info.channel],
-    ])
-      if (value) env[name] = value;
-      else delete env[name];
-    delete env.VITE_GITEDIT_TEST_ONLY_TLS_ROOTS;
+    // As the deploy built it: the variables it had, and no other VITE_ variable of this machine.
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITE_')));
+    env.GITEDIT_SOURCE_COMMIT = info.commit;
+    if (info.relayUrl !== null) env.VITE_RELAY_URL = info.relayUrl;
+    if (info.channel !== null) env.VITE_CHANNEL = info.channel;
     await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env });
 
     const files = await filesBelow(out);
@@ -89,8 +90,18 @@ async function main() {
         return remote === local ? null : `${path}: the served file differs from the build (${remote.slice(0, 12)} served, ${local.slice(0, 12)} built)`;
       })
     ).filter((d) => d !== null);
-    if (differ.length > 0) fail(`${differ.length} of ${files.length} files differ:\n  ${differ.join('\n  ')}`);
-    console.log(`\n[verify:web] ${origin} serves exactly what commit ${info.commit.slice(0, 12)} builds: ${files.length} files, all the same.`);
+    // The security headers too: the same files under a weaker CSP would not be the same app.
+    const relayOrigin = new URL(info.relayUrl || DEFAULT_RELAY_URL).origin;
+    const expected = nginxSecurityHeaders(await readFile(join(root, 'apps', 'web', 'nginx.conf'), 'utf8'), { RELAY_ORIGIN: relayOrigin });
+    const page = await fetch(`${origin}/`, { cache: 'no-store' });
+    await page.body?.cancel();
+    for (const [name, value] of expected)
+      if (page.headers.get(name) !== value)
+        differ.push(`/: the ${name} header is ${JSON.stringify(page.headers.get(name))}, not ${JSON.stringify(value)} (apps/web/nginx.conf)`);
+    if (differ.length > 0) fail(`${differ.length} differences (${files.length} files and the security headers compared):\n  ${differ.join('\n  ')}`);
+    console.log(
+      `\n[verify:web] ${origin} serves exactly what commit ${info.commit.slice(0, 12)} builds: ${files.length} files and ${expected.length} security headers.`,
+    );
   } finally {
     if (values.keep) console.log(`[verify:web] the build is in ${out}`);
     else await rm(out, { recursive: true, force: true });

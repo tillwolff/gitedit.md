@@ -90,8 +90,9 @@ async function eventually(check) {
 async function smokeTestWeb(origin, relayUrl, commit) {
   // The deployed build names the commit it was made from (F58: the app links its source, `pnpm verify:web` rebuilds it).
   const info = await (await fetch(`${origin}/build.json`)).json().catch(() => null);
-  if (info?.commit !== commit) fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit}.`);
-  console.log(`[ship:web] ${origin}/build.json: commit ${commit.slice(0, 7)}`);
+  if (info?.app !== 'GitEdit.md' || info.commit !== commit)
+    fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit ?? 'none (uncommitted changes)'}.`);
+  console.log(`[ship:web] ${origin}/build.json: commit ${commit?.slice(0, 7) ?? 'none (uncommitted changes)'}`);
   for (const path of ['/', '/demo', '/sw.js']) {
     const response = await fetch(origin + path);
     await response.body?.cancel();
@@ -186,9 +187,13 @@ async function main() {
 
   step(`Web app (${services.web})`);
   // Never a test-only TLS root in a deployed build: it would let anyone with that test CA's key read the traffic.
-  const { VITE_GITEDIT_TEST_ONLY_TLS_ROOTS: _testRoots, ...webEnv } = env;
+  // Only the variables the build is made with (so `pnpm verify:web` can rebuild it from /build.json): no other VITE_
+  // variable of this machine, so no test-only TLS root either. The commit only when the working tree is clean
+  // (--allow-dirty): no commit is the source of a build with changes.
+  const webEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('VITE_') && name !== 'GITEDIT_SOURCE_COMMIT'));
+  const sourceCommit = state.dirty ? null : state.commit;
   await pnpm(['--filter', '@gitedit/web', 'build'], {
-    env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel, GITEDIT_SOURCE_COMMIT: state.commit },
+    env: { ...webEnv, VITE_RELAY_URL: relayUrl, VITE_CHANNEL: channel, ...(sourceCommit ? { GITEDIT_SOURCE_COMMIT: sourceCommit } : {}) },
   });
   const webStage = await stage('apps/web', WEB_FILES, 'web');
   try {
@@ -201,7 +206,7 @@ async function main() {
   } finally {
     if (!dryRun) await rm(webStage, { recursive: true, force: true });
   }
-  await eventually(() => smokeTestWeb(webOrigin, relayUrl, state.commit));
+  await eventually(() => smokeTestWeb(webOrigin, relayUrl, sourceCommit));
   console.log(`\n[ship:web] ${NAMES[channel]} done in ${seconds(Date.now() - started)}: ${webOrigin} (relay ${relayUrl})`);
 }
 
