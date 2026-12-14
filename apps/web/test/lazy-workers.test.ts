@@ -111,11 +111,26 @@ describe('deferWorkers (the workers start when a repository opens, F58)', () => 
 
   it('rejects the calls of a stand-in closed before its worker started with RPC_CLOSED, and closes it once they start', async () => {
     const { deferred } = setUp();
+    const heard: string[] = [];
+    deferred.workers.b.onClose((reason) => heard.push(reason.code));
     deferred.workers.b.close();
+    expect(heard).toEqual(['RPC_CLOSED']);
     expect(deferred.workers.b.closed).toBe(true);
     await expect(deferred.workers.b.remote.echo('x')).rejects.toMatchObject({ code: 'RPC_CLOSED' });
     expect(deferred.started).toBe(false);
     await expect(deferred.workers.a.remote.echo('y')).resolves.toBe('y');
     expect(deferred.workers.b.closed).toBe(true);
+  });
+
+  it('runs a start that threw only once, and rejects every call with its error', async () => {
+    let runs = 0;
+    const deferred = deferWorkers<{ a: Rpc<EchoApi, EchoEvents> }>(['a'], () => {
+      runs++;
+      throw new Error('no workers here');
+    });
+    await expect(deferred.workers.a.remote.echo('x')).rejects.toThrow('no workers here');
+    await expect(deferred.start()).rejects.toThrow('no workers here');
+    expect(runs).toBe(1);
+    expect(deferred.started).toBe(false);
   });
 });

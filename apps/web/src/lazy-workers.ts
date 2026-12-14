@@ -32,7 +32,8 @@ export interface DeferredWorkers<W extends Record<string, AnyRpc>> {
  * exist, before any call reaches a worker, so no event is missed. Calls wait for `ready` (the host ports), as the
  * services' own calls wait for `RealServicesDeps.ready`; so the services get no `ready` of their own and their calls on
  * the start page never start the workers. A stand-in closed before its worker started rejects its calls with
- * `RPC_CLOSED`, like a closed connection.
+ * `RPC_CLOSED` and tells its close listeners at once, like a closed connection. When `start` throws, every call rejects
+ * with its error and it is not run again.
  */
 export function deferWorkers<W extends Record<string, AnyRpc>>(
   names: readonly (keyof W & string)[],
@@ -45,16 +46,25 @@ export function deferWorkers<W extends Record<string, AnyRpc>>(
     { on: Set<[string, (payload: unknown) => void, { off?: Unsubscribe }]>; close: Set<[(reason: GitEditError) => void, { off?: Unsubscribe }]> }
   >();
   const closedEarly = new Set<keyof W>();
+  /** Why `start` threw: it is not run again (each run would make more workers), and every call rejects with it. */
+  let failed: { readonly error: unknown } | null = null;
 
   const boot = (): StartedWorkers<W> => {
     if (real) return real;
-    real = start();
+    if (failed) throw failed.error;
+    try {
+      real = start();
+    } catch (error) {
+      failed = { error };
+      throw error;
+    }
     real.ready.catch(() => {});
     for (const [key, l] of listeners) {
       const rpc = real.workers[key]!;
       for (const entry of l.on) entry[2].off = rpc.on(entry[0], entry[1]);
       for (const entry of l.close) entry[1].off = rpc.onClose(entry[0]);
     }
+    // A stand-in closed before the start: its worker is made with the others and closed at once (its listeners heard it).
     for (const key of closedEarly) real.workers[key]!.close();
     o.onStart?.();
     return real;
@@ -120,8 +130,18 @@ export function deferWorkers<W extends Record<string, AnyRpc>>(
         };
       },
       close() {
-        if (real) real.workers[key]!.close();
-        else closedEarly.add(key);
+        if (real) {
+          real.workers[key]!.close();
+          return;
+        }
+        if (closedEarly.has(key)) return;
+        closedEarly.add(key);
+        // As a real connection does: its close listeners hear it now, and no event reaches it any more.
+        const reason = closedError(key);
+        const heard = [...l.close];
+        l.on.clear();
+        l.close.clear();
+        for (const [listener] of heard) listener(reason);
       },
     } satisfies Rpc<unknown, EventMap, EventMap> as AnyRpc;
   };
@@ -130,7 +150,13 @@ export function deferWorkers<W extends Record<string, AnyRpc>>(
   for (const name of names) workers[name] = standIn(name);
   return {
     workers: workers as W,
-    start: () => boot().ready,
+    start: () => {
+      try {
+        return boot().ready;
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    },
     get started() {
       return real !== null;
     },

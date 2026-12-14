@@ -962,6 +962,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const key = languageKey(s);
     if (key === lastSpellcheck) return;
     lastSpellcheck = key;
+    // Before a repository opens the worker learns them with the warm-up (saved settings load after start-up, F58).
+    if (!languagesWarmed) return;
     void syncLanguages();
   });
   ctx.tree.subscribe(() => {

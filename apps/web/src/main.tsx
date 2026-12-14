@@ -31,7 +31,7 @@ import { startRepoWorker } from './repo/client';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
 import { checkSupport, currentSupportEnv } from './support';
-import { PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
+import { DemoNotLoaded, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
 import { createWebShell, pageShellEnv } from './web-shell';
 
 /** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
@@ -57,27 +57,38 @@ function startApp(): void {
 
   if (route.kind === 'demo') {
     // The mock services (with their sample repository and Shiki) load for the demo only: the start page never needs them.
-    void import('@gitedit/app/services/mock').then(({ createMockServices, MOCK_REPO }) => {
-      // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
-      // (`/demo#/page?path=…`) keeps its own place.
-      if (location.hash.length <= 1) {
-        const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
-        history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
-      }
-      const services = createMockServices({
-        latencyMs: 0,
-        startWithRepository: true,
-        // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-        draftStorage: tabStorage(),
-        web,
-      });
-      diag['services'] = 'mock';
-      root.render(
-        <StrictMode>
-          <App services={services} />
-        </StrictMode>,
-      );
-    });
+    void import('@gitedit/app/services/mock').then(
+      ({ createMockServices, MOCK_REPO }) => {
+        // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
+        // (`/demo#/page?path=…`) keeps its own place.
+        if (location.hash.length <= 1) {
+          const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
+          history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
+        }
+        const services = createMockServices({
+          latencyMs: 0,
+          startWithRepository: true,
+          // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
+          draftStorage: tabStorage(),
+          web,
+        });
+        diag['services'] = 'mock';
+        root.render(
+          <StrictMode>
+            <App services={services} />
+          </StrictMode>,
+        );
+      },
+      () => {
+        // The demo's code did not load (offline before the service worker had it, or a deploy replaced it).
+        diag['services'] = 'failed';
+        root.render(
+          <StrictMode>
+            <DemoNotLoaded />
+          </StrictMode>,
+        );
+      },
+    );
     return;
   }
 

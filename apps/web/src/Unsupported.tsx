@@ -96,3 +96,27 @@ export function PhoneOrTablet() {
     </div>
   );
 }
+
+/** Shown on `/demo` when the demo's code does not load (offline before the service worker kept it, or a new version replaced it). */
+export function DemoNotLoaded() {
+  return (
+    <div className="ge-unsupported" data-testid="demo-not-loaded">
+      <header className="ge-unsupported__header">
+        <Logo size={30} />
+      </header>
+      <main className="ge-unsupported__main">
+        <section aria-labelledby="ge-demo-failed-title" className="ge-unsupported__card">
+          <h1 id="ge-demo-failed-title" className="ge-unsupported__title">
+            The demo didn’t load
+          </h1>
+          <p className="ge-unsupported__lead">Check your internet connection, then reload the page.</p>
+          <div className="ge-unsupported__actions">
+            <button type="button" className="ge-unsupported__primary" title="Press to reload the page" onClick={() => location.reload()}>
+              Reload
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

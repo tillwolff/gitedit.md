@@ -5,7 +5,7 @@
  * - **Start page**: what the browser downloads for the start page (`/`): `index.html`, the entry chunk and everything it
  *   imports statically (the `modulepreload` links), their stylesheets, the app font (Geist's Latin files) and the repo
  *   worker, which the real services start at once (the workspace, markdown and checks workers start when a repository
- *   opens, `src/lazy-workers.ts`; the demo starts none). KaTeX ({@link NOT_ON_START_PAGE}) may not be on it.
+ *   opens, `src/lazy-workers.ts`; the demo starts none). KaTeX's JavaScript ({@link NOT_ON_START_PAGE}) may not be on it.
  * - **Precache**: everything the service worker downloads in the background at install so the app works offline
  *   (`precache.ts`), the start page included.
  * - **First use only**: Harper, draw.io, MathJax and pdf.js ({@link FIRST_USE}) are never in either. A precached chunk
@@ -50,8 +50,8 @@ export function gzipSize(bytes: string | Uint8Array): number {
 }
 
 /**
- * Parts the start page must not load although they are precached (they are needed offline): KaTeX, which only pages
- * with math use (the page editor and the markdown worker load it).
+ * Parts the start page must not load although they are precached (they are needed offline): KaTeX's JavaScript, which
+ * only pages with math use (the page editor and the markdown worker load it). Its stylesheet stays in the app's CSS.
  */
 export const NOT_ON_START_PAGE: readonly { readonly name: string; readonly module: RegExp }[] = [{ name: 'KaTeX', module: /[\\/]node_modules[\\/]katex[\\/]/ }];
 /** The one worker the start page runs: the repo worker. The others start when a repository opens (`src/lazy-workers.ts`). */
