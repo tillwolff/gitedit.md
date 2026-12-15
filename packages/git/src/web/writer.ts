@@ -876,7 +876,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
   /** `MERGE_MSG` as git writes it: the message, then the conflicted paths as comments. */
   function mergeMessage(message: string, conflicts: readonly { path: string }[]): string {
-    const body = `${message.replace(/\s+$/, '')}\n`;
+    const body = `${message.trimEnd()}\n`;
     return conflicts.length === 0 ? body : `${body}\n# Conflicts:\n${conflicts.map((c) => `#\t${c.path}\n`).join('')}`;
   }
 
