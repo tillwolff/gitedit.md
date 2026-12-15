@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cacheName, isSkipWaiting, planFetch, staleCaches } from '../src/sw-plan';
+import { cacheName, isAppCache, isSkipWaiting, planFetch, staleCaches } from '../src/sw-plan';
 import { SKIP_WAITING } from '../src/web-shell';
 
 const ORIGIN = 'https://app.gitedit.md';
@@ -19,6 +19,13 @@ describe('planFetch (the service worker, offline after one visit)', () => {
     expect(planFetch(req(`${ORIGIN}/manifest.webmanifest`), ORIGIN, PRECACHE)).toBe('cache-first');
   });
 
+  it('never caches a URL with a query: a document could fill the storage with ?1, ?2, … (F58 review, W1)', () => {
+    expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?1`), ORIGIN, PRECACHE)).toBe('passthrough');
+    expect(planFetch(req(`${ORIGIN}/manifest.webmanifest?x`), ORIGIN, PRECACHE)).toBe('passthrough');
+    // A bare `?` is no query to the URL parser: the same file.
+    expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?`), ORIGIN, PRECACHE)).toBe('cache-first');
+  });
+
   it('leaves other origins, other methods and unknown paths to the browser', () => {
     expect(planFetch(req('https://api.github.com/user'), ORIGIN, PRECACHE)).toBe('passthrough');
     expect(planFetch(req('https://example.com/', { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('passthrough');
@@ -32,6 +39,13 @@ describe('staleCaches', () => {
   it('deletes only the web app caches of other versions', () => {
     const current = cacheName('v2');
     expect(staleCaches([cacheName('v1'), current, 'other-cache', cacheName('v0')], current)).toEqual([cacheName('v1'), cacheName('v0')]);
+    expect(staleCaches([cacheName('v1'), current], current, 1)).toEqual([cacheName('v1')]);
+  });
+
+  it('keeps them while other tabs are open, which may still run an older version (W3)', () => {
+    expect(staleCaches([cacheName('v1'), cacheName('v2')], cacheName('v2'), 2)).toEqual([]);
+    expect(isAppCache(cacheName('v1'))).toBe(true);
+    expect(isAppCache('other-cache')).toBe(false);
   });
 });
 

@@ -12,6 +12,7 @@ import {
   formatZoom,
   applyRemoteImages,
   holdRemoteImages,
+  isOwnOriginImageUrl,
   isRemoteImageUrl,
   LOAD_ALL_IMAGES_LABEL,
   placeholderOf,
@@ -339,6 +340,20 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(other.querySelector(`.${REMOTE_IMAGE_CLASS}`)).toBeNull();
   });
 
+  it('never loads an image written on the app’s own origin, with or without a gate (F58 review, W1)', async () => {
+    const res = await renderMd(
+      `![Own](${location.origin}/assets/big.wasm?1) ![Upper](${location.origin.toUpperCase()}/x.png) ![Remote](https://cdn.example/logo.png)`,
+    );
+    for (const remoteImages of [null, gate('load'), gate('click-to-load', ['*'])]) {
+      const target = document.createElement('div');
+      document.body.append(target);
+      commitBlocks(target, res, { sync: true, remoteImages });
+      expect([...target.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([null, null, 'https://cdn.example/logo.png']);
+      expect(target.querySelector(`.${REMOTE_IMAGE_CLASS}`)).toBeNull();
+      target.remove();
+    }
+  });
+
   it('with "Click to load" shows a placeholder per remote image and never sets its URL until pressed', async () => {
     const res = await renderMd();
     const g = gate('click-to-load');
@@ -454,7 +469,8 @@ describe('images from other websites (Q-28, NFR-08)', () => {
         ['A', null, 'https://evil.example/a.png'],
         ['D', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', null],
         ['S', '/same-origin.png', null],
-        ['O', 'http://localhost:3000/abs.png', null],
+        // An absolute URL on the app's own origin is held and never loaded (F58 review, W1).
+        ['O', null, 'http://localhost:3000/abs.png'],
         ['R', null, 'https://evil.example/raw.png'],
         ['L', 'gitedit-asset://r/worktree/l.png', null],
         ['X', 'x.png', null],
@@ -576,6 +592,12 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(isRemoteImageUrl('data:image/png;base64,AAAA', document)).toBe(false);
     expect(isRemoteImageUrl('blob:http://localhost:3000/1', document)).toBe(false);
     expect(isRemoteImageUrl('', document)).toBe(false);
+    // Written on the app's own origin: never loaded; the app's own root-relative and relative images are.
+    expect(isOwnOriginImageUrl('http://localhost:3000/assets/x.wasm?1', document)).toBe(true);
+    expect(isOwnOriginImageUrl('//localhost:3000/a.png', document)).toBe(true);
+    expect(isOwnOriginImageUrl('/repo-asset/r/worktree/a.png', document)).toBe(false);
+    expect(isOwnOriginImageUrl('a.png', document)).toBe(false);
+    expect(isOwnOriginImageUrl('https://cdn.example/a.png', document)).toBe(false);
     expect(remoteImageHost('https://bücher.example/a.png')).toBe('xn--bcher-kva.example');
     expect(remoteImageTexts('cdn.example', '')).toEqual({
       note: 'Image from cdn.example. Press to load',

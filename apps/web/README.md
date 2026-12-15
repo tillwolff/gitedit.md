@@ -193,6 +193,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
+- [x] Internal security review, part 1 (F58): the service worker caches only exact built paths (no queries), keeps
+  older versions' caches while other tabs may run them, and documents never load images from the app's own origin
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [ ] Third-party notices served with the web app (the desktop's `THIRD-PARTY-NOTICES.txt` from the bundles' modules,
       `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
