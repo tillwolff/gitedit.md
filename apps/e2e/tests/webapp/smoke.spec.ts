@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { DEMO_START, expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -45,20 +45,25 @@ test('Open local folder is offered only by a browser with a folder picker (Chrom
 test('/demo opens the sample repository on its deploy guide', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await expect(page.getByRole('button', { name: /acme\/platform/ }).first()).toBeVisible();
   expect(new URL(page.url()).pathname).toBe('/demo');
-  // The demo never touches the browser's storage.
-  await expect(page.locator('html')).not.toHaveAttribute('data-repo-worker', /.*/);
+  // A real git repository in the demo's own memory (the real services over the repo worker), in every browser.
+  await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
+  await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
+  // The app's own list of repositories in this browser never shows it.
+  await page.goto('/');
+  await expect(page.getByText('Repositories in this browser')).toBeVisible();
+  await expect(page.getByText('acme/platform')).toHaveCount(0);
   problems.check();
 });
 
 test('/demo/<name> falls back to the demo it has, and a link into the demo keeps its place', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo/unknown');
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await page.goto(`/demo#/page?path=${encodeURIComponent('docs/guides/testing.md')}`);
-  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible(DEMO_START);
   problems.check();
 });
 
@@ -67,13 +72,29 @@ test('the app opens offline after one visit (service worker)', async ({ page, ap
   // The origin `appNetwork` can switch off (the configured one, except in WebKit: fixtures.ts).
   const at = (path: string) => new URL(path, appNetwork.origin).href;
   await page.goto(at('/demo'));
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   await expect(page.locator('html')).toHaveAttribute('data-service-worker', 'registered');
   // Installed and controlling this page (clients.claim), with the shell cached.
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     if (!navigator.serviceWorker.controller) await new Promise((r) => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
   });
+  // The demo's repository is cached once the worker controls the page (main.tsx `keepForOffline`).
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        for (const name of await caches.keys())
+          for (const r of await (await caches.open(name)).keys()) if (/\/demo-platform-[\w-]+\.zip$/.test(r.url)) return true;
+        return false;
+      }),
+    )
+    .toBe(true);
+  problems.check();
+  // Offline, the demo's page asks for code grammars and math fonts no cache holds (they load on first use, and the first
+  // visit loaded them before the service worker controlled it); the app shows that code plain. WebKit also reports
+  // every such failed load as an uncaught error of the page (`TypeError: Load failed` and the file's address): those
+  // two, for the app's own files, are no error of the app's.
+  if (browserName === 'webkit') problems.allow((p) => p === 'uncaught: TypeError: Load failed' || /^uncaught: \S*\/assets\/[\w.-]+\.?$/.test(p));
   await appNetwork.setOffline(true);
   try {
     // Answered by the worker (from its cache: the network is off), not by the browser's own cache. Only Chromium tells
@@ -93,7 +114,7 @@ test('the app opens offline after one visit (service worker)', async ({ page, ap
     ).toBe('failed');
     if (browserName !== 'webkit') expect(await page.evaluate(() => navigator.onLine)).toBe(false);
     await page.goto(at('/demo'));
-    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
   } finally {
     await appNetwork.setOffline(false);
   }

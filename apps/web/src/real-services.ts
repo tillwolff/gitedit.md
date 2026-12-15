@@ -115,6 +115,8 @@ export function startRealServices(o: {
     assetUrl: repoAssetUrl,
     // Word and PowerPoint files show their simple views until the web app has its sandbox origin.
     officeViewerUrl: null,
+    // No sandbox origin for Mermaid yet (the CSP's frame-src is 'none'): diagrams show a note.
+    mermaidUrl: null,
     clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
   });
 }

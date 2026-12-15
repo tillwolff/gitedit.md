@@ -318,6 +318,9 @@ describe('renderIndexHtml', () => {
   it('describes a website without cookies, analytics or third-party resources, as the CSP enforces', () => {
     const privacy = pageHtml('../privacy.html');
     expect(privacy).toContain('sets no cookies');
+    // The only usage numbers (T29): daily totals from Cloudflare's request statistics, nothing per visitor.
+    expect(privacy).toContain('daily totals of page views, visits and downloads, taken from Cloudflare’s request statistics');
+    expect(privacy).toContain('<h3>Statistics</h3>');
     for (const file of PAGES) {
       // Only the page's own stylesheet and module: nothing that the privacy policy would have to name.
       // The canonical link names the page's own address and loads nothing.

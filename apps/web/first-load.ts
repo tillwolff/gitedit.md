@@ -5,7 +5,7 @@
  * - **Start page**: what the browser downloads for the start page (`/`): `index.html`, the entry chunk and everything it
  *   imports statically (the `modulepreload` links), their stylesheets, the app font (Geist's Latin files) and the repo
  *   worker, which the real services start at once (the workspace, markdown and checks workers start when a repository
- *   opens, `src/lazy-workers.ts`; the demo starts none). KaTeX's JavaScript ({@link NOT_ON_START_PAGE}) may not be on it.
+ *   opens, `src/lazy-workers.ts`). KaTeX's JavaScript ({@link NOT_ON_START_PAGE}) may not be on it.
  * - **Precache**: everything the service worker downloads in the background at install so the app works offline
  *   (`precache.ts`), the start page included.
  * - **First use only**: Harper, draw.io, MathJax and pdf.js ({@link FIRST_USE}) are never in either. A precached chunk

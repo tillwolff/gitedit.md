@@ -5,7 +5,8 @@ Private File System, app data and recovery drafts in IndexedDB, one writer per r
 and the other tabs kept up to date over BroadcastChannel (the "GitEdit.md on the web" plan, "Files" and "Several tabs
 on one repository"). **Status: implemented and unit-tested on in-memory stand-ins of the browser APIs
 (`./testing`); used by the web app's repo worker (`apps/web/src/repo/`), which runs it on the real APIs in Chromium in
-`pnpm e2e:webapp`.**
+`pnpm e2e:webapp`. `MemDir`, the in-memory folder tree, is also production code: the web demo's repository lives in
+it.**
 
 ## Responsibilities
 
@@ -23,7 +24,8 @@ on one repository"). **Status: implemented and unit-tested on in-memory stand-in
 | `watchLocalFolder(handle, { onEvents, ignore, observer, intervalMs })` | Other programs' changes to a picked folder as PAL watch events: `FileSystemObserver` where the browser has it (moves as delete and create, `unknown` as `overflow`), else, and after the observer errors, polling file sizes and times (first look takes stock). |
 | `openSecretStore({ indexedDB, crypto, name })` | `SecretStore` (`get`, `set`, `delete`, `close`) for sign-in tokens (F56a, D-60): the IndexedDB database `gitedit-secrets` holds one **non-extractable** AES-GCM 256 key (`keys`, made on first use; two tabs racing keep the first) and the secrets encrypted with it (`secrets`: a fresh 12-byte IV each, the name as additional data, so a record moved to another name does not decrypt). A secret that no longer decrypts (another key, damaged) is deleted and read as `null`. The key never leaves the browser's crypto, and no token is ever stored in clear text. `UNSUPPORTED` without IndexedDB or WebCrypto. |
 | `ensurePersistentStorage(storage?)` | Asks once for persistent storage (so the browser does not evict repositories under pressure) and reports `{ persisted, usage, quota }`; never rejects. Windows only (`persist()` does not exist in workers); the page calls it when the first repository is created, since Firefox asks the user. |
-| `./testing`: `MemDir`, `memoryLocks()`, `memoryBroadcast()` | In-memory stand-ins for OPFS (writes commit on `close()`, entries in no particular order, the browser's error names, optional `move`, `opts.hooks` to fail or pause writes and moves), Web Locks and BroadcastChannel, for tests here and in `apps/web`. Not for production code. They do not model `NoModificationAllowedError` while another writable is open. |
+| `MemDir` | A folder tree in memory behind the OPFS interfaces (writes commit on `close()`, entries in no particular order, the browser's error names, optional `move`, `opts.hooks` to fail or pause writes and moves): the web demo's repository, which starts over on every load (`apps/web/src/repo/demo.ts`), and the OPFS stand-in of the tests. It does not model `NoModificationAllowedError` while another writable is open. |
+| `./testing`: `MemDir`, `memoryLocks()`, `memoryBroadcast()` | In-memory stand-ins for tests here and in `apps/web`: OPFS (`MemDir`, the same class), Web Locks and BroadcastChannel. `memoryLocks()` and `memoryBroadcast()` are not for production code. |
 
 ## Layering
 
