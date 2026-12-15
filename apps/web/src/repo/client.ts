@@ -29,8 +29,9 @@ export interface RepoWorker {
   terminate(): void;
 }
 
-export function startRepoWorker(): RepoWorker {
-  const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: 'repo' });
+/** `name`: the worker's name, `repo` for the app; the demo's carries its settings (`demoWorkerName`, `./demo.ts`). */
+export function startRepoWorker(o: { readonly name?: string } = {}): RepoWorker {
+  const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: o.name ?? 'repo' });
   const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
   const folders = localFolderSender(worker);
   // The script failed to load or threw at the top level: calls in flight fail instead of waiting for ever.

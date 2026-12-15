@@ -166,6 +166,7 @@ describe('describeError (T23)', () => {
       ['UNSUPPORTED', 'linked-repository'],
       ['UNSUPPORTED', 'local-folder-export'],
       ['UNSUPPORTED', 'no-storage'],
+      ['UNSUPPORTED', 'demo'],
     ];
     const errors = [
       ...CODES.map((code) => new GitEditError(code, 'x')),

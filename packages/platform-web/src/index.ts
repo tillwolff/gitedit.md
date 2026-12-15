@@ -6,6 +6,7 @@
  * Owns NFR-05 (drafts and app data on the web), NFR-10 (paths) and FR-GIT-11 (no repo-private state) for the web shell.
  */
 export * from './opfs';
+export * from './memory';
 export * from './idb';
 export * from './locks';
 export * from './channel';
