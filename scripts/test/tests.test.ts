@@ -10,10 +10,11 @@ type Step = ReturnType<typeof stepsOf>[number];
 const labels = (plan: Step[][][]) => plan.map((lanes) => lanes.map((lane) => lane.map((step) => step.label)));
 
 describe('planPhases', () => {
-  it('builds the desktop app with the quick checks, runs the test lanes side by side, and the timed suites alone at the end', () => {
+  it("builds the desktop app with the quick checks, runs the test lanes side by side, then the web app's browsers alone, and the timed suites alone at the end", () => {
     expect(labels(planPhases(stepsOf()))).toEqual([
       [['format'], ['typecheck'], ['lint'], ['e2e build']],
-      [['test'], ['e2e'], ['e2e:ui', 'e2e:website', 'e2e:webapp']],
+      [['test'], ['e2e'], ['e2e:ui', 'e2e:website']],
+      [['e2e:webapp']],
       [['bench', 'e2e:editor']],
     ]);
   });
@@ -32,7 +33,7 @@ describe('planPhases', () => {
   });
 
   it('gives every suite a known phase and every Playwright suite that starts a dev server a port of its own', () => {
-    for (const step of stepsOf()) expect(['checks', 'tests', 'timed']).toContain(step.phase);
+    for (const step of stepsOf()) expect(['checks', 'tests', 'browsers', 'timed']).toContain(step.phase);
     const devServers = stepsOf().filter((step) => step.ports);
     expect(devServers.map((step) => [step.label, step.ports])).toEqual([
       ['e2e', ['GITEDIT_WEB_PORT']],

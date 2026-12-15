@@ -20,13 +20,16 @@ const BENCH_FILES = '**/*bench.test.ts';
  * e2e:website (the website's smoke test and axe check, apps/e2e/website.config.ts) and e2e:webapp (the web app's smoke test
  * under its CSP, apps/e2e/webapp.config.ts).
  *
- * A suite is one or more steps, each a pnpm command. By default (no `--serial`) the steps run in three phases, the steps
+ * A suite is one or more steps, each a pnpm command. By default (no `--serial`) the steps run in four phases, the steps
  * of a phase at the same time on one machine (see {@link planPhases}):
  * 1. `checks`: the quick checks and the desktop build, so the Vitest files that read the built app (the MCP relay, the
  *    Trusted Types policies of the renderer bundle) test this build, never a half-written one.
  * 2. `tests`, in lanes side by side: Vitest (`unit`), the desktop app's Playwright suites (`app`) and the website's and
  *    the UI kit's (`pages`). Each Playwright suite gets a dev server on a port of its own ({@link freePort}).
- * 3. `timed`: what measures speed, alone on a quiet machine, one after the other: the Vitest benchmarks and the editor's
+ * 3. `browsers`: the web app's suite, alone: it runs Chromium, Firefox and WebKit at once, and beside Vitest and the
+ *    desktop suites the machine's CPU stayed at 100% for minutes, Firefox's page loads timed out and so did Vitest's git
+ *    tests (Windows, 24 cores, December 2026), while each passed alone.
+ * 4. `timed`: what measures speed, alone on a quiet machine, one after the other: the Vitest benchmarks and the editor's
  *    keystroke-to-paint suite (NFR-03).
  *
  * `workers` names the share of the machine's cores a step may use while other lanes run ({@link workerArgs}).
@@ -48,10 +51,10 @@ export const SUITES = [
   { name: 'e2e:ui', steps: [{ phase: 'tests', lane: 'pages', args: ['--filter', '@gitedit/ui', 'e2e'], workers: 'pages', ports: ['GITEDIT_WEB_PORT'] }] },
   { name: 'e2e:editor', steps: [{ phase: 'timed', lane: 'timed', args: ['--filter', '@gitedit/editor', 'e2e'], ports: ['EDITOR_DEV_PORT'] }] },
   { name: 'e2e:website', steps: [{ phase: 'tests', lane: 'pages', args: ['e2e:website'], workers: 'pages' }] },
-  { name: 'e2e:webapp', steps: [{ phase: 'tests', lane: 'pages', args: ['e2e:webapp'], workers: 'pages' }] },
+  { name: 'e2e:webapp', steps: [{ phase: 'browsers', lane: 'browsers', args: ['e2e:webapp'], workers: 'pages' }] },
 ];
 
-export const PHASES = ['checks', 'tests', 'timed'];
+export const PHASES = ['checks', 'tests', 'browsers', 'timed'];
 
 export const seconds = (ms) => `${Math.round(ms / 1000)} s`;
 
