@@ -40,9 +40,15 @@ export function WebStart() {
   const showDialog = (d: WelcomeDialog | null, host?: SignInHost) =>
     navigate(d === null ? { screen: 'welcome' } : { screen: 'welcome', dialog: d, ...(host && host !== 'github' ? { host } : {}) }, { replace: d === null });
   // Remove from this browser (WebRemoveRepo): the repository it is for, while it is still on the list.
-  const removing = route.screen === 'welcome' && route.dialog === 'remove-repository' ? recent.find((r) => r.id === route.repo) : undefined;
   // Not a folder of the computer (`/local/…`): nothing of it is in the browser's storage.
   const canRemove = (r: RecentRepository) => services.repositories.removeFromBrowser !== undefined && !r.absPath.startsWith('/local/');
+  const removing = route.screen === 'welcome' && route.dialog === 'remove-repository' ? recent.find((r) => r.id === route.repo && canRemove(r)) : undefined;
+  /** After a removal the row is gone: the focus goes to the row that took its place, else to Open repository. */
+  const focusAfterRemoval = () =>
+    requestAnimationFrame(() => {
+      const next = document.querySelector<HTMLElement>('.ge-web-start .ge-start__repo') ?? document.querySelector<HTMLElement>('.ge-web-start__actions button');
+      next?.focus();
+    });
   const github = useObservable(services.accounts.github);
   const signIn = webSignInLook(github);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -220,7 +226,7 @@ export function WebStart() {
           onHostChange={(h) => navigate({ screen: 'welcome', dialog: 'sign-in', ...(h !== 'github' ? { host: h } : {}) }, { replace: true })}
         />
       ) : null}
-      {removing ? <WebRemoveRepoDialog key={removing.id} repo={removing} onClose={() => showDialog(null)} /> : null}
+      {removing ? <WebRemoveRepoDialog key={removing.id} repo={removing} onClose={() => showDialog(null)} onRemoved={focusAfterRemoval} /> : null}
       {aboutOpen ? <AboutDialog onClose={() => setAboutOpen(false)} /> : null}
       {opener.dialogs}
     </div>

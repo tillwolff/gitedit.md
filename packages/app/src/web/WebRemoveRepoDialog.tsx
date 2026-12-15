@@ -24,7 +24,16 @@ export function localOnlyText(work: LocalOnlyWorkView): string | null {
  * the app's data about it. Warns about work that exists only here (S2) and offers a copy first. `LOCKED` while the
  * repository is open, here or in another tab.
  */
-export function WebRemoveRepoDialog({ repo, onClose }: { readonly repo: RecentRepository; readonly onClose: () => void }) {
+export function WebRemoveRepoDialog({
+  repo,
+  onClose,
+  onRemoved,
+}: {
+  readonly repo: RecentRepository;
+  readonly onClose: () => void;
+  /** After the removal (the dialog closes; the row is gone, so the focus moves on). */
+  readonly onRemoved?: () => void;
+}) {
   const services = useServices();
   const repositories = services.repositories;
   const [work, setWork] = useState<LocalOnlyWorkView | null>(null);
@@ -55,12 +64,13 @@ export function WebRemoveRepoDialog({ repo, onClose }: { readonly repo: RecentRe
     try {
       await repositories.removeFromBrowser!(repo.id);
       onClose();
+      onRemoved?.();
     } catch (err) {
       // The thrower's own sentence ("The browser’s storage did not answer."), as the board shows it.
       const message = toAppErrorView(err).message;
       const why = `${message.charAt(0).toLowerCase()}${message.slice(1)}`;
       // An open repository says what to do itself; anything else may work on a second try.
-      setError(`${repo.displayName} could not be removed: ${why}${isGitEditError(err, 'LOCKED') ? '' : ' Try again.'}`);
+      setError(`${repo.displayName} could not be removed: ${why}${isGitEditError(err, 'LOCKED') || /try again/i.test(why) ? '' : ' Try again.'}`);
       setState('ready');
     }
   };
@@ -85,7 +95,8 @@ export function WebRemoveRepoDialog({ repo, onClose }: { readonly repo: RecentRe
         if (!isOpen && state !== 'removing') onClose();
       }}
     >
-      <DialogHeader title={`Remove ${repo.displayName} from this browser?`} onClose={onClose} />
+      {/* Not closed while it removes: its outcome (or why it failed) shows here. */}
+      <DialogHeader title={`Remove ${repo.displayName} from this browser?`} onClose={() => state !== 'removing' && onClose()} />
       <DialogBody>
         <div className="ge-web-remove">
           <p>This deletes the downloaded copy, its drafts and its settings from this browser. Your git host keeps everything you pushed.</p>
@@ -105,7 +116,7 @@ export function WebRemoveRepoDialog({ repo, onClose }: { readonly repo: RecentRe
         <Button variant="ghost" size={36} hint="Press to keep the repository" isDisabled={state === 'removing'} onPress={onClose}>
           Cancel
         </Button>
-        {warning && repositories.exportCopyOf ? (
+        {warning && !unknown && repositories.exportCopyOf ? (
           <Button
             variant="secondary"
             size={36}
@@ -117,7 +128,7 @@ export function WebRemoveRepoDialog({ repo, onClose }: { readonly repo: RecentRe
           </Button>
         ) : null}
         <Button variant="danger" size={36} isDisabled={state !== 'ready' || work === null} onPress={() => void remove()}>
-          {state === 'removing' ? 'Removing…' : 'Remove'}
+          {state === 'removing' ? 'Removing…' : work === null ? 'Checking…' : 'Remove'}
         </Button>
       </DialogFooter>
     </Modal>

@@ -1073,19 +1073,17 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       write(async () => {
         const tips: string[] = [];
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
-        const only = new Set<string>();
-        let branches = 0;
+        // One walk from every local tip (and a detached HEAD, whose commits are on no branch) down to the remote tips.
+        const locals: string[] = [];
         for (const name of await iso.listBranches({ fs, dir: DIR, gitdir: GITDIR })) {
           const tip = await refOid(store, `refs/heads/${name}`);
-          if (!tip) continue;
-          const commits = await commitsBetween(store, [tip], tips, signal);
-          if (commits.length === 0) continue;
-          branches++;
-          for (const c of commits) only.add(c);
+          if (tip) locals.push(tip);
         }
-        // A detached HEAD's own commits are on no branch: they count too.
         const h = await head();
-        if (!h.branch && h.oid) for (const c of await commitsBetween(store, [h.oid], tips, signal)) only.add(c);
+        const starts = !h.branch && h.oid ? [...locals, h.oid] : locals;
+        const only = new Set(starts.length > 0 ? await commitsBetween(store, starts, tips, signal) : []);
+        // A branch has commits of its own exactly when its tip is one of them (no remote reaches it).
+        const branches = locals.filter((tip) => only.has(tip)).length;
         const files = (await o.status()).filter(
           (e) => e.kind === 'untracked' || e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
         ).length;

@@ -337,7 +337,10 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
             return gitHostOf(ctx).repoLocalOnly!(await webRepositoryPath(id));
           },
           async removeFromBrowser(id: string) {
-            await gitHostOf(ctx).repoRemove!(await webRepositoryPath(id));
+            const absPath = await webRepositoryPath(id);
+            // The repository this window showed last (left with Back, not closed): closed first, its writes flushed.
+            if (current.get()?.id === id) await service.close();
+            await gitHostOf(ctx).repoRemove!(absPath);
             await forget(id);
           },
           async exportCopyOf(id: string, signal?: AbortSignal) {

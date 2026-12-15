@@ -200,6 +200,8 @@ interface RepoEntry {
   readonly openers: Set<number>;
   readonly watches: Map<string, Watch>;
   lock: WriterLock | null;
+  /** Lets go of the shared `gitedit:repo-open:<id>` lock this tab holds while the entry is open (S1). */
+  openHold?: () => void;
   locking: Promise<WriterLock | null> | null;
   /** The web engine's reads, made on the first git call. */
   reader: WebRepoReader | null;
@@ -520,6 +522,31 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     else await marks.removeEntry(name).catch(() => {});
   }
 
+  /** The Web Lock every tab holds (shared) while it has the repository `id` open; a removal takes it alone. */
+  const openLockName = (id: RepoId) => `gitedit:repo-open:${id}`;
+  const lockManager = (): LockManagerLike | undefined => o.locks ?? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+
+  /** Holds the open lock of `id` (shared) until the returned function runs. Never waits: the request is queued at once. */
+  function holdOpen(id: RepoId): () => void {
+    const locks = lockManager();
+    if (!locks) return () => {};
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    void locks.request(openLockName(id), { mode: 'shared' }, () => held).catch(() => {});
+    return release;
+  }
+
+  /** Runs `fn` holding the open lock of `id` alone, or returns `null` at once when any tab has the repository open. */
+  async function aloneWith<T>(id: RepoId, fn: () => Promise<T>): Promise<{ value: T } | null> {
+    const locks = lockManager();
+    if (!locks) return { value: await fn() };
+    let out: { value: T } | null = null;
+    await locks.request(openLockName(id), { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+      if (lock) out = { value: await fn() };
+    });
+    return out;
+  }
+
   /** Removes the folder `name` of `repos/`; whether it is gone (it was not there, or the removal worked). */
   async function removeRepoFolder(repos: OpfsDirectoryHandle, name: string): Promise<boolean> {
     try {
@@ -682,6 +709,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           subscribers: new Set(),
           local: null,
         };
+        // Held while open here: a removal in any tab waits for no one and refuses instead (S1).
+        entry.openHold = holdOpen(id);
         repos.set(id, entry);
         return entry;
       })().finally(() => opening.delete(id));
@@ -830,6 +859,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   function dropEntry(entry: RepoEntry): void {
     if (repos.get(entry.id) === entry) repos.delete(entry.id);
+    entry.openHold?.();
+    entry.openHold = undefined;
     entry.lock?.release();
     entry.lock = null;
     stopLocal(entry);
@@ -1290,24 +1321,37 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const id = await repoIdOf(root);
     const inUse = () =>
       new GitEditError('LOCKED', 'This repository is open. Close it first, also in other tabs.', { retryable: true, details: { path: root } });
-    if ((repos.get(id)?.openers.size ?? 0) > 0) throw inUse();
-    const lock = await requestWriterLock(id, o.locks ? { locks: o.locks } : {}).catch((e: unknown) => {
-      // Without Web Locks no other tab can be writing it (the web app needs them to write at all).
-      if (isGitEditError(e, 'UNSUPPORTED')) return { release: () => {} };
-      throw e;
-    });
-    if (!lock) throw inUse();
+    // Open in this tab (a page, or a count or copy for the start page still running).
+    if (repos.has(id) || opening.has(id)) throw inUse();
+    // Being downloaded in another tab.
+    const clone = await cloneLock(name);
+    if (!clone) throw inUse();
     try {
-      if ((repos.get(id)?.openers.size ?? 0) > 0) throw inUse();
-      const open = repos.get(id);
-      if (open) dropEntry(open);
-      const reposDir = await o.root.getDirectoryHandle(REPOS_DIR).catch(() => null);
-      if (reposDir && !(await removeRepoFolder(reposDir, name)))
-        throw new GitEditError('IO_ERROR', 'The repository could not be removed from this browser. Try again.', { retryable: true, details: { path: root } });
-      for (const d of await o.appData.drafts.list(id).catch(() => [])) await o.appData.drafts.delete(id, d.path).catch(() => {});
-      for (const key of await o.appData.keys(`repo/${id}/`).catch(() => [])) await o.appData.delete(key).catch(() => {});
+      // Open in any other tab (each holds the open lock while it has the repository open), or written by one.
+      const done = await aloneWith(id, async () => {
+        const writer = await requestWriterLock(id, o.locks ? { locks: o.locks } : {}).catch((e: unknown) => {
+          // Without Web Locks no other tab can be writing it (the web app needs them to write at all).
+          if (isGitEditError(e, 'UNSUPPORTED')) return { release: () => {} };
+          throw e;
+        });
+        if (!writer) return false;
+        try {
+          // Marked unfinished first: a removal that stops halfway leaves no repository that still opens.
+          await markIncomplete(name, true);
+          const reposDir = await o.root.getDirectoryHandle(REPOS_DIR).catch(() => null);
+          if (reposDir && !(await removeRepoFolder(reposDir, name)))
+            throw new GitEditError('IO_ERROR', 'The browser’s storage did not let the repository go.', { retryable: true, details: { path: root } });
+          await markIncomplete(name, false).catch(() => {});
+          for (const d of await o.appData.drafts.list(id).catch(() => [])) await o.appData.drafts.delete(id, d.path).catch(() => {});
+          for (const key of await o.appData.keys(`repo/${id}/`).catch(() => [])) await o.appData.delete(key).catch(() => {});
+          return true;
+        } finally {
+          writer.release();
+        }
+      });
+      if (!done?.value) throw inUse();
     } finally {
-      lock.release();
+      clone.release();
     }
   }
 

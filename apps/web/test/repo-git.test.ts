@@ -272,6 +272,19 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
     release();
     await otherTab;
+    // Another tab has it open, only reading: it stays until that tab closes it.
+    const other = await tab({ root, locks });
+    const seen = await other.remote.openRepository('/repos/p');
+    expect(dec(await other.remote.fsReadFile(seen.repoId, rel('README.md')))).toBe('# Platform\n');
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    await other.remote.closeRepository(seen.repoId);
+    // Another tab downloads into its folder: it stays.
+    let cloned!: () => void;
+    const cloning = new Promise<void>((r) => (cloned = r));
+    void locks.request('gitedit:repo-clone:p', { mode: 'exclusive' }, () => cloning);
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    cloned();
+    await cloning;
 
     const zip = await web.repoExportZipAt('/repos/p');
     expect(zip.bytes.length).toBeGreaterThan(0);

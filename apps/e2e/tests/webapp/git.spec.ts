@@ -228,8 +228,10 @@ test('removes a repository from this browser, files and history included (F58 se
     });
   expect(await folders()).toHaveLength(1);
 
-  // A new load of the start page: nothing is open, so it can go.
-  await page.goto('/');
+  // Back to the start page in the same tab: the repository it showed is closed first, so it can go.
+  await page.evaluate(() => {
+    location.hash = '#/welcome';
+  });
   const list = page.getByRole('list');
   const row = list.getByRole('button', { name: /^acme\/handbook,/ });
   await row.hover();
