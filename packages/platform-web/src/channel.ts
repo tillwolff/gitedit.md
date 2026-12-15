@@ -36,8 +36,8 @@ export interface TabChannel {
 export function isTabMessage(data: unknown): data is TabMessage {
   if (typeof data !== 'object' || data === null) return false;
   const m = data as Record<string, unknown>;
-  if (m['type'] === 'fs-changed')
-    return typeof m['repoId'] === 'string' && Array.isArray(m['events']) && m['events'].length <= 100_000 && m['events'].every(isWatchEvent);
+  // Its events are checked one by one when it arrives (`checkedEvents`).
+  if (m['type'] === 'fs-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['events']);
   if (m['type'] === 'app-data-changed') return typeof m['key'] === 'string';
   if (m['type'] === 'git-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['kinds']) && m['kinds'].every((k) => typeof k === 'string');
   if (m['type'] === 'accounts-changed') return true;
@@ -57,13 +57,23 @@ function isWatchEvent(e: unknown): boolean {
   );
 }
 
+/**
+ * Another tab's file events, as this tab may use them: working-tree paths only (F58 security review, S8). A batch
+ * with any other event, or a huge one, becomes a rescan rather than being lost.
+ */
+function checkedEvents(events: readonly unknown[]): readonly WatchEvent[] {
+  if (events.length <= 100_000 && events.every(isWatchEvent)) return events as readonly WatchEvent[];
+  return [{ type: 'overflow' }];
+}
+
 export function openTabChannel(create: (name: string) => BroadcastChannelLike = (name) => new BroadcastChannel(name)): TabChannel {
   const channel = create(TAB_CHANNEL);
   return {
     post: (message) => channel.postMessage(message),
     subscribe(listener) {
       const l = (e: { readonly data: unknown }) => {
-        if (isTabMessage(e.data)) listener(e.data);
+        if (!isTabMessage(e.data)) return;
+        listener(e.data.type === 'fs-changed' ? { ...e.data, events: checkedEvents(e.data.events) } : e.data);
       };
       channel.addEventListener('message', l);
       return () => channel.removeEventListener('message', l);

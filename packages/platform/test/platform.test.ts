@@ -202,3 +202,16 @@ describe('git folder and dot segments (FR-GIT-11, F58 security review S7)', () =
     for (const p of ['', 'docs/.hidden', '.x.', 'a b', 'docs/v1..2']) expect(hasDotSegment(p), `${p}`).toBe(false);
   });
 });
+
+describe('the git folder check on long names (F58 security review, S7)', () => {
+  it('takes linear time on a long run of dots and spaces', async () => {
+    const { hasGitSegment, hasDotSegment } = await import('../src/paths');
+    const long = `${'. '.repeat(100_000)}x`;
+    const started = performance.now();
+    expect(hasGitSegment(long)).toBe(false);
+    expect(hasDotSegment(long)).toBe(false);
+    expect(hasGitSegment(`.git${' .'.repeat(100_000)}`)).toBe(true);
+    // Quadratic, this took minutes; linear, a few milliseconds.
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});

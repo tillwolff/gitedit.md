@@ -67,11 +67,32 @@ describe('openTabChannel', () => {
       { type: 'app-data-changed', key: 'settings' },
       { type: 'accounts-changed' },
     ]);
-    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] })).toBe(false);
-    // Only working-tree paths (F58 security review, S8).
+    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: 'docs/a.md' })).toBe(false);
+    a.close();
+    b.close();
+  });
+
+  it('takes only working-tree paths from other tabs: any other batch becomes a rescan (F58 security review, S8)', () => {
+    const create = memoryBroadcast();
+    const a = openTabChannel(create);
+    const b = openTabChannel(create);
+    const got: TabMessage[] = [];
+    b.subscribe((m) => got.push(m));
     for (const path of ['.git/config', 'docs/.GIT /x', '../x', '/abs', 'a//b', 'cafe\u0301.md'])
-      expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path }] }), `${path}`).toBe(false);
-    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/a.md' }] })).toBe(true);
+      create(TAB_CHANNEL).postMessage({
+        type: 'fs-changed',
+        repoId: 'r',
+        events: [
+          { type: 'update', path: 'docs/a.md' },
+          { type: 'update', path },
+        ],
+      });
+    create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] });
+    a.post({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/b.md' }] });
+    expect(got).toEqual([
+      ...Array.from({ length: 7 }, () => ({ type: 'fs-changed', repoId: 'r', events: [{ type: 'overflow' }] })),
+      { type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/b.md' }] },
+    ]);
     a.close();
     b.close();
   });

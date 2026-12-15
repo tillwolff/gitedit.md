@@ -1,12 +1,4 @@
 /**
- * Validates a branch name with git's `check-ref-format --branch` rules, without spawning git (UI feedback while
- * typing). Returns `null` when valid, else a short reason (English sentence fragment for the field hint).
- *
- * Rules (git-check-ref-format(1), applied to `refs/heads/<name>`): no empty name, no leading `-`, not `HEAD` or
- * `@`, no ASCII control characters, space, `~ ^ : ? * [ \`, no `..`, no `@{`, no leading/trailing or doubled `/`,
- * no component starting with `.` or ending with `.lock`, no trailing `.`.
- */
-/**
  * A branch name that may go into a config section name (`[branch "<name>"]`): a valid one ({@link branchNameProblem})
  * without `"`, which isomorphic-git writes unescaped (F58 security review, S5). Git allows `"`; nobody uses it.
  */
@@ -14,6 +6,14 @@ export function isConfigSafeBranchName(name: string): boolean {
   return branchNameProblem(name) === null && !name.includes('"');
 }
 
+/**
+ * Validates a branch name with git's `check-ref-format --branch` rules, without spawning git (UI feedback while
+ * typing). Returns `null` when valid, else a short reason (English sentence fragment for the field hint).
+ *
+ * Rules (git-check-ref-format(1), applied to `refs/heads/<name>`): no empty name, no leading `-`, not `HEAD` or
+ * `@`, no ASCII control characters, space, `~ ^ : ? * [ \`, no `..`, no `@{`, no leading/trailing or doubled `/`,
+ * no component starting with `.` or ending with `.lock`, no trailing `.`.
+ */
 export function branchNameProblem(name: string): string | null {
   if (name === '') return 'Enter a branch name.';
   if (name.startsWith('-')) return 'A branch name cannot start with "-".';

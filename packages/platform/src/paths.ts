@@ -45,11 +45,12 @@ const HFS_IGNORABLE = /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/g;
  * trailing dots and spaces dropped (Win32), lowercased.
  */
 function resolvedSegment(segment: string): string {
-  return segment
-    .replace(HFS_IGNORABLE, '')
-    .split(':')[0]!
-    .replace(/[. ]+$/, '')
-    .toLowerCase();
+  const name = segment.replace(HFS_IGNORABLE, '').split(':')[0]!;
+  // A backward scan, not `/[. ]+$/`: that regex takes quadratic time on a long run of dots followed by another
+  // character (a link target in a page is enough to reach this).
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end--;
+  return name.slice(0, end).toLowerCase();
 }
 
 /**

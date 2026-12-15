@@ -213,5 +213,7 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       and the "only in this browser" count includes the whole history when no remote branch is known
 - [ ] Review part 1, still open: "Remove from this browser" (and on sign-out), and a safety net that counts every
       local branch and unsaved edits (S1, S2)
+- [ ] A page whose name is in NFD only (no NFC twin) is left out of the checkout (S6) but still listed under its NFC
+      name, and opening it fails: list it as left out, with its own reason
 - [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
 - [x] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`

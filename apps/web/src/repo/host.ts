@@ -280,7 +280,7 @@ const option =
     if (o === undefined) return [];
     if (!isObject(o)) return [o];
     const v = (o as Record<string, unknown>)[key];
-    if (v === undefined || (key === 'folder' && v === null)) return [];
+    if (v === undefined) return [];
     return list ? (Array.isArray(v) ? v : [v]) : [v];
   };
 const moves: PathArgs = (args) =>
@@ -320,6 +320,11 @@ const PATH_ARGS: Readonly<Record<string, readonly PathArgs[]>> = {
   draftDelete: [one(1)],
   draftPut: [option(0, 'path')],
 };
+/**
+ * Methods that only read at a revision: a path there may be one a commit has in NFD (written on a Mac), which the
+ * history shows as it is. Every other path is a canonical (NFC) RelPath.
+ */
+const READS_AT_REVISION: ReadonlySet<string> = new Set(['gitReadBlob', 'gitLog', 'gitDiffTrees', 'gitListTree']);
 /** The git config keys the app may read: config can hold secrets (credentials in a URL), and the app needs only these. */
 const READABLE_CONFIG_KEYS: ReadonlySet<string> = new Set(['merge.conflictStyle']);
 
@@ -345,8 +350,10 @@ function validate(method: string, args: unknown[]): void {
   const pathArgs = PATH_ARGS[method];
   if (!pathArgs) return;
   if (method !== 'draftPut' && typeof args[0] !== 'string') throw new GitEditError('INVALID_ARGUMENT', `${method}: the repository id is missing.`);
+  const nfdAllowed = READS_AT_REVISION.has(method);
   for (const p of pathArgs.flatMap((f) => f(args))) {
-    if (typeof p !== 'string' || !isRelPath(p)) throw new GitEditError('INVALID_PATH', `${method}: "${String(p)}" is not a repository-relative path.`);
+    if (typeof p !== 'string' || !isRelPath(nfdAllowed ? p.normalize('NFC') : p))
+      throw new GitEditError('INVALID_PATH', `${method}: "${String(p)}" is not a repository-relative path.`);
     requireWorkingTreePath(p, method);
   }
 }

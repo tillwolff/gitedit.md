@@ -146,6 +146,9 @@ describe('createRepoHost (the repo worker, files)', () => {
     // The git folder's other spellings, and names Windows reads as "..".
     for (const p of ['.git /config', '.GIT./x', 'docs/.git::$INDEX_ALLOCATION/x', '.g\u200Cit/config', 'git~1/config', 'docs/.. /x'])
       await expect(remote.fsWriteFile(id, rel(p), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    // History may name a file in NFD (written on a Mac): reading it at a revision is no path error.
+    await expect(git.gitReadBlob(id, 'HEAD', 'cafe\u0301.md' as RelPath)).rejects.not.toMatchObject({ code: 'INVALID_PATH' });
+    await expect(git.gitStage(id, ['cafe\u0301.md' as RelPath])).rejects.toMatchObject({ code: 'INVALID_PATH' });
     // Config can hold credentials: only the settings the app reads.
     await expect(git.gitConfig(id, 'remote.origin.url')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     expect(await git.gitConfig(id, 'merge.conflictStyle')).toBeNull();

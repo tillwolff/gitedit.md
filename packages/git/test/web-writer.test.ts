@@ -307,6 +307,10 @@ describe('push', () => {
     // A name that would end its config section early (F58 security review, S5).
     await expect(s.writer.createBranch('x"]\n[core]')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('say"hi')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // One made elsewhere (or before) can still be deleted.
+    git(s.dir, ['branch', 'say"hi']);
+    await s.writer.deleteBranch('say"hi');
+    expect(git(s.dir, ['branch', '--list', 'say*'])).toBe('');
     await s.writer.checkout('docs/fix', { localChanges: 'carry' });
     writeFiles(s.dir, { 'docs/guides/setup.md': 'on a branch\n' });
     await s.writer.stage(['docs/guides/setup.md' as RelPath]);
