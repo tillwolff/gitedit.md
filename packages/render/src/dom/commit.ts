@@ -141,11 +141,21 @@ function createState(container: HTMLElement, o: CommitOptions): State {
   } as unknown as State;
 
   const onClick = (e: MouseEvent) => onActivate(state, e);
+  // Enter on a diagram's link (focusable, `parkSvgLink`) opens it as a click would.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.defaultPrevented) return;
+    const parked = diagramLink(e);
+    if (parked === null) return;
+    e.preventDefault();
+    state.opts.onNavigate?.(parked, 'external', null);
+  };
   container.addEventListener('click', onClick);
   container.addEventListener('auxclick', onClick);
+  container.addEventListener('keydown', onKey);
   state.cleanup.push(() => {
     container.removeEventListener('click', onClick);
     container.removeEventListener('auxclick', onClick);
+    container.removeEventListener('keydown', onKey);
   });
 
   // Follow the OS / app theme unless the caller fixed one.
@@ -474,7 +484,7 @@ function scrollToAnchor(state: State, hrefOrId: string, behavior: ScrollBehavior
 }
 
 /** The address of the diagram link (`data-ge-href`, `purify.ts` `parkSvgLink`) the event happened in, if any. */
-function diagramLink(e: MouseEvent): string | null {
+function diagramLink(e: Event): string | null {
   for (const node of e.composedPath()) {
     if (!(node instanceof Element)) continue;
     const href = node.getAttribute(SVG_LINK_ATTR);

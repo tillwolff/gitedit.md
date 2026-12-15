@@ -362,6 +362,19 @@ describe('unpushed', () => {
     expect(gitCount(s.dir)).toBe(0);
   });
 
+  it('refuses to put back a set-aside new file whose name is not NFC, writing nothing (F58 review part 2)', async () => {
+    const s = await setup();
+    const nfd = 'docs/cafe\u0301.md';
+    // Set aside by git itself: the browser could not have stored the name.
+    writeFiles(s.dir, { [nfd]: 'set aside\n' });
+    git(s.dir, ['stash', 'push', '-q', '--include-untracked', '-m', 'odd name']);
+    const oid = git(s.dir, ['rev-parse', 'refs/stash']);
+    expect(readdirSync(nodePath.join(s.dir, 'docs')).filter((n) => n.startsWith('caf'))).toEqual([]);
+    await expect(s.writer.stashApply(oid)).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'web-nfd-name', paths: [nfd] } });
+    expect(readdirSync(nodePath.join(s.dir, 'docs')).filter((n) => n.startsWith('caf'))).toEqual([]);
+    expect(git(s.dir, ['rev-parse', 'refs/stash'])).toBe(oid);
+  });
+
   it('counts what is only in this browser across every branch, and the changed files (F58 security review, S2)', async () => {
     const s = await setup();
     expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 0, stashes: 0 });

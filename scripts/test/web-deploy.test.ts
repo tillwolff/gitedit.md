@@ -217,6 +217,10 @@ describe('verify:web checks what every answer is served as (F58 review part 2)',
     expect(contentTypeProblem('/assets/font-abc.ttf', 'font/ttf')).toBeNull();
     expect(contentTypeProblem('/assets/en-abc.dic', 'text/html')).toBe('/assets/en-abc.dic is served as "text/html", a document type its name does not say');
     expect(contentTypeProblem('/assets/logo.png', 'image/svg+xml')).toBe('/assets/logo.png is served as "image/svg+xml", not image/png');
+    // Any XML type is a document a browser runs scripts in.
+    expect(contentTypeProblem('/assets/a.bin', 'application/rss+xml')).toBe(
+      '/assets/a.bin is served as "application/rss+xml", a document type its name does not say',
+    );
   });
 
   it('names every header that is missing or has another value', () => {

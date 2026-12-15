@@ -14,7 +14,7 @@ import { readIndexEntries } from '../src/web/index-file';
 import { receivePackAdvertisement } from '../src/web/push';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '../src/web/remote';
 import { webFetch } from '../src/web/fetch';
-import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
+import { cappedHttp, fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
 import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, packRef, tempDir, writeFiles } from './helpers/node';
@@ -272,6 +272,42 @@ describe('sparseClone', () => {
     await expect(webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 })).resolves.toMatchObject({
       defaultBranch: 'main',
     });
+  });
+
+  it('leaves out a branch whose name is not NFC, which the browser would store as its NFC twin (F58 review part 2)', async () => {
+    const nfd = 'cafe\u0301';
+    const s = serve();
+    const dir = tempDir('gesparse-nfdbranch-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    git(s.bare, ['branch', nfd, 'main']);
+    git(s.bare, ['branch', 'docs/new', 'main']);
+    const r = await webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 });
+    expect(r.updatedRefs.map((u) => u.ref)).toEqual(['refs/remotes/origin/docs/new']);
+    // A clone whose main branch has such a name is refused before anything is written.
+    git(s.bare, ['symbolic-ref', 'HEAD', `refs/heads/${nfd}`]);
+    const other = createIsoGitFs(await createTestFileSystem(tempDir('gesparse-nfdmain-')));
+    await expect(sparseClone({ fs: other, http: s.http, url: s.url, include: docs })).rejects.toMatchObject({ code: 'INVALID_REF' });
+  });
+
+  it('says why a server that cannot filter cannot be fetched from when a branch name is not NFC (F58 review part 2)', async () => {
+    const s = serve({ filter: false });
+    const dir = tempDir('gesparse-nfdfull-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    git(s.bare, ['branch', 'cafe\u0301', 'main']);
+    await expect(webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'web-nfd-name' },
+    });
+  });
+
+  it("reads a server's version 1 ref list under the answer limit, not the pack limit (F58 review part 2, L2)", async () => {
+    const s = serve({ filter: false });
+    const capped = cappedHttp({ http: s.http, maxAnswerBytes: 64 }, 1 << 20, () => {});
+    // isomorphic-git reports the cut-off list as an empty answer: what matters is that reading it stopped.
+    await expect(iso.getRemoteInfo({ http: capped, url: s.url })).rejects.toBeInstanceOf(Error);
+    expect((await iso.getRemoteInfo({ http: cappedHttp({ http: s.http }, 0, () => {}), url: s.url })).HEAD).toBe('refs/heads/main');
   });
 
   it('stops when cancelled', async () => {

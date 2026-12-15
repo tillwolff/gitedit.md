@@ -25,7 +25,7 @@ import { GitEditError, type RelPath } from '@gitedit/platform';
 import { isConfigSafeBranchName } from '../cli/refname';
 import type { IsoGitFs } from './fs';
 import { writeIndexFile, type IndexEntryToWrite } from './index-file';
-import { discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
+import { cappedAnswer, discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
 
 export interface SparseCloneProgress {
   readonly phase: 'connecting' | 'history' | 'files' | 'writing';
@@ -230,7 +230,8 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     // The server's main branch is checked before isomorphic-git writes it as a ref file (S5): on a file system that
     // refuses a `"` in a name (Windows), the write failed before the check below could refuse it.
     if (!o.branch) {
-      const info = await iso.getRemoteInfo({ http: o.http, url: o.url, ...(o.headers ? { headers: { ...o.headers } } : {}) });
+      // Its ref list under the limit of every answer that is not a pack (F58 review part 2, L2).
+      const info = await iso.getRemoteInfo({ http: cappedHttp(o, 0, () => {}), url: o.url, ...(o.headers ? { headers: { ...o.headers } } : {}) });
       const target = typeof info.HEAD === 'string' && info.HEAD.startsWith('refs/heads/') ? info.HEAD.slice('refs/heads/'.length) : null;
       if (target !== null && !isConfigSafeBranchName(target)) throw unusableMainBranch(target);
       throwIfAborted(o.signal);
@@ -324,13 +325,17 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
   };
 }
 
-/** isomorphic-git's `http` plugin with each response body capped at `maxBytes` (`TOO_LARGE`). */
-export function cappedHttp(o: Pick<RemoteOptions, 'http' | 'signal'>, maxBytes: number, onBytes: (bytes: number) => void): iso.HttpClient {
+/**
+ * isomorphic-git's `http` plugin with each response body capped (`TOO_LARGE`): a pack (the `POST`) at `maxBytes`, with
+ * its progress; the ref advertisement (the `GET`) as every answer that is not a pack ({@link cappedAnswer}).
+ */
+export function cappedHttp(o: Pick<RemoteOptions, 'http' | 'signal' | 'maxAnswerBytes'>, maxBytes: number, onBytes: (bytes: number) => void): iso.HttpClient {
   return {
     async request(req) {
       const res = await o.http.request({ ...req, ...(o.signal ? { signal: o.signal } : {}) });
       const body = res.body;
       if (!body) return res;
+      if ((req.method ?? 'GET').toUpperCase() === 'GET') return { ...res, body: cappedAnswer(o, body) };
       async function* limited(src: AsyncIterableIterator<Uint8Array>): AsyncIterableIterator<Uint8Array> {
         let size = 0;
         for await (const chunk of src) {

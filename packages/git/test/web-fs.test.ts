@@ -54,3 +54,23 @@ describe('createIsoGitFs errors', () => {
     expect(missing.message).toBe('ENOENT: /a');
   });
 });
+
+describe('createIsoGitFs names (F58 review part 2)', () => {
+  it('refuses to write, create or delete a name that is not NFC: the browser would store it as its NFC twin', async () => {
+    const calls: string[] = [];
+    const record = (name: string) => () => {
+      calls.push(name);
+      return Promise.resolve();
+    };
+    const fs = createIsoGitFs({
+      writeFile: record('writeFile'),
+      mkdir: record('mkdir'),
+      remove: record('remove'),
+      stat: () => Promise.resolve(null),
+    } as unknown as FileSystem).promises;
+    const nfd = '/docs/café.md';
+    for (const p of [fs.writeFile(nfd, 'x'), fs.unlink(nfd), fs.mkdir('/café'), fs.rmdir('/café'), fs.symlink('x', nfd)])
+      expect((await failure(p)).code).toBe('EINVAL');
+    expect(calls).toEqual([]);
+  });
+});

@@ -194,8 +194,8 @@ const MEDIA_TYPES = {
   txt: ['text/plain'],
 };
 
-/** Types a browser runs scripts in: only the files above that are such documents may be served as one. */
-const DOCUMENT_TYPES = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml']);
+/** Types a browser runs scripts in (HTML, and XML of any kind): only the files above that are such documents may be served as one. */
+const isDocumentType = (type) => type === 'text/html' || type === 'text/xml' || type === 'application/xml' || type.endsWith('+xml');
 
 /**
  * What is wrong with the `Content-Type` a file at `path` was served with, or `null` (F58 review part 2): a script
@@ -206,7 +206,7 @@ export function contentTypeProblem(path, contentType) {
   const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
   const expected = extension === undefined ? undefined : MEDIA_TYPES[extension];
   if (expected) return expected.includes(type) ? null : `${path} is served as ${JSON.stringify(type)}, not ${expected.join(' or ')}`;
-  return DOCUMENT_TYPES.has(type) ? `${path} is served as ${JSON.stringify(type)}, a document type its name does not say` : null;
+  return isDocumentType(type) ? `${path} is served as ${JSON.stringify(type)}, a document type its name does not say` : null;
 }
 
 /** The headers of `expected` that `headers` (a fetch `Headers`) does not have with exactly that value, as messages. */

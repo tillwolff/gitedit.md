@@ -6,6 +6,8 @@
 //
 //   pnpm verify:web https://app.gitedit.md     the deployed app (its /build.json)
 //   --keep                                       keep the local build (its folder is printed)
+//   --sandbox-frames <origins>                   the web apps the sandbox origin may be framed by, comma-separated
+//                                                (default: only the verified app; .railway/railway.ts SANDBOXES)
 //
 // Besides every built file it fetches the paths browsers open (/, /demo, /demo/<name>, any other path: the app's
 // index.html), checks the security headers and Content-Type of every answer, and, when the build names a sandbox
@@ -35,7 +37,7 @@ import {
 } from './lib/web-deploy.mjs';
 import { locationFor, locationHeaders, NGINX_CONF_PATH as SANDBOX_NGINX_CONF } from '../apps/web-sandbox/serve.mjs';
 
-const USAGE = 'pnpm verify:web <url of the web app> [--keep]';
+const USAGE = 'pnpm verify:web <url of the web app> [--keep] [--sandbox-frames <origin,origin>]';
 const step = stepper('verify:web');
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -96,12 +98,18 @@ async function compareFiles(origin, dir, { skip = [], expectedFor, source }) {
  * frame-ancestors name too; built for those, compared file by file with the headers of its nginx.conf, and its
  * smoke test (`pnpm ship:web`'s). Returns the number of files and the differences.
  */
-async function verifySandbox(sandboxOrigin, appOrigin, out) {
+async function verifySandbox(sandboxOrigin, expectedOrigins, out) {
   const page = await fetch(sandboxOrigin + SANDBOX_PAGES[0], { cache: 'no-store', redirect: 'manual' });
   await page.body?.cancel();
   const appOrigins = cspSources(page.headers.get('content-security-policy') ?? '', 'frame-ancestors');
-  if (!appOrigins.includes(appOrigin))
-    return { count: 0, differ: [`${sandboxOrigin}${SANDBOX_PAGES[0]} may be framed by "${appOrigins.join(' ')}", which does not include ${appOrigin}`] };
+  // Exactly the expected web apps, no other site (F58 review part 2): in the order it was built for them.
+  if ([...appOrigins].sort().join(' ') !== [...expectedOrigins].sort().join(' '))
+    return {
+      count: 0,
+      differ: [
+        `${sandboxOrigin}${SANDBOX_PAGES[0]} may be framed by "${appOrigins.join(' ')}", not exactly by ${expectedOrigins.join(', ')} (--sandbox-frames names others)`,
+      ],
+    };
   console.log(`[verify:web] sandbox ${sandboxOrigin} serves the web app${appOrigins.length > 1 ? 's' : ''} ${appOrigins.join(', ')}`);
   // As `pnpm ship:web` built it: no VITE_ variable of this machine.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITE_')));
@@ -120,7 +128,10 @@ async function verifySandbox(sandboxOrigin, appOrigin, out) {
 }
 
 async function main() {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { keep: { type: 'boolean', default: false } } });
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { keep: { type: 'boolean', default: false }, 'sandbox-frames': { type: 'string' } },
+  });
   const [given] = positionals;
   if (!given) fail(`Name the web app. Usage: ${USAGE}`);
   const origin = new URL(given).origin;
@@ -172,7 +183,13 @@ async function main() {
     let sandbox = { count: 0, differ: [] };
     if (info.sandboxOrigin !== null) {
       step(`Comparing the sandbox origin ${info.sandboxOrigin}`);
-      sandbox = await verifySandbox(info.sandboxOrigin, origin, join(out, '..', `${basename(out)}-sandbox`));
+      const frames = values['sandbox-frames']
+        ? values['sandbox-frames']
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [origin];
+      sandbox = await verifySandbox(info.sandboxOrigin, frames, join(out, '..', `${basename(out)}-sandbox`));
     }
     const differ = [...app.differ, ...sandbox.differ];
     const compared = `${app.count} files, ${APP_PATHS.length} pages${sandbox.count > 0 ? `, ${sandbox.count} sandbox files` : ''} and their headers`;

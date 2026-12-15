@@ -703,9 +703,15 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
-    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5).
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5); its ref file must be NFC.
     if (!isConfigSafeBranchName(name))
-      throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. A branch name cannot contain '"'.`, { details: { name } });
+      throw new GitEditError(
+        'INVALID_REF',
+        name.includes('"')
+          ? `"${name}" is not a valid branch name. A branch name cannot contain '"'.`
+          : `"${name}" is written in another Unicode form than the browser uses. Type the name again.`,
+        { details: { name } },
+      );
     return `refs/heads/${name}`;
   }
 
@@ -1088,6 +1094,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     if (!bOid || !iOid) throw new GitEditError('INVALID_ARGUMENT', 'This commit is not a stash entry.', { details: { oid } });
     const [bTree, iTreeOid, uTree] = await Promise.all([treeOf(store, bOid), treeOf(store, iOid), uOid ? treeOf(store, uOid) : Promise.resolve(null)]);
     const untrackedFiles = uTree ? await flatTree(store, uTree) : new Map<RelPath, TreeFile>();
+    // Before looking for them: a name in another form than NFC would be read (and written) as its NFC twin.
+    requireNfcWrites(untrackedFiles.keys(), 'putting the set-aside changes back');
     const st = await o.status();
     const existing = [];
     for (const p of untrackedFiles.keys()) if ((await worktreeBytes(p)) !== null) existing.push(p);
@@ -1134,7 +1142,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         restaged.set(c.path, c.b ?? null);
       }
     }
-    requireNfcWrites([...r.conflicts.map((c) => c.path), ...untrackedFiles.keys()], 'putting the set-aside changes back');
+    requireNfcWrites(
+      r.conflicts.map((c) => c.path),
+      'putting the set-aside changes back',
+    );
     const stats = await writeResultFiles(r);
     for (const [p, f] of untrackedFiles) await writeWorktree(p, await readBlobEnsured(f.oid));
     if (r.conflicts.length > 0) {

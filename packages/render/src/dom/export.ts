@@ -3,7 +3,7 @@ import { REMOTE_SRC_ATTR, REMOTE_SRCSET_ATTR } from '../links';
 import type { MermaidRenderResult, RenderedBlock } from '../types';
 import { findAnchorTarget } from './anchors';
 import { htmlPolicy } from './policy';
-import { purifySvg, purifyToFragment, SVG_LINK_ATTR } from './purify';
+import { purifySvg, purifyToFragment, safeDiagramLink, SVG_LINK_ATTR } from './purify';
 import { holdRemoteImages, remoteImageHost } from './remote-images';
 
 /**
@@ -313,8 +313,9 @@ async function diagrams(section: HTMLElement, hooks: ExportHooks, out: Document,
       template.innerHTML = policy.createHTML(svg);
       // In a saved file a diagram's link is a link again (the app keeps it from navigating its own tab, `parkSvgLink`).
       for (const a of template.content.querySelectorAll(`a[${SVG_LINK_ATTR}]`)) {
-        a.setAttribute('href', a.getAttribute(SVG_LINK_ATTR)!);
-        a.removeAttribute(SVG_LINK_ATTR);
+        const href = safeDiagramLink(a.getAttribute(SVG_LINK_ATTR) ?? '');
+        if (href !== null) a.setAttribute('href', href);
+        for (const attr of [SVG_LINK_ATTR, 'tabindex', 'role']) a.removeAttribute(attr);
       }
       const style = out.createElement('style');
       style.textContent = DIAGRAM_CSS;

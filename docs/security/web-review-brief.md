@@ -188,12 +188,14 @@ Fixed in the web app (F58, merged with the combined pull request 145):
 reviewers. Nothing critical or high. Fixed (F58):
 
 - **Rendering (area 3).** A link inside a Mermaid diagram (its SVG's `<a href>`) navigated the app's own tab. Links in
-  diagrams are now parked when the SVG is sanitized and open as external links (https and mailto only); exported files
+  diagrams are now parked when the SVG is sanitized and open as external links (https and mailto only, also with
+  Enter); a `#` link, which would set the app's own hash and so open any screen or dialog, is dropped; exported files
   keep them as links.
 - **Git in the browser (area 7).**
   - A merge, pull or stash apply whose conflict is on a file name in another Unicode form (NFD) than the browser's
     storage uses wrote over its NFC twin, which could hold unsaved work. The web engine now refuses such a write
-    ("Finish it in the desktop app") and its file system refuses non-NFC names.
+    ("Finish it in the desktop app") and its file system refuses non-NFC names. Branch names not in NFC are left out
+    of fetches and refused for clones and new branches.
   - The fetch for servers without protocol version 2 had no size limit; it now has the pack limit.
   - A clone takes the server's default branch only when it is a branch with a full object id.
   - Answers other than packs (capabilities, `ls-refs`, the push advertisement and report) were read whole; they stop
@@ -218,5 +220,6 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
 - Storage: removing a repository does not clear the sandbox origin's storage (what draw.io keeps there is not checked
   yet); nothing checks that the sandbox origin differs from the app's own.
-- The owner decides whether the beta's deploy token is limited to the beta services (it can reach the production
-  services today).
+- The beta's deploy token can reach the production services (one Railway project). Accepted by the owner for the
+  beta (2026-12-15): only the `beta` branch, which only the owner merges, can use it; separating the beta into its own
+  Railway environment follows after the beta.
