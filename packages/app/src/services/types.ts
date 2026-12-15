@@ -458,6 +458,8 @@ export interface LocalOnlyWorkView {
   readonly commits: number;
   readonly branches: number;
   readonly files: number;
+  /** Set-aside changes (stash entries). */
+  readonly stashes: number;
 }
 
 export interface RepositoryService {
@@ -480,7 +482,7 @@ export interface RepositoryService {
   removeRecent(id: string): Promise<void>;
   /**
    * The web app only (F58 security review, S1 and S2): what exists only in this browser of the recent repository `id`
-   * (commits on any branch that no remote has, those branches, changed files): what {@link removeFromBrowser} loses.
+   * (commits on any branch that no remote has, those branches, changed files, set-aside changes): what {@link removeFromBrowser} loses.
    * Absent elsewhere, and on the start page it is not offered for local folders.
    */
   localOnlyWork?(id: string): Promise<LocalOnlyWorkView>;

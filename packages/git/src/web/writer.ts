@@ -179,6 +179,8 @@ export interface LocalOnlyWork {
   readonly commits: number;
   readonly branches: number;
   readonly files: number;
+  /** Set-aside changes (stash entries): no remote has them (F58 review part 2). */
+  readonly stashes: number;
 }
 
 interface Ident {
@@ -1612,7 +1614,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const files = (await o.status()).filter(
           (e) => e.kind === 'untracked' || e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
         ).length;
-        return { commits: only.size, branches, files };
+        return { commits: only.size, branches, files, stashes: (await readStashes(store)).length };
       }),
 
     merge: (theirs, mo = {}) =>
