@@ -68,7 +68,7 @@ export function mergeContent(
   base: Uint8Array | null,
   ours: Uint8Array,
   theirs: Uint8Array,
-  o: { readonly labels?: MergeLabels; readonly style?: MergeStyle } = {},
+  o: { readonly labels?: MergeLabels; readonly style?: MergeStyle; readonly markerSize?: number } = {},
 ): ContentMerge {
   const b = base ?? new Uint8Array(0);
   if (same(ours, theirs)) return { kind: 'clean', bytes: ours };
@@ -84,6 +84,7 @@ export function mergeContent(
     ...(labels.ours ? { mine: toByteString(new TextEncoder().encode(labels.ours)) } : {}),
     ...(labels.theirs ? { theirs: toByteString(new TextEncoder().encode(labels.theirs)) } : {}),
     ...(labels.base ? { base: toByteString(new TextEncoder().encode(labels.base)) } : {}),
+    ...(o.markerSize !== undefined ? { markerSize: o.markerSize } : {}),
     style,
   });
   return hunks === 0 ? { kind: 'clean', bytes: fromByteString(text) } : { kind: 'conflict', bytes: fromByteString(text), hunks };
@@ -123,8 +124,11 @@ export interface MergeConflict {
   readonly base?: TreeFile;
   readonly ours?: TreeFile;
   readonly theirs?: TreeFile;
-  /** The working tree's file: the text with conflict markers (`bytes`), or one version as it is (`oid`). */
-  readonly worktree: { readonly bytes: Uint8Array; readonly mode: string } | { readonly oid: string; readonly mode: string };
+  /**
+   * The working tree's file: the text with conflict markers (`bytes`), or one version as it is (`oid`); `null`: none
+   * (the old name of a file both sides renamed differently, only in the index's stage 1).
+   */
+  readonly worktree: { readonly bytes: Uint8Array; readonly mode: string } | { readonly oid: string; readonly mode: string } | null;
   /** Conflict regions in `worktree.bytes` (content conflicts only). */
   readonly hunks?: number;
 }
@@ -201,6 +205,21 @@ async function sideRenames(
   return out;
 }
 
+/** One path both sides changed (or a rename brought together), with the path each version had. */
+interface Plan {
+  readonly path: RelPath;
+  readonly base?: TreeFile;
+  readonly ours?: TreeFile;
+  readonly theirs?: TreeFile;
+  readonly paths: [RelPath, RelPath, RelPath];
+}
+
+/** One side's version where two meet: a file as it is, or a rename merged with the other side's changes first. */
+interface Side {
+  readonly file?: TreeFile;
+  readonly inner?: Plan;
+}
+
 /** What one path merges to. */
 type Outcome =
   | { readonly kind: 'file'; readonly file: TreeFile; readonly blob?: Uint8Array; readonly autoMerged?: boolean }
@@ -228,7 +247,7 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
     : [new Map<RelPath, RelPath>(), new Map<RelPath, RelPath>()];
 
   // The contents every merge below needs, downloaded at once.
-  const plans: { path: RelPath; base?: TreeFile; ours?: TreeFile; theirs?: TreeFile; paths: [RelPath, RelPath, RelPath] }[] = [];
+  const plans: Plan[] = [];
   const done = new Set<string>();
   const conflicts: MergeConflict[] = [];
   const messages: { path: string; text: string }[] = [];
@@ -252,6 +271,20 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
 
   // Renamed on both sides, or on one side with the old path changed or deleted on the other.
   const placed = new Set<RelPath>();
+  const isAdd = (c: TreeChange | undefined) => !!c && !c.a && !!c.b;
+  // Where each side renamed a file to (target -> old path), leaving out files both sides renamed (settled together).
+  const oursInto = new Map<RelPath, RelPath>([...renOurs].filter(([from]) => !renTheirs.has(from)).map(([from, to]) => [to, from]));
+  const theirsInto = new Map<RelPath, RelPath>([...renTheirs].filter(([from]) => !renOurs.has(from)).map(([from, to]) => [to, from]));
+  // Two versions meeting at one path (a rename onto a file the other side added, or both sides renaming different files
+  // to one name), as merge-ort settles them: each side's version first (a renamed file merged with the other side's
+  // changes to its old path, markers one longer), then an add/add between the two.
+  const meets = new Map<RelPath, { ours?: Side; theirs?: Side; notes: string[] }>();
+  const meet = (path: RelPath) => {
+    let m = meets.get(path);
+    if (!m) meets.set(path, (m = { notes: [] }));
+    placed.add(path);
+    return m;
+  };
   for (const [from, toOurs] of renOurs) {
     const toTheirs = renTheirs.get(from);
     const b = mine.get(from)!.a!;
@@ -263,19 +296,20 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
         placed.add(toOurs);
         continue;
       }
-      // rename/rename (1 to 2): both names stay, each conflicted with the base.
+      // rename/rename (1 to 2): the old name keeps the base (stage 1), each new name its side's version, as git does.
       files.delete(toOurs);
       const o2 = mine.get(toOurs)!.b!;
       const t3 = incoming.get(toTheirs)!.b!;
       const note = `CONFLICT (rename/rename): ${from} renamed to ${toOurs} in ${labels.ours} and to ${toTheirs} in ${labels.theirs}.`;
+      setResult(from, { kind: 'conflict', conflict: { path: from, kind: 'both-deleted', base: b, worktree: null }, message: note });
       setResult(toOurs, {
         kind: 'conflict',
-        conflict: { path: toOurs, kind: 'deleted-by-them', base: b, ours: o2, worktree: { oid: o2.oid, mode: o2.mode } },
+        conflict: { path: toOurs, kind: 'added-by-us', ours: o2, worktree: { oid: o2.oid, mode: o2.mode } },
         message: note,
       });
       setResult(toTheirs, {
         kind: 'conflict',
-        conflict: { path: toTheirs, kind: 'deleted-by-us', base: b, theirs: t3, worktree: { oid: t3.oid, mode: t3.mode } },
+        conflict: { path: toTheirs, kind: 'added-by-them', theirs: t3, worktree: { oid: t3.oid, mode: t3.mode } },
         message: note,
       });
       placed.add(toOurs).add(toTheirs);
@@ -283,19 +317,19 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
     }
     const t = incoming.get(from)!;
     const o2 = mine.get(toOurs)!.b!;
+    const deleted = `CONFLICT (rename/delete): ${from} renamed to ${toOurs} in ${labels.ours}, but deleted in ${labels.theirs}.`;
+    if (theirsInto.has(toOurs) || isAdd(incoming.get(toOurs))) {
+      const m = meet(toOurs);
+      m.ours = t.b ? { inner: { path: toOurs, base: b, ours: o2, theirs: t.b, paths: [from, toOurs, from] } } : { file: o2 };
+      if (!t.b) m.notes.push(deleted);
+      continue;
+    }
     if (!t.b) {
       setResult(toOurs, {
         kind: 'conflict',
         conflict: { path: toOurs, kind: 'deleted-by-them', base: b, ours: o2, worktree: { oid: o2.oid, mode: o2.mode } },
-        message: `CONFLICT (rename/delete): ${from} renamed to ${toOurs} in ${labels.ours}, but deleted in ${labels.theirs}.`,
+        message: deleted,
       });
-      placed.add(toOurs);
-      continue;
-    }
-    const added = incoming.get(toOurs);
-    if (added && !added.a && added.b) {
-      done.add(`i:${toOurs}`);
-      plans.push({ path: toOurs, ours: o2, theirs: added.b, paths: [toOurs, toOurs, toOurs] });
       placed.add(toOurs);
       continue;
     }
@@ -309,24 +343,30 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
     setResult(from, { kind: 'gone' });
     const m = mine.get(from)!;
     const t3 = incoming.get(toTheirs)!.b!;
+    const deleted = `CONFLICT (rename/delete): ${from} renamed to ${toTheirs} in ${labels.theirs}, but deleted in ${labels.ours}.`;
+    if (oursInto.has(toTheirs) || isAdd(mine.get(toTheirs))) {
+      const mt = meet(toTheirs);
+      mt.theirs = m.b ? { inner: { path: toTheirs, base: b, ours: m.b, theirs: t3, paths: [from, from, toTheirs] } } : { file: t3 };
+      if (!m.b) mt.notes.push(deleted);
+      continue;
+    }
     if (!m.b) {
       setResult(toTheirs, {
         kind: 'conflict',
         conflict: { path: toTheirs, kind: 'deleted-by-us', base: b, theirs: t3, worktree: { oid: t3.oid, mode: t3.mode } },
-        message: `CONFLICT (rename/delete): ${from} renamed to ${toTheirs} in ${labels.theirs}, but deleted in ${labels.ours}.`,
+        message: deleted,
       });
-      placed.add(toTheirs);
-      continue;
-    }
-    const added = mine.get(toTheirs);
-    if (added && !added.a && added.b) {
-      done.add(`m:${toTheirs}`);
-      plans.push({ path: toTheirs, ours: added.b, theirs: t3, paths: [toTheirs, toTheirs, toTheirs] });
       placed.add(toTheirs);
       continue;
     }
     plans.push({ path: toTheirs, base: b, ours: m.b, theirs: t3, paths: [from, from, toTheirs] });
     placed.add(toTheirs);
+  }
+  // The side that did not rename onto a meeting path added its file there.
+  for (const [path, m] of meets) {
+    done.add(`m:${path}`).add(`i:${path}`);
+    m.ours ??= { file: mine.get(path)!.b! };
+    m.theirs ??= { file: incoming.get(path)!.b! };
   }
 
   // Every other path either side changed.
@@ -349,10 +389,49 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
   }
 
   // Both sides changed these: download what the content merges need, then settle each.
-  const contentOf = (p: (typeof plans)[number]) => !!p.ours && !!p.theirs && isRegular(p.ours.mode) && isRegular(p.theirs.mode) && p.ours.oid !== p.theirs.oid;
-  const need = plans.filter(contentOf).flatMap((p) => [p.ours!.oid, p.theirs!.oid, ...(p.base && isRegular(p.base.mode) ? [p.base.oid] : [])]);
+  const contentOf = (p: Plan) => !!p.ours && !!p.theirs && isRegular(p.ours.mode) && isRegular(p.theirs.mode) && p.ours.oid !== p.theirs.oid;
+  const sides = [...meets.values()].flatMap((m) => [m.ours!, m.theirs!]);
+  const need = [...plans, ...sides.flatMap((x) => (x.inner ? [x.inner] : []))]
+    .filter(contentOf)
+    .flatMap((p) => [p.ours!.oid, p.theirs!.oid, ...(p.base && isRegular(p.base.mode) ? [p.base.oid] : [])]);
   const bytes = need.length > 0 ? await blobs(o, need) : new Map<string, Uint8Array>();
-  for (const p of plans) setResult(p.path, await settle(p, bytes, labels, o.style ?? 'merge'));
+  const style = o.style ?? 'merge';
+  for (const p of plans) setResult(p.path, await settle(p, bytes, labels, style));
+  if (meets.size > 0) {
+    // Each side's version where two meet (a merge inside the merge, so its markers are one longer: `<<<<<<<<`) ...
+    const versionOf = async (x: Side): Promise<TreeFile | undefined> => {
+      if (x.file) return x.file;
+      const out = await settle(x.inner!, bytes, labels, style, 8);
+      if (out.kind === 'gone') return undefined;
+      if (out.kind === 'file') {
+        if (out.blob) {
+          result.blobs.set(out.file.oid, out.blob);
+          bytes.set(out.file.oid, out.blob);
+        }
+        return out.file;
+      }
+      const w = out.conflict.worktree;
+      if (w && 'bytes' in w) {
+        const oid = await blobId(w.bytes);
+        result.blobs.set(oid, w.bytes);
+        bytes.set(oid, w.bytes);
+        return { oid, mode: w.mode };
+      }
+      return w ? { oid: w.oid, mode: w.mode } : undefined;
+    };
+    const outer: { plan: Plan; notes: string[] }[] = [];
+    for (const [path, m] of meets) {
+      const [ours2, theirs2] = [await versionOf(m.ours!), await versionOf(m.theirs!)];
+      outer.push({ plan: { path, ...(ours2 ? { ours: ours2 } : {}), ...(theirs2 ? { theirs: theirs2 } : {}), paths: [path, path, path] }, notes: m.notes });
+    }
+    // ... then the two as an add/add.
+    const missing = outer.filter((x) => contentOf(x.plan)).flatMap((x) => [x.plan.ours!.oid, x.plan.theirs!.oid].filter((id) => !bytes.has(id)));
+    if (missing.length > 0) for (const [id, b] of await blobs(o, missing)) bytes.set(id, b);
+    for (const { plan, notes } of outer) {
+      for (const text of notes) messages.push({ path: plan.path, text });
+      setResult(plan.path, await settle(plan, bytes, labels, style));
+    }
+  }
 
   // A file where the other side now has a folder (or the other way round) cannot be in one tree.
   const all = new Set<string>([...files.keys(), ...conflicts.map((c) => c.path)]);
@@ -376,12 +455,7 @@ export async function mergeTreesFull(o: FullMergeOptions, base: string | null, o
 }
 
 /** One path both sides changed (or a rename brought together): the merged file, or the conflict git records. */
-async function settle(
-  p: { path: RelPath; base?: TreeFile; ours?: TreeFile; theirs?: TreeFile; paths: [RelPath, RelPath, RelPath] },
-  bytes: ReadonlyMap<string, Uint8Array>,
-  labels: MergeLabels,
-  style: MergeStyle,
-): Promise<Outcome> {
+async function settle(p: Plan, bytes: ReadonlyMap<string, Uint8Array>, labels: MergeLabels, style: MergeStyle, markerSize?: number): Promise<Outcome> {
   const { path, base, ours, theirs } = p;
   const stages = { ...(base ? { base } : {}), ...(ours ? { ours } : {}), ...(theirs ? { theirs } : {}) };
   const kind = conflictKindOfStages({ 1: base, 2: ours, 3: theirs });
@@ -419,6 +493,7 @@ async function settle(
   const r = mergeContent(base && isRegular(base.mode) ? bytes.get(base.oid)! : null, bytes.get(ours.oid)!, bytes.get(theirs.oid)!, {
     labels: { ours: at(labels.ours, 1)!, theirs: at(labels.theirs, 2)!, ...(lb !== undefined ? { base: lb } : {}) },
     style,
+    ...(markerSize !== undefined ? { markerSize } : {}),
   });
   if (r.kind === 'clean') {
     const oid = await blobId(r.bytes);

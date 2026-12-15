@@ -196,6 +196,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
     // The web app in a browser that does not keep the files a site saves (a private window; F58).
     'no-storage': { title: 'This browser cannot keep repositories', severity: 'warning', actions: [A.dismiss] },
+    // The web app's merge: a file on one branch where the other has a folder of that name (the message names it).
+    'web-file-folder': { title: 'This merge needs the desktop app', severity: 'warning', actions: [A.dismiss] },
   },
   PERMISSION_DENIED: {
     // The web app's local folder mode: the browser asks again after a reload, and the user said no (or was not asked).

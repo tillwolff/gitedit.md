@@ -44,7 +44,17 @@ import type {
 import { webFetch } from './fetch';
 import type { IsoGitFs } from './fs';
 import { readIndexEntries, writeIndexFile, type IndexEntry, type IndexEntryToWrite } from './index-file';
-import { looksBinary, mergeText, mergeTrees, mergeTreesFull, storeMergeBlobs, writeMergedTree, type FullMergeResult, type MergeLabels } from './merge';
+import {
+  looksBinary,
+  mergeText,
+  mergeTrees,
+  mergeTreesFull,
+  storeMergeBlobs,
+  writeMergedTree,
+  type FullMergeResult,
+  type MergeLabels,
+  type MergeConflict,
+} from './merge';
 import { conflictsOf, headLabel, readOperation, readStateFile } from './operation';
 import { dropStash, readStashes, storeStash } from './stash';
 import {
@@ -439,6 +449,40 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
   // --- switching commits ----------------------------------------------------------------------------------------
 
+  const kindAt = (p: string): Promise<'dir' | 'file' | null> =>
+    fs.promises.lstat(`/${p}`).then(
+      (st: { isDirectory(): boolean }) => (st.isDirectory() ? 'dir' : 'file'),
+      () => null,
+    );
+
+  /**
+   * Refuses, before anything changes, a file where a written file needs a folder, or a folder where it needs a file,
+   * that is not going away (`removing`: the files the same step deletes), as git does ("would lose untracked files").
+   */
+  async function requireNotInTheWay(writes: readonly RelPath[], removing: ReadonlySet<string>): Promise<void> {
+    // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
+    const onlyRemoved = async (folder: string): Promise<boolean> => {
+      for (const name of (await fs.promises.readdir(`/${folder}`)) as string[]) {
+        const p = `${folder}/${name}`;
+        if ((await kindAt(p)) === 'dir' ? !(await onlyRemoved(p)) : !removing.has(p)) return false;
+      }
+      return true;
+    };
+    const blocked = new Set<RelPath>();
+    for (const path of writes) {
+      const parts = path.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        const folder = parts.slice(0, i).join('/');
+        if (!removing.has(folder) && (await kindAt(folder)) === 'file') blocked.add(folder as RelPath);
+      }
+      if ((await kindAt(path)) === 'dir' && !(await onlyRemoved(path))) blocked.add(path);
+    }
+    if (blocked.size > 0)
+      throw new GitEditError('DIRTY_WORKTREE', `${fileList([...blocked])} is in the way of the incoming files. Move or delete it first.`, {
+        details: { paths: [...blocked], reason: 'in-the-way' },
+      });
+  }
+
   /**
    * Makes the index and the checked-out files those of commit `to` (from `from`), touching only the files that differ
    * between them. Uncommitted changes to other files stay. Where they overlap a file that changes, `merge` combines a
@@ -490,32 +534,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     // A file where an incoming file needs a folder (or a folder where it needs a file) that the switch does not remove:
     // found before anything changes, so a switch never stops halfway.
     const removing = new Set(changes.filter((c) => !c.b && o.include(c.path)).map((c) => c.path as string));
-    const kindAt = (p: string) =>
-      fs.promises.lstat(`/${p}`).then(
-        (st: { isDirectory(): boolean }) => (st.isDirectory() ? 'dir' : 'file'),
-        () => null,
-      );
-    // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
-    const onlyRemoved = async (folder: string): Promise<boolean> => {
-      for (const name of (await fs.promises.readdir(`/${folder}`)) as string[]) {
-        const p = `${folder}/${name}`;
-        if ((await kindAt(p)) === 'dir' ? !(await onlyRemoved(p)) : !removing.has(p)) return false;
-      }
-      return true;
-    };
-    for (const c of changes) {
-      if (!c.b || !o.include(c.path)) continue;
-      const parts = c.path.split('/');
-      for (let i = 1; i < parts.length; i++) {
-        const folder = parts.slice(0, i).join('/');
-        if (!removing.has(folder) && (await kindAt(folder)) === 'file') blocked.push(folder as RelPath);
-      }
-      if ((await kindAt(c.path)) === 'dir' && !(await onlyRemoved(c.path))) blocked.push(c.path);
-    }
-    if (blocked.length > 0)
-      throw new GitEditError('DIRTY_WORKTREE', `${fileList([...new Set(blocked)])} is in the way of the incoming files. Move or delete it first.`, {
-        details: { paths: [...new Set(blocked)], reason: 'in-the-way' },
-      });
+    await requireNotInTheWay(
+      changes.filter((c) => c.b && o.include(c.path)).map((c) => c.path),
+      removing,
+    );
     await ensureBlobs(wantBlobs, opts.signal);
     for (const m of mergeInputs) {
       const out = mergeText(await readBlob(m.base), m.ours, await readBlob(m.theirs));
@@ -732,9 +754,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         },
       );
     const byPath = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+    const conflicted = new Set<RelPath>(r.conflicts.map((c) => c.path));
     for (const p of r.touched) {
       const e = byPath.get(p);
-      if (e?.skipWorktree || (!o.include(p) && !r.conflicts.some((c) => c.path === p))) continue;
+      if (e?.skipWorktree || (!o.include(p) && !conflicted.has(p))) continue;
       if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null) blocked.add(p);
     }
     if (blocked.size > 0)
@@ -745,6 +768,11 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           details: { paths: [...blocked].sort() },
         },
       );
+    // An untracked folder where a file comes (or a file where a folder comes): refused before any file changes.
+    const onDisk = new Set<RelPath>(r.conflicts.filter((c) => c.worktree).map((c) => c.path));
+    const writes = [...r.touched].filter((p) => onDisk.has(p) || (r.files.has(p) && o.include(p)));
+    const removing = new Set<string>([...r.touched].filter((p) => !r.files.has(p) && !conflicted.has(p)));
+    await requireNotInTheWay(writes, removing);
   }
 
   /**
@@ -757,7 +785,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       const f = r.files.get(p);
       if (f && o.include(p) && !r.blobs.has(f.oid)) want.add(f.oid);
     }
-    for (const c of r.conflicts) if ('oid' in c.worktree) want.add(c.worktree.oid);
+    for (const c of r.conflicts) if (c.worktree && 'oid' in c.worktree) want.add(c.worktree.oid);
     await ensureBlobs(want, signal);
     if (signal?.aborted) throw new GitEditError('CANCELLED', 'Stopped.');
     await storeMergeBlobs(store, r);
@@ -772,9 +800,51 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         continue;
       }
       const c = conflicted.get(p);
-      if (c) await writeWorktree(p, 'bytes' in c.worktree ? c.worktree.bytes : await readBlob(c.worktree.oid));
+      if (!c) continue;
+      if (!c.worktree) await removeWorktree(p);
+      else await writeWorktree(p, 'bytes' in c.worktree ? c.worktree.bytes : await readBlob(c.worktree.oid));
     }
     return stats;
+  }
+
+  /** Whether the working tree's file at `path` is `f` (HEAD's version) byte for byte. */
+  async function sameAsHead(path: RelPath, f: TreeFile | undefined): Promise<boolean> {
+    const bytes = await worktreeBytes(path);
+    if (!f || bytes === null) return !f && bytes === null;
+    return (await iso.hashBlob({ object: bytes })).oid === f.oid;
+  }
+
+  /**
+   * After set-aside changes went back with conflicts: the user's version of a file that could not be combined (an
+   * image both sides changed), which stays only in the stash entry and as stage 3, is written next to it as
+   * `name (mine).ext`, as the CLI engine does (FR-GIT-03), so marking the file resolved cannot lose it.
+   */
+  async function keepMineNextTo(conflicts: readonly MergeConflict[]): Promise<{ path: RelPath; copy: RelPath }[]> {
+    const out: { path: RelPath; copy: RelPath }[] = [];
+    for (const c of conflicts) {
+      // A side that deleted the file leaves the other side's version on disk; markers hold both versions.
+      if (!c.ours || !c.theirs || c.ours.oid === c.theirs.oid || !c.worktree || !('oid' in c.worktree) || c.worktree.oid !== c.ours.oid) continue;
+      const slash = c.path.lastIndexOf('/');
+      const dot = c.path.lastIndexOf('.');
+      const [stem, ext] = dot > slash + 1 ? [c.path.slice(0, dot), c.path.slice(dot)] : [c.path, ''];
+      let copy = `${stem} (mine)${ext}` as RelPath;
+      for (let n = 2; (await kindAt(copy)) !== null; n++) copy = `${stem} (mine ${n})${ext}` as RelPath;
+      await writeWorktree(copy, await readBlobEnsured(c.theirs.oid));
+      out.push({ path: c.path, copy });
+    }
+    return out;
+  }
+
+  /** The files a merge result touched back to HEAD's (`headTree`), after its writes stopped halfway. */
+  async function putBackFiles(r: FullMergeResult, headTree: string | null): Promise<void> {
+    const headFiles = await flatTree(store, headTree);
+    const conflicted = new Set<RelPath>(r.conflicts.map((c) => c.path));
+    for (const p of r.touched) {
+      if (!o.include(p) && !conflicted.has(p)) continue;
+      const f = headFiles.get(p);
+      if (!f) await removeWorktree(p);
+      else if (o.include(p) && (await hasObject(store, f.oid))) await writeWorktree(p, await readBlob(f.oid));
+    }
   }
 
   /** `index` with the merge result at the paths it touched: merged files at stage 0, conflicts as stages 1 to 3. */
@@ -828,13 +898,23 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     r: FullMergeResult,
     message: string,
     signal?: AbortSignal,
+    mode: '' | 'no-ff' = 'no-ff',
   ): Promise<ConflictEntry[]> {
     const index = await readIndex();
-    const stats = await writeResultFiles(r, signal);
+    let stats: Map<RelPath, IndexEntryToWrite['stat']>;
+    try {
+      stats = await writeResultFiles(r, signal);
+    } catch (e) {
+      // Stopped halfway (storage full, say): the files go back to HEAD, which they were (requireCleanFor), so nothing
+      // incoming is left looking like the user's own edits.
+      await putBackFiles(r, await treeOf(store, h.oid)).catch(() => {});
+      if (e instanceof GitEditError) throw e;
+      throw new GitEditError('IO_ERROR', `The merge could not write its files, and nothing was changed: ${(e as Error)?.message ?? String(e)}`, { cause: e });
+    }
     await writeIndex(indexWithResult(index, r, stats));
     await writeState('ORIG_HEAD', `${h.oid}\n`);
     await writeState('MERGE_HEAD', `${theirsOid}\n`);
-    await writeState('MERGE_MODE', 'no-ff');
+    await writeState('MERGE_MODE', mode);
     await writeState('MERGE_MSG', mergeMessage(message, r.conflicts));
     return conflictsOf(store, await readIndex(), await readOperation(store, { own: true }));
   }
@@ -882,10 +962,16 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const changedPaths = new Set<RelPath>([...tracked.map((e) => e.path), ...fresh]);
     for (const e of tracked) if (e.origPath) changedPaths.add(e.origPath);
     const byPath = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+    const headModes = await flatTree(store, headTree);
     for (const p of changedPaths) {
       const e = byPath.get(p);
-      if (!e) continue;
-      if (e.skipWorktree) continue;
+      if (e?.skipWorktree) continue;
+      if (!e) {
+        // Removed from the index but on disk (`git rm --cached`): git's `update-index --add` records the file.
+        const bytes = headModes.has(p) && o.include(p) ? await worktreeBytes(p) : null;
+        if (bytes !== null) files.set(p, { oid: await iso.writeBlob({ ...base, blob: bytes }), mode: headModes.get(p)!.mode });
+        continue;
+      }
       const bytes = await worktreeBytes(p);
       if (bytes === null) files.delete(p);
       else files.set(p, { oid: await iso.writeBlob({ ...base, blob: bytes }), mode: e.mode });
@@ -914,12 +1000,14 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     for (const p of headFiles.keys()) if (!stagedNow.has(p)) touchedPaths.add(p);
     const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
     await ensureBlobs([...touchedPaths].flatMap((p) => (headFiles.get(p) && o.include(p) ? [headFiles.get(p)!.oid] : [])));
+    // As git: the saved new files go first (`clean`), then the reset, so a file staged as deleted but present as a
+    // new file comes back as HEAD has it.
+    for (const p of saved) await removeWorktree(p);
     for (const p of touchedPaths) {
       const f = headFiles.get(p);
       if (!f) await removeWorktree(p);
       else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
     }
-    for (const p of saved) await removeWorktree(p);
     const next = index.filter((e) => !touchedPaths.has(e.path)).map(toWrite);
     for (const p of touchedPaths) {
       const f = headFiles.get(p);
@@ -1002,7 +1090,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       // As git: the index stays as the merge left it (merged files staged, the overlaps as stages); not unstashed.
       await writeIndex(indexWithResult(index, r, stats));
       stashConflicts = new Set(r.conflicts.map(conflictKey));
-      throw new GitEditError('MERGE_CONFLICT', 'Putting the changes back caused conflicts. The set-aside changes are kept.', { details: { oid } });
+      const copies = await keepMineNextTo(r.conflicts).catch(() => []);
+      throw new GitEditError('MERGE_CONFLICT', 'Putting the changes back caused conflicts. The set-aside changes are kept.', {
+        details: { oid, ...(copies.length > 0 ? { copies } : {}) },
+      });
     }
     // Without the staging: the index stays as it was, but for the files the entry added, which git adds to it.
     const before = stagedFiles(index);
@@ -1370,9 +1461,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           po.onProgress?.({ phase: 'merge', message: 'Merging' });
           const [mb] = (await iso.findMergeBase({ ...base, oids: [ours, theirs] })) as string[];
           const oursTree = await treeOf(store, ours);
-          const label = `${up.remote}/${up.branch}`;
+          // As `git pull`, which merges the fetched commit by its id: the markers name it (`>>>>>>> 80591b4f…`).
           const full = await mergeTreesFull(
-            await mergeOptions({ ours: 'HEAD', theirs: label, ...(mb ? { base: mb.slice(0, 7) } : {}) }, po.signal),
+            await mergeOptions({ ours: 'HEAD', theirs, ...(mb ? { base: mb.slice(0, 7) } : {}) }, po.signal),
             mb ? await treeOf(store, mb) : null,
             oursTree,
             await treeOf(store, theirs),
@@ -1383,7 +1474,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
             // As `git pull --no-rebase`: the merge stays in progress with its conflicts, for the Merge screen. Edits that
             // are not committed must not be in its way (the CLI engine's pull sets them aside; here they block it).
             await requireCleanFor(full, await readIndex(), oursTree, 'the pull');
-            const conflicts = await startMerge({ oid: ours, branch: h.branch }, theirs, full, message, po.signal);
+            const conflicts = await startMerge({ oid: ours, branch: h.branch }, theirs, full, message, po.signal, '');
             return { strategy, outcome: 'conflicts', head: ours, conflicts };
           }
           tip = await writeCommit({
@@ -1535,6 +1626,23 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         for (const e of index) if (e.stage !== 0 || !sameFile({ oid: e.oid, mode: e.mode }, headFiles.get(e.path))) back.add(e.path);
         const inIndex = new Set(index.filter((e) => e.stage === 0).map((e) => e.path));
         for (const p of headFiles.keys()) if (!inIndex.has(p)) back.add(p);
+        // As `git merge --abort` (`reset --merge`): a file whose staged version would go back but which was edited
+        // since (a merged or resolved page changed again) refuses, so that edit is not lost.
+        const unmerged = new Set(index.filter((e) => e.stage !== 0).map((e) => e.path));
+        const stage0 = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+        const edited: RelPath[] = [];
+        for (const p of back) {
+          if (unmerged.has(p)) continue;
+          const e = stage0.get(p);
+          if (e?.skipWorktree || (e && !o.include(p))) continue;
+          if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null && !(await sameAsHead(p, headFiles.get(p)))) edited.push(p);
+        }
+        if (edited.length > 0)
+          throw new GitEditError(
+            'DIRTY_WORKTREE',
+            `${fileList(edited.sort())} changed after the merge started, and cancelling would lose that. Finish the merge, or undo those changes first.`,
+            { details: { paths: edited, reason: 'edited-in-merge' } },
+          );
         await ensureBlobs([...back].flatMap((p) => (headFiles.get(p) ? [headFiles.get(p)!.oid] : [])));
         const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
         for (const p of back) {

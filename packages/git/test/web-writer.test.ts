@@ -601,7 +601,10 @@ describe('fetch and pull', () => {
     const r = await s.writer.pull({ strategy: 'merge' });
     expect(r).toMatchObject({ strategy: 'merge', outcome: 'conflicts', head: mine.oid, conflicts: [{ path: 'docs/guides/deploy.md', kind: 'both-modified' }] });
     expect(porcelain(s.dir)).toBe('UU docs/guides/deploy.md');
-    expect(readFileSync(nodePath.join(s.dir, 'docs/guides/deploy.md'), 'utf8')).toBe('<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> origin/main\n');
+    // git pull names the fetched commit by its id in the markers, and leaves MERGE_MODE empty.
+    const theirsOid = git(o, ['rev-parse', 'HEAD']);
+    expect(readFileSync(nodePath.join(s.dir, 'docs/guides/deploy.md'), 'utf8')).toBe(`<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> ${theirsOid}\n`);
+    expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MODE'), 'utf8')).toBe('');
     expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MSG'), 'utf8')).toBe(`Merge branch 'main' of ${s.url}\n\n# Conflicts:\n#\tdocs/guides/deploy.md\n`);
     await expect(s.writer.pull({ strategy: 'merge' })).rejects.toMatchObject({ code: 'OPERATION_IN_PROGRESS' });
     await s.writer.resolveConflict('docs/guides/deploy.md' as RelPath, { take: 'theirs' });

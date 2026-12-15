@@ -294,6 +294,71 @@ describe('merge (git merge --no-ff --no-commit)', () => {
     expect(seen(t.webDir)).toEqual(before);
     expect(gitTry(t.gitDir, ['merge', '--no-ff', '--no-commit', 'feature']).status).not.toBe(0);
   });
+
+  it('refuses an untracked folder where an incoming file comes, before changing anything (review of F57)', async () => {
+    const dir = scenario({ base: { 'a.md': page() }, feature: { 'a.md': page(30, { 1: 'x' }), 'notes.md': 'n\n' }, main: {} });
+    writeFiles(dir, { 'notes.md/draft.md': 'mine\n' });
+    const t = await twins(dir);
+    const before = seen(t.webDir);
+    await expect(t.writer.merge('feature', { message: MSG })).rejects.toMatchObject({
+      code: 'DIRTY_WORKTREE',
+      details: { reason: 'in-the-way', paths: ['notes.md'] },
+    });
+    expect(seen(t.webDir)).toEqual(before);
+    expect(gitTry(t.gitDir, ['merge', '--no-ff', '--no-commit', 'feature']).status).not.toBe(0);
+  });
+});
+
+describe('renames that meet another file (merge-ort parity, review of F57)', () => {
+  const other = (n = 30) => Array.from({ length: n }, (_, i) => `entry ${i} of the notes`).join('\n') + '\n';
+
+  it("a rename onto a file the other side added keeps the other side's edits of the old name (ours renames)", async () => {
+    const t = await mergeBoth(
+      scenario({
+        base: { 'a.md': page() },
+        feature: { 'a.md': page(30, { 3: 'feature edit a' }), 'b.md': 'new b\nfrom feature\n' },
+        main: { 'a.md': { to: 'b.md' } },
+      }),
+    );
+    expect(t.result.outcome).toBe('conflicts');
+    expect(files(t.webDir)['b.md']).toContain('feature edit a');
+  });
+
+  it("a rename onto a file the other side added keeps the other side's edits of the old name (theirs renames)", async () => {
+    const t = await mergeBoth(
+      scenario({
+        base: { 'a.md': page() },
+        feature: { 'a.md': { to: 'b.md' } },
+        main: { 'a.md': page(30, { 4: 'main four' }), 'b.md': 'new b\nfrom main\n' },
+      }),
+    );
+    expect(files(t.webDir)['b.md']).toContain('main four');
+  });
+
+  it("two files renamed to the same name on each side become one add/add with both sides' edits", async () => {
+    const t = await mergeBoth(
+      scenario({
+        base: { 'a.md': page(), 'b.md': other() },
+        feature: { 'b.md': { to: 'c.md' }, 'a.md': page(30, { 3: 'feature edit a' }) },
+        main: { 'a.md': { to: 'c.md' }, 'b.md': other(30).replace('entry 8 of', 'main edit b of') },
+      }),
+    );
+    expect(git(t.webDir, ['ls-files', '-u']).split('\n')).toHaveLength(2);
+    expect(files(t.webDir)['c.md']).toContain('feature edit a');
+    expect(files(t.webDir)['c.md']).toContain('main edit b');
+  });
+
+  it('a file renamed to two names keeps the old name as the base, as git does', async () => {
+    const t = await mergeBoth(scenario({ base: { 'a.md': page() }, feature: { 'a.md': { to: 'c.md' } }, main: { 'a.md': { to: 'b.md' } } }));
+    expect(git(t.webDir, ['status', '--porcelain'])).toBe('DD a.md\nAU b.md\nUA c.md');
+  });
+
+  it('a rename the other side deleted, with a new file at the new name there, keeps that file (add/add)', async () => {
+    const there = await mergeBoth(scenario({ base: { 'a.md': page() }, feature: { 'a.md': null, 'b.md': 'brand new b\n' }, main: { 'a.md': { to: 'b.md' } } }));
+    expect(files(there.webDir)['b.md']).toContain('brand new b');
+    const here = await mergeBoth(scenario({ base: { 'a.md': page() }, feature: { 'a.md': { to: 'b.md' } }, main: { 'a.md': null, 'b.md': 'brand new b\n' } }));
+    expect(files(here.webDir)['b.md']).toContain('brand new b');
+  });
 });
 
 describe('finishing, cancelling and resolving a merge', () => {
@@ -357,6 +422,18 @@ describe('finishing, cancelling and resolving a merge', () => {
     await t.writer.abortOperation();
     expect(seen(t.webDir)).toEqual(seen(t.gitDir));
     expect(await t.reader.operation()).toBeNull();
+  });
+
+  it('refuses to cancel over edits made after the merge started, as git merge --abort does (review of F57)', async () => {
+    const t = await mergeBoth(conflicted());
+    // An auto-merged page edited again, and a resolved page edited again.
+    git(t.gitDir, ['checkout', '--theirs', '--', 'docs/a.md']);
+    git(t.gitDir, ['add', 'docs/a.md']);
+    await t.writer.resolveConflict('docs/a.md' as RelPath, { take: 'theirs' });
+    for (const d of [t.gitDir, t.webDir]) writeFiles(d, { 'docs/b.md': 'b2 and more\n', 'docs/a.md': 'kept on editing\n' });
+    expect(gitTry(t.gitDir, ['merge', '--abort']).status).not.toBe(0);
+    await expect(t.writer.abortOperation()).rejects.toMatchObject({ code: 'DIRTY_WORKTREE', details: { paths: ['docs/a.md'] } });
+    expect(seen(t.webDir)).toEqual(seen(t.gitDir));
   });
 });
 
@@ -457,6 +534,32 @@ describe('set-aside changes (git stash)', () => {
     const conflicts = t.writer.withStashLabels(await t.reader.conflicts());
     expect(conflicts).toMatchObject([{ path: 'docs/a.md', kind: 'both-modified', markerLabels: { ours: 'Updated upstream', theirs: 'Stashed changes' } }]);
     expect(git(t.webDir, ['stash', 'list', '--format=%gs'])).toContain('before switching to feature');
+  });
+
+  it('writes the set-aside version of an image both sides changed next to it, so resolving cannot lose it (review of F57)', async () => {
+    const png = (n: number) => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0, n, 1, 2, 3]);
+    const dir = scenario({ base: { 'img.png': png(1) }, feature: { 'img.png': png(2) }, main: {} });
+    writeFiles(dir, { 'img.png': png(3) });
+    const t = await twins(dir);
+    const r = await t.writer.checkout('feature', { localChanges: 'stash' });
+    await expect(t.writer.stashApply(r.stash!.oid)).rejects.toMatchObject({
+      code: 'MERGE_CONFLICT',
+      details: { oid: r.stash!.oid, copies: [{ path: 'img.png', copy: 'img (mine).png' }] },
+    });
+    expect([...readFileSync(nodePath.join(t.webDir, 'img (mine).png'))]).toEqual([...png(3)]);
+    expect([...readFileSync(nodePath.join(t.webDir, 'img.png'))]).toEqual([...png(2)]);
+  });
+
+  it('sets aside a file staged as deleted that is also a new file on disk as git stash push -u does (review of F57)', async () => {
+    const dir = scenario({ base: { 'a.md': 'a\n', 'b.md': 'b\n' }, feature: {}, main: {} });
+    git(dir, ['rm', '-q', '--cached', 'a.md']);
+    writeFiles(dir, { 'a.md': 'a again\n' });
+    const t = await twins(dir);
+    git(t.gitDir, ['stash', 'push', '--include-untracked', '-q', '-m', 'x']);
+    await t.writer.stashPush('x', { includeUntracked: true });
+    const trees = (d: string) => git(d, ['rev-parse', 'stash^{tree}', 'stash^2^{tree}', 'stash^3^{tree}']);
+    expect(trees(t.webDir)).toBe(trees(t.gitDir));
+    expect(seen(t.webDir)).toEqual(seen(t.gitDir));
   });
 
   it('keeps the entries of git stash list in order when one in the middle is dropped', async () => {
