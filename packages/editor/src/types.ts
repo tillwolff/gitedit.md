@@ -106,6 +106,11 @@ export type EditorEvent =
   | { readonly type: 'language-picker-request'; readonly blockId: string; readonly current: string | null }
   /** A click on an embedded draw.io diagram or its "Edit diagram" button (FR-DIO-05); `assetPath` is repository-relative. */
   | { readonly type: 'diagram-edit-request'; readonly assetPath: RelPath }
+  /**
+   * The pointer moved onto an embedded draw.io diagram, or its "Edit diagram" button got the focus: a click may follow,
+   * so the app may start the diagram editor now (D-30, T26). Once per entry, never while the button keeps the focus.
+   */
+  | { readonly type: 'diagram-edit-intent'; readonly assetPath: RelPath }
   | { readonly type: 'correction'; readonly blocks: readonly string[] }
   | { readonly type: 'error'; readonly message: string }
   /** An action button of the problem card was pressed (FR-CHECK-08); `action` is the {@link EditorProblemAction} id. */

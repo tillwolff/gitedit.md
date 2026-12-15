@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const VIEWER_APP_ORIGINS = ['app://gitedit', 'http://localhost:5318', 'http://127.0.0.1:5318'];
 
 /**
- * @param {{ outDir?: string; appOrigins?: readonly string[]; mode?: string; sourcemap?: boolean; base?: string }} [o]
+ * @param {{ outDir?: string; appOrigins?: readonly string[]; mode?: string; sourcemap?: boolean; base?: string; target?: string }} [o]
  * @returns {import('vite').InlineConfig}
  */
 export function viewerViteConfig(o = {}) {
@@ -32,7 +32,7 @@ export function viewerViteConfig(o = {}) {
     build: {
       outDir: o.outDir ?? resolve(here, 'dist/viewer'),
       emptyOutDir: true,
-      target: 'chrome140',
+      target: o.target ?? 'chrome140',
       sourcemap: o.sourcemap ?? false,
       modulePreload: { polyfill: false },
       chunkSizeWarningLimit: 4000,

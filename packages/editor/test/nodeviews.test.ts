@@ -489,6 +489,26 @@ describe('images (FR-EDIT-19)', () => {
     expect(e.doc.text).toBe('![Overview](../architecture/overview.drawio.svg) and ![Shot](shot.png)\n');
   });
 
+  it('tells the app when the pointer reaches a diagram or its "Edit diagram" gets the focus, so the editor can start (T26)', () => {
+    e = open('![Overview](../architecture/overview.drawio.svg) and ![Shot](shot.png)\n');
+    const intents: string[] = [];
+    e.editor.events.subscribe((ev) => {
+      if (ev.type === 'diagram-edit-intent') intents.push(ev.assetPath);
+    });
+    const [diagram, plain] = Array.from(e.parent.querySelectorAll<HTMLElement>('.ge-ed-img'));
+    const enter = (el: HTMLElement, pointerType: string) => {
+      const ev = new MouseEvent('pointerenter', { bubbles: false });
+      Object.defineProperty(ev, 'pointerType', { value: pointerType });
+      el.dispatchEvent(ev);
+    };
+    enter(plain!, 'mouse');
+    enter(diagram!, 'touch');
+    expect(intents).toEqual([]);
+    enter(diagram!, 'mouse');
+    diagram!.querySelector<HTMLButtonElement>('.ge-ed-img__edit')!.dispatchEvent(new FocusEvent('focus'));
+    expect(intents).toEqual(['docs/architecture/overview.drawio.svg', 'docs/architecture/overview.drawio.svg']);
+  });
+
   it('refreshImages re-resolves the URLs of the given assets (a saved diagram, FR-DIO-05)', () => {
     let version = 'a';
     e = open('![Overview](overview.drawio.svg) ![Shot](shot.png)\n', { host: { assetUrl: (p) => `asset://${p}?v=${version}` } });
@@ -738,6 +758,11 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     e.destroy();
     e = open(TEXT, { host: gateHost('load').host });
     expect(nodes(e).filter((n) => imgOf(n).getAttribute('src')?.startsWith('http'))).toHaveLength(3);
+  });
+
+  it('never loads an image on the app’s own origin (F58 review: a document must not reach the app’s files)', () => {
+    e = open(`A ![Own](${location.origin}/assets/big.wasm?1) b ![Upper](${location.origin.toUpperCase()}/x.png)\n`);
+    expect(nodes(e).map((n) => imgOf(n).getAttribute('src'))).toEqual([null, null]);
   });
 
   it('with "Click to load" shows a placeholder, makes no request, and a press loads every image with that URL', async () => {

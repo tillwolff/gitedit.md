@@ -34,6 +34,8 @@ export type Route =
       readonly dialog?: WelcomeDialog;
       /** Sign in (WebSignIn board): the git host picked when it opens (default GitHub). */
       readonly host?: SignInHost;
+      /** Remove from this browser (WebRemoveRepo board): the recent repository's id. */
+      readonly repo?: string;
     }
   /** Setup ("Open repository · Step 2 of 2") for a folder without a docs root. */
   | { readonly screen: 'setup'; readonly absPath: string }
@@ -79,7 +81,7 @@ export type SettingsDialog = (typeof SETTINGS_DIALOGS)[number];
  * Dialogs of the web app's start page that have an address: Open repository (WebOpenRepo board), How this works
  * (WebHowItWorks board), Sign in to your git host (WebSignIn board, with the host in `host`).
  */
-export const WELCOME_DIALOGS = ['open-repository', 'how-it-works', 'sign-in'] as const;
+export const WELCOME_DIALOGS = ['open-repository', 'how-it-works', 'sign-in', 'remove-repository'] as const;
 export type WelcomeDialog = (typeof WELCOME_DIALOGS)[number];
 
 /** The git hosts of the web app's Sign in dialog, in its order (WebSignIn board); `other` is a self-hosted server. */
@@ -209,6 +211,7 @@ export function parseLocation(hash: string): Location {
         screen: 'welcome',
         ...(name === 'welcome' ? oneOf('dialog', get('dialog'), WELCOME_DIALOGS) : {}),
         ...(name === 'welcome' && get('dialog') === 'sign-in' ? oneOf('host', get('host'), SIGN_IN_HOSTS) : {}),
+        ...(name === 'welcome' && get('dialog') === 'remove-repository' ? opt('repo', get('repo')) : {}),
       };
   }
   return { route, overlay, overlayParams };

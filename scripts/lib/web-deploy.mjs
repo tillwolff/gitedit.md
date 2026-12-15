@@ -1,13 +1,13 @@
-// The web app and its encrypted relay on Railway (D-60, F54, F55): which services each channel deploys, and the smoke
-// tests `pnpm ship:web` runs against a new deployment. No Railway calls here, so the checks are tested against a local
+// The web app, its encrypted relay and its sandbox origin on Railway (D-60, F54, F55): which services each channel
+// deploys, and the smoke tests `pnpm ship:web` runs against a new deployment. No Railway calls here, so the checks are tested against a local
 // relay (scripts/test/web-deploy.test.ts).
 
 import { solveChallenge } from '../../packages/tls/src/relay-protocol.ts';
 
 /** The Railway services of each channel (.railway/railway.ts): the beta has its own web origin (its own browser storage) and relay. */
 export const WEB_SERVICES = {
-  production: { web: 'web', relay: 'relay' },
-  beta: { web: 'web-beta', relay: 'relay-beta' },
+  production: { web: 'web', relay: 'relay', sandbox: 'web-sandbox' },
+  beta: { web: 'web-beta', relay: 'relay-beta', sandbox: 'web-beta-sandbox' },
 };
 
 /** The git host the relay smoke test connects to: the one every web user needs. */
@@ -83,22 +83,76 @@ export async function checkRelay(WebSocket, relayUrl, webOrigin, options = {}) {
   return allowed;
 }
 
+/** The sources of one directive of a CSP (`[]` when it has none). */
+export function cspSources(csp, directive) {
+  return new RegExp(`(?:^|;)\\s*${directive}(?=\\s|;|$)([^;]*)`).exec(csp)?.[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
+}
+
 /**
  * The web app's security headers that must survive a deploy (apps/web/nginx.conf): the CSP with Trusted Types enforced,
- * its connect-src naming the channel's relay (`relayOrigin`, `wss://host`; the service's RELAY_ORIGIN), and HSTS.
+ * its connect-src naming the channel's relay (`relayOrigin`, `wss://host`; the service's RELAY_ORIGIN), its frame-src
+ * naming the sandbox origin (`sandboxOrigin`, `https://host`; the service's SANDBOX_ORIGIN) and nothing else, and HSTS.
  */
-export function webHeaderProblems(headers, relayOrigin) {
+export function webHeaderProblems(headers, relayOrigin, sandboxOrigin) {
   const problems = [];
   const csp = headers.get('content-security-policy') ?? '';
-  const connect = /(?:^|;)\s*connect-src([^;]*)/.exec(csp)?.[1]?.trim().split(/\s+/) ?? [];
+  const connect = cspSources(csp, 'connect-src');
   if (relayOrigin !== undefined && !connect.includes(relayOrigin))
     problems.push(
       `the Content-Security-Policy's connect-src does not list the relay ${relayOrigin} (the web service's RELAY_ORIGIN), so the app cannot reach it`,
+    );
+  const frames = cspSources(csp, 'frame-src');
+  if (sandboxOrigin !== undefined && (frames.length !== 1 || frames[0] !== sandboxOrigin))
+    problems.push(
+      `the Content-Security-Policy's frame-src is "${frames.join(' ')}", not the sandbox origin ${sandboxOrigin} (the web service's SANDBOX_ORIGIN), so diagrams and Office files cannot show`,
     );
   if (!csp.includes("require-trusted-types-for 'script'")) problems.push('the Content-Security-Policy does not enforce Trusted Types');
   if (!/frame-ancestors 'none'/.test(csp)) problems.push("the Content-Security-Policy lets other sites frame the app (no frame-ancestors 'none')");
   if (!headers.get('strict-transport-security')) problems.push('there is no Strict-Transport-Security header');
   return problems;
+}
+
+/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder). */
+export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html'];
+
+/**
+ * The sandbox origin's smoke test (apps/web-sandbox): `/healthz` answers, each page is served with frame-ancestors
+ * naming exactly the web app's origins (`appOrigins`, the service's APP_ORIGINS), and the origin serves nothing else.
+ * Returns the problems found.
+ */
+export async function sandboxProblems(sandboxOrigin, appOrigins, fetchImpl = fetch) {
+  const problems = [];
+  const health = await fetchImpl(`${sandboxOrigin}/healthz`);
+  const text = await health.text();
+  if (!health.ok || text !== 'ok') problems.push(`/healthz answered ${health.status} "${text.slice(0, 80)}" instead of "ok"`);
+  const expected = [...appOrigins].sort().join(' ');
+  for (const path of SANDBOX_PAGES) {
+    const response = await fetchImpl(sandboxOrigin + path);
+    await response.body?.cancel();
+    if (!response.ok) {
+      problems.push(`${path} answered ${response.status}`);
+      continue;
+    }
+    const ancestors = cspSources(response.headers.get('content-security-policy') ?? '', 'frame-ancestors');
+    if ([...ancestors].sort().join(' ') !== expected)
+      problems.push(
+        `${path} may be framed by "${ancestors.join(' ')}", not exactly by the web app (${appOrigins.join(' ')}): the sandbox service's APP_ORIGINS`,
+      );
+  }
+  const root = await fetchImpl(`${sandboxOrigin}/`);
+  await root.body?.cancel();
+  if (root.status !== 404) problems.push(`/ answered ${root.status} instead of 404`);
+  return problems;
+}
+
+/**
+ * The web app's frame-src for a build's `VITE_SANDBOX_ORIGIN` (the image's SANDBOX_ORIGIN): the origin when it is one,
+ * otherwise `'none'`. The same as apps/web/vite.config.ts `previewSandboxOrigin` (a test compares them).
+ */
+export function sandboxFrameSource(value) {
+  if (!value || !URL.canParse(value)) return "'none'";
+  const url = new URL(value);
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value ? value : "'none'";
 }
 
 /** The relay a build without `VITE_RELAY_URL` uses (apps/web/src/repo/relay-url.ts `DEFAULT_RELAY_URL`; a test compares them). */

@@ -162,6 +162,8 @@ export interface MockOptions {
   readonly web?: WebShellService;
   /** With `web`: nothing in this browser yet (WebStart's first visit, dev:web `&web-first=1`). */
   readonly webFirstVisit?: boolean;
+  /** With `web`: removing a repository from the browser fails (WebRemoveRepo's error state, dev:web `&web-remove-fails=1`). */
+  readonly webRemoveFails?: boolean;
   /**
    * git knows no name or email yet (dev:web `&no-identity=1`): Changes asks for them before a commit, and on the web
    * `git.saveIdentity` sets them.
@@ -2149,6 +2151,31 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           return openRepo();
         }),
       removeRecent: (id) => call('repositories.removeRecent', () => recent.update((l) => l.filter((r) => r.id !== id))),
+      ...(options.web && !options.web.demo
+        ? {
+            // acme/platform has work only in this browser (WebRemoveRepo's warning); the others have none.
+            localOnlyWork: (id: string) =>
+              call('repositories.localOnlyWork', () =>
+                MOCK_WEB_RECENT[0]?.id === id ? { commits: 3, branches: 2, files: 1 } : { commits: 0, branches: 0, files: 0 },
+              ),
+            removeFromBrowser: (id: string) =>
+              call('repositories.removeFromBrowser', () => {
+                if (options.webRemoveFails) throw new GitEditError('IO_ERROR', 'The browser’s storage did not answer.', { retryable: true });
+                recent.update((l) => l.filter((r) => r.id !== id));
+              }),
+            exportCopyOf: (id: string) =>
+              call('repositories.exportCopyOf', () => ({
+                fileName: `${
+                  recent
+                    .get()
+                    .find((r) => r.id === id)
+                    ?.displayName.split('/')
+                    .pop() ?? 'repository'
+                }.zip`,
+                bytes: Uint8Array.from([0x50, 0x4b, 5, 6, ...Array.from({ length: 18 }, () => 0)]),
+              })),
+          }
+        : {}),
       init: (absPath) =>
         call('repositories.init', (): OpenResult => ({
           kind: 'needs-docs-root',

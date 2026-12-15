@@ -74,7 +74,11 @@ export function startMermaidSandbox(o: MermaidSandboxOptions = {}): { stop(): vo
         await Promise.race([document.fonts.load(o.font).catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
       }
       return m;
-    })());
+    })().catch((err: unknown) => {
+      // A load that failed (the network, or the frame going away while its modules load) is tried again next time.
+      mermaidPromise = null;
+      throw err;
+    }));
 
   const sanitize = (svg: string): string =>
     String(
@@ -89,7 +93,12 @@ export function startMermaidSandbox(o: MermaidSandboxOptions = {}): { stop(): vo
 
   const handle = async (req: MermaidSandboxRequest): Promise<MermaidSandboxResponse> => {
     if (req.source.length > MERMAID_MAX_SOURCE) return { id: req.id, ok: false, error: { line: 1, message: 'The diagram is too large to render.' } };
-    const mermaid = await getMermaid();
+    let mermaid: MermaidApi;
+    try {
+      mermaid = await getMermaid();
+    } catch {
+      return { id: req.id, ok: false, error: { line: 1, message: 'Mermaid could not be loaded.' } };
+    }
     if (req.type === 'parse') {
       try {
         await mermaid.parse(req.source);
@@ -119,7 +128,8 @@ export function startMermaidSandbox(o: MermaidSandboxOptions = {}): { stop(): vo
     const req = e.data as unknown;
     if (!isMermaidSandboxRequest(req)) return;
     const p = port;
-    chain = chain.then(() => handle(req).then((res) => p?.postMessage(res)));
+    // A request that fails in an unexpected way must not stop the ones after it, nor go unhandled.
+    chain = chain.then(() => handle(req).then((res) => p?.postMessage(res))).catch(() => undefined);
   };
 
   const onWindowMessage = (e: MessageEvent) => {
@@ -132,8 +142,8 @@ export function startMermaidSandbox(o: MermaidSandboxOptions = {}): { stop(): vo
     port.start();
     const ready: MermaidSandboxResponse = { type: 'ready', version: MERMAID_VERSION };
     port.postMessage(ready);
-    // Warm up Mermaid while the host prepares its first request.
-    void getMermaid();
+    // Warm up Mermaid while the host prepares its first request (a failure shows on that request).
+    getMermaid().catch(() => undefined);
   };
 
   window.addEventListener('message', onWindowMessage);

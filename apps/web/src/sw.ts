@@ -12,7 +12,7 @@
  */
 import type { RepoAssetAnswer, RepoAssetRequest } from './repo-assets';
 import { parseByteRange, parseRepoAssetUrl, repoAssetAllowed, repoAssetHeaders, SW_REPO_ASSET_REQUEST } from './sw-assets';
-import { cacheName, isSkipWaiting, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
+import { cacheName, isAppCache, isSkipWaiting, planFetch, SHELL_PATH, staleCaches } from './sw-plan';
 
 /** Replaced at build time (vite.config.ts): the paths to cache at install and a hash of them and `index.html`. */
 declare const __GITEDIT_PRECACHE__: readonly string[];
@@ -36,7 +36,11 @@ interface ExtendableMessageEventLike extends ExtendableEventLike {
 }
 interface ServiceWorkerScopeLike {
   readonly location: { readonly origin: string };
-  readonly clients: { claim(): Promise<void>; get(id: string): Promise<ClientLike | undefined> };
+  readonly clients: {
+    claim(): Promise<void>;
+    get(id: string): Promise<ClientLike | undefined>;
+    matchAll(o: { type: 'window'; includeUncontrolled: boolean }): Promise<readonly unknown[]>;
+  };
   skipWaiting(): Promise<void>;
   addEventListener(type: 'install' | 'activate', l: (e: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', l: (e: FetchEventLike) => void): void;
@@ -51,10 +55,20 @@ scope.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll([...PRECACHE])));
 });
 
+/** Deletes the caches of older versions no open tab may still need (`staleCaches`). Best effort. */
+async function deleteStaleCaches(): Promise<void> {
+  try {
+    const windows = (await scope.clients.matchAll({ type: 'window', includeUncontrolled: true })).length;
+    for (const name of staleCaches(await caches.keys(), CACHE, windows)) await caches.delete(name);
+  } catch {
+    // The next start or navigation tries again.
+  }
+}
+
 scope.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
-      for (const name of staleCaches(await caches.keys(), CACHE)) await caches.delete(name);
+      await deleteStaleCaches();
       // The first visit's page is controlled at once, so it works offline without a reload.
       await scope.clients.claim();
     })(),
@@ -77,6 +91,16 @@ async function cacheFirst(request: Request): Promise<Response> {
   // sends `Vary: Origin` or `Vary: Accept-Encoding` must not make the cached copy unusable. These files never vary.
   const cached = await cache.match(request, { ignoreVary: true });
   if (cached) return cached;
+  // A tab of an older version (another tab took "Reload to update") finds its chunks in that version's cache.
+  for (const name of await caches.keys()) {
+    if (name === CACHE || !isAppCache(name)) continue;
+    const older = await (await caches.open(name)).match(request, { ignoreVary: true });
+    if (older) {
+      // Kept in this version's cache too, so it is found at once next time and stays once the older cache goes.
+      void cache.put(request, older.clone()).catch(() => {});
+      return older;
+    }
+  }
   const response = await fetch(request);
   // Content-hashed assets never change, so a whole, good answer is kept (one not precached: loaded on first use). Keeping
   // it is best effort: a full quota or a browser without storage must not fail a request that worked.
@@ -116,18 +140,18 @@ async function repoAsset(e: FetchEventLike): Promise<Response> {
   if (!a.ok) return new Response(null, { status: a.status });
   const size = a.bytes.byteLength;
   const headers = repoAssetHeaders(target.path, target.rev, size);
-  // Video and audio ask for parts to seek (`Range`); without a 206 some browsers cannot seek or play at all.
-  // Only GET has ranges (RFC 9110 14.2): a HEAD gets the whole file's headers.
-  const range = e.request.method === 'GET' ? parseByteRange(e.request.headers.get('Range'), size) : null;
+  // Video and audio ask for parts to seek (`Range`); without a 206 some browsers cannot seek or play at all. Only GET
+  // requests come here (`planFetch`).
+  const range = parseByteRange(e.request.headers.get('Range'), size);
   if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { ...headers, 'Content-Length': '0', 'Content-Range': `bytes */${size}` } });
   if (range) {
     const part = a.bytes.subarray(range.start, range.end + 1);
-    return new Response(e.request.method === 'HEAD' ? null : part, {
+    return new Response(part, {
       status: 206,
       headers: { ...headers, 'Content-Length': String(part.byteLength), 'Content-Range': `bytes ${range.start}-${range.end}/${size}` },
     });
   }
-  return new Response(e.request.method === 'HEAD' ? null : a.bytes, { status: 200, headers });
+  return new Response(a.bytes, { status: 200, headers });
 }
 
 // "Reload to update": the page asks this waiting version to take over (only pages of this origin can post here).
@@ -137,7 +161,10 @@ scope.addEventListener('message', (e) => {
 
 scope.addEventListener('fetch', (e) => {
   const plan = planFetch(e.request, scope.location.origin, PRECACHE);
-  if (plan === 'shell') e.respondWith(shell(e.request));
-  else if (plan === 'cache-first') e.respondWith(cacheFirst(e.request));
+  if (plan === 'shell') {
+    e.respondWith(shell(e.request));
+    // A tab navigates: a cache kept for another tab of an older version may not be needed any more.
+    e.waitUntil(deleteStaleCaches());
+  } else if (plan === 'cache-first') e.respondWith(cacheFirst(e.request));
   else if (plan === 'repo-asset') e.respondWith(repoAsset(e));
 });

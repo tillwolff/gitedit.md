@@ -482,6 +482,24 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&web=1&web-local=1',
   },
   {
+    board: 'WebRemoveRepo',
+    title: 'Web · Remove a repository from this browser, with work only here (a row’s trash button on the start page)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoNoWork',
+    title: 'Web · Remove a repository from this browser, everything pushed',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-design-system' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoError',
+    title: 'Web · Remove a repository from this browser, when the storage fails (press Remove)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-fails=1',
+  },
+  {
     board: 'WebOpenRepo',
     title: 'Web · Open repository (a public repository by its HTTPS address)',
     location: { route: { screen: 'welcome', dialog: 'open-repository' }, overlay: null },

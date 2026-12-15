@@ -1,0 +1,5 @@
+# Docker build context for apps/web-sandbox/Dockerfile: only the config and the prebuilt pages. `pnpm ship:web` stages
+# the same files, so a local `docker build apps/web-sandbox` and the Railway build see the same context.
+*
+!nginx.conf
+!dist/

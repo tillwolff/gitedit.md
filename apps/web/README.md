@@ -23,9 +23,10 @@ the shared app's real services.
   Publish **pull and push** online (`@gitedit/git`'s web writer: only new objects go up, pulls fetch commits and trees
   without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
   The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
-  browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
-  conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) are
-  read-only.
+  browser, `web.git-identity`), else the signed-in account. Branches merge in the browser with git's own merge
+  (renames detected), conflicts are resolved in the Merge screen, and changes can be set aside and put back (stashes
+  in git's format); a pull that merges and conflicts stops in the Merge screen, a pull that rebases and conflicts
+  changes nothing and offers a merge. Not in the browser yet: signed commits. Local folders (below) are read-only.
   A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
   not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
   (WebLeftOut, `CurrentRepository.leftOut`).
@@ -33,7 +34,14 @@ the shared app's real services.
   full), so the app asks for persistent storage on the first open, and pages show "Only in this browser." while the
   branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
   copy (`repoExportZip`: the repository with its `.git` as a zip, `fflate`; git and the desktop app open it as it is) and
-  Later (hidden until there are more commits).
+  Later (hidden until there are more commits). The page measures the storage (`src/storage-state.ts`:
+  `navigator.storage.estimate()` once it has file storage, every minute while visible and when a repository opens) and warns when it is
+  nearly full (90% of the quota used, or under 500 MB left of 2 GB or more): "Browser storage nearly full." on pages and on the start
+  page (`WebShellService.storage`). In Safari outside a web app the start page says that it clears the site after 7
+  days without a visit (afterwards nothing is left to explain it), and a repository in the list whose files the browser
+  deleted says "No longer in this browser" with Download again. A window that gives the site no file storage at all
+  (private windows of Safari and Firefox: `getDirectory()` rejects) gets NoFileStorage instead of the start page, with
+  the demo, which keeps nothing.
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -41,7 +49,9 @@ the shared app's real services.
   The tokens live only in the repo worker (`src/repo/accounts.ts`), encrypted with a non-extractable AES-GCM key in
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
-  under a Web Lock); without it the sign-in ends when the 8-hour token does. `api.github.com` (the profile check) is
+  under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
+  the first tab of a new browser session removes it). Signing out of the last account deletes the sign-in database,
+  key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
   auth; a 401 or 403 answers `AUTH_REQUIRED` (no sign-in sent) or `AUTH_FAILED` (one was). Other tabs follow sign-ins
@@ -62,14 +72,33 @@ the shared app's real services.
   and drafts live in IndexedDB; one tab at a time writes a repository (Web Locks) and the others follow over
   BroadcastChannel (`fs-changed`, `git-changed`). Status keeps a **journal** of the paths written since the last full
   walk, so it reads those files only (a folder move walks everything again). One tab at a time clones into a folder,
-  and a clone that never finished (the tab closed) is not a repository and starts over the next time. Spelling:
-  English (US) ships with the app; other dictionaries are listed as not installed, and installing them answers
-  `NOT_IMPLEMENTED`. A git program, link checks and image downloads from other sites `UNSUPPORTED`.
+  and a clone that never finished (the tab closed) is not a repository and starts over the next time. A git program,
+  link checks and image downloads from other sites answer `UNSUPPORTED`.
+- **What the desktop app does, in the browser too (F57).** Search, page history (following a page across its renames,
+  as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), print and export (Mermaid,
+  draw.io and the Word and PowerPoint viewer run on the sandbox origin, below). **Spelling dictionaries**: English (US) ships with
+  the app; the other languages of the catalogue are downloaded on demand from their pinned jsDelivr URLs (`connect-src`
+  allows `https://cdn.jsdelivr.net`), checked against the catalogue's size and SHA-256 (again on every read) and kept in
+  OPFS under `dictionaries/<lang>/`, one tab installing a language at a time (`src/repo/dictionaries.ts`). **Print and
+  export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
+  dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
+  as PDF (browsers write PDFs only from there). The diagram editor boots when the pointer reaches a diagram in a page
+  (T26), never on idle: draw.io loads on first use (F58). Changes, Compare, merging
+  and conflicts work too (F57).
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
   `VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN` points the GitHub sign-in at that test host (device flow, `/api/user` and
   git through the relay); never set in a deployed build.
+- **The sandbox origin** (`VITE_SANDBOX_ORIGIN`, `src/sandbox.ts`; apps/web-sandbox) serves the Mermaid sandbox, the
+  Word and PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app frames them from
+  `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
+  `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
+  the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
+  show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
+  build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
+  Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
+  domain; draw.io still boots only when the pointer reaches a diagram (F58).
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
@@ -92,9 +121,12 @@ the shared app's real services.
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
 - **First-load budget (F58).** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
   it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files and
-  our four workers, which start at once) under 2,300 KB, the precache under 3,000 KB (2,082 and 2,715 KB in December
-  2026). Precached workers may not import files that are not precached. Harper, draw.io, MathJax and pdf.js are
-  never precached or on the start page (`FIRST_USE` in `precache.ts`); a Playwright test checks a first visit.
+  the repo worker) under 1,100 KB, the precache under 3,000 KB (977 and 2,769 KB in December 2026; the start page was
+  2,130 KB before the change below). Precached workers may not import files that are not precached. Harper, draw.io,
+  MathJax and pdf.js are never precached or on the start page (`FIRST_USE` in `precache.ts`); KaTeX is precached but
+  never on the start page (`NOT_ON_START_PAGE`); a Playwright test checks a first visit. The workspace, markdown and
+  checks workers start on their first use, which is when a repository opens (`src/lazy-workers.ts`; `data-workers` on
+  `<html>` says `idle` or `started`), and the mock services load only for a demo that cannot run on the real ones.
 - **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
@@ -132,21 +164,25 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 
 | File | What it does |
 | --- | --- |
-| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the real ones, for the demo over its own repo worker; the mock for the demo where the app cannot run), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
+| `index.html`, `src/main.tsx` | The entry: checks the browser (`src/support.ts`), picks the start from the path (`src/route.ts`), creates the services with the web shell (the real ones, for the demo over its own repo worker; the mock for the demo where the app cannot run, loaded only then), renders `App` (or `src/Unsupported.tsx`), asks for persistent storage once a repository opens, answers repository assets, registers the service worker in production builds. |
 | `src/reopen.ts` | The tab's open repository in `sessionStorage`: on a reload (only a reload, not a link into the app) the tab opens it again before the app renders, so the app starts on the screen the URL names; one that is gone from this browser is forgotten. |
-| `src/real-services.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker; the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
+| `src/real-services.ts`, `src/lazy-workers.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker, started on their first use (`deferWorkers`: stand-ins that start them at the first call and keep listeners added before); the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
 | `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
-| `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
+| `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them; `hasFileStorage`: the window gives the site file storage) and the pages shown otherwise. |
+| `src/storage-state.ts` | How full the browser's storage for the site is and whether Safari clears it after 7 days (`watchStorage`, `storageView`), for `WebShellService.storage`. |
 | `src/web-shell.ts` | `AppInfoService.web` (`WebShellService`): the demo banner's actions (they clear the tab's drafts) and "Reload to update". |
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: every load of the demo starts from a fresh copy. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
-| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, and no first-use part on a first visit; the build fails otherwise and prints the sizes. |
+| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
+| `third-party.ts`, `licenses-header.txt` | The licence texts served under `/licenses/` (F58): `THIRD-PARTY-NOTICES.txt` from the modules of the page's and every worker's bundles (`scripts/lib/third-party.mjs`, shared with the desktop build) plus the Rust crates of the TLS client (`@gitedit/tls`), GitEdit.md's `LICENSE.txt`, `ATTRIBUTION.txt` and the dictionary's terms. The build fails on a package without a licence text. Not precached; Help / About links them. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
+| `src/documents.ts` | Print and export (`system.documents`, F57): Export as HTML as a download, Print in a hidden frame without scripts with the browser's print dialog, Export as PDF through that dialog (`pdf: 'print'`). |
+| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from their pinned jsDelivr URLs, checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
@@ -164,7 +200,8 @@ APIs are wrapped in `packages/platform-web` (PAL implementations, browser APIs o
 
 NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in the repo worker), NFR-08, FR-REPO-03
 (sign-in), NFR-05 (drafts in IndexedDB), FR-MD-08
-(repository images), D-21 (layout), D-22 (Docker image), D-60 (the web version), F48 (the website's demo).
+(repository images), FR-CHECK-13 (dictionaries), FR-MD-13 (print and export), D-21 (layout), D-22 (Docker image), D-60
+(the web version), F48 (the website's demo), F57 (feature parity), T26 (the diagram editor on hover).
 
 ## TODO
 
@@ -178,7 +215,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       Codeberg, encrypted in IndexedDB and used only in the repo worker, "Stay signed in"; private repositories clone
 - [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
       Playwright gate: edit, commit offline, publish online)
-- [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
+- [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
+- [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
+      (F57; the Playwright test `parity.spec.ts`)
+- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
@@ -188,23 +228,40 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
 - [x] `Range` requests for repository video and audio in the service worker
 - [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
-- [ ] Mermaid diagrams in the browser (a sandbox origin; until then a note in the diagram's place)
-- [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
+- [x] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, apps/web-sandbox)
+- [ ] Mermaid, draw.io and the Office viewer offline and in `pnpm dev:webapp` (the sandbox origin has no service worker, and
+      the dev server names no sandbox)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
+- [x] Internal security review, part 1 (F58), service worker: it caches only exact built paths (no queries), keeps
+      older versions' caches while other tabs may run them, and documents never load images from the app's own origin
+- [x] Internal security review, part 1 (F58), sign-in: "Stay signed in" off ends with the browser session, the last
+      sign-out deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes
+      the check needs
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
-- [ ] Third-party notices served with the web app (the desktop's `THIRD-PARTY-NOTICES.txt` from the bundles' modules,
-      `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
+- [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
+      and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)
 - [x] A download first checks that the browser keeps the files it saves (`checkOpfsKeepsFiles`) and says so when it
       does not (Playwright's WebKit on Windows keeps nothing; possibly private windows) (F58)
-- [ ] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in WebKit's
-      ephemeral contexts): today the repo worker does not start and the start page reports host calls that are missing
-- [ ] Load KaTeX on first use: 447 KB of the start page's code (minified) for pages that have math
-- [ ] Start the workspace, markdown and checks workers when a repository opens, not on the start page (921 KB gzip of
-      workers with the repo worker)
+- [x] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in private
+      windows of Safari and Firefox): NoFileStorage
+- [x] Warn before the storage quota is reached, say that Safari clears unvisited sites, explain a repository the
+      browser deleted (NFR-05)
+- [x] Load KaTeX on first use: it was on the start page through the demo's mock services (F58)
+- [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
 - [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
       origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
       the public relay opens
+- [x] Review part 1, repository data: git calls and drafts checked for paths into the git folder like the file calls
+      (and the git settings the app may read), the git folder's Windows and macOS spellings refused, a failed clone that
+      could not be removed stays marked unfinished, branch names that would break the git config refused, pages named
+      in NFD left out of the checkout, other tabs' file events checked, addresses too long for a folder name refused,
+      and the "only in this browser" count includes the whole history when no remote branch is known
+- [x] "Remove from this browser" on the start page (files, history, drafts and the app's data about it; refused while
+      open in a tab), warning with what exists only here on every branch and the changed files, with "Download a copy";
+      the sign-in dialog says that signing out keeps the repositories (review part 1, S1 and S2)
+- [ ] A page whose name is in NFD only (no NFC twin) is left out of the checkout (S6) but still listed under its NFC
+      name, and opening it fails: list it as left out, with its own reason
 - [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
 - [x] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`

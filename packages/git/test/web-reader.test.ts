@@ -146,6 +146,63 @@ describe('createWebRepoReader against the CLI engine', () => {
     ).toEqual(cliChanges.map((l) => l?.filter((x) => !x.startsWith('R'))));
   });
 
+  it('follows a page across its rename as git log --follow does (FR-GIT-08)', async () => {
+    const { web, cli, dir } = await both();
+    const page = 'docs/guides/deploy.md' as RelPath;
+    const view = (c: CommitInfo) => ({ oid: c.oid, pathAtCommit: c.pathAtCommit, changes: c.changes?.map((x) => `${x.status} ${x.oldPath ?? ''} ${x.path}`) });
+    const expected = (await collect(cli.log({ rev: 'HEAD', paths: [page], follow: true, nameStatus: true }))).map(view);
+    expect(expected.some((c) => c.pathAtCommit === 'docs/deploy.md')).toBe(true);
+    expect((await web.log({ rev: 'HEAD', paths: [page], follow: true, nameStatus: true, limit: 100 })).items.map(view)).toEqual(expected);
+    // Page by page, the walk starts over and takes the same turn at the rename.
+    const pages: CommitInfo[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const p = await web.log({ rev: 'HEAD', paths: [page], follow: true, limit: 1, ...(cursor ? { cursor } : {}) });
+      pages.push(...p.items);
+      cursor = p.cursor;
+    } while (cursor);
+    expect(pages.map((c) => [c.oid, c.pathAtCommit])).toEqual(expected.map((c) => [c.oid, c.pathAtCommit]));
+    // A move staged but not committed: followed from the name it has at HEAD.
+    git(dir, ['mv', page, 'docs/guides/deploying.md']);
+    try {
+      const staged = (await collect(cli.log({ rev: 'HEAD', paths: ['docs/guides/deploying.md' as RelPath], follow: true }))).map((c) => [
+        c.oid,
+        c.pathAtCommit,
+      ]);
+      expect(staged.length).toBe(expected.length);
+      expect(
+        (await web.log({ rev: 'HEAD', paths: ['docs/guides/deploying.md' as RelPath], follow: true, limit: 100 })).items.map((c) => [c.oid, c.pathAtCommit]),
+      ).toEqual(staged);
+    } finally {
+      git(dir, ['mv', 'docs/guides/deploying.md', page]);
+    }
+    await expect(web.log({ rev: 'HEAD', paths: [], follow: true })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+
+  it('follows the path it was asked for when two new files could take the same old name, as git does', async () => {
+    const dir = tempDir('gereader-follow-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'setup.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'Write the setup guide']);
+    git(dir, ['rm', '-q', 'setup.md']);
+    writeFiles(dir, {
+      'a.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n',
+      'b.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n',
+    });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'Split the guide']);
+    const { repo } = await openRepo(dir);
+    repos.push(repo);
+    const web = createWebRepoReader({ fs: createIsoGitFs(await createTestFileSystem(dir)), location: location(dir) });
+    for (const page of ['a.md', 'b.md'] as RelPath[]) {
+      const view = (c: CommitInfo) => [c.oid, c.pathAtCommit];
+      const expected = (await collect(repo.log({ rev: 'HEAD', paths: [page], follow: true }))).map(view);
+      expect(expected).toHaveLength(2);
+      expect((await web.log({ rev: 'HEAD', paths: [page], follow: true, limit: 10 })).items.map(view)).toEqual(expected);
+    }
+  });
+
   it('diffs trees as git does, with renames', async () => {
     const { web, cli } = await both();
     const view = (cs: Awaited<ReturnType<WebRepoReader['diffTrees']>>) =>

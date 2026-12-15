@@ -40,7 +40,8 @@ function fontStylesheet() {
 }
 
 /**
- * @param {{ outDir?: string; appOrigins?: readonly string[]; mode?: string; sourcemap?: boolean }} [o]
+ * @param {{ outDir?: string; appOrigins?: readonly string[]; mode?: string; sourcemap?: boolean; target?: string }} [o]  `target`: default
+ *   Electron's Chromium; the web app's sandbox origin builds for every browser it supports (`es2023`).
  * @returns {import('vite').InlineConfig}
  */
 export function sandboxViteConfig(o = {}) {
@@ -55,7 +56,7 @@ export function sandboxViteConfig(o = {}) {
     build: {
       outDir: o.outDir ?? resolve(here, 'dist/sandbox'),
       emptyOutDir: true,
-      target: 'chrome140',
+      target: o.target ?? 'chrome140',
       sourcemap: o.sourcemap ?? false,
       modulePreload: { polyfill: false },
       chunkSizeWarningLimit: 4000,

@@ -333,6 +333,24 @@ export interface WebShellService {
    * gets the source of the version they use; D-46, F58), and the build is reproducible from it (`pnpm verify:web`).
    */
   readonly sourceCommit?: string;
+  /**
+   * The browser's storage for this site (NFR-05, F58): `null` until measured. Pages and the start page warn when it is
+   * nearly full (at the quota edits and downloads fail; a disk that runs full may make the browser clear the site's
+   * data); the start page says when
+   * the browser clears the data of a site not visited for some days (Safari). Absent: never shown (the demo).
+   */
+  readonly storage?: Observable<WebStorageView | null>;
+}
+
+/** {@link WebShellService.storage}. */
+export interface WebStorageView {
+  /** Bytes this site uses and may use (`navigator.storage.estimate()`), `null` where the browser does not say. */
+  readonly usage: number | null;
+  readonly quota: number | null;
+  /** Little room left: 90% of the quota used, or under 500 MB left of a quota of 2 GB or more (`apps/web` `storageView`). */
+  readonly nearlyFull: boolean;
+  /** The browser clears the site's data after this many days without a visit (Safari outside a web app: 7), else `null`. */
+  readonly clearsAfterIdleDays: number | null;
 }
 
 // =====================================================================================================================
@@ -435,6 +453,13 @@ export interface CloneUrlCheck {
   readonly message?: string;
 }
 
+/** {@link RepositoryService.localOnlyWork}. */
+export interface LocalOnlyWorkView {
+  readonly commits: number;
+  readonly branches: number;
+  readonly files: number;
+}
+
 export interface RepositoryService {
   readonly current: Observable<CurrentRepository | null>;
   /** Sorted by `lastOpenedAt` desc (FR-REPO-04). */
@@ -453,6 +478,16 @@ export interface RepositoryService {
   /** Opens at the stored docs root and last branch (skips Setup). `NOT_FOUND` if the folder is gone. */
   openRecent(id: string): Promise<OpenResult>;
   removeRecent(id: string): Promise<void>;
+  /**
+   * The web app only (F58 security review, S1 and S2): what exists only in this browser of the recent repository `id`
+   * (commits on any branch that no remote has, those branches, changed files): what {@link removeFromBrowser} loses.
+   * Absent elsewhere, and on the start page it is not offered for local folders.
+   */
+  localOnlyWork?(id: string): Promise<LocalOnlyWorkView>;
+  /** The web app only: deletes the repository `id` from this browser (files, history, drafts, its data) and the list. `LOCKED` while it is open. */
+  removeFromBrowser?(id: string): Promise<void>;
+  /** The web app only: the repository `id` with its history as a zip ("Download a copy", without opening it). */
+  exportCopyOf?(id: string, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   /** `git init` (FR-REPO-01), then `open`. */
   init(absPath: string): Promise<OpenResult>;
   checkCloneUrl(url: string): Promise<CloneUrlCheck>;
@@ -525,7 +560,7 @@ export interface AccountsService {
   signOut(): Promise<void>;
   /**
    * Web only (WebSignIn board): "Stay signed in on this browser" for the sign-in by code that runs now. On: the refresh
-   * token is kept (encrypted) and the sign-in renews itself; off: it ends after 8 hours.
+   * token is kept (encrypted) and the sign-in renews itself; off: it ends when the browser closes, or after 8 hours.
    */
   setStaySignedIn?(on: boolean): Promise<void>;
   /** Web only: the sign-ins to the other git hosts, by personal access token (D-60). Absent on the desktop. */
@@ -1380,8 +1415,9 @@ export interface DiagramService {
   readonly editorBase: string | null;
   /**
    * Whether the editor's frame runs in a process of its own (desktop: its own site on the `gitedit-drawio://` scheme,
-   * and Chromium's site isolation), so booting it in the background never holds up the page. `false` where it shares
-   * the app's main thread (dev:web serves draw.io on the app's origin): there the editor warms up on the first hover or
+   * and Chromium's site isolation; the web app: its sandbox origin in a browser that isolates sites), so booting it in
+   * the background never holds up the page. `false` where it shares the app's main thread (dev:web serves draw.io on
+   * the app's origin; Safari and phones): there the editor warms up on the first hover or
    * focus of an "Edit diagram" action instead of on idle (IMPLEMENTATION 3.9 "Start-up", D-30). Always `false` without
    * `editorBase`.
    */
@@ -3202,6 +3238,12 @@ export interface DocumentOutputService {
   writeExportFile(target: ExportFileTarget, doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
   /** The system's print dialog for `doc`. Resolves when it closes (also when the user cancelled). */
   print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
+  /**
+   * How Export as PDF works. `file` (default, desktop): the Save dialog, then the shell writes the PDF. `print` (the web
+   * app, F57: browsers cannot write a PDF themselves): the print dialog, where the user chooses Save as PDF; the app
+   * says so first.
+   */
+  readonly pdf?: 'file' | 'print';
 }
 
 export interface WindowFrameState {

@@ -7,6 +7,7 @@ import { useServices } from '../services/context';
 import type { AppServices, DiagramPreview, RepoPath } from '../services/types';
 import { navigate } from '../router';
 import { openDiagramViewer } from '../overlays/diagramStore';
+import { warmDiagramEditorOnIntent } from '../diagrams/useWarmDiagramEditor';
 import { PLACEHOLDER_IMAGE, PLAIN_DIAGRAM_HINT } from '../diagrams/plainDiagrams';
 import { isPlainDiagramPath } from '../services/diagramRendering';
 import { assetChanged } from '../services/assetVersions';
@@ -242,21 +243,33 @@ export function Rendered(props: RenderedProps) {
   }, [services, rev]);
 
   // Read mode and old versions: a click on a diagram opens the read-only viewer (FR-DIO-05). Plain .drawio files show
-  // a picture only in the working tree.
+  // a picture only in the working tree. The pointer on a diagram of the working tree starts the diagram editor where
+  // it boots on intent (T26, the web), as the viewer's "Edit diagram" leads there.
   const viewDiagrams = props.viewDiagrams === true;
   useEffect(() => {
     const el = ref.current;
     if (!el || !viewDiagrams) return;
-    const onClick = (e: MouseEvent) => {
-      const img = (e.target as Element | null)?.closest?.('img[data-asset-path]');
+    const diagramAt = (at: EventTarget | null) => {
+      const img = (at as Element | null)?.closest?.('img[data-asset-path]');
       const p = img instanceof HTMLElement ? img.dataset['assetPath'] : undefined;
-      if (!p || !isDiagramAsset(p) || (rev !== null && isPlainDiagramPath(p)) || e.button !== 0) return;
+      return p && isDiagramAsset(p) && !(rev !== null && isPlainDiagramPath(p)) ? p : null;
+    };
+    const onClick = (e: MouseEvent) => {
+      const p = diagramAt(e.target);
+      if (!p || e.button !== 0) return;
       e.preventDefault();
       openDiagramViewer(p, rev);
     };
+    const onOver = (e: PointerEvent) => {
+      if (rev === null && e.pointerType !== 'touch' && diagramAt(e.target) !== null) warmDiagramEditorOnIntent(services);
+    };
     el.addEventListener('click', onClick);
-    return () => el.removeEventListener('click', onClick);
-  }, [viewDiagrams, rev]);
+    el.addEventListener('pointerover', onOver);
+    return () => {
+      el.removeEventListener('click', onClick);
+      el.removeEventListener('pointerover', onOver);
+    };
+  }, [viewDiagrams, rev, services]);
 
   const className = ['ge-markdown', props.className, viewDiagrams ? 'ge-markdown--view-diagrams' : null, rev !== null ? 'ge-markdown--old' : null]
     .filter(Boolean)

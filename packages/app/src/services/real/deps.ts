@@ -86,8 +86,8 @@ export interface RealServicesDeps {
   /** Absolute path of a dropped folder (`webUtils.getPathForFile` through the bridge). */
   readonly pathForFile?: (file: File) => string | null;
   /**
-   * The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`); `null` where the shell has none yet (the
-   * web app, whose CSP allows no frames): diagrams then show a note instead of an image.
+   * The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`); `null` where the shell has none (the web
+   * app built without its sandbox origin): diagrams then show a note instead of waiting for a frame that never loads.
    */
   readonly mermaidUrl?: string | null;
   /**

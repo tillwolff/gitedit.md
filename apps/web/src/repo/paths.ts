@@ -1,4 +1,6 @@
-import { GitEditError } from '@gitedit/platform';
+import { GitEditError, hasDotSegment, hasGitSegment } from '@gitedit/platform';
+
+export { hasGitSegment };
 
 /**
  * Where repositories live in the Origin Private File System: each one is a folder `repos/<name>/` holding its working
@@ -38,15 +40,15 @@ export function isRepoName(name: string): boolean {
   );
 }
 
-/** `.git` (and the Windows aliases `.git.`, `GIT~1`, which a repository cloned from Windows may hold) as a segment. */
-export function hasGitSegment(path: string): boolean {
-  return path.split('/').some((s) => /^\.git\.*$/i.test(s) || /^git~\d+$/i.test(s));
-}
-
-/** `OUTSIDE_WORKSPACE` for paths inside the git folder: only git may change it (the desktop host's rule). */
+/**
+ * `OUTSIDE_WORKSPACE` for paths inside the git folder (only git may change it) and for names Windows reads as `.` or
+ * `..` (a repository the web app commits to is checked out on Windows too): the desktop host's rule.
+ */
 export function requireWorkingTreePath(path: unknown, what: string): void {
   if (typeof path === 'string' && hasGitSegment(path))
     throw new GitEditError('OUTSIDE_WORKSPACE', `${what}: "${path}" is inside the git directory, which only git may change.`, { details: { path } });
+  if (typeof path === 'string' && hasDotSegment(path))
+    throw new GitEditError('OUTSIDE_WORKSPACE', `${what}: "${path}" has a name Windows reads as "." or "..".`, { details: { path } });
 }
 
 /** A stable id for the repository at `root` (hex, like the desktop's ids, so app data and drafts key the same way). */

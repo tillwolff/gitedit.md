@@ -1,4 +1,12 @@
 /**
+ * A branch name that may go into a config section name (`[branch "<name>"]`): a valid one ({@link branchNameProblem})
+ * without `"`, which isomorphic-git writes unescaped (F58 security review, S5). Git allows `"`; nobody uses it.
+ */
+export function isConfigSafeBranchName(name: string): boolean {
+  return branchNameProblem(name) === null && !name.includes('"');
+}
+
+/**
  * Validates a branch name with git's `check-ref-format --branch` rules, without spawning git (UI feedback while
  * typing). Returns `null` when valid, else a short reason (English sentence fragment for the field hint).
  *

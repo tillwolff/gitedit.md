@@ -40,6 +40,8 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await expect(field).toHaveValue('https://github.com/acme/platform.git');
   await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // F58: the start page and Open repository run only the repo worker; the others start with the first repository.
+  await expect(page.locator('html')).toHaveAttribute('data-workers', 'idle');
 
   if (!(await browserKeepsFiles(page))) {
     // Only Playwright's WebKit on Windows (fixtures.ts): the app says so before it downloads anything.
@@ -53,6 +55,7 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await openRepository(page, REPO_URL);
   // Downloaded into the browser and opened at the docs root the repository suggests (docs/), ready to edit.
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator('html')).toHaveAttribute('data-workers', 'started');
   await expect(page.getByRole('heading', { level: 2, name: /Pages\s*docs\// })).toBeVisible();
   // Writable (F56b): the tree offers New page.
   await expect(page.getByRole('button', { name: 'New page' }).first()).toBeVisible();
@@ -206,5 +209,46 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
     '# Deploy\n\nRun the pipeline, then check the dashboard. Edited in the browser.\n\n![Pipeline](../img/pipeline.svg)',
   );
   expect(onServer('acme/handbook.git', ['fsck', '--no-progress'])).toBe('');
+  problems.check();
+});
+
+test('removes a repository from this browser, files and history included (F58 security review, S1)', async ({ page, browserName }) => {
+  test.setTimeout(120_000);
+  const problems = watchProblems(page);
+  await page.goto('/');
+  if (!(await browserKeepsFiles(page))) {
+    expectKeepsNoFilesHere(browserName);
+    return;
+  }
+  await openRepository(page, REPO_URL.replace('platform.git', 'handbook.git'));
+  await expect(page.getByRole('tree', { name: 'Pages' })).toBeVisible({ timeout: 60_000 });
+  const folders = () =>
+    page.evaluate(async () => {
+      const names: string[] = [];
+      const repos = await (await navigator.storage.getDirectory()).getDirectoryHandle('repos').catch(() => null);
+      if (repos) for await (const name of (repos as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+      return names;
+    });
+  expect(await folders()).toHaveLength(1);
+
+  // Back to the start page in the same tab: the repository it showed is closed first, so it can go.
+  await page.evaluate(() => {
+    location.hash = '#/welcome';
+  });
+  const list = page.getByRole('list');
+  const row = list.getByRole('button', { name: /^acme\/handbook,/ });
+  await row.hover();
+  await list.getByRole('button', { name: 'Remove acme/handbook from this browser' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove acme/handbook from this browser?' });
+  await expect(dialog.getByText('This deletes the downloaded copy, its drafts and its settings from this browser.', { exact: false })).toBeVisible();
+  // Everything is on the git host: no warning.
+  await expect(dialog.getByRole('button', { name: 'Remove' })).toBeEnabled();
+  await expect(dialog.getByText('not pushed yet', { exact: false })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  expect(await folders()).toEqual([]);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Try it with the demo repository' })).toBeVisible();
   problems.check();
 });

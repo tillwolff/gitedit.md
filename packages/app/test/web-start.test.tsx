@@ -4,10 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ValueStore } from '@gitedit/platform';
 import { ServicesProvider } from '../src/services/context';
 import { createMockServices, type MockAppServices } from '../src/services/mock';
-import type { OpenResult, WebShellService } from '../src/services/types';
+import { GitEditError } from '@gitedit/platform';
+import type { OpenResult, WebShellService, WebStorageView } from '../src/services/types';
 import { WEB_PRIVACY_TEXT, WebStart } from '../src/web/WebStart';
 import { checkWebAddress, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
-import { gitHostLabel, httpsForSsh, webRepoFolder, webRepoHost } from '../src/web/repoFolders';
+import { localOnlyText } from '../src/web/WebRemoveRepoDialog';
+import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder, webRepoHost, webRepoUrl } from '../src/web/repoFolders';
+import { StorageFullBanner, storageSizeLabel } from '../src/web/StorageNotice';
 
 /**
  * The web app's start (the web plan's phase 2, D-60): the start page (WebStart board), Open repository (WebOpenRepo)
@@ -21,8 +24,9 @@ afterEach(() => {
   services = null;
 });
 
-function webShell(o: { localFolders?: boolean } = {}): WebShellService {
+function webShell(o: { localFolders?: boolean; storage?: WebStorageView } = {}): WebShellService {
   return {
+    ...(o.storage ? { storage: new ValueStore<WebStorageView | null>(o.storage) } : {}),
     demo: false,
     startOverDemo: vi.fn(),
     leaveDemo: vi.fn(),
@@ -33,7 +37,10 @@ function webShell(o: { localFolders?: boolean } = {}): WebShellService {
   };
 }
 
-function mount(node: React.ReactNode, o: { first?: boolean; localFolders?: boolean } = {}): { services: MockAppServices; web: WebShellService } {
+function mount(
+  node: React.ReactNode,
+  o: { first?: boolean; localFolders?: boolean; storage?: WebStorageView } = {},
+): { services: MockAppServices; web: WebShellService } {
   const web = webShell(o);
   services = createMockServices({ latencyMs: 0, web, webFirstVisit: o.first ?? false });
   render(<ServicesProvider services={services}>{node}</ServicesProvider>);
@@ -54,11 +61,14 @@ describe('where the web app keeps a repository', () => {
     expect(webRepoFolder('https://github.com/a/b+c')).not.toBe(webRepoFolder('https://github.com/a+b/c'));
     expect(webRepoFolder('https://github.com/')).toBeNull();
     expect(webRepoFolder('not an address')).toBeNull();
-    expect(webRepoFolder(`https://github.com/acme/${'x'.repeat(400)}`)!.length).toBeLessThanOrEqual('/repos/'.length + 255);
-    // Two long addresses that differ only in the middle still get folders of their own.
-    const long = (middle: string) => webRepoFolder(`https://github.com/acme/${'a'.repeat(150)}${middle}${'z'.repeat(150)}`);
-    expect(long('one')).not.toBe(long('two'));
-    expect(webRepoHost(long('one')!)).toBe('github.com');
+    // A name the browser cannot hold is refused, never shortened: two repositories would share a folder (F58 review, S11).
+    const longest = `https://github.com/acme/${'x'.repeat(255 - 'github.com+acme+'.length)}`;
+    expect(webRepoFolder(longest)!.length).toBe('/repos/'.length + 255);
+    expect(webRepoHost(webRepoFolder(longest)!)).toBe('github.com');
+    expect(webRepoFolder(`${longest}x`)).toBeNull();
+    expect(isWebRepoAddressTooLong(`${longest}x`)).toBe(true);
+    expect(isWebRepoAddressTooLong(longest)).toBe(false);
+    expect(checkWebAddress(`${longest}x`)).toEqual({ kind: 'too-long' });
   });
 
   it('shows the git host of its folders', () => {
@@ -68,6 +78,15 @@ describe('where the web app keeps a repository', () => {
     expect(webRepoHost('/home/maria/src/platform')).toBeNull();
     expect(gitHostLabel('github.com')).toBe('GitHub');
     expect(gitHostLabel('git.example.com')).toBe('git.example.com');
+  });
+
+  it('gives back the address of a folder (a repository to download again)', () => {
+    for (const url of ['https://github.com/acme/platform', 'https://gitlab.com/acme/docs/handbook', 'https://git.example.com:8443/a+b/c'])
+      expect(webRepoUrl(webRepoFolder(url)!)).toBe(url);
+    const longest = `https://github.com/acme/${'x'.repeat(255 - 'github.com+acme+'.length)}`;
+    expect(webRepoUrl(webRepoFolder(longest)!)).toBe(longest);
+    expect(webRepoUrl('/repos/handbook')).toBeNull();
+    expect(webRepoUrl('/home/maria/src/platform')).toBeNull();
   });
 
   it('offers the HTTPS address for an SSH address', () => {
@@ -104,8 +123,56 @@ describe('the start page (WebStart board)', () => {
     expect(within(list).getByRole('button', { name: /^acme\/handbook, gitlab\.com/ })).toBeTruthy();
     expect(screen.queryByText('Try it with the demo repository')).toBeNull();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Filter repositories' }), 'gitlab');
-    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    expect(within(list).getAllByRole('button', { name: /, opened / })).toHaveLength(1);
     expect(screen.getByText('Pushed work is safe on your git host. Work you haven’t pushed lives only in this browser.')).toBeTruthy();
+  });
+
+  it('removes a repository from this browser, warning about work only here (F58 security review, S1)', async () => {
+    const { services } = mount(<WebStart />);
+    const list = screen.getByRole('list');
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove acme/platform from this browser' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    expect(await within(dialog).findByText('3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Download a copy' })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(services.repositories.recent.get().map((r) => r.displayName)).not.toContain('acme/platform');
+    expect(within(list).queryByRole('button', { name: /^acme\/platform,/ })).toBeNull();
+
+    // Everything pushed: no warning and no copy to offer.
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove acme/design-system from this browser' }));
+    const second = await screen.findByRole('dialog', { name: 'Remove acme/design-system from this browser?' });
+    await within(second).findByRole('button', { name: 'Remove' });
+    await act(async () => {});
+    expect(within(second).queryByText(/not pushed yet/)).toBeNull();
+    expect(within(second).queryByRole('button', { name: 'Download a copy' })).toBeNull();
+    await userEvent.click(within(second).getByRole('button', { name: 'Cancel' }));
+    expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/design-system');
+  });
+
+  it('says why a repository could not be removed, and keeps it', async () => {
+    const web = webShell();
+    services = createMockServices({ latencyMs: 0, web, webRemoveFails: true });
+    history.replaceState(null, '', '#/welcome?dialog=remove-repository&repo=repo-acme-platform');
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    await within(dialog).findByText(/not pushed yet/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await within(dialog).findByText('acme/platform could not be removed: the browser’s storage did not answer. Try again.')).toBeTruthy();
+    expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/platform');
+  });
+
+  it('words the work only in this browser', () => {
+    expect(localOnlyText({ commits: 0, branches: 0, files: 0 })).toBeNull();
+    expect(localOnlyText({ commits: 1, branches: 1, files: 0 })).toBe('1 commit is not pushed yet. It will be lost.');
+    expect(localOnlyText({ commits: 4, branches: 1, files: 0 })).toBe('4 commits are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 0, branches: 0, files: 1 })).toBe('Changes to 1 file are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 3, branches: 2, files: 1 })).toBe('3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.');
   });
 
   it('explains how it works, and links the desktop app', async () => {
@@ -132,6 +199,66 @@ describe('the start page (WebStart board)', () => {
     expect(button.textContent).toContain('Experimental');
     await userEvent.click(button);
     expect(pick).toHaveBeenCalledOnce();
+  });
+
+  it('warns when the browser storage is nearly full, and says in Safari that it clears unvisited sites (NFR-05)', () => {
+    mount(<WebStart />, { storage: { usage: 9.2 * 1073741824, quota: 10 * 1073741824, nearlyFull: true, clearsAfterIdleDays: 7 } });
+    const callout = screen.getByRole('region', { name: 'Browser storage' });
+    expect(callout.textContent).toContain('Browser storage nearly full.');
+    expect(callout.textContent).toContain('9.2 GB of 10.0 GB used.');
+    expect(
+      screen.getByText(
+        'Pushed work is safe on your git host. Work you haven’t pushed lives only in this browser. Safari clears it after 7 days without a visit, so push before you take a break.',
+      ),
+    ).toBeTruthy();
+    expect(storageSizeLabel(300 * 1024 * 1024)).toBe('300 MB');
+  });
+
+  it('says nothing of storage while there is room, outside Safari', () => {
+    mount(<WebStart />, { storage: { usage: 1 * 1073741824, quota: 10 * 1073741824, nearlyFull: false, clearsAfterIdleDays: null } });
+    expect(screen.queryByRole('region', { name: 'Browser storage' })).toBeNull();
+    expect(screen.getByText('Pushed work is safe on your git host. Work you haven’t pushed lives only in this browser.')).toBeTruthy();
+  });
+
+  it('explains a repository the browser deleted, and downloads it again from its address (NFR-05)', async () => {
+    services = createMockServices({ latencyMs: 0, web: webShell() });
+    // A row of the web app's own folders (the mock's rows have desktop paths).
+    const rows = services.repositories.recent.get().map((r, i) => (i === 0 ? { ...r, absPath: '/repos/github.com+acme+platform' } : r));
+    vi.spyOn(services.repositories.recent, 'get').mockReturnValue(rows);
+    vi.spyOn(services.repositories, 'openRecent').mockRejectedValue(new GitEditError('NOT_FOUND', 'The folder is gone.'));
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    const list = screen.getByRole('list');
+    await userEvent.click(within(list).getByRole('button', { name: /^acme\/platform, github\.com/ }));
+    const notice = await screen.findByText('No longer in this browser');
+    expect(notice).toBeTruthy();
+    expect(
+      screen.getByText(/The browser deleted acme\/platform\. Browsers do this when the disk is nearly full, and Safari after 7 days without a visit\./),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove from list' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Download again' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    expect(within(dialog).getByRole('textbox', { name: 'Repository address' })).toHaveProperty('value', 'https://github.com/acme/platform');
+    expect(screen.queryByText('No longer in this browser')).toBeNull();
+  });
+
+  it('says a local folder it cannot reach is not found, not deleted by the browser (F59)', async () => {
+    services = createMockServices({ latencyMs: 0, web: webShell() });
+    const rows = services.repositories.recent.get().map((r, i) => (i === 0 ? { ...r, absPath: '/local/k3j9' } : r));
+    vi.spyOn(services.repositories.recent, 'get').mockReturnValue(rows);
+    vi.spyOn(services.repositories, 'openRecent').mockRejectedValue(new GitEditError('NOT_FOUND', 'The folder is gone.'));
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^acme\/platform/ }));
+    expect(await screen.findByText('Folder not found')).toBeTruthy();
+    expect(screen.queryByText('No longer in this browser')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download again' })).toBeNull();
   });
 
   it('opens Open repository from its address (the gallery links to it)', async () => {
@@ -172,5 +299,24 @@ describe('Open repository (WebOpenRepo board)', () => {
     for (let i = 0; i < 200 && onOpened.mock.calls.length === 0; i++) await act(() => new Promise((r) => setTimeout(r, 5)));
     expect(openRecent).toHaveBeenCalledWith(known.id);
     expect(clone).not.toHaveBeenCalled();
+  });
+});
+
+describe('the storage banner on pages (NFR-05)', () => {
+  it('warns while the storage is nearly full, until Later', async () => {
+    mount(<StorageFullBanner />, { storage: { usage: 950 * 1024 * 1024, quota: 1024 ** 3, nearlyFull: true, clearsAfterIdleDays: null } });
+    const banner = screen.getByRole('status');
+    expect(banner.textContent).toContain('Browser storage nearly full.');
+    expect(banner.textContent).toContain('950 MB of 1.0 GB used.');
+    expect(banner.textContent).toContain(
+      'When it is full, edits can’t be saved, and if this computer runs out of space the browser may clear this site’s data.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows nothing while there is room', () => {
+    mount(<StorageFullBanner />, { storage: { usage: 1, quota: 1024 ** 3, nearlyFull: false, clearsAfterIdleDays: 7 } });
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

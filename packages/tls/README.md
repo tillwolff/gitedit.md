@@ -12,6 +12,7 @@ compiled to WebAssembly, so the relay sees ciphertext: it can read neither docum
 | --- | --- |
 | `rust/` | The TLS client crate: rustls 0.23 with ring and webpki-roots (Mozilla's list), a synchronous `TlsClient` state machine (`push_ciphertext`, `take_plaintext`, `write_plaintext`, `take_ciphertext`), time from `Date.now()`, randomness from `crypto.getRandomValues()` |
 | `wasm/` | The committed build (wasm-bindgen, `--target web`): `gitedit_tls_bg.wasm` (697 KB, 292 KB gzipped) and its glue |
+| `wasm/THIRD-PARTY-NOTICES.txt` | The licence texts of the Rust crates inside the build (`scripts/crate-notices.mjs`, written with it); the web app serves them with its own notices |
 | `scripts/build-wasm.mjs` | `pnpm --filter @gitedit/tls build:wasm` rebuilds `wasm/`; `check:wasm` rebuilds into a temporary folder and fails when the committed files differ |
 | `src/wasm.ts` | `loadTls(source)`: loads the WebAssembly module once (a URL in the browser, bytes in Node) |
 | `src/relay-protocol.ts` | The relay's wire protocol v1 (also imported by the relay as `@gitedit/tls/protocol`), with the optional proof of work (`solveChallenge()`, WebCrypto SHA-256) |
@@ -49,6 +50,9 @@ reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
 - [ ] A completed device flow sign-in and a push to github.com through the relay
 - [ ] Browsers: the same flow in Chromium, Firefox and WebKit (Playwright), memory on a 5,000-page repository
 - [ ] HTTP keep-alive (one TLS handshake per request today)
+- [x] Internal security review, part 1 (F58): request bodies in 64 KiB frames (pushes over 1 MiB), 16 KiB plaintext
+  slices, one timeout for the relay's answer and the handshake, one read at a time and reads after our own close cancelled, interim 1xx answers
+  skipped, header values with control characters refused, error bodies read (up to 1 MiB) and their connections closed
 - [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
 - [ ] Fuzz the HTTP/1.1 parser; an outside review of the TLS glue before the public relay opens
 - [x] `check:wasm` in CI on a runner with Rust (Tests workflow, Ubuntu 24.04, F58)

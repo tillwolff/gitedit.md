@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { WEBAPP_LICENCE_FILES } from '@gitedit/drawio/webapp';
-// @ts-expect-error -- a plain ES module of the build scripts, without types
-import { licenceFiles, mitNotice, moduleIdsOf, packageDirOf, sourceMapSources, thirdPartyNotices } from '../scripts/third-party.mjs';
+import { licenceFiles, mitNotice, moduleIdsOf, packageDirOf, sourceMapSources, thirdPartyNotices } from '../../../scripts/lib/third-party.mjs';
 
 /**
  * The build's third-party notices (dist/licenses/THIRD-PARTY-NOTICES.txt): every package in any bundle with its licence

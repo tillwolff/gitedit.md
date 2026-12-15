@@ -49,7 +49,7 @@ async function tab(
   const rpc = createRpc<AppGitHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
   const progress: AppHostEvents['task-progress'][] = [];
   rpc.on('task-progress', (p) => progress.push(p));
-  return { root, remote: rpc.remote, progress };
+  return { root, remote: rpc.remote, progress, appData };
 }
 
 const PAGES: Record<string, string>[] = [
@@ -231,6 +231,135 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     const marks: string[] = [];
     for await (const [name] of (await root.getDirectoryHandle('.incomplete-clones')).entries()) marks.push(name);
     expect(marks).toEqual([]);
+  });
+
+  it('checks out a page named in NFC, and leaves out its twin named in NFD (F58 security review, S6)', async () => {
+    server.addRepo('acme/names.git', [{ 'docs/caf\u00e9.md': 'NFC\n', 'docs/cafe\u0301.md': 'NFD\n', 'docs/only-nfd-\u0065\u0301.md': 'alone\n' }]);
+    const { remote } = await tab();
+    await remote.cloneRepository('a', server.url('acme/names.git'), '/repos/names');
+    const { repoId } = await remote.openRepository('/repos/names');
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/caf\u00e9.md')))).toBe('NFC\n');
+    expect((await remote.fsReadDir(repoId, rel('docs'))).map((e) => e.name)).toEqual(['caf\u00e9.md']);
+    expect(await (remote as unknown as AppGitHostApi).gitStatus(repoId)).toEqual([]);
+  });
+
+  it('removes a repository from the browser with its drafts and data, only while nothing has it open (F58 security review, S1)', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const locks = memoryLocks();
+    const { remote, root, appData } = await tab({ locks });
+    const web = remote as unknown as Required<Pick<AppGitHostApi, 'repoLocalOnly' | 'repoRemove' | 'repoExportZipAt'>>;
+    await remote.cloneRepository('a', server.url('acme/platform.git'), '/repos/p');
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 0 });
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.fsWriteFile(repoId, rel('docs/mine.md'), new TextEncoder().encode('# Mine\n'), { ifMtime: null });
+    await appData.drafts.put({ repoId, path: rel('docs/new.md'), baseBlobOid: null, text: 'draft', savedAt: 1 });
+    await appData.set(`repo/${repoId}/recent-branches`, ['main']);
+    await appData.set('repo/other/recent-branches', ['main']);
+    // Open in this tab: it stays.
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    await remote.closeRepository(repoId);
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 1 });
+    // Another tab writes it (holds its writer lock): it stays.
+    let release!: () => void;
+    const otherTab = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const lockTaken = new Promise<void>((r) => (taken = r));
+    void locks.request(`gitedit:repo-writer:${repoId}`, { mode: 'exclusive' }, () => {
+      taken();
+      return otherTab;
+    });
+    await lockTaken;
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    release();
+    await otherTab;
+    // Another tab has it open, only reading: it stays until that tab closes it.
+    const other = await tab({ root, locks });
+    const seen = await other.remote.openRepository('/repos/p');
+    expect(dec(await other.remote.fsReadFile(seen.repoId, rel('README.md')))).toBe('# Platform\n');
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    await other.remote.closeRepository(seen.repoId);
+    // Two tabs read it at once (the shared open lock), and a count and a copy overlap: it stays until the last ends.
+    const [one, two] = await Promise.all([other.remote.openRepository('/repos/p'), remote.openRepository('/repos/p')]);
+    await other.remote.closeRepository(one.repoId);
+    await remote.closeRepository(two.repoId);
+    // A copy and a count overlap (the count waits for the copy): the repository stays until the last of them ends.
+    // A copy alone reads the same files every time, so the count's first read is the one after the copy's last.
+    let reads = 0;
+    root.opts.hooks = { read: () => void reads++ };
+    await web.repoExportZipAt('/repos/p');
+    const copyReads = reads;
+    const hold = () => {
+      let go!: () => void;
+      let reached!: () => void;
+      return { gate: new Promise<void>((r) => (go = r)), reached: new Promise<void>((r) => (reached = r)), go: () => go(), reach: () => reached() };
+    };
+    const copyHeld = hold();
+    const countHeld = hold();
+    reads = 0;
+    root.opts.hooks = {
+      read: () => {
+        reads++;
+        const at = reads === 1 ? copyHeld : reads === copyReads + 1 ? countHeld : null;
+        if (!at) return;
+        at.reach();
+        return at.gate;
+      },
+    };
+    const copying = web.repoExportZipAt('/repos/p');
+    await copyHeld.reached;
+    const counting = web.repoLocalOnly('/repos/p');
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    copyHeld.go();
+    expect((await copying).bytes.length).toBeGreaterThan(0);
+    await countHeld.reached;
+    // The copy ended, the count still runs.
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    countHeld.go();
+    expect(await counting).toEqual({ commits: 0, branches: 0, files: 1 });
+    root.opts.hooks = undefined;
+    // Another tab downloads into its folder: it stays.
+    let cloned!: () => void;
+    const cloning = new Promise<void>((r) => (cloned = r));
+    void locks.request('gitedit:repo-clone:p', { mode: 'exclusive' }, () => cloning);
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    cloned();
+    await cloning;
+
+    const zip = await web.repoExportZipAt('/repos/p');
+    expect(zip.bytes.length).toBeGreaterThan(0);
+    await web.repoRemove('/repos/p');
+    await expect((await root.getDirectoryHandle('repos')).getDirectoryHandle('p')).rejects.toBeDefined();
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: false });
+    expect(await appData.drafts.list(repoId)).toEqual([]);
+    expect(await appData.keys(`repo/${repoId}/`)).toEqual([]);
+    expect(await appData.keys('repo/other/')).toEqual(['repo/other/recent-branches']);
+    await expect(web.repoRemove('/elsewhere')).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    // It can be downloaded again.
+    await remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/p');
+  });
+
+  it('keeps the unfinished mark of a failed clone whose folder could not be removed (F58 security review, S4)', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const root = new MemDir();
+    const { remote } = await tab({ root });
+    const repos = await root.getDirectoryHandle('repos', { create: true });
+    const removeEntry = repos.removeEntry.bind(repos);
+    let failRemovals = 1;
+    repos.removeEntry = async (name, o) => {
+      if (failRemovals-- > 0) throw new DOMException('busy', 'NoModificationAllowedError');
+      return removeEntry(name, o);
+    };
+    server.failWith = 404;
+    await expect(remote.cloneRepository('a', server.url('acme/none.git'), '/repos/q')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    server.failWith = null;
+    // The half clone is still there, but it is no repository, and the next clone starts over.
+    await repos.getDirectoryHandle('q');
+    expect(await remote.inspectFolder('/repos/q')).toMatchObject({ exists: false, repository: null });
+    // A removal that fails again: the clone says so, rather than "already in this browser".
+    failRemovals = 1;
+    await expect(remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/q')).rejects.toMatchObject({ code: 'IO_ERROR' });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/q');
+    expect(await remote.inspectFolder('/repos/q')).toMatchObject({ exists: true, repository: { root: '/repos/q' } });
   });
 
   it('leaves out a file too large for the browser, keeps the repository clean, and reports it when opened (WebLeftOut)', async () => {

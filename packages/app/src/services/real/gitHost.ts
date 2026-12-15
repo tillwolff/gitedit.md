@@ -39,6 +39,12 @@ export interface AppGitHostApi extends AppHostApi {
   gitUnpushed?(repoId: RepoId): Promise<number>;
   /** The web app's repo worker only: the repository with its `.git` as a zip ("Download a copy"). */
   repoExportZip?(repoId: RepoId, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  /** The web app's repo worker only: {@link repoExportZip} of a repository by its path, open or not (the start page). */
+  repoExportZipAt?(absPath: string, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  /** The web app's repo worker only: what exists only in this browser of the repository at `absPath` (S2). */
+  repoLocalOnly?(absPath: string): Promise<{ readonly commits: number; readonly branches: number; readonly files: number }>;
+  /** The web app's repo worker only: removes the repository at `absPath` from this browser (S1). `LOCKED` while open. */
+  repoRemove?(absPath: string): Promise<void>;
   gitOperation(repoId: RepoId): Promise<OperationState | null>;
   gitStage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;
   gitUnstage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;

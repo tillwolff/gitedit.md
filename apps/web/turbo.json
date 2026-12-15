@@ -3,7 +3,13 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/fixture-repo/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/fixture-repo/**",
+        "$TURBO_ROOT$/scripts/lib/third-party.mjs",
+        "$TURBO_ROOT$/LICENSE",
+        "$TURBO_ROOT$/apps/desktop/build/*.txt"
+      ]
     }
   }
 }

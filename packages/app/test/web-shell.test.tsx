@@ -277,15 +277,15 @@ describe('Settings on the web', () => {
     expect(open).toHaveBeenCalledWith(DESKTOP_DOWNLOAD_URL);
   });
 
-  it('Spelling: the built-in languages only, the others are in the desktop app (no download that would fail)', async () => {
+  it('Spelling: downloads the other languages as the desktop app does (F57)', async () => {
     mount(<SettingsScreen section="spelling" dialog="add-language" />);
     expect(
-      await screen.findByText('The web app has the built-in languages for now. The desktop app downloads the others.', { selector: '.ge-settings-row__note' }),
+      await screen.findByText('A dictionary is downloaded once per language, then spelling works offline.', { selector: '.ge-settings-row__note' }),
     ).toBeTruthy();
     const dialog = screen.getByRole('dialog', { name: 'Add a spelling language' });
-    expect(within(dialog).queryAllByRole('button', { name: 'Download' })).toEqual([]);
     const german = within(dialog).getByText('German (Germany)', { selector: '.ge-settings-langs__name' }).closest('li')!;
-    expect(german.textContent).toContain('In the desktop app');
+    expect(within(german).getByRole('button', { name: 'Download' })).toBeTruthy();
+    expect(german.textContent).not.toContain('In the desktop app');
     const english = within(dialog).getByText('English (US)', { selector: '.ge-settings-langs__name' }).closest('li')!;
     expect(english.textContent).toContain('Built in');
   });

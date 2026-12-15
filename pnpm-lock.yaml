@@ -202,6 +202,9 @@ importers:
       '@gitedit/app':
         specifier: workspace:*
         version: link:../../packages/app
+      '@gitedit/drawio':
+        specifier: workspace:*
+        version: link:../../packages/drawio
       '@gitedit/git':
         specifier: workspace:*
         version: link:../../packages/git
@@ -272,6 +275,24 @@ importers:
       fake-indexeddb:
         specifier: ^6.2.9
         version: 6.2.9
+      vite:
+        specifier: 8.3.3
+        version: 8.3.3(@types/node@22.20.4)(jiti@2.7.0)(yaml@2.9.1)
+
+  apps/web-sandbox:
+    devDependencies:
+      '@gitedit/drawio':
+        specifier: workspace:*
+        version: link:../../packages/drawio
+      '@gitedit/platform-electron':
+        specifier: workspace:*
+        version: link:../../packages/platform-electron
+      '@gitedit/preview':
+        specifier: workspace:*
+        version: link:../../packages/preview
+      '@gitedit/render':
+        specifier: workspace:*
+        version: link:../../packages/render
       vite:
         specifier: 8.3.3
         version: 8.3.3(@types/node@22.20.4)(jiti@2.7.0)(yaml@2.9.1)
@@ -596,15 +617,15 @@ importers:
 
   packages/git:
     dependencies:
+      '@gitedit/diff':
+        specifier: workspace:*
+        version: link:../diff
       '@gitedit/platform':
         specifier: workspace:*
         version: link:../platform
       '@gitedit/text':
         specifier: workspace:*
         version: link:../text
-      diff3:
-        specifier: 0.0.3
-        version: 0.0.3
       isomorphic-git:
         specifier: 1.45.10
         version: 1.45.10

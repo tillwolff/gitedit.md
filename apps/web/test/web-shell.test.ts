@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ValueStore } from '@gitedit/platform';
 import { createWebShell, SKIP_WAITING, type WebShellEnv } from '../src/web-shell';
 
 function fakeEnv() {
@@ -24,6 +25,10 @@ describe('createWebShell', () => {
   it('names the commit the build was made from, when it knows one (F58)', () => {
     expect(createWebShell(false, fakeEnv(), { sourceCommit: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
     expect('sourceCommit' in createWebShell(false, fakeEnv(), { sourceCommit: null })).toBe(false);
+    // The browser's storage (NFR-05): passed on, never in the demo, which stores nothing.
+    const storage = new ValueStore(null);
+    expect(createWebShell(false, fakeEnv(), { storage }).storage).toBe(storage);
+    expect('storage' in createWebShell(true, fakeEnv(), { storage })).toBe(false);
     expect('sourceCommit' in createWebShell(false, fakeEnv())).toBe(false);
   });
 

@@ -534,3 +534,22 @@
 .ge-web-sign-in__stay .ge-checkbox__box {
   margin-top: 2px;
 }
+
+/* WebSignIn: what signing out leaves behind, muted below a hairline. */
+.ge-web-sign-in__keep {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-tertiary);
+}
+
+/* WebRemoveRepo: the sentence, then the warning or the error. */
+.ge-web-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ge-web-remove > p {
+  margin: 0;
+}

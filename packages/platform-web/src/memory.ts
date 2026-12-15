@@ -14,11 +14,12 @@ const tick = () => (clock = Math.max(Date.now(), clock + 1));
 
 /**
  * Faults and pauses for tests, shared by every handle under one {@link MemDir} root (`root.opts.hooks`): `write` runs
- * when a writable gets its bytes (throw to fail the write, await to let another call run in between), `move` before a
- * file moves (throw to fail it).
+ * when a writable gets its bytes (throw to fail the write, await to let another call run in between), `read` before a
+ * file's bytes are handed out (await to hold the reader), `move` before a file moves (throw to fail it).
  */
 export interface MemHooks {
   write?(name: string): void | Promise<void>;
+  read?(name: string): void | Promise<void>;
   move?(name: string, to: string): void | Promise<void>;
 }
 
@@ -46,6 +47,7 @@ class MemFile implements OpfsFileHandle {
     if (!opts.move) (this as { move?: unknown }).move = undefined;
   }
   async getFile(): Promise<OpfsFileData> {
+    await this.opts.hooks?.read?.(this.name);
     // `bytes` is replaced on every write, never changed in place: the snapshot needs no copy until it is read.
     const bytes = this.bytes;
     const data = (b: Uint8Array) => ({ arrayBuffer: async () => copy(b).buffer as ArrayBuffer });
