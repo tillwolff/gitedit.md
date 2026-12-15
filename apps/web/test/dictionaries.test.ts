@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemDir, memoryLocks } from '@gitedit/platform-web/testing';
 import type { DictionaryInfo } from '@gitedit/spell/catalogue';
 import { createWebDictionaries, DICTIONARIES_DIR } from '../src/repo/dictionaries';
@@ -129,8 +129,34 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
     await w.write(enc('2\nHaus\nTuer\n'));
     await w.close();
     await expect(d.read('de-DE')).rejects.toMatchObject({ code: 'NOT_FOUND', message: expect.stringMatching(/damaged/) });
+    // Found damaged, it reads as not installed, so Settings offers the download again, which repairs it.
+    expect((await d.list())[0]!.installed).toBe(false);
+    await d.install('de-DE', never(), () => {});
+    expect((await d.read('de-DE')).dic.byteLength).toBe(DIC.byteLength);
     await dir.removeEntry('meta.json');
     expect((await d.list())[0]!.installed).toBe(false);
+  });
+
+  it('stops waiting for another tab that installs the same language when cancelled', async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const root = new MemDir();
+    const locks = memoryLocks();
+    const slow = cdn({ gate });
+    const first = createWebDictionaries({ root, fetch: slow.fetch, locks, catalogue: [DE] });
+    const second = createWebDictionaries({ root, fetch: cdn().fetch, locks, catalogue: [DE] });
+    const running = first.install('de-DE', never(), () => {});
+    // The first tab holds the lock and downloads.
+    await vi.waitFor(() => expect(slow.requests).toHaveLength(1));
+    const ac = new AbortController();
+    const waiting = second.install('de-DE', ac.signal, () => {});
+    // It is in the lock's queue by now (the first tab's download waits on `gate`).
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    await expect(waiting).rejects.toMatchObject({ code: 'CANCELLED', message: 'The download was cancelled.' });
+    open();
+    await running;
+    expect((await second.list())[0]!.installed).toBe(true);
   });
 
   it('installs a language once when two tabs ask at the same time', async () => {

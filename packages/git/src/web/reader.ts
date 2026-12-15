@@ -399,6 +399,20 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     return [...files].map(([p, e]) => `${p}:${e.oid}`).join('\n');
   }
 
+  /**
+   * The rename that made `path` of `after` from a file of `before` (git's `--follow`: only the followed file is a
+   * destination, every file `after` no longer has is a source), or `null`. Offline with blobs missing, only exact renames.
+   */
+  async function renameSourceOf(path: string, before: Map<string, TreeEntry>, after: Map<string, TreeEntry>, signal?: AbortSignal): Promise<FileChange | null> {
+    const target = after.get(path);
+    if (!target || before.has(path)) return null;
+    const gone = new Map<string, TreeEntry>();
+    for (const [p, e] of before) if (!after.has(p)) gone.set(p, e);
+    if (gone.size === 0) return null;
+    const changes = await diffMaps(gone, new Map([[path, target]]), true, signal);
+    return changes.find((x) => x.status === 'R' && x.path === path) ?? null;
+  }
+
   async function log(opts: Omit<LogOptions, 'signal'> & { signal?: AbortSignal }): Promise<Page<CommitInfo>> {
     const skip = opts.cursor ? Number(opts.cursor) : 0;
     if (!Number.isInteger(skip) || skip < 0) throw new GitEditError('INVALID_ARGUMENT', 'The log cursor is not valid.');
@@ -441,8 +455,8 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     if (opts.follow) {
       followed = opts.paths![0]!;
       if ((opts.rev ?? 'HEAD') === 'HEAD') {
-        const staged = await diffTrees('HEAD', INDEX_REV, { renames: true }).catch(() => [] as FileChange[]);
-        followed = staged.find((x) => x.status === 'R' && x.path === followed)?.oldPath ?? followed;
+        const [head, index] = await Promise.all([filesOf('HEAD').catch(() => null), filesOf(INDEX_REV)]);
+        if (head) followed = (await renameSourceOf(followed, head, index, opts.signal))?.oldPath ?? followed;
       }
     }
     let paths: readonly string[] | null = followed !== null ? [followed] : opts.paths && opts.paths.length > 0 ? opts.paths : null;
@@ -486,7 +500,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
         // The followed file is new here: was it renamed from a file of the first parent?
         const parent = commit.parent[0];
         if (followed !== null && show && parent && mine !== '' && (await pathOids(parent, [followed])) === '') {
-          renamed = (await diffMaps(await flatten(parent), await flatten(oid), true, opts.signal)).find((x) => x.status === 'R' && x.path === followed) ?? null;
+          renamed = await renameSourceOf(followed, await flatten(parent), await flatten(oid), opts.signal);
           if (renamed?.oldPath) {
             followed = renamed.oldPath;
             paths = [followed];

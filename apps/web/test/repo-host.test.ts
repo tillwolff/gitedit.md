@@ -1,5 +1,5 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, RelPath, WatchEvent } from '@gitedit/platform';
 import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type LockManagerLike } from '@gitedit/platform-web';
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
@@ -93,6 +93,49 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(list.filter((d) => d.installed).map((d) => d.lang)).toEqual(['en-US']);
     expect(list.length).toBeGreaterThan(1);
     await expect(remote.dictionaryRead('de-DE')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('installs a dictionary as a task: progress events, taskCancel stops it, a task id is used once (F57)', async () => {
+    const o = await origin();
+    const appData = await openIdbAppDataStore({ indexedDB: o.idb, keyRange: IDBKeyRange });
+    const calls: string[] = [];
+    let release!: () => void;
+    const host = createRepoHost({
+      root: o.root,
+      appData,
+      tabs: openTabChannel(o.broadcast),
+      locks: o.locks,
+      dictionaries: {
+        list: async () => [],
+        read: async () => ({ aff: new Uint8Array(), dic: new Uint8Array() }),
+        remove: async (lang) => void calls.push(`remove ${lang}`),
+        install: async (lang, signal, progress) => {
+          calls.push(`install ${lang}`);
+          progress({ phase: 'download', message: 'Downloading German (Germany)', fraction: 0.5 });
+          await new Promise<void>((resolve, reject) => {
+            release = resolve;
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('stop'), { code: 'CANCELLED' })), { once: true });
+          });
+        },
+      },
+    });
+    hosts.push(host);
+    const [a, b] = portPair();
+    host.connect(b);
+    const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
+    const progress: AppHostEvents['task-progress'][] = [];
+    rpc.on('task-progress', (p) => progress.push(p));
+    const first = rpc.remote.dictionaryInstall('de-DE', 'dict-1');
+    await vi.waitFor(() => expect(progress).toEqual([{ taskId: 'dict-1', phase: 'download', message: 'Downloading German (Germany)', fraction: 0.5 }]));
+    await expect(rpc.remote.dictionaryInstall('de-DE', 'dict-1')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await (rpc.remote as unknown as AppGitHostApi).taskCancel('dict-1');
+    await expect(first).rejects.toBeTruthy();
+    const second = rpc.remote.dictionaryInstall('fr', 'dict-2');
+    await vi.waitFor(() => expect(calls).toEqual(['install de-DE', 'install fr']));
+    release();
+    await second;
+    await rpc.remote.dictionaryRemove('fr');
+    expect(calls.at(-1)).toBe('remove fr');
   });
 
   it('inspects folders: missing, a plain folder, a repository with a GitEdit config', async () => {

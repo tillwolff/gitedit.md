@@ -1532,7 +1532,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       // English (US) ships with the app (the checks worker loads it itself); the other languages are downloaded on
       // demand into this origin's storage (`./dictionaries.ts`), shared by every tab.
       dictionaryList: async () => dictionaries.list(),
-      dictionaryInstall: (lang, taskId, signal) => dictionaryTask(conn, taskId, signal, (s, progress) => dictionaries.install(String(lang), s, progress)),
+      dictionaryInstall: (lang, taskId, signal) =>
+        dictionaryTask(conn, taskId, signal, async (s, progress) => {
+          // A browser that keeps no files (a private window) says so instead of a language that never installs.
+          await storageKeepsFiles();
+          await dictionaries.install(String(lang), s, progress);
+        }),
       dictionaryRemove: async (lang) => dictionaries.remove(String(lang)),
       dictionaryRead: async (lang) => dictionaries.read(String(lang)),
       // Other sites do not answer a web page's requests (CORS), so neither can work from the browser.

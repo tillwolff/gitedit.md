@@ -27,9 +27,10 @@ export function createWebDocuments(): DocumentOutputService {
       return target;
     },
     async writeExportFile(target, exported, opts) {
-      if (opts?.signal?.aborted) throw new GitEditError('CANCELLED', 'The export was cancelled.');
       const known = targets.get(target.id);
+      // A target is written once, or dropped when the export was cancelled.
       if (!known || !targets.delete(target.id)) throw new GitEditError('NOT_FOUND', 'Choose where to save the file again.');
+      if (opts?.signal?.aborted) throw new GitEditError('CANCELLED', 'The export was cancelled.');
       if (known.format !== 'html') throw new GitEditError('UNSUPPORTED', 'The browser saves PDFs from its print dialog.');
       const url = URL.createObjectURL(new Blob([exported.html], { type: 'text/html;charset=utf-8' }));
       const a = document.createElement('a');
@@ -55,7 +56,7 @@ export function createWebDocuments(): DocumentOutputService {
       frame.title = exported.title;
       // Off screen with a page's width, so layout (and the images' sizes) are as on paper; never `display: none`,
       // which some browsers do not print.
-      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0;visibility:hidden;';
+      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:800px;height:600px;border:0;';
       try {
         await new Promise<void>((resolve, reject) => {
           const onAbort = () => reject(new GitEditError('CANCELLED', 'Printing was cancelled.'));
@@ -76,16 +77,32 @@ export function createWebDocuments(): DocumentOutputService {
         // Images (data: URLs) and fonts decode before the dialog takes its snapshot.
         await frame.contentDocument?.fonts?.ready.catch(() => {});
         if (opts?.signal?.aborted) throw new GitEditError('CANCELLED', 'Printing was cancelled.');
-        // The dialog closed (printed, saved or cancelled): `afterprint`, which every browser sends, also those whose
-        // `print()` returns before the dialog closes. Cancel (`signal`) stops waiting.
+        // The dialog closed (printed, saved or cancelled): `afterprint` on the frame or the page, which browsers send
+        // also where `print()` returns before the dialog closes. Where no dialog came (a browser that refused it), the
+        // user's next press or key on the page ends the wait, as does Cancel (`signal`): the dialog is modal, so
+        // anything the page receives after `print()` returned comes after it.
         await new Promise<void>((resolve) => {
+          const top = window;
+          const events = ['pointerdown', 'keydown'] as const;
           const done = () => {
+            win.removeEventListener('afterprint', done);
+            top.removeEventListener('afterprint', done);
+            for (const e of events) top.removeEventListener(e, done, true);
             opts?.signal?.removeEventListener('abort', done);
             resolve();
           };
           win.addEventListener('afterprint', done, { once: true });
+          top.addEventListener('afterprint', done, { once: true });
           opts?.signal?.addEventListener('abort', done, { once: true });
-          win.print();
+          // Older WebKit prints the page instead of the frame unless the frame has the focus.
+          win.focus();
+          try {
+            win.print();
+          } catch {
+            done();
+            return;
+          }
+          for (const e of events) top.addEventListener(e, done, { capture: true, once: true });
         });
       } finally {
         frame.remove();

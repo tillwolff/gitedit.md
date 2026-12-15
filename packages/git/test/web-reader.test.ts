@@ -179,6 +179,30 @@ describe('createWebRepoReader against the CLI engine', () => {
     await expect(web.log({ rev: 'HEAD', paths: [], follow: true })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
   });
 
+  it('follows the path it was asked for when two new files could take the same old name, as git does', async () => {
+    const dir = tempDir('gereader-follow-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'setup.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'Write the setup guide']);
+    git(dir, ['rm', '-q', 'setup.md']);
+    writeFiles(dir, {
+      'a.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n',
+      'b.md': '# Setup\n\nInstall Node and pnpm, then run the install once.\n',
+    });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'Split the guide']);
+    const { repo } = await openRepo(dir);
+    repos.push(repo);
+    const web = createWebRepoReader({ fs: createIsoGitFs(await createTestFileSystem(dir)), location: location(dir) });
+    for (const page of ['a.md', 'b.md'] as RelPath[]) {
+      const view = (c: CommitInfo) => [c.oid, c.pathAtCommit];
+      const expected = (await collect(repo.log({ rev: 'HEAD', paths: [page], follow: true }))).map(view);
+      expect(expected).toHaveLength(2);
+      expect((await web.log({ rev: 'HEAD', paths: [page], follow: true, limit: 10 })).items.map(view)).toEqual(expected);
+    }
+  });
+
   it('diffs trees as git does, with renames', async () => {
     const { web, cli } = await both();
     const view = (cs: Awaited<ReturnType<WebRepoReader['diffTrees']>>) =>

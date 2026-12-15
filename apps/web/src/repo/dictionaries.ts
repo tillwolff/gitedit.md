@@ -15,9 +15,20 @@ import { DICTIONARY_CATALOGUE, type DictionaryFile, type DictionaryInfo } from '
  *   then finds it installed. Cancelling (`signal`) keeps nothing.
  */
 export interface WebDictionaries {
+  /** Every language of the catalogue: built in (English (US)), installed in this origin's storage, or not. */
   list(): Promise<{ lang: string; installed: boolean; bundled: boolean; bytes: number }[]>;
+  /**
+   * Downloads and keeps `lang` (nothing when it is built in or installed). `INVALID_ARGUMENT` for a language outside
+   * the catalogue, `NETWORK` (retryable), `CONFLICT` when a file does not match its pinned size or hash, `IO_ERROR`,
+   * `CANCELLED` (`signal`; nothing is kept).
+   */
   install(lang: string, signal: AbortSignal, progress: (p: { phase: string; message: string; fraction?: number }) => void): Promise<void>;
+  /** Removes `lang`'s files (nothing for a built-in language or one that is not installed). */
   remove(lang: string): Promise<void>;
+  /**
+   * `lang`'s files, checked against the catalogue's size and SHA-256. `NOT_FOUND` when it is not installed or damaged;
+   * a damaged copy then reads as not installed, so it can be downloaded again.
+   */
   read(lang: string): Promise<{ aff: Uint8Array; dic: Uint8Array }>;
 }
 
@@ -222,7 +233,14 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
 
   /** One install per language across the origin's tabs: a Web Lock per language (`dictionary:<lang>`), queued. */
   async function underLock<T>(lang: string, signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
-    const lock = await requestWriterLock(`dictionary:${lang}`, { wait: true, signal, ...(o.locks ? { locks: o.locks } : {}) });
+    if (signal.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
+    const lock = await requestWriterLock(`dictionary:${lang}`, { wait: true, signal, ...(o.locks ? { locks: o.locks } : {}) }).catch((err: unknown) => {
+      // In the dictionary's words, not the repository lock's.
+      if (isGitEditError(err, 'CANCELLED')) throw new GitEditError('CANCELLED', 'The download was cancelled.', { cause: err });
+      if (isGitEditError(err, 'IO_ERROR'))
+        throw new GitEditError('IO_ERROR', 'The download could not be coordinated with the other tabs of this app. Try again.', { cause: err });
+      throw err;
+    });
     try {
       return await fn();
     } finally {
@@ -268,8 +286,11 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
         dic.byteLength !== info.dic.bytes ||
         (await sha256Hex(aff)) !== info.aff.sha256 ||
         (await sha256Hex(dic)) !== info.dic.sha256
-      )
+      ) {
+        // Not installed from now on: Settings offers the download again instead of listing it as installed.
+        await dir?.removeEntry('meta.json').catch(() => {});
         throw missing('damaged');
+      }
       return { aff, dic };
     },
   };

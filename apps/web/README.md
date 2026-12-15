@@ -65,15 +65,16 @@ the shared app's real services.
   and a clone that never finished (the tab closed) is not a repository and starts over the next time. A git program,
   link checks and image downloads from other sites answer `UNSUPPORTED`.
 - **What the desktop app does, in the browser too (F57).** Search, page history (following a page across its renames,
-  as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), Mermaid, draw.io and the Word
-  and PowerPoint viewer (on the sandbox origin), print and export. **Spelling dictionaries**: English (US) ships with
+  as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), print and export (Mermaid,
+  draw.io and the Word and PowerPoint viewer come with the sandbox origin, below). **Spelling dictionaries**: English (US) ships with
   the app; the other languages of the catalogue are downloaded on demand from their pinned jsDelivr URLs (`connect-src`
   allows `https://cdn.jsdelivr.net`), checked against the catalogue's size and SHA-256 (again on every read) and kept in
   OPFS under `dictionaries/<lang>/`, one tab installing a language at a time (`src/repo/dictionaries.ts`). **Print and
   export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
   dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
   as PDF (browsers write PDFs only from there). The diagram editor boots when the pointer reaches a diagram in a page
-  where its frame shares the page's process (T26). Changes, Compare, merging and conflicts follow in their own work.
+  where its frame shares the page's process (T26); in the browser that takes effect once draw.io is served from the
+  sandbox origin. Changes, Compare, merging and conflicts follow in their own work.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
@@ -192,7 +193,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       Playwright gate: edit, commit offline, publish online)
 - [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
       (F57; the Playwright test `parity.spec.ts`)
-- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26)
+- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; in the browser once draw.io is on
+      the sandbox origin)
 - [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
