@@ -229,6 +229,19 @@ describe('refs', () => {
     ]);
   });
 
+  it("splits a push line's summary from its reason without a regex (CodeQL: polynomial regex)", () => {
+    const line = (summary: string) => parsePushPorcelain(enc(`!\trefs/heads/x:refs/heads/x\t${summary}\n`)).refs[0];
+    expect(line('[rejected] (fetch first)')).toMatchObject({ summary: '[rejected]', reason: 'fetch first' });
+    // From the first " (" to the ")" that ends the line.
+    expect(line('[remote rejected] (hook (pre-receive) declined)')).toMatchObject({ summary: '[remote rejected]', reason: 'hook (pre-receive) declined' });
+    expect(line('[up to date]')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[up to date]' });
+    expect(line('[rejected] (unclosed')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[rejected] (unclosed' });
+    expect(line('[rejected] ()')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[rejected]' });
+    // The input the old regex took polynomial time on.
+    const long = ` (${' (a'.repeat(20_000)}`;
+    expect(line(long)).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: long });
+  });
+
   it('parses remotes, push and fetch porcelain, and ref snapshot diffs', () => {
     expect(parseRemoteVerbose(enc('origin\tC:/a b/remote.git (fetch)\norigin\tC:/a b/remote.git (push)\nup\thttps://x (fetch)\n'))).toEqual([
       { name: 'origin', fetchUrl: 'C:/a b/remote.git', pushUrl: 'C:/a b/remote.git' },
