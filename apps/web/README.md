@@ -211,8 +211,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       could not be removed stays marked unfinished, branch names that would break the git config refused, pages named
       in NFD left out of the checkout, other tabs' file events checked, addresses too long for a folder name refused,
       and the "only in this browser" count includes the whole history when no remote branch is known
-- [ ] Review part 1, still open: "Remove from this browser" (and on sign-out), and a safety net that counts every
-      local branch and unsaved edits (S1, S2)
+- [x] "Remove from this browser" on the start page (files, history, drafts and the app's data about it; refused while
+      open in a tab), warning with what exists only here on every branch and the changed files, with "Download a copy";
+      the sign-in dialog says that signing out keeps the repositories (review part 1, S1 and S2)
 - [ ] A page whose name is in NFD only (no NFC twin) is left out of the checkout (S6) but still listed under its NFC
       name, and opening it fails: list it as left out, with its own reason
 - [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)

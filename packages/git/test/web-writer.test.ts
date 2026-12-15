@@ -355,6 +355,24 @@ describe('unpushed', () => {
     expect(gitCount(s.dir)).toBe(0);
   });
 
+  it('counts what is only in this browser across every branch, and the changed files (F58 security review, S2)', async () => {
+    const s = await setup();
+    expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 0 });
+    await commit(s, 'one');
+    await s.writer.createBranch('docs/a');
+    await s.writer.checkout('docs/a', { localChanges: 'carry' });
+    await commit(s, 'two');
+    await commit(s, 'three');
+    await s.writer.checkout('main', { localChanges: 'carry' });
+    // main's one, and docs/a's two of its own (its copy of one is counted once).
+    expect(await s.writer.localOnly()).toEqual({ commits: 3, branches: 2, files: 0 });
+    expect(Number(git(s.dir, ['rev-list', '--count', '--branches', '--not', '--remotes']))).toBe(3);
+    writeFiles(s.dir, { 'docs/guides/setup.md': 'changed\n', 'docs/new.md': 'new\n' });
+    expect(await s.writer.localOnly()).toMatchObject({ files: 2 });
+    await s.writer.push({ branch: 'docs/a', setUpstream: true });
+    expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 2 });
+  });
+
   it('is 0 behind the remote, and counts the whole history when no remote branch is known (F58 security review, S2)', async () => {
     const s = await setup();
     const o = s.other();

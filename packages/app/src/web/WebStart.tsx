@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Chip, Icon, Logo, SearchField, TextLink, cx } from '@gitedit/ui';
+import { Button, Chip, Icon, IconButton, Logo, SearchField, TextLink, cx } from '@gitedit/ui';
 import { useObservable, useServices } from '../services/context';
 import { recentLabel } from '../services/format';
 import type { GitHubAccountState, RecentRepository } from '../services/types';
@@ -8,6 +8,7 @@ import { AboutDialog, RepoNotice, useRepositoryOpener } from '../dialogs/repo';
 import { DESKTOP_DOWNLOAD_URL } from './invites';
 import { WebHowItWorksDialog } from './WebHowItWorksDialog';
 import { WebOpenRepoDialog } from './WebOpenRepoDialog';
+import { WebRemoveRepoDialog } from './WebRemoveRepoDialog';
 import { WebSignInDialog } from './WebSignInDialog';
 import '../screens/welcome/welcome.css';
 import './web.css';
@@ -38,6 +39,10 @@ export function WebStart() {
   const signInHost: SignInHost | undefined = route.screen === 'welcome' ? route.host : undefined;
   const showDialog = (d: WelcomeDialog | null, host?: SignInHost) =>
     navigate(d === null ? { screen: 'welcome' } : { screen: 'welcome', dialog: d, ...(host && host !== 'github' ? { host } : {}) }, { replace: d === null });
+  // Remove from this browser (WebRemoveRepo): the repository it is for, while it is still on the list.
+  const removing = route.screen === 'welcome' && route.dialog === 'remove-repository' ? recent.find((r) => r.id === route.repo) : undefined;
+  // Not a folder of the computer (`/local/…`): nothing of it is in the browser's storage.
+  const canRemove = (r: RecentRepository) => services.repositories.removeFromBrowser !== undefined && !r.absPath.startsWith('/local/');
   const github = useObservable(services.accounts.github);
   const signIn = webSignInLook(github);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -144,7 +149,14 @@ export function WebStart() {
                 <ul className="ge-start__list">
                   {shown.map((r, i) => (
                     <li key={r.id} className="ge-start__item">
-                      <WebRecentRow repo={r} active={i === activeIndex} now={now} onActivate={() => setActive(i)} onOpen={() => void opener.openRecent(r)} />
+                      <WebRecentRow
+                        repo={r}
+                        active={i === activeIndex}
+                        now={now}
+                        onActivate={() => setActive(i)}
+                        onOpen={() => void opener.openRecent(r)}
+                        {...(canRemove(r) ? { onRemove: () => navigate({ screen: 'welcome', dialog: 'remove-repository', repo: r.id }) } : {})}
+                      />
                     </li>
                   ))}
                   {shown.length === 0 ? <li className="ge-start__empty">No repository matches “{filter.trim()}”.</li> : null}
@@ -208,29 +220,36 @@ export function WebStart() {
           onHostChange={(h) => navigate({ screen: 'welcome', dialog: 'sign-in', ...(h !== 'github' ? { host: h } : {}) }, { replace: true })}
         />
       ) : null}
+      {removing ? <WebRemoveRepoDialog key={removing.id} repo={removing} onClose={() => showDialog(null)} /> : null}
       {aboutOpen ? <AboutDialog onClose={() => setAboutOpen(false)} /> : null}
       {opener.dialogs}
     </div>
   );
 }
 
-/** A repository in this browser: name, git host, branch, when it was last opened (WebStart board). */
+/**
+ * A repository in this browser: name, git host, branch, when it was last opened (WebStart board), and on hover or focus
+ * the button that removes it from this browser (WebStart hoverRow; a sibling of the row's button, not inside it).
+ */
 function WebRecentRow({
   repo,
   active,
   now,
   onActivate,
   onOpen,
+  onRemove,
 }: {
   readonly repo: RecentRepository;
   readonly active: boolean;
   readonly now: Date;
   readonly onActivate: () => void;
   readonly onOpen: () => void;
+  /** Absent for a folder of the computer (nothing of it is in the browser's storage). */
+  readonly onRemove?: () => void;
 }) {
   const time = recentLabel(repo.lastOpenedAt, now);
   const label = `${repo.displayName}, ${repo.displayPath}${repo.lastBranch ? `, branch ${repo.lastBranch}` : ''}, opened ${time}`;
-  return (
+  const row = (
     <button
       type="button"
       aria-label={label}
@@ -251,6 +270,22 @@ function WebRecentRow({
         {time}
       </time>
     </button>
+  );
+  if (!onRemove) return row;
+  return (
+    <>
+      {row}
+      <IconButton
+        icon="trash"
+        size={28}
+        label={`Remove ${repo.displayName} from this browser`}
+        hint="Press to remove this repository from this browser"
+        className="ge-start__remove"
+        onHoverStart={onActivate}
+        onFocus={onActivate}
+        onPress={onRemove}
+      />
+    </>
   );
 }
 

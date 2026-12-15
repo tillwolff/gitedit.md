@@ -435,6 +435,13 @@ export interface CloneUrlCheck {
   readonly message?: string;
 }
 
+/** {@link RepositoryService.localOnlyWork}. */
+export interface LocalOnlyWorkView {
+  readonly commits: number;
+  readonly branches: number;
+  readonly files: number;
+}
+
 export interface RepositoryService {
   readonly current: Observable<CurrentRepository | null>;
   /** Sorted by `lastOpenedAt` desc (FR-REPO-04). */
@@ -453,6 +460,16 @@ export interface RepositoryService {
   /** Opens at the stored docs root and last branch (skips Setup). `NOT_FOUND` if the folder is gone. */
   openRecent(id: string): Promise<OpenResult>;
   removeRecent(id: string): Promise<void>;
+  /**
+   * The web app only (F58 security review, S1 and S2): what exists only in this browser of the recent repository `id`
+   * (commits on any branch that no remote has, those branches, changed files): what {@link removeFromBrowser} loses.
+   * Absent elsewhere, and on the start page it is not offered for local folders.
+   */
+  localOnlyWork?(id: string): Promise<LocalOnlyWorkView>;
+  /** The web app only: deletes the repository `id` from this browser (files, history, drafts, its data) and the list. `LOCKED` while it is open. */
+  removeFromBrowser?(id: string): Promise<void>;
+  /** The web app only: the repository `id` with its history as a zip ("Download a copy", without opening it). */
+  exportCopyOf?(id: string, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
   /** `git init` (FR-REPO-01), then `open`. */
   init(absPath: string): Promise<OpenResult>;
   checkCloneUrl(url: string): Promise<CloneUrlCheck>;

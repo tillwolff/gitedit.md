@@ -49,7 +49,7 @@ async function tab(
   const rpc = createRpc<AppGitHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
   const progress: AppHostEvents['task-progress'][] = [];
   rpc.on('task-progress', (p) => progress.push(p));
-  return { root, remote: rpc.remote, progress };
+  return { root, remote: rpc.remote, progress, appData };
 }
 
 const PAGES: Record<string, string>[] = [
@@ -241,6 +241,49 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     expect(dec(await remote.fsReadFile(repoId, rel('docs/caf\u00e9.md')))).toBe('NFC\n');
     expect((await remote.fsReadDir(repoId, rel('docs'))).map((e) => e.name)).toEqual(['caf\u00e9.md']);
     expect(await (remote as unknown as AppGitHostApi).gitStatus(repoId)).toEqual([]);
+  });
+
+  it('removes a repository from the browser with its drafts and data, only while nothing has it open (F58 security review, S1)', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const locks = memoryLocks();
+    const { remote, root, appData } = await tab({ locks });
+    const web = remote as unknown as Required<Pick<AppGitHostApi, 'repoLocalOnly' | 'repoRemove' | 'repoExportZipAt'>>;
+    await remote.cloneRepository('a', server.url('acme/platform.git'), '/repos/p');
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 0 });
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.fsWriteFile(repoId, rel('docs/mine.md'), new TextEncoder().encode('# Mine\n'), { ifMtime: null });
+    await appData.drafts.put({ repoId, path: rel('docs/new.md'), baseBlobOid: null, text: 'draft', savedAt: 1 });
+    await appData.set(`repo/${repoId}/recent-branches`, ['main']);
+    await appData.set('repo/other/recent-branches', ['main']);
+    // Open in this tab: it stays.
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    await remote.closeRepository(repoId);
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 1 });
+    // Another tab writes it (holds its writer lock): it stays.
+    let release!: () => void;
+    const otherTab = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const lockTaken = new Promise<void>((r) => (taken = r));
+    void locks.request(`gitedit:repo-writer:${repoId}`, { mode: 'exclusive' }, () => {
+      taken();
+      return otherTab;
+    });
+    await lockTaken;
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    release();
+    await otherTab;
+
+    const zip = await web.repoExportZipAt('/repos/p');
+    expect(zip.bytes.length).toBeGreaterThan(0);
+    await web.repoRemove('/repos/p');
+    await expect((await root.getDirectoryHandle('repos')).getDirectoryHandle('p')).rejects.toBeDefined();
+    expect(await remote.inspectFolder('/repos/p')).toMatchObject({ exists: false });
+    expect(await appData.drafts.list(repoId)).toEqual([]);
+    expect(await appData.keys(`repo/${repoId}/`)).toEqual([]);
+    expect(await appData.keys('repo/other/')).toEqual(['repo/other/recent-branches']);
+    await expect(web.repoRemove('/elsewhere')).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    // It can be downloaded again.
+    await remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/p');
   });
 
   it('keeps the unfinished mark of a failed clone whose folder could not be removed (F58 security review, S4)', async () => {

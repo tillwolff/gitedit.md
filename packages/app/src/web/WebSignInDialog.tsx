@@ -518,6 +518,8 @@ function SignedIn({
           </Button>
         </>
       ) : null}
+      {/* Signing out leaves the downloaded repositories (F58 security review, S1): where they go instead. */}
+      <p className="ge-web-sign-in__keep">Repositories you opened stay in this browser when you sign out. Remove them on the start page.</p>
     </div>
   );
 }

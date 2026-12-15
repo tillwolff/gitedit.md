@@ -59,6 +59,7 @@ export {
   cleanupMessage,
   createWebRepoWriter,
   lineStat,
+  type LocalOnlyWork,
   type WebRemoteOp,
   type WebRepoWriter,
   type WebRepoWriterOptions,

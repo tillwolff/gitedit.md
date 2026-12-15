@@ -1,6 +1,7 @@
 import picomatch from 'picomatch';
 import {
   GitEditError,
+  isGitEditError,
   isRelPath,
   notImplemented,
   type AppDataStore,
@@ -1261,6 +1262,55 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   }
 
+  /**
+   * Runs `fn` on the repository at `absPath` (one of `/repos/`), opened for the call when no connection has it open,
+   * and closed again after it.
+   */
+  async function withRepository<T>(absPath: string, fn: (entry: RepoEntry) => Promise<T>): Promise<T> {
+    const name = repoNameOf(absPath);
+    if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
+    const entry = await openEntry(name);
+    try {
+      return await fn(entry);
+    } finally {
+      if (entry.openers.size === 0) dropEntry(entry);
+    }
+  }
+
+  /**
+   * Removes the repository at `absPath` from this browser (F58 security review, S1): its folder (files and history),
+   * its drafts and the app's data about it (`repo/<id>/…`: recent branches, search index, merge notes). `LOCKED` while
+   * a page of this tab has it open or another tab writes it (holds its writer lock); the lock is held while it goes,
+   * so no tab starts writing meanwhile.
+   */
+  async function removeRepository(absPath: string): Promise<void> {
+    const name = repoNameOf(absPath);
+    if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
+    const root = repoRootPath(name);
+    const id = await repoIdOf(root);
+    const inUse = () =>
+      new GitEditError('LOCKED', 'This repository is open. Close it first, also in other tabs.', { retryable: true, details: { path: root } });
+    if ((repos.get(id)?.openers.size ?? 0) > 0) throw inUse();
+    const lock = await requestWriterLock(id, o.locks ? { locks: o.locks } : {}).catch((e: unknown) => {
+      // Without Web Locks no other tab can be writing it (the web app needs them to write at all).
+      if (isGitEditError(e, 'UNSUPPORTED')) return { release: () => {} };
+      throw e;
+    });
+    if (!lock) throw inUse();
+    try {
+      if ((repos.get(id)?.openers.size ?? 0) > 0) throw inUse();
+      const open = repos.get(id);
+      if (open) dropEntry(open);
+      const reposDir = await o.root.getDirectoryHandle(REPOS_DIR).catch(() => null);
+      if (reposDir && !(await removeRepoFolder(reposDir, name)))
+        throw new GitEditError('IO_ERROR', 'The repository could not be removed from this browser. Try again.', { retryable: true, details: { path: root } });
+      for (const d of await o.appData.drafts.list(id).catch(() => [])) await o.appData.drafts.delete(id, d.path).catch(() => {});
+      for (const key of await o.appData.keys(`repo/${id}/`).catch(() => [])) await o.appData.delete(key).catch(() => {});
+    } finally {
+      lock.release();
+    }
+  }
+
   function apiFor(conn: Conn): AppGitHostApi {
     return {
       ...createPingHandler('repo-host'),
@@ -1409,6 +1459,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (entry.local) return 0;
         // Reads only (no writer lock, so a tab that only reads still counts), with the writer's object cache.
         return writerOf(entry).unpushed();
+      },
+      repoLocalOnly: async (absPath) => withRepository(absPath, (entry) => writerOf(entry).localOnly()),
+      repoRemove: async (absPath) => removeRepository(absPath),
+      async repoExportZipAt(absPath, signal) {
+        const copy = await withRepository(absPath, (entry) => exportZip(entry, signal));
+        return transfer(copy, [copy.bytes.buffer]);
       },
       async repoExportZip(repoId, signal) {
         const copy = await exportZip(getRepo(repoId, conn), signal);
