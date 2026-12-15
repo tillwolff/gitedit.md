@@ -61,3 +61,18 @@ export function currentSupportEnv(): SupportEnv {
     createWritable: handle !== undefined && 'createWritable' in handle.prototype,
   };
 }
+
+/**
+ * Whether the browser gives this site file storage (OPFS) at all. Private windows of Safari and Firefox have the API but
+ * refuse it (`getDirectory()` rejects with `SecurityError` or `UnknownError`); the app then shows NoFileStorage instead
+ * of a start page whose repo worker cannot start. Never rejects.
+ */
+export async function hasFileStorage(storage: { getDirectory?: () => Promise<unknown> } | undefined = globalThis.navigator?.storage): Promise<boolean> {
+  try {
+    if (!storage?.getDirectory) return false;
+    await storage.getDirectory();
+    return true;
+  } catch {
+    return false;
+  }
+}

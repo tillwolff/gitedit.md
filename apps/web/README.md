@@ -34,7 +34,14 @@ the shared app's real services.
   full), so the app asks for persistent storage on the first open, and pages show "Only in this browser." while the
   branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
   copy (`repoExportZip`: the repository with its `.git` as a zip, `fflate`; git and the desktop app open it as it is) and
-  Later (hidden until there are more commits).
+  Later (hidden until there are more commits). The page measures the storage (`src/storage-state.ts`:
+  `navigator.storage.estimate()` once it has file storage, every minute while visible and when a repository opens) and warns when it is
+  nearly full (90% of the quota used, or under 500 MB left of 2 GB or more): "Browser storage nearly full." on pages and on the start
+  page (`WebShellService.storage`). In Safari outside a web app the start page says that it clears the site after 7
+  days without a visit (afterwards nothing is left to explain it), and a repository in the list whose files the browser
+  deleted says "No longer in this browser" with Download again. A window that gives the site no file storage at all
+  (private windows of Safari and Firefox: `getDirectory()` rejects) gets NoFileStorage instead of the start page, with
+  the demo, which keeps nothing.
 - **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
@@ -148,7 +155,8 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/reopen.ts` | The tab's open repository in `sessionStorage`: on a reload (only a reload, not a link into the app) the tab opens it again before the app renders, so the app starts on the screen the URL names; one that is gone from this browser is forgotten. |
 | `src/real-services.ts`, `src/lazy-workers.ts`, `src/workers/` | `startRealServices()`: the shared app's real services (`composeRealServices`, shell `web`) over the repo worker and the app's workspace, markdown and checks workers, each with a port to the repo worker, started on their first use (`deferWorkers`: stand-ins that start them at the first call and keep listeners added before); the browser's dialogs, links and clipboard; repository folders shown as their git host (`github.com/acme/platform`). |
 | `src/repo-assets.ts`, `src/sw-assets.ts`, `src/serve-assets.ts` | Repository images and media (FR-MD-08): the URLs the markdown worker writes, the service worker's checks and headers (only media with their type, SVG only as an image, a CSP that runs nothing, `nosniff`), and the page reading the bytes from the repo worker. `sw-assets.ts` repeats the two constants it shares with the page (`sw.js` shares no module with it); a test checks that they match. |
-| `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them) and the pages shown otherwise. |
+| `src/support.ts`, `src/Unsupported.tsx` | Whether this browser runs the app (`checkSupport`: phones and tablets never, the app only with Trusted Types, OPFS and `createWritable()`, the demo without them; `hasFileStorage`: the window gives the site file storage) and the pages shown otherwise. |
+| `src/storage-state.ts` | How full the browser's storage for the site is and whether Safari clears it after 7 days (`watchStorage`, `storageView`), for `WebShellService.storage`. |
 | `src/web-shell.ts` | `AppInfoService.web` (`WebShellService`): the demo banner's actions (they clear the tab's drafts) and "Reload to update". |
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: every load of the demo starts from a fresh copy. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
@@ -211,8 +219,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       `apps/desktop/scripts/third-party.mjs`); About on the web leaves the desktop's sentence about them out until then
 - [x] A download first checks that the browser keeps the files it saves (`checkOpfsKeepsFiles`) and says so when it
       does not (Playwright's WebKit on Windows keeps nothing; possibly private windows) (F58)
-- [ ] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in WebKit's
-      ephemeral contexts): today the repo worker does not start and the start page reports host calls that are missing
+- [x] A clear page when the browser gives the origin no file storage at all (`getDirectory()` fails, as in private
+      windows of Safari and Firefox): NoFileStorage
+- [x] Warn before the storage quota is reached, say that Safari clears unvisited sites, explain a repository the
+      browser deleted (NFR-05)
 - [x] Load KaTeX on first use: it was on the start page through the demo's mock services (F58)
 - [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
 - [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other

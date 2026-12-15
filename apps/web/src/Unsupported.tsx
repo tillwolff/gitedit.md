@@ -120,3 +120,36 @@ export function DemoNotLoaded() {
     </div>
   );
 }
+
+/**
+ * Shown instead of the app when the browser gives this site no file storage (WebNoStorage): private windows of Safari
+ * and Firefox. The demo keeps nothing, so it works there.
+ */
+export function NoFileStorage() {
+  return (
+    <div className="ge-unsupported" data-testid="no-file-storage">
+      <header className="ge-unsupported__header">
+        <Logo size={30} />
+      </header>
+      <main className="ge-unsupported__main">
+        <section aria-labelledby="ge-no-storage-title" className="ge-unsupported__card">
+          <h1 id="ge-no-storage-title" className="ge-unsupported__title">
+            This window can’t keep repositories
+          </h1>
+          <p className="ge-unsupported__lead">
+            GitEdit.md keeps the repositories you open in your browser, and this window gives websites no storage. Private windows do this. Open GitEdit.md in a
+            normal window, or try the demo, which keeps nothing.
+          </p>
+          <div className="ge-unsupported__actions">
+            <a className="ge-unsupported__primary" href="/demo">
+              Try the demo
+            </a>
+            <a className="ge-unsupported__secondary" href={DOWNLOAD_URL} target="_blank" rel="noreferrer">
+              Get the desktop app
+            </a>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
