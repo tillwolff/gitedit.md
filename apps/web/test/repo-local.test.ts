@@ -487,6 +487,8 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     const dir = gitRepo({ 'docs/a.md': '# A\n', 'run.sh': 'echo hi\n' });
     git(dir, ['update-index', '--chmod=+x', 'run.sh']);
     git(dir, ['commit', '-q', '-m', 'executable']);
+    // As git init writes it on macOS and Linux (Git for Windows writes false).
+    git(dir, ['config', 'core.filemode', 'true']);
     const { remote } = await tab({ [ID]: await handleOf(dir) });
     const { repoId } = await remote.openRepository(ROOT);
     await remote.fsWriteFile(repoId, rel('run.sh'), enc('echo changed\n'));
