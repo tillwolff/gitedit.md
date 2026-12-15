@@ -138,8 +138,10 @@ the shared app's real services.
 - **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
-  check:web-reproducible`, in the Tests workflow), so `pnpm verify:web <url>` can rebuild a deployed version and
-  compare every file it serves and the security headers of `/` (nginx.conf's). The build reads its variables by key
+  check:web-reproducible`, in the Tests workflow, with the sandbox origin), so `pnpm verify:web <url>` can rebuild a
+  deployed version and compare every file it serves, the paths browsers open (`/`, `/demo`, `/demo/<name>`, any other:
+  index.html), the security headers (nginx.conf's) and Content-Type of every answer, and the sandbox origin's files and
+  headers the same way (F58 review part 2). The build reads its variables by key
   (`src/env.d.ts`), so no other `VITE_*` variable of the build machine ends up in it, and names a commit only when the
   working tree is clean.
 - Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
@@ -154,7 +156,7 @@ pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite in Chromium, Firefox and WebKit (apps/e2e/webapp.config.ts; GITEDIT_WEBAPP_BROWSERS=chromium for fewer)
 pnpm check:web-reproducible             # builds this commit twice, here and in a second checkout, and compares (clean working tree)
-pnpm verify:web https://app.gitedit.md  # rebuilds the commit a deployed app names in /build.json and compares every file it serves
+pnpm verify:web https://app.gitedit.md  # rebuilds the commit a deployed app names in /build.json and compares every file it and its sandbox origin serve, with their headers
 pnpm vitest run --project web           # unit tests: routes, browser support, the web shell, the service worker's plan and assets, the precache list, nginx.conf, the repo worker and its git
 ```
 

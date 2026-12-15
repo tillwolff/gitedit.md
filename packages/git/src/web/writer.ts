@@ -216,6 +216,8 @@ export interface LocalOnlyWork {
   readonly commits: number;
   readonly branches: number;
   readonly files: number;
+  /** Set-aside changes (stash entries): no remote has them (F58 review part 2). */
+  readonly stashes: number;
 }
 
 interface Ident {
@@ -436,6 +438,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
   /** Removes a worktree file and the folders it leaves empty, as git does. */
   async function removeWorktree(path: RelPath): Promise<void> {
+    // A name not in NFC is never in the working tree here (`requireNfcWrites`): removing it would delete its NFC twin.
+    if (path.normalize('NFC') !== path) return;
     const removed = await fs.promises.unlink(`/${path}`).then(
       () => true,
       (e: { code?: string }) => {
@@ -777,9 +781,15 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
-    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5).
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5); its ref file must be NFC.
     if (!isConfigSafeBranchName(name))
-      throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. A branch name cannot contain '"'.`, { details: { name } });
+      throw new GitEditError(
+        'INVALID_REF',
+        name.includes('"')
+          ? `"${name}" is not a valid branch name. A branch name cannot contain '"'.`
+          : `"${name}" is written in another Unicode form than the browser uses. Type the name again.`,
+        { details: { name } },
+      );
     return `refs/heads/${name}`;
   }
 
@@ -841,10 +851,29 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   const sameFile = (a: TreeFile | undefined, b: TreeFile | undefined) => (a?.oid ?? null) === (b?.oid ?? null) && (a?.mode ?? null) === (b?.mode ?? null);
 
   /**
+   * Refuses, before anything changes, a merge, pull or putting back of set-aside changes that would write a file whose
+   * name is not in NFC (a conflict, or a set-aside new file): the browser's files are named in NFC, so it would
+   * overwrite its NFC twin, another file (F58 security review, part 2; such files are left out of the checkout, S6).
+   */
+  function requireNfcWrites(paths: Iterable<string>, what: string): void {
+    const odd = [...paths].filter((p) => p.normalize('NFC') !== p).sort();
+    if (odd.length > 0)
+      throw new GitEditError(
+        'UNSUPPORTED',
+        `${what[0]!.toUpperCase()}${what.slice(1)} would change ${fileList(odd)}, whose name is written in another Unicode form than the browser uses. Finish it in the desktop app.`,
+        { details: { reason: 'web-nfd-name', paths: odd } },
+      );
+  }
+
+  /**
    * Refuses a merge into uncommitted work as git does, before anything changes: staged changes anywhere ("Your local
    * changes … would be overwritten by merge"), and unstaged edits or new files at the paths the merge writes.
    */
   async function requireCleanFor(r: FullMergeResult, index: readonly IndexEntry[], headTree: string | null, what: string): Promise<void> {
+    requireNfcWrites(
+      r.conflicts.map((c) => c.path),
+      what,
+    );
     const head = await flatTree(store, headTree);
     const staged = stagedFiles(index);
     const blocked = new Set<RelPath>();
@@ -1143,6 +1172,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     if (!bOid || !iOid) throw new GitEditError('INVALID_ARGUMENT', 'This commit is not a stash entry.', { details: { oid } });
     const [bTree, iTreeOid, uTree] = await Promise.all([treeOf(store, bOid), treeOf(store, iOid), uOid ? treeOf(store, uOid) : Promise.resolve(null)]);
     const untrackedFiles = uTree ? await flatTree(store, uTree) : new Map<RelPath, TreeFile>();
+    // Before looking for them: a name in another form than NFC would be read (and written) as its NFC twin.
+    requireNfcWrites(untrackedFiles.keys(), 'putting the set-aside changes back');
     const st = await o.status();
     const existing = [];
     for (const p of untrackedFiles.keys()) if ((await worktreeBytes(p)) !== null) existing.push(p);
@@ -1189,6 +1220,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         restaged.set(c.path, c.b ?? null);
       }
     }
+    requireNfcWrites(
+      r.conflicts.map((c) => c.path),
+      'putting the set-aside changes back',
+    );
     const stats = await writeResultFiles(r);
     for (const [p, f] of untrackedFiles) await writeWorktree(p, await readBlobEnsured(f.oid));
     if (r.conflicts.length > 0) {
@@ -1694,7 +1729,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const files = (await o.status()).filter(
           (e) => e.kind === 'untracked' || e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
         ).length;
-        return { commits: only.size, branches, files };
+        return { commits: only.size, branches, files, stashes: (await readStashes(store)).length };
       }),
 
     merge: (theirs, mo = {}) =>

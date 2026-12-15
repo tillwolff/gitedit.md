@@ -85,6 +85,32 @@ export interface RemoteOptions {
   /** Extra headers: the sign-in's `Authorization` for the host (the web app's repo worker, D-60). */
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
+  /**
+   * Largest answer other than a pack to read (the capabilities, `ls-refs`, the push advertisement and its report), in
+   * bytes; default {@link MAX_ANSWER_BYTES}. Above it `TOO_LARGE` (`details.reason: 'answer-too-large'`).
+   */
+  readonly maxAnswerBytes?: number;
+}
+
+/** The default {@link RemoteOptions.maxAnswerBytes}: far above the refs of any real repository (F58 review part 2, L2). */
+export const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
+
+/**
+ * `body` cut off with `TOO_LARGE` once it is over `o.maxAnswerBytes` (F58 review part 2, L2): a git server cannot fill
+ * the worker's memory with an endless list of refs.
+ */
+export async function* cappedAnswer(o: Pick<RemoteOptions, 'maxAnswerBytes'>, body: AsyncIterable<Uint8Array> | undefined): AsyncIterableIterator<Uint8Array> {
+  if (!body) return;
+  const max = o.maxAnswerBytes ?? MAX_ANSWER_BYTES;
+  let bytes = 0;
+  for await (const chunk of body) {
+    bytes += chunk.length;
+    if (bytes > max)
+      throw new GitEditError('TOO_LARGE', 'The git host sent a larger answer than GitEdit.md reads in the browser.', {
+        details: { reason: 'answer-too-large', maxBytes: max },
+      });
+    yield chunk;
+  }
 }
 
 /** `url` without its trailing slashes (a loop, not a regex: linear on any input). */
@@ -143,7 +169,7 @@ export async function discoverV2(o: RemoteOptions): Promise<V2Capabilities | nul
   });
   if (res.statusCode !== 200) throw httpFailure(res.statusCode, res.statusMessage, url, o.headers);
   let caps: string[] = [];
-  for await (const p of readPkts(res.body)) {
+  for await (const p of readPkts(cappedAnswer(o, res.body))) {
     if (p.kind === 'data') caps.push(text(p));
     else if (p.kind === 'flush') {
       // A `# service=` line may come first, with a flush of its own, before the capabilities (gitprotocol-http).
@@ -198,7 +224,7 @@ export async function lsRefs(o: RemoteOptions & { readonly prefixes?: readonly s
   const prefixes = o.prefixes ?? ['HEAD', 'refs/heads/'];
   const body = await command(o, 'ls-refs', ['symrefs', 'peel', ...prefixes.map((p) => `ref-prefix ${p}`)]);
   const refs: RemoteRef[] = [];
-  for await (const p of readPkts(body)) {
+  for await (const p of readPkts(cappedAnswer(o, body))) {
     if (p.kind !== 'data') break;
     const line = text(p);
     if (line.startsWith('ERR ')) throw new GitEditError('GIT_FAILED', `The git server refused: ${line.slice(4)}`);

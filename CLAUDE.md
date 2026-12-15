@@ -46,7 +46,7 @@ pnpm e2e:web / pnpm e2e:electron
 pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
 pnpm e2e:webapp                  # builds the web app, serves it with nginx's CSP: smoke test (demo, offline, Trusted Types, first load) in Chromium, Firefox and WebKit
 pnpm check:web-reproducible      # the web app's build is the same from a second checkout (clean tree; Linux)
-pnpm verify:web <url>            # rebuilds the commit a deployed web app names in /build.json and compares every file
+pnpm verify:web <url>            # rebuilds the commit a deployed web app names in /build.json and compares every file (and its sandbox's)
 pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website, webapp), several at once; --bail, --only a,b, --serial
 pnpm test:live-ai                # AI checks against real models (GITEDIT_LIVE_ANTHROPIC_API_KEY; skips without); not in test:all
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta

@@ -7,15 +7,20 @@ import type { LocalOnlyWorkView, RecentRepository } from '../services/types';
 import { saveZip } from './UnpushedBanner';
 import './web.css';
 
-/** "3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.": the parts that are not zero. */
+/**
+ * "3 commits on 2 branches, changes to 1 file and 1 set of set-aside changes are not pushed yet. They will be lost.":
+ * the parts that are not zero.
+ */
 export function localOnlyText(work: LocalOnlyWorkView): string | null {
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   const parts: string[] = [];
   if (work.commits > 0) parts.push(`${n(work.commits, 'commit', 'commits')}${work.branches > 1 ? ` on ${n(work.branches, 'branch', 'branches')}` : ''}`);
   if (work.files > 0) parts.push(`changes to ${n(work.files, 'file', 'files')}`);
+  if (work.stashes > 0) parts.push(`${n(work.stashes, 'set', 'sets')} of set-aside changes`);
   if (parts.length === 0) return null;
-  const text = parts.join(' and ');
-  const one = work.commits === 1 && work.files === 0;
+  const text = parts.length === 1 ? parts[0]! : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)!}`;
+  // One thing, not a list: "1 commit is", "1 set of set-aside changes is".
+  const one = parts.length === 1 && (work.commits === 1 || work.stashes === 1);
   return `${text.charAt(0).toUpperCase()}${text.slice(1)} ${one ? 'is' : 'are'} not pushed yet. ${one ? 'It' : 'They'} will be lost.`;
 }
 
@@ -45,7 +50,7 @@ export function WebRemoveRepoDialog({
     repositories.localOnlyWork?.(repo.id).then(
       (w) => live && setWork(w),
       // Not known: no warning can be given, so the removal says so instead.
-      () => live && setWork({ commits: -1, branches: 0, files: 0 }),
+      () => live && setWork({ commits: -1, branches: 0, files: 0, stashes: 0 }),
     );
     return () => {
       live = false;

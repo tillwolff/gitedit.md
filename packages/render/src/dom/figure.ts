@@ -85,7 +85,7 @@ function svgSize(svg: SVGSVGElement | null): { width: number; height: number } {
   return { width: Number(svg.getAttribute('width')) || 0, height: Number(svg.getAttribute('height')) || 0 };
 }
 
-const SHADOW_CSS = ':host{display:block;width:max-content}svg{display:block;max-width:none!important;height:auto}';
+const SHADOW_CSS = ':host{display:block;width:max-content}svg{display:block;max-width:none!important;height:auto}a[data-ge-href]{cursor:pointer}';
 
 /** Puts sanitized SVG markup into a shadow root on `host` and gives the SVG its natural pixel size. */
 function fillCanvas(host: HTMLElement, svgMarkup: string): { width: number; height: number } {

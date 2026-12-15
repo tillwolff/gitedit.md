@@ -151,6 +151,9 @@ describe('describeError (T23)', () => {
     // The causes with guides of their own (`details.reason`), besides each code's guide.
     const reasons: readonly [ErrorCode, string][] = [
       ['TOO_LARGE', 'export'],
+      ['TOO_LARGE', 'pack-too-large'],
+      ['TOO_LARGE', 'push-too-large'],
+      ['TOO_LARGE', 'answer-too-large'],
       ['LOCKED', 'staging-not-recorded'],
       ['GIT_FAILED', 'staging-not-recorded'],
       ['CONFIG_INVALID', 'identity'],

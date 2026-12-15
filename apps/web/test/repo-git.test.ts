@@ -249,7 +249,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     const { remote, root, appData } = await tab({ locks });
     const web = remote as unknown as Required<Pick<AppGitHostApi, 'repoLocalOnly' | 'repoRemove' | 'repoExportZipAt'>>;
     await remote.cloneRepository('a', server.url('acme/platform.git'), '/repos/p');
-    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 0 });
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 0, stashes: 0 });
     const { repoId } = await remote.openRepository('/repos/p');
     await remote.fsWriteFile(repoId, rel('docs/mine.md'), new TextEncoder().encode('# Mine\n'), { ifMtime: null });
     await appData.drafts.put({ repoId, path: rel('docs/new.md'), baseBlobOid: null, text: 'draft', savedAt: 1 });
@@ -258,7 +258,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     // Open in this tab: it stays.
     await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
     await remote.closeRepository(repoId);
-    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 1 });
+    expect(await web.repoLocalOnly('/repos/p')).toEqual({ commits: 0, branches: 0, files: 1, stashes: 0 });
     // Another tab writes it (holds its writer lock): it stays.
     let release!: () => void;
     const otherTab = new Promise<void>((r) => (release = r));
@@ -315,7 +315,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     // The copy ended, the count still runs.
     await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
     countHeld.go();
-    expect(await counting).toEqual({ commits: 0, branches: 0, files: 1 });
+    expect(await counting).toEqual({ commits: 0, branches: 0, files: 1, stashes: 0 });
     root.opts.hooks = undefined;
     // Another tab downloads into its folder: it stays.
     let cloned!: () => void;

@@ -87,6 +87,15 @@ function rel(path: string): RelPath {
   return p === '' || p === '.' ? ('' as RelPath) : toRelPath(p);
 }
 
+/**
+ * {@link rel} for a call that changes something: a name not in NFC is refused (`EINVAL`) instead of being turned into
+ * NFC, where it would write or delete its NFC twin, another file (F58 security review, part 2; S6).
+ */
+function relToChange(path: string): RelPath {
+  if (path.normalize('NFC') !== path) throw nodeError('EINVAL', path);
+  return rel(path);
+}
+
 function toStat(s: FileStat): IsoGitStat {
   const dir = s.kind === 'dir';
   return {
@@ -141,14 +150,14 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
       },
       async writeFile(path, data) {
         try {
-          await fs.writeFile(rel(path), typeof data === 'string' ? utf8.encode(data) : data);
+          await fs.writeFile(relToChange(path), typeof data === 'string' ? utf8.encode(data) : data);
         } catch (e) {
           rethrow(e, path);
         }
       },
       async unlink(path) {
         try {
-          await fs.remove(rel(path));
+          await fs.remove(relToChange(path));
         } catch (e) {
           rethrow(e, path);
         }
@@ -166,7 +175,7 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
       async mkdir(path) {
         let p: RelPath;
         try {
-          p = rel(path);
+          p = relToChange(path);
         } catch (e) {
           return rethrow(e, path);
         }
@@ -184,7 +193,7 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
       },
       async rmdir(path) {
         try {
-          const p = rel(path);
+          const p = relToChange(path);
           if ((await fs.readDir(p)).length > 0) throw nodeError('ENOTEMPTY', path);
           // Empty, so `recursive` removes only the folder (a file system may refuse a folder without it, as Node's rm).
           await fs.remove(p, { recursive: true });
@@ -199,7 +208,7 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
       },
       async symlink(target, path) {
         try {
-          await fs.writeFile(rel(path), utf8.encode(target));
+          await fs.writeFile(relToChange(path), utf8.encode(target));
         } catch (e) {
           rethrow(e, path);
         }

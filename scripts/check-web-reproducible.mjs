@@ -2,7 +2,8 @@
 // `pnpm check:web-reproducible` (F58): builds the web app twice from the same commit, once in this checkout and once in
 // a temporary second checkout in another folder (its own `pnpm install --frozen-lockfile`), and fails when any built
 // file differs. That is what makes `pnpm verify:web` possible: anyone can rebuild a deployed version from its commit and
-// get the same bytes. The Tests workflow runs it on Ubuntu 24.04, where the deploys build.
+// get the same bytes. The sandbox origin (apps/web-sandbox), which `pnpm verify:web` rebuilds too, is built and compared
+// the same way. The Tests workflow runs it on Ubuntu 24.04, where the deploys build.
 //
 // Needs a clean working tree (the second checkout has only what is committed).
 
@@ -31,11 +32,21 @@ async function hashes(dir) {
   return out;
 }
 
-/** Builds apps/web of the checkout at `checkout` into `out`, as a deploy does (no test-only TLS roots). */
+/** The web app origin the sandbox is built for here: any origin builds the same way. */
+const SANDBOX_APP_ORIGINS = 'https://web.example';
+
+/**
+ * Builds apps/web of the checkout at `checkout` into `out/web` and apps/web-sandbox into `out/sandbox`, as a deploy
+ * does (no test-only TLS roots).
+ */
 async function build(checkout, out) {
   // No VITE_ variable of this machine (a deploy sets only its own) and the commit from the checkout.
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITE_') && name !== 'GITEDIT_SOURCE_COMMIT'));
-  await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env, cwd: checkout });
+  await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', join(out, 'web'), '--emptyOutDir'], { env, cwd: checkout });
+  await pnpm(['--filter', '@gitedit/web-sandbox', 'exec', 'node', 'build.mjs', '--out-dir', join(out, 'sandbox')], {
+    env: { ...env, GITEDIT_SANDBOX_APP_ORIGINS: SANDBOX_APP_ORIGINS },
+    cwd: checkout,
+  });
 }
 
 async function main() {
@@ -53,6 +64,11 @@ async function main() {
     // them again; they are checked against their pinned hashes either way.
     const dictionaries = join(root, 'packages', 'spell', 'vendor');
     if (existsSync(dictionaries)) await cp(dictionaries, join(other, 'packages', 'spell', 'vendor'), { recursive: true });
+    // draw.io's pinned webapp for the sandbox likewise (packages/drawio/vendor, checked against its pinned manifest),
+    // without its download cache.
+    const drawio = join(root, 'packages', 'drawio', 'vendor');
+    if (existsSync(drawio))
+      await cp(drawio, join(other, 'packages', 'drawio', 'vendor'), { recursive: true, filter: (src) => relative(drawio, src).split(sep)[0] !== '.cache' });
     await pnpm(['install', '--frozen-lockfile'], { cwd: other });
     await build(other, join(temp, 'second'));
 
