@@ -4,6 +4,7 @@ import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceW
 import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform';
 import { localFoldersSupported } from '@gitedit/platform-web';
 import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
+import { deferWorkers } from './lazy-workers';
 import { LOCAL_FOLDER_LABEL, localFolderAccess, withLocalPermission } from './local-folders';
 import type { RepoWorker } from './repo/client';
 import { localFolderIdOf } from './repo/paths';
@@ -41,33 +42,44 @@ declare const __GITEDIT_GIT_ENGINE__: string;
  * The real services in a browser tab (the web plan's phase 2, D-60): the shared app's `composeRealServices` over the
  * tab's repo worker (`repo/`: OPFS, IndexedDB, git over the relay) as its host, and the web app's workers
  * (`workers/`: workspace, markdown, checks); the workspace and checks workers get a port of their own to the repo
- * worker, so file bytes never cross this thread. Repository images load from `/repo-asset/…` (`repo-assets.ts`).
+ * worker, so file bytes never cross this thread. Those three start when they are first used, which is when a
+ * repository opens: the start page runs only the repo worker (`lazy-workers.ts`, F58). Repository images load from `/repo-asset/…` (`repo-assets.ts`).
  *
  * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`). What the browser
  * has no part in: other native dialogs, the file manager, windows, a git program, updates of an installed app (the
  * service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the
  * page sees account states only.
  */
-export function startRealServices(o: { readonly repo: RepoWorker; readonly web: WebShell; readonly version: string }): RealServicesComposition {
+export function startRealServices(o: {
+  readonly repo: RepoWorker;
+  readonly web: WebShell;
+  readonly version: string;
+  /** Called once the workspace, markdown and checks workers start (the first repository opens). */
+  readonly onWorkersStart?: () => void;
+}): RealServicesComposition {
   const local = localFolderAccess({ share: (folder) => o.repo.shareLocalFolder(folder) });
   const host = withLocalPermission(o.repo.connect(), local.allow);
   const start = (url: string, name: string) => fromWorker(new Worker(trustedWorkerUrl(url), { type: 'module', name }) as unknown as DomPortLike);
-  const workers = {
-    workspace: createRpc<WorkspaceWorkerApi, Record<string, never>, WorkspaceWorkerEvents>(
-      start(workspaceWorkerUrl, 'workspace'),
-      {},
-      { name: 'page->workspace-worker' },
-    ),
-    markdown: createRpc<MarkdownWorkerApi>(start(markdownWorkerUrl, 'markdown'), {}, { name: 'page->markdown-worker' }),
-    checks: createRpc<ChecksWorkerApi, Record<string, never>, ChecksWorkerEvents>(start(checksWorkerUrl, 'checks'), {}, { name: 'page->checks-worker' }),
-  };
-  const attach = async () => {
-    const ws = o.repo.port();
-    const ck = o.repo.port();
-    await Promise.all([workers.workspace.remote.attachHost(transfer(ws, [ws])), workers.checks.remote.attachHost(transfer(ck, [ck]))]);
-  };
-  const ready = attach();
-  ready.catch(() => {});
+  // F58: the workers start on their first use (opening a repository), not with the start page (`lazy-workers.ts`).
+  const deferred = deferWorkers(
+    ['workspace', 'markdown', 'checks'],
+    () => {
+      const workers = {
+        workspace: createRpc<WorkspaceWorkerApi, Record<string, never>, WorkspaceWorkerEvents>(
+          start(workspaceWorkerUrl, 'workspace'),
+          {},
+          { name: 'page->workspace-worker' },
+        ),
+        markdown: createRpc<MarkdownWorkerApi>(start(markdownWorkerUrl, 'markdown'), {}, { name: 'page->markdown-worker' }),
+        checks: createRpc<ChecksWorkerApi, Record<string, never>, ChecksWorkerEvents>(start(checksWorkerUrl, 'checks'), {}, { name: 'page->checks-worker' }),
+      };
+      const ws = o.repo.port();
+      const ck = o.repo.port();
+      const ready = Promise.all([workers.workspace.remote.attachHost(transfer(ws, [ws])), workers.checks.remote.attachHost(transfer(ck, [ck]))]).then(() => {});
+      return { workers, ready };
+    },
+    o.onWorkersStart ? { onStart: o.onWorkersStart } : {},
+  );
   return composeRealServices({
     os: osOf(navigator),
     capabilities: WEB_CAPABILITIES,
@@ -94,8 +106,8 @@ export function startRealServices(o: { readonly repo: RepoWorker; readonly web: 
       },
     },
     host,
-    workers,
-    ready,
+    // No `ready`: the stand-ins' calls wait for the host ports themselves, so the start page's calls start nothing.
+    workers: deferred.workers,
     accounts: o.repo.accounts(),
     // The web app's folders are its own (`/repos/<host>+<owner>+<name>`): rows show the git host instead.
     displayPath: (absPath) => webRepoHost(absPath) ?? (localFolderIdOf(absPath) !== null ? LOCAL_FOLDER_LABEL : absPath),

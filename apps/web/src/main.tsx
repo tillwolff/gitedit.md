@@ -17,13 +17,13 @@
  * Before anything else it checks the browser (`support.ts`): phones and tablets, and browsers without what the app
  * needs, get a page that says what to do instead of the app (WebUnsupported, WebUnsupportedBrowser boards).
  *
- * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`) and `data-services`
- * which services run (`mock` or `real`), for the Playwright suite.
+ * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`), `data-services`
+ * which services run (`mock` or `real`) and `data-workers` whether the workspace, markdown and checks workers have
+ * started (`idle` on the start page, `started` once a repository opens; F58), for the Playwright suite.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, formatLocation } from '@gitedit/app';
-import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
 import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platform-web';
 import { startRealServices } from './real-services';
@@ -35,13 +35,19 @@ import demoRepoUrl from '../.demo/demo-platform.zip?url';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
 import { appSupported, checkSupport, currentSupportEnv } from './support';
-import { PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
+import { DemoNotLoaded, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
 import { createWebShell, pageShellEnv } from './web-shell';
 
 /** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
 declare const __GITEDIT_APP_VERSION__: string;
 /** The commit this build was made from, or `null` (`vite.config.ts` `define`, F58). */
 declare const __GITEDIT_SOURCE_COMMIT__: string | null;
+
+/**
+ * Where the demo lands: the sample repository's deploy guide (the real demo repository and the mock keep their docs in
+ * `docs/`). Not read from the mock, which loads only when the demo runs on it (F58).
+ */
+const DEMO_LANDING = 'docs/guides/deploy.md';
 
 const route = routeOf(location.pathname);
 document.documentElement.dataset['route'] = route.kind;
@@ -56,7 +62,7 @@ function startApp(): void {
   // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
   // (`/demo#/page?path=…`) keeps its own place.
   if (route.kind === 'demo' && location.hash.length <= 1) {
-    const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
+    const landing = formatLocation({ route: { screen: 'page', path: DEMO_LANDING } });
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
@@ -76,24 +82,13 @@ function startApp(): void {
   }
 
   if (route.kind === 'demo') {
-    const services = createMockServices({
-      latencyMs: 0,
-      startWithRepository: true,
-      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-      draftStorage: tabStorage(),
-      web,
-    });
-    diag['services'] = 'mock';
-    root.render(
-      <StrictMode>
-        <App services={services} />
-      </StrictMode>,
-    );
+    startMockDemo(web);
     return;
   }
 
   const repo = startRepoWorker();
-  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
+  diag['workers'] = 'idle';
+  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__, onWorkersStart: () => (diag['workers'] = 'started') });
   diag['services'] = 'real';
   repo
     .connect()
@@ -133,13 +128,8 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
   const mock = (err: unknown) => {
     console.warn('[demo] the sample repository could not be opened; the demo runs on sample data instead', err);
     repo.terminate();
-    diag['services'] = 'mock';
     diag['repoWorker'] = 'failed';
-    root.render(
-      <StrictMode>
-        <App services={createMockServices({ latencyMs: 0, startWithRepository: true, draftStorage: tabStorage(), web })} />
-      </StrictMode>,
-    );
+    startMockDemo(web);
   };
   // The worker answers once the repository is unpacked, or with the reason it could not be.
   repo
@@ -167,6 +157,35 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
         });
     })
     .catch(mock);
+}
+
+/**
+ * The demo on the mock services (browsers that cannot run the app, or a sample repository that did not open). The mock
+ * (sample data, Shiki, `@gitedit/render` with KaTeX) loads only here, so the start page never downloads it (F58).
+ */
+function startMockDemo(web: ReturnType<typeof createWebShell>): void {
+  const diag = document.documentElement.dataset;
+  void import('@gitedit/app/services/mock').then(
+    ({ createMockServices }) => {
+      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
+      const services = createMockServices({ latencyMs: 0, startWithRepository: true, draftStorage: tabStorage(), web });
+      diag['services'] = 'mock';
+      root.render(
+        <StrictMode>
+          <App services={services} />
+        </StrictMode>,
+      );
+    },
+    () => {
+      // The demo's code did not load (offline before the service worker had it, or a deploy replaced it).
+      diag['services'] = 'failed';
+      root.render(
+        <StrictMode>
+          <DemoNotLoaded />
+        </StrictMode>,
+      );
+    },
+  );
 }
 
 /**
