@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@gitedit/app": "workspace:*",
+    "@gitedit/drawio": "workspace:*",
     "@gitedit/git": "workspace:*",
     "@gitedit/platform": "workspace:*",
     "@gitedit/platform-web": "workspace:*",

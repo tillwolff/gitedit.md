@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sourceCommit } from '../vite.config';
+import { NOTICES_PATH } from '../third-party';
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -35,5 +36,11 @@ describe('sourceCommit (the commit /build.json and About name, F58)', () => {
     const outside = mkdtempSync(join(tmpdir(), 'gitedit-no-repo-'));
     dirs.push(outside);
     expect(sourceCommit({}, outside)).toBeNull();
+  });
+});
+
+describe('the third-party notices (F58)', () => {
+  it('are written where Help / About links them (WEB_NOTICES_PATH of packages/app/src/dialogs/repo/AboutDialog.tsx)', () => {
+    expect(NOTICES_PATH).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
   });
 });

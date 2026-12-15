@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
-import { DEFAULT_RELAY_URL, nginxSecurityHeaders } from './lib/web-deploy.mjs';
+import { DEFAULT_RELAY_URL, nginxSecurityHeaders, sandboxFrameSource } from './lib/web-deploy.mjs';
 
 const USAGE = 'pnpm verify:web <url of the web app> [--keep]';
 const step = stepper('verify:web');
@@ -58,9 +58,12 @@ async function main() {
   if (info?.app !== 'GitEdit.md' || !/^[0-9a-f]{40}$/.test(info.commit ?? '')) fail(`${origin}/build.json names no commit: ${JSON.stringify(info)}`);
   // Printed as JSON: the values come from the server.
   console.log(
-    `[verify:web] GitEdit.md ${JSON.stringify(info.version)}, commit ${info.commit}, relay ${JSON.stringify(info.relayUrl)}, channel ${JSON.stringify(info.channel)}`,
+    `[verify:web] GitEdit.md ${JSON.stringify(info.version)}, commit ${info.commit}, relay ${JSON.stringify(info.relayUrl)}, channel ${JSON.stringify(info.channel)}, sandbox ${JSON.stringify(info.sandboxOrigin ?? null)}`,
   );
-  for (const name of ['relayUrl', 'channel']) if (info[name] !== null && typeof info[name] !== 'string') fail(`${origin}/build.json: ${name} is not a string.`);
+  // A build from before the sandbox origin has no `sandboxOrigin`: as `null`.
+  info.sandboxOrigin ??= null;
+  for (const name of ['relayUrl', 'channel', 'sandboxOrigin'])
+    if (info[name] !== null && typeof info[name] !== 'string') fail(`${origin}/build.json: ${name} is not a string.`);
 
   const state = await gitState();
   if (state.commit !== info.commit || state.dirty)
@@ -77,6 +80,7 @@ async function main() {
     env.GITEDIT_SOURCE_COMMIT = info.commit;
     if (info.relayUrl !== null) env.VITE_RELAY_URL = info.relayUrl;
     if (info.channel !== null) env.VITE_CHANNEL = info.channel;
+    if (info.sandboxOrigin !== null) env.VITE_SANDBOX_ORIGIN = info.sandboxOrigin;
     await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env });
 
     const files = await filesBelow(out);
@@ -92,7 +96,10 @@ async function main() {
     ).filter((d) => d !== null);
     // The security headers too: the same files under a weaker CSP would not be the same app.
     const relayOrigin = new URL(info.relayUrl || DEFAULT_RELAY_URL).origin;
-    const expected = nginxSecurityHeaders(await readFile(join(root, 'apps', 'web', 'nginx.conf'), 'utf8'), { RELAY_ORIGIN: relayOrigin });
+    const expected = nginxSecurityHeaders(await readFile(join(root, 'apps', 'web', 'nginx.conf'), 'utf8'), {
+      RELAY_ORIGIN: relayOrigin,
+      SANDBOX_ORIGIN: sandboxFrameSource(info.sandboxOrigin),
+    });
     const page = await fetch(`${origin}/`, { cache: 'no-store' });
     await page.body?.cancel();
     for (const [name, value] of expected)

@@ -114,6 +114,7 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   the browser then stops before it writes the index or a ref, but files a branch switch already wrote stay written.
 - isomorphic-git leaves an empty `[branch "x"]` header in the config when it deletes a branch's settings; git reads it
   as nothing.
-- Still not in the browser for local folders: fetch, pull and push, staging files a filter changes (Git LFS,
+- Still not in the browser for local folders: merging branches, resolving conflicts and stashes (F57's web merges,
+  not checked against desktop git there yet: `UNSUPPORTED`, reason `local-folder-merge`), fetch, pull and push, staging files a filter changes (Git LFS,
   git-crypt), writing an index of version 4 or a sparse checkout. Staging writes index entries without the
   assume-unchanged and skip-worktree flags of the entries it replaces (git keeps them).

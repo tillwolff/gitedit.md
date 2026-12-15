@@ -112,22 +112,26 @@ export function UnpushedBanner() {
 /** "Download a copy": the zip the repo worker makes, saved through the browser's download. */
 async function downloadCopy(services: AppServices): Promise<void> {
   try {
-    const { fileName, bytes } = await services.git.exportCopy!();
-    const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
-    try {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.rel = 'noopener';
-      document.body.append(a);
-      a.click();
-      a.remove();
-    } finally {
-      // The download has its own copy once it started.
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    }
+    saveZip(await services.git.exportCopy!());
   } catch (err) {
     const g = describeError(err);
     branchToasts.show({ title: g.title, description: g.message, tone: 'error' });
+  }
+}
+
+/** Saves a zip the repo worker made through the browser's download ("Download a copy"). */
+export function saveZip({ fileName, bytes }: { readonly fileName: string; readonly bytes: Uint8Array }): void {
+  const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'application/zip' }));
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.rel = 'noopener';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  } finally {
+    // The download has its own copy once it started.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 }

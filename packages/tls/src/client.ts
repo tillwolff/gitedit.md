@@ -68,6 +68,8 @@ export interface RelayHttp {
 }
 
 const MAX_REDIRECTS = 5;
+/** The most of an error answer's body the git client reads (git hosts send a line or a small page). */
+const ERROR_BODY_LIMIT = 1024 * 1024;
 
 export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
   const allowed = options.allowedHosts === undefined ? undefined : new Set(options.allowedHosts.map((h) => h.toLowerCase()));
@@ -77,7 +79,8 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
     try {
       url = new URL(raw);
     } catch {
-      throw new GitEditError('INVALID_ARGUMENT', `Not a URL: ${raw}`);
+      // Not the address itself: it may hold credentials.
+      throw new GitEditError('INVALID_ARGUMENT', 'Not a URL.');
     }
     if (url.protocol !== 'https:')
       throw new GitEditError('UNSUPPORTED', 'GitEdit.md on the web connects to git hosts over HTTPS only.', { details: { url: url.origin } });
@@ -116,7 +119,13 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
       ) {
         await drain(response.body);
         if (redirects >= MAX_REDIRECTS) throw new GitEditError('NETWORK', 'Too many redirects.', { retryable: false });
-        const next = checkUrl(new URL(location, url).toString());
+        let target: string;
+        try {
+          target = new URL(location, url).toString();
+        } catch {
+          throw new GitEditError('NETWORK', 'The git host sent an invalid redirect.', { retryable: false, details: { reason: 'http-parse' } });
+        }
+        const next = checkUrl(target);
         // Credentials never follow a redirect to another origin (the token is for the git host that asked for it).
         if (next.origin !== url.origin) requestHeaders = withoutCredentials(requestHeaders);
         url = next;
@@ -151,13 +160,22 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
         const body = req.body === undefined ? undefined : await readAll(req.body);
         const signal = req.signal instanceof AbortSignal ? req.signal : undefined;
         const response = await request({ url: req.url, method: req.method, headers: req.headers, body, signal });
+        // An error answer is read here, so its connection closes even when the caller throws without reading it (F58
+        // review: an unread body kept the connection, and a relay slot, open).
+        const ok = response.status >= 200 && response.status < 300;
+        const errorBody = ok ? undefined : await readUpTo(response.body, ERROR_BODY_LIMIT);
         return {
           url: response.url,
           method: req.method,
           statusCode: response.status,
           statusMessage: response.statusText,
           headers: { ...response.headers },
-          body: response.body,
+          body:
+            errorBody === undefined
+              ? response.body
+              : (async function* () {
+                  yield errorBody;
+                })(),
         };
       },
     },
@@ -175,4 +193,26 @@ async function drain(body: AsyncIterable<Uint8Array>): Promise<void> {
   for await (const _ of body) {
     // discard
   }
+}
+
+/**
+ * The first `limit` bytes of `body`, or what arrived before it failed; stops reading there (which closes a
+ * {@link sendRequest} body's connection).
+ */
+async function readUpTo(body: AsyncIterable<Uint8Array>, limit: number): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  try {
+    for await (const part of body) {
+      const take = part.subarray(0, limit - length);
+      parts.push(take);
+      length += take.length;
+      if (length >= limit) break;
+    }
+  } catch (error) {
+    // A body cut off is still an answer with a status (a 401 must still ask for a sign-in): keep what arrived. The
+    // loop's exit closed the connection. A cancellation stays one.
+    if (error instanceof GitEditError && error.code === 'CANCELLED') throw error;
+  }
+  return readAll(parts);
 }

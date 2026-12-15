@@ -43,6 +43,11 @@ export interface RelayConnectOptions {
 }
 
 const SEND_HIGH_WATER = 256 * 1024;
+/**
+ * The largest WebSocket frame sent to the relay (F58 review): the relay refuses frames over its `maxPayload` (256 KiB),
+ * so a large request body (a push) goes out in frames of this size.
+ */
+export const MAX_FRAME = 64 * 1024;
 
 function relayError(code: RelayErrorCode | 'closed' | 'unreachable'): GitEditError {
   const messages: Record<RelayErrorCode | 'closed' | 'unreachable', string> = {
@@ -87,12 +92,14 @@ export function connectRelay(options: RelayConnectOptions): Promise<ByteTranspor
       onData: undefined,
       onClose: undefined,
       async send(bytes) {
-        if (state !== 'open') throw relayError('closed');
-        ws.send(bytes);
-        while (ws.bufferedAmount > SEND_HIGH_WATER) {
-          if (isClosed()) return;
-          await new Promise<void>((r) => setTimeout(r, 10));
-        }
+        let at = 0;
+        do {
+          if (state !== 'open') throw relayError('closed');
+          const to = Math.min(bytes.length, at + MAX_FRAME);
+          ws.send(at === 0 && to === bytes.length ? bytes : bytes.subarray(at, to));
+          at = to;
+          while (ws.bufferedAmount > SEND_HIGH_WATER && !isClosed()) await new Promise<void>((r) => setTimeout(r, 10));
+        } while (at < bytes.length);
       },
       ack(bytes) {
         if (state === 'open' && bytes > 0) sendText({ type: 'ack', bytes });

@@ -238,7 +238,8 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nRun the pipeline.\n');
     expect(await remote.gitPush(repoId, 'pub', { branch: 'docs/try', setUpstream: true })).toMatchObject({ outcome: 'created' });
     expect(git(bare, ['log', '-1', '--format=%s', 'docs/try'])).toBe('Try');
-    await expect(remote.gitStashPush(repoId, 'x')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    // Nothing to set aside (F57).
+    expect(await remote.gitStashPush(repoId, 'x')).toBeNull();
   });
 
   it('a page written while a pull runs lands after it, so the pull never overwrites it (review)', async () => {
@@ -403,5 +404,80 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nMine.\n');
     // The remote's commit is known now: Sync can say the branch is behind.
     expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ ahead: 1, behind: 1 });
+  });
+
+  it('merges a branch as the Merge screen does: set aside, preview, conflicts, resolve, finish, put back (F57)', async () => {
+    const origin = newOrigin();
+    const { remote, changes } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const deploy = rel('docs/guides/deploy.md');
+    const commitPage = async (text: string, message: string) => {
+      await remote.fsWriteFile(repoId, deploy, enc(text));
+      await remote.gitStage(repoId, [deploy]);
+      return remote.gitCommit(repoId, `c-${message}`, { message });
+    };
+    await remote.gitCreateBranch(repoId, 'feature');
+    await remote.gitCheckout(repoId, 'co-1', 'feature', { localChanges: 'fail' });
+    await commitPage('# Deploy\n\nRun the pipeline twice.\n', 'Feature');
+    await remote.gitCheckout(repoId, 'co-2', 'main', { localChanges: 'fail' });
+    const mine = await commitPage('# Deploy\n\nRun the pipeline once.\n', 'Main');
+    // Work in progress elsewhere, set aside first (FR-GIT-04).
+    await remote.fsWriteFile(repoId, rel('docs/guides/setup.md'), enc('# Setup\n\nWork in progress.\n'));
+    await remote.fsWriteFile(repoId, rel('docs/guides/draft.md'), enc('# Draft\n'));
+
+    const preview = await remote.gitMergeTree(repoId, 'main', 'feature');
+    expect(preview).toMatchObject({ clean: false, incomingCommits: 1, conflicts: [{ path: deploy, kind: 'both-modified', hunks: 1 }] });
+    const stash = await remote.gitStashPush(repoId, 'merge feature into main', { includeUntracked: true });
+    expect(stash).toMatchObject({ gitEdit: true, branch: 'main' });
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    expect(await remote.gitStashes(repoId)).toMatchObject([{ oid: stash!.oid }]);
+
+    const started = await remote.gitMerge(repoId, 'merge-1', 'feature', { message: 'Merge branch feature into main' });
+    expect(started).toMatchObject({ outcome: 'conflicts', head: mine.oid, conflicts: [{ path: deploy, kind: 'both-modified', theirsLabel: 'feature' }] });
+    expect((await remote.gitSnapshot(repoId)).operation).toMatchObject({ kind: 'merge', oursLabel: 'main', theirsLabel: 'feature', startedByGitEdit: true });
+    expect(changes.some((c) => c.change.kinds.includes('operation'))).toBe(true);
+    expect(dec(await remote.fsReadFile(repoId, deploy))).toBe(
+      '# Deploy\n\n<<<<<<< HEAD\nRun the pipeline once.\n=======\nRun the pipeline twice.\n>>>>>>> feature\n',
+    );
+    expect((await remote.gitStatus(repoId)).map((e) => [e.path, e.kind])).toEqual([[deploy, 'unmerged']]);
+    // Assets of both sides are readable by revision while the merge runs.
+    expect(await remote.gitResolve(repoId, 'MERGE_HEAD')).toBe(await remote.gitResolve(repoId, 'feature'));
+
+    await remote.gitResolve3(repoId, deploy, { content: enc('# Deploy\n\nRun the pipeline once, then twice.\n') });
+    expect(await remote.gitConflicts(repoId)).toEqual([]);
+    const done = await remote.gitContinueOperation(repoId, 'finish', { message: 'Merge branch feature into main' });
+    expect(done).toMatchObject({ branch: 'main' });
+    expect((await remote.gitSnapshot(repoId)).operation).toBeNull();
+    expect((await remote.gitLog(repoId, { rev: 'HEAD', limit: 1 })).items[0]!.parents).toEqual([mine.oid, await remote.gitResolve(repoId, 'feature')]);
+
+    await remote.gitStashApply(repoId, stash!.oid);
+    await remote.gitStashDrop(repoId, stash!.oid);
+    expect(await remote.gitStashes(repoId)).toEqual([]);
+    expect((await remote.gitStatus(repoId)).map((e) => [e.path, e.kind])).toEqual([
+      [rel('docs/guides/setup.md'), 'tracked'],
+      [rel('docs/guides/draft.md'), 'untracked'],
+    ]);
+  });
+
+  it('a pull that merges stops at its conflicts, and the merge can be cancelled (F57)', async () => {
+    const origin = newOrigin();
+    const { remote } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    const other = otherClone();
+    writeFileSync(join(other, 'docs', 'guides', 'deploy.md'), '# Deploy\n\nTheirs.\n');
+    git(other, ['commit', '-qam', 'Theirs']);
+    git(other, ['push', '-q']);
+    await remote.fsWriteFile(repoId, rel('docs/guides/deploy.md'), enc('# Deploy\n\nMine.\n'));
+    await remote.gitStage(repoId, [rel('docs/guides/deploy.md')]);
+    const mine = await remote.gitCommit(repoId, 'm', { message: 'Mine' });
+    const r = await remote.gitPull(repoId, 'pull', { strategy: 'merge' });
+    expect(r).toMatchObject({ outcome: 'conflicts', head: mine.oid });
+    expect((await remote.gitSnapshot(repoId)).operation).toMatchObject({ kind: 'merge', theirsLabel: 'origin/main' });
+    await remote.gitAbortOperation(repoId);
+    expect((await remote.gitSnapshot(repoId)).operation).toBeNull();
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nMine.\n');
   });
 });

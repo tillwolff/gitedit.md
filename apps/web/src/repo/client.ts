@@ -6,7 +6,7 @@ import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
 import { GitEditError } from '@gitedit/platform';
 import type { WebAccountsApi, WebAccountsEvents } from './accounts';
 import { localFolderSender, type SharedLocalFolder } from './local-share';
-import { ACCOUNTS_CONNECT, REPO_CONNECT, type AccountsConnectMessage, type RepoConnectMessage } from './protocol';
+import { ACCOUNTS_CONNECT, REPO_CONNECT, REPO_SESSION, type AccountsConnectMessage, type RepoConnectMessage, type RepoSessionMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
 
 /**
@@ -29,9 +29,14 @@ export interface RepoWorker {
   terminate(): void;
 }
 
-/** `name`: the worker's name, `repo` for the app; the demo's carries its settings (`demoWorkerName`, `./demo.ts`). */
-export function startRepoWorker(o: { readonly name?: string } = {}): RepoWorker {
+/**
+ * `name`: the worker's name, `repo` for the app; the demo's carries its settings (`demoWorkerName`, `./demo.ts`).
+ * `continuing`: whether this tab continues the browser session (`browser-session.ts`); the worker's first message.
+ */
+export function startRepoWorker(o: { readonly name?: string; readonly continuing?: boolean } = {}): RepoWorker {
   const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: o.name ?? 'repo' });
+  const session: RepoSessionMessage = { type: REPO_SESSION, continuing: o.continuing ?? true };
+  worker.postMessage(session);
   const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
   const folders = localFolderSender(worker);
   // The script failed to load or threw at the top level: calls in flight fail instead of waiting for ever.

@@ -8,32 +8,62 @@ import type { LockManagerLike } from './locks';
  */
 export { MemDir, type MemHooks, type MemOptions } from './memory';
 
-/** Web Locks for one origin: exclusive locks, queued in order, `ifAvailable` answers `null` when taken. */
+/**
+ * Web Locks for one origin: exclusive and shared locks, queued in order (a request waits behind earlier ones, as in
+ * browsers), `ifAvailable` answers `null` when the lock cannot be granted at once.
+ */
 export function memoryLocks(): LockManagerLike {
-  const queues = new Map<string, (() => void)[]>();
-  const held = new Set<string>();
+  interface Waiter {
+    readonly shared: boolean;
+    readonly grant: () => void;
+  }
+  const states = new Map<string, { exclusive: boolean; shared: number; queue: Waiter[] }>();
+  const state = (name: string) => {
+    let st = states.get(name);
+    if (!st) states.set(name, (st = { exclusive: false, shared: 0, queue: [] }));
+    return st;
+  };
+  const grantable = (st: { exclusive: boolean; shared: number; queue: Waiter[] }, shared: boolean) =>
+    st.queue.length === 0 && !st.exclusive && (shared || st.shared === 0);
+  const take = (st: { exclusive: boolean; shared: number }, shared: boolean) => {
+    if (shared) st.shared++;
+    else st.exclusive = true;
+  };
+  /** Hands the lock to the next in line: one exclusive request, or every shared one at the head of the queue. */
+  const pump = (st: { exclusive: boolean; shared: number; queue: Waiter[] }) => {
+    while (st.queue.length > 0 && !st.exclusive) {
+      const head = st.queue[0]!;
+      if (!head.shared && st.shared > 0) return;
+      st.queue.shift();
+      take(st, head.shared);
+      head.grant();
+      if (!head.shared) return;
+    }
+  };
   return {
     async request(name, options, callback) {
-      if (held.has(name)) {
+      const st = state(name);
+      const shared = options.mode === 'shared';
+      if (grantable(st, shared)) take(st, shared);
+      else {
         if (options.ifAvailable) return callback(null);
         await new Promise<void>((resolve, reject) => {
-          const q = queues.get(name) ?? [];
-          q.push(resolve);
-          queues.set(name, q);
+          const waiter: Waiter = { shared, grant: resolve };
+          st.queue.push(waiter);
           options.signal?.addEventListener('abort', () => {
-            q.splice(q.indexOf(resolve), 1);
+            const i = st.queue.indexOf(waiter);
+            if (i < 0) return;
+            st.queue.splice(i, 1);
             reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
           });
         });
       }
-      held.add(name);
       try {
-        return await callback({ name });
+        return await callback({ name, mode: shared ? 'shared' : 'exclusive' });
       } finally {
-        // Hand the lock straight to the next in line, so an `ifAvailable` request in between does not get it too.
-        const next = queues.get(name)?.shift();
-        if (next) next();
-        else held.delete(name);
+        if (shared) st.shared--;
+        else st.exclusive = false;
+        pump(st);
       }
     },
   };

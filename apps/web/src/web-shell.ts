@@ -1,5 +1,5 @@
-import { ValueStore } from '@gitedit/platform';
-import type { WebShellService } from '@gitedit/app/services';
+import { ValueStore, type Observable } from '@gitedit/platform';
+import type { WebShellService, WebStorageView } from '@gitedit/app/services';
 import type { UpdateListener } from './register-sw';
 
 /** What the web shell needs from the page; tests pass fakes. */
@@ -26,13 +26,22 @@ export interface WebShell extends WebShellService {
 export const SKIP_WAITING = { type: 'skip-waiting' } as const;
 
 /**
- * The web shell's part of the app's services (`AppInfoService.web`): the demo banner's actions (WebEditorDemo board)
- * and "Reload to update" (WebEditorUpdate board).
+ * The web shell's part of the app's services (`AppInfoService.web`): the demo banner's actions (WebEditorDemo board),
+ * "Reload to update" (WebEditorUpdate board) and how full the browser's storage is (`storage`).
  *
  * "Reload to update" asks the waiting service worker to take over (`SKIP_WAITING`); `register-sw.ts` reloads this tab
  * once it controls the page. With no waiting worker (another tab already switched, `updates.replaced`) it just reloads.
  */
-export function createWebShell(demo: boolean, env: WebShellEnv, o: { readonly sourceCommit?: string | null; readonly localFolders?: boolean } = {}): WebShell {
+export function createWebShell(
+  demo: boolean,
+  env: WebShellEnv,
+  o: {
+    readonly sourceCommit?: string | null;
+    readonly localFolders?: boolean;
+    /** The browser's storage for this site (`storage-state.ts`); never in the demo, which stores nothing. */
+    readonly storage?: Observable<WebStorageView | null>;
+  } = {},
+): WebShell {
   const updateReady = new ValueStore(false);
   let waiting: ServiceWorkerLike | null = null;
   let replaced = false;
@@ -41,6 +50,7 @@ export function createWebShell(demo: boolean, env: WebShellEnv, o: { readonly so
     demo,
     ...(o.sourceCommit ? { sourceCommit: o.sourceCommit } : {}),
     localFolders: !demo && o.localFolders === true,
+    ...(!demo && o.storage ? { storage: o.storage } : {}),
     updateReady,
     startOverDemo() {
       env.session?.clear();

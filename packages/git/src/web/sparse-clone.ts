@@ -22,6 +22,7 @@
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
+import { isConfigSafeBranchName } from '../cli/refname';
 import type { IsoGitFs } from './fs';
 import { writeIndexFile, type IndexEntryToWrite } from './index-file';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
@@ -179,6 +180,11 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new GitEditError('CANCELLED', 'The download was stopped.');
 }
 
+/** The error for a main branch whose name cannot go into the config or the refs (S5). */
+function unusableMainBranch(name: string): GitEditError {
+  return new GitEditError('INVALID_REF', 'The repository’s main branch has a name the browser cannot use.', { details: { name } });
+}
+
 /**
  * Clones `url` into the empty repository folder behind `fs` as a sparse partial clone (see the module comment). On
  * failure or cancellation the folder holds a partial repository: the caller removes it.
@@ -215,6 +221,14 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
   } else {
     // No filter on this server: isomorphic-git's fetch (protocol version 1) of the whole branch, under the same limit.
     mode = 'full';
+    // The server's main branch is checked before isomorphic-git writes it as a ref file (S5): on a file system that
+    // refuses a `"` in a name (Windows), the write failed before the check below could refuse it.
+    if (!o.branch) {
+      const info = await iso.getRemoteInfo({ http: o.http, url: o.url, ...(o.headers ? { headers: { ...o.headers } } : {}) });
+      const target = typeof info.HEAD === 'string' && info.HEAD.startsWith('refs/heads/') ? info.HEAD.slice('refs/heads/'.length) : null;
+      if (target !== null && !isConfigSafeBranchName(target)) throw unusableMainBranch(target);
+      throwIfAborted(o.signal);
+    }
     report({ phase: 'history', bytes: 0 });
     const capped = cappedHttp(o, maxBytes, (bytes) => report({ phase: 'history', bytes }));
     await iso.addRemote({ fs: o.fs, dir: DIR, gitdir: GITDIR, remote: 'origin', url: o.url, force: true });
@@ -236,6 +250,8 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     branch = o.branch ?? (fetched.defaultBranch ?? 'refs/heads/main').replace(/^refs\/heads\//, '');
   }
   throwIfAborted(o.signal);
+  // The server names the branch: it goes into the config and the refs only when it is a valid name (S5).
+  if (!isConfigSafeBranchName(branch)) throw unusableMainBranch(branch);
   await writeConfig(o, branch, mode === 'filter');
   await writeRefs(o, branch, head);
 

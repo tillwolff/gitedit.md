@@ -5,7 +5,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "env": ["GITEDIT_LIBAVOID"],
+      "env": ["GITEDIT_LIBAVOID", "GITEDIT_SANDBOX_APP_ORIGINS"],
       "outputs": ["dist/**", "release/**"]
     },
     "typecheck": {

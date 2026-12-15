@@ -223,6 +223,7 @@ export async function startRelay(gitPort: number, overrides: Partial<RelayOption
   const relay = createRelay({
     allowedHosts: hosts,
     privateHosts: hosts,
+    allowLoopback: true,
     allowedPorts: [gitPort],
     allowedOrigins: [TEST_ORIGIN],
     allowMissingOrigin: true,
@@ -236,4 +237,56 @@ export async function startRelay(gitPort: number, overrides: Partial<RelayOption
 
 export function tempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), `gitedit-${prefix}-`));
+}
+
+export interface ClientHelloParts {
+  /** Host names in one server_name extension. */
+  readonly names: readonly string[];
+  /** Send the server_name extension twice. */
+  readonly serverNameTwice?: boolean;
+  /** Leave the server_name extension out. */
+  readonly noServerName?: boolean;
+  /** More extensions: type and data. */
+  readonly extra?: readonly (readonly [number, Uint8Array])[];
+}
+
+/** A minimal TLS 1.3-shaped ClientHello record (only its framing matters to the relay's check). */
+export function clientHello(parts: ClientHelloParts): Uint8Array {
+  const u16 = (n: number) => [(n >> 8) & 255, n & 255];
+  const ext = (type: number, data: readonly number[]) => [...u16(type), ...u16(data.length), ...data];
+  const list = parts.names.flatMap((name) => {
+    const bytes = Array.from(new TextEncoder().encode(name));
+    return [0, ...u16(bytes.length), ...bytes];
+  });
+  const sni = ext(0, [...u16(list.length), ...list]);
+  const extensions = [
+    ...(parts.noServerName === true ? [] : sni),
+    ...(parts.serverNameTwice === true ? sni : []),
+    ...(parts.extra ?? []).flatMap(([type, data]) => ext(type, Array.from(data))),
+  ];
+  const body = [
+    3,
+    3,
+    ...Array.from({ length: 32 }, (_, i) => i),
+    0, // session id
+    ...u16(2),
+    0x13,
+    0x01, // TLS_AES_128_GCM_SHA256
+    1,
+    0, // compression: null
+    ...u16(extensions.length),
+    ...extensions,
+  ];
+  const handshake = [1, (body.length >> 16) & 255, (body.length >> 8) & 255, body.length & 255, ...body];
+  return Uint8Array.from([0x16, 3, 1, ...u16(handshake.length), ...handshake]);
+}
+
+/** SHA-256 of "HelloRetryRequest", the random of a TLS 1.3 HelloRetryRequest. */
+const HRR_RANDOM = 'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c'.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [];
+
+/** A server's first TLS record: a ServerHello, or a HelloRetryRequest with `retry` (only its framing matters). */
+export function serverHello(retry: boolean): Uint8Array {
+  const body = [3, 3, ...(retry ? HRR_RANDOM : Array.from({ length: 32 }, () => 7)), 0, 0x13, 0x01, 0, 0, 0];
+  const handshake = [2, 0, 0, body.length, ...body];
+  return Uint8Array.from([0x16, 3, 3, 0, handshake.length, ...handshake]);
 }

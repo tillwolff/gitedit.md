@@ -6,7 +6,7 @@
 import * as nodePath from 'node:path';
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as iso from 'isomorphic-git';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
 import { createWebRepoReader } from '../src/web/reader';
@@ -15,12 +15,18 @@ import { webStatus } from '../src/web/status';
 import { appendSignoff, cleanupMessage, createWebRepoWriter, lineStat, type WebRepoWriter } from '../src/web/writer';
 import { mergeText } from '../src/web/merge';
 import { createHttpBackend, type HttpBackend } from './helpers/http-backend';
-import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, openRepo, tempDir, writeFiles } from './helpers/node';
+import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, openRepo, packRef, tempDir, writeFiles } from './helpers/node';
 
 beforeAll(() => {
   isolatedGitEnv();
+  // Commits made with the git CLI here (the served repository, other people's pushes) get a fixed date before T0, so
+  // the web writer's commits (T0 onwards) are never older than their parents. With the real clock they were once it
+  // passed T0, and git's fast-forward check (`in_merge_bases`, which walks by commit date) then refused the push.
+  vi.stubEnv('GIT_AUTHOR_DATE', '2026-12-14T09:00:00Z');
+  vi.stubEnv('GIT_COMMITTER_DATE', '2026-12-14T09:00:00Z');
 });
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await cleanupTempDirs();
 });
 
@@ -304,6 +310,14 @@ describe('push', () => {
     await expect(s.writer.createBranch('docs/fix')).rejects.toMatchObject({ code: 'BRANCH_EXISTS' });
     await expect(s.writer.createBranch('docs')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('bad name')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // A name that would end its config section early (F58 security review, S5).
+    await expect(s.writer.createBranch('x"]\n[core]')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    await expect(s.writer.createBranch('say"hi')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // One made elsewhere (or before) can still be deleted.
+    // Packed, because Windows cannot create the loose ref file `refs/heads/say"hi` (`git branch` fails there).
+    packRef(nodePath.join(s.dir, '.git'), 'refs/heads/say"hi', git(s.dir, ['rev-parse', 'HEAD']));
+    await s.writer.deleteBranch('say"hi');
+    expect(git(s.dir, ['branch', '--list', 'say*'])).toBe('');
     await s.writer.checkout('docs/fix', { localChanges: 'carry' });
     writeFiles(s.dir, { 'docs/guides/setup.md': 'on a branch\n' });
     await s.writer.stage(['docs/guides/setup.md' as RelPath]);
@@ -348,7 +362,25 @@ describe('unpushed', () => {
     expect(gitCount(s.dir)).toBe(0);
   });
 
-  it('is 0 behind the remote, and when nothing was fetched to compare with', async () => {
+  it('counts what is only in this browser across every branch, and the changed files (F58 security review, S2)', async () => {
+    const s = await setup();
+    expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 0 });
+    await commit(s, 'one');
+    await s.writer.createBranch('docs/a');
+    await s.writer.checkout('docs/a', { localChanges: 'carry' });
+    await commit(s, 'two');
+    await commit(s, 'three');
+    await s.writer.checkout('main', { localChanges: 'carry' });
+    // main's one, and docs/a's two of its own (its copy of one is counted once).
+    expect(await s.writer.localOnly()).toEqual({ commits: 3, branches: 2, files: 0 });
+    expect(Number(git(s.dir, ['rev-list', '--count', '--branches', '--not', '--remotes']))).toBe(3);
+    writeFiles(s.dir, { 'docs/guides/setup.md': 'changed\n', 'docs/new.md': 'new\n' });
+    expect(await s.writer.localOnly()).toMatchObject({ files: 2 });
+    await s.writer.push({ branch: 'docs/a', setUpstream: true });
+    expect(await s.writer.localOnly()).toEqual({ commits: 0, branches: 0, files: 2 });
+  });
+
+  it('is 0 behind the remote, and counts the whole history when no remote branch is known (F58 security review, S2)', async () => {
     const s = await setup();
     const o = s.other();
     writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
@@ -364,9 +396,10 @@ describe('unpushed', () => {
     expect(await s.writer.unpushed()).toBe(0);
     git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/gone']);
     expect(await s.writer.unpushed()).toBe(1);
-    // No remote-tracking branch at all: nothing to compare with, so nothing is counted (rather than all history).
+    // No remote-tracking branch at all: as far as this repository knows, no remote has any of it (as git counts).
     git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/main']);
-    expect(await s.writer.unpushed()).toBe(0);
+    expect(await s.writer.unpushed()).toBe(Number(git(s.dir, ['rev-list', '--count', 'HEAD'])));
+    expect(gitCount(s.dir)).toBe(Number(git(s.dir, ['rev-list', '--count', 'HEAD'])));
   });
 });
 
@@ -587,5 +620,32 @@ describe('fetch and pull', () => {
     await expect(s.writer.pull({ strategy: 'ff-only' })).rejects.toMatchObject({ code: 'NON_FAST_FORWARD', details: { reason: 'ff-only' } });
     expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(mine.oid);
     expect(porcelain(s.dir)).toBe('');
+  });
+
+  it('a merge that conflicts stops with the merge in progress, as git pull --no-rebase does (F57)', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const mine = await s.writer.commit({ message: 'Mine' });
+    const r = await s.writer.pull({ strategy: 'merge' });
+    expect(r).toMatchObject({ strategy: 'merge', outcome: 'conflicts', head: mine.oid, conflicts: [{ path: 'docs/guides/deploy.md', kind: 'both-modified' }] });
+    expect(porcelain(s.dir)).toBe('UU docs/guides/deploy.md');
+    // git pull names the fetched commit by its id in the markers, and leaves MERGE_MODE empty.
+    const theirsOid = git(o, ['rev-parse', 'HEAD']);
+    expect(readFileSync(nodePath.join(s.dir, 'docs/guides/deploy.md'), 'utf8')).toBe(`<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> ${theirsOid}\n`);
+    expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MODE'), 'utf8')).toBe('');
+    expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MSG'), 'utf8')).toBe(`Merge branch 'main' of ${s.url}\n\n# Conflicts:\n#\tdocs/guides/deploy.md\n`);
+    await expect(s.writer.pull({ strategy: 'merge' })).rejects.toMatchObject({ code: 'OPERATION_IN_PROGRESS' });
+    await s.writer.resolveConflict('docs/guides/deploy.md' as RelPath, { take: 'theirs' });
+    const done = await s.writer.continueOperation();
+    expect(git(s.dir, ['rev-parse', 'HEAD^1', 'HEAD^2'])).toBe(`${mine.oid}\n${git(o, ['rev-parse', 'HEAD'])}`);
+    expect(git(s.dir, ['cat-file', 'commit', 'HEAD']).endsWith(`\n\nMerge branch 'main' of ${s.url}`)).toBe(true);
+    expect(done?.oid).toBe(git(s.dir, ['rev-parse', 'HEAD']));
+    expect(porcelain(s.dir)).toBe('');
+    expect(gitTry(s.dir, ['fsck', '--strict']).status).toBe(0);
   });
 });

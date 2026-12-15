@@ -546,6 +546,19 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     expect(await fs.stat(rel('.git/index.lock'))).not.toBeNull();
   });
 
+  it('merging branches and setting changes aside stay with the usual git tools for now', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    git(dir, ['branch', '-q', 'feature']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    const refused = { code: 'UNSUPPORTED', details: { reason: 'local-folder-merge' } };
+    await expect(remote.gitMerge(repoId, 'm1', 'feature', {} as never)).rejects.toMatchObject(refused);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStashPush(repoId, 'wip', {} as never)).rejects.toMatchObject(refused);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/a.md')))).toBe('# A, edited\n');
+  });
+
   it("says that the repository's hooks and signing do not run in the browser", async () => {
     const dir = gitRepo({ 'docs/a.md': '# A\n' });
     writeFileSync(join(dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n');

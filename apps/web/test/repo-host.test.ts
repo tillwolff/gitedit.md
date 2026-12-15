@@ -1,5 +1,5 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, RelPath, WatchEvent } from '@gitedit/platform';
 import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type LockManagerLike } from '@gitedit/platform-web';
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
@@ -95,6 +95,49 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.dictionaryRead('de-DE')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
+  it('installs a dictionary as a task: progress events, taskCancel stops it, a task id is used once (F57)', async () => {
+    const o = await origin();
+    const appData = await openIdbAppDataStore({ indexedDB: o.idb, keyRange: IDBKeyRange });
+    const calls: string[] = [];
+    let release!: () => void;
+    const host = createRepoHost({
+      root: o.root,
+      appData,
+      tabs: openTabChannel(o.broadcast),
+      locks: o.locks,
+      dictionaries: {
+        list: async () => [],
+        read: async () => ({ aff: new Uint8Array(), dic: new Uint8Array() }),
+        remove: async (lang) => void calls.push(`remove ${lang}`),
+        install: async (lang, signal, progress) => {
+          calls.push(`install ${lang}`);
+          progress({ phase: 'download', message: 'Downloading German (Germany)', fraction: 0.5 });
+          await new Promise<void>((resolve, reject) => {
+            release = resolve;
+            signal.addEventListener('abort', () => reject(Object.assign(new Error('stop'), { code: 'CANCELLED' })), { once: true });
+          });
+        },
+      },
+    });
+    hosts.push(host);
+    const [a, b] = portPair();
+    host.connect(b);
+    const rpc = createRpc<AppHostApi, Record<string, never>, AppHostEvents>(a, {}, { name: 'page' });
+    const progress: AppHostEvents['task-progress'][] = [];
+    rpc.on('task-progress', (p) => progress.push(p));
+    const first = rpc.remote.dictionaryInstall('de-DE', 'dict-1');
+    await vi.waitFor(() => expect(progress).toEqual([{ taskId: 'dict-1', phase: 'download', message: 'Downloading German (Germany)', fraction: 0.5 }]));
+    await expect(rpc.remote.dictionaryInstall('de-DE', 'dict-1')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await (rpc.remote as unknown as AppGitHostApi).taskCancel('dict-1');
+    await expect(first).rejects.toBeTruthy();
+    const second = rpc.remote.dictionaryInstall('fr', 'dict-2');
+    await vi.waitFor(() => expect(calls).toEqual(['install de-DE', 'install fr']));
+    release();
+    await second;
+    await rpc.remote.dictionaryRemove('fr');
+    expect(calls.at(-1)).toBe('remove fr');
+  });
+
   it('inspects folders: missing, a plain folder, a repository with a GitEdit config', async () => {
     const o = await origin({ '.gitedit/config.yml': '﻿spaces:\n  - docs\n' });
     await (await o.root.getDirectoryHandle('repos')).getDirectoryHandle('plain', { create: true });
@@ -133,6 +176,25 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.fsReadFile(id, rel('.git/HEAD'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsWriteFile(id, rel('docs/.GIT/x'), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsRename(id, rel('README.md'), rel('.git/README.md'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    // Git calls name paths too (F58 security review, S3).
+    const bad = '.git/config' as RelPath;
+    const git = remote as unknown as AppGitHostApi;
+    await expect(git.gitMove(id, bad, rel('docs/config'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStage(id, [rel('README.md'), bad])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitDiscard(id, [bad])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStatus(id, { pathspec: [bad] })).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitCommit(id, 't', { message: 'x', only: [bad] })).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitRecordMoves(id, [{ from: rel('README.md'), to: bad }])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStage(id, ['./README.md' as RelPath])).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    // The git folder's other spellings, and names Windows reads as "..".
+    for (const p of ['.git /config', '.GIT./x', 'docs/.git::$INDEX_ALLOCATION/x', '.g\u200Cit/config', 'git~1/config', 'docs/.. /x'])
+      await expect(remote.fsWriteFile(id, rel(p), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    // History may name a file in NFD (written on a Mac): reading it at a revision is no path error.
+    await expect(git.gitReadBlob(id, 'HEAD', 'cafe\u0301.md' as RelPath)).rejects.not.toMatchObject({ code: 'INVALID_PATH' });
+    await expect(git.gitStage(id, ['cafe\u0301.md' as RelPath])).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    // Config can hold credentials: only the settings the app reads.
+    await expect(git.gitConfig(id, 'remote.origin.url')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(await git.gitConfig(id, 'merge.conflictStyle')).toBeNull();
     await expect(remote.openRepository('/elsewhere')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
     await expect(remote.openRepository('/repos/missing')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
     await expect(remote.fsStat('nope', rel('README.md'))).rejects.toMatchObject({ code: 'NO_REPOSITORY' });
@@ -254,14 +316,11 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await a.remote.draftList()).toEqual([]);
   });
 
-  it('answers what is not built yet with NOT_IMPLEMENTED or UNSUPPORTED (merges, stashes), and what the web cannot do with UNSUPPORTED', async () => {
+  it('answers what is not built yet with NOT_IMPLEMENTED, and what the web cannot do with UNSUPPORTED', async () => {
     const o = await origin();
     const { remote } = (await tab(o)).connect();
-    const { repoId } = await remote.openRepository('/repos/handbook');
+    await remote.openRepository('/repos/handbook');
     await expect(remote.initRepository('/repos/new')).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    const notYet = { code: 'UNSUPPORTED', details: { reason: 'web-not-yet' } };
-    await expect((remote as unknown as AppGitHostApi).gitMerge(repoId, 't', 'main')).rejects.toMatchObject(notYet);
-    await expect((remote as unknown as AppGitHostApi).gitStashPush(repoId, 'x')).rejects.toMatchObject(notYet);
     await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NETWORK' });
     await expect(remote.probeGit()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     await expect(remote.downloadImage('https://example.com/a.png')).rejects.toMatchObject({ code: 'UNSUPPORTED' });
@@ -324,7 +383,10 @@ describe('createRepoHost (the repo worker, files)', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const locks = o.locks;
-    const slowLocks: LockManagerLike = { request: async (name, options, callback) => (await gate, locks.request(name, options, callback)) };
+    // Only the writer lock is slow: the open lock every open takes (S1) is not the one asked for here.
+    const slowLocks: LockManagerLike = {
+      request: async (name, options, callback) => (name.startsWith('gitedit:repo-writer:') && (await gate), locks.request(name, options, callback)),
+    };
     const t = await tab({ ...o, locks: slowLocks });
     const { remote } = t.connect();
     const { repoId } = await remote.openRepository('/repos/handbook');

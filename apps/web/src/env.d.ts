@@ -10,4 +10,6 @@ interface ImportMetaEnv {
   readonly VITE_GITEDIT_TEST_ONLY_TLS_ROOTS?: string;
   /** Test builds only: a local GitHub the sign-in talks to instead of github.com (`repo/relay-url.ts`). */
   readonly VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN?: string;
+  /** The sandbox origin for Mermaid, the Office viewer and draw.io (`sandbox.ts`); `pnpm ship:web` sets the channel's. */
+  readonly VITE_SANDBOX_ORIGIN?: string;
 }

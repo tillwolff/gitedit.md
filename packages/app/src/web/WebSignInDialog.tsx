@@ -40,7 +40,8 @@ export interface WebSignInDialogProps {
  * a self-hosted server needs a relay the company runs (Continue stays off).
  *
  * - The code step shows the code, "Copy code and open GitHub", the wait, the warning never to enter a code someone sent,
- *   and "Stay signed in on this browser" (off: the sign-in ends after 8 hours; on: the refresh token is kept, encrypted).
+ *   and "Stay signed in on this browser" (off: the sign-in ends when the browser closes, or after 8 hours; on: the refresh
+ *   token is kept, encrypted).
  *   The dialog closes once the code was entered on GitHub. A declined or expired code shows why, with Retry.
  * - The token step: the host's hint and "Create a token" link; the token is held in this dialog only until it is
  *   submitted, then cleared ("The token is encrypted and kept only in this browser").
@@ -388,7 +389,9 @@ function CodeStep({
         <Checkbox isSelected={stay} isDisabled={!running} onChange={onStay} className="ge-web-sign-in__stay">
           <span className="ge-web-sign-in__stay-text">
             <span className="ge-web-sign-in__stay-title">Stay signed in on this browser</span>
-            <span className="ge-web-sign-in__stay-hint">Otherwise you sign in again after 8 hours. Leave it off on a shared computer.</span>
+            <span className="ge-web-sign-in__stay-hint">
+              Otherwise you are signed out when you close the browser, or after 8 hours. Leave it off on a shared computer.
+            </span>
           </span>
         </Checkbox>
       ) : null}
@@ -504,8 +507,8 @@ function SignedIn({
           {gh.staySignedIn
             ? 'You stay signed in on this browser.'
             : gh.expiresAt !== undefined
-              ? `You stay signed in until ${formatTime(gh.expiresAt, now)}, then you sign in again.`
-              : 'You sign in again after 8 hours.'}
+              ? `You stay signed in until ${formatTime(gh.expiresAt, now)} or until you close the browser.`
+              : 'You stay signed in until you close the browser, for 8 hours at most.'}
         </p>
       ) : null}
       {gh?.accessUrl ? (
@@ -518,6 +521,8 @@ function SignedIn({
           </Button>
         </>
       ) : null}
+      {/* Signing out leaves the downloaded repositories (F58 security review, S1): where they go instead. */}
+      <p className="ge-web-sign-in__keep">Repositories you opened stay in this browser when you sign out. Remove them on the start page.</p>
     </div>
   );
 }

@@ -17,15 +17,16 @@
  * Before anything else it checks the browser (`support.ts`): phones and tablets, and browsers without what the app
  * needs, get a page that says what to do instead of the app (WebUnsupported, WebUnsupportedBrowser boards).
  *
- * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`) and `data-services`
- * which services run (`mock` or `real`), for the Playwright suite.
+ * `data-repo-worker` on `<html>` reports whether the repo worker answers (`ready` or `failed`), `data-services`
+ * which services run (`mock` or `real`) and `data-workers` whether the workspace, markdown and checks workers have
+ * started (`idle` on the start page, `started` once a repository opens; F58), for the Playwright suite.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, formatLocation } from '@gitedit/app';
-import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
 import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platform-web';
+import { continuesBrowserSession } from './browser-session';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
 import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
@@ -34,14 +35,21 @@ import { DEMO_REPO_ROOT, demoWorkerName } from './repo/demo';
 import demoRepoUrl from '../.demo/demo-platform.zip?url';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
-import { appSupported, checkSupport, currentSupportEnv } from './support';
-import { PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
-import { createWebShell, pageShellEnv } from './web-shell';
+import { pageStorageEnv, watchStorage } from './storage-state';
+import { appSupported, checkSupport, currentSupportEnv, hasFileStorage } from './support';
+import { DemoNotLoaded, NoFileStorage, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
+import { createWebShell, pageShellEnv, type WebShell } from './web-shell';
 
 /** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
 declare const __GITEDIT_APP_VERSION__: string;
 /** The commit this build was made from, or `null` (`vite.config.ts` `define`, F58). */
 declare const __GITEDIT_SOURCE_COMMIT__: string | null;
+
+/**
+ * Where the demo lands: the sample repository's deploy guide (the real demo repository and the mock keep their docs in
+ * `docs/`). Not read from the mock, which loads only when the demo runs on it (F58).
+ */
+const DEMO_LANDING = 'docs/guides/deploy.md';
 
 const route = routeOf(location.pathname);
 document.documentElement.dataset['route'] = route.kind;
@@ -56,13 +64,17 @@ function startApp(): void {
   // The demo lands on the sample repository's deploy guide, as opening it from Welcome does; a link into the demo
   // (`/demo#/page?path=…`) keeps its own place.
   if (route.kind === 'demo' && location.hash.length <= 1) {
-    const landing = formatLocation({ route: { screen: 'page', path: `${MOCK_REPO.docsRoot}/guides/deploy.md` } });
+    const landing = formatLocation({ route: { screen: 'page', path: DEMO_LANDING } });
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
+  // How full the browser's storage is (not in the demo, which stores nothing): the start page and pages warn. Measured
+  // once the window turns out to have file storage (`start` below).
+  const storage = route.kind === 'demo' ? null : watchStorage(pageStorageEnv());
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
   const web = createWebShell(route.kind === 'demo', pageShellEnv(), {
     sourceCommit: __GITEDIT_SOURCE_COMMIT__,
+    ...(storage ? { storage: storage.view } : {}),
     // The demo opens nothing of the computer: its repository is in memory (src/repo/demo.ts).
     localFolders: route.kind !== 'demo' && localFoldersSupported(),
   });
@@ -76,24 +88,33 @@ function startApp(): void {
   }
 
   if (route.kind === 'demo') {
-    const services = createMockServices({
-      latencyMs: 0,
-      startWithRepository: true,
-      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
-      draftStorage: tabStorage(),
-      web,
-    });
-    diag['services'] = 'mock';
-    root.render(
-      <StrictMode>
-        <App services={services} />
-      </StrictMode>,
-    );
+    startMockDemo(web);
     return;
   }
 
-  const repo = startRepoWorker();
-  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
+  // Private windows of Safari and Firefox give a site no file storage at all: say so instead of a start page that fails.
+  void hasFileStorage().then((ok) => {
+    if (ok) {
+      storage?.start();
+      startRealApp(web, storage);
+    } else {
+      diag['support'] = 'no-storage';
+      root.render(
+        <StrictMode>
+          <NoFileStorage />
+        </StrictMode>,
+      );
+    }
+  });
+}
+
+/** The app on the real services: the repo worker, the start page, a repository reopened after a reload. */
+function startRealApp(web: WebShell, storage: { refresh(): void } | null): void {
+  const diag = document.documentElement.dataset;
+  // Whether this tab continues the browser session (a reload): a GitHub sign-in without "Stay signed in" ends with it.
+  const repo = startRepoWorker({ continuing: continuesBrowserSession({ storage: tabStorage(), doc: document, secure: location.protocol === 'https:' }) });
+  diag['workers'] = 'idle';
+  const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__, onWorkersStart: () => (diag['workers'] = 'started') });
   diag['services'] = 'real';
   repo
     .connect()
@@ -102,6 +123,8 @@ function startApp(): void {
       () => (diag['repoWorker'] = 'ready'),
       () => (diag['repoWorker'] = 'failed'),
     );
+  // A repository opened, closed or downloaded: measure the storage again.
+  real.services.repositories.current.subscribe(() => storage?.refresh());
   // Once a repository is open, ask the browser to keep its storage (Firefox asks the user, so not on every start).
   const offAsk = real.services.repositories.current.subscribe((r) => {
     if (!r) return;
@@ -133,13 +156,8 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
   const mock = (err: unknown) => {
     console.warn('[demo] the sample repository could not be opened; the demo runs on sample data instead', err);
     repo.terminate();
-    diag['services'] = 'mock';
     diag['repoWorker'] = 'failed';
-    root.render(
-      <StrictMode>
-        <App services={createMockServices({ latencyMs: 0, startWithRepository: true, draftStorage: tabStorage(), web })} />
-      </StrictMode>,
-    );
+    startMockDemo(web);
   };
   // The worker answers once the repository is unpacked, or with the reason it could not be.
   repo
@@ -167,6 +185,35 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
         });
     })
     .catch(mock);
+}
+
+/**
+ * The demo on the mock services (browsers that cannot run the app, or a sample repository that did not open). The mock
+ * (sample data, Shiki, `@gitedit/render` with KaTeX) loads only here, so the start page never downloads it (F58).
+ */
+function startMockDemo(web: ReturnType<typeof createWebShell>): void {
+  const diag = document.documentElement.dataset;
+  void import('@gitedit/app/services/mock').then(
+    ({ createMockServices }) => {
+      // NFR-05: unwritten edits survive a reload of the tab (the mock keeps its "disk" in memory).
+      const services = createMockServices({ latencyMs: 0, startWithRepository: true, draftStorage: tabStorage(), web });
+      diag['services'] = 'mock';
+      root.render(
+        <StrictMode>
+          <App services={services} />
+        </StrictMode>,
+      );
+    },
+    () => {
+      // The demo's code did not load (offline before the service worker had it, or a deploy replaced it).
+      diag['services'] = 'failed';
+      root.render(
+        <StrictMode>
+          <DemoNotLoaded />
+        </StrictMode>,
+      );
+    },
+  );
 }
 
 /**

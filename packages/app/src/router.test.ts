@@ -47,6 +47,9 @@ describe('router: Settings route (Settings board)', () => {
     }
     expect(parseLocation('#/welcome?dialog=words').route).toEqual({ screen: 'welcome' });
     expect(parseLocation('#/about?dialog=how-it-works').route).toEqual({ screen: 'welcome' });
+    const remove = formatLocation({ route: { screen: 'welcome', dialog: 'remove-repository', repo: 'r1' } });
+    expect(parseLocation(remove).route).toEqual({ screen: 'welcome', dialog: 'remove-repository', repo: 'r1' });
+    expect(parseLocation('#/welcome?dialog=sign-in&repo=r1').route).toEqual({ screen: 'welcome', dialog: 'sign-in' });
   });
 
   it('gives Sign in its git host, only for known hosts and only on Sign in (WebSignIn, D-60)', () => {

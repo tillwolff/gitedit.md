@@ -8,9 +8,11 @@
  * versions, files outside the checkout) are fetched on first read through `fetchMissing` when the shell gives one
  * (online); offline such a read fails with `NOT_FOUND` (`details.reason: 'not-downloaded'`).
  *
- * Not covered yet (the web plan's later phases): `--follow` across renames (history follows the path as it is),
- * `numstat` line counts, blame, stashes and operations in progress (an OPFS repository is only ever changed by
- * GitEdit, which runs none yet).
+ * Operations in progress, conflicts and stashes are read from git's own files (`operation.ts`, `stash.ts`); `mergeTree`
+ * previews a merge without writing anything, and `diffTrees({ numstat })` adds line counts (F57).
+ *
+ * Not covered yet (the web plan's later phases): blame. History follows renames of one path (`follow`) as
+ * `git log --follow` does.
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
@@ -20,6 +22,10 @@ import {
   WORKTREE_REV,
   type BranchInfo,
   type CommitInfo,
+  type ConflictEntry,
+  type MergeTreeResult,
+  type OperationState,
+  type StashEntry,
   type FileChange,
   type GitIdentity,
   type Oid,
@@ -33,6 +39,11 @@ import {
 } from '../types';
 import type { IsoGitFs } from './fs';
 import { readIndexEntries, type IndexEntry } from './index-file';
+import { isoDate } from './dates';
+import { looksBinary, mergeTreesFull } from './merge';
+import { conflictsOf, operationFingerprint, readOperation } from './operation';
+import { readStashes } from './stash';
+import { lineStat } from './linestat';
 import { comparePathBytes, detectRenames, type RenameCandidate } from './renames';
 import type { SpanHash } from './similarity';
 import { webStatus } from './status';
@@ -42,6 +53,11 @@ export interface WebRepoReaderOptions {
   readonly location: RepoLocation;
   /** Downloads blobs the partial clone does not have (online); absent or failing: such reads fail with `NOT_FOUND`. */
   readonly fetchMissing?: (oids: readonly Oid[], signal?: AbortSignal) => Promise<void>;
+  /**
+   * Whether a merge in progress is GitEdit's own (`OperationState.startedByGitEdit`): `true` (default) for a repository
+   * in the browser's storage, which only GitEdit writes; `false` for a local folder, where desktop git may have left it.
+   */
+  readonly ownOperations?: boolean;
 }
 
 export interface WebRepoReader {
@@ -56,7 +72,16 @@ export interface WebRepoReader {
   readBlob(rev: string, path: RelPath): Promise<{ oid: Oid; bytes: Uint8Array }>;
   readBlobs(oids: readonly Oid[], signal?: AbortSignal): Promise<[Oid, Uint8Array][]>;
   log(o: Omit<LogOptions, 'signal'> & { signal?: AbortSignal }): Promise<Page<CommitInfo>>;
-  diffTrees(a: string, b: string, o?: { pathspec?: readonly RelPath[]; renames?: boolean; signal?: AbortSignal }): Promise<FileChange[]>;
+  /** `numstat`: line counts (`additions`, `deletions`; `binary` for binary files), when both versions can be read. */
+  diffTrees(a: string, b: string, o?: { pathspec?: readonly RelPath[]; renames?: boolean; numstat?: boolean; signal?: AbortSignal }): Promise<FileChange[]>;
+  /** The merge or rebase in progress (`MERGE_HEAD`, `rebase-merge`, …), as the CLI engine reports it. */
+  operation(): Promise<OperationState | null>;
+  /** The unmerged files with their index stages. */
+  conflicts(): Promise<ConflictEntry[]>;
+  /** The stash list, newest first. */
+  stashes(): Promise<StashEntry[]>;
+  /** What merging `theirs` into `ours` would do (`git merge-tree --write-tree`), without changing anything. */
+  mergeTree(ours: string, theirs: string): Promise<MergeTreeResult>;
   mergeBase(a: string, b: string): Promise<Oid | null>;
   countCommits(from: string, to: string): Promise<number>;
   branches(o?: { includeRemote?: boolean }): Promise<BranchInfo[]>;
@@ -75,18 +100,6 @@ interface TreeEntry {
   readonly mode: string;
   /** A changed worktree file: its blob id is the content's hash, which git does not report (`newOid` absent). */
   readonly worktree?: boolean;
-}
-
-const pad2 = (n: number) => String(n).padStart(2, '0');
-
-/** git's ISO 8601 date with the author's offset (`%aI`). */
-export function isoDate(timestamp: number, timezoneOffset: number): string {
-  // isomorphic-git's offset is minutes west of UTC, like JavaScript's (`-120` is +02:00).
-  const east = -timezoneOffset;
-  const d = new Date((timestamp + east * 60) * 1000);
-  const sign = east >= 0 ? '+' : '-';
-  const abs = Math.abs(east);
-  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}${sign}${pad2(Math.floor(abs / 60))}:${pad2(abs % 60)}`;
 }
 
 function person(p: { name: string; email: string; timestamp: number; timezoneOffset: number }): Person {
@@ -139,6 +152,8 @@ export function splitRevision(rev: string): { name: string; suffixes: string[] }
   }
   return { name: rev.slice(0, at), suffixes };
 }
+
+export { isoDate };
 
 export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   const { fs } = o;
@@ -300,6 +315,8 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     return out;
   }
 
+  const readStoredBlob = (oid: string, signal?: AbortSignal) => readBlobByOid(oid, signal);
+
   /** A blob; missing, it is downloaded first when `fetch` (otherwise, or still missing: `NOT_FOUND`). */
   async function readBlobByOid(oid: string, signal?: AbortSignal, fetch = true): Promise<Uint8Array> {
     try {
@@ -324,7 +341,17 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   /** The new side's blob id as git reports it: none for a changed worktree file. */
   const newOid = (e: TreeEntry): { newOid?: string } => (e.worktree ? {} : { newOid: e.oid });
 
-  async function diffMaps(a: Map<string, TreeEntry>, b: Map<string, TreeEntry>, renames: boolean, signal?: AbortSignal): Promise<FileChange[]> {
+  async function diffMaps(
+    a: Map<string, TreeEntry>,
+    b: Map<string, TreeEntry>,
+    renames: boolean,
+    signal?: AbortSignal,
+    made?: ReadonlyMap<string, Uint8Array>,
+  ): Promise<FileChange[]> {
+    const readBlobByOid = (oid: string, sig?: AbortSignal) => {
+      const own = made?.get(oid);
+      return own ? Promise.resolve(own) : readStoredBlob(oid, sig);
+    };
     const changes: FileChange[] = [];
     const deleted: RenameCandidate[] = [];
     const added: RenameCandidate[] = [];
@@ -370,9 +397,44 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     return changes.sort((p, q) => comparePathBytes(p.path, q.path));
   }
 
-  async function diffTrees(a: string, b: string, opts: { pathspec?: readonly RelPath[]; renames?: boolean; signal?: AbortSignal } = {}): Promise<FileChange[]> {
+  async function diffTrees(
+    a: string,
+    b: string,
+    opts: { pathspec?: readonly RelPath[]; renames?: boolean; numstat?: boolean; signal?: AbortSignal } = {},
+  ): Promise<FileChange[]> {
     const [x, y] = await Promise.all([filesOf(a, opts.pathspec), filesOf(b, opts.pathspec)]);
-    return diffMaps(x, y, opts.renames === true, opts.signal);
+    const changes = await diffMaps(x, y, opts.renames === true, opts.signal);
+    return opts.numstat ? withLineCounts(changes, y, opts.signal) : changes;
+  }
+
+  /**
+   * git's `--numstat` for each change: lines added and removed (`binary` when either version is binary). A version that
+   * is not in the browser and cannot be downloaded (offline) leaves that change without counts.
+   */
+  async function withLineCounts(changes: readonly FileChange[], next: Map<string, TreeEntry>, signal?: AbortSignal): Promise<FileChange[]> {
+    const read = async (oid: string | undefined, path: string | null): Promise<Uint8Array | null> => {
+      if (path !== null) {
+        const b = await fs.promises.readFile(`/${path}`).catch(() => null);
+        return b === null ? null : typeof b === 'string' ? new TextEncoder().encode(b) : b;
+      }
+      return oid
+        ? readBlobByOid(oid, signal).catch((e: unknown) => (e instanceof GitEditError && e.code === 'NOT_FOUND' ? null : Promise.reject(e)))
+        : new Uint8Array();
+    };
+    const regular = (mode: string | undefined) => mode === undefined || mode === '100644' || mode === '100755' || mode === '120000';
+    const out: FileChange[] = [];
+    for (const c of changes) {
+      if (!regular(c.oldMode) || !regular(c.newMode)) {
+        out.push(c);
+        continue;
+      }
+      const before = c.status === 'A' ? new Uint8Array() : await read(c.oldOid, null);
+      const after = c.status === 'D' ? new Uint8Array() : await read(c.newOid, next.get(c.path)?.worktree ? c.path : null);
+      if (before === null || after === null) out.push(c);
+      else if (looksBinary(before) || looksBinary(after)) out.push({ ...c, additions: 0, deletions: 0, binary: true });
+      else out.push({ ...c, ...lineStat(before, after) });
+    }
+    return out;
   }
 
   async function commitInfo(oid: string, c?: Awaited<ReturnType<typeof readCommit>>): Promise<CommitInfo> {
@@ -397,6 +459,20 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
   async function pathOids(commit: string, paths: readonly string[]): Promise<string> {
     const files = await flatten(commit, paths);
     return [...files].map(([p, e]) => `${p}:${e.oid}`).join('\n');
+  }
+
+  /**
+   * The rename that made `path` of `after` from a file of `before` (git's `--follow`: only the followed file is a
+   * destination, every file `after` no longer has is a source), or `null`. Offline with blobs missing, only exact renames.
+   */
+  async function renameSourceOf(path: string, before: Map<string, TreeEntry>, after: Map<string, TreeEntry>, signal?: AbortSignal): Promise<FileChange | null> {
+    const target = after.get(path);
+    if (!target || before.has(path)) return null;
+    const gone = new Map<string, TreeEntry>();
+    for (const [p, e] of before) if (!after.has(p)) gone.set(p, e);
+    if (gone.size === 0) return null;
+    const changes = await diffMaps(gone, new Map([[path, target]]), true, signal);
+    return changes.find((x) => x.status === 'R' && x.path === path) ?? null;
   }
 
   async function log(opts: Omit<LogOptions, 'signal'> & { signal?: AbortSignal }): Promise<Page<CommitInfo>> {
@@ -431,7 +507,21 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
         }
       }
     }
-    const paths = opts.paths && opts.paths.length > 0 ? opts.paths : null;
+    if (opts.follow && (!opts.paths || opts.paths.length !== 1)) throw new GitEditError('INVALID_ARGUMENT', 'Following renames needs exactly one path.');
+    if (opts.follow && opts.allRefs) throw new GitEditError('INVALID_ARGUMENT', 'Following renames needs one start revision.');
+    // `--follow`: the one path as it is called at the commit being walked; a commit that adds it under a name another
+    // file had in its first parent (a rename, git's `-M`) switches the walk to that name for the older commits. Like
+    // git, the switch holds for the rest of the walk. A move staged but not committed yet is followed from its name at
+    // `HEAD`, as the CLI engine does.
+    let followed: string | null = null;
+    if (opts.follow) {
+      followed = opts.paths![0]!;
+      if ((opts.rev ?? 'HEAD') === 'HEAD') {
+        const [head, index] = await Promise.all([filesOf('HEAD').catch(() => null), filesOf(INDEX_REV)]);
+        if (head) followed = (await renameSourceOf(followed, head, index, opts.signal))?.oldPath ?? followed;
+      }
+    }
+    let paths: readonly string[] | null = followed !== null ? [followed] : opts.paths && opts.paths.length > 0 ? opts.paths : null;
     const grep = opts.grep ? opts.grep.toLowerCase() : null;
     // Newest first by committer date (git's default order; `--date-order` keeps children before parents too).
     const queue: { oid: string; time: number; commit: Awaited<ReturnType<typeof readCommit>> }[] = [];
@@ -451,6 +541,8 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       const { oid, commit } = queue.shift()!;
       let show = true;
       let follow = commit.parent;
+      let renamed: FileChange | null = null;
+      const at = followed;
       if (paths) {
         // git's default history simplification: a commit is shown when the paths differ from every parent; history
         // follows the first parent they are the same in.
@@ -467,6 +559,15 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
           show = same === null;
           if (same !== null) follow = [same];
         }
+        // The followed file is new here: was it renamed from a file of the first parent?
+        const parent = commit.parent[0];
+        if (followed !== null && show && parent && mine !== '' && (await pathOids(parent, [followed])) === '') {
+          renamed = await renameSourceOf(followed, await flatten(parent), await flatten(oid), opts.signal);
+          if (renamed?.oldPath) {
+            followed = renamed.oldPath;
+            paths = [followed];
+          }
+        }
       }
       if (show && grep !== null && !commit.message.toLowerCase().includes(grep)) show = false;
       for (const p of follow) await push(p);
@@ -475,11 +576,15 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
       const info = await commitInfo(oid, commit);
       let withChanges: CommitInfo = info;
       if (opts.nameStatus) {
-        const parent = commit.parent[0];
-        const before = parent ? await flatten(parent, paths ?? undefined) : new Map<string, TreeEntry>();
-        withChanges = { ...info, changes: await diffMaps(before, await flatten(oid, paths ?? undefined), false) };
+        if (renamed) withChanges = { ...info, changes: [renamed] };
+        else {
+          const parent = commit.parent[0];
+          const scope = at !== null ? [at] : (paths ?? undefined);
+          const before = parent ? await flatten(parent, scope) : new Map<string, TreeEntry>();
+          withChanges = { ...info, changes: await diffMaps(before, await flatten(oid, scope), false) };
+        }
       }
-      if (opts.follow && paths?.length === 1) withChanges = { ...withChanges, pathAtCommit: paths[0]! };
+      if (at !== null) withChanges = { ...withChanges, pathAtCommit: at as RelPath };
       items.push(withChanges);
       if (items.length === limit) return { items, cursor: queue.length > 0 ? String(skip + limit) : null };
     }
@@ -515,7 +620,64 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     return { oid, branch, detached: branch === null };
   }
 
+  /** Commits reachable from `y` but not from `x`. */
+  async function countCommitsOf(x: string, y: string): Promise<number> {
+    const [a, b] = await Promise.all([reachable([x]), reachable([y])]);
+    let n = 0;
+    for (const c of b) if (!a.has(c)) n++;
+    return n;
+  }
+
+  const store = { fs, cache };
+  const own = o.ownOperations !== false;
+  const operation = () => readOperation(store, { own });
+
   return {
+    operation,
+    async conflicts() {
+      return conflictsOf(store, await readIndex(), await operation());
+    },
+    stashes: () => readStashes(store),
+    async mergeTree(oursRev, theirsRev) {
+      const [ours, theirs] = await Promise.all([resolve(oursRev).then(peelToCommit), resolve(theirsRev).then(peelToCommit)]);
+      const [mb] = (await iso.findMergeBase({ ...base, oids: [ours, theirs] })) as string[];
+      const incoming = await countCommitsOf(ours, theirs);
+      const style = ['diff3', 'zdiff3'].includes((await config('merge.conflictStyle'))?.toLowerCase() ?? '') ? 'diff3' : 'merge';
+      const [mbTree, oursTree, theirsTree] = await Promise.all([
+        mb ? readCommit(mb).then((c) => c.tree) : null,
+        readCommit(ours).then((c) => c.tree),
+        readCommit(theirs).then((c) => c.tree),
+      ]);
+      const r = await mergeTreesFull(
+        {
+          store,
+          labels: { ours: oursRev, theirs: theirsRev, ...(mb ? { base: mb.slice(0, 7) } : {}) },
+          style,
+          ...(o.fetchMissing ? { fetchMissing: (oids: readonly string[]) => o.fetchMissing!(oids) } : {}),
+        },
+        mbTree,
+        oursTree,
+        theirsTree,
+      );
+      const conflictSet = new Set<string>(r.conflicts.map((c) => c.path));
+      let changes: FileChange[] = [];
+      if (incoming > 0) {
+        const after = new Map<string, TreeEntry>();
+        for (const [p, f] of r.files) after.set(p, f);
+        const all = await diffMaps(await flatten(oursTree), after, true, undefined, r.blobs);
+        changes = all.filter((c) => !conflictSet.has(c.path) && !(c.oldPath && conflictSet.has(c.oldPath)));
+      }
+      return {
+        clean: r.conflicts.length === 0,
+        // The merged tree is not written in the browser (nothing here is changed by a preview).
+        treeOid: null,
+        mergeBase: mb ?? null,
+        changes,
+        conflicts: r.conflicts.map((c) => ({ path: c.path, kind: c.kind, ...(c.hunks !== undefined ? { hunks: c.hunks } : {}) })),
+        messages: r.messages,
+        incomingCommits: incoming,
+      };
+    },
     async snapshot() {
       const head = await headState();
       const upstream = head.branch && head.oid ? await upstreamOf(head.branch) : null;
@@ -529,11 +691,18 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
         location: o.location,
         head,
         upstream,
-        operation: null,
+        operation: await operation(),
         locks: [],
         isShallow: shallow !== null,
         lastFetchedAt: fetchTime ?? cloneTime,
-        fingerprint: [head.oid ?? '', head.branch ?? '', indexTime ?? '', upstream ? `${upstream.ahead}/${upstream.behind}` : '', fetchTime ?? ''].join('|'),
+        fingerprint: [
+          head.oid ?? '',
+          head.branch ?? '',
+          indexTime ?? '',
+          upstream ? `${upstream.ahead}/${upstream.behind}` : '',
+          fetchTime ?? '',
+          await operationFingerprint(store),
+        ].join('|'),
       };
     },
     async status(opts = {}) {
@@ -584,10 +753,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     },
     async countCommits(from, to) {
       const [x, y] = await Promise.all([resolve(from).then(peelToCommit), resolve(to).then(peelToCommit)]);
-      const [a, b] = await Promise.all([reachable([x]), reachable([y])]);
-      let n = 0;
-      for (const c of b) if (!a.has(c)) n++;
-      return n;
+      return countCommitsOf(x, y);
     },
     async branches(opts = {}) {
       const head = await headState();

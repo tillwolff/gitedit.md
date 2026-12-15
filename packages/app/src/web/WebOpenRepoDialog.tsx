@@ -4,7 +4,7 @@ import { Button, DialogBody, DialogFooter, DialogHeader, Icon, Modal, ProgressBa
 import { useObservable, useServices } from '../services/context';
 import type { OpenResult } from '../services/types';
 import { RepoNotice, noticeFromError, type RepoNoticeState } from '../dialogs/repo/RepoNotice';
-import { gitHostLabel, httpsForSsh, webRepoFolder } from './repoFolders';
+import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder } from './repoFolders';
 import type { SignInHost } from '../router';
 import '../dialogs/repo/repo-dialogs.css';
 import './web.css';
@@ -42,7 +42,9 @@ export type WebAddressCheck =
   | { readonly kind: 'empty' }
   | { readonly kind: 'ok'; readonly url: string; readonly hint: string; readonly name: string }
   | { readonly kind: 'ssh'; readonly https: string | null }
-  | { readonly kind: 'invalid' };
+  | { readonly kind: 'invalid' }
+  /** An address too long to name a folder in the browser's storage by. */
+  | { readonly kind: 'too-long' };
 
 /** Checks an address as the WebOpenRepo board shows it (`GitHub · acme/platform` under the field). */
 export function checkWebAddress(raw: string): WebAddressCheck {
@@ -50,6 +52,7 @@ export function checkWebAddress(raw: string): WebAddressCheck {
   if (value === '') return { kind: 'empty' };
   const https = httpsForSsh(value);
   if (https !== null) return { kind: 'ssh', https: webRepoFolder(https) ? https : null };
+  if (/^https:\/\//i.test(value) && isWebRepoAddressTooLong(value)) return { kind: 'too-long' };
   if (!/^https:\/\//i.test(value) || webRepoFolder(value) === null) return { kind: 'invalid' };
   const u = new URL(value);
   const parts = u.pathname
@@ -169,7 +172,7 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
               setNotice(null);
             }}
             isDisabled={running}
-            isInvalid={check.kind === 'ssh' || check.kind === 'invalid'}
+            isInvalid={check.kind === 'ssh' || check.kind === 'invalid' || check.kind === 'too-long'}
             placeholder="https://github.com/acme/platform"
             description={
               check.kind === 'ok'
@@ -181,7 +184,9 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
             errorMessage={
               check.kind === 'ssh'
                 ? 'Browsers can’t use SSH addresses. Use the HTTPS address of the same repository.'
-                : 'Use the HTTPS address of the repository, such as https://github.com/acme/platform.'
+                : check.kind === 'too-long'
+                  ? 'This address is too long to keep the repository in the browser.'
+                  : 'Use the HTTPS address of the repository, such as https://github.com/acme/platform.'
             }
             autoComplete="off"
             spellCheck="false"

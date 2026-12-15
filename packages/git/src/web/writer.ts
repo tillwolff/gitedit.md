@@ -11,19 +11,27 @@
  *   (`webFetch`); files a pull or branch switch checks out are downloaded first, all at once, before anything changes.
  * - Switching commits (checkout, pull) touches only the files that differ between the two commits, keeps the user's
  *   uncommitted changes where they do not overlap (`carry`), and refuses before it changes anything where they do.
- * - Pull rebases (linear cherry-pick) or merges with our own three-way merge (`mergeTrees`). A conflict stops it before
- *   anything changes (`MERGE_CONFLICT`, `details.reason: 'web-conflict'`): resolving conflicts in the browser comes
- *   with the merge screens' phase.
+ * - Pull rebases (linear cherry-pick) or merges with our own rename-aware three-way merge (`mergeTreesFull`). A merge
+ *   that conflicts stops with the merge in progress, as `git pull --no-rebase`; a rebase that conflicts stops before
+ *   anything changes (`MERGE_CONFLICT`, `details.reason: 'web-conflict'`) and the app offers a merge instead.
+ * - Merges of branches (`merge`, `resolveConflict`, `continueOperation`, `abortOperation`) and stashes (`stashPush`,
+ *   `stashApply`, `stashDrop`, `localChanges: 'stash'`) write git's own state files, index stages and stash commits,
+ *   so desktop git reads them the same (F57, `test/web-merge.test.ts`).
  *
- * Not here yet: stashes (`localChanges: 'stash'` is `UNSUPPORTED`), merges of branches, `commit --only`, signing (the
- * web has no keys; `GitCapabilities.signing.providerVerified` is for a later GitHub-signed commit).
+ * Not here yet: `commit --only`, signing (the web has no keys; `GitCapabilities.signing.providerVerified` is for a
+ * later GitHub-signed commit), directory renames and criss-cross merges (see `merge.ts`).
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
-import { branchNameProblem } from '../cli/refname';
+import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
+import { GITEDIT_STASH_TAG } from '../cli/parsers';
+import { randomTag } from '../cli/util';
 import type {
   CheckoutResult,
   CommitResult,
+  ConflictEntry,
+  MergeStartResult,
+  StashEntry,
   DeleteBranchOptions,
   DeleteRemoteBranchResult,
   FetchResult,
@@ -36,7 +44,19 @@ import type {
 import { webFetch } from './fetch';
 import type { IsoGitFs } from './fs';
 import { readIndexEntries, writeIndexFile, type IndexEntry, type IndexEntryToWrite } from './index-file';
-import { looksBinary, mergeText, mergeTrees } from './merge';
+import {
+  looksBinary,
+  mergeText,
+  mergeTrees,
+  mergeTreesFull,
+  storeMergeBlobs,
+  writeMergedTree,
+  type FullMergeResult,
+  type MergeLabels,
+  type MergeConflict,
+} from './merge';
+import { conflictsOf, headLabel, readOperation, readStateFile } from './operation';
+import { dropStash, readStashes, storeStash } from './stash';
 import {
   commitsBetween,
   parentsFirst,
@@ -56,6 +76,8 @@ import {
   type ObjectStore,
   type TreeFile,
 } from './objects';
+import { isoDate } from './dates';
+import { lineStat } from './linestat';
 import { webPush } from './push';
 import type { RemoteOptions } from './remote';
 import { webStage } from './stage';
@@ -157,8 +179,43 @@ export interface WebRepoWriter {
    * branches): the work that exists only here (the web app's "only in this browser" banner, NFR-05).
    */
   unpushed(signal?: AbortSignal): Promise<number>;
+  /**
+   * Everything that exists only in this browser (F58 security review, S2): the commits of every local branch that no
+   * remote-tracking branch has (each counted once), how many branches have such commits, and the files with changes
+   * not committed (staged, unstaged, untracked or conflicted). What removing the repository from the browser loses.
+   */
+  localOnly(signal?: AbortSignal): Promise<LocalOnlyWork>;
   /** Runs `fn` between this writer's writes (in its queue), so it reads the repository with no write halfway done. */
   idle<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * `git merge --no-ff --no-commit` of `theirs` into the current branch (FR-GIT-07): the merge is left in progress
+   * (`MERGE_HEAD`), with git's index stages and conflict markers for what does not combine, to be finished with
+   * {@link continueOperation} or cancelled with {@link abortOperation}.
+   */
+  merge(theirs: string, o?: { message?: string; signal?: AbortSignal }): Promise<MergeStartResult>;
+  /** Writes a conflict's resolution and stages it (`take`: that index stage; a missing stage deletes the file). */
+  resolveConflict(path: RelPath, r: { content: Uint8Array } | { take: 'base' | 'ours' | 'theirs' } | { delete: true }): Promise<void>;
+  /** Commits the merge in progress (its parents: HEAD and `MERGE_HEAD`); `null` when none is in progress. */
+  continueOperation(o?: { message?: string; signal?: AbortSignal }): Promise<CommitResult | null>;
+  /** `git merge --abort`: the index and the files the merge changed back to HEAD; other uncommitted edits stay. */
+  abortOperation(): Promise<void>;
+  /** `git stash push [--include-untracked]` with GitEdit's tagged message; `null` when there is nothing to set aside. */
+  stashPush(message: string, o?: { includeUntracked?: boolean }): Promise<StashEntry | null>;
+  /**
+   * `git stash apply [--index]` of the entry with commit `oid`; the entry stays. Overlaps leave git's conflicts (labels
+   * `Updated upstream` and `Stashed changes`) and reject with `MERGE_CONFLICT`.
+   */
+  stashApply(oid: Oid): Promise<void>;
+  stashDrop(oid: Oid): Promise<void>;
+  /** The conflicts with the labels of the set-aside changes this writer put back (`ConflictEntry.markerLabels`). */
+  withStashLabels(conflicts: readonly ConflictEntry[]): ConflictEntry[];
+}
+
+/** {@link WebRepoWriter.localOnly}. */
+export interface LocalOnlyWork {
+  readonly commits: number;
+  readonly branches: number;
+  readonly files: number;
 }
 
 interface Ident {
@@ -167,7 +224,6 @@ interface Ident {
 }
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
 
 /** Under `prefix` (the path itself, or a file in that folder); `''` is the whole repository. */
 const under = (path: string, prefix: string) => prefix === '' || path === prefix || path.startsWith(`${prefix}/`);
@@ -233,40 +289,7 @@ export function appendSignoff(message: string, who: Ident): string {
   return `${body}${block ? '\n' : '\n\n'}${sob}\n${tail}`;
 }
 
-/** Lines added and removed between two texts (Myers' diff on lines; git's `--numstat`). */
-export function lineStat(a: Uint8Array, b: Uint8Array): { additions: number; deletions: number } {
-  // Lines with their line breaks: a last line without one differs from the same line with one.
-  const split = (x: Uint8Array) => dec.decode(x).match(/[^\n]*\n|[^\n]+$/g) ?? [];
-  const x = split(a);
-  const y = split(b);
-  let start = 0;
-  while (start < x.length && start < y.length && x[start] === y[start]) start++;
-  let ex = x.length;
-  let ey = y.length;
-  while (ex > start && ey > start && x[ex - 1] === y[ey - 1]) {
-    ex--;
-    ey--;
-  }
-  const n = ex - start;
-  const m = ey - start;
-  const max = n + m;
-  const v = new Int32Array(2 * max + 2);
-  let d = 0;
-  outer: for (; d <= max; d++) {
-    for (let k = -d; k <= d; k += 2) {
-      let px = k === -d || (k !== d && v[max + k - 1]! < v[max + k + 1]!) ? v[max + k + 1]! : v[max + k - 1]! + 1;
-      let py = px - k;
-      while (px < n && py < m && x[start + px] === y[start + py]) {
-        px++;
-        py++;
-      }
-      v[max + k] = px;
-      if (px >= n && py >= m) break outer;
-    }
-  }
-  const common = (n + m - d) / 2;
-  return { additions: m - common, deletions: n - common };
-}
+export { lineStat };
 
 export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   const { fs } = o;
@@ -393,7 +416,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     return { mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs, size: s.size, ino: s.ino };
   }
 
-  async function writeWorktree(path: RelPath, bytes: Uint8Array, at: AttributesAt): Promise<IndexEntryToWrite['stat']> {
+  /** {@link AttributesAt} of a write without a version to check out: the working tree's own attributes files. */
+  const worktreeAttributes: AttributesAt = async () => null;
+
+  async function writeWorktree(path: RelPath, bytes: Uint8Array, at: AttributesAt = worktreeAttributes): Promise<IndexEntryToWrite['stat']> {
     const parts = path.split('/');
     for (let i = 1; i < parts.length; i++)
       await fs.promises.mkdir(`/${parts.slice(0, i).join('/')}`).catch((e: { code?: string }) => {
@@ -451,12 +477,14 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     if (list.length > 0) await o.worktreeFilters?.beforeWrite?.(list, at);
   }
 
+  const utf8 = new TextDecoder();
+
   /** The attributes files of a tree ({@link AttributesAt}); a blob that is not here reads as none. */
   const attributesInTree =
     (tree: string | null): AttributesAt =>
     async (path) => {
       const f = await fileAt(tree, path).catch(() => null);
-      return f ? dec.decode(await readBlob(f.oid).catch(() => new Uint8Array())) : null;
+      return f ? utf8.decode(await readBlob(f.oid).catch(() => new Uint8Array())) : null;
     };
 
   /** The attributes files the index holds. */
@@ -464,7 +492,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     (index: readonly IndexEntry[]): AttributesAt =>
     async (path) => {
       const e = index.find((x) => x.stage === 0 && x.path === path);
-      return e ? dec.decode(await readBlob(e.oid).catch(() => new Uint8Array())) : null;
+      return e ? utf8.decode(await readBlob(e.oid).catch(() => new Uint8Array())) : null;
     };
 
   async function identity(): Promise<Ident> {
@@ -505,6 +533,40 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   }
 
   // --- switching commits ----------------------------------------------------------------------------------------
+
+  const kindAt = (p: string): Promise<'dir' | 'file' | null> =>
+    fs.promises.lstat(`/${p}`).then(
+      (st: { isDirectory(): boolean }) => (st.isDirectory() ? 'dir' : 'file'),
+      () => null,
+    );
+
+  /**
+   * Refuses, before anything changes, a file where a written file needs a folder, or a folder where it needs a file,
+   * that is not going away (`removing`: the files the same step deletes), as git does ("would lose untracked files").
+   */
+  async function requireNotInTheWay(writes: readonly RelPath[], removing: ReadonlySet<string>): Promise<void> {
+    // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
+    const onlyRemoved = async (folder: string): Promise<boolean> => {
+      for (const name of (await fs.promises.readdir(`/${folder}`)) as string[]) {
+        const p = `${folder}/${name}`;
+        if ((await kindAt(p)) === 'dir' ? !(await onlyRemoved(p)) : !removing.has(p)) return false;
+      }
+      return true;
+    };
+    const blocked = new Set<RelPath>();
+    for (const path of writes) {
+      const parts = path.split('/');
+      for (let i = 1; i < parts.length; i++) {
+        const folder = parts.slice(0, i).join('/');
+        if (!removing.has(folder) && (await kindAt(folder)) === 'file') blocked.add(folder as RelPath);
+      }
+      if ((await kindAt(path)) === 'dir' && !(await onlyRemoved(path))) blocked.add(path);
+    }
+    if (blocked.size > 0)
+      throw new GitEditError('DIRTY_WORKTREE', `${fileList([...blocked])} is in the way of the incoming files. Move or delete it first.`, {
+        details: { paths: [...blocked], reason: 'in-the-way' },
+      });
+  }
 
   /**
    * Makes the index and the checked-out files those of commit `to` (from `from`), touching only the files that differ
@@ -557,32 +619,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     // A file where an incoming file needs a folder (or a folder where it needs a file) that the switch does not remove:
     // found before anything changes, so a switch never stops halfway.
     const removing = new Set(changes.filter((c) => !c.b && o.include(c.path)).map((c) => c.path as string));
-    const kindAt = (p: string) =>
-      fs.promises.lstat(`/${p}`).then(
-        (st: { isDirectory(): boolean }) => (st.isDirectory() ? 'dir' : 'file'),
-        () => null,
-      );
-    // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
-    const onlyRemoved = async (folder: string): Promise<boolean> => {
-      for (const name of (await fs.promises.readdir(`/${folder}`)) as string[]) {
-        const p = `${folder}/${name}`;
-        if ((await kindAt(p)) === 'dir' ? !(await onlyRemoved(p)) : !removing.has(p)) return false;
-      }
-      return true;
-    };
-    for (const c of changes) {
-      if (!c.b || !o.include(c.path)) continue;
-      const parts = c.path.split('/');
-      for (let i = 1; i < parts.length; i++) {
-        const folder = parts.slice(0, i).join('/');
-        if (!removing.has(folder) && (await kindAt(folder)) === 'file') blocked.push(folder as RelPath);
-      }
-      if ((await kindAt(c.path)) === 'dir' && !(await onlyRemoved(c.path))) blocked.push(c.path);
-    }
-    if (blocked.length > 0)
-      throw new GitEditError('DIRTY_WORKTREE', `${fileList([...new Set(blocked)])} is in the way of the incoming files. Move or delete it first.`, {
-        details: { paths: [...new Set(blocked)], reason: 'in-the-way' },
-      });
+    await requireNotInTheWay(
+      changes.filter((c) => c.b && o.include(c.path)).map((c) => c.path),
+      removing,
+    );
     // The attributes of the version switched to (git checks out with the new index's `.gitattributes`).
     const at = attributesInTree(b);
     await checkWorktreeWrites(
@@ -729,7 +769,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   function conflictError(paths: readonly RelPath[], what: string): GitEditError {
     return new GitEditError(
       'MERGE_CONFLICT',
-      `${what} change the same lines of ${fileList(paths)}. The browser cannot combine them yet: use the desktop app for this pull, or undo one of the changes.`,
+      `${what} change the same lines of ${fileList(paths)}. The browser cannot stop halfway through putting your commits on top: merge the two instead, then choose what to keep in the merge screen.`,
       { details: { reason: 'web-conflict', paths } },
     );
   }
@@ -737,6 +777,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5).
+    if (!isConfigSafeBranchName(name))
+      throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. A branch name cannot contain '"'.`, { details: { name } });
     return `refs/heads/${name}`;
   }
 
@@ -746,9 +789,453 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     return branches.find((b) => b !== name && (b.startsWith(`${name}/`) || name.startsWith(`${b}/`))) ?? null;
   }
 
+  /**
+   * Names written into the config (`[branch "<name>"]`): never one that could end the section early (S5). Checked
+   * before anything changes (the switch, the push), and again when written.
+   */
+  function requireUpstreamNames(branch: string, remote: string, remoteBranch: string): void {
+    for (const name of [branch, remoteBranch])
+      if (!isConfigSafeBranchName(name)) throw new GitEditError('INVALID_REF', `"${name}" cannot be used as a branch name here.`, { details: { name } });
+    if (!/^[\w.-]+$/.test(remote)) throw new GitEditError('INVALID_REF', `"${remote}" cannot be used as a remote name here.`, { details: { remote } });
+  }
+
   async function setUpstream(branch: string, remote: string, remoteBranch: string): Promise<void> {
+    requireUpstreamNames(branch, remote, remoteBranch);
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.remote`, value: remote });
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.merge`, value: `refs/heads/${remoteBranch}` });
+  }
+
+  // --- merges, conflicts and set-aside changes ----------------------------------------------------------------------
+
+  /** The conflicts the last `stashApply` left (path and stage ids), which carry git's stash labels in their markers. */
+  let stashConflicts: Set<string> | null = null;
+  const conflictKey = (c: { path: string; ours?: { oid: string }; theirs?: { oid: string } }) => `${c.path}\0${c.ours?.oid ?? ''}\0${c.theirs?.oid ?? ''}`;
+
+  async function requireNoOperation(action: string): Promise<void> {
+    const op = await readOperation(store, { own: true });
+    if (op)
+      throw new GitEditError('OPERATION_IN_PROGRESS', `A ${op.kind} is in progress. Finish or abort it before you ${action}.`, {
+        details: { kind: op.kind, action },
+      });
+  }
+
+  async function conflictStyle(): Promise<'merge' | 'diff3'> {
+    const v = (await config('merge.conflictStyle'))?.toLowerCase();
+    return v === 'diff3' || v === 'zdiff3' ? 'diff3' : 'merge';
+  }
+
+  const mergeOptions = async (labels: MergeLabels, signal?: AbortSignal) => ({
+    store,
+    labels,
+    style: await conflictStyle(),
+    ...(o.fetchMissing ? { fetchMissing: (oids: readonly string[]) => o.fetchMissing!(oids, signal) } : {}),
+  });
+
+  /** The index's staged files (stage 0, without intent-to-add entries), by path. */
+  function stagedFiles(index: readonly IndexEntry[]): Map<RelPath, TreeFile> {
+    const out = new Map<RelPath, TreeFile>();
+    for (const e of index) if (e.stage === 0 && !e.intentToAdd) out.set(e.path, { oid: e.oid, mode: e.mode });
+    return out;
+  }
+
+  const sameFile = (a: TreeFile | undefined, b: TreeFile | undefined) => (a?.oid ?? null) === (b?.oid ?? null) && (a?.mode ?? null) === (b?.mode ?? null);
+
+  /**
+   * Refuses a merge into uncommitted work as git does, before anything changes: staged changes anywhere ("Your local
+   * changes … would be overwritten by merge"), and unstaged edits or new files at the paths the merge writes.
+   */
+  async function requireCleanFor(r: FullMergeResult, index: readonly IndexEntry[], headTree: string | null, what: string): Promise<void> {
+    const head = await flatTree(store, headTree);
+    const staged = stagedFiles(index);
+    const blocked = new Set<RelPath>();
+    for (const [p, f] of staged) if (!sameFile(f, head.get(p))) blocked.add(p);
+    for (const p of head.keys()) if (!staged.has(p)) blocked.add(p);
+    if (blocked.size > 0)
+      throw new GitEditError(
+        'DIRTY_WORKTREE',
+        `Your staged changes to ${fileList([...blocked].sort())} would be overwritten by ${what}. Commit them or set them aside first.`,
+        {
+          details: { paths: [...blocked].sort() },
+        },
+      );
+    const byPath = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+    const conflicted = new Set<RelPath>(r.conflicts.map((c) => c.path));
+    for (const p of r.touched) {
+      const e = byPath.get(p);
+      if (e?.skipWorktree || (!o.include(p) && !conflicted.has(p))) continue;
+      if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null) blocked.add(p);
+    }
+    if (blocked.size > 0)
+      throw new GitEditError(
+        'DIRTY_WORKTREE',
+        `Your uncommitted changes to ${fileList([...blocked].sort())} would be overwritten by ${what}. Commit them or set them aside first.`,
+        {
+          details: { paths: [...blocked].sort() },
+        },
+      );
+    // An untracked folder where a file comes (or a file where a folder comes): refused before any file changes.
+    const onDisk = new Set<RelPath>(r.conflicts.filter((c) => c.worktree).map((c) => c.path));
+    const writes = [...r.touched].filter((p) => onDisk.has(p) || (r.files.has(p) && o.include(p)));
+    const removing = new Set<string>([...r.touched].filter((p) => !r.files.has(p) && !conflicted.has(p)));
+    await requireNotInTheWay(writes, removing);
+  }
+
+  /**
+   * Writes what a merge result changes into the working tree (conflicted files with their markers, also outside the
+   * sparse checkout, as git clears skip-worktree for them) and returns the file times of the merged files written.
+   */
+  async function writeResultFiles(r: FullMergeResult, signal?: AbortSignal): Promise<Map<RelPath, IndexEntryToWrite['stat']>> {
+    const want = new Set<string>();
+    for (const p of r.touched) {
+      const f = r.files.get(p);
+      if (f && o.include(p) && !r.blobs.has(f.oid)) want.add(f.oid);
+    }
+    for (const c of r.conflicts) if (c.worktree && 'oid' in c.worktree) want.add(c.worktree.oid);
+    await ensureBlobs(want, signal);
+    if (signal?.aborted) throw new GitEditError('CANCELLED', 'Stopped.');
+    await storeMergeBlobs(store, r);
+    const conflicted = new Map(r.conflicts.map((c) => [c.path, c]));
+    const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
+    // Removals first: a file the merge deletes may be the folder of an incoming one.
+    for (const p of r.touched) if (!r.files.has(p) && !conflicted.has(p)) await removeWorktree(p);
+    for (const p of r.touched) {
+      const f = r.files.get(p);
+      if (f) {
+        if (o.include(p)) stats.set(p, await writeWorktree(p, r.blobs.get(f.oid) ?? (await readBlob(f.oid))));
+        continue;
+      }
+      const c = conflicted.get(p);
+      if (!c) continue;
+      if (!c.worktree) await removeWorktree(p);
+      else await writeWorktree(p, 'bytes' in c.worktree ? c.worktree.bytes : await readBlob(c.worktree.oid));
+    }
+    return stats;
+  }
+
+  /** Whether the working tree's file at `path` is `f` (HEAD's version) byte for byte. */
+  async function sameAsHead(path: RelPath, f: TreeFile | undefined): Promise<boolean> {
+    const bytes = await worktreeBytes(path);
+    if (!f || bytes === null) return !f && bytes === null;
+    return (await iso.hashBlob({ object: bytes })).oid === f.oid;
+  }
+
+  /**
+   * After set-aside changes went back with conflicts: the user's version of a file that could not be combined (an
+   * image both sides changed), which stays only in the stash entry and as stage 3, is written next to it as
+   * `name (mine).ext`, as the CLI engine does (FR-GIT-03), so marking the file resolved cannot lose it.
+   */
+  async function keepMineNextTo(conflicts: readonly MergeConflict[]): Promise<{ path: RelPath; copy: RelPath }[]> {
+    const out: { path: RelPath; copy: RelPath }[] = [];
+    for (const c of conflicts) {
+      // A side that deleted the file leaves the other side's version on disk; markers hold both versions.
+      if (!c.ours || !c.theirs || c.ours.oid === c.theirs.oid || !c.worktree || !('oid' in c.worktree) || c.worktree.oid !== c.ours.oid) continue;
+      const slash = c.path.lastIndexOf('/');
+      const dot = c.path.lastIndexOf('.');
+      const [stem, ext] = dot > slash + 1 ? [c.path.slice(0, dot), c.path.slice(dot)] : [c.path, ''];
+      let copy = `${stem} (mine)${ext}` as RelPath;
+      for (let n = 2; (await kindAt(copy)) !== null; n++) copy = `${stem} (mine ${n})${ext}` as RelPath;
+      await writeWorktree(copy, await readBlobEnsured(c.theirs.oid));
+      out.push({ path: c.path, copy });
+    }
+    return out;
+  }
+
+  /** The files a merge result touched back to HEAD's (`headTree`), after its writes stopped halfway. */
+  async function putBackFiles(r: FullMergeResult, headTree: string | null): Promise<void> {
+    const headFiles = await flatTree(store, headTree);
+    const conflicted = new Set<RelPath>(r.conflicts.map((c) => c.path));
+    for (const p of r.touched) {
+      if (!o.include(p) && !conflicted.has(p)) continue;
+      const f = headFiles.get(p);
+      if (!f) await removeWorktree(p);
+      else if (o.include(p) && (await hasObject(store, f.oid))) await writeWorktree(p, await readBlob(f.oid));
+    }
+  }
+
+  /** `index` with the merge result at the paths it touched: merged files at stage 0, conflicts as stages 1 to 3. */
+  function indexWithResult(index: readonly IndexEntry[], r: FullMergeResult, stats: ReadonlyMap<RelPath, IndexEntryToWrite['stat']>): IndexEntryToWrite[] {
+    const next = index.filter((e) => !r.touched.has(e.path)).map(toWrite);
+    for (const p of r.touched) {
+      const f = r.files.get(p);
+      if (f) next.push({ path: p, oid: f.oid, mode: f.mode, stat: stats.get(p) ?? null, skipWorktree: !o.include(p) });
+    }
+    for (const c of r.conflicts)
+      for (const [stage, f] of [
+        [1, c.base],
+        [2, c.ours],
+        [3, c.theirs],
+      ] as const)
+        if (f) next.push({ path: c.path, oid: f.oid, mode: f.mode, stat: null, skipWorktree: false, stage });
+    return next;
+  }
+
+  const mergeStateFiles = ['MERGE_HEAD', 'MERGE_MSG', 'MERGE_MODE'] as const;
+
+  async function writeState(name: string, text: string): Promise<void> {
+    await fs.promises.writeFile(`${GITDIR}/${name}`, enc.encode(text));
+  }
+
+  async function clearMergeState(): Promise<void> {
+    for (const n of mergeStateFiles) await fs.promises.unlink(`${GITDIR}/${n}`).catch(() => {});
+  }
+
+  /** `MERGE_MSG` as git writes it: the message, then the conflicted paths as comments. */
+  function mergeMessage(message: string, conflicts: readonly { path: string }[]): string {
+    const body = `${message.trimEnd()}\n`;
+    return conflicts.length === 0 ? body : `${body}\n# Conflicts:\n${conflicts.map((c) => `#\t${c.path}\n`).join('')}`;
+  }
+
+  /** git's default merge message for what `name` is (a branch, a remote's branch, a tag or a commit). */
+  async function defaultMergeMessage(name: string): Promise<string> {
+    if (await refOid(store, `refs/heads/${name}`)) return `Merge branch '${name}'`;
+    if (await refOid(store, `refs/remotes/${name}`)) return `Merge remote-tracking branch '${name}'`;
+    if (await refOid(store, `refs/tags/${name}`)) return `Merge tag '${name}'`;
+    return `Merge commit '${name}'`;
+  }
+
+  /**
+   * Leaves a merge of `theirs` into HEAD in progress, as `git merge --no-commit` does: the result in the index and the
+   * files, `MERGE_HEAD`, `MERGE_MSG`, `MERGE_MODE` and `ORIG_HEAD`.
+   */
+  async function startMerge(
+    h: { oid: string; branch: string | null },
+    theirsOid: string,
+    r: FullMergeResult,
+    message: string,
+    signal?: AbortSignal,
+    mode: '' | 'no-ff' = 'no-ff',
+  ): Promise<ConflictEntry[]> {
+    const index = await readIndex();
+    let stats: Map<RelPath, IndexEntryToWrite['stat']>;
+    try {
+      stats = await writeResultFiles(r, signal);
+    } catch (e) {
+      // Stopped halfway (storage full, say): the files go back to HEAD, which they were (requireCleanFor), so nothing
+      // incoming is left looking like the user's own edits.
+      await putBackFiles(r, await treeOf(store, h.oid)).catch(() => {});
+      if (e instanceof GitEditError) throw e;
+      throw new GitEditError('IO_ERROR', `The merge could not write its files, and nothing was changed: ${(e as Error)?.message ?? String(e)}`, { cause: e });
+    }
+    await writeIndex(indexWithResult(index, r, stats));
+    await writeState('ORIG_HEAD', `${h.oid}\n`);
+    await writeState('MERGE_HEAD', `${theirsOid}\n`);
+    await writeState('MERGE_MODE', mode);
+    await writeState('MERGE_MSG', mergeMessage(message, r.conflicts));
+    return conflictsOf(store, await readIndex(), await readOperation(store, { own: true }));
+  }
+
+  /** The index's tree, written (the `ours` of `stash apply`, which merges into what is staged). */
+  async function indexTree(index: readonly IndexEntry[], headTree: string | null): Promise<string> {
+    return (await writeTreeOf(store, stagedFiles(index), headTree)).oid;
+  }
+
+  /** Every path where the index or the working tree differs from HEAD, with what the stash needs of it. */
+  async function localChanges(): Promise<{ tracked: StatusEntry[]; untracked: RelPath[] }> {
+    const st = await o.status();
+    return {
+      tracked: st.filter((e) => e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
+      untracked: st.filter((e) => e.kind === 'untracked' && !e.nestedRepository).map((e) => e.path),
+    };
+  }
+
+  /**
+   * Sets uncommitted work aside as `git stash push` does (FR-GIT-03): the index commit (`index on main: …`), with
+   * `includeUntracked` the new files' commit, the worktree commit (`On main: <message>`) on top of the list, then
+   * the index and the changed files back to HEAD and the new files removed.
+   */
+  async function stashPushCore(message: string, includeUntracked: boolean): Promise<StashEntry | null> {
+    const index = await readIndex();
+    if (index.some((e) => e.stage !== 0)) throw new GitEditError('MERGE_CONFLICT', 'Resolve the conflicts before you set changes aside.');
+    const h = await head();
+    if (!h.oid) throw new GitEditError('INVALID_REF', 'There is no commit yet to set changes aside against. Commit first.');
+    const { tracked, untracked } = await localChanges();
+    const fresh = index.filter((e) => e.stage === 0 && e.intentToAdd).map((e) => e.path);
+    if (tracked.length === 0 && fresh.length === 0 && (!includeUntracked || untracked.length === 0)) return null;
+    const headTree = await treeOf(store, h.oid);
+    const headCommit = await readCommit(store, h.oid);
+    const subject = headCommit.message.split('\n')[0] ?? '';
+    const where = h.branch ?? '(no branch)';
+    const who = (await identity().catch(() => null)) ?? { name: 'GitEdit', email: 'gitedit@localhost' };
+    const sig = signature(who, now());
+    const short = h.oid.slice(0, 7);
+    const tagged = `${GITEDIT_STASH_TAG} ${message.replace(/[\r\n]+/g, ' ').trim()} [${randomTag()}]`;
+    // The index commit.
+    const iTree = await indexTree(index, headTree);
+    const iCommit = await writeCommit({ message: `index on ${where}: ${short} ${subject}\n`, tree: iTree, parent: [h.oid], author: sig, committer: sig });
+    // The worktree commit's tree: the tracked files as they are in the working tree.
+    const files = stagedFiles(index);
+    const changedPaths = new Set<RelPath>([...tracked.map((e) => e.path), ...fresh]);
+    for (const e of tracked) if (e.origPath) changedPaths.add(e.origPath);
+    const byPath = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+    const headModes = await flatTree(store, headTree);
+    for (const p of changedPaths) {
+      const e = byPath.get(p);
+      if (e?.skipWorktree) continue;
+      if (!e) {
+        // Removed from the index but on disk (`git rm --cached`): git's `update-index --add` records the file.
+        const bytes = headModes.has(p) && o.include(p) ? await worktreeBytes(p) : null;
+        if (bytes !== null) files.set(p, { oid: await iso.writeBlob({ ...base, blob: bytes }), mode: headModes.get(p)!.mode });
+        continue;
+      }
+      const bytes = await worktreeBytes(p);
+      if (bytes === null) files.delete(p);
+      else files.set(p, { oid: await iso.writeBlob({ ...base, blob: bytes }), mode: e.mode });
+    }
+    const wTree = (await writeTreeOf(store, files, iTree)).oid;
+    const parents = [h.oid, iCommit];
+    let saved: RelPath[] = [];
+    if (includeUntracked && untracked.length > 0) {
+      const uFiles = new Map<RelPath, TreeFile>();
+      for (const p of untracked) {
+        const bytes = await worktreeBytes(p);
+        if (bytes !== null) uFiles.set(p, { oid: await iso.writeBlob({ ...base, blob: bytes }), mode: '100644' });
+      }
+      saved = [...uFiles.keys()];
+      const uTree = (await writeTreeOf(store, uFiles, null)).oid;
+      parents.push(await writeCommit({ message: `untracked files on ${where}: ${short} ${subject}\n`, tree: uTree, parent: [], author: sig, committer: sig }));
+    }
+    const subjectW = `On ${where}: ${tagged}`;
+    const w = await writeCommit({ message: `${subjectW}\n`, tree: wTree, parent: parents, author: sig, committer: sig });
+    await storeStash(store, w, subjectW, sig);
+    // Back to HEAD (`reset --hard` for the changed files), the saved new files removed.
+    const headFiles = await flatTree(store, headTree);
+    const stagedNow = stagedFiles(index);
+    const touchedPaths = new Set<RelPath>(changedPaths);
+    for (const [p, f] of stagedNow) if (!sameFile(f, headFiles.get(p))) touchedPaths.add(p);
+    for (const p of headFiles.keys()) if (!stagedNow.has(p)) touchedPaths.add(p);
+    const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
+    await ensureBlobs([...touchedPaths].flatMap((p) => (headFiles.get(p) && o.include(p) ? [headFiles.get(p)!.oid] : [])));
+    // As git: the saved new files go first (`clean`), then the reset, so a file staged as deleted but present as a
+    // new file comes back as HEAD has it.
+    for (const p of saved) await removeWorktree(p);
+    for (const p of touchedPaths) {
+      const f = headFiles.get(p);
+      if (!f) await removeWorktree(p);
+      else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
+    }
+    const next = index.filter((e) => !touchedPaths.has(e.path)).map(toWrite);
+    for (const p of touchedPaths) {
+      const f = headFiles.get(p);
+      if (f) next.push({ path: p, oid: f.oid, mode: f.mode, stat: stats.get(p) ?? null, skipWorktree: byPath.get(p)?.skipWorktree ?? !o.include(p) });
+    }
+    await writeIndex(next);
+    return { oid: w, message: tagged, branch: h.branch, date: isoDate(sig.timestamp, sig.timezoneOffset), gitEdit: true };
+  }
+
+  /**
+   * Puts the entry with commit `oid` back as `git stash apply` does, refusing before anything changes where git would
+   * leave it half applied (as the CLI engine does): unmerged files, set-aside new files that exist again, uncommitted
+   * edits the entry would overwrite. The staging comes back (`--index`) when no file the entry changes is staged now.
+   */
+  async function stashApplyCore(oid: Oid): Promise<void> {
+    if (!/^[0-9a-f]{40}$/.test(oid)) throw new GitEditError('INVALID_ARGUMENT', 'Stashes are referenced by their full commit id.');
+    if (!(await hasObject(store, oid))) throw new GitEditError('NOT_FOUND', 'The set-aside changes no longer exist.', { details: { oid } });
+    const index = await readIndex();
+    const unmerged = [...new Set(index.filter((e) => e.stage !== 0).map((e) => e.path))];
+    if (unmerged.length > 0)
+      throw new GitEditError(
+        'MERGE_CONFLICT',
+        `${fileList(unmerged)} still ${unmerged.length === 1 ? 'has' : 'have'} conflicts. Sort them out and mark them resolved first; the set-aside changes are kept.`,
+        { details: { oid, paths: unmerged, reason: 'overlap' } },
+      );
+    const w = await readCommit(store, oid);
+    const [bOid, iOid, uOid] = w.parent;
+    if (!bOid || !iOid) throw new GitEditError('INVALID_ARGUMENT', 'This commit is not a stash entry.', { details: { oid } });
+    const [bTree, iTreeOid, uTree] = await Promise.all([treeOf(store, bOid), treeOf(store, iOid), uOid ? treeOf(store, uOid) : Promise.resolve(null)]);
+    const untrackedFiles = uTree ? await flatTree(store, uTree) : new Map<RelPath, TreeFile>();
+    const st = await o.status();
+    const existing = [];
+    for (const p of untrackedFiles.keys()) if ((await worktreeBytes(p)) !== null) existing.push(p);
+    if (existing.length > 0)
+      throw new GitEditError(
+        'DIRTY_WORKTREE',
+        'New files that were set aside exist again in the working tree. Move or delete them first; the set-aside changes are kept.',
+        { details: { oid, paths: existing } },
+      );
+    // The paths the entry changes (in its worktree or its index commit) and where it has a file.
+    const touchedByStash = new Set<string>();
+    const present = new Set<string>();
+    for (const to of [w.tree, iTreeOid])
+      for (const c of await diffTreeIds(store, bTree, to)) {
+        touchedByStash.add(c.path);
+        if (c.b) present.add(c.path);
+      }
+    const overwritten = st
+      .filter((e) => (e.kind === 'tracked' && e.worktree !== 'unmodified' && touchedByStash.has(e.path)) || (e.kind === 'untracked' && present.has(e.path)))
+      .map((e) => e.path);
+    if (overwritten.length > 0)
+      throw new GitEditError(
+        'DIRTY_WORKTREE',
+        `${fileList(overwritten)} ${overwritten.length === 1 ? 'has' : 'have'} changes that are not committed, which putting the set-aside changes back would overwrite. Commit or discard them first; the set-aside changes are kept.`,
+        { details: { oid, paths: overwritten } },
+      );
+    const staged = st.some(
+      (e) => e.kind === 'tracked' && e.index !== 'unmodified' && [e.path, e.origPath].some((p) => p !== undefined && touchedByStash.has(p)),
+    );
+    const h = await head();
+    const headTree = await treeOf(store, h.oid);
+    const ours = await indexTree(index, headTree);
+    const r = await mergeTreesFull(await mergeOptions({ ours: 'Updated upstream', theirs: 'Stashed changes', base: 'Stash base' }), bTree, ours, w.tree);
+    // The staging the entry recorded, on top of the index now (`--index`), when it applies there.
+    let restaged: Map<RelPath, TreeFile | null> | null = null;
+    if (!staged && iTreeOid !== bTree) {
+      const now = stagedFiles(index);
+      restaged = new Map();
+      for (const c of await diffTreeIds(store, bTree, iTreeOid)) {
+        if (!sameFile(now.get(c.path), c.a)) {
+          restaged = null;
+          break;
+        }
+        restaged.set(c.path, c.b ?? null);
+      }
+    }
+    const stats = await writeResultFiles(r);
+    for (const [p, f] of untrackedFiles) await writeWorktree(p, await readBlobEnsured(f.oid));
+    if (r.conflicts.length > 0) {
+      // As git: the index stays as the merge left it (merged files staged, the overlaps as stages); not unstashed.
+      await writeIndex(indexWithResult(index, r, stats));
+      stashConflicts = new Set(r.conflicts.map(conflictKey));
+      const copies = await keepMineNextTo(r.conflicts).catch(() => []);
+      throw new GitEditError('MERGE_CONFLICT', 'Putting the changes back caused conflicts. The set-aside changes are kept.', {
+        details: { oid, ...(copies.length > 0 ? { copies } : {}) },
+      });
+    }
+    // Without the staging: the index stays as it was, but for the files the entry added, which git adds to it.
+    const before = stagedFiles(index);
+    const next = new Map<string, IndexEntryToWrite>(index.map((e) => [`${e.path}\0${e.stage}`, toWrite(e)]));
+    const added = new Set<RelPath>();
+    for (const c of await diffTreeIds(store, bTree, w.tree)) if (!c.a && c.b) added.add(c.path);
+    for (const p of r.touched) {
+      const f = r.files.get(p);
+      if (restaged?.has(p)) continue;
+      // A file the entry deleted stays in the index (an unstaged deletion), as `unstage_changes_unless_new` leaves it.
+      if (f && added.has(p) && !before.has(p))
+        next.set(`${p}\0${0}`, { path: p, oid: f.oid, mode: f.mode, stat: stats.get(p) ?? null, skipWorktree: !o.include(p) });
+    }
+    if (restaged)
+      for (const [p, f] of restaged) {
+        if (f)
+          next.set(`${p}\0${0}`, {
+            path: p,
+            oid: f.oid,
+            mode: f.mode,
+            stat: r.files.get(p)?.oid === f.oid ? (stats.get(p) ?? null) : null,
+            skipWorktree: !o.include(p),
+          });
+        else next.delete(`${p}\0${0}`);
+      }
+    await writeIndex([...next.values()]);
+  }
+
+  async function readBlobEnsured(oid: string): Promise<Uint8Array> {
+    await ensureBlobs([oid]);
+    return readBlob(oid);
+  }
+
+  async function stashDropCore(oid: Oid): Promise<void> {
+    if (!(await readStashes(store)).some((s) => s.oid === oid))
+      throw new GitEditError('NOT_FOUND', 'The set-aside changes no longer exist.', { details: { oid } });
+    await dropStash(store, oid);
   }
 
   // --- the API ---------------------------------------------------------------------------------------------------
@@ -882,13 +1369,18 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const h = await head();
         const who = await identity();
         const amended = co.amend && h.oid ? await readCommit(store, h.oid) : null;
-        const parents = amended ? amended.parent : h.oid ? [h.oid] : [];
+        // A merge in progress: this commit concludes it, as `git commit` does (both parents).
+        const op = await readOperation(store, { own: true });
+        if (op && op.kind !== 'merge') throw new GitEditError('OPERATION_IN_PROGRESS', `A ${op.kind} is in progress. Finish or abort it before you commit.`);
+        if (op && amended) throw new GitEditError('OPERATION_IN_PROGRESS', 'You are in the middle of a merge. Finish it before you amend a commit.');
+        const merging = op ? ((await readStateFile(store, 'MERGE_HEAD')) ?? '').split('\n').filter((l) => /^[0-9a-f]{40}$/.test(l)) : [];
+        const parents = amended ? amended.parent : h.oid ? [h.oid, ...merging] : [];
         const baseTree = h.oid ? await treeOf(store, h.oid) : null;
         const files = new Map<RelPath, TreeFile>();
         // An intent-to-add entry (`git add -N`) is not committed.
         for (const e of index) if (e.stage === 0 && !e.intentToAdd) files.set(e.path, { oid: e.oid, mode: e.mode });
         const tree = (await writeTreeOf(store, files, baseTree)).oid;
-        if (!amended && (tree === baseTree || (h.oid === null && files.size === 0)))
+        if (!amended && merging.length === 0 && (tree === baseTree || (h.oid === null && files.size === 0)))
           throw new GitEditError('NOTHING_TO_COMMIT', 'There are no staged changes to commit.');
         let message = cleanupMessage(co.message);
         // Checked before the sign-off: a message of only a Signed-off-by line is empty to git too.
@@ -903,6 +1395,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           committer: signature(who, at),
         });
         await moveHead(oid);
+        if (op) await clearMergeState();
         return commitResultOf(oid, h.branch);
       }),
 
@@ -922,7 +1415,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
     deleteBranch: (name, d = {}) =>
       write(async () => {
-        const ref = await branchFor(name);
+        // Any valid name, also one made before `"` was refused (branchFor), so that it can still go.
+        const problem = branchNameProblem(name);
+        if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
+        const ref = `refs/heads/${name}`;
         const h = await head();
         if (h.branch === name)
           throw new GitEditError('INVALID_ARGUMENT', 'You cannot delete the branch you are on. Switch to another branch first.', { details: { name } });
@@ -963,6 +1459,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
     checkout: (target, co) =>
       write(async () => {
+        await requireNoOperation('switch branches');
         const h = await head();
         const remotes = await remoteNames();
         let branch: string | null = null;
@@ -980,6 +1477,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           if (existing) oid = existing;
           else {
             await branchFor(branch);
+            requireUpstreamNames(branch, remote, branch);
             // Checked before any file changes: the branch could not be written after the switch.
             const clash = await refClash(branch);
             if (clash)
@@ -990,24 +1488,50 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
             createdFrom = target;
           }
         } else oid = await resolveCommit(target);
+        let stash: { oid: Oid; message: string } | undefined;
         if (co.localChanges !== 'carry') {
           const st = await o.status();
           const dirty = st.some((e) => e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')));
           if (dirty && co.localChanges === 'fail')
             throw new GitEditError('DIRTY_WORKTREE', 'You have uncommitted changes. Commit them or set them aside first.');
-          if (dirty || (co.localChanges === 'stash' && st.some((e) => e.kind === 'untracked')))
-            throw new GitEditError('UNSUPPORTED', 'Setting changes aside is not available in the browser yet. Commit them, or take them to the other branch.', {
-              details: { reason: 'web-stash' },
-            });
+          // `stash` sets new files aside too, so "open the branch clean" holds when the only changes are new pages.
+          if (dirty || (co.localChanges === 'stash' && st.some((e) => e.kind === 'untracked' && !e.nestedRepository))) {
+            const from = h.branch ?? 'detached HEAD';
+            const entry = await stashPushCore(`Changes set aside on ${from} before switching to ${branch ?? target}`, true);
+            if (entry) stash = { oid: entry.oid, message: entry.message };
+          }
         }
-        await switchCommit(h.oid, oid, { merge: false, ...(co.signal ? { signal: co.signal } : {}) });
+        try {
+          await switchCommit(h.oid, oid, { merge: false, ...(co.signal ? { signal: co.signal } : {}) });
+        } catch (e) {
+          if (stash) {
+            // The switch failed: the changes go back, and if they cannot, the error says where they are.
+            const back = await stashApplyCore(stash.oid).then(
+              () =>
+                stashDropCore(stash.oid).then(
+                  () => true,
+                  () => true,
+                ),
+              () => false,
+            );
+            if (!back) {
+              const err = e instanceof GitEditError ? e : new GitEditError('INTERNAL', String(e));
+              throw new GitEditError(err.code, `${err.message} Your local changes were set aside as "${stash.message}" and are kept there.`, {
+                retryable: err.retryable,
+                details: { ...err.details, stash },
+                cause: e,
+              });
+            }
+          }
+          throw e;
+        }
         if (createdFrom && branch && remote) {
           await iso.writeRef({ ...base, ref: `refs/heads/${branch}`, value: oid });
           await setUpstream(branch, remote, branch);
         }
         if (branch) await iso.writeRef({ ...base, ref: 'HEAD', value: `refs/heads/${branch}`, symbolic: true, force: true });
         else await iso.writeRef({ ...base, ref: 'HEAD', value: oid, force: true });
-        return { branch: branch ?? oid, oid, ...(createdFrom ? { createdFrom } : {}) };
+        return { branch: branch ?? oid, oid, ...(stash ? { stash } : {}), ...(createdFrom ? { createdFrom } : {}) };
       }),
 
     fetch: (fo = {}) =>
@@ -1019,6 +1543,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
     pull: (po) =>
       write(async () => {
+        await requireNoOperation('pull');
         const h = await head();
         if (!h.branch) throw new GitEditError('INVALID_REF', 'You are not on a branch. Switch to a branch before pulling.');
         const up = await upstreamOf(h.branch);
@@ -1069,13 +1594,27 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           }
         } else {
           po.onProgress?.({ phase: 'merge', message: 'Merging' });
-          const [mb] = await iso.findMergeBase({ ...base, oids: [ours, theirs] });
-          const r = await mergeTrees(merges, mb ? await treeOf(store, mb as string) : null, await treeOf(store, ours), await treeOf(store, theirs));
-          if (!r.tree) throw conflictError(r.conflicts, 'Your commits and the ones on the remote');
+          const [mb] = (await iso.findMergeBase({ ...base, oids: [ours, theirs] })) as string[];
+          const oursTree = await treeOf(store, ours);
+          // As `git pull`, which merges the fetched commit by its id: the markers name it (`>>>>>>> 80591b4f…`).
+          const full = await mergeTreesFull(
+            await mergeOptions({ ours: 'HEAD', theirs, ...(mb ? { base: mb.slice(0, 7) } : {}) }, po.signal),
+            mb ? await treeOf(store, mb) : null,
+            oursTree,
+            await treeOf(store, theirs),
+          );
           const url = (await config(`remote.${up.remote}.url`)) ?? up.remote;
+          const message = `Merge branch '${up.branch}' of ${url}`;
+          if (full.conflicts.length > 0) {
+            // As `git pull --no-rebase`: the merge stays in progress with its conflicts, for the Merge screen. Edits that
+            // are not committed must not be in its way (the CLI engine's pull sets them aside; here they block it).
+            await requireCleanFor(full, await readIndex(), oursTree, 'the pull');
+            const conflicts = await startMerge({ oid: ours, branch: h.branch }, theirs, full, message, po.signal, '');
+            return { strategy, outcome: 'conflicts', head: ours, conflicts };
+          }
           tip = await writeCommit({
-            message: `Merge branch '${up.branch}' of ${url}\n`,
-            tree: r.tree,
+            message: `${message}\n`,
+            tree: await writeMergedTree(store, full, oursTree),
             parent: [ours, theirs],
             author: signature(who, at),
             committer: signature(who, at),
@@ -1100,6 +1639,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         // A branch goes to the branch of its own name (`push.default=simple`), and then tracks it.
         const sameName = up !== null && up.remote === remote && up.branch === branch;
         const wantUpstream = po.setUpstream === true || (up !== null && !sameName);
+        // Before the push: a push the remote took must not then fail on its upstream.
+        if (wantUpstream) requireUpstreamNames(branch, remote, branch);
         const dest = `refs/heads/${branch}`;
         const trackingRef = `refs/remotes/${remote}/${branch}`;
         const tracking = await refOid(store, trackingRef);
@@ -1131,10 +1672,167 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (!h.oid) return 0;
         const tips: string[] = [];
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
-        // Nothing fetched to compare with (no remote): not counted, rather than the whole history.
-        if (tips.length === 0) return 0;
+        // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here (S2).
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
       }),
+
+    localOnly: (signal) =>
+      write(async () => {
+        const tips: string[] = [];
+        for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
+        // One walk from every local tip (and a detached HEAD, whose commits are on no branch) down to the remote tips.
+        const locals: string[] = [];
+        for (const name of await iso.listBranches({ fs, dir: DIR, gitdir: GITDIR })) {
+          const tip = await refOid(store, `refs/heads/${name}`);
+          if (tip) locals.push(tip);
+        }
+        const h = await head();
+        const starts = !h.branch && h.oid ? [...locals, h.oid] : locals;
+        const only = new Set(starts.length > 0 ? await commitsBetween(store, starts, tips, signal) : []);
+        // A branch has commits of its own exactly when its tip is one of them (no remote reaches it).
+        const branches = locals.filter((tip) => only.has(tip)).length;
+        const files = (await o.status()).filter(
+          (e) => e.kind === 'untracked' || e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
+        ).length;
+        return { commits: only.size, branches, files };
+      }),
+
+    merge: (theirs, mo = {}) =>
+      write(async () => {
+        await requireNoOperation('start a merge');
+        const h = await head();
+        if (!h.oid) throw new GitEditError('INVALID_REF', 'There is no commit on this branch yet to merge into.');
+        const theirsOid = await resolveCommit(theirs);
+        if (theirsOid === h.oid || (await isAncestor(store, theirsOid, h.oid))) return { outcome: 'up-to-date', head: h.oid, conflicts: [] };
+        const [mb] = (await iso.findMergeBase({ ...base, oids: [h.oid, theirsOid] })) as string[];
+        if (!mb)
+          throw new GitEditError('CONFLICT', `${theirs} and ${h.branch ?? 'HEAD'} have no history in common.`, {
+            details: { reason: 'unrelated-histories', theirs },
+          });
+        const headTree = await treeOf(store, h.oid);
+        mo.signal?.throwIfAborted();
+        const r = await mergeTreesFull(
+          await mergeOptions({ ours: 'HEAD', theirs, base: mb.slice(0, 7) }, mo.signal),
+          await treeOf(store, mb),
+          headTree,
+          await treeOf(store, theirsOid),
+        );
+        await requireCleanFor(r, await readIndex(), headTree, 'the merge');
+        const conflicts = await startMerge({ oid: h.oid, branch: h.branch }, theirsOid, r, mo.message ?? (await defaultMergeMessage(theirs)), mo.signal);
+        return { outcome: conflicts.length > 0 ? 'conflicts' : 'merged', head: h.oid, conflicts };
+      }),
+
+    resolveConflict: (path, rc) =>
+      write(async () => {
+        const index = await readIndex();
+        const stages = index.filter((e) => e.path === path && e.stage !== 0);
+        if (stages.length === 0) throw new GitEditError('NOT_FOUND', `${path} has no conflict to resolve.`, { details: { path } });
+        const rest = index.filter((e) => e.path !== path).map(toWrite);
+        const modeOf = (stages.find((e) => e.stage === 2) ?? stages.find((e) => e.stage === 3) ?? stages[0]!).mode;
+        if ('content' in rc) {
+          const stat = await writeWorktree(path, rc.content);
+          const oid = await iso.writeBlob({ ...base, blob: rc.content });
+          await writeIndex([...rest, { path, oid, mode: modeOf, stat, skipWorktree: false }]);
+          return;
+        }
+        const n = 'delete' in rc ? null : rc.take === 'base' ? 1 : rc.take === 'ours' ? 2 : 3;
+        const chosen = n === null ? undefined : stages.find((e) => e.stage === n);
+        if (!chosen) {
+          await removeWorktree(path);
+          await writeIndex(rest);
+          return;
+        }
+        const stat = await writeWorktree(path, await readBlobEnsured(chosen.oid));
+        await writeIndex([...rest, { path, oid: chosen.oid, mode: chosen.mode, stat, skipWorktree: false }]);
+      }),
+
+    continueOperation: (co = {}) =>
+      write(async () => {
+        const op = await readOperation(store, { own: true });
+        if (!op) return null;
+        if (op.kind !== 'merge')
+          throw new GitEditError('UNSUPPORTED', `A ${op.kind} cannot be continued in the browser. Use the desktop app for it.`, { details: { kind: op.kind } });
+        const index = await readIndex();
+        if (index.some((e) => e.stage !== 0)) throw new GitEditError('MERGE_CONFLICT', 'Resolve every conflict before you continue.');
+        const h = await head();
+        if (!h.oid) throw new GitEditError('INVALID_REF', 'There is no commit on this branch yet to merge into.');
+        const incoming = ((await readStateFile(store, 'MERGE_HEAD')) ?? '').split('\n').filter((l) => /^[0-9a-f]{40}$/.test(l));
+        const raw = co.message ?? stripComments((await readStateFile(store, 'MERGE_MSG')) ?? '');
+        const message = cleanupMessage(raw);
+        if (message === '') throw new GitEditError('INVALID_ARGUMENT', 'Write a commit message first.');
+        const who = await identity();
+        const at = now();
+        const tree = await indexTree(index, await treeOf(store, h.oid));
+        const oid = await writeCommit({ message, tree, parent: [h.oid, ...incoming], author: signature(who, at), committer: signature(who, at) });
+        await moveHead(oid);
+        await clearMergeState();
+        return commitResultOf(oid, h.branch);
+      }),
+
+    abortOperation: () =>
+      write(async () => {
+        const op = await readOperation(store, { own: true });
+        if (!op) return;
+        if (op.kind !== 'merge')
+          throw new GitEditError('UNSUPPORTED', `A ${op.kind} cannot be cancelled in the browser. Use the desktop app for it.`, { details: { kind: op.kind } });
+        const h = await head();
+        const headFiles = await flatTree(store, await treeOf(store, h.oid));
+        const index = await readIndex();
+        // `reset --merge`: what the index has differently from HEAD goes back; edits that were never staged stay.
+        const back = new Set<RelPath>();
+        for (const e of index) if (e.stage !== 0 || !sameFile({ oid: e.oid, mode: e.mode }, headFiles.get(e.path))) back.add(e.path);
+        const inIndex = new Set(index.filter((e) => e.stage === 0).map((e) => e.path));
+        for (const p of headFiles.keys()) if (!inIndex.has(p)) back.add(p);
+        // As `git merge --abort` (`reset --merge`): a file whose staged version would go back but which was edited
+        // since (a merged or resolved page changed again) refuses, so that edit is not lost.
+        const unmerged = new Set(index.filter((e) => e.stage !== 0).map((e) => e.path));
+        const stage0 = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+        const edited: RelPath[] = [];
+        for (const p of back) {
+          if (unmerged.has(p)) continue;
+          const e = stage0.get(p);
+          if (e?.skipWorktree || (e && !o.include(p))) continue;
+          if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null && !(await sameAsHead(p, headFiles.get(p)))) edited.push(p);
+        }
+        if (edited.length > 0)
+          throw new GitEditError(
+            'DIRTY_WORKTREE',
+            `${fileList(edited.sort())} changed after the merge started, and cancelling would lose that. Finish the merge, or undo those changes first.`,
+            { details: { paths: edited, reason: 'edited-in-merge' } },
+          );
+        await ensureBlobs([...back].flatMap((p) => (headFiles.get(p) ? [headFiles.get(p)!.oid] : [])));
+        const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
+        for (const p of back) {
+          const f = headFiles.get(p);
+          if (!f) await removeWorktree(p);
+          else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
+        }
+        const next = index.filter((e) => !back.has(e.path)).map(toWrite);
+        const was = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
+        for (const p of back) {
+          const f = headFiles.get(p);
+          if (f) next.push({ path: p, oid: f.oid, mode: f.mode, stat: stats.get(p) ?? null, skipWorktree: was.get(p)?.skipWorktree ?? !o.include(p) });
+        }
+        await writeIndex(next);
+        await clearMergeState();
+      }),
+
+    stashPush: (message, so = {}) =>
+      write(async () => {
+        await requireNoOperation('set changes aside');
+        return stashPushCore(message, so.includeUntracked ?? false);
+      }),
+
+    stashApply: (oid) => write(() => stashApplyCore(oid)),
+
+    stashDrop: (oid) => write(() => stashDropCore(oid)),
+
+    withStashLabels(conflicts) {
+      const known = stashConflicts;
+      if (!known) return [...conflicts];
+      if (conflicts.length === 0) stashConflicts = null;
+      return conflicts.map((c) => (known.has(conflictKey(c)) ? { ...c, markerLabels: { ours: 'Updated upstream', theirs: 'Stashed changes' } } : c));
+    },
 
     idle: (fn) => write(fn),
 
@@ -1178,6 +1876,14 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     }
     throw new GitEditError('INVALID_REF', `"${rev}" is not a commit.`, { details: { rev } });
   }
+}
+
+/** A message without git's comment lines (`# Conflicts:`), as `git commit --cleanup=strip` reads `MERGE_MSG`. */
+function stripComments(message: string): string {
+  return message
+    .split('\n')
+    .filter((l) => !l.startsWith('#'))
+    .join('\n');
 }
 
 /** `a.md`, `a.md and b.md`, `a.md and 2 other files`. */

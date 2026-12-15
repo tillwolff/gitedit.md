@@ -4,6 +4,7 @@
  * a clean repository that git itself reads as a valid partial clone, the pack size limit, and the fallback for servers
  * that cannot filter.
  */
+import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +15,7 @@ import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '..
 import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
-import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, tempDir, writeFiles } from './helpers/node';
+import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, packRef, tempDir, writeFiles } from './helpers/node';
 
 beforeAll(() => {
   isolatedGitEnv();
@@ -164,6 +165,27 @@ describe('sparseClone', () => {
     const fs = createIsoGitFs(await createTestFileSystem(dir));
     const err = await sparseClone({ fs, http: s.http, url: s.url, include: docs, maxPackBytes: 100 }).catch((e: unknown) => e);
     expect(isPackTooLarge(err)).toBe(true);
+  });
+
+  it('refuses a main branch whose name could not go into the config (F58 security review, S5)', async () => {
+    for (const filter of [true, false]) {
+      const s = serve({ filter });
+      // Packed, because Windows cannot create the loose ref file `refs/heads/say"hi`.
+      packRef(s.bare, 'refs/heads/say"hi', git(s.bare, ['rev-parse', 'main']));
+      git(s.bare, ['update-ref', '-d', 'refs/heads/main']);
+      git(s.bare, ['symbolic-ref', 'HEAD', 'refs/heads/say"hi']);
+      const dir = tempDir('gesparse-quote-');
+      const fs = createIsoGitFs(await createTestFileSystem(dir));
+      await expect(sparseClone({ fs, http: s.http, url: s.url, include: docs })).rejects.toMatchObject({ code: 'INVALID_REF' });
+      expect(nodeFs.existsSync(nodePath.join(dir, '.git', 'config')) ? nodeFs.readFileSync(nodePath.join(dir, '.git', 'config'), 'utf8') : '').not.toContain(
+        'say',
+      );
+      // Nor a ref: the name is checked before anything is fetched (on Windows, writing that ref file failed first).
+      const refs = (await iso.listBranches({ fs, dir: '/', remote: 'origin' }).catch((): string[] => [])).concat(
+        await iso.listBranches({ fs, dir: '/' }).catch((): string[] => []),
+      );
+      expect(refs.filter((r) => r.includes('say'))).toEqual([]);
+    }
   });
 
   it('falls back to the whole branch on a server that cannot filter', async () => {

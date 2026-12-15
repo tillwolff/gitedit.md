@@ -15,9 +15,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@gitedit/diff": "workspace:*",
     "@gitedit/platform": "workspace:*",
     "@gitedit/text": "workspace:*",
-    "diff3": "0.0.3",
     "isomorphic-git": "1.45.10",
     "picomatch": "^4.0.7"
   },
