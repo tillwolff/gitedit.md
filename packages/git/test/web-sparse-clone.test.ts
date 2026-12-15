@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs } from '../src/web/fs';
 import { readIndexEntries } from '../src/web/index-file';
+import { receivePackAdvertisement } from '../src/web/push';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '../src/web/remote';
 import { webFetch } from '../src/web/fetch';
 import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
@@ -124,6 +125,17 @@ describe('protocol version 2', () => {
     // 2 commits, 2 versions of 4 trees (root, docs, docs/guides, plus src/.gitedit/docs/img once), no blobs
     const objects = new DataView(pack.buffer, pack.byteOffset).getUint32(8);
     expect(objects).toBe(Number(git(s.bare, ['rev-list', '--objects', '--no-object-names', '--filter=blob:none', 'main']).split('\n').length));
+  });
+
+  it('stops reading an answer that is not a pack over its limit (F58 review part 2, L2)', async () => {
+    const s = serve();
+    const tooLarge = { code: 'TOO_LARGE', details: { reason: 'answer-too-large', maxBytes: 64 } };
+    await expect(discoverV2({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    await expect(lsRefs({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    await expect(receivePackAdvertisement({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    // The defaults read them.
+    expect((await lsRefs({ http: s.http, url: s.url })).map((r) => r.name)).toContain('refs/heads/main');
+    expect((await receivePackAdvertisement({ http: s.http, url: s.url })).refs.get('refs/heads/main')).toBe(git(s.bare, ['rev-parse', 'main']));
   });
 
   it('stops a pack over its limit with TOO_LARGE', async () => {

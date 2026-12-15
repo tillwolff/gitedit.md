@@ -17,7 +17,7 @@
 import * as iso from 'isomorphic-git';
 import { GitEditError } from '@gitedit/platform';
 import { commitsBetween, DIR, GITDIR, hasObject, isAncestor, newObjectsOfTree, readCommit, ZERO_OID, type ObjectStore } from './objects';
-import { FLUSH, httpFailure, pkt, readPkts, type RemoteOptions } from './remote';
+import { cappedAnswer, FLUSH, httpFailure, pkt, readPkts, type RemoteOptions } from './remote';
 
 const dec = new TextDecoder();
 const AGENT = 'git/gitedit.md';
@@ -88,7 +88,7 @@ export async function receivePackAdvertisement(o: RemoteOptions): Promise<Receiv
   let caps = new Set<string>();
   let first = true;
   let sawService = false;
-  for await (const p of readPkts(res.body)) {
+  for await (const p of readPkts(cappedAnswer(o, res.body))) {
     if (p.kind === 'flush') {
       if (sawService && first) {
         sawService = false;
@@ -218,7 +218,7 @@ export async function webPush(o: WebPushOptions): Promise<WebPushResult> {
   };
   if (sideBand) {
     const inner: Uint8Array[] = [];
-    for await (const p of readPkts(res.body)) {
+    for await (const p of readPkts(cappedAnswer(o, res.body))) {
       if (p.kind !== 'data') {
         if (p.kind === 'flush') break;
         continue;
@@ -233,7 +233,7 @@ export async function webPush(o: WebPushOptions): Promise<WebPushResult> {
     }
     for await (const p of readPkts(asyncOf(...inner))) if (p.kind === 'data') statusLines.push(dec.decode(p.data).replace(/\n$/, ''));
   } else {
-    for await (const p of readPkts(res.body)) {
+    for await (const p of readPkts(cappedAnswer(o, res.body))) {
       if (p.kind === 'flush') break;
       if (p.kind === 'data') statusLines.push(dec.decode(p.data).replace(/\n$/, ''));
     }
