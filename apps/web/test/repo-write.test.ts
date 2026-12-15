@@ -460,6 +460,61 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     ]);
   });
 
+  it('refuses a merge whose conflict is on a name in another Unicode form, keeping its NFC twin (F58 review part 2)', async () => {
+    // Regression: the browser names files in NFC, so a conflicted `docs/e\u0301.md` (NFD, left out of the checkout) was
+    // written over `docs/\u00e9.md`, the user's page, unsaved edits and all.
+    const nfc = 'docs/\u00e9.md';
+    const nfd = 'docs/e\u0301.md';
+    const twins = server.addRepo('acme/twins.git', [{ [nfc]: '# Mine\n', [nfd]: 'base\n', 'README.md': '# Twins\n' }]);
+    git(twins, ['config', 'http.receivepack', 'true']);
+    const d = mkdtempSync(join(tmpdir(), 'ge-web-twins-'));
+    temps.push(d);
+    git(d, ['clone', '-q', twins, 'w']);
+    const w = join(d, 'w');
+    git(w, ['checkout', '-q', '-b', 'other']);
+    writeFileSync(join(w, nfd), 'theirs\n');
+    git(w, ['commit', '-qam', 'Theirs']);
+    git(w, ['push', '-q', 'origin', 'other']);
+    git(w, ['checkout', '-q', 'main']);
+    writeFileSync(join(w, nfd), 'ours\n');
+    git(w, ['commit', '-qam', 'Ours']);
+    git(w, ['push', '-q', 'origin', 'main']);
+
+    const { remote } = await tab(newOrigin());
+    await remote.cloneRepository('c', server.url('acme/twins.git'), '/repos/t');
+    const { repoId } = await remote.openRepository('/repos/t');
+    await remote.fsWriteFile(repoId, rel(nfc), enc('UNSAVED WORK\n'));
+    await remote.gitFetch(repoId, 'f');
+    await expect(remote.gitMerge(repoId, 'm', 'origin/other', { message: 'Merge' })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'web-nfd-name', paths: [nfd] },
+    });
+    expect(dec(await remote.fsReadFile(repoId, rel(nfc)))).toBe('UNSAVED WORK\n');
+    expect((await remote.gitSnapshot(repoId)).operation).toBeNull();
+  });
+
+  it('a merge that deletes a name in another Unicode form leaves its NFC twin alone (F58 review part 2)', async () => {
+    const nfc = 'docs/\u00e9.md';
+    const nfd = 'docs/e\u0301.md';
+    const twins = server.addRepo('acme/twins2.git', [{ [nfc]: '# Mine\n', [nfd]: 'base\n', 'README.md': '# Twins\n' }]);
+    git(twins, ['config', 'http.receivepack', 'true']);
+    const d = mkdtempSync(join(tmpdir(), 'ge-web-twins-'));
+    temps.push(d);
+    git(d, ['clone', '-q', twins, 'w']);
+    const w = join(d, 'w');
+    git(w, ['checkout', '-q', '-b', 'other']);
+    git(w, ['rm', '-q', nfd]);
+    git(w, ['commit', '-qm', 'Remove the twin']);
+    git(w, ['push', '-q', 'origin', 'other']);
+
+    const { remote } = await tab(newOrigin());
+    await remote.cloneRepository('c', server.url('acme/twins2.git'), '/repos/t');
+    const { repoId } = await remote.openRepository('/repos/t');
+    await remote.gitFetch(repoId, 'f');
+    await expect(remote.gitMerge(repoId, 'm', 'origin/other', { message: 'Merge' })).resolves.toMatchObject({ outcome: 'merged' });
+    expect(dec(await remote.fsReadFile(repoId, rel(nfc)))).toBe('# Mine\n');
+  });
+
   it('a pull that merges stops at its conflicts, and the merge can be cancelled (F57)', async () => {
     const origin = newOrigin();
     const { remote } = await tab(origin);

@@ -12,6 +12,7 @@ import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs } from '../src/web/fs';
 import { readIndexEntries } from '../src/web/index-file';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '../src/web/remote';
+import { webFetch } from '../src/web/fetch';
 import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
@@ -55,6 +56,31 @@ function serve(o: { filter?: boolean; big?: number } = {}) {
   if (o.filter !== false) git(bare, ['config', 'uploadpack.allowFilter', 'true']);
   const http = createHttpBackend(nodePath.join(root, 'srv'), isolatedGitEnv());
   return { root, work, bare, http, url: http.url('repo.git') };
+}
+
+/** `http` whose `ls-refs` answers have each line passed through `lie`: a server that does not answer as asked. */
+function lyingLsRefs(http: iso.HttpClient, lie: (line: string) => string): iso.HttpClient {
+  const all = async (body: AsyncIterable<Uint8Array> | undefined) => {
+    const parts: Uint8Array[] = [];
+    if (body) for await (const p of body) parts.push(p);
+    return parts;
+  };
+  async function* stream(parts: Uint8Array[]) {
+    yield* parts;
+  }
+  return {
+    async request(req) {
+      const up = await all(req.body);
+      const res = await http.request({ ...req, body: stream(up) });
+      if (!new TextDecoder().decode(Buffer.concat(up)).includes('command=ls-refs')) return res;
+      const out: Uint8Array[] = [];
+      for await (const p of readPkts(res.body)) {
+        if (p.kind === 'data') out.push(pkt(lie(new TextDecoder().decode(p.data))));
+        else out.push(new TextEncoder().encode(p.kind === 'flush' ? '0000' : p.kind === 'delim' ? '0001' : '0002'));
+      }
+      return { ...res, body: stream(out) };
+    },
+  };
 }
 
 describe('pkt-lines', () => {
@@ -197,6 +223,43 @@ describe('sparseClone', () => {
     expect(git(dir, ['status', '--porcelain=v2'])).toBe('');
     expect(git(dir, ['fsck', '--no-progress'])).toBe('');
     expect(git(dir, ['ls-files', '-t', 'src/main.ts'])).toBe('S src/main.ts');
+  });
+
+  it('refuses a default branch that is not a branch, or an object id that is not one (F58 review part 2, L3)', async () => {
+    const s = serve();
+    const main = git(s.bare, ['rev-parse', 'main']);
+    const lies: ((line: string) => string)[] = [
+      // HEAD names a tag, and the server lists it although only branches were asked for.
+      (l) => l.replaceAll('refs/heads/main', 'refs/tags/main'),
+      (l) => l.replaceAll(main, 'z'.repeat(40)),
+    ];
+    for (const lie of lies) {
+      const dir = tempDir('gesparse-lie-');
+      const fs = createIsoGitFs(await createTestFileSystem(dir));
+      await expect(sparseClone({ fs, http: lyingLsRefs(s.http, lie), url: s.url, include: docs })).rejects.toMatchObject({
+        code: 'NETWORK',
+        details: { reason: 'bad-ref' },
+      });
+    }
+  });
+
+  it('keeps the pack size limit when fetching from a server that cannot filter (F58 review part 2, L1)', async () => {
+    const s = serve({ filter: false });
+    const dir = tempDir('gesparse-fetchcap-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    let n = 1;
+    const bytes = new Uint8Array(200_000).map(() => ((n ^= n << 13), (n ^= n >>> 17), (n ^= n << 5), n & 0xff));
+    writeFiles(s.work, { 'docs/video.png': bytes });
+    git(s.work, ['add', '-A']);
+    git(s.work, ['commit', '-q', '-m', 'big']);
+    git(s.work, ['push', '-q', s.bare, 'main']);
+    const err = await webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 50_000 }).catch((e: unknown) => e);
+    expect(isPackTooLarge(err)).toBe(true);
+    // Under the limit, the same fetch goes through.
+    await expect(webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 })).resolves.toMatchObject({
+      defaultBranch: 'main',
+    });
   });
 
   it('stops when cancelled', async () => {

@@ -396,6 +396,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
   /** Removes a worktree file and the folders it leaves empty, as git does. */
   async function removeWorktree(path: RelPath): Promise<void> {
+    // A name not in NFC is never in the working tree here (`requireNfcWrites`): removing it would delete its NFC twin.
+    if (path.normalize('NFC') !== path) return;
     const removed = await fs.promises.unlink(`/${path}`).then(
       () => true,
       (e: { code?: string }) => {
@@ -763,10 +765,29 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   const sameFile = (a: TreeFile | undefined, b: TreeFile | undefined) => (a?.oid ?? null) === (b?.oid ?? null) && (a?.mode ?? null) === (b?.mode ?? null);
 
   /**
+   * Refuses, before anything changes, a merge, pull or putting back of set-aside changes that would write a file whose
+   * name is not in NFC (a conflict, or a set-aside new file): the browser's files are named in NFC, so it would
+   * overwrite its NFC twin, another file (F58 security review, part 2; such files are left out of the checkout, S6).
+   */
+  function requireNfcWrites(paths: Iterable<string>, what: string): void {
+    const odd = [...paths].filter((p) => p.normalize('NFC') !== p).sort();
+    if (odd.length > 0)
+      throw new GitEditError(
+        'UNSUPPORTED',
+        `${what[0]!.toUpperCase()}${what.slice(1)} would change ${fileList(odd)}, whose name is written in another Unicode form than the browser uses. Finish it in the desktop app.`,
+        { details: { reason: 'web-nfd-name', paths: odd } },
+      );
+  }
+
+  /**
    * Refuses a merge into uncommitted work as git does, before anything changes: staged changes anywhere ("Your local
    * changes … would be overwritten by merge"), and unstaged edits or new files at the paths the merge writes.
    */
   async function requireCleanFor(r: FullMergeResult, index: readonly IndexEntry[], headTree: string | null, what: string): Promise<void> {
+    requireNfcWrites(
+      r.conflicts.map((c) => c.path),
+      what,
+    );
     const head = await flatTree(store, headTree);
     const staged = stagedFiles(index);
     const blocked = new Set<RelPath>();
@@ -1111,6 +1132,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         restaged.set(c.path, c.b ?? null);
       }
     }
+    requireNfcWrites([...r.conflicts.map((c) => c.path), ...untrackedFiles.keys()], 'putting the set-aside changes back');
     const stats = await writeResultFiles(r);
     for (const [p, f] of untrackedFiles) await writeWorktree(p, await readBlobEnsured(f.oid));
     if (r.conflicts.length > 0) {

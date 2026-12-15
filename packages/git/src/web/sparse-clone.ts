@@ -208,6 +208,12 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     const refs = await lsRefs(o);
     const wanted = o.branch ? `refs/heads/${o.branch}` : (refs.find((r) => r.name === 'HEAD')?.target ?? null);
     const ref = wanted ? refs.find((r) => r.name === wanted) : undefined;
+    // The server's answer is checked as fetch checks it (F58 review part 2): a branch, and a full object id.
+    if (ref && wanted && (!wanted.startsWith('refs/heads/') || !/^[0-9a-f]{40}$/.test(ref.oid)))
+      throw new GitEditError('NETWORK', 'The git host answered with a branch GitEdit.md cannot use.', {
+        retryable: false,
+        details: { reason: 'bad-ref' },
+      });
     if (!ref || !wanted) {
       if (!o.branch && refs.length === 0) throw new GitEditError('NOT_FOUND', 'This repository is empty.', { details: { reason: 'empty-repository' } });
       throw new GitEditError('INVALID_REF', o.branch ? `There is no branch "${o.branch}" in this repository.` : 'This repository has no default branch.');
@@ -319,7 +325,7 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
 }
 
 /** isomorphic-git's `http` plugin with each response body capped at `maxBytes` (`TOO_LARGE`). */
-function cappedHttp(o: SparseCloneOptions, maxBytes: number, onBytes: (bytes: number) => void): iso.HttpClient {
+export function cappedHttp(o: Pick<RemoteOptions, 'http' | 'signal'>, maxBytes: number, onBytes: (bytes: number) => void): iso.HttpClient {
   return {
     async request(req) {
       const res = await o.http.request({ ...req, ...(o.signal ? { signal: o.signal } : {}) });

@@ -5,7 +5,7 @@
  * app needs from the new commits are downloaded when a pull or a branch switch checks them out ({@link fetchBlobs}).
  *
  * A server without protocol version 2 or without `filter` gets isomorphic-git's own fetch (the whole new history with
- * its files); that one has no pack size limit and cannot be stopped halfway (every major git host speaks version 2).
+ * its files), under the same pack size limit; it cannot be stopped halfway (every major git host speaks version 2).
  *
  * Branch names and object ids from the server are checked before they become refs: one that is not a valid branch
  * name or id is left out.
@@ -15,7 +15,7 @@ import { GitEditError } from '@gitedit/platform';
 import { branchNameProblem } from '../cli/refname';
 import { DIR, GITDIR, hasObject, isNotFound, type ObjectStore } from './objects';
 import { discoverV2, fetchPack, lsRefs, type RemoteOptions } from './remote';
-import { storePack } from './sparse-clone';
+import { cappedHttp, storePack } from './sparse-clone';
 
 const OID = /^[0-9a-f]{40}$/;
 
@@ -94,7 +94,8 @@ export async function webFetch(o: WebFetchOptions): Promise<WebFetchResult> {
     report({ phase: 'history', bytes: 0 });
     const r = await iso.fetch({
       fs: s.fs,
-      http: o.http,
+      // Under the same limit as the version 2 fetch (F58 review part 2): a server cannot fill the worker's memory.
+      http: cappedHttp(o, o.maxPackBytes, (bytes) => report({ phase: 'history', bytes })),
       dir: DIR,
       gitdir: GITDIR,
       cache: s.cache,
