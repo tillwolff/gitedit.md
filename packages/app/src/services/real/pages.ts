@@ -254,7 +254,7 @@ export function createPagesModule(ctx: RealContext): PagesModule {
     width: 0,
     height: 0,
     ariaLabel: 'Diagram',
-    error: { message: 'Diagrams are drawn in the desktop app. The browser shows them in a later version.', line: Math.max(1, request.startLine) },
+    error: { message: 'Diagrams cannot be drawn here: this build of the app has no diagram sandbox.', line: Math.max(1, request.startLine) },
   });
 
   const assetUrlOf = ctx.deps.assetUrl ?? gitEditAssetUrl;

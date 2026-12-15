@@ -70,6 +70,14 @@ the shared app's real services.
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
   `VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN` points the GitHub sign-in at that test host (device flow, `/api/user` and
   git through the relay); never set in a deployed build.
+- **The sandbox origin** (`VITE_SANDBOX_ORIGIN`, `src/sandbox.ts`; apps/web-sandbox) serves the Mermaid sandbox, the
+  Word and PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app frames them from
+  `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
+  `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
+  the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
+  show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
+  build (`VITE_CHANNEL`) refuses to start without one. draw.io boots on idle (D-30) only in browsers that give another
+  site its own process (desktop Chrome, Edge and Firefox), so the sandbox must stay on another registrable domain.
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
@@ -188,8 +196,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)
 - [x] `Range` requests for repository video and audio in the service worker
 - [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
-- [ ] Mermaid diagrams in the browser (a sandbox origin; until then a note in the diagram's place)
-- [ ] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`)
+- [x] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, apps/web-sandbox)
+- [ ] Mermaid, draw.io and the Office viewer offline and in `pnpm dev:webapp` (the sandbox origin has no service worker, and
+      the dev server names no sandbox)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)

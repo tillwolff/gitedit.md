@@ -4,8 +4,8 @@
 # The Release workflow's merge of stable back into beta starts no beta: the version job skips it.
 # Between build and publish, sign.yml signs the installer on a Windows runner (D-52; if it cannot, it waits for
 # `pnpm sign:release` on the maintainer's PC) and checks the signature.
-# After publish, the web job deploys the beta web app and its relay (`pnpm ship:web`, services web-beta and relay-beta,
-# D-60), only while the repository variable WEB_DEPLOY is `true`.
+# After publish, the web job deploys the beta web app, its relay and its sandbox origin (`pnpm ship:web`, services
+# web-beta, relay-beta and web-beta-sandbox, D-60), only while the repository variable WEB_DEPLOY is `true`.
 #
 # Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version, publish and web
 # deploy steps). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the

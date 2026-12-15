@@ -16,8 +16,8 @@
 #   5. Publish: `pnpm ship --from` uploads the signed installers to the bucket (blockmaps and update info recomputed),
 #      deploys the website and smoke-tests it.
 #   6. Tag and GitHub Release: `v<version>` on the release commit, the version's section as the release text.
-#   7. Web (D-60): `pnpm ship:web` deploys the web app and its encrypted relay (services web and relay) from the release
-#      commit, only while the repository variable WEB_DEPLOY is `true` (otherwise the job is skipped). After the publish
+#   7. Web (D-60): `pnpm ship:web` deploys the web app, its encrypted relay and its sandbox origin (services web, relay
+#      and web-sandbox) from the release commit, only while the repository variable WEB_DEPLOY is `true` (otherwise the job is skipped). After the publish
 #      job, so the two never apply .railway/railway.ts at the same time.
 #      Then the relay's image for self-hosting goes to GitHub's container registry (ghcr.io/<owner>/gitedit-relay, F58).
 #   Beside them, the Microsoft Store packages (D-53): built on Windows from the release commit and kept as a workflow
