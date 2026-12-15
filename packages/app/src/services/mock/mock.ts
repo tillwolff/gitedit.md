@@ -164,6 +164,8 @@ export interface MockOptions {
   readonly webFirstVisit?: boolean;
   /** With `web`: removing a repository from the browser fails (WebRemoveRepo's error state, dev:web `&web-remove-fails=1`). */
   readonly webRemoveFails?: boolean;
+  /** With `web`: acme/platform's work only in this browser includes set-aside changes (WebRemoveRepo work="stash", dev:web `&web-remove-stash=1`). */
+  readonly webRemoveStash?: boolean;
   /**
    * git knows no name or email yet (dev:web `&no-identity=1`): Changes asks for them before a commit, and on the web
    * `git.saveIdentity` sets them.
@@ -2156,7 +2158,9 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             // acme/platform has work only in this browser (WebRemoveRepo's warning); the others have none.
             localOnlyWork: (id: string) =>
               call('repositories.localOnlyWork', () =>
-                MOCK_WEB_RECENT[0]?.id === id ? { commits: 3, branches: 2, files: 1, stashes: 0 } : { commits: 0, branches: 0, files: 0, stashes: 0 },
+                MOCK_WEB_RECENT[0]?.id === id
+                  ? { commits: 3, branches: 2, files: 1, stashes: options.webRemoveStash ? 1 : 0 }
+                  : { commits: 0, branches: 0, files: 0, stashes: 0 },
               ),
             removeFromBrowser: (id: string) =>
               call('repositories.removeFromBrowser', () => {

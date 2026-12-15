@@ -494,6 +494,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&web=1',
   },
   {
+    board: 'WebRemoveRepoStash',
+    title: 'Web · Remove a repository from this browser, with set-aside changes among the work only here (work="stash")',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-stash=1',
+  },
+  {
     board: 'WebRemoveRepoError',
     title: 'Web · Remove a repository from this browser, when the storage fails (press Remove)',
     location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },

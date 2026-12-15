@@ -25,7 +25,8 @@
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
  * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
  * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
- * `&web-remove-fails=1` removing a repository from the browser fails (WebRemoveRepo's error),
+ * `&web-remove-fails=1` removing a repository from the browser fails (WebRemoveRepo's error), `&web-remove-stash=1` its warning
+ * also names set-aside changes (WebRemoveRepo work="stash"),
  * `&web-local=1` a Chromium browser that opens folders of the computer ("Open local folder…", experimental),
  * `&web-invite=ai` the agent's invitation open, `&web-read-only=1` the repository read-only as the web app shows it (no
  * write actions) and `&web-left-out=1` two files the clone left out as too large for the browser (WebLeftOut);
@@ -117,7 +118,14 @@ const services = createMockServices({
   // first hover or focus of "Edit diagram", never on idle (D-30).
   drawioBase: `/__drawio/${DRAWIO_VERSION}/`,
   // The web app (apps/web) and its demo and update states.
-  ...(web ? { web, webFirstVisit: params.get('web-first') === '1', webRemoveFails: params.get('web-remove-fails') === '1' } : {}),
+  ...(web
+    ? {
+        web,
+        webFirstVisit: params.get('web-first') === '1',
+        webRemoveFails: params.get('web-remove-fails') === '1',
+        webRemoveStash: params.get('web-remove-stash') === '1',
+      }
+    : {}),
   // The web app's read-only repositories (D-60) and the files a clone left out (WebLeftOut).
   ...(params.get('web-read-only') === '1' ? { readOnly: true } : {}),
   ...(params.get('web-left-out') === '1' ? { leftOut: ['docs/media/launch-video.mp4', 'docs/img/office-scan.png'] } : {}),

@@ -151,6 +151,22 @@ describe('the start page (WebStart board)', () => {
     expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/design-system');
   });
 
+  it('names set-aside changes among the work only in this browser, and offers a copy (WebRemoveRepo work="stash")', async () => {
+    const web = webShell();
+    services = createMockServices({ latencyMs: 0, web, webRemoveStash: true });
+    history.replaceState(null, '', '#/welcome?dialog=remove-repository&repo=repo-acme-platform');
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    expect(
+      await within(dialog).findByText('3 commits on 2 branches, changes to 1 file and 1 set of set-aside changes are not pushed yet. They will be lost.'),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Download a copy' })).toBeTruthy();
+  });
+
   it('says why a repository could not be removed, and keeps it', async () => {
     const web = webShell();
     services = createMockServices({ latencyMs: 0, web, webRemoveFails: true });
