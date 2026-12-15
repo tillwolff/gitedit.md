@@ -588,4 +588,31 @@ describe('fetch and pull', () => {
     expect(git(s.dir, ['rev-parse', 'HEAD'])).toBe(mine.oid);
     expect(porcelain(s.dir)).toBe('');
   });
+
+  it('a merge that conflicts stops with the merge in progress, as git pull --no-rebase does (F57)', async () => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, { 'docs/guides/deploy.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    const mine = await s.writer.commit({ message: 'Mine' });
+    const r = await s.writer.pull({ strategy: 'merge' });
+    expect(r).toMatchObject({ strategy: 'merge', outcome: 'conflicts', head: mine.oid, conflicts: [{ path: 'docs/guides/deploy.md', kind: 'both-modified' }] });
+    expect(porcelain(s.dir)).toBe('UU docs/guides/deploy.md');
+    // git pull names the fetched commit by its id in the markers, and leaves MERGE_MODE empty.
+    const theirsOid = git(o, ['rev-parse', 'HEAD']);
+    expect(readFileSync(nodePath.join(s.dir, 'docs/guides/deploy.md'), 'utf8')).toBe(`<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> ${theirsOid}\n`);
+    expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MODE'), 'utf8')).toBe('');
+    expect(readFileSync(nodePath.join(s.dir, '.git/MERGE_MSG'), 'utf8')).toBe(`Merge branch 'main' of ${s.url}\n\n# Conflicts:\n#\tdocs/guides/deploy.md\n`);
+    await expect(s.writer.pull({ strategy: 'merge' })).rejects.toMatchObject({ code: 'OPERATION_IN_PROGRESS' });
+    await s.writer.resolveConflict('docs/guides/deploy.md' as RelPath, { take: 'theirs' });
+    const done = await s.writer.continueOperation();
+    expect(git(s.dir, ['rev-parse', 'HEAD^1', 'HEAD^2'])).toBe(`${mine.oid}\n${git(o, ['rev-parse', 'HEAD'])}`);
+    expect(git(s.dir, ['cat-file', 'commit', 'HEAD']).endsWith(`\n\nMerge branch 'main' of ${s.url}`)).toBe(true);
+    expect(done?.oid).toBe(git(s.dir, ['rev-parse', 'HEAD']));
+    expect(porcelain(s.dir)).toBe('');
+    expect(gitTry(s.dir, ['fsck', '--strict']).status).toBe(0);
+  });
 });

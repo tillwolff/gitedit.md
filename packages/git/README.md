@@ -7,7 +7,7 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
 ([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
 the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
-pull, push); stashes and branch merges are not written yet.**
+pull, push, merges of branches with conflicts resolved in the browser, stashes).**
 
 ## Responsibilities
 
@@ -37,7 +37,8 @@ pull, push); stashes and branch merges are not written yet.**
 | `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
 | `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
 | `src/web/objects.ts` | Object helpers of the writer: tree reading and diffing, `writeTreeOf` (rewrites only the trees along changed paths), `commitsBetween` (a painting walk), `isAncestor` |
-| `src/web/merge.ts` | `mergeText` (line-based three-way merge, `diff3` 0.0.3, as isomorphic-git uses) and `mergeTrees` (no rename detection yet) |
+| `src/web/merge.ts` | `mergeContent` / `mergeText` (git's xdiff merge from `@gitedit/diff/merge3`, git's markers) and `mergeTreesFull` (git's merge of two trees with rename detection: rename/rename, rename/delete, modify/delete, add/add, binary conflicts) |
+| `src/web/operation.ts`, `src/web/stash.ts` | `readOperation` and `conflictsOf` (operations in progress and conflict entries from git's state files and index stages); `readStashes`, `storeStash`, `dropStash` (`refs/stash` and its reflog) |
 | `src/web/fetch.ts`, `src/web/push.ts` | `webFetch` (protocol v2 with `haves` and `filter blob:none`, refs, prune, `FETCH_HEAD`) and `webPush` (receive-pack with only the objects the remote lacks, lease and fast-forward checks, `report-status`) |
 | `src/web/writer.ts` | `createWebRepoWriter`: the web app's git writes with the CLI engine's semantics (stage, unstage, discard, restore, commit with git's message cleanup and sign-off, branches, switch carrying edits, fetch, pull by merge, fast-forward or rebase, push, delete a remote branch); `cleanupMessage`, `appendSignoff`, `lineStat` |
 | `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log, tree diffs with renames, merge base, branches, tags, remotes, config) |
@@ -46,7 +47,7 @@ pull, push); stashes and branch merges are not written yet.**
 
 ## Layering
 
-Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `isomorphic-git` and `diff3` (pinned; it needs a `Buffer`
+Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `@gitedit/diff` and `isomorphic-git` (pinned; it needs a `Buffer`
 polyfill on `globalThis` in browsers). DOM-free and Node-free: the CLI driver only talks to a
 `ProcessRunner` and `FileSystem`s opened on host directories (git dirs, worktree), so it unit-tests with fake runners
 and runs in the host. Only `test/` imports `node:*`.
@@ -345,9 +346,10 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
 - [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
 - [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
-- [ ] Web engine: stashes, branch merges with the merge session, merge with rename detection, `.gitattributes` line
-      endings in status and staging, an index refresh that keeps modes, pack size limit, NFD file names, `GitEditError`
-      wrapping
+- [x] Web: branch merges, conflicts, resolve, finish and abort, merge preview, rename-aware merges, stashes, `numstat`
+      (F57; `test/web-merge.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [ ] Web engine: directory renames and criss-cross merges, `.gitattributes` line endings in status and staging, an
+      index refresh that keeps modes, NFD file names, `GitEditError` wrapping
 
 ## Tests
 

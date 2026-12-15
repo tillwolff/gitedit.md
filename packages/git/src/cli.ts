@@ -4,7 +4,8 @@
  * askpass bridge pieces. Implementation modules live in `./cli/`.
  */
 export { createCliGitEngine, isCliRepo, type CliGitEngine, type CliGitEngineOptions } from './cli/engine';
-export { CliRepo, countConflictMarkers, labelFromMergeMsg, type OperationMarker, type StashConflictMarker, type StashConflictRecords } from './cli/repo';
+export { labelFromMergeMsg } from './cli/parsers';
+export { CliRepo, countConflictMarkers, type OperationMarker, type StashConflictMarker, type StashConflictRecords } from './cli/repo';
 export {
   GIT_SCRUBBED_ENV,
   GIT_STABLE_CONFIG,

@@ -50,7 +50,21 @@ export {
   type TreeChange,
   type TreeFile,
 } from './objects';
-export { looksBinary, mergeText, mergeTrees, type TreeMergeResult } from './merge';
+export {
+  looksBinary,
+  mergeContent,
+  mergeText,
+  mergeTrees,
+  mergeTreesFull,
+  type ContentMerge,
+  type FullMergeOptions,
+  type FullMergeResult,
+  type MergeConflict,
+  type MergeLabels,
+  type TreeMergeResult,
+} from './merge';
+export { conflictsOf, readOperation } from './operation';
+export { dropStash, readStashes, storeStash, STASH_REF } from './stash';
 export { receivePackAdvertisement, webPush, type RefPushResult, type RefUpdate, type WebPushOptions, type WebPushResult } from './push';
 export { webFetch, type WebFetchOptions, type WebFetchResult } from './fetch';
 export { httpFailure } from './remote';

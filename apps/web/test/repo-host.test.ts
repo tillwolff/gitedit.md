@@ -5,7 +5,6 @@ import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type Lo
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createLoopbackPair, createRpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { AppHostApi, AppHostEvents } from '@gitedit/app/workers/core';
-import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { repoIdOf, repoNameOf } from '../src/repo/paths';
 
@@ -254,14 +253,11 @@ describe('createRepoHost (the repo worker, files)', () => {
     expect(await a.remote.draftList()).toEqual([]);
   });
 
-  it('answers what is not built yet with NOT_IMPLEMENTED or UNSUPPORTED (merges, stashes), and what the web cannot do with UNSUPPORTED', async () => {
+  it('answers what is not built yet with NOT_IMPLEMENTED, and what the web cannot do with UNSUPPORTED', async () => {
     const o = await origin();
     const { remote } = (await tab(o)).connect();
-    const { repoId } = await remote.openRepository('/repos/handbook');
+    await remote.openRepository('/repos/handbook');
     await expect(remote.initRepository('/repos/new')).rejects.toMatchObject({ code: 'NOT_IMPLEMENTED' });
-    const notYet = { code: 'UNSUPPORTED', details: { reason: 'web-not-yet' } };
-    await expect((remote as unknown as AppGitHostApi).gitMerge(repoId, 't', 'main')).rejects.toMatchObject(notYet);
-    await expect((remote as unknown as AppGitHostApi).gitStashPush(repoId, 'x')).rejects.toMatchObject(notYet);
     await expect(remote.cloneRepository('t', 'https://github.com/a/b', '/repos/b')).rejects.toMatchObject({ code: 'NETWORK' });
     await expect(remote.probeGit()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     await expect(remote.downloadImage('https://example.com/a.png')).rejects.toMatchObject({ code: 'UNSUPPORTED' });

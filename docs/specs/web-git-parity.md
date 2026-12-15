@@ -69,20 +69,40 @@ semantics (`packages/git/src/cli/repo.ts`) and isomorphic-git only for objects, 
 | Switch and pull into a dirty tree | Only changed files are touched; an unstaged edit is carried over or merged into the incoming version; a file whose edit overlaps the incoming change stops everything before any file changes (`MERGE_CONFLICT`, `web-conflict`). | The same files as `git checkout` / `git pull` leave. |
 | Unstage, discard, restore | Index entries from HEAD, skip-worktree entries kept. | Same `git status --porcelain` afterwards. |
 
-Not on the web yet (`UNSUPPORTED`, `web-not-yet`): stashes, merging branches, resolving conflicts, `commit --only`,
-signed commits (`web-signing`). Merges detect no renames (see the gaps below).
+Not on the web yet (`UNSUPPORTED`, `web-not-yet`): `commit --only`, signed commits (`web-signing`).
+
+## Merges, conflicts and set-aside changes (F57)
+
+The Merge, Changes and Compare screens run on the same writer and reader. The merge is our own (`mergeTreesFull` in
+`packages/git/src/web/merge.ts`): git's `ort` order of work, renames from `detectRenames` for the files that need them
+(deleted on one side, changed or deleted on the other, `merge.renameLimit` 7000), and each file merged by our port of
+git's xdiff `xdl_merge` (`@gitedit/diff/merge3`, level `zealous`) with git's conflict markers and labels. Compared with
+real git in `packages/git/test/web-merge.test.ts` (the same `ls-files -s`, files, `MERGE_HEAD`/`MERGE_MSG`/`MERGE_MODE`
+and `git status --porcelain` after each step) and through the repo worker in `apps/web/test/repo-write.test.ts`.
+
+| Area | How | Checked against git |
+| --- | --- | --- |
+| Merge | `merge --no-ff --no-commit`: the merged tree, conflicts as index stages 1 to 3 with markers in the file, `MERGE_HEAD`, `MERGE_MSG` (with `# Conflicts:`), `MERGE_MODE`, `ORIG_HEAD`. Refuses staged changes, edits or untracked files at paths the merge touches, and files or folders in the way of incoming ones. A rename onto a path the other side also fills (an added file, or another rename) merges each side's version first, as merge-ort does, then records an add/add. | Clean, conflicting and `diff3` merges; renames on either side and on both (also to two names, and two files to one name); renames onto an added file; modify/delete, add/add, rename/delete and binary conflicts; up to date; a merge in progress; a dirty tree; an untracked folder in the way. |
+| Finish, resolve, abort | Resolve writes the chosen content (or removes the file) and stages it; finish commits with both parents and refuses while conflicts are left; a plain commit also concludes the merge; abort is `git merge --abort`, which refuses when a file was edited again after the merge staged it. | The same tree and parents as `git commit`, `git fsck`; the same status after abort, and the same refusal. |
+| Merge preview | `mergeTree` writes nothing: changes, conflicts with hunks, merge base and incoming commits. | `CliRepo.mergeTree` on the same branches. |
+| Pull that conflicts | `pull --no-rebase` stops with the merge in progress (`Merge branch '<b>' of <url>`), markers labelled `HEAD` and the fetched commit's id, an empty `MERGE_MODE`. A rebase pull that conflicts still refuses before changing anything (`web-conflict`) and offers a merge instead. | The same markers, message and parents as `git pull --no-rebase`. |
+| Set-aside changes (stash) | Git's own format: the W commit (parents HEAD, I and U), `refs/stash` and its reflog, the same messages. Apply restages like `--index` when nothing it touches is staged, else applies like plain `stash apply`; conflicts keep the entry, and the user's version of a binary file both sides changed is written next to it (`name (mine).png`). Drop rewrites the reflog. Switching branch with `localChanges: 'stash'` sets the changes aside, untracked files included. | The same `stash^{tree}`, `^2` and `^3` trees as `git stash push -u`; the same files and index as `git stash apply [--index]`; dropping a middle entry. |
+| Line counts | `diffTrees({ numstat })` with our line diff, binary files flagged. | `git diff --numstat` between branches and for the worktree. |
+
+Not covered: directory renames (a file added on one side under a folder the other side renamed stays in the old
+folder), criss-cross merges (one merge base is used), `zdiff3` (written as `diff3`), `conflict-marker-size` and merge
+drivers from `.gitattributes`, and a file on one side where the other has a folder (refused, `web-file-folder`).
 
 ## Gaps that remain
 
 | Gap | Effect | Fix |
 | --- | --- | --- |
 | `.gitattributes` clean filters (`text`, `eol`) and global or system git config | isomorphic-git applies `core.autocrlf` from the repository's own config only. A file committed with LF that has CRLF on disk under `* text=auto` shows as modified (tested). On OPFS only GitEdit writes files and it keeps line endings, so this matters for imported files and local folder mode. | Normalise on hashing in `webStatus`/`webStage` from `.gitattributes`, as the plan says for local folder mode. |
-| Merge without rename detection | A page renamed on one branch and edited on the other is a delete/modify conflict on the web, but merges cleanly with git (tested). The fixture's history has exactly this rename (`guides/setup.md` to `guides/local-development.md`). | Our own merge on top of `detectRenames` (match renames between base and each side, then merge the paired blobs with isomorphic-git's `mergeFile`). Needed before the Merge screen ships on the web. |
 | Fetch speaks protocol v1 without `filter` | No partial or sparse clone; every clone downloads everything. | The spec's own sparse layer (protocol v2, `filter`, `want <tree>`), unchanged by this spike. |
 | Whole packs in memory | See the measurements: memory is about 6 times the pack size while cloning, and reading one small file loads its whole pack. | A pack size limit (read-only above it), the sparse clone (smaller packs), and a pack reader that reads objects by offset from OPFS instead of loading the file. |
 | Commit rewrites every tree | isomorphic-git's `commit` builds all trees from the index: about 2 s on 5,000 pages in Chromium. | Done: the web writer rewrites only the spine trees (above). |
 | `Buffer` | isomorphic-git uses Node's `Buffer` as a global; the browser bundle needs the `buffer` polyfill set on `globalThis` before the first call. | In the repo worker's entry. |
-| No blame, rebase, `merge-tree` | As the plan says. Blame comes from GitHub's API; rebase needs our own linear cherry-pick. | Unchanged. |
+| No blame, rebase | As the plan says. Blame comes from GitHub's API; rebase needs our own linear cherry-pick. A rebase pull that conflicts offers a merge. | Unchanged. |
 | Unicode spelling | The adapter turns every path into NFC (`toRelPath`); a repository with NFD names (committed on macOS) would not match its index. | Keep git's spelling inside the adapter, as the CLI engine does (`#spell`). |
 | Index written by desktop git | `webStatus` does not refresh file times (that refresh is what drops modes), so on an index desktop git wrote (local folder mode) every status hashes every file: 2.2 to 2.5 s on 5,000 pages in Node. OPFS repositories are written by isomorphic-git, whose index matches, but a file saved again with the same content is hashed on every status until it is staged. | Our own index refresh that keeps modes (or a patch to isomorphic-git's `insert`), with `index.lock` for local folder mode. |
 | Index version 4 | isomorphic-git refuses it (tested); git writes it with `feature.manyFiles`, so it matters in local folder mode. Our own reader handles it. | Read-only until isomorphic-git reads it, as the plan says for local folder mode. |

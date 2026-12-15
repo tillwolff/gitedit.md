@@ -23,9 +23,10 @@ the shared app's real services.
   Publish **pull and push** online (`@gitedit/git`'s web writer: only new objects go up, pulls fetch commits and trees
   without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
   The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
-  browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
-  conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) are
-  read-only.
+  browser, `web.git-identity`), else the signed-in account. Branches merge in the browser with git's own merge
+  (renames detected), conflicts are resolved in the Merge screen, and changes can be set aside and put back (stashes
+  in git's format); a pull that merges and conflicts stops in the Merge screen, a pull that rebases and conflicts
+  changes nothing and offers a merge. Not in the browser yet: signed commits. Local folders (below) are read-only.
   A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
   not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
   (WebLeftOut, `CurrentRepository.leftOut`).
@@ -189,7 +190,7 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       Codeberg, encrypted in IndexedDB and used only in the repo worker, "Stay signed in"; private repositories clone
 - [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
       Playwright gate: edit, commit offline, publish online)
-- [ ] Stashes, merging branches and resolving conflicts in the browser (they answer `UNSUPPORTED`, `web-not-yet`)
+- [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
