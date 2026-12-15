@@ -218,7 +218,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
 - [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
       (F57; the Playwright test `parity.spec.ts`)
-- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58)
+- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58;
+      the Playwright test `diagrams.spec.ts` edits a diagram in the browser)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
