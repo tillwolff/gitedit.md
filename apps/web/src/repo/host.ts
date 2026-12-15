@@ -202,6 +202,8 @@ interface RepoEntry {
   lock: WriterLock | null;
   /** Lets go of the shared `gitedit:repo-open:<id>` lock this tab holds while the entry is open (S1). */
   openHold?: () => void;
+  /** Calls of the start page running on it without a connection opening it (`withRepository`). */
+  uses?: number;
   locking: Promise<WriterLock | null> | null;
   /** The web engine's reads, made on the first git call. */
   reader: WebRepoReader | null;
@@ -526,14 +528,23 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   const openLockName = (id: RepoId) => `gitedit:repo-open:${id}`;
   const lockManager = (): LockManagerLike | undefined => o.locks ?? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
 
-  /** Holds the open lock of `id` (shared) until the returned function runs. Never waits: the request is queued at once. */
-  function holdOpen(id: RepoId): () => void {
+  /**
+   * Holds the open lock of `id` (shared) until the returned function runs; resolves once it is held, so an open that
+   * meets a removal waits for it and then finds the folder gone.
+   */
+  function holdOpen(id: RepoId): Promise<() => void> {
     const locks = lockManager();
-    if (!locks) return () => {};
+    if (!locks) return Promise.resolve(() => {});
     let release!: () => void;
     const held = new Promise<void>((r) => (release = r));
-    void locks.request(openLockName(id), { mode: 'shared' }, () => held).catch(() => {});
-    return release;
+    return new Promise((resolve, reject) => {
+      locks
+        .request(openLockName(id), { mode: 'shared' }, () => {
+          resolve(release);
+          return held;
+        })
+        .catch(reject);
+    });
   }
 
   /** Runs `fn` holding the open lock of `id` alone, or returns `null` at once when any tab has the repository open. */
@@ -688,8 +699,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     let pending = opening.get(id);
     if (!pending) {
       pending = (async () => {
+        // Held before the folder is looked at (S1): a removal running in any tab finishes first.
+        const openHold = await holdOpen(id);
         const dir = (await isIncomplete(name)) ? null : await repoFolder(name);
-        if (!dir || !(await hasGitFolder(dir))) throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
+        if (!dir || !(await hasGitFolder(dir))) {
+          openHold();
+          throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
+        }
         const entry: RepoEntry = {
           id,
           location: locationOf(root),
@@ -710,7 +726,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           local: null,
         };
         // Held while open here: a removal in any tab waits for no one and refuses instead (S1).
-        entry.openHold = holdOpen(id);
+        entry.openHold = openHold;
         repos.set(id, entry);
         return entry;
       })().finally(() => opening.delete(id));
@@ -854,7 +870,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         entry.watches.delete(watchId);
         conn.watches.delete(watchId);
       }
-    if (entry.openers.size === 0) dropEntry(entry);
+    if (entry.openers.size === 0 && !entry.uses) dropEntry(entry);
   }
 
   function dropEntry(entry: RepoEntry): void {
@@ -1301,10 +1317,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const name = repoNameOf(absPath);
     if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
     const entry = await openEntry(name);
+    entry.uses = (entry.uses ?? 0) + 1;
     try {
       return await fn(entry);
     } finally {
-      if (entry.openers.size === 0) dropEntry(entry);
+      entry.uses--;
+      // The last of them lets it go (a count and a copy may overlap), unless a page opened it meanwhile.
+      if (entry.openers.size === 0 && entry.uses === 0) dropEntry(entry);
     }
   }
 
@@ -1377,7 +1396,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openIt();
         if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
         if (disposed || conn.rpc.closed) {
-          if (entry.openers.size === 0) dropEntry(entry);
+          if (entry.openers.size === 0 && !entry.uses) dropEntry(entry);
           throw new GitEditError('RPC_CLOSED', 'The connection closed while the repository opened.');
         }
         entry.openers.add(conn.id);
@@ -1717,10 +1736,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       disposed = true;
       offTabs();
       for (const c of conns.values()) c.rpc.close();
-      for (const entry of repos.values()) {
-        entry.lock?.release();
-        stopLocal(entry);
-      }
+      for (const entry of repos.values()) dropEntry(entry);
       repos.clear();
       cursors.dispose();
     },

@@ -278,6 +278,45 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     expect(dec(await other.remote.fsReadFile(seen.repoId, rel('README.md')))).toBe('# Platform\n');
     await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
     await other.remote.closeRepository(seen.repoId);
+    // Two tabs read it at once (the shared open lock), and a count and a copy overlap: it stays until the last ends.
+    const [one, two] = await Promise.all([other.remote.openRepository('/repos/p'), remote.openRepository('/repos/p')]);
+    await other.remote.closeRepository(one.repoId);
+    await remote.closeRepository(two.repoId);
+    // A copy and a count overlap (the count waits for the copy): the repository stays until the last of them ends.
+    // A copy alone reads the same files every time, so the count's first read is the one after the copy's last.
+    let reads = 0;
+    root.opts.hooks = { read: () => void reads++ };
+    await web.repoExportZipAt('/repos/p');
+    const copyReads = reads;
+    const hold = () => {
+      let go!: () => void;
+      let reached!: () => void;
+      return { gate: new Promise<void>((r) => (go = r)), reached: new Promise<void>((r) => (reached = r)), go: () => go(), reach: () => reached() };
+    };
+    const copyHeld = hold();
+    const countHeld = hold();
+    reads = 0;
+    root.opts.hooks = {
+      read: () => {
+        reads++;
+        const at = reads === 1 ? copyHeld : reads === copyReads + 1 ? countHeld : null;
+        if (!at) return;
+        at.reach();
+        return at.gate;
+      },
+    };
+    const copying = web.repoExportZipAt('/repos/p');
+    await copyHeld.reached;
+    const counting = web.repoLocalOnly('/repos/p');
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    copyHeld.go();
+    expect((await copying).bytes.length).toBeGreaterThan(0);
+    await countHeld.reached;
+    // The copy ended, the count still runs.
+    await expect(web.repoRemove('/repos/p')).rejects.toMatchObject({ code: 'LOCKED' });
+    countHeld.go();
+    expect(await counting).toEqual({ commits: 0, branches: 0, files: 1 });
+    root.opts.hooks = undefined;
     // Another tab downloads into its folder: it stays.
     let cloned!: () => void;
     const cloning = new Promise<void>((r) => (cloned = r));

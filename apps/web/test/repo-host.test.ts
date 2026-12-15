@@ -343,7 +343,10 @@ describe('createRepoHost (the repo worker, files)', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const locks = o.locks;
-    const slowLocks: LockManagerLike = { request: async (name, options, callback) => (await gate, locks.request(name, options, callback)) };
+    // Only the writer lock is slow: the open lock every open takes (S1) is not the one asked for here.
+    const slowLocks: LockManagerLike = {
+      request: async (name, options, callback) => (name.startsWith('gitedit:repo-writer:') && (await gate), locks.request(name, options, callback)),
+    };
     const t = await tab({ ...o, locks: slowLocks });
     const { remote } = t.connect();
     const { repoId } = await remote.openRepository('/repos/handbook');

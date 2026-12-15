@@ -43,10 +43,11 @@ export function WebStart() {
   // Not a folder of the computer (`/local/…`): nothing of it is in the browser's storage.
   const canRemove = (r: RecentRepository) => services.repositories.removeFromBrowser !== undefined && !r.absPath.startsWith('/local/');
   const removing = route.screen === 'welcome' && route.dialog === 'remove-repository' ? recent.find((r) => r.id === route.repo && canRemove(r)) : undefined;
-  /** After a removal the row is gone: the focus goes to the row that took its place, else to Open repository. */
-  const focusAfterRemoval = () =>
+  /** After a removal the row is gone: the focus goes to the row that took its place (or the last one), else to Open repository. */
+  const focusAfterRemoval = (index: number) =>
     requestAnimationFrame(() => {
-      const next = document.querySelector<HTMLElement>('.ge-web-start .ge-start__repo') ?? document.querySelector<HTMLElement>('.ge-web-start__actions button');
+      const rows = document.querySelectorAll<HTMLElement>('.ge-web-start .ge-start__repo');
+      const next = rows[Math.min(index, rows.length - 1)] ?? document.querySelector<HTMLElement>('.ge-web-start__actions button');
       next?.focus();
     });
   const github = useObservable(services.accounts.github);
@@ -226,7 +227,14 @@ export function WebStart() {
           onHostChange={(h) => navigate({ screen: 'welcome', dialog: 'sign-in', ...(h !== 'github' ? { host: h } : {}) }, { replace: true })}
         />
       ) : null}
-      {removing ? <WebRemoveRepoDialog key={removing.id} repo={removing} onClose={() => showDialog(null)} onRemoved={focusAfterRemoval} /> : null}
+      {removing ? (
+        <WebRemoveRepoDialog
+          key={removing.id}
+          repo={removing}
+          onClose={() => showDialog(null)}
+          onRemoved={() => focusAfterRemoval(Math.max(0, shown.indexOf(removing)))}
+        />
+      ) : null}
       {aboutOpen ? <AboutDialog onClose={() => setAboutOpen(false)} /> : null}
       {opener.dialogs}
     </div>
