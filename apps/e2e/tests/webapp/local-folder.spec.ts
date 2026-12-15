@@ -53,7 +53,8 @@ test('Open local folder opens a repository folder in place, to edit and commit t
   const start = page.getByRole('dialog', { name: 'Start a change' });
   await start.getByRole('textbox', { name: 'Name your change' }).fill('docs/local-folder');
   await start.getByRole('button', { name: 'Start change' }).click();
-  await expect(start).toHaveCount(0);
+  // A git write (under git's lock in the folder): longer than the 5 s default on a busy machine.
+  await expect(start).toHaveCount(0, { timeout: 15_000 });
   const prose = page.locator('.ge-ed-prose');
   await prose.getByText('Run the pipeline, then check the dashboard.').click();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
@@ -69,6 +70,7 @@ test('Open local folder opens a repository folder in place, to edit and commit t
   await identity.getByRole('textbox', { name: 'Name' }).fill('Jonas Weber');
   await identity.getByRole('textbox', { name: 'Email' }).fill('jonas@example.com');
   await identity.getByRole('button', { name: 'Save name and email' }).click();
+  await expect(identity).toHaveCount(0, { timeout: 15_000 });
   await form.getByRole('textbox', { name: 'Commit message' }).fill('Edit the deploy guide in the folder');
   await form.getByRole('button', { name: /^Commit all 1 file$/ }).click();
   await expect(form.getByTestId('commit-done')).toBeVisible({ timeout: 15_000 });
