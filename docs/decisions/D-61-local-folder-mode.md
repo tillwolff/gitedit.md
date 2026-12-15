@@ -1,6 +1,6 @@
 # D-61: The web app's local folder mode edits and commits in place under git's own index.lock, refuses what it cannot read, and recognises CRLF checkouts itself
 
-Status: Proposed · Date: 2026-12-14 (write phase added 2026-12-15) · Refines: D-03 (local-folder mode), D-60 (the web version), FR-REPO-01, FR-GIT-11 to FR-GIT-14
+Status: Accepted (2026-12-15) · Date: 2026-12-14 (write phase added 2026-12-15) · Refines: D-03 (local-folder mode), D-60 (the web version), FR-REPO-01, FR-GIT-11 to FR-GIT-14
 
 ## Context
 
