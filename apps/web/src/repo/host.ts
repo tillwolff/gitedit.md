@@ -32,10 +32,13 @@ import {
   looksLikeCrlfCheckout,
   toWorktreeEol,
   type EolSettings,
+  type AttributesAt,
+  type LocalRepoInspection,
   type PathAttributes,
   type WebRepoReader,
   type WebRepoWriter,
   type WorktreeEvent,
+  type WorktreeWrite,
 } from '@gitedit/git/web';
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
@@ -71,7 +74,9 @@ import {
   LOCK_FILES,
   nativeEolOf,
   splitLocalEvents,
+  releaseGitLocks,
   takeGitLocks,
+  type GitLockRecord,
   type GitLockName,
   type LocalFolders,
 } from './local';
@@ -189,6 +194,9 @@ function identityProblem(name: string, email: string): 'name' | 'email' | null {
 /** App data key of the name and email the web app commits with, `{ name, email }`, when nothing else gives them. */
 export const WEB_IDENTITY_KEY = 'web.git-identity';
 
+/** The app data key of the git lock files the browser made in local folder `id` and has not removed yet (D-61). */
+const localLocksKey = (id: string) => `web.local-git-locks.${id}`;
+
 export interface RepoHost {
   /** Serves one connection; it ends when the endpoint closes or {@link RepoHost.dispose} runs. */
   connect(endpoint: RpcEndpoint): Rpc<Record<string, never>, Record<string, never>, AppHostEvents>;
@@ -239,7 +247,26 @@ interface RepoEntry {
   readonly local: LocalState | null;
 }
 
+/** A local folder's own git settings that the browser's writes follow (D-61). */
+interface LocalConfig {
+  readonly autocrlf: string | null;
+  readonly coreEol: string | null;
+  readonly ignoreCase: boolean;
+  readonly fileMode: boolean | null;
+  readonly symlinks: boolean | null;
+}
+
+const localConfigOf = (insp: LocalRepoInspection): LocalConfig => ({
+  autocrlf: insp.autocrlf,
+  coreEol: insp.coreEol,
+  ignoreCase: insp.ignoreCase,
+  fileMode: insp.fileMode,
+  symlinks: insp.symlinks,
+});
+
 interface LocalState {
+  /** The folder's id (`/local/<id>`). */
+  readonly id: string;
   readonly name: string;
   readonly handle: LocalDirectoryHandle;
   /** The browser may change the folder (`readwrite` permission when it opened); otherwise it is read-only. */
@@ -249,7 +276,7 @@ interface LocalState {
   /** The first status found a checkout made with `core.autocrlf=true` (what files written back get, D-61). */
   crlfCheckout: boolean;
   /** The repository's own line-ending and case settings, read when it opened and again by every git write. */
-  config: { readonly autocrlf: string | null; readonly coreEol: string | null; readonly ignoreCase: boolean };
+  config: LocalConfig;
   /** Git writes, one at a time (each holds `index.lock`). */
   gitQueue: Promise<unknown>;
   /** git's lock files the running git write holds: the snapshot does not report them as another program's. */
@@ -689,13 +716,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           fsIdle: [],
           subscribers: new Set(),
           local: {
+            id: folderId,
             name: folder.name,
             handle: folder.handle,
             writable: folder.writable,
             // The repository's own core.autocrlf wins in git; without it, `.gitattributes` may convert every file.
             autocrlf: insp.autocrlf === null && insp.attributesNormalize ? 'true' : null,
             crlfCheckout: false,
-            config: { autocrlf: insp.autocrlf, coreEol: insp.coreEol, ignoreCase: insp.ignoreCase },
+            config: localConfigOf(insp),
             gitQueue: Promise.resolve(),
             ownLocks: new Set(),
             notRun: { hooks: insp.problems.some((p) => p.code === 'hooks'), signing: insp.problems.some((p) => p.code === 'signing') },
@@ -783,7 +811,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           const a = await attrs(e.path);
           if (a.text === undefined && a.eol === undefined && needsFilter(a) === null) sample.push(e);
         }
-        if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), sample))) return;
+        // On Windows (Git for Windows sets core.autocrlf=true) one such file is enough: a repository may have one page.
+        if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), sample), { minFiles: nativeEol === 'crlf' ? 1 : 3 })) return;
         local.autocrlf = 'true';
         local.crlfCheckout = true;
         entry.reader = null;
@@ -806,8 +835,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   };
 
-  /** The attributes of a local folder's paths, read afresh (`.gitattributes` may change at any time). */
-  const attributesOf = (entry: RepoEntry) => createAttributeReader((p) => textOf(entry.fs, p), { ignoreCase: entry.local!.config.ignoreCase });
+  /**
+   * The attributes of a local folder's paths, read afresh (`.gitattributes` may change at any time). `at`: those of the
+   * version a write checks out, which git reads first (the folder's file where that version has none).
+   */
+  const attributesOf = (entry: RepoEntry, at?: AttributesAt) =>
+    createAttributeReader(async (p) => (at && !p.startsWith('.git/') ? ((await at(p as RelPath)) ?? textOf(entry.fs, p)) : textOf(entry.fs, p)), {
+      ignoreCase: entry.local!.config.ignoreCase,
+    });
 
   /** A local folder's line-ending settings: its own `core.autocrlf`, else the detected CRLF checkout; native CRLF on Windows. */
   const eolOf = (local: LocalState): EolSettings => ({
@@ -1201,6 +1236,25 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       );
   }
 
+  /**
+   * `UNSUPPORTED` (`local-file-mode`) for files a write would give a mode the browser cannot set: symlinks where git
+   * makes symlinks (`core.symlinks`, default outside Windows), executable files where git keeps the executable bit
+   * (`core.filemode`, likewise). The browser would write a plain file, and git would see a type or mode change.
+   */
+  function refuseFileModes(local: LocalState, writes: readonly WorktreeWrite[]): void {
+    const unix = nativeEol === 'lf';
+    const symlinks = local.config.symlinks ?? unix;
+    const fileMode = local.config.fileMode ?? unix;
+    const bad = writes.filter((w) => (w.mode === '120000' && symlinks) || (w.mode === '100755' && fileMode)).map((w) => w.path);
+    if (bad.length === 0) return;
+    const names = bad.length === 1 ? bad[0] : `${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ` and ${bad.length - 3} more` : ''}`;
+    throw new GitEditError(
+      'UNSUPPORTED',
+      `${names} ${bad.length === 1 ? 'is a symlink or an executable file' : 'are symlinks or executable files'}, which the browser cannot write. Do this in your usual git tool or the GitEdit.md desktop app.`,
+      { details: { reason: 'local-file-mode', paths: bad } },
+    );
+  }
+
   /** The branch HEAD names in a local folder (`refs/heads/<name>`), or `null` when detached or unreadable. */
   async function headRefOf(entry: RepoEntry): Promise<string | null> {
     const head = await textOf(entry.fs, '.git/HEAD');
@@ -1241,8 +1295,17 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       };
       await inspect();
       const gitDir = await local.handle.getDirectoryHandle('.git');
+      // Locks an earlier write of the browser left (its tab closed in the middle): gone if still as it made them. This
+      // tab holds the folder's writer lock, so no other tab's write is running.
+      const leftKey = localLocksKey(local.id);
+      const left = await o.appData.get<GitLockRecord[]>(leftKey).catch(() => undefined);
+      if (Array.isArray(left)) {
+        const still = await releaseGitLocks(gitDir, left);
+        await (still.length > 0 ? o.appData.set(leftKey, still) : o.appData.delete(leftKey)).catch(() => {});
+      }
       const branch = opts.branchRef ? await headRefOf(entry) : null;
       const locks = await takeGitLocks(gitDir, ['index', ...(opts.locks ?? []), ...(branch ? [branch] : [])]);
+      await o.appData.set(leftKey, locks.records).catch(() => {});
       local.ownLocks = new Set(locks.paths);
       const lost = () =>
         new GitEditError('LOCKED', 'Another program started using git in this folder at the same time, so the browser stopped. Try again.', {
@@ -1251,11 +1314,19 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         });
       const readIndex = () => entry.fs.readFile('.git/index' as RelPath).catch(() => null);
       try {
-        // Again with the locks held: another program may have started a merge in between.
+        // Again with the locks held: another program may have started a merge or switched branches in between.
         const insp = await inspect();
-        local.config = { autocrlf: insp.autocrlf, coreEol: insp.coreEol, ignoreCase: insp.ignoreCase };
+        if (opts.branchRef && (await headRefOf(entry)) !== branch) throw lost();
+        local.config = localConfigOf(insp);
         let expected = indexChecksum(await readIndex());
         const attrs = attributesOf(entry);
+        // The attributes of the version a write checks out, one reader for each.
+        const readers = new Map<AttributesAt, ReturnType<typeof attributesOf>>();
+        const attrsAt = (at: AttributesAt) => {
+          let r = readers.get(at);
+          if (!r) readers.set(at, (r = attributesOf(entry, at)));
+          return r;
+        };
         const eol = eolOf(local);
         const writer = createWebRepoWriter({
           fs: createLocalIsoGitFs(plain, {
@@ -1279,15 +1350,25 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           maxPackBytes: WEB_MAX_PACK_BYTES,
           onWorktreeChange: (events: readonly WorktreeEvent[]) => changed(entry, events),
           worktreeFilters: {
-            toWorktree: async (path, blob) => toWorktreeEol(blob, await attrs(path), eol),
-            fromWorktree: async (path, file, o) => fromWorktreeEol(file, await attrs(path), eol, o),
-            beforeWrite: (paths) => refuseFiltered(attrs, paths),
+            toWorktree: async (path, blob, at) => toWorktreeEol(blob, await attrsAt(at)(path), eol),
+            fromWorktree: async (path, file, fo) => fromWorktreeEol(file, await attrs(path), eol, fo),
+            async beforeWrite(writes, at) {
+              // A file removed is removed as git removes it; one written must be written as git writes it.
+              const written = writes.filter((w) => w.mode !== null);
+              await refuseFiltered(
+                attrsAt(at),
+                written.map((w) => w.path),
+              );
+              refuseFileModes(local, written);
+            },
           },
         });
         if (!(await locks.intact())) throw lost();
         return await (opts.worktree ? exclusively(entry, () => fn(writer)) : fn(writer));
       } finally {
-        await locks.release();
+        const still = await locks.release();
+        // One that could not be removed: the next git write tries again (desktop git refuses to write until then).
+        await (still.length > 0 ? o.appData.set(leftKey, still) : o.appData.delete(leftKey)).catch(() => {});
         local.ownLocks = new Set();
         entry.reader = null;
       }

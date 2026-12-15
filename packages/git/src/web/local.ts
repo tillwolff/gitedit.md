@@ -54,6 +54,10 @@ export interface LocalRepoInspection {
   readonly indexVersion: number | null;
   /** `core.ignorecase` (Windows and macOS): `.gitattributes` patterns match whatever the case. */
   readonly ignoreCase: boolean;
+  /** `core.filemode` as the repository's config sets it (git writes it at init: `false` on Windows), or `null`. */
+  readonly fileMode: boolean | null;
+  /** `core.symlinks` as the repository's config sets it (Git for Windows writes `false`), or `null` (git: `true`). */
+  readonly symlinks: boolean | null;
   /** `core.sparseCheckout` is on: git checks out only some files, by rules the browser does not apply. */
   readonly sparseCheckout: boolean;
   /** An operation another git program started and has not finished, or `null`. */
@@ -179,6 +183,8 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
       coreEol: null,
       indexVersion: null,
       ignoreCase: false,
+      fileMode: null,
+      symlinks: null,
       sparseCheckout: false,
       operation: null,
     };
@@ -245,6 +251,8 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
     coreEol: config.get('core.eol') ?? null,
     indexVersion: info?.version ?? null,
     ignoreCase: truthy(config.get('core.ignorecase')),
+    fileMode: config.has('core.filemode') ? truthy(config.get('core.filemode')!) : null,
+    symlinks: config.has('core.symlinks') ? truthy(config.get('core.symlinks')!) : null,
     sparseCheckout: truthy(config.get('core.sparsecheckout')),
     operation,
   };
@@ -429,10 +437,11 @@ export async function lineEndingOnlyChanges(
 }
 
 /**
- * Whether `lineEndingOnlyChanges` says the folder was checked out with CRLF: at least 3 files differ only in CRLF, and
- * they are at least 80% of the changed files looked at. A checkout made with CRLF changes every text file, so the share
- * is high; a few files an editor saved with CRLF on purpose stay changes, as in git.
+ * Whether `lineEndingOnlyChanges` says the folder was checked out with CRLF: at least `minFiles` (default 3) files
+ * differ only in CRLF, and they are at least 80% of the changed files looked at. A checkout made with CRLF changes
+ * every text file, so the share is high; a few files an editor saved with CRLF on purpose stay changes, as in git. On
+ * Windows, where Git for Windows sets `core.autocrlf=true`, one file is enough (a repository of one or two pages).
  */
-export function looksLikeCrlfCheckout(r: { readonly checked: number; readonly paths: readonly string[] }): boolean {
-  return r.paths.length >= 3 && r.paths.length * 5 >= r.checked * 4;
+export function looksLikeCrlfCheckout(r: { readonly checked: number; readonly paths: readonly string[] }, o: { readonly minFiles?: number } = {}): boolean {
+  return r.paths.length >= Math.max(1, o.minFiles ?? 3) && r.paths.length * 5 >= r.checked * 4;
 }

@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import type { RelPath, WatchEvent } from '@gitedit/platform';
+import type { AppDataStore, RelPath, WatchEvent } from '@gitedit/platform';
 import {
   createOpfsFileSystem,
   LOCAL_FOLDER_CAPS,
@@ -100,7 +100,7 @@ async function onDisk(handle: MemDir): Promise<string> {
 const readOnlyHandle = (h: MemDir) =>
   Object.assign(h, { queryPermission: async (d: { mode: string }) => (d.mode === 'read' ? 'granted' : 'prompt') as PermissionState });
 
-async function tab(folders: Record<string, LocalDirectoryHandle>, o: { readonly nativeEol?: 'lf' | 'crlf' } = {}) {
+async function tab(folders: Record<string, LocalDirectoryHandle>, o: { readonly nativeEol?: 'lf' | 'crlf'; readonly appData?: AppDataStore } = {}) {
   const watches: FakeWatch[] = [];
   const fakeWatch = ((_h: LocalDirectoryHandle, options: LocalFolderWatchOptions) => {
     const w: FakeWatch = { options, closed: false, polls: 0 };
@@ -111,7 +111,7 @@ async function tab(folders: Record<string, LocalDirectoryHandle>, o: { readonly 
       close: () => void (w.closed = true),
     };
   }) as typeof watchLocalFolder;
-  const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+  const appData = o.appData ?? (await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange }));
   const host = createRepoHost({
     root: new MemDir(),
     appData,
@@ -462,6 +462,90 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     expect(git(back, ['show', 'HEAD:docs/page-2.md'])).toBe('# Page 2\n\nEdited.');
   });
 
+  it('a branch whose .gitattributes adds Git LFS files is not switched to: its pointers would replace the files', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'images/logo.png': 'an image\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'lfs']);
+    writeFileSync(join(dir, '.gitattributes'), '*.png filter=lfs diff=lfs merge=lfs -text\n');
+    writeFileSync(join(dir, 'images', 'logo.png'), 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 9\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'lfs']);
+    git(dir, ['checkout', '-q', 'main']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await expect(remote.gitCheckout(repoId, 't1', 'lfs', { localChanges: 'fail' } as never)).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-lfs', paths: ['images/logo.png'] },
+    });
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('images/logo.png')))).toBe('an image\n');
+    expect(git(await onDisk(handle), ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+  });
+
+  it('symlinks and executable files are not written on macOS and Linux, where git keeps their mode', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'run.sh': 'echo hi\n' });
+    git(dir, ['update-index', '--chmod=+x', 'run.sh']);
+    git(dir, ['commit', '-q', '-m', 'executable']);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('run.sh'), enc('echo changed\n'));
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitDiscard(repoId, [rel('run.sh')])).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-file-mode', paths: ['run.sh'] },
+    });
+    // Other files are discarded as usual.
+    await remote.gitDiscard(repoId, [rel('docs/a.md')]);
+    // Windows, where git does not keep the executable bit (core.filemode=false): written.
+    const win = gitRepo({ 'run.sh': 'echo hi\n' });
+    git(win, ['update-index', '--chmod=+x', 'run.sh']);
+    git(win, ['commit', '-q', '-m', 'executable']);
+    git(win, ['config', 'core.filemode', 'false']);
+    const other = await tab({ [ID]: await handleOf(win) }, { nativeEol: 'crlf' });
+    const opened = await other.remote.openRepository(ROOT);
+    await other.remote.fsWriteFile(opened.repoId, rel('run.sh'), enc('echo changed\n'));
+    await other.remote.gitDiscard(opened.repoId, [rel('run.sh')]);
+  });
+
+  it('a Windows checkout of a single page is recognised as made with core.autocrlf=true', async () => {
+    const src = gitRepo({ 'README.md': '# Notes\n' });
+    const dir = join(tempDir(), 'wt');
+    git(src, ['-c', 'core.autocrlf=true', 'clone', '-q', src, dir]);
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle }, { nativeEol: 'crlf' });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    await remote.fsWriteFile(repoId, rel('README.md'), enc('# Notes\r\n\r\nMore.\r\n'));
+    await remote.gitStage(repoId, [rel('README.md')]);
+    await remote.gitCommit(repoId, 'c1', { message: 'More notes' } as never);
+    expect(git(await onDisk(handle), ['show', 'HEAD:README.md'])).toBe('# Notes\n\nMore.');
+  });
+
+  it("git's locks a closed tab left in the middle of a write are removed by the next write, another program's are not", async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    const handle = await handleOf(dir);
+    const gitDir = await handle.getDirectoryHandle('.git');
+    const fs = createOpfsFileSystem(handle);
+    // The tab that closed: it took the locks and recorded them, and never gave them back.
+    const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const left = await takeGitLocks(gitDir, ['index', 'HEAD']);
+    await appData.set(`web.local-git-locks.${ID}`, left.records);
+    const { remote } = await tab({ [ID]: handle }, { appData });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/HEAD.lock'))).toBeNull();
+    expect(await appData.get(`web.local-git-locks.${ID}`)).toBeUndefined();
+    // A lock another program made (not one the browser recorded) stays, and the write waits for it.
+    await fs.writeFile(rel('.git/index.lock'), new Uint8Array());
+    await expect(remote.gitUnstage(repoId, [rel('docs/a.md')])).rejects.toMatchObject({ code: 'LOCKED', details: { reason: 'local-git-lock' } });
+    expect(await fs.stat(rel('.git/index.lock'))).not.toBeNull();
+  });
+
   it("says that the repository's hooks and signing do not run in the browser", async () => {
     const dir = gitRepo({ 'docs/a.md': '# A\n' });
     writeFileSync(join(dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n');
@@ -478,6 +562,7 @@ describe("git's lock files in a folder of the computer", () => {
     const gitDir = await root.getDirectoryHandle('.git', { create: true });
     const fs = createOpfsFileSystem(root);
     const locks = await takeGitLocks(gitDir, ['index', 'HEAD', 'refs/heads/feature/x']);
+    expect(locks.records.map((r) => r.file)).toEqual(['index.lock', 'HEAD.lock', 'refs/heads/feature/x.lock']);
     expect(locks.paths).toEqual(['.git/index.lock', '.git/HEAD.lock', '.git/refs/heads/feature/x.lock']);
     for (const p of locks.paths) expect((await fs.stat(rel(p)))?.size).toBe(0);
     expect(await locks.intact()).toBe(true);

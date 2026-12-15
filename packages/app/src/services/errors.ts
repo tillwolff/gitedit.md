@@ -208,6 +208,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-lfs': { title: 'Git LFS files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
     // Files a .gitattributes filter (git-crypt, working-tree-encoding, ident) changes: git's own tool stages and writes them (D-61).
     'local-filter': { title: 'Your git tool changes these files', severity: 'warning', actions: [A.dismiss] },
+    // Symlinks and executable files in a local folder on macOS or Linux: the browser cannot set a file's mode (D-61).
+    'local-file-mode': { title: 'Symlinks and executable files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
     // "Download a copy" of a local folder: it is on the computer already.
     'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
     // The web app in a browser that does not keep the files a site saves (a private window; F58).

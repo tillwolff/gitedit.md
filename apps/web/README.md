@@ -57,8 +57,9 @@ the shared app's real services.
   before every write in `.git` that the lock is still theirs and the index unchanged, and writing files back with the
   line endings git would give them. An index of version 4, a sparse checkout or a merge another program left
   unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
-  (git-crypt) changes, never staged or written; hooks and
-  signing do not run (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.
+  (git-crypt) changes, never staged or written; symlinks and executable files are not written where git keeps their
+  mode (macOS, Linux); locks a closed tab left are removed by the next git write; hooks and signing do not run
+  (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`); a `Range` request (video and audio
   seeking) gets the part it asks for (206). Without a service worker (the dev server, or the very first visit before it
@@ -189,8 +190,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
 - [x] Local folders: editing and commits (`index.lock`, name and email, `readwrite` permission, line endings; D-61)
-- [ ] Local folders: fetch, pull and push; Git LFS and other filtered files; an index of version 4 and sparse
-      checkouts writable
+- [ ] Local folders: fetch, pull and push; Git LFS and other filtered files; symlinks and executable files on macOS
+      and Linux; an index of version 4 and sparse checkouts writable
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
 - [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
 - [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)

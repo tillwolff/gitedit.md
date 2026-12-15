@@ -43,14 +43,16 @@ function gitBytes(cwd: string, args: readonly string[]): Uint8Array {
 
 const fileBytes = (dir: string, p: string) => new Uint8Array(readFileSync(nodePath.join(dir, ...p.split('/'))));
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
-const attributesOf = (dir: string) =>
-  createAttributeReader(async (p) => {
+const attributesOf = (dir: string) => {
+  const file = async (p: string) => {
     try {
       return readFileSync(nodePath.join(dir, ...p.split('/')), 'utf8');
     } catch {
       return null;
     }
-  });
+  };
+  return Object.assign(createAttributeReader(file), { file });
+};
 
 /** git's own answer: `git check-attr text eol filter` as {@link PathAttributes}. */
 function checkAttr(dir: string, paths: readonly string[]): Map<string, PathAttributes> {
@@ -79,11 +81,17 @@ describe('attributes as git reads them', () => {
         '/docs/legacy/** -text',
         'images/*.jpg filter=lfs diff=lfs merge=lfs -text',
         '[attr]mine text',
+        '[attr]lfsy filter=lfs diff=lfs merge=lfs -text',
+        '*.mine mine',
+        '*.psd lfsy',
+        '*.both mine -text',
+        '*.unset -mine',
         '# a comment',
         'build/ -text',
         '',
       ].join('\n'),
-      'docs/.gitattributes': '*.md eol=crlf\nraw.md !text\nsub/*.txt -text\n',
+      // A macro defined in a nested file: git ignores the definition.
+      'docs/.gitattributes': '*.md eol=crlf\nraw.md !text\nsub/*.txt -text\n[attr]nested text\n*.nest nested\n',
       'README.md': '# Hi\n',
     });
     writeFiles(dir, { '.git/info/attributes': 'override.txt -text\n*.bat -text\n' });
@@ -105,6 +113,11 @@ describe('attributes as git reads them', () => {
       'override.txt',
       'build/out.txt',
       'docs/x.sh',
+      'a.mine',
+      'art/x.psd',
+      'x.both',
+      'x.unset',
+      'docs/a.nest',
     ];
     const expected = checkAttr(dir, paths);
     const read = attributesOf(dir);
@@ -131,6 +144,7 @@ describe('line endings of files written back, against git', () => {
     // The old `crlf` attribute (only where `text` is unspecified) and `text=input`.
     '*.md -crlf\n*.txt crlf\n*.sh crlf=input\n*.dat text=input\nmixed.txt text=auto\n',
     '* text=input\n*.md -text crlf\n',
+    '*.md text=input eol=crlf\n*.txt text=input eol=lf\n',
   ];
   const configs: { readonly autocrlf: string | null; readonly coreEol: string | null }[] = [
     { autocrlf: 'true', coreEol: null },
@@ -242,7 +256,12 @@ describe('writing in a folder desktop git checked out', () => {
       identity: async () => ({ name: 'Maria Example', email: 'maria@example.com' }),
       maxPackBytes: 1e9,
       worktreeFilters: {
-        toWorktree: async (p, blob) => toWorktreeEol(blob, await read(p), eol),
+        toWorktree: async (p, blob, at) =>
+          toWorktreeEol(
+            blob,
+            await createAttributeReader(async (f) => (f.startsWith('.git/') ? null : await at(f as RelPath)) ?? (await read.file(f)))(p),
+            eol,
+          ),
         fromWorktree: async (p, file, fo) => fromWorktreeEol(file, await read(p), eol, fo),
       },
     });
@@ -338,6 +357,26 @@ describe('writing in a folder desktop git checked out', () => {
     const w = await localWriter(dir);
     await w.stage(['debug.log', 'b.md'] as RelPath[]);
     expect(git(dir, ['ls-files'])).toBe(['.gitignore', 'a.md', 'b.md'].join('\n'));
+  });
+
+  it("switching to a branch that changes .gitattributes writes files with that branch's line endings, as git does", async () => {
+    const src = initRepo({ 'notes/a.txt': 'one\ntwo\n', 'docs/a.md': '# A\n' });
+    git(src, ['checkout', '-q', '-b', 'crlf-notes']);
+    writeFiles(src, { '.gitattributes': '*.txt eol=crlf\n', 'notes/a.txt': 'one\ntwo\nthree\n', 'notes/b.txt': 'b\n' });
+    git(src, ['add', '-A']);
+    git(src, ['commit', '-q', '-m', 'crlf notes']);
+    git(src, ['checkout', '-q', 'main']);
+    const dir = nodePath.join(tempDir('gelocal-attr-'), 'wt');
+    git(src, ['clone', '-q', src, dir]);
+    git(dir, ['branch', '-q', 'crlf-notes', 'origin/crlf-notes']);
+    const reference = nodePath.join(tempDir('gelocal-attr-'), 'wt');
+    git(src, ['clone', '-q', '-b', 'crlf-notes', src, reference]);
+    const w = await localWriter(dir);
+    await w.checkout('crlf-notes', { localChanges: 'fail' });
+    for (const p of ['notes/a.txt', 'notes/b.txt', '.gitattributes'])
+      expect({ p, file: text(fileBytes(dir, p)) }).toEqual({ p, file: text(fileBytes(reference, p)) });
+    expect(text(fileBytes(dir, 'notes/b.txt'))).toBe('b\r\n');
+    expect(git(dir, ['status', '--porcelain'])).toBe('');
   });
 
   it('deleting a branch writes the config back without the setting added for the browser', async () => {

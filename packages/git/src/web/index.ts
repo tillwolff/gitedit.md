@@ -64,7 +64,9 @@ export {
   type WebRepoWriterOptions,
   type WebTransport,
   type WorktreeEvent,
+  type AttributesAt,
   type WorktreeFilters,
+  type WorktreeWrite,
 } from './writer';
 export {
   convertsEol,
@@ -75,6 +77,7 @@ export {
   parseAttributes,
   toWorktreeEol,
   type EolSettings,
+  type AttributesFile,
   type PathAttributes,
 } from './attributes';
 export {

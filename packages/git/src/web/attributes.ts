@@ -37,31 +37,65 @@ export interface PathAttributes {
 const textValue = (v: string | boolean | null | undefined): PathAttributes['text'] | undefined =>
   v === true || v === false ? v : v === 'auto' || v === 'input' ? v : undefined;
 
+type Attr = readonly [string, string | boolean | null];
+
 interface Rule {
   readonly matches: (relPath: string) => boolean;
-  readonly attrs: readonly (readonly [string, string | boolean | null])[];
+  readonly attrs: readonly Attr[];
 }
+
+/** The rules of one attributes file and the macros (`[attr]name …`) it defines. */
+export interface AttributesFile {
+  readonly rules: readonly Rule[];
+  readonly macros: ReadonlyMap<string, readonly Attr[]>;
+}
+
+const tokensToAttrs = (tokens: readonly string[]): Attr[] => {
+  const attrs: Attr[] = [];
+  for (const t of tokens) {
+    if (t === '') continue;
+    if (t.startsWith('-')) attrs.push([t.slice(1), false]);
+    else if (t.startsWith('!')) attrs.push([t.slice(1), null]);
+    else if (t.includes('=')) attrs.push([t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]);
+    else attrs.push([t, true]);
+  }
+  return attrs;
+};
+
+/** git's built-in macro: `binary` is `-diff -merge -text`. */
+const BUILTIN_MACROS: ReadonlyMap<string, readonly Attr[]> = new Map([
+  [
+    'binary',
+    [
+      ['diff', false],
+      ['merge', false],
+      ['text', false],
+    ],
+  ],
+]);
 
 /**
  * The rules of one attributes file (its folder's paths are relative to it). Lines git would ignore are skipped.
  * `ignoreCase`: patterns match whatever the case (`core.ignorecase`, Windows and macOS).
  */
-export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean } = {}): Rule[] {
+export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean } = {}): AttributesFile {
   const rules: Rule[] = [];
+  const macros = new Map<string, readonly Attr[]>();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (line === '' || line.startsWith('#') || line.startsWith('[attr]') || line.startsWith('"')) continue;
+    if (line === '' || line.startsWith('#') || line.startsWith('"')) continue;
+    if (line.startsWith('[attr]')) {
+      const [name, ...tokens] = line
+        .slice('[attr]'.length)
+        .trim()
+        .split(/[ \t]+/);
+      if (name && !name.startsWith('-') && !name.startsWith('!')) macros.set(name, tokensToAttrs(tokens));
+      continue;
+    }
     const [pattern, ...tokens] = line.split(/[ \t]+/);
     // Negative patterns are forbidden; a trailing slash matches folders, never files (git warns and skips both).
     if (!pattern || pattern.startsWith('!') || pattern.endsWith('/') || tokens.length === 0) continue;
-    const attrs: (readonly [string, string | boolean | null])[] = [];
-    for (const t of tokens) {
-      if (t === '') continue;
-      if (t.startsWith('-')) attrs.push([t.slice(1), false]);
-      else if (t.startsWith('!')) attrs.push([t.slice(1), null]);
-      else if (t.includes('=')) attrs.push([t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]);
-      else attrs.push([t, true]);
-    }
+    const attrs = tokensToAttrs(tokens);
     const anchored = pattern.includes('/');
     const glob = anchored ? pattern.replace(/^\/+/, '') : pattern;
     let isMatch: (s: string) => boolean;
@@ -72,16 +106,18 @@ export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean
     }
     rules.push({ matches: anchored ? isMatch : (rel) => isMatch(rel.slice(rel.lastIndexOf('/') + 1)), attrs });
   }
-  return rules;
+  return { rules, macros };
 }
 
-/** Folds the attributes git reads for line endings and filters; built-in macros (`binary`) and the old `crlf` included. */
-function apply(into: Map<string, string | boolean | null>, attrs: Rule['attrs']): void {
+/**
+ * Folds the attributes git reads for line endings and filters, the old `crlf` included. A macro set on a path sets its
+ * attributes where it stands in the line (later ones win, as in git's `fill_one`); unset or unspecified, it expands
+ * to nothing.
+ */
+function apply(into: Map<string, string | boolean | null>, attrs: readonly Attr[], macros: ReadonlyMap<string, readonly Attr[]>, depth = 0): void {
   for (const [name, value] of attrs) {
-    if (name === 'binary' && value === true) {
-      into.set('text', false);
-      continue;
-    }
+    const macro = macros.get(name);
+    if (macro && value === true && depth < 8) apply(into, macro, macros, depth + 1);
     // The attribute git used before `text`, kept apart: it counts only where `text` is unspecified.
     if (name === 'text' || name === 'eol' || name === 'filter' || name === 'crlf' || name === 'working-tree-encoding' || name === 'ident')
       into.set(name, value);
@@ -96,13 +132,14 @@ export function createAttributeReader(
   read: (path: string) => Promise<string | null>,
   o: { readonly ignoreCase?: boolean } = {},
 ): (path: string) => Promise<PathAttributes> {
-  const files = new Map<string, Promise<Rule[]>>();
+  const empty: AttributesFile = { rules: [], macros: new Map() };
+  const files = new Map<string, Promise<AttributesFile>>();
   const rulesOf = (file: string) => {
     let p = files.get(file);
     if (!p) {
       p = read(file).then(
-        (t) => (t ? parseAttributes(t, o) : []),
-        () => [],
+        (t) => (t ? parseAttributes(t, o) : empty),
+        () => empty,
       );
       files.set(file, p);
     }
@@ -111,16 +148,19 @@ export function createAttributeReader(
   return async (path) => {
     const parts = path.split('/');
     // Lowest precedence first: the root's file, each folder down to the path's own, then `.git/info/attributes`.
-    const sources: { base: string; rules: Rule[] }[] = [];
+    const sources: { base: string; file: AttributesFile }[] = [];
     for (let i = 0; i < parts.length; i++) {
       const base = parts.slice(0, i).join('/');
-      sources.push({ base, rules: await rulesOf(base === '' ? '.gitattributes' : `${base}/.gitattributes`) });
+      sources.push({ base, file: await rulesOf(base === '' ? '.gitattributes' : `${base}/.gitattributes`) });
     }
-    sources.push({ base: '', rules: await rulesOf('.git/info/attributes') });
+    const info = await rulesOf('.git/info/attributes');
+    sources.push({ base: '', file: info });
+    // Macros count only from the root's file and info/attributes (git ignores them in nested files).
+    const macros = new Map([...BUILTIN_MACROS, ...sources[0]!.file.macros, ...info.macros]);
     const found = new Map<string, string | boolean | null>();
-    for (const { base, rules } of sources) {
+    for (const { base, file } of sources) {
       const rel = base === '' ? path : path.slice(base.length + 1);
-      for (const r of rules) if (r.matches(rel)) apply(found, r.attrs);
+      for (const r of file.rules) if (r.matches(rel)) apply(found, r.attrs, macros);
     }
     const text = textValue(found.get('text')) ?? textValue(found.get('crlf'));
     const eol = found.get('eol');
@@ -200,8 +240,9 @@ export interface EolSettings {
 const truthy = (v: string | null) => v !== null && /^(true|yes|on|1)$/i.test(v.trim());
 
 function actionOf(a: PathAttributes, s: EolSettings): Action {
-  if (a.text === 'input') return 'text-input';
-  let action: Action | 'undefined' = a.text === true ? 'text' : a.text === false ? 'binary' : a.text === 'auto' ? 'auto' : 'undefined';
+  // `eol` overrides `text=input` too (`convert_attrs`): `text=input eol=crlf` checks out CRLF.
+  let action: Action | 'undefined' =
+    a.text === true ? 'text' : a.text === false ? 'binary' : a.text === 'auto' ? 'auto' : a.text === 'input' ? 'text-input' : 'undefined';
   if (action !== 'binary' && a.eol) {
     if (a.eol === 'lf') action = action === 'auto' ? 'auto-input' : 'text-input';
     else action = action === 'auto' ? 'auto-crlf' : 'text-crlf';

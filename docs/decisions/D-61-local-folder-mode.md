@@ -39,8 +39,12 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   never written: if git created it in the same moment, the browser never overwrites git's, and before every write in
   `.git` (objects aside) the browser checks that its locks are still there, empty and with the time it made them (git
   fills its lock before it renames it into place) and, before writing the index, that the index's checksum is the one it last read or wrote.
-  Either failing stops the write (`LOCKED`) before the index or a ref changes. The locks go when the write ends, and
-  only while they are still the browser's; the snapshot does not report them as another program's.
+  Either failing stops the write (`LOCKED`) before the index or a ref changes; so does a branch switch another program
+  made between reading HEAD and taking the branch's lock. The locks go when the write ends, and only while they are
+  still the browser's; the snapshot does not report them as another program's. The browser records the locks it holds
+  in its app data (path and time made): when a tab closes in the middle of a write, or a lock cannot be removed, the
+  next git write in that folder removes the ones still empty with that time (it holds the folder's writer lock, so no
+  other tab's write is running).
 - **Keep git read-only where the browser would get it wrong.** Before each git write, and again once the locks are
   held: what it cannot read (as below,
   `UNSUPPORTED`), an index of version 4 (read as version 3, never written: `READ_ONLY`, reason
@@ -55,7 +59,8 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   without a signing key would.
 - **Files written back as git writes them.** Discard, restore and switching branches write files with git's line
   endings (`toWorktreeEol`: `.gitattributes` per path, nested files and `.git/info/attributes` as `git check-attr`
-  reads them, `text`, `eol`, `core.autocrlf` (the repository's own, else the detected CRLF checkout) and `core.eol`,
+  reads them, macros (`[attr]`) from the root file and `info/attributes`; for a switch the `.gitattributes` of the
+  branch switched to, for discard those of the index, as git reads them for a checkout; `text`, `eol`, `core.autocrlf` (the repository's own, else the detected CRLF checkout) and `core.eol`,
   native CRLF on Windows), and compare files with the index the way git reads them (`fromWorktreeEol`), all checked
   against git in `packages/git/test/web-local-write.test.ts`. Staging converts the same way (`git add`'s rules,
   including the old `crlf` attribute, `text=input` and `text=auto` files whose index blob has CRs, which stay as they
@@ -63,14 +68,19 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
 - **Git LFS and other filters.** Files with `filter=lfs` are compared with their pointer (SHA-256 and size): the large
   file desktop git checked out is no change. The browser never stages or writes them (`UNSUPPORTED`, reason
   `local-lfs`). Files any other filter (git-crypt), a `working-tree-encoding` other than UTF-8 or `ident` changes are
-  refused the same way (reason `local-filter`): the browser has no filter driver.
+  refused the same way (reason `local-filter`): the browser has no filter driver. A switch to a branch whose
+  attributes add such files is refused before anything changes.
+- **File modes.** The File System Access API cannot make symlinks or set the executable bit. Where git keeps them
+  (`core.symlinks`, `core.filemode`; both default to on outside Windows), writing a symlink or an executable file is
+  refused (`UNSUPPORTED`, reason `local-file-mode`); on Windows git writes them as plain files too.
 - **Refuse what cannot be read.** Before opening, the repo worker inspects the folder (`inspectLocalRepository`): SHA-256,
   reftable, unknown extensions, a split or sparse index, a linked worktree or a submodule's checkout, or a pack over
   the limit do not open; the user gets the reason and the desktop app (`UNSUPPORTED`, `reason: 'local-folder'`).
   Hooks, signing and submodules open (they only matter to writes, or are not shown).
 - **Line endings without a question.** Instead of asking how the repository is checked out (the plan's approach), the
   first status looks (and the first git write waits for it): when at least 3 changed files without a `text`, `eol` or
-  `filter` attribute, and at least 80% of them, differ from the index only in CRLF, the folder is taken
+  `filter` attribute (at least 1 on Windows, where Git for Windows sets `core.autocrlf=true`), and at least 80% of
+  them, differ from the index only in CRLF, the folder is taken
   as a `core.autocrlf=true` checkout and the setting is added for the browser (`createLocalIsoGitFs`, read only, never
   written into the folder). `.gitattributes` that convert every file add it from the start; the repository's own
   `core.autocrlf` always wins, as in git. A few files saved with CRLF on purpose among other changes stay changes; when
