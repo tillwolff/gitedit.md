@@ -48,6 +48,13 @@ describe('requestWriterLock (one writer per repository across tabs)', () => {
   });
 });
 
+/** An array of `n` holes, as structured clone keeps them (no elements at all, not `undefined`s). */
+const sparse = (n: number): unknown[] => {
+  const a: unknown[] = [];
+  a.length = n;
+  return a;
+};
+
 describe('openTabChannel', () => {
   /** Channels of one name in one origin: a message reaches every other instance, never the sender. */
   it('delivers the other tabs messages and drops anything else', () => {
@@ -69,7 +76,7 @@ describe('openTabChannel', () => {
     ]);
     expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: 'docs/a.md' })).toBe(false);
     expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: '.git/config' }] })).toBe(false);
-    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: new Array(1) })).toBe(false);
+    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: sparse(1) })).toBe(false);
     a.close();
     b.close();
   });
@@ -91,7 +98,7 @@ describe('openTabChannel', () => {
       });
     create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] });
     // A sparse array: its holes are no events.
-    create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: new Array(2) });
+    create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: sparse(2) });
     create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/.. /x' }] });
     a.post({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/b.md' }] });
     expect(got).toEqual([
