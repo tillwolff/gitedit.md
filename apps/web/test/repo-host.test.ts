@@ -5,6 +5,7 @@ import { openIdbAppDataStore, openTabChannel, type BroadcastChannelLike, type Lo
 import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import { createLoopbackPair, createRpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { AppHostApi, AppHostEvents } from '@gitedit/app/workers/core';
+import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
 import { repoIdOf, repoNameOf } from '../src/repo/paths';
 
