@@ -18,6 +18,11 @@ export function sourceUrl(commit: string | undefined): string {
 }
 /** The licence text on gnu.org; the desktop app also ships it (resources/licenses/LICENSE.txt). */
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
+/**
+ * Where the web app serves the licence texts of what it includes (apps/web/third-party.ts writes them, F58), on its own
+ * origin: a link, not `openExternal`, so it also opens from a local preview.
+ */
+export const WEB_NOTICES_PATH = '/licenses/THIRD-PARTY-NOTICES.txt';
 /** As in electron-builder.yml `copyright`. */
 export const COPYRIGHT = 'Copyright © 2026 Till Wolff and GitEdit.md contributors.';
 
@@ -129,7 +134,15 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
                 </p>
               ))
             : null}
-          {web ? null : (
+          {web ? (
+            <p>
+              The license texts of the open source software GitEdit.md includes are in its{' '}
+              <TextLink href={WEB_NOTICES_PATH} target="_blank" rel="noopener noreferrer" hint="Press to open the license texts in a new tab">
+                third-party notices
+              </TextLink>
+              .
+            </p>
+          ) : (
             <p>
               The license texts of the open source software GitEdit.md includes ship with the app, in its{' '}
               <span className="ge-about__mono">resources/licenses</span> folder (THIRD-PARTY-NOTICES.txt).

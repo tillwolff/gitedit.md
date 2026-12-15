@@ -9,7 +9,7 @@
  *   like without a worker, so a document cannot fill the cache (and the storage the repositories share) with
  *   `/assets/<file>?1`, `?2`, … (F58 review, W1).
  * - `/repo-asset/*` (an image of a repository, `repo-assets.ts`): answered by the page that asked, from its repo worker.
- * - Anything else (other origins, non-GET, unknown paths): not touched, the browser fetches it as without a worker.
+ * - `/licenses/*` (the licence texts About links) and anything else (other origins, non-GET, unknown paths): not touched, the browser fetches it as without a worker.
  *
  * A new deployment changes `sw.js` (the precache list and the version are in it), the browser installs the new worker
  * next to the old one, and it takes over once every tab of the old version is closed, or when a tab asks it to ("Reload
@@ -21,6 +21,9 @@ import { SW_REPO_ASSET_PREFIX } from './sw-assets';
 
 /** Every cache of the web app starts with this; the version follows. */
 export const CACHE_PREFIX = 'gitedit-web-';
+
+/** Where the web app serves its licence texts (`third-party.ts`): never answered by the worker. */
+export const LICENSES_PREFIX = '/licenses/';
 
 /** The file a navigation falls back to offline. */
 export const SHELL_PATH = '/index.html';
@@ -45,6 +48,8 @@ export function planFetch(request: RequestLike, origin: string, precache: Readon
     return 'passthrough';
   }
   if (url.origin !== origin) return 'passthrough';
+  // The licence texts (About links them): from the server, never the app in their place (offline: the browser says so).
+  if (url.pathname.startsWith(LICENSES_PREFIX)) return 'passthrough';
   if (request.mode === 'navigate') return 'shell';
   // Not `url.search`: it is empty for a bare `?`, which the Cache API still keys apart.
   const query = (request.url.split('#')[0] ?? '').includes('?');

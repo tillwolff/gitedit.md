@@ -10,6 +10,7 @@ import babel from '@rolldown/plugin-babel';
 import { firstLoadReport, formatFirstLoad, gzipSize } from './first-load';
 import { ensureDemoRepoZip } from './demo-repo';
 import { precacheList } from './precache';
+import { thirdPartyNoticesPlugin, workerModulesPlugin } from './third-party';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
 export const WEBAPP_PORT = Number(process.env['GITEDIT_WEBAPP_PORT'] ?? 5320);
@@ -298,13 +299,14 @@ export default defineConfig(({ command, mode }) => {
       babel({ include: REACT_COMPILER_INCLUDE, presets: [reactCompilerPreset()] }),
       previewLikeNginxPlugin(),
       buildInfoPlugin(info),
+      thirdPartyNoticesPlugin(),
       serviceWorkerPlugin(),
     ],
     // `/demo` and every other path get index.html (src/route.ts), as in nginx.conf and the service worker.
     appType: 'spa',
     server: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
     preview: { port: WEBAPP_PORT, strictPort: true, host: '127.0.0.1' },
-    worker: { format: 'es', plugins: () => [workerExportCondition()] },
+    worker: { format: 'es', plugins: () => [workerExportCondition(), workerModulesPlugin()] },
     build: {
       outDir: 'dist',
       emptyOutDir: true,

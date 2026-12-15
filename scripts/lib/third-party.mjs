@@ -1,4 +1,4 @@
-// The third-party packages inside the desktop app's bundles and their licence texts, for
+// The third-party packages inside the desktop and web apps' bundles and their licence texts, for
 // dist/licenses/THIRD-PARTY-NOTICES.txt (`scripts/build.mjs`). MIT, BSD, ISC and Apache-2.0 ask for their notice in every
 // copy, OFL-1.1 for the licence with the fonts; minified bundles drop most of the headers, so the build collects them:
 // every module of every bundle (the Vite results' `moduleIds`, and the `sources` of every source map, which also covers
@@ -10,6 +10,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 // A licence file: LICENSE, LICENSE-MIT, NOTICE.md, THIRD-PARTY-LICENSE, OFL.txt…, with no extension or a text one, so that
 // source files such as `notice.js` or `third-party.d.ts` are never taken for one.
 const LICENCE_FILE = /^(licen[cs]e|notice|copying|third[-_]party|ofl|mit-licen[cs]e)([-_][\w-]*)?(\.(txt|md|markdown|html?))?$/i;
+
+/** Plain code-unit order: the same on every machine, whatever its locale (the web build must be reproducible). */
+const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** The package folder of a module path under node_modules (`…/node_modules/@scope/name/…` → `…/node_modules/@scope/name`), or `null`. */
 export function packageDirOf(path) {
@@ -85,7 +88,7 @@ export async function thirdPartyNotices(paths, { extra = [], own = (name) => nam
     if (!packages.has(key)) packages.set(key, { name: pkg.name, version: pkg.version, license: licenceOf(pkg), dir });
   }
   const sections = [];
-  for (const p of [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
+  for (const p of [...packages.values()].sort((a, b) => byCode(a.name, b.name) || byCode(a.version, b.version))) {
     const files = only[p.name] ? [] : await licenceFiles(p.dir);
     const texts = only[p.name]
       ? [only[p.name]]
