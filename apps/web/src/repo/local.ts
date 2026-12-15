@@ -112,14 +112,20 @@ export const LOCK_FILES = [
   ['config', '.git/config.lock'],
 ] as const;
 
-/** git's lock files a git write in a local folder holds (in `.git`), by what they guard. */
-export type GitLockName = 'index' | 'packed-refs' | 'config';
+/**
+ * git's lock files a git write in a local folder holds, by the file they guard, relative to `.git` (`index`, `HEAD`,
+ * `config`, `packed-refs`, `refs/heads/<branch>`): the lock is that path with `.lock`.
+ */
+export type GitLockName = string;
 
 /** Locks {@link takeGitLocks} holds until {@link HeldGitLocks.release}. */
 export interface HeldGitLocks {
   /** The lock files' paths (`.git/index.lock`, …), for the snapshot, which does not report them as another program's. */
   readonly paths: readonly string[];
-  /** Whether every lock is still the browser's: there, and still empty (git writes the new file into its lock). */
+  /**
+   * Whether every lock is still the browser's: there, still empty (git writes the new file into its lock) and not
+   * created again since (another program that took the same lock in the same moment).
+   */
   intact(): Promise<boolean>;
   /** Removes the locks that are still the browser's; another program's are left alone. */
   release(): Promise<void>;
@@ -143,11 +149,28 @@ export const gitLockHeldError = (path: string) =>
  * and {@link HeldGitLocks.intact} finds it changed (git fills its lock before it renames it into place).
  */
 export async function takeGitLocks(gitDir: OpfsDirectoryHandle, names: readonly GitLockName[]): Promise<HeldGitLocks> {
-  const files = names.map((n) => `${n}.lock`);
-  const taken: string[] = [];
+  const files = [...new Set(names)].map((n) => `${n}.lock`);
+  /** Taken locks: the folder they are in, their name, and their time when the browser made them. */
+  const taken: { readonly dir: OpfsDirectoryHandle; readonly name: string; readonly made: number }[] = [];
+  /** The folder of a lock (`refs/heads/x.lock`), made where git would make it. */
+  const folderOf = async (file: string, create: boolean): Promise<{ dir: OpfsDirectoryHandle; name: string } | null> => {
+    const parts = file.split('/');
+    let dir = gitDir;
+    for (const part of parts.slice(0, -1)) {
+      try {
+        dir = await dir.getDirectoryHandle(part, { create });
+      } catch (e) {
+        if (!create && domName(e) === 'NotFoundError') return null;
+        throw new GitEditError('IO_ERROR', `Could not reach .git/${file}.`, { cause: e });
+      }
+    }
+    return { dir, name: parts[parts.length - 1]! };
+  };
   const isThere = async (file: string): Promise<boolean> => {
+    const at = await folderOf(file, false);
+    if (!at) return false;
     try {
-      await gitDir.getFileHandle(file);
+      await at.dir.getFileHandle(at.name);
       return true;
     } catch (e) {
       // A folder of that name keeps git out too.
@@ -156,21 +179,32 @@ export async function takeGitLocks(gitDir: OpfsDirectoryHandle, names: readonly 
       throw new GitEditError('IO_ERROR', `Could not check .git/${file}.`, { cause: e });
     }
   };
-  const ours = async (file: string): Promise<boolean> => {
+  const stateOf = async (t: (typeof taken)[number]): Promise<{ size: number; lastModified: number } | null> => {
     try {
-      return (await (await gitDir.getFileHandle(file)).getFile()).size === 0;
+      return await (await t.dir.getFileHandle(t.name)).getFile();
     } catch {
-      return false;
+      return null;
     }
   };
+  const ours = async (t: (typeof taken)[number]) => {
+    const f = await stateOf(t);
+    return f !== null && f.size === 0 && f.lastModified === t.made;
+  };
   const release = async () => {
-    for (const file of taken.splice(0)) if (await ours(file)) await gitDir.removeEntry(file).catch(() => {});
+    for (const t of taken.splice(0)) {
+      if (!(await ours(t))) continue;
+      // Once more after a moment: a virus scanner may hold the new file briefly on Windows.
+      await t.dir.removeEntry(t.name).catch(() => new Promise((r) => setTimeout(r, 100)).then(() => t.dir.removeEntry(t.name).catch(() => {})));
+    }
   };
   try {
     for (const file of files) {
       if (await isThere(file)) throw gitLockHeldError(`.git/${file}`);
-      await gitDir.getFileHandle(file, { create: true });
-      taken.push(file);
+      const at = (await folderOf(file, true))!;
+      const made = await (await at.dir.getFileHandle(at.name, { create: true })).getFile();
+      // Not empty right away: another program took the same lock in the same moment, and it is not the browser's.
+      if (made.size !== 0) throw gitLockHeldError(`.git/${file}`);
+      taken.push({ dir: at.dir, name: at.name, made: made.lastModified });
     }
   } catch (e) {
     await release();
@@ -181,7 +215,7 @@ export async function takeGitLocks(gitDir: OpfsDirectoryHandle, names: readonly 
   return {
     paths: files.map((f) => `.git/${f}`),
     async intact() {
-      for (const file of held) if (!(await ours(file))) return false;
+      for (const t of held) if (!(await ours(t))) return false;
       return true;
     },
     release,

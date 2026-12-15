@@ -63,8 +63,9 @@ export function localFolderAccess(
         // A folder picked again while this read was on its way is the newer one: keep that.
         if (!known.has(id)) known.set(id, stored);
       }
-      // Editing; when the user does not allow it, the repo worker opens the folder read-only if reading is allowed.
-      await folderPermission(known.get(id)!, 'readwrite', { request: true });
+      // Editing; when the user does not allow it, reading (the repo worker then opens the folder read-only).
+      const handle = known.get(id)!;
+      if ((await folderPermission(handle, 'readwrite', { request: true })) !== 'granted') await folderPermission(handle, 'read', { request: true });
     },
   };
 }

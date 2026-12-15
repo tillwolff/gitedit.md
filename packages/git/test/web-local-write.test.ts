@@ -10,7 +10,16 @@ import * as nodePath from 'node:path';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
-import { createAttributeReader, fromWorktreeEol, lfsPointerMatches, toWorktreeEol, type EolSettings, type PathAttributes } from '../src/web/attributes';
+import { cpSync } from 'node:fs';
+import {
+  createAttributeReader,
+  fromWorktreeEol,
+  lfsPointerMatches,
+  needsFilter,
+  toWorktreeEol,
+  type EolSettings,
+  type PathAttributes,
+} from '../src/web/attributes';
 import { createIsoGitFs } from '../src/web/fs';
 import { createLocalIsoGitFs, inspectLocalRepository, localGitWriteBlocker } from '../src/web/local';
 import { webStatus } from '../src/web/status';
@@ -113,7 +122,16 @@ describe('line endings of files written back, against git', () => {
     'no-break.txt': 'one',
     'script.sh': 'echo one\necho two\n',
   };
-  const attributeSets = ['', '* text=auto\n', '*.md text eol=lf\n*.txt eol=crlf\n*.dat binary\n', '* text\n', '*.sh eol=lf\n'];
+  const attributeSets = [
+    '',
+    '* text=auto\n',
+    '*.md text eol=lf\n*.txt eol=crlf\n*.dat binary\n',
+    '* text\n',
+    '*.sh eol=lf\n',
+    // The old `crlf` attribute (only where `text` is unspecified) and `text=input`.
+    '*.md -crlf\n*.txt crlf\n*.sh crlf=input\n*.dat text=input\nmixed.txt text=auto\n',
+    '* text=input\n*.md -text crlf\n',
+  ];
   const configs: { readonly autocrlf: string | null; readonly coreEol: string | null }[] = [
     { autocrlf: 'true', coreEol: null },
     { autocrlf: 'input', coreEol: null },
@@ -175,6 +193,21 @@ describe('line endings of files written back, against git', () => {
     }
   });
 
+  it('files git runs through a filter, a working-tree encoding or ident are told apart', async () => {
+    const gitattributes = [
+      '*.bin filter=lfs diff=lfs merge=lfs -text',
+      'secret/** filter=git-crypt diff=git-crypt',
+      '*.utf16 text working-tree-encoding=UTF-16LE',
+      '*.utf8 working-tree-encoding=UTF-8',
+      '*.c ident',
+      'plain.c -ident',
+      'no.bin -filter',
+    ].join('\n');
+    const read = createAttributeReader(async (p) => (p === '.gitattributes' ? gitattributes : null));
+    const paths = ['a.bin', 'secret/key.md', 'x.utf16', 'x.utf8', 'main.c', 'plain.c', 'no.bin', 'README.md'];
+    expect(await Promise.all(paths.map(async (p) => needsFilter(await read(p))))).toEqual(['lfs', 'filter', 'encoding', null, 'ident', null, null, null]);
+  });
+
   it('a Git LFS pointer names the large file by its SHA-256 and size', async () => {
     const big = new TextEncoder().encode('not really large\n');
     const sha = createHash('sha256').update(big).digest('hex');
@@ -210,7 +243,7 @@ describe('writing in a folder desktop git checked out', () => {
       maxPackBytes: 1e9,
       worktreeFilters: {
         toWorktree: async (p, blob) => toWorktreeEol(blob, await read(p), eol),
-        fromWorktree: async (p, file) => fromWorktreeEol(file, await read(p), eol),
+        fromWorktree: async (p, file, fo) => fromWorktreeEol(file, await read(p), eol, fo),
       },
     });
   }
@@ -266,6 +299,45 @@ describe('writing in a folder desktop git checked out', () => {
     for (const p of ['docs/page-1.md', 'docs/feature.md', 'docs/page-0.md'])
       expect({ p, file: text(fileBytes(dir, p)) }).toEqual({ p, file: text(fileBytes(reference, p)) });
     expect(crlfStatus(dir)).toBe('');
+  });
+
+  it('staging follows .gitattributes as `git add` does, CRs already in the index included', async () => {
+    const src = initRepo({ 'kept-crlf.txt': 'one\r\ntwo\r\n', 'docs/a.md': '# A\n' });
+    writeFiles(src, {
+      '.gitattributes': '* text=auto\n*.csv -text\n*.md text eol=crlf\nlegacy.txt -crlf\ninput.txt text=input\n',
+      'data.csv': 'a,b\n',
+      'legacy.txt': 'x\n',
+      'input.txt': 'x\n',
+    });
+    git(src, ['add', '-A']);
+    git(src, ['commit', '-q', '-m', 'attributes']);
+    const dir = windowsCheckout(src);
+    const edits = {
+      'kept-crlf.txt': 'one\r\ntwo\r\nthree\r\n',
+      'docs/a.md': '# A\r\n\r\nEdited.\r\n',
+      'docs/new.md': '# New\r\n',
+      'data.csv': 'a,b\r\n1,2\r\n',
+      'legacy.txt': 'x\r\ny\r\n',
+      'input.txt': 'x\r\ny\r\n',
+      'new.txt': 'new\r\n',
+    };
+    writeFiles(dir, edits);
+    // The same edits staged by git itself, in a copy of the folder.
+    const reference = nodePath.join(tempDir('gelocal-ref-'), 'wt');
+    cpSync(dir, reference, { recursive: true });
+    git(reference, ['-c', 'core.autocrlf=true', '-c', 'core.safecrlf=false', 'add', '--', ...Object.keys(edits)]);
+    const w = await localWriter(dir, { autocrlf: 'true' });
+    await w.stage(Object.keys(edits) as RelPath[]);
+    expect(git(dir, ['ls-files', '-s'])).toBe(git(reference, ['ls-files', '-s']));
+    expect(crlfStatus(dir)).toBe(crlfStatus(reference));
+  });
+
+  it('a new file the ignore rules match is not staged', async () => {
+    const dir = initRepo({ '.gitignore': '*.log\n', 'a.md': '# A\n' });
+    writeFiles(dir, { 'debug.log': 'x\n', 'b.md': '# B\n' });
+    const w = await localWriter(dir);
+    await w.stage(['debug.log', 'b.md'] as RelPath[]);
+    expect(git(dir, ['ls-files'])).toBe(['.gitignore', 'a.md', 'b.md'].join('\n'));
   });
 
   it('deleting a branch writes the config back without the setting added for the browser', async () => {

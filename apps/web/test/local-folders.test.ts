@@ -86,6 +86,16 @@ describe('local folders on the page (F59)', () => {
     await wrapped.remote.inspectFolder('/local/ffffffffffffffff');
   });
 
+  it('asks to read the folder when the user does not allow editing it (D-61: it opens read-only)', async () => {
+    const store = memoryStore();
+    const states: Record<string, PermissionState> = { read: 'prompt', readwrite: 'prompt' };
+    const requests = vi.fn(async ({ mode }: { mode: 'read' | 'readwrite' }) => (states[mode] = mode === 'read' ? 'granted' : 'denied'));
+    const handle = { kind: 'directory', name: 'handbook', queryPermission: async ({ mode }: { mode: string }) => states[mode], requestPermission: requests };
+    const { id } = await store.add(handle as unknown as LocalDirectoryHandle);
+    await localFolderAccess({ store: async () => store }).allow(`/local/${id}`);
+    expect(requests.mock.calls).toEqual([[{ mode: 'readwrite' }], [{ mode: 'read' }]]);
+  });
+
   it('keeps picked folders in their own IndexedDB database', async () => {
     const indexedDB = new IDBFactory();
     const access = localFolderAccess({

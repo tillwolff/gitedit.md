@@ -206,6 +206,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-folder-remote': { title: 'Sync this folder with your git tool', severity: 'warning', actions: [A.dismiss] },
     // Git LFS files in a local folder: the browser cannot write or stage them (D-61).
     'local-lfs': { title: 'Git LFS files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
+    // Files a .gitattributes filter (git-crypt, working-tree-encoding, ident) changes: git's own tool stages and writes them (D-61).
+    'local-filter': { title: 'Your git tool changes these files', severity: 'warning', actions: [A.dismiss] },
     // "Download a copy" of a local folder: it is on the computer already.
     'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
     // The web app in a browser that does not keep the files a site saves (a private window; F58).

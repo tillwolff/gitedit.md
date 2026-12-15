@@ -96,8 +96,11 @@ export interface WebRepoWriterOptions {
 export interface WorktreeFilters {
   /** A blob as git would write it into the working tree at `path` (`core.autocrlf`, `.gitattributes`). */
   toWorktree(path: RelPath, blob: Uint8Array): Promise<Uint8Array>;
-  /** A working-tree file as git would put it into the repository (CRLF to LF where it converts). */
-  fromWorktree(path: RelPath, file: Uint8Array): Promise<Uint8Array>;
+  /**
+   * A working-tree file as git would put it into the repository (CRLF to LF where it converts). `indexHasCr`: the blob
+   * the index holds for the path has a CR, which keeps `text=auto` and `core.autocrlf` from converting (git's rule).
+   */
+  fromWorktree(path: RelPath, file: Uint8Array, o?: { readonly indexHasCr?: boolean }): Promise<Uint8Array>;
   /**
    * Every file a write is about to create, change or remove in the working tree, before it changes anything: throw to
    * refuse the whole write (files the browser cannot write the way git would, such as Git LFS files).
@@ -718,7 +721,19 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     stage: (paths) =>
       write(async () => {
         if (paths.length === 0) return;
-        await webStage({ fs, dir: DIR, gitdir: GITDIR, cache: store.cache, paths });
+        const filters = o.worktreeFilters;
+        await webStage({
+          fs,
+          dir: DIR,
+          gitdir: GITDIR,
+          cache: store.cache,
+          paths,
+          ...(filters
+            ? {
+                clean: async (p, file, indexOid) => filters.fromWorktree(p, file, { indexHasCr: indexOid !== null && (await readBlob(indexOid)).includes(13) }),
+              }
+            : {}),
+        });
       }),
 
     unstage: (paths) =>

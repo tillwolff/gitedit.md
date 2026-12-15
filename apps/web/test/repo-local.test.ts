@@ -25,7 +25,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
-import { LOCAL_GIT_CAPS, LOCAL_GIT_CAPS_READ_ONLY, localFolderIdOf, localRootPath, localWatchIgnored, splitLocalEvents } from '../src/repo/local';
+import { LOCAL_GIT_CAPS, LOCAL_GIT_CAPS_READ_ONLY, localFolderIdOf, localRootPath, localWatchIgnored, splitLocalEvents, takeGitLocks } from '../src/repo/local';
 import { git } from './git-server';
 
 const rel = (p: string) => p as RelPath;
@@ -409,6 +409,59 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('images/logo.png')))).toBe('another image\n');
   });
 
+  it('files a filter changes (git-crypt, a working-tree encoding) are neither staged nor written back', async () => {
+    const dir = gitRepo({
+      '.gitattributes': 'secret/** filter=git-crypt diff=git-crypt\n*.utf16 working-tree-encoding=UTF-16LE\n',
+      'secret/key.md': 'encrypted\n',
+      'docs/a.md': '# A\n',
+    });
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('secret/key.md'), enc('changed\n'));
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStage(repoId, [rel('docs/a.md'), rel('secret/key.md')])).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-filter', paths: ['secret/key.md'] },
+    });
+    await expect(remote.gitDiscard(repoId, [rel('secret/key.md')])).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'local-filter' } });
+    // Nothing was staged, the other file included.
+    const back = await onDisk(handle);
+    expect(git(back, ['diff', '--cached', '--name-only'])).toBe('');
+    expect(git(back, ['diff', '--name-only'])).toBe('docs/a.md\nsecret/key.md');
+  });
+
+  it('line endings .gitattributes sets are no change, and do not make the folder look like a CRLF checkout', async () => {
+    const files: Record<string, string> = { '.gitattributes': '*.md text eol=crlf\n' };
+    for (let i = 0; i < 5; i++) files[`docs/page-${i}.md`] = `# Page ${i}\n`;
+    for (let i = 0; i < 3; i++) files[`notes/n-${i}.txt`] = `note ${i}\n`;
+    const src = gitRepo(files);
+    const dir = join(tempDir(), 'wt');
+    git(src, ['clone', '-q', src, dir]);
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    // git wrote the pages with CRLF, as the attribute says, and the notes with LF.
+    expect(readFileSync(join(dir, 'docs', 'page-0.md'), 'utf8')).toBe('# Page 0\r\n');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    // No CRLF checkout: a discarded note comes back with LF, a page with CRLF.
+    await remote.fsWriteFile(repoId, rel('notes/n-1.txt'), enc('thrown away\n'));
+    await remote.fsWriteFile(repoId, rel('docs/page-1.md'), enc('thrown away\n'));
+    await remote.gitDiscard(repoId, [rel('notes/n-1.txt'), rel('docs/page-1.md')]);
+    const fs = createOpfsFileSystem(handle);
+    expect(new TextDecoder().decode(await fs.readFile(rel('notes/n-1.txt')))).toBe('note 1\n');
+    expect(new TextDecoder().decode(await fs.readFile(rel('docs/page-1.md')))).toBe('# Page 1\r\n');
+    await remote.fsWriteFile(repoId, rel('docs/page-2.md'), enc('# Page 2\r\n\r\nEdited.\r\n'));
+    await remote.gitStage(repoId, [rel('docs/page-2.md')]);
+    await remote.gitCommit(repoId, 'c1', { message: 'Edit page 2' } as never);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    const back = await onDisk(handle);
+    expect(git(back, ['status', '--porcelain'])).toBe('');
+    expect(git(back, ['show', 'HEAD:docs/page-2.md'])).toBe('# Page 2\n\nEdited.');
+  });
+
   it("says that the repository's hooks and signing do not run in the browser", async () => {
     const dir = gitRepo({ 'docs/a.md': '# A\n' });
     writeFileSync(join(dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n');
@@ -416,5 +469,50 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     const { remote } = await tab({ [ID]: await handleOf(dir) });
     const { repoId } = await remote.openRepository(ROOT);
     expect((await remote.gitIdentity(repoId)).notRun).toEqual({ hooks: true, signing: true });
+  });
+});
+
+describe("git's lock files in a folder of the computer", () => {
+  it('are made empty where git makes them, given back, and left alone once another program changed them', async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    const locks = await takeGitLocks(gitDir, ['index', 'HEAD', 'refs/heads/feature/x']);
+    expect(locks.paths).toEqual(['.git/index.lock', '.git/HEAD.lock', '.git/refs/heads/feature/x.lock']);
+    for (const p of locks.paths) expect((await fs.stat(rel(p)))?.size).toBe(0);
+    expect(await locks.intact()).toBe(true);
+    // Another program wrote into one of them (it took the lock in the same moment): no longer the browser's.
+    await fs.writeFile(rel('.git/HEAD.lock'), enc('ref: refs/heads/main\n'));
+    expect(await locks.intact()).toBe(false);
+    await locks.release();
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/refs/heads/feature/x.lock'))).toBeNull();
+    expect(new TextDecoder().decode(await fs.readFile(rel('.git/HEAD.lock')))).toBe('ref: refs/heads/main\n');
+  });
+
+  it("an empty lock made again by another program is not the browser's either", async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    const locks = await takeGitLocks(gitDir, ['index']);
+    await fs.remove(rel('.git/index.lock'));
+    await fs.writeFile(rel('.git/index.lock'), new Uint8Array());
+    expect(await locks.intact()).toBe(false);
+    await locks.release();
+    expect(await fs.stat(rel('.git/index.lock'))).not.toBeNull();
+  });
+
+  it('one held already: LOCKED, and the locks taken before it are given back', async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    await fs.writeFile(rel('.git/config.lock'), enc('[core]\n'));
+    await expect(takeGitLocks(gitDir, ['index', 'HEAD', 'config'])).rejects.toMatchObject({
+      code: 'LOCKED',
+      details: { reason: 'local-git-lock', path: '.git/config.lock' },
+    });
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/HEAD.lock'))).toBeNull();
+    expect(new TextDecoder().decode(await fs.readFile(rel('.git/config.lock')))).toBe('[core]\n');
   });
 });

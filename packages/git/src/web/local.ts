@@ -52,6 +52,8 @@ export interface LocalRepoInspection {
   readonly coreEol: string | null;
   /** The index file's version (2 to 4), or `null` when there is none (yet) or it is not readable. */
   readonly indexVersion: number | null;
+  /** `core.ignorecase` (Windows and macOS): `.gitattributes` patterns match whatever the case. */
+  readonly ignoreCase: boolean;
   /** `core.sparseCheckout` is on: git checks out only some files, by rules the browser does not apply. */
   readonly sparseCheckout: boolean;
   /** An operation another git program started and has not finished, or `null`. */
@@ -65,6 +67,8 @@ const OPERATION_FILES = [
   ['rebase-apply', 'rebase'],
   ['CHERRY_PICK_HEAD', 'cherry-pick'],
   ['REVERT_HEAD', 'revert'],
+  // Between the picks of a cherry-pick or revert of several commits.
+  ['sequencer', 'cherry-pick'],
 ] as const;
 
 const DESKTOP = 'Open it in the GitEdit.md desktop app instead.';
@@ -168,7 +172,16 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
         ? "This folder is a submodule: its git data is in the main repository's folder, which the browser cannot reach. Open the main repository's folder instead."
         : "This folder is a linked worktree: its git data is in the main repository's folder, which the browser cannot reach. Open the main folder instead.",
     );
-    return { problems, autocrlf: null, attributesNormalize: false, coreEol: null, indexVersion: null, sparseCheckout: false, operation: null };
+    return {
+      problems,
+      autocrlf: null,
+      attributesNormalize: false,
+      coreEol: null,
+      indexVersion: null,
+      ignoreCase: false,
+      sparseCheckout: false,
+      operation: null,
+    };
   }
   const config = parseGitConfig((await readText(fs, '/.git/config')) ?? '');
   // `git sparse-checkout` keeps its settings in the worktree's own config (extensions.worktreeConfig).
@@ -231,6 +244,7 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
     attributesNormalize: attributesNormalizeAll(await readText(fs, '/.gitattributes')),
     coreEol: config.get('core.eol') ?? null,
     indexVersion: info?.version ?? null,
+    ignoreCase: truthy(config.get('core.ignorecase')),
     sparseCheckout: truthy(config.get('core.sparsecheckout')),
     operation,
   };

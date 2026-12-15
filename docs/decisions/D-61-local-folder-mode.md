@@ -32,18 +32,20 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   staging, commits, branches, switching and discarding run there. A user who allows reading only gets the folder
   read-only (`READ_ONLY`, "may read this folder but not change it").
 - **Git's own lock, taken first.** Every git write in a local folder runs after the others (one queue per folder) and
-  first creates `.git/index.lock` (with `packed-refs.lock` and `config.lock` when it deletes a branch), the way git
-  does; if one exists, it refuses (`LOCKED`, reason `local-git-lock`, with the path to delete when no git program is
+  first creates `.git/index.lock` the way git does, with the other locks git takes for the same work: `HEAD.lock` and
+  the current branch's ref lock for a commit, `HEAD.lock` and `config.lock` for switching branches, `packed-refs.lock`
+  and `config.lock` for deleting a branch; if one exists, it refuses (`LOCKED`, reason `local-git-lock`, with the path to delete when no git program is
   running) and leaves it alone. The File System Access API has no exclusive create, so the lock is created empty and
   never written: if git created it in the same moment, the browser never overwrites git's, and before every write in
-  `.git` (objects aside) the browser checks that its locks are still there and empty (git fills its lock before it
-  renames it into place) and, before writing the index, that the index's checksum is the one it last read or wrote.
+  `.git` (objects aside) the browser checks that its locks are still there, empty and with the time it made them (git
+  fills its lock before it renames it into place) and, before writing the index, that the index's checksum is the one it last read or wrote.
   Either failing stops the write (`LOCKED`) before the index or a ref changes. The locks go when the write ends, and
   only while they are still the browser's; the snapshot does not report them as another program's.
-- **Keep git read-only where the browser would get it wrong.** Before each git write: what it cannot read (as below,
+- **Keep git read-only where the browser would get it wrong.** Before each git write, and again once the locks are
+  held: what it cannot read (as below,
   `UNSUPPORTED`), an index of version 4 (read as version 3, never written: `READ_ONLY`, reason
   `local-git-read-only`), a sparse checkout (`core.sparseCheckout`, also in `config.worktree`), and a merge, rebase,
-  cherry-pick or revert another git program left unfinished (`OPERATION_IN_PROGRESS`: a commit would lose its second
+  cherry-pick or revert (also a sequence of them) another git program left unfinished (`OPERATION_IN_PROGRESS`: a commit would lose its second
   parent). Editing the files is not affected. Fetch, pull and push do not run in local folders (`UNSUPPORTED`, reason
   `local-folder-remote`): the user's usual git tools do that.
 - **Name and email in GitEdit.** The repository's own `user.name` and `user.email` win; otherwise the name and email
@@ -55,16 +57,20 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   endings (`toWorktreeEol`: `.gitattributes` per path, nested files and `.git/info/attributes` as `git check-attr`
   reads them, `text`, `eol`, `core.autocrlf` (the repository's own, else the detected CRLF checkout) and `core.eol`,
   native CRLF on Windows), and compare files with the index the way git reads them (`fromWorktreeEol`), all checked
-  against git in `packages/git/test/web-local-write.test.ts`. Staging stays isomorphic-git's `add`, which converts with
-  `core.autocrlf` only.
-- **Git LFS.** Files with `filter=lfs` are compared with their pointer (SHA-256 and size): the large file desktop git
-  checked out is no change. The browser never stages or writes them (`UNSUPPORTED`, reason `local-lfs`).
+  against git in `packages/git/test/web-local-write.test.ts`. Staging converts the same way (`git add`'s rules,
+  including the old `crlf` attribute, `text=input` and `text=auto` files whose index blob has CRs, which stay as they
+  are), and skips new files the ignore rules match, as `git add` does.
+- **Git LFS and other filters.** Files with `filter=lfs` are compared with their pointer (SHA-256 and size): the large
+  file desktop git checked out is no change. The browser never stages or writes them (`UNSUPPORTED`, reason
+  `local-lfs`). Files any other filter (git-crypt), a `working-tree-encoding` other than UTF-8 or `ident` changes are
+  refused the same way (reason `local-filter`): the browser has no filter driver.
 - **Refuse what cannot be read.** Before opening, the repo worker inspects the folder (`inspectLocalRepository`): SHA-256,
   reftable, unknown extensions, a split or sparse index, a linked worktree or a submodule's checkout, or a pack over
   the limit do not open; the user gets the reason and the desktop app (`UNSUPPORTED`, `reason: 'local-folder'`).
   Hooks, signing and submodules open (they only matter to writes, or are not shown).
 - **Line endings without a question.** Instead of asking how the repository is checked out (the plan's approach), the
-  first status looks: when at least 3 changed files, and at least 80% of them, differ from the index only in CRLF, the folder is taken
+  first status looks (and the first git write waits for it): when at least 3 changed files without a `text`, `eol` or
+  `filter` attribute, and at least 80% of them, differ from the index only in CRLF, the folder is taken
   as a `core.autocrlf=true` checkout and the setting is added for the browser (`createLocalIsoGitFs`, read only, never
   written into the folder). `.gitattributes` that convert every file add it from the start; the repository's own
   `core.autocrlf` always wins, as in git. A few files saved with CRLF on purpose among other changes stay changes; when
@@ -84,8 +90,8 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
 
 - Repositories made with `feature.manyFiles` open; every status hashes every file, because desktop git's
   index never matches the browser's file times (2 to 3 s on 5,000 pages).
-- A `.gitattributes` with rules for some files only, or `core.autocrlf=input` set globally, is not seen: a few files may
-  show as changed that git does not show, until the write phase reads `.gitattributes` per file.
+- `core.autocrlf=input` set globally (outside the folder) is not seen: files saved with CRLF since the last commit show
+  as changed that git does not show. Line endings `.gitattributes` sets are read per file and are no change.
 - The e2e test cannot answer the browser's folder picker (Playwright cancels it), so its stand-in picker returns an
   OPFS folder. Reopening on the next visit has to read the handle back from IndexedDB, so that test is skipped on
   Windows, and CI runs `e2e:webapp` only on Windows: it runs on Linux and macOS machines only. Folders of the computer
@@ -98,6 +104,6 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   the browser then stops before it writes the index or a ref, but files a branch switch already wrote stay written.
 - isomorphic-git leaves an empty `[branch "x"]` header in the config when it deletes a branch's settings; git reads it
   as nothing.
-- Still not in the browser for local folders: fetch, pull and push, staging Git LFS files, writing an index of
-  version 4 or a sparse checkout, and the `.gitattributes` rules in staging (isomorphic-git converts with
-  `core.autocrlf` only, so a `-text` file with CRLF in a CRLF checkout is staged with LF).
+- Still not in the browser for local folders: fetch, pull and push, staging files a filter changes (Git LFS,
+  git-crypt), writing an index of version 4 or a sparse checkout. Staging writes index entries without the
+  assume-unchanged and skip-worktree flags of the entries it replaces (git keeps them).

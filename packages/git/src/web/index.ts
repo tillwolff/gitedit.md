@@ -66,7 +66,17 @@ export {
   type WorktreeEvent,
   type WorktreeFilters,
 } from './writer';
-export { createAttributeReader, fromWorktreeEol, lfsPointerMatches, parseAttributes, toWorktreeEol, type EolSettings, type PathAttributes } from './attributes';
+export {
+  convertsEol,
+  createAttributeReader,
+  fromWorktreeEol,
+  lfsPointerMatches,
+  needsFilter,
+  parseAttributes,
+  toWorktreeEol,
+  type EolSettings,
+  type PathAttributes,
+} from './attributes';
 export {
   attributesNormalizeAll,
   createLocalIsoGitFs,
