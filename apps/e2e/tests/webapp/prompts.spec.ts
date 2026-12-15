@@ -77,6 +77,21 @@ test('a browser without what the app needs is asked to update; the demo still ru
   problems.check();
 });
 
+test('a window that gives the site no file storage says so instead of the start page; the demo still runs there', async ({ page }) => {
+  const problems = watchProblems(page);
+  // As Safari's and Firefox's private windows do: the API is there, the folder is refused.
+  await page.addInitScript(() => {
+    StorageManager.prototype.getDirectory = () => Promise.reject(new DOMException('The operation is insecure.', 'SecurityError'));
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'This window can’t keep repositories' })).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-support', 'no-storage');
+  await expect(page.locator('html')).not.toHaveAttribute('data-repo-worker', /.*/);
+  await page.getByRole('link', { name: 'Try the demo' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
+  problems.check();
+});
+
 test('a new version waits until "Reload to update", which reloads into it; other tabs are asked, not reloaded', async ({ page, context, browserName }) => {
   // The browsers' projects run in parallel against the same build: one test at a time changes the served `sw.js`, and
   // it holds the lock from before its pages install a worker until the file is back, so no page of another browser's

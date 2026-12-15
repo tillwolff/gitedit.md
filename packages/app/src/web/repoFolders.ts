@@ -57,6 +57,35 @@ export function webRepoHost(absPath: string): string | null {
   }
 }
 
+/**
+ * The HTTPS address of the repository a folder made by {@link webRepoFolder} holds (`https://github.com/acme/platform`),
+ * or `null` for any other path and for a long address whose folder name was shortened.
+ */
+export function webRepoUrl(absPath: string): string | null {
+  const prefix = `${WEB_REPOS_ROOT}/`;
+  if (!absPath.startsWith(prefix)) return null;
+  const name = absPath.slice(prefix.length).replace(/\/$/, '');
+  // A shortened name (see webRepoFolder: 110 characters, the hash, the last 134) no longer holds the whole address.
+  if (name.length === 254 && /^\+[0-9a-f]{8}\+$/.test(name.slice(110, 120))) return null;
+  let parts: string[];
+  try {
+    parts = name.split(SEPARATOR).map((p) => decodeURIComponent(p));
+  } catch {
+    return null;
+  }
+  if (parts.length < 2 || parts.some((p) => p === '' || p.includes('/'))) return null;
+  let url: string;
+  try {
+    const u = new URL(`https://${parts[0]}`);
+    u.pathname = `/${parts.slice(1).join('/')}`;
+    url = u.href;
+  } catch {
+    return null;
+  }
+  // Only an address that names this very folder.
+  return webRepoFolder(url) === absPath.replace(/\/$/, '') ? url : null;
+}
+
 /** The HTTPS address of the same repository as an SSH address (`git@github.com:acme/platform.git`), or `null`. */
 export function httpsForSsh(url: string): string | null {
   const u = url.trim();

@@ -34,9 +34,10 @@ import { DEMO_REPO_ROOT, demoWorkerName } from './repo/demo';
 import demoRepoUrl from '../.demo/demo-platform.zip?url';
 import { routeOf } from './route';
 import { serveRepoAssets, type AssetHost } from './serve-assets';
-import { appSupported, checkSupport, currentSupportEnv } from './support';
-import { DemoNotLoaded, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
-import { createWebShell, pageShellEnv } from './web-shell';
+import { pageStorageEnv, watchStorage } from './storage-state';
+import { appSupported, checkSupport, currentSupportEnv, hasFileStorage } from './support';
+import { DemoNotLoaded, NoFileStorage, PhoneOrTablet, UnsupportedBrowser } from './Unsupported';
+import { createWebShell, pageShellEnv, type WebShell } from './web-shell';
 
 /** The app's version (apps/desktop's package.json; `vite.config.ts` `define`). */
 declare const __GITEDIT_APP_VERSION__: string;
@@ -66,9 +67,12 @@ function startApp(): void {
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
+  // How full the browser's storage is (not in the demo, which stores nothing): the start page and pages warn.
+  const storage = route.kind === 'demo' ? null : watchStorage(pageStorageEnv());
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
   const web = createWebShell(route.kind === 'demo', pageShellEnv(), {
     sourceCommit: __GITEDIT_SOURCE_COMMIT__,
+    ...(storage ? { storage: storage.view } : {}),
     // The demo opens nothing of the computer: its repository is in memory (src/repo/demo.ts).
     localFolders: route.kind !== 'demo' && localFoldersSupported(),
   });
@@ -86,6 +90,23 @@ function startApp(): void {
     return;
   }
 
+  // Private windows of Safari and Firefox give a site no file storage at all: say so instead of a start page that fails.
+  void hasFileStorage().then((ok) => {
+    if (ok) startRealApp(web, storage);
+    else {
+      diag['support'] = 'no-storage';
+      root.render(
+        <StrictMode>
+          <NoFileStorage />
+        </StrictMode>,
+      );
+    }
+  });
+}
+
+/** The app on the real services: the repo worker, the start page, a repository reopened after a reload. */
+function startRealApp(web: WebShell, storage: { refresh(): void } | null): void {
+  const diag = document.documentElement.dataset;
   const repo = startRepoWorker();
   diag['workers'] = 'idle';
   const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__, onWorkersStart: () => (diag['workers'] = 'started') });
@@ -97,6 +118,8 @@ function startApp(): void {
       () => (diag['repoWorker'] = 'ready'),
       () => (diag['repoWorker'] = 'failed'),
     );
+  // A repository opened, closed or downloaded: measure the storage again.
+  real.services.repositories.current.subscribe(() => storage?.refresh());
   // Once a repository is open, ask the browser to keep its storage (Firefox asks the user, so not on every start).
   const offAsk = real.services.repositories.current.subscribe((r) => {
     if (!r) return;
