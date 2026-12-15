@@ -217,7 +217,8 @@ describe('runs (FR-CHECK-01, FR-CHECK-04)', () => {
     expect(states.every((p) => p.total === 300)).toBe(true);
     expect(Math.max(...states.map((p) => p.done))).toBeGreaterThan(0);
     expect(reports.some((r) => r.total === 300 && /^Checked \d+ of 300 pages$/.test(r.message ?? ''))).toBe(true);
-  });
+    // 300 pages with the real dictionaries: beside the other suites of test:all this took longer than the default 5 s.
+  }, 30_000);
 
   it('rejects with NO_REPOSITORY without a repository and resets when the repository closes', async () => {
     current = await createHarness(FILES);
