@@ -64,7 +64,7 @@ describe('Sign in to your git host (WebSignIn board)', () => {
     await userEvent.click(within(dialog).getByRole('radio', { name: 'GitLab.com' }));
     expect(location.hash).toBe('#/welcome?dialog=sign-in&host=gitlab');
     expect(within(dialog).getByText('Sign in to GitLab.com with a personal access token. Git uses it to pull and push.')).toBeTruthy();
-    expect(within(dialog).getByText(/read_repository and write_repository/)).toBeTruthy();
+    expect(within(dialog).getByText(/read_repository, write_repository and read_user/)).toBeTruthy();
     expect(within(dialog).getByText('The token is encrypted and kept only in this browser.')).toBeTruthy();
     const field = within(dialog).getByLabelText('Personal access token');
     expect(field.getAttribute('type')).toBe('password');

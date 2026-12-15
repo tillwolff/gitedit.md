@@ -543,7 +543,7 @@ export interface AccountsService {
   signOut(): Promise<void>;
   /**
    * Web only (WebSignIn board): "Stay signed in on this browser" for the sign-in by code that runs now. On: the refresh
-   * token is kept (encrypted) and the sign-in renews itself; off: it ends after 8 hours.
+   * token is kept (encrypted) and the sign-in renews itself; off: it ends when the browser closes, or after 8 hours.
    */
   setStaySignedIn?(on: boolean): Promise<void>;
   /** Web only: the sign-ins to the other git hosts, by personal access token (D-60). Absent on the desktop. */

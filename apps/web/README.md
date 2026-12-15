@@ -49,7 +49,9 @@ the shared app's real services.
   The tokens live only in the repo worker (`src/repo/accounts.ts`), encrypted with a non-extractable AES-GCM key in
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
-  under a Web Lock); without it the sign-in ends when the 8-hour token does. `api.github.com` (the profile check) is
+  under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
+  the first tab of a new browser session removes it). Signing out of the last account deletes the sign-in database,
+  key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
   auth; a 401 or 403 answers `AUTH_REQUIRED` (no sign-in sent) or `AUTH_FAILED` (one was). Other tabs follow sign-ins
@@ -232,8 +234,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
-- [x] Internal security review, part 1 (F58): the service worker caches only exact built paths (no queries), keeps
+- [x] Internal security review, part 1, service worker (F58): the service worker caches only exact built paths (no queries), keeps
   older versions' caches while other tabs may run them, and documents never load images from the app's own origin
+- [x] Internal security review, part 1, sign-in (F58): "Stay signed in" off ends with the browser session, the last sign-out
+  deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes the check needs
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)
