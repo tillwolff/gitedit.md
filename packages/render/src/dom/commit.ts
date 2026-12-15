@@ -4,7 +4,7 @@ import { anchorId, anchorIdForms, findAnchorTarget } from './anchors';
 import { mountMermaidFigure, type MermaidFigure } from './figure';
 import { icon } from './icons';
 import { htmlPolicy } from './policy';
-import { purifyToFragment } from './purify';
+import { purifyToFragment, SVG_LINK_ATTR } from './purify';
 import { REMOTE_SRC_ATTR, REMOTE_SRCSET_ATTR } from '../links';
 import {
   applyRemoteImages,
@@ -473,6 +473,17 @@ function scrollToAnchor(state: State, hrefOrId: string, behavior: ScrollBehavior
   return true;
 }
 
+/** The address of the diagram link (`data-ge-href`, `purify.ts` `parkSvgLink`) the event happened in, if any. */
+function diagramLink(e: MouseEvent): string | null {
+  for (const node of e.composedPath()) {
+    if (!(node instanceof Element)) continue;
+    const href = node.getAttribute(SVG_LINK_ATTR);
+    if (href !== null) return href;
+    if (node.classList.contains('ge-mermaid__canvas')) return null;
+  }
+  return null;
+}
+
 function onActivate(state: State, e: MouseEvent): void {
   if (e.defaultPrevented || e.button > 1) return;
   const t = e.target as Element | null;
@@ -493,6 +504,13 @@ function onActivate(state: State, e: MouseEvent): void {
   }
   // Toolbar buttons inside figures handle themselves.
   if (t.closest('.ge-mermaid__toolbar')) return;
+  // A diagram's link, inside the figure's shadow root (the event is retargeted to its host): an external link.
+  const parked = diagramLink(e);
+  if (parked !== null && state.container.contains(t)) {
+    e.preventDefault();
+    state.opts.onNavigate?.(parked, 'external', null, e);
+    return;
+  }
   const a = t.closest<HTMLAnchorElement>('a[href]');
   if (!a || !state.container.contains(a)) return;
   const href = a.getAttribute('href') ?? '';
