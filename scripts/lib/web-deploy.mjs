@@ -158,6 +158,14 @@ export function sandboxFrameSource(value) {
 /** The relay a build without `VITE_RELAY_URL` uses (apps/web/src/repo/relay-url.ts `DEFAULT_RELAY_URL`; a test compares them). */
 export const DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
 
+/** The `add_header NAME "value" always;` lines of an nginx block, as `[name, value]`. */
+function addHeaders(block) {
+  return [...block.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name, value]);
+}
+
+/** `conf` with `${NAME}` filled from `env` as the image's entrypoint does (unknown names stay). */
+const filled = (conf, env) => conf.replace(/\$\{([A-Z_]+)\}/g, (all, name) => env[name] ?? all);
+
 /**
  * The security headers apps/web/nginx.conf sends on every answer (the `add_header ... always;` lines before the first
  * `location`), with `${NAME}` filled from `env` as the image does: the same as apps/web/vite.config.ts
@@ -165,6 +173,45 @@ export const DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
  */
 export function nginxSecurityHeaders(conf, env = {}) {
   const firstLocation = conf.search(/^\s*location\b/m);
-  const server = (firstLocation < 0 ? conf : conf.slice(0, firstLocation)).replace(/\$\{([A-Z_]+)\}/g, (all, name) => env[name] ?? all);
-  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name, value]);
+  return addHeaders(filled(firstLocation < 0 ? conf : conf.slice(0, firstLocation), env));
+}
+
+const JAVASCRIPT = ['text/javascript', 'application/javascript'];
+
+/** The media types a file may be served as, by extension (nginx's mime.types and the web app's own `types`). */
+const MEDIA_TYPES = {
+  html: ['text/html'],
+  js: JAVASCRIPT,
+  mjs: JAVASCRIPT,
+  css: ['text/css'],
+  json: ['application/json'],
+  webmanifest: ['application/manifest+json'],
+  wasm: ['application/wasm'],
+  svg: ['image/svg+xml'],
+  xml: ['text/xml', 'application/xml'],
+  png: ['image/png'],
+  woff2: ['font/woff2'],
+  txt: ['text/plain'],
+};
+
+/** Types a browser runs scripts in: only the files above that are such documents may be served as one. */
+const DOCUMENT_TYPES = new Set(['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml']);
+
+/**
+ * What is wrong with the `Content-Type` a file at `path` was served with, or `null` (F58 review part 2): a script
+ * served as anything but JavaScript, or any file served as a document type its name does not say, would be another app.
+ */
+export function contentTypeProblem(path, contentType) {
+  const type = (contentType ?? '').split(';')[0].trim().toLowerCase();
+  const extension = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+  const expected = extension === undefined ? undefined : MEDIA_TYPES[extension];
+  if (expected) return expected.includes(type) ? null : `${path} is served as ${JSON.stringify(type)}, not ${expected.join(' or ')}`;
+  return DOCUMENT_TYPES.has(type) ? `${path} is served as ${JSON.stringify(type)}, a document type its name does not say` : null;
+}
+
+/** The headers of `expected` that `headers` (a fetch `Headers`) does not have with exactly that value, as messages. */
+export function headerProblems(path, headers, expected, source) {
+  return expected
+    .filter(([name, value]) => headers.get(name) !== value)
+    .map(([name, value]) => `${path}: the ${name} header is ${JSON.stringify(headers.get(name))}, not ${JSON.stringify(value)} (${source})`);
 }

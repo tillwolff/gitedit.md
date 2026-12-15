@@ -7,6 +7,11 @@
 //   pnpm verify:web https://app.gitedit.md     the deployed app (its /build.json)
 //   --keep                                       keep the local build (its folder is printed)
 //
+// Besides every built file it fetches the paths browsers open (/, /demo, /demo/<name>, any other path: the app's
+// index.html), checks the security headers and Content-Type of every answer, and, when the build names a sandbox
+// origin, rebuilds apps/web-sandbox for the web app origins that origin's pages name and compares its files and headers
+// the same way.
+//
 // Run it in a clean checkout of the commit /build.json names (the script says which) after `pnpm install
 // --frozen-lockfile`, on Linux (or WSL) with Node 22: the deploys build on Ubuntu 24.04 (beta.yml, release.yml), and
 // the build is byte-for-byte reproducible there (the Tests workflow builds every pull request into beta and stable in
@@ -15,10 +20,20 @@
 import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { fail, gitState, pnpm, root, runMain, stepper } from './lib/run.mjs';
-import { DEFAULT_RELAY_URL, nginxSecurityHeaders, sandboxFrameSource } from './lib/web-deploy.mjs';
+import {
+  contentTypeProblem,
+  cspSources,
+  DEFAULT_RELAY_URL,
+  headerProblems,
+  nginxSecurityHeaders,
+  SANDBOX_PAGES,
+  sandboxFrameSource,
+  sandboxProblems,
+} from './lib/web-deploy.mjs';
+import { locationFor, locationHeaders, NGINX_CONF_PATH as SANDBOX_NGINX_CONF } from '../apps/web-sandbox/serve.mjs';
 
 const USAGE = 'pnpm verify:web <url of the web app> [--keep]';
 const step = stepper('verify:web');
@@ -43,6 +58,65 @@ async function eachLimited(items, limit, task) {
     }),
   );
   return results;
+}
+
+/** Paths that are no file and get the app's index.html (nginx `location /`, src/route.ts): one of each kind. */
+const APP_PATHS = ['/', '/demo', '/demo/sample', '/verify-web/no-such-page'];
+
+/**
+ * Fetches `path` from `origin` (no redirects followed) and compares its body with `bytes`, its headers with
+ * `expected` and its Content-Type with what `typeOf` (the file's name) says. Returns the differences.
+ */
+async function compareOne(origin, path, bytes, expected, typeOf, source) {
+  const served = await fetch(origin + path, { cache: 'no-store', redirect: 'manual' });
+  if (served.status !== 200) {
+    await served.body?.cancel();
+    return [`${path}: ${origin} answered ${served.status}`];
+  }
+  const remote = sha256(new Uint8Array(await served.arrayBuffer()));
+  const local = sha256(bytes);
+  const problems = remote === local ? [] : [`${path}: the served file differs from the build (${remote.slice(0, 12)} served, ${local.slice(0, 12)} built)`];
+  problems.push(...headerProblems(path, served.headers, expected, source));
+  const type = contentTypeProblem(typeOf, served.headers.get('content-type'));
+  if (type) problems.push(type.replace(typeOf, path));
+  return problems;
+}
+
+/** {@link compareOne} for every file of the build in `dir`, except `skip`. */
+async function compareFiles(origin, dir, { skip = [], expectedFor, source }) {
+  const files = (await filesBelow(dir)).filter((path) => !skip.includes(path));
+  const results = await eachLimited(files, 8, async (path) =>
+    compareOne(origin, path, await readFile(join(dir, ...path.split('/'))), expectedFor(path), path, source),
+  );
+  return { count: files.length, differ: results.flat() };
+}
+
+/**
+ * The sandbox origin (apps/web-sandbox): its pages accept only the web app origins built into them, which its
+ * frame-ancestors name too; built for those, compared file by file with the headers of its nginx.conf, and its
+ * smoke test (`pnpm ship:web`'s). Returns the number of files and the differences.
+ */
+async function verifySandbox(sandboxOrigin, appOrigin, out) {
+  const page = await fetch(sandboxOrigin + SANDBOX_PAGES[0], { cache: 'no-store', redirect: 'manual' });
+  await page.body?.cancel();
+  const appOrigins = cspSources(page.headers.get('content-security-policy') ?? '', 'frame-ancestors');
+  if (!appOrigins.includes(appOrigin))
+    return { count: 0, differ: [`${sandboxOrigin}${SANDBOX_PAGES[0]} may be framed by "${appOrigins.join(' ')}", which does not include ${appOrigin}`] };
+  console.log(`[verify:web] sandbox ${sandboxOrigin} serves the web app${appOrigins.length > 1 ? 's' : ''} ${appOrigins.join(', ')}`);
+  // As `pnpm ship:web` built it: no VITE_ variable of this machine.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('VITE_')));
+  env.GITEDIT_SANDBOX_APP_ORIGINS = appOrigins.join(',');
+  await pnpm(['--filter', '@gitedit/web-sandbox', 'exec', 'node', 'build.mjs', '--out-dir', out], { env });
+  // The headers of each location of its nginx.conf, as its local server (`serve.mjs`) sends them.
+  const locations = locationHeaders(await readFile(SANDBOX_NGINX_CONF, 'utf8'), { APP_ORIGINS: appOrigins.join(' ') });
+  const r = await compareFiles(sandboxOrigin, out, {
+    // What it was built for: served to nobody (a 404, as every other path).
+    skip: ['/sandbox.json'],
+    expectedFor: (path) => locationFor(locations, path)?.headers ?? [],
+    source: 'apps/web-sandbox/nginx.conf',
+  });
+  for (const problem of await sandboxProblems(sandboxOrigin, appOrigins)) r.differ.push(`sandbox: ${problem}`);
+  return r;
 }
 
 async function main() {
@@ -83,35 +157,33 @@ async function main() {
     if (info.sandboxOrigin !== null) env.VITE_SANDBOX_ORIGIN = info.sandboxOrigin;
     await pnpm(['--filter', '@gitedit/web', 'exec', 'vite', 'build', '--outDir', out, '--emptyOutDir'], { env });
 
-    const files = await filesBelow(out);
-    step(`Comparing ${files.length} files with ${origin}`);
-    const differ = (
-      await eachLimited(files, 8, async (path) => {
-        const local = sha256(await readFile(join(out, ...path.split('/'))));
-        const served = await fetch(origin + path, { cache: 'no-store' });
-        if (!served.ok) return `${path}: ${origin} answered ${served.status}`;
-        const remote = sha256(new Uint8Array(await served.arrayBuffer()));
-        return remote === local ? null : `${path}: the served file differs from the build (${remote.slice(0, 12)} served, ${local.slice(0, 12)} built)`;
-      })
-    ).filter((d) => d !== null);
-    // The security headers too: the same files under a weaker CSP would not be the same app.
+    // The security headers too: the same files under a weaker CSP would not be the same app. On every answer: a
+    // location of nginx.conf with headers of its own would drop them.
     const relayOrigin = new URL(info.relayUrl || DEFAULT_RELAY_URL).origin;
     const expected = nginxSecurityHeaders(await readFile(join(root, 'apps', 'web', 'nginx.conf'), 'utf8'), {
       RELAY_ORIGIN: relayOrigin,
       SANDBOX_ORIGIN: sandboxFrameSource(info.sandboxOrigin),
     });
-    const page = await fetch(`${origin}/`, { cache: 'no-store' });
-    await page.body?.cancel();
-    for (const [name, value] of expected)
-      if (page.headers.get(name) !== value)
-        differ.push(`/: the ${name} header is ${JSON.stringify(page.headers.get(name))}, not ${JSON.stringify(value)} (apps/web/nginx.conf)`);
-    if (differ.length > 0) fail(`${differ.length} differences (${files.length} files and the security headers compared):\n  ${differ.join('\n  ')}`);
-    console.log(
-      `\n[verify:web] ${origin} serves exactly what commit ${info.commit.slice(0, 12)} builds: ${files.length} files and ${expected.length} security headers.`,
-    );
+    step(`Comparing the build with ${origin}`);
+    const app = await compareFiles(origin, out, { expectedFor: () => expected, source: 'apps/web/nginx.conf' });
+    // The paths browsers open: each must be the built index.html, under the same headers.
+    const index = await readFile(join(out, 'index.html'));
+    for (const path of APP_PATHS) app.differ.push(...(await compareOne(origin, path, index, expected, '/index.html', 'apps/web/nginx.conf')));
+    let sandbox = { count: 0, differ: [] };
+    if (info.sandboxOrigin !== null) {
+      step(`Comparing the sandbox origin ${info.sandboxOrigin}`);
+      sandbox = await verifySandbox(info.sandboxOrigin, origin, join(out, '..', `${basename(out)}-sandbox`));
+    }
+    const differ = [...app.differ, ...sandbox.differ];
+    const compared = `${app.count} files, ${APP_PATHS.length} pages${sandbox.count > 0 ? `, ${sandbox.count} sandbox files` : ''} and their headers`;
+    if (differ.length > 0) fail(`${differ.length} differences (${compared} compared):\n  ${differ.join('\n  ')}`);
+    console.log(`\n[verify:web] ${origin} serves exactly what commit ${info.commit.slice(0, 12)} builds: ${compared}.`);
   } finally {
-    if (values.keep) console.log(`[verify:web] the build is in ${out}`);
-    else await rm(out, { recursive: true, force: true });
+    if (values.keep) console.log(`[verify:web] the build is in ${out} (the sandbox's next to it, in ${basename(out)}-sandbox)`);
+    else {
+      await rm(out, { recursive: true, force: true });
+      await rm(join(out, '..', `${basename(out)}-sandbox`), { recursive: true, force: true });
+    }
   }
 }
 

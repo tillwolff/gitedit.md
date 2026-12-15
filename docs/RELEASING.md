@@ -233,8 +233,8 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   HSTS, `/demo` and `/sw.js`.
 - **Anyone can check what is served (F58).** The web app is built from the commit `/build.json` names
   (`GITEDIT_SOURCE_COMMIT`), About links that commit's source, and the build is reproducible on Linux: `pnpm
-  verify:web https://app.gitedit.md` in a clean checkout of that commit rebuilds it and compares every file the server
-  sends. The Tests workflow's "Web app builds reproducibly" job keeps it so; deploy from a machine on Linux (or WSL) so
+  verify:web https://app.gitedit.md` in a clean checkout of that commit rebuilds it and its sandbox origin and compares
+  every file the servers send, with their security headers and types. The Tests workflow's "Web app builds reproducibly" job keeps it so; deploy from a machine on Linux (or WSL) so
   that a deployed build stays checkable.
 - **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
   web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
