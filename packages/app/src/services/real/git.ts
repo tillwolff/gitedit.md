@@ -336,10 +336,16 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
   ): Task<T> =>
     runTask(title, async (t) => {
       await ready();
+      let changed = true;
       try {
         return await core.syncing(body(t));
+      } catch (err) {
+        // The web demo refuses every remote operation before it touches anything: nothing to read again. (The one write
+        // before a pull, `pullCore` marking sorted-out overlaps resolved, needs an earlier pull, which the demo never has.)
+        if (isGitEditError(err, 'UNSUPPORTED') && err.details?.['reason'] === 'demo') changed = false;
+        throw err;
       } finally {
-        await core.afterWrite(scopes);
+        if (changed) await core.afterWrite(scopes);
       }
     });
 

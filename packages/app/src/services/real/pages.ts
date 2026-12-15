@@ -1,6 +1,6 @@
 import { basename, comparePathKey, Emitter, GitEditError, ValueStore, isGitEditError, type EventSource, type RelPath } from '@gitedit/platform';
 import { DEFAULT_ENCODING, diffToEdit, mapEncoding, type TextEdit } from '@gitedit/text';
-import type { MermaidRenderer, MermaidRenderRequest } from '@gitedit/render';
+import type { MermaidRenderer, MermaidRenderRequest, MermaidRenderResult } from '@gitedit/render';
 import { createMermaidHost } from '@gitedit/render/dom';
 import { nodeIdForPath, type LinkTarget } from '@gitedit/workspace';
 import type { AppliedSummary, PageFile } from '../../workers/api';
@@ -249,6 +249,13 @@ export function createPagesModule(ctx: RealContext): PagesModule {
   // --- Mermaid (FR-MD-04): one sandbox frame per window ----------------------------------------------------------
   let mermaid: MermaidRenderer | null = null;
   const mermaidHost = (): MermaidRenderer => (mermaid ??= createMermaidHost({ url: ctx.deps.mermaidUrl ?? 'gitedit-render://mermaid/index.html' }));
+  /** No sandbox in this shell (`mermaidUrl: null`): the diagram's place says so, the page stays as it is. */
+  const noMermaid = async (request: MermaidRenderRequest): Promise<MermaidRenderResult> => ({
+    width: 0,
+    height: 0,
+    ariaLabel: 'Diagram',
+    error: { message: 'Diagrams cannot be drawn here: this build of the app has no diagram sandbox.', line: Math.max(1, request.startLine) },
+  });
 
   const assetUrlOf = ctx.deps.assetUrl ?? gitEditAssetUrl;
 
@@ -388,10 +395,7 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         request.signal ? { signal: request.signal } : undefined,
       );
     },
-    renderMermaid: (request: MermaidRenderRequest) =>
-      ctx.deps.mermaidUrl === null
-        ? Promise.reject(new GitEditError('UNSUPPORTED', 'Mermaid diagrams cannot be shown here: this build has no diagram sandbox.'))
-        : mermaidHost().render(request),
+    renderMermaid: (request: MermaidRenderRequest) => (ctx.deps.mermaidUrl === null ? noMermaid(request) : mermaidHost().render(request)),
     // Files that changed in this window (a saved diagram, FR-DIO-05; a change on disk, FR-REPO-09) and assets at a
     // revision that moved carry a cache-busting token, so <img> shows the new version.
     assetUrl(path, rev) {

@@ -87,7 +87,7 @@ export interface RealServicesDeps {
   readonly pathForFile?: (file: File) => string | null;
   /**
    * The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`); `null` where the shell has none (the web
-   * app without its sandbox origin): Mermaid diagrams then show an error instead of waiting for a frame that never loads.
+   * app built without its sandbox origin): diagrams then show a note instead of waiting for a frame that never loads.
    */
   readonly mermaidUrl?: string | null;
   /**

@@ -16,6 +16,8 @@ import { createRpc, fromMessagePort } from '@gitedit/rpc';
 import { createRelayHttp, loadTls, type RelayHttp } from '@gitedit/tls';
 import tlsWasmUrl from '@gitedit/tls/wasm/gitedit_tls_bg.wasm?url';
 import { createWebAccounts, type WebAccounts, type WebAccountsApi, type WebAccountsEvents } from './accounts';
+import { createMemoryAppData } from '@gitedit/workspace';
+import { demoConfigOf, demoLocks, prepareDemo } from './demo';
 import { createRepoHost, type RepoHost } from './host';
 import { receiveLocalFolder } from './local-share';
 import { isAccountsConnect, isRepoConnect, isRepoLocalFolder } from './protocol';
@@ -36,6 +38,16 @@ import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay
  * (`./accounts.ts`): tokens never leave this worker, and every request to a git host gets its headers from them.
  */
 declare const self: DedicatedWorkerGlobalScope;
+
+/** The demo (`/demo`): its repository and settings in memory, no sign-ins, no remotes (`./demo.ts`); `null` in the app. */
+const demo = demoConfigOf(self.name);
+
+/** The demo's sample repository, an asset of the app (cached by the service worker for offline use). */
+async function loadDemoZip(url: string): Promise<Uint8Array> {
+  const r = await self.fetch(url);
+  if (!r.ok) throw new GitEditError('NETWORK', 'The demo repository could not be loaded.', { retryable: true });
+  return new Uint8Array(await r.arrayBuffer());
+}
 
 let folders: Promise<LocalFolderStore> | null = null;
 /** Folders the page handed over in this visit (`repo-local-folder`), and the ones read once from the store. */
@@ -86,10 +98,12 @@ const apiFetch: GitHubFetch = (url, init) =>
     redirect: 'error',
   });
 
-const tabs = openTabChannel();
+// The demo's channel reaches no other tab: two demo tabs have repositories of their own.
+const tabs = demo ? openTabChannel(() => new BroadcastChannel(`gitedit-demo-tab:${demo.tab}`)) : openTabChannel();
 
-const accounts: Promise<WebAccounts> = (async () =>
-  createWebAccounts({
+const accounts: Promise<WebAccounts> = (async () => {
+  if (demo) throw new GitEditError('UNSUPPORTED', 'The demo does not sign in.');
+  return createWebAccounts({
     secrets: await openSecretStore(),
     tabs,
     relayFetch: async () => (await relayHttp()).fetch,
@@ -97,17 +111,23 @@ const accounts: Promise<WebAccounts> = (async () =>
     app: gitHubAppConfig(),
     ...(TEST_ONLY_GITHUB_ORIGIN ? { testGitHubOrigin: TEST_ONLY_GITHUB_ORIGIN } : {}),
     log: (message, err) => console.warn(`[repo-worker] ${message}`, err),
-  }))();
-accounts.catch((err: unknown) => console.error('[repo-worker] the sign-ins could not be opened', err));
+  });
+})();
+if (!demo) accounts.catch((err: unknown) => console.error('[repo-worker] the sign-ins could not be opened', err));
+else accounts.catch(() => {});
 
 const host: Promise<RepoHost> = (async () => {
-  const [root, appData] = await Promise.all([opfsRoot(), openIdbAppDataStore()]);
+  const [root, appData] = demo
+    ? [await prepareDemo(await loadDemoZip(demo.zipUrl)), createMemoryAppData()]
+    : await Promise.all([opfsRoot(), openIdbAppDataStore()]);
   return createRepoHost({
     root,
     appData,
     tabs,
+    ...(demo ? { locks: demoLocks(self.navigator.locks, demo.tab), demo: true } : {}),
     online: () => self.navigator.onLine,
-    localFolders,
+    // The demo opens no folders of the computer (the page offers none there either).
+    ...(demo ? {} : { localFolders }),
     http: async () => (await relayHttp()).git,
     // Without a sign-in store (no WebCrypto), git goes anonymous.
     auth: async (url) => (await accounts.catch(() => null))?.auth(url) ?? null,

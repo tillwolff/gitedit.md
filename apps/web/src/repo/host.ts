@@ -61,6 +61,7 @@ import {
   splitLocalEvents,
   type LocalFolders,
 } from './local';
+import { DEMO_NO_REMOTE_REASON } from './demo';
 import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
@@ -150,6 +151,11 @@ export interface RepoHostOptions {
   readonly localFolders?: LocalFolders;
   /** Watches a local folder (tests pass a fake); default `watchLocalFolder`. */
   readonly watchLocalFolder?: typeof watchLocalFolder;
+  /**
+   * The demo (`./demo.ts`): no remote is ever contacted. Cloning, fetching, pulling and pushing fail with `UNSUPPORTED`
+   * (reason `demo`, `DEMO_NO_REMOTE_REASON`); the sample repository is complete, so nothing is fetched on reads either.
+   */
+  readonly demo?: boolean;
 }
 
 /** What is wrong with a name and email for commits (git writes them as `name <email>` on one line), or `null`. */
@@ -800,6 +806,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   const authFor = async (url: string): Promise<Readonly<Record<string, string>> | null> => (o.auth ? o.auth(url) : null);
 
+  /** The demo never reaches a remote. */
+  const noRemoteInDemo = (): void => {
+    if (o.demo) throw new GitEditError('UNSUPPORTED', DEMO_NO_REMOTE_REASON, { details: { reason: 'demo' } });
+  };
+
   function readerOf(entry: RepoEntry): WebRepoReader {
     if (entry.reader) return entry.reader;
     const local = entry.local;
@@ -815,7 +826,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       location: entry.location,
       // Old versions of files and files outside the checkout come from the git host on first read, when online.
       fetchMissing: async (oids, signal) => {
-        if (o.online && !o.online()) return;
+        if (o.demo || (o.online && !o.online())) return;
         const url = await entry.reader!.remoteUrl('origin');
         if (!url) return;
         const headers = await authFor(url);
@@ -1004,11 +1015,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       include: inWebCheckout,
       status: () => statusOf(entry),
       transport: async (url) => {
+        noRemoteInDemo();
         const headers = await remoteHeaders(url);
         return { http: await http(), ...(headers ? { headers } : {}) };
       },
       fetchMissing: async (oids, signal) => {
-        if (o.online && !o.online()) return;
+        if (o.demo || (o.online && !o.online())) return;
         const url = await readerOf(entry).remoteUrl('origin');
         if (!url) return;
         const headers = await remoteHeaders(url);
@@ -1062,8 +1074,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     signal: AbortSignal | undefined,
     kinds: readonly RepoChangeKind[],
     fn: (w: WebRepoWriter, op: { signal: AbortSignal; onProgress: (p: { phase: string; message: string; fraction?: number }) => void }) => Promise<T>,
-    o: { readonly worktree?: boolean } = {},
+    o: { readonly worktree?: boolean; readonly remote?: boolean } = {},
   ): Promise<T> {
+    // Fetch, pull and push: the demo says it has nowhere to sync before anything else (a missing upstream, say).
+    if (o.remote) noRemoteInDemo();
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
     const ac = new AbortController();
     const onAbort = () => ac.abort();
@@ -1105,6 +1119,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   async function cloneRepository(conn: Conn, taskId: string, rawUrl: string, absDest: string, signal?: AbortSignal): Promise<RepoLocation> {
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId))
       throw new GitEditError('INVALID_ARGUMENT', 'cloneRepository: the task id is missing or in use.');
+    noRemoteInDemo();
     const url = cloneUrlOf(String(rawUrl));
     // Before anything is downloaded: a browser that keeps nothing (a private window) says so, not a storage error halfway.
     await storageKeepsFiles();
@@ -1413,8 +1428,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           { worktree: true },
         ),
       gitFetch: (repoId, taskId, fo) =>
-        gitTask(conn, repoId, taskId, fo?.signal, ['fetch', 'refs'], (w, op) =>
-          w.fetch({ ...(fo?.remote ? { remote: fo.remote } : {}), ...(fo?.prune !== undefined ? { prune: fo.prune } : {}), ...op }),
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          fo?.signal,
+          ['fetch', 'refs'],
+          (w, op) => w.fetch({ ...(fo?.remote ? { remote: fo.remote } : {}), ...(fo?.prune !== undefined ? { prune: fo.prune } : {}), ...op }),
+          { remote: true },
         ),
       gitPull: (repoId, taskId, po) =>
         gitTask(
@@ -1430,19 +1451,27 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
               ...(po.override !== undefined ? { override: po.override } : {}),
               ...op,
             }),
-          { worktree: true },
+          { worktree: true, remote: true },
         ),
       gitPush: (repoId, taskId, po) =>
-        gitTask(conn, repoId, taskId, po?.signal, ['refs', 'config'], (w, op) =>
-          w.push({
-            ...(po?.remote ? { remote: po.remote } : {}),
-            ...(po?.setUpstream !== undefined ? { setUpstream: po.setUpstream } : {}),
-            ...(po?.branch ? { branch: po.branch } : {}),
-            ...(po?.forceWithLease !== undefined ? { forceWithLease: po.forceWithLease } : {}),
-            ...op,
-          }),
+        gitTask(
+          conn,
+          repoId,
+          taskId,
+          po?.signal,
+          ['refs', 'config'],
+          (w, op) =>
+            w.push({
+              ...(po?.remote ? { remote: po.remote } : {}),
+              ...(po?.setUpstream !== undefined ? { setUpstream: po.setUpstream } : {}),
+              ...(po?.branch ? { branch: po.branch } : {}),
+              ...(po?.forceWithLease !== undefined ? { forceWithLease: po.forceWithLease } : {}),
+              ...op,
+            }),
+          { remote: true },
         ),
-      gitDeleteRemoteBranch: (repoId, taskId, name, ro) => gitTask(conn, repoId, taskId, ro?.signal, ['refs'], (w, op) => w.deleteRemoteBranch(name, op)),
+      gitDeleteRemoteBranch: (repoId, taskId, name, ro) =>
+        gitTask(conn, repoId, taskId, ro?.signal, ['refs'], (w, op) => w.deleteRemoteBranch(name, op), { remote: true }),
       gitStashPush: notYet,
       gitStashApply: notYet,
       gitStashDrop: notYet,
