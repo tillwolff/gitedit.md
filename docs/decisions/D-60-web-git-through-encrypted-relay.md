@@ -35,15 +35,22 @@ spec's sparse layer, D-12) uses an HTTP/1.1 client over that TLS stream as its `
   `bufferedAmount`. The host travels in the first message, not in the URL, so the hosting provider's logs never show
   it.
 - **The relay is not an open proxy.** Only allow-listed hosts (github.com, gitlab.com, bitbucket.org, dev.azure.com,
-  codeberg.org by default; LFS storage hosts are added with the LFS work) and port 443. It resolves the name itself,
+  codeberg.org by default; LFS storage hosts are added with the LFS work) and port 443. The client's first TLS record
+  must be a ClientHello whose server name is exactly the host it opened, without an encrypted ClientHello (and so must
+  a second one after a HelloRetryRequest), so its TLS session cannot be for another site behind a shared front end (a
+  CDN in front of an allowed host) (F58 review). The HTTP `Host` header inside the encrypted stream is out of its
+  reach (domain fronting; the large front ends refuse it). It resolves the name itself,
   connects only to an address it resolved, and refuses private and reserved addresses: loopback, RFC 1918, carrier-grade
   NAT (100.64.0.0/10), link-local and cloud metadata, unique-local IPv6 (Railway's private network), multicast,
   documentation ranges and every IPv6 range that embeds IPv4 (mapped, NAT64, 6to4, Teredo). It checks the page's
   `Origin`, limits new connections per IP address (per /64 for IPv6) per minute and hour and open connections per
-  address, caps bytes (2 GiB) and time (30 minutes, 2 minutes idle) per connection, refuses TLS client builds with known
+  address, with a coarser second level per IPv4 /24 and IPv6 /48, asks every new connection for a proof of work while
+  more than half of its connections are in use, caps bytes (2 GiB) and time (30 minutes, 2 minutes idle) per
+  connection, refuses TLS client builds with known
   bugs (`RELAY_DENIED_CLIENTS`), logs nothing and stores nothing. A deploy drains open connections before stopping
   (SIGTERM, `RELAY_DRAIN_MS`), so a push is not cut off. Companies can run the same relay themselves from a Docker image,
-  with their own git server listed in `RELAY_PRIVATE_HOSTS`.
+  with their own git server listed in `RELAY_PRIVATE_HOSTS` (which may resolve to private ranges, never to loopback,
+  link-local or multicast addresses).
 - **The TLS client** checks certificates against the Mozilla root list only (no system store in a browser), takes time
   and randomness from the browser (`Date.now()`, `crypto.getRandomValues()`), offers TLS 1.3 and 1.2 with rustls's safe
   defaults and ALPN `http/1.1`, and checks no revocation lists, like most TLS clients outside browsers: a distrusted

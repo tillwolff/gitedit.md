@@ -47,11 +47,14 @@ export function serializeRequest(request: HttpRequest): Uint8Array {
   if (!/^[A-Z]+$/.test(request.method)) throw new GitEditError('INVALID_ARGUMENT', `Invalid HTTP method: ${request.method}`);
   const lines = [`${request.method} ${url.pathname}${url.search} HTTP/1.1`, `Host: ${url.host}`];
   const reserved = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
+  // Names are case-insensitive: a later `user-agent` replaces an earlier `User-Agent` instead of sending both.
+  const byName = new Map<string, [string, string]>();
   for (const [name, value] of Object.entries(request.headers ?? {})) {
     if (reserved.has(name.toLowerCase())) continue;
     if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n\0]/.test(value)) throw new GitEditError('INVALID_ARGUMENT', `Invalid HTTP header: ${name}`);
-    lines.push(`${name}: ${value}`);
+    byName.set(name.toLowerCase(), [name, value]);
   }
+  for (const [name, value] of byName.values()) lines.push(`${name}: ${value}`);
   if (request.body !== undefined || request.method === 'POST' || request.method === 'PUT') lines.push(`Content-Length: ${request.body?.length ?? 0}`);
   lines.push('Connection: close', '', '');
   const head = encoder.encode(lines.join('\r\n'));
@@ -68,9 +71,18 @@ export interface ResponseHead {
   readonly headers: Readonly<Record<string, string>>;
 }
 
-/** Finds `\r\n\r\n`; returns the index after it, or -1. */
-function headEnd(bytes: Uint8Array): number {
-  for (let i = 3; i < bytes.length; i++) {
+/** Whether `value` holds a control character other than a tab. */
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if ((c < 0x20 && c !== 0x09) || c === 0x7f) return true;
+  }
+  return false;
+}
+
+/** Finds `\r\n\r\n` from `from` on; returns the index after it, or -1. */
+function headEnd(bytes: Uint8Array, from = 0): number {
+  for (let i = Math.max(3, from); i < bytes.length; i++) {
     if (bytes[i] === 10 && bytes[i - 1] === 13 && bytes[i - 2] === 10 && bytes[i - 3] === 13) return i + 1;
   }
   return -1;
@@ -90,6 +102,8 @@ export function parseResponseHead(text: string): ResponseHead {
     const name = line.slice(0, colon).toLowerCase();
     if (!/^[!#$%&'*+.^_`|~0-9a-z-]+$/.test(name)) throw protocolError('bad header name');
     const value = line.slice(colon + 1).trim();
+    // Control characters (a bare LF, NUL) have no place in a value; refusing them keeps later uses of it simple.
+    if (hasControlCharacter(value)) throw protocolError('bad header value');
     headers[name] = headers[name] === undefined ? value : `${headers[name]}, ${value}`;
   }
   return { status: Number(match[1]), statusText: match[2] ?? '', headers };
@@ -172,18 +186,45 @@ export class ChunkedDecoder {
 export async function sendRequest(stream: ByteStream, request: HttpRequest): Promise<HttpResponse> {
   await stream.write(serializeRequest(request));
   let buffered: Uint8Array = new Uint8Array(0);
-  let end = -1;
-  while (end < 0) {
-    const chunk = await stream.read();
-    if (chunk === null) throw new GitEditError('NETWORK', 'The git host closed the connection before answering.', { details: { reason: 'http-eof' } });
-    buffered = concat(buffered, chunk);
-    end = headEnd(buffered);
-    if (end < 0 && buffered.length > MAX_HEAD) throw protocolError('header too large');
+  for (;;) {
+    let end = headEnd(buffered);
+    while (end < 0) {
+      if (buffered.length > MAX_HEAD) throw protocolError('header too large');
+      const chunk = await stream.read();
+      if (chunk === null) throw new GitEditError('NETWORK', 'The git host closed the connection before answering.', { details: { reason: 'http-eof' } });
+      const searched = buffered.length;
+      buffered = concat(buffered, chunk);
+      // Only the new bytes (and the three before them) can complete the empty line: no quadratic rescan.
+      end = headEnd(buffered, searched);
+    }
+    if (end > MAX_HEAD) throw protocolError('header too large');
+    const head = parseResponseHead(latin1.decode(buffered.subarray(0, end - 4)));
+    const rest = buffered.slice(end);
+    // An interim answer (100 Continue, 103 Early Hints) is followed by the real one.
+    if (head.status >= 100 && head.status < 200 && head.status !== 101) {
+      buffered = rest;
+      continue;
+    }
+    const noBody = request.method === 'HEAD' || head.status === 204 || head.status === 304 || head.status === 101;
+    return { ...head, body: noBody ? emptyBody(stream) : closingBody(stream, readBody(stream, head.headers, rest)) };
   }
-  const head = parseResponseHead(latin1.decode(buffered.subarray(0, end - 4)));
-  const rest = buffered.slice(end);
-  const noBody = request.method === 'HEAD' || head.status === 204 || head.status === 304 || (head.status >= 100 && head.status < 200);
-  return { ...head, body: noBody ? emptyBody(stream) : readBody(stream, head.headers, rest) };
+}
+
+/**
+ * A body that closes its connection when it is given up (`return()`), even before it was read: a caller that throws on
+ * an error status without reading the body must not leave the connection (and a relay slot) open (F58 review).
+ */
+function closingBody(stream: ByteStream, body: AsyncIterableIterator<Uint8Array>): AsyncIterableIterator<Uint8Array> {
+  return {
+    next: () => body.next(),
+    return: async (value?: unknown) => {
+      stream.close();
+      return body.return ? body.return(value) : { done: true, value: undefined };
+    },
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+  };
 }
 
 function emptyBody(stream: ByteStream): AsyncIterableIterator<Uint8Array> {

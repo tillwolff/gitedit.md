@@ -152,7 +152,13 @@ export default async function setup(): Promise<() => Promise<void>> {
   const origin = `http://127.0.0.1:${process.env['GITEDIT_WEBAPP_TEST_PORT']}`;
   // And the origins of the proxy that can go offline (`fixtures.ts`).
   const offline = (process.env['GITEDIT_WEBAPP_OFFLINE_PORTS'] ?? '').split(',').map((port) => `http://127.0.0.1:${port}`);
-  const relay = await startRelay(server.port, { allowedOrigins: [origin, ...offline] }, Number(process.env['GITEDIT_WEBAPP_RELAY_PORT']));
+  // Every browser and worker of the suite connects from 127.0.0.1: one client address for the relay's limits, which
+  // are per person in production.
+  const relay = await startRelay(
+    server.port,
+    { allowedOrigins: [origin, ...offline], maxConcurrent: 48, perMinute: 600 },
+    Number(process.env['GITEDIT_WEBAPP_RELAY_PORT']),
+  );
   return async () => {
     await relay.close();
     await server.close();

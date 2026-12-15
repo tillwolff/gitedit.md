@@ -49,6 +49,9 @@ reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
 - [ ] A completed device flow sign-in and a push to github.com through the relay
 - [ ] Browsers: the same flow in Chromium, Firefox and WebKit (Playwright), memory on a 5,000-page repository
 - [ ] HTTP keep-alive (one TLS handshake per request today)
+- [x] Internal security review, part 1 (F58): request bodies in 64 KiB frames (pushes over 1 MiB), 16 KiB plaintext
+  slices, one timeout for the relay's answer and the handshake, one read at a time and reads after our own close cancelled, interim 1xx answers
+  skipped, header values with control characters refused, error bodies read (up to 1 MiB) and their connections closed
 - [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
 - [ ] Fuzz the HTTP/1.1 parser; an outside review of the TLS glue before the public relay opens
 - [x] `check:wasm` in CI on a runner with Rust (Tests workflow, Ubuntu 24.04, F58)

@@ -1,20 +1,35 @@
 import * as fs from 'node:fs';
-import { connect as connectTcp } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
+import { connect as connectTcp, createServer as createTcpServer } from 'node:net';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { sparseClone, type IsoGitFs } from '@gitedit/git/web';
 import { isGitEditError, type RelPath } from '@gitedit/platform';
-import { connectRelay, createRelayHttp, hasLeadingZeroBits, readAll, solveChallenge, type RelayHttp } from '@gitedit/tls';
+import { connectRelay, connectTls, createRelayHttp, hasLeadingZeroBits, readAll, solveChallenge, type ByteTransport, type RelayHttp } from '@gitedit/tls';
 import * as isogit from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 
-import { clientKey, isPublicAddress, mappedIPv4, subnetKey } from '../src/addresses';
+import { clientKey, isPrivateHostAddress, isPublicAddress, mappedIPv4, subnetKey } from '../src/addresses';
 import { relayOptionsFromEnv } from '../src/config';
 import { RateLimiter } from '../src/rate-limit';
-import { createRelay, validProof } from '../src/relay';
-import { git, loadTlsForTests, makeBareRepo, startGitServer, startRelay, tempDir, TEST_CA, TEST_ORIGIN, type TestGitServer, type TestRelay } from './helpers';
+import { createRelay, forwardedAddress, proofTimeoutMs, validProof } from '../src/relay';
+import {
+  clientHello,
+  git,
+  serverHello,
+  loadTlsForTests,
+  makeBareRepo,
+  startGitServer,
+  startRelay,
+  tempDir,
+  TEST_CA,
+  TEST_ORIGIN,
+  type TestGitServer,
+  type TestRelay,
+} from './helpers';
 
 interface RawConnection {
   /** Resolves with the first bytes the relay answered (the status line onwards). */
@@ -46,6 +61,36 @@ function rawConnection(port: number, extra = ''): RawConnection {
     socket.on('error', () => undefined);
   });
   return { answered, closed, socket };
+}
+
+interface RawClient {
+  readonly ws: WebSocket;
+  /** Every text message from the relay, as sent. */
+  readonly messages: string[];
+  /** Resolves once the relay answered the open (or right after sending it when `waitForOpen` is off). */
+  readonly opened: Promise<void>;
+  readonly closed: Promise<void>;
+}
+
+/** A WebSocket to the relay that sends `open` for git.test itself, so a test can send what a real client would not. */
+function rawClient(relayUrl: string, port: number, waitForOpen = true): RawClient {
+  const ws = new WebSocket(`${relayUrl}/v1`);
+  const messages: string[] = [];
+  let onOpen: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => (onOpen = resolve));
+  const closed = new Promise<void>((resolve) => ws.on('close', () => resolve()));
+  ws.on('error', () => undefined);
+  ws.on('message', (data: Buffer, isBinary: boolean) => {
+    if (isBinary) return;
+    const text = data.toString('utf8');
+    messages.push(text);
+    if ((JSON.parse(text) as { type: string }).type === 'open') onOpen();
+  });
+  ws.on('open', () => {
+    ws.send(JSON.stringify({ type: 'open', host: 'git.test', port, client: 'test' }));
+    if (!waitForOpen) onOpen();
+  });
+  return { ws, messages, opened, closed };
 }
 
 /** {@link rawConnection}, resolving with all the relay answered once it closed. */
@@ -101,12 +146,60 @@ describe('addresses (D-60: the relay connects only to public addresses)', () => 
     expect(clientKey('192.0.2.7')).toBe('192.0.2.7');
   });
 
-  it('has a second, coarser level per IPv6 /48 and none for IPv4', () => {
+  it('has a second, coarser level per IPv6 /48 and IPv4 /24', () => {
     expect(subnetKey('2001:db8:1:2::1')).toBe('2001:0db8:0001::/48');
     expect(subnetKey('2001:db8:1:ffff:1::9')).toBe(subnetKey('2001:db8:1:2::1'));
     expect(subnetKey('2001:db8:2:2::1')).not.toBe(subnetKey('2001:db8:1:2::1'));
-    expect(subnetKey('::ffff:192.0.2.7')).toBeUndefined();
-    expect(subnetKey('192.0.2.7')).toBeUndefined();
+    expect(subnetKey('192.0.2.7')).toBe('192.0.2.0/24');
+    expect(subnetKey('::ffff:192.0.2.200')).toBe('192.0.2.0/24');
+    expect(subnetKey('192.0.3.7')).not.toBe(subnetKey('192.0.2.7'));
+    expect(subnetKey('unknown')).toBeUndefined();
+  });
+
+  it('allows IPv6 only in global unicast (2000::/3)', () => {
+    expect(isPublicAddress('2606:4700::1')).toBe(true);
+    expect(isPublicAddress('4000::1')).toBe(false);
+    expect(isPublicAddress('1::1')).toBe(false);
+  });
+
+  it.each([
+    ['10.1.2.3', true],
+    ['192.168.1.1', true],
+    ['fd12:3456::1', true],
+    ['140.82.121.4', true],
+    ['127.0.0.1', false],
+    ['::1', false],
+    ['169.254.169.254', false],
+    ['fe80::1', false],
+    ['224.0.0.1', false],
+    ['0.0.0.0', false],
+    ['::ffff:10.0.0.1', false],
+    ['::ffff:0:7f00:1', false],
+    ['64:ff9b::7f00:1', false],
+    ['git.example.com', false],
+  ])('a private host may resolve to %s → %s (R4)', (address, expected) => {
+    expect(isPrivateHostAddress(address)).toBe(expected);
+  });
+
+  it('lets a private host resolve to loopback only when asked (a relay on the git server itself)', () => {
+    expect(isPrivateHostAddress('127.0.0.1', true)).toBe(true);
+    expect(isPrivateHostAddress('::1', true)).toBe(true);
+    expect(isPrivateHostAddress('169.254.169.254', true)).toBe(false);
+  });
+
+  it.each([
+    ['203.0.113.9', '203.0.113.9'],
+    [' 203.0.113.9 ', '203.0.113.9'],
+    ['203.0.113.9:4711', '203.0.113.9'],
+    ['2001:db8::1', '2001:db8::1'],
+    ['[2001:db8::1]:4711', '2001:db8::1'],
+    ['[2001:db8::1]', '2001:db8::1'],
+    ['', undefined],
+    ['unknown', undefined],
+    ['[203.0.113.9]:1', undefined],
+    ['999.0.0.1:80', undefined],
+  ])('reads the X-Forwarded-For entry %j as %s', (entry, expected) => {
+    expect(forwardedAddress(entry)).toBe(expected);
   });
 });
 
@@ -156,6 +249,13 @@ describe('proof of work (optional)', () => {
     expect(validProof('BBBBBBBBBBBBBBBBBBBBBB', proof, 10)).toBe(false);
   });
 
+  it('gives an unsolved challenge only as long as solving takes, with a margin (R5)', () => {
+    expect(proofTimeoutMs(8)).toBeLessThan(11_000);
+    expect(proofTimeoutMs(16)).toBeLessThan(21_000);
+    expect(proofTimeoutMs(18)).toBeLessThan(53_000);
+    expect(proofTimeoutMs(18)).toBeGreaterThan(8 * ((2 ** 18 / 50_000) * 1000));
+  });
+
   it('refuses a relay setting outside 0 to 18 bits', () => {
     expect(() => createRelay({ allowedHosts: [], allowedOrigins: [], proofOfWorkBits: 19 })).toThrow(RangeError);
   });
@@ -175,6 +275,12 @@ describe('relayOptionsFromEnv', () => {
     expect(more.proofOfWorkBits).toBe(16);
     expect(more.subnet?.perMinute).toBe(50);
     expect(more.maxRefusing).toBe(9);
+    expect(more.busyProofOfWorkBits).toBeUndefined();
+    expect(more.allowLoopback).toBe(false);
+    const busy = relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_BUSY_PROOF_OF_WORK_BITS: '0', RELAY_PRIVATE_LOOPBACK: '1' });
+    expect(busy.busyProofOfWorkBits).toBe(0);
+    expect(busy.allowLoopback).toBe(true);
+    expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_BUSY_PROOF_OF_WORK_BITS: '19' })).toThrow(/RELAY_BUSY_PROOF_OF_WORK_BITS/);
   });
 });
 
@@ -183,6 +289,7 @@ describe('relay and TLS client against a local git server', () => {
   let server: TestGitServer;
   let relay: TestRelay;
   let http: RelayHttp;
+  const FIXTURES = join(import.meta.dirname, 'fixtures', 'tls');
   const wsFactory = (url: string) => new WebSocket(url) as never;
 
   beforeAll(async () => {
@@ -297,6 +404,204 @@ describe('relay and TLS client against a local git server', () => {
       (e: unknown) => e,
     );
     expect((error as { details: { relayCode: string } }).details.relayCode).toBe('host-not-allowed');
+  });
+
+  it('refuses a TLS ClientHello for another site than the host opened (R1: no proxying behind a shared front end)', async () => {
+    const error = await connectTls({
+      host: 'valid.test',
+      port: server.port,
+      extraRootsPem: TEST_CA,
+      mozillaRoots: false,
+      // Opens git.test at the relay, then asks the same server for valid.test.
+      transport: (_host, port, client) => connectRelay({ relayUrl: relay.url, host: 'git.test', port, client, webSocket: wsFactory }),
+    }).catch((e: unknown) => e);
+    expect(isGitEditError(error)).toBe(true);
+    expect((error as { details: { relayCode?: string } }).details.relayCode).toBe('host-not-allowed');
+  });
+
+  it('refuses first bytes that are not a TLS ClientHello, and forwards one that names the host', async () => {
+    const first = async (bytes: Uint8Array): Promise<string[]> => {
+      const { ws, messages, opened, closed } = rawClient(relay.url, server.port);
+      await opened;
+      ws.send(bytes);
+      await Promise.race([closed, new Promise((r) => setTimeout(r, 500))]);
+      ws.terminate();
+      return messages;
+    };
+    expect(await first(new TextEncoder().encode('GET / HTTP/1.1\r\nHost: example.com\r\n\r\n'))).toContainEqual(
+      JSON.stringify({ type: 'error', code: 'host-not-allowed' }),
+    );
+    // The git server answers a ClientHello for git.test (here a fake one it cannot parse) with an alert: not refused.
+    expect(await first(clientHello({ names: ['git.test'] }))).not.toContainEqual(JSON.stringify({ type: 'error', code: 'host-not-allowed' }));
+  });
+
+  it('lets a real client through a HelloRetryRequest: its second ClientHello is checked and forwarded', async () => {
+    // A server that accepts only P-256: rustls offers an X25519 key share first, so the server asks again.
+    const p256 = createHttpsServer(
+      { cert: readFileSync(join(FIXTURES, 'valid.pem')), key: readFileSync(join(FIXTURES, 'valid.key')), ecdhCurve: 'P-256' },
+      (_req, res) => res.end('after a retry'),
+    );
+    await new Promise<void>((resolve) => p256.listen(0, '127.0.0.1', resolve));
+    const port = (p256.address() as { port: number }).port;
+    const retry = await startRelay(port);
+    try {
+      const stream = await connectTls({ host: 'valid.test', port, relayUrl: retry.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      // The key exchange the server asked for in its HelloRetryRequest.
+      expect(stream.info.keyExchange).toMatch(/secp256r1/i);
+      stream.close();
+      const client = createRelayHttp({ relayUrl: retry.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      const response = await client.fetch(`https://valid.test:${port}/`);
+      expect(await response.text()).toBe('after a retry');
+    } finally {
+      await retry.close();
+      p256.closeAllConnections();
+      await new Promise<void>((resolve) => p256.close(() => resolve()));
+    }
+  });
+
+  it('pushes request bodies larger than one WebSocket message (R8: a pack over 1 MiB failed)', async () => {
+    const body = 'x'.repeat(3 * 1024 * 1024 + 17);
+    const response = await http.fetch(url('valid.test', '/echo-json'), { method: 'POST', body });
+    expect(((await response.json()) as { body: string }).body.length).toBe(body.length);
+  });
+
+  it('ends a connection that acknowledges more than the relay sent', async () => {
+    const { ws, messages, opened, closed } = rawClient(relay.url, server.port);
+    await opened;
+    ws.send(JSON.stringify({ type: 'ack', bytes: 1 }));
+    await closed;
+    expect(messages.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'bad-request' }));
+  });
+
+  it('refuses a connection without a readable X-Forwarded-For entry behind a proxy (R6)', async () => {
+    const strict = await startRelay(server.port, { trustProxy: true });
+    try {
+      const open = (headers: Record<string, string>) =>
+        connectRelay({
+          relayUrl: strict.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, { headers }) as never,
+        }).then(
+          (t) => {
+            t.close();
+            return 'open';
+          },
+          (e: unknown) => (e as { details: { relayCode: string } }).details.relayCode,
+        );
+      expect(await open({})).toBe('bad-request');
+      expect(await open({ 'x-forwarded-for': 'garbage' })).toBe('bad-request');
+      expect(await open({ 'x-forwarded-for': '198.51.100.1, 203.0.113.9:4711' })).toBe('open');
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('asks every new connection for a proof of work while more than half of the connections are in use (R2)', async () => {
+    const strict = await startRelay(server.port, { maxConnections: 6, busyProofOfWorkBits: 6 });
+    const open = () => connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
+    const first = async (raw: RawClient): Promise<unknown> => {
+      await expect.poll(() => raw.messages.length).toBe(1);
+      return JSON.parse(raw.messages[0] ?? '{}');
+    };
+    const transports = [await open(), await open(), await open()];
+    const raws: RawClient[] = [];
+    try {
+      // Three others of six: half, not more. No proof of work.
+      raws.push(rawClient(strict.url, server.port, false));
+      expect(await first(raws[0] as RawClient)).toMatchObject({ type: 'open', ok: true });
+      // Four others: more than half.
+      raws.push(rawClient(strict.url, server.port, false));
+      expect(await first(raws[1] as RawClient)).toMatchObject({ type: 'challenge', bits: 6 });
+      raws[1]?.ws.terminate();
+      await expect.poll(() => strict.relay.connections()).toBe(4);
+      // The client solves it.
+      transports.push(await open());
+    } finally {
+      for (const raw of raws) raw.ws.terminate();
+      for (const t of transports) t.close();
+      await strict.close();
+    }
+  });
+
+  it('ends a connection whose client goes away while the git host is not reading (R3)', async () => {
+    // A "git host" that answers the ClientHello and then never reads, so the relay pauses the client's WebSocket.
+    const sockets: ReturnType<typeof connectTcp>[] = [];
+    const stuck = createTcpServer((socket) => {
+      sockets.push(socket);
+      socket.once('data', () => {
+        socket.pause();
+        socket.write(serverHello(false));
+      });
+    });
+    await new Promise<void>((resolve) => stuck.listen(0, '127.0.0.1', resolve));
+    const stuckPort = (stuck.address() as { port: number }).port;
+    const strict = await startRelay(stuckPort);
+    try {
+      const { ws, opened } = rawClient(strict.url, stuckPort);
+      await opened;
+      const answered = new Promise<void>((resolve) => ws.on('message', (_data: Buffer, isBinary: boolean) => isBinary && resolve()));
+      ws.send(clientHello({ names: ['git.test'] }));
+      // Like a TLS client, it waits for the server's answer before it sends more.
+      await answered;
+      const chunk = new Uint8Array(200 * 1024);
+      // Fill the host's socket and the kernel's buffers until the relay stops reading from the client.
+      for (let i = 0; i < 400 && ws.bufferedAmount < 8 * 1024 * 1024; i++) {
+        ws.send(chunk);
+        await new Promise((r) => setTimeout(r, 2));
+      }
+      // The relay stopped reading: the client's own buffer filled up.
+      expect(ws.bufferedAmount).toBeGreaterThanOrEqual(8 * 1024 * 1024);
+      expect(strict.relay.connections()).toBe(1);
+      ws.terminate();
+      // Noticed by the second ping after the client left (one a second); generous for a busy machine.
+      await expect.poll(() => strict.relay.connections(), { timeout: 10_000 }).toBe(0);
+    } finally {
+      await strict.close();
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => stuck.close(() => resolve()));
+    }
+  });
+
+  it('gives up a handshake the other end never answers', async () => {
+    let closed = false;
+    const silent: ByteTransport = { onData: undefined, onClose: undefined, send: () => Promise.resolve(), ack: () => undefined, close: () => (closed = true) };
+    const error = await connectTls({ host: 'valid.test', transport: () => Promise.resolve(silent), handshakeTimeoutMs: 100 }).catch((e: unknown) => e);
+    expect(isGitEditError(error, 'NETWORK')).toBe(true);
+    expect((error as { details: { reason: string } }).details.reason).toBe('timeout');
+    expect(closed).toBe(true);
+  });
+
+  it('gives up a relay that accepts the WebSocket and never answers the open', async () => {
+    const mute = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    try {
+      await new Promise<void>((resolve) => mute.once('listening', () => resolve()));
+      const port = (mute.address() as { port: number }).port;
+      const error = await connectTls({ host: 'valid.test', relayUrl: `ws://127.0.0.1:${port}`, webSocket: wsFactory, handshakeTimeoutMs: 200 }).catch(
+        (e: unknown) => e,
+      );
+      expect((error as { details: { reason: string } }).details.reason).toBe('timeout');
+    } finally {
+      for (const client of mute.clients) client.terminate();
+      await new Promise<void>((resolve) => mute.close(() => resolve()));
+    }
+  });
+
+  it('cancels a pending read when the connection is closed here, and allows one read at a time', async () => {
+    const stream = await connectTls({
+      host: 'valid.test',
+      port: server.port,
+      relayUrl: relay.url,
+      webSocket: wsFactory,
+      extraRootsPem: TEST_CA,
+      mozillaRoots: false,
+    });
+    const pending = stream.read();
+    await expect(stream.read()).rejects.toMatchObject({ code: 'INTERNAL' });
+    stream.close();
+    await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' });
+    await expect(stream.read()).rejects.toMatchObject({ code: 'CANCELLED' });
   });
 
   it('refuses ports that are not allowed', async () => {
