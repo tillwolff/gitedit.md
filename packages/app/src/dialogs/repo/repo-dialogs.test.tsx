@@ -432,6 +432,11 @@ describe('AboutDialog (credits)', () => {
     expect(dialog.textContent).not.toContain('resources/licenses');
     await user.click(within(license).getByRole('link', { name: 'Source code' }));
     expect(open).toHaveBeenLastCalledWith(`https://github.com/tillwolff/gitedit.md/tree/${commit}`);
+    // The licence texts of what it includes, served by the web app itself (F58).
+    const notices = within(dialog).getByRole('link', { name: 'third-party notices' });
+    expect(notices.getAttribute('href')).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
+    expect(notices.getAttribute('target')).toBe('_blank');
+    expect(notices.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('on the web, names the in-browser git and never asks to install git', async () => {

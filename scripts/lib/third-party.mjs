@@ -1,4 +1,4 @@
-// The third-party packages inside the desktop app's bundles and their licence texts, for
+// The third-party packages inside the desktop and web apps' bundles and their licence texts, for
 // dist/licenses/THIRD-PARTY-NOTICES.txt (`scripts/build.mjs`). MIT, BSD, ISC and Apache-2.0 ask for their notice in every
 // copy, OFL-1.1 for the licence with the fonts; minified bundles drop most of the headers, so the build collects them:
 // every module of every bundle (the Vite results' `moduleIds`, and the `sources` of every source map, which also covers

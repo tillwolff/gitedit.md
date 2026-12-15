@@ -127,3 +127,13 @@ test('the manifest names the app and its icons', async ({ request }) => {
   expect(manifest.start_url).toBe('/');
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
 });
+
+test('serves the licence texts of what the app includes, as About links them (F58)', async ({ request }) => {
+  const notices = await request.get('/licenses/THIRD-PARTY-NOTICES.txt');
+  expect(notices.ok()).toBe(true);
+  expect(notices.headers()['content-type']).toMatch(/^text\/plain/);
+  const text = await notices.text();
+  // A package of the page, one only a worker bundles, and a Rust crate inside the TLS client.
+  for (const name of ['react', 'isomorphic-git', 'rustls']) expect(text, `${name} is in the notices`).toMatch(new RegExp(`^${name} \\d`, 'm'));
+  expect(await (await request.get('/licenses/LICENSE.txt')).text()).toContain('GNU AFFERO GENERAL PUBLIC LICENSE');
+});

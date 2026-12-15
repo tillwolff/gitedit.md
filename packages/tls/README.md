@@ -12,6 +12,7 @@ compiled to WebAssembly, so the relay sees ciphertext: it can read neither docum
 | --- | --- |
 | `rust/` | The TLS client crate: rustls 0.23 with ring and webpki-roots (Mozilla's list), a synchronous `TlsClient` state machine (`push_ciphertext`, `take_plaintext`, `write_plaintext`, `take_ciphertext`), time from `Date.now()`, randomness from `crypto.getRandomValues()` |
 | `wasm/` | The committed build (wasm-bindgen, `--target web`): `gitedit_tls_bg.wasm` (697 KB, 292 KB gzipped) and its glue |
+| `wasm/THIRD-PARTY-NOTICES.txt` | The licence texts of the Rust crates inside the build (`scripts/crate-notices.mjs`, written with it); the web app serves them with its own notices |
 | `scripts/build-wasm.mjs` | `pnpm --filter @gitedit/tls build:wasm` rebuilds `wasm/`; `check:wasm` rebuilds into a temporary folder and fails when the committed files differ |
 | `src/wasm.ts` | `loadTls(source)`: loads the WebAssembly module once (a URL in the browser, bytes in Node) |
 | `src/relay-protocol.ts` | The relay's wire protocol v1 (also imported by the relay as `@gitedit/tls/protocol`), with the optional proof of work (`solveChallenge()`, WebCrypto SHA-256) |

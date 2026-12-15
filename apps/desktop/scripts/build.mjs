@@ -19,7 +19,7 @@ const { nodeBundleConfig } = await import('../vite.node.config.ts');
 const { sandboxViteConfig } = await import('@gitedit/render/vite.sandbox.config');
 const { viewerViteConfig } = await import('@gitedit/preview/vite.viewer.config');
 const { unshippedImports } = await import('./bundle-imports.mjs');
-const { moduleIdsOf, mitNotice, sourceMapSources, thirdPartyNotices } = await import('./third-party.mjs');
+const { moduleIdsOf, mitNotice, sourceMapSources, thirdPartyNotices } = await import('../../../scripts/lib/third-party.mjs');
 
 // Every Vite build result, for the third-party notices (THIRD-PARTY-NOTICES.txt below).
 const results = [];
