@@ -67,7 +67,8 @@ function startApp(): void {
     history.replaceState(history.state, '', `${location.pathname}${location.search}${landing}`);
   }
 
-  // How full the browser's storage is (not in the demo, which stores nothing): the start page and pages warn.
+  // How full the browser's storage is (not in the demo, which stores nothing): the start page and pages warn. Measured
+  // once the window turns out to have file storage (`start` below).
   const storage = route.kind === 'demo' ? null : watchStorage(pageStorageEnv());
   // Folders of the computer: Chromium's File System Access API (the local folder mode, experimental).
   const web = createWebShell(route.kind === 'demo', pageShellEnv(), {
@@ -92,8 +93,10 @@ function startApp(): void {
 
   // Private windows of Safari and Firefox give a site no file storage at all: say so instead of a start page that fails.
   void hasFileStorage().then((ok) => {
-    if (ok) startRealApp(web, storage);
-    else {
+    if (ok) {
+      storage?.start();
+      startRealApp(web, storage);
+    } else {
       diag['support'] = 'no-storage';
       root.render(
         <StrictMode>

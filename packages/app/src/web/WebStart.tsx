@@ -92,7 +92,17 @@ export function WebStart() {
             </h1>
             <p className="ge-start__lead">Edit Markdown like a wiki, right in your browser. Every page stays a plain file in your repository.</p>
             <div className="ge-start__actions ge-web-start__actions">
-              <Button variant="primary" size={48} icon="download" iconSize={18} trailing="HTTPS URL" onPress={() => showDialog('open-repository')}>
+              <Button
+                variant="primary"
+                size={48}
+                icon="download"
+                iconSize={18}
+                trailing="HTTPS URL"
+                onPress={() => {
+                  setDownloadUrl('');
+                  showDialog('open-repository');
+                }}
+              >
                 Open repository…
               </Button>
               <Button

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Observable } from '@gitedit/platform';
 import { Banner, Button, Callout } from '@gitedit/ui';
 import { useObservable, useServices } from '../services/context';
 import type { AppServices, WebStorageView, WebShellService } from '../services/types';
@@ -21,7 +22,8 @@ export function storageUsedLabel(view: WebStorageView): string | null {
   return view.usage !== null && view.quota !== null ? `${storageSizeLabel(view.usage)} of ${storageSizeLabel(view.quota)} used` : null;
 }
 
-const NEARLY_FULL_TEXT = 'When it is full, edits can’t be saved and the browser may clear this site’s data. Push your work and free up space on this computer.';
+const NEARLY_FULL_TEXT =
+  'When it is full, edits can’t be saved, and if this computer runs out of space the browser may clear this site’s data. Push your work and free up space on this computer.';
 
 /** "Later" on pages: hidden for the rest of the visit (per window's services). */
 const hiddenFor = new WeakMap<AppServices, { hidden: boolean; readonly listeners: Set<() => void> }>();
@@ -37,9 +39,9 @@ function hideForThisVisit(services: AppServices): void {
 }
 
 /** The storage view of the web shell, `null` outside the web app or before it is measured. */
+const NO_STORAGE: Observable<WebStorageView | null> = { get: () => null, subscribe: () => () => {} };
 function useStorage(web: WebShellService | undefined): WebStorageView | null {
-  const none = { get: () => null, subscribe: () => () => {} };
-  return useObservable(web?.storage ?? none);
+  return useObservable(web?.storage ?? NO_STORAGE);
 }
 
 /** On pages (above the editor, with the "Only in this browser" banner): the storage is nearly full. */

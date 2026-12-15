@@ -335,7 +335,8 @@ export interface WebShellService {
   readonly sourceCommit?: string;
   /**
    * The browser's storage for this site (NFR-05, F58): `null` until measured. Pages and the start page warn when it is
-   * nearly full (edits and downloads then fail, and the browser may clear the site's data); the start page says when
+   * nearly full (at the quota edits and downloads fail; a disk that runs full may make the browser clear the site's
+   * data); the start page says when
    * the browser clears the data of a site not visited for some days (Safari). Absent: never shown (the demo).
    */
   readonly storage?: Observable<WebStorageView | null>;
@@ -346,7 +347,7 @@ export interface WebStorageView {
   /** Bytes this site uses and may use (`navigator.storage.estimate()`), `null` where the browser does not say. */
   readonly usage: number | null;
   readonly quota: number | null;
-  /** Little room left: under 500 MB, or 90% of the quota used (`apps/web` `storageView`). */
+  /** Little room left: 90% of the quota used, or under 500 MB left of a quota of 2 GB or more (`apps/web` `storageView`). */
   readonly nearlyFull: boolean;
   /** The browser clears the site's data after this many days without a visit (Safari outside a web app: 7), else `null`. */
   readonly clearsAfterIdleDays: number | null;

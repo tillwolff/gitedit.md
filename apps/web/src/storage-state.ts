@@ -9,15 +9,19 @@ import { browserName } from './support';
  * on pages (`WebShellService.storage`).
  *
  * Browsers give a site a share of the disk (Chromium and Safari about 60%, Firefox 10% or up to 10 GiB until storage is
- * persistent), so the quota also shrinks when the disk fills up. When it is reached, writes fail (an edit is not saved,
- * a download stops) and the browser may clear the site's data, unpushed commits with it.
+ * persistent), so the quota also shrinks when the disk fills up. At the quota writes fail (an edit is not saved, a
+ * download stops); when the disk runs short, browsers clear sites whose storage is not persistent, unpushed commits
+ * with it.
  */
 
-/** Under this much room left the storage counts as nearly full, whatever the quota. */
+/** Under this much room left a quota of 2 GB or more counts as nearly full (any quota from 90% used). */
 export const LOW_BYTES = 500 * 1024 * 1024;
 /** From this share of the quota in use the storage counts as nearly full. */
 export const NEARLY_FULL_SHARE = 0.9;
-/** Safari clears the data of a site not visited for 7 days, unless it runs as a web app (Add to Dock, Home Screen). */
+/**
+ * Safari clears the data of a site after 7 days of Safari use without a visit to it (not calendar days), unless it runs
+ * as a web app (Add to Dock, Home Screen).
+ */
 export const SAFARI_IDLE_DAYS = 7;
 
 /** The {@link WebStorageView} of an estimate. */
@@ -27,7 +31,8 @@ export function storageView(
 ): WebStorageView {
   const usage = typeof estimate?.usage === 'number' ? estimate.usage : null;
   const quota = typeof estimate?.quota === 'number' && estimate.quota > 0 ? estimate.quota : null;
-  const nearlyFull = usage !== null && quota !== null && (quota - usage < LOW_BYTES || usage >= quota * NEARLY_FULL_SHARE);
+  // The 500 MB floor applies from a 2 GB quota on: a small quota (a private window's) is not nearly full from its first byte.
+  const nearlyFull = usage !== null && quota !== null && (usage >= quota * NEARLY_FULL_SHARE || (quota >= 4 * LOW_BYTES && quota - usage < LOW_BYTES));
   const clearsAfterIdleDays = browserName(env.userAgent) === 'Safari' && !env.standalone ? SAFARI_IDLE_DAYS : null;
   return { usage, quota, nearlyFull, clearsAfterIdleDays };
 }
@@ -49,14 +54,17 @@ export interface StorageWatchEnv {
 export const MEASURE_EVERY_MS = 60_000;
 
 /**
- * Measures now, every {@link MEASURE_EVERY_MS} while the tab is visible, when it becomes visible, and on `refresh()`
- * (a repository opened, a download finished). A failed estimate keeps the last view.
+ * From `start()` on: measures then, every {@link MEASURE_EVERY_MS} while the tab is visible, when it becomes visible,
+ * and on `refresh()` (a repository opened). Nothing before `start()` (a window without file storage never starts it).
+ * A failed estimate keeps the last view.
  */
-export function watchStorage(env: StorageWatchEnv): { readonly view: Observable<WebStorageView | null>; refresh(): void } {
+export function watchStorage(env: StorageWatchEnv): { readonly view: Observable<WebStorageView | null>; start(): void; refresh(): void } {
   const view = new ValueStore<WebStorageView | null>(null, sameView);
+  let started = false;
   let measuring = false;
   let again = false;
   const refresh = () => {
+    if (!started) return;
     if (measuring) {
       again = true;
       return;
@@ -76,12 +84,16 @@ export function watchStorage(env: StorageWatchEnv): { readonly view: Observable<
       measuring = false;
     })();
   };
-  refresh();
-  env.setInterval(() => {
-    if (env.visible()) refresh();
-  }, MEASURE_EVERY_MS);
-  env.onVisible(refresh);
-  return { view, refresh };
+  const start = () => {
+    if (started) return;
+    started = true;
+    refresh();
+    env.setInterval(() => {
+      if (env.visible()) refresh();
+    }, MEASURE_EVERY_MS);
+    env.onVisible(refresh);
+  };
+  return { view, start, refresh };
 }
 
 function sameView(a: WebStorageView | null, b: WebStorageView | null): boolean {

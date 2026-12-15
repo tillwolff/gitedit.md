@@ -34,8 +34,8 @@ the shared app's real services.
   branch has commits no remote has (the repo worker counts them, `gitUnpushed`), with Sync now or Publish, Download a
   copy (`repoExportZip`: the repository with its `.git` as a zip, `fflate`; git and the desktop app open it as it is) and
   Later (hidden until there are more commits). The page measures the storage (`src/storage-state.ts`:
-  `navigator.storage.estimate()` at start, every minute while visible and when a repository opens) and warns when it is
-  nearly full (under 500 MB left or 90% of the quota used): "Browser storage nearly full." on pages and on the start
+  `navigator.storage.estimate()` once it has file storage, every minute while visible and when a repository opens) and warns when it is
+  nearly full (90% of the quota used, or under 500 MB left of 2 GB or more): "Browser storage nearly full." on pages and on the start
   page (`WebShellService.storage`). In Safari outside a web app the start page says that it clears the site after 7
   days without a visit (afterwards nothing is left to explain it), and a repository in the list whose files the browser
   deleted says "No longer in this browser" with Download again. A window that gives the site no file storage at all

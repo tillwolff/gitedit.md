@@ -192,6 +192,22 @@ describe('the start page (WebStart board)', () => {
     expect(screen.queryByText('No longer in this browser')).toBeNull();
   });
 
+  it('says a local folder it cannot reach is not found, not deleted by the browser (F59)', async () => {
+    services = createMockServices({ latencyMs: 0, web: webShell() });
+    const rows = services.repositories.recent.get().map((r, i) => (i === 0 ? { ...r, absPath: '/local/k3j9' } : r));
+    vi.spyOn(services.repositories.recent, 'get').mockReturnValue(rows);
+    vi.spyOn(services.repositories, 'openRecent').mockRejectedValue(new GitEditError('NOT_FOUND', 'The folder is gone.'));
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^acme\/platform/ }));
+    expect(await screen.findByText('Folder not found')).toBeTruthy();
+    expect(screen.queryByText('No longer in this browser')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download again' })).toBeNull();
+  });
+
   it('opens Open repository from its address (the gallery links to it)', async () => {
     location.hash = '#/welcome?dialog=open-repository';
     mount(<WebStart />);
@@ -239,7 +255,9 @@ describe('the storage banner on pages (NFR-05)', () => {
     const banner = screen.getByRole('status');
     expect(banner.textContent).toContain('Browser storage nearly full.');
     expect(banner.textContent).toContain('950 MB of 1.0 GB used.');
-    expect(banner.textContent).toContain('When it is full, edits can’t be saved and the browser may clear this site’s data.');
+    expect(banner.textContent).toContain(
+      'When it is full, edits can’t be saved, and if this computer runs out of space the browser may clear this site’s data.',
+    );
     await userEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByRole('status')).toBeNull();
   });

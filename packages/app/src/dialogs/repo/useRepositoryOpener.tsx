@@ -4,7 +4,7 @@ import { useServices } from '../../services/context';
 import type { OpenResult, RecentRepository } from '../../services/types';
 import { navigate } from '../../router';
 import { InitRepositoryDialog } from './InitRepositoryDialog';
-import { webRepoUrl } from '../../web/repoFolders';
+import { webRepoHost, webRepoUrl } from '../../web/repoFolders';
 import { noticeFromError, type RepoNoticeAction, type RepoNoticeState } from './RepoNotice';
 
 export interface RepositoryOpener {
@@ -122,7 +122,11 @@ export function useRepositoryOpener(
     run(
       () => services.repositories.openRecent(repo.id),
       (err) => (isGitEditError(err, 'NOT_FOUND') ? [removeFromList(repo)] : []),
-      (err) => (isGitEditError(err, 'NOT_FOUND') && services.app.web ? deletedByBrowser(repo, o.onDownloadAgain, removeFromList(repo)) : null),
+      // Only the web app's own folders (`/repos/…`): a local folder (F59) is still on the disk when the browser loses access.
+      (err) =>
+        isGitEditError(err, 'NOT_FOUND') && services.app.web && webRepoHost(repo.absPath) !== null
+          ? deletedByBrowser(repo, o.onDownloadAgain, removeFromList(repo))
+          : null,
     );
 
   const dialogs = initFor ? (
