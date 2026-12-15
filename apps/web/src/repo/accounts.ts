@@ -102,6 +102,11 @@ const GITHUB = 'github';
 const OTHER_HOSTS = ['gitlab', 'bitbucket', 'azure', 'codeberg'] as const satisfies readonly TokenHostId[];
 const secretName = (id: TokenHostId) => `account:${id}`;
 export const REFRESH_LOCK = 'gitedit:github-refresh';
+/**
+ * Web Lock around every write of the stored sign-ins and around "every sign-in gone, so remove the database": a tab
+ * signing in must not write into a database another tab is removing (T2). Taken after REFRESH_LOCK, never before.
+ */
+export const SECRETS_LOCK = 'gitedit:secrets';
 
 type Method = 'device' | 'pat';
 
@@ -254,9 +259,28 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     return run;
   }
 
+  /** Runs `fn` holding SECRETS_LOCK in every tab (or unguarded without Web Locks). */
+  const withSecretsLock = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (!locks) return fn();
+    let result!: T;
+    await locks.request(SECRETS_LOCK, { mode: 'exclusive' }, async () => {
+      result = await fn();
+    });
+    return result;
+  };
+
+  /** The last sign-in gone: the database goes too, key included, so the browser can drop its files (T2). */
+  const wipeIfEmpty = (): Promise<void> =>
+    serial(() =>
+      withSecretsLock(async () => {
+        if (github !== null || hosts.size > 0 || pending) return;
+        const stored = await Promise.all([readGitHub(), ...OTHER_HOSTS.map((h) => readHost(h))]);
+        if (stored.every((a) => a === null)) await o.secrets.wipe();
+      }),
+    ).catch((err: unknown) => o.log?.('the sign-in storage could not be removed', err));
+
   async function commitGitHub(next: GitHubAccount | null, opts: { tell?: boolean } = {}): Promise<AccountStatus> {
-    if (next) await o.secrets.set(secretName('github'), githubRecord(next));
-    else await o.secrets.delete(secretName('github'));
+    await withSecretsLock(() => (next ? o.secrets.set(secretName('github'), githubRecord(next)) : o.secrets.delete(secretName('github'))));
     github = next;
     retryMs = RETRY_MS;
     schedule();
@@ -265,8 +289,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   }
 
   async function commitHost(id: TokenHostId, next: HostAccount | null): Promise<AccountStatus> {
-    if (next) await o.secrets.set(secretName(id), JSON.stringify(next));
-    else await o.secrets.delete(secretName(id));
+    await withSecretsLock(() => (next ? o.secrets.set(secretName(id), JSON.stringify(next)) : o.secrets.delete(secretName(id))));
     if (next) hosts.set(id, next);
     else hosts.delete(id);
     tellTabs();
@@ -278,18 +301,29 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   const load = (): Promise<void> => {
     // A first read that failed (storage trouble) is tried again on the next call.
     // In the queue of changes, so a retried read never lands between a sign-in's write and its report.
-    loaded ??= serial(() => reload()).then((ok) => {
+    loaded ??= serial(() => reload()).then(async (ok) => {
       if (!ok) loaded = null;
+      else if (ended) {
+        ended = false;
+        await wipeIfEmpty();
+      }
     });
     return loaded;
   };
   /** Asked once: a sign-in the user chose not to keep ends with the browser session. */
   let sessionChecked = false;
+  /** Whether endSessionSignIn removed a sign-in, so that the start checks for an empty database afterwards. */
+  let ended = false;
   async function endSessionSignIn(): Promise<void> {
     if (sessionChecked || !o.newBrowserSession) return;
     if (await o.newBrowserSession()) {
       const stored = await readGitHub();
-      if (stored?.method === 'device' && !stored.stay) await o.secrets.delete(secretName('github'));
+      if (stored?.method === 'device' && !stored.stay) {
+        await withSecretsLock(() => o.secrets.delete(secretName('github')));
+        // Other open tabs (of an earlier session restored by the browser) drop it too; the database may now be empty.
+        tellTabs();
+        ended = true;
+      }
     }
     sessionChecked = true;
   }
@@ -524,12 +558,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
         // Under the renewal lock: a renewal running in another tab must not write the sign-in back afterwards (T3).
         await withRefreshLock(() => serial(() => commitGitHub(null)));
       }
-      // The last sign-in gone: the database goes too, key included, so the browser can drop its files (T2).
-      await serial(async () => {
-        if (github !== null || hosts.size > 0 || pending) return;
-        const others = await Promise.all([readGitHub(), ...OTHER_HOSTS.map((h) => readHost(h))]);
-        if (others.every((a) => a === null)) await o.secrets.wipe();
-      }).catch((err: unknown) => o.log?.('the sign-in storage could not be removed', err));
+      await wipeIfEmpty();
     },
     async setStaySignedIn(on) {
       await load();

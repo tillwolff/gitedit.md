@@ -84,19 +84,18 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
 
   /** The open database; opened again after a wipe (here or in another tab) or when the browser closed it. */
   let opened: Promise<IDBDatabase> | null = null;
-  /** The key, read (or made) once per opened database. */
-  let key: Promise<CryptoKey> | null = null;
+  /** The key of each opened database, read (or made) once: a key never outlives its database (a wipe). */
+  const keys = new WeakMap<IDBDatabase, Promise<CryptoKey>>();
   let current: IDBDatabase | null = null;
   const forget = (db: IDBDatabase) => {
     db.close();
     if (current === db) {
       current = null;
       opened = null;
-      key = null;
     }
   };
   const database = (): Promise<IDBDatabase> => {
-    opened ??= (async () => {
+    const attempt: Promise<IDBDatabase> = (opened ??= (async () => {
       const open = factory.open(dbName, VERSION);
       open.onupgradeneeded = () => {
         const db = open.result;
@@ -110,10 +109,10 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
       db.onclose = () => forget(db);
       return db;
     })().catch((e: unknown) => {
-      opened = null;
+      if (opened === attempt) opened = null;
       throw storeError(e, 'open the sign-in storage');
-    });
-    return opened;
+    }));
+    return attempt;
   };
   await database();
 
@@ -121,9 +120,10 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
    * The key: the stored one, else a new one stored in the same transaction that looked (a key made by another tab at
    * the same moment wins, since `add` fails when one is there and the stored one is read again).
    */
-  const getKey = (): Promise<CryptoKey> => {
-    key ??= (async () => {
-      const db = await database();
+  const keyOf = (db: IDBDatabase): Promise<CryptoKey> => {
+    const known = keys.get(db);
+    if (known) return known;
+    const made = (async () => {
       const read = async () => {
         const tx = db.transaction(KEYS, 'readonly');
         const k = await request(tx.objectStore(KEYS).get(KEY_ID) as IDBRequest<CryptoKey | undefined>);
@@ -144,10 +144,11 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
         throw new GitEditError('IO_ERROR', 'Could not create the key that protects your sign-in.', { retryable: true });
       }
     })().catch((e: unknown) => {
-      key = null;
+      if (keys.get(db) === made) keys.delete(db);
       throw storeError(e, 'read the key that protects your sign-in');
     });
-    return key;
+    keys.set(db, made);
+    return made;
   };
 
   const ad = (name: string) => new TextEncoder().encode(`gitedit-secret:${name}`);
@@ -166,8 +167,9 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
   return {
     async get(name) {
       let record: SecretRecord | undefined;
+      let db: IDBDatabase;
       try {
-        const db = await database();
+        db = await database();
         const tx = db.transaction(SECRETS, 'readonly');
         record = (await request(tx.objectStore(SECRETS).get(name))) as SecretRecord | undefined;
         await done(tx);
@@ -175,28 +177,43 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
         throw storeError(e, 'read a sign-in');
       }
       if (!record || record.v !== 1 || !(record.iv instanceof Uint8Array)) return null;
-      const k = await getKey();
+      // The key of the database the record came from.
+      const k = await keyOf(db);
       try {
         const plain = await subtle.decrypt({ name: 'AES-GCM', iv: record.iv as Uint8Array<ArrayBuffer>, additionalData: ad(name) }, k, record.data);
         return new TextDecoder().decode(plain);
       } catch {
-        // Made with a key that is gone, or changed: of no use, so it goes.
-        await remove(name).catch(() => {});
+        // Made with a key that is gone, or changed: of no use, so it goes (unless the database changed meanwhile).
+        if (current === db) await remove(name).catch(() => {});
         return null;
       }
     },
     async set(name, value) {
-      const k = await getKey();
-      const iv = webCrypto.getRandomValues(new Uint8Array(12));
-      const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad(name) }, k, new TextEncoder().encode(value));
-      const record: SecretRecord = { v: 1, iv, data };
-      try {
-        const db = await database();
-        const tx = db.transaction(SECRETS, 'readwrite');
-        tx.objectStore(SECRETS).put(record, name);
-        await done(tx);
-      } catch (e) {
-        throw storeError(e, 'keep a sign-in');
+      // Encrypted with the key of the database it is written to. A wipe (here or in another tab) in between closes that
+      // database: the write is made again in the new one, never left as a record that no key opens.
+      for (let attempt = 0; ; attempt++) {
+        let db: IDBDatabase;
+        try {
+          db = await database();
+        } catch (e) {
+          throw storeError(e, 'keep a sign-in');
+        }
+        const k = await keyOf(db);
+        const iv = webCrypto.getRandomValues(new Uint8Array(12));
+        const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad(name) }, k, new TextEncoder().encode(value));
+        const record: SecretRecord = { v: 1, iv, data };
+        if (current !== db) {
+          if (attempt < 2) continue;
+          throw new GitEditError('IO_ERROR', 'The sign-in storage was removed while a sign-in was kept.', { retryable: true });
+        }
+        try {
+          const tx = db.transaction(SECRETS, 'readwrite');
+          tx.objectStore(SECRETS).put(record, name);
+          await done(tx);
+          return;
+        } catch (e) {
+          throw storeError(e, 'keep a sign-in');
+        }
       }
     },
     delete: remove,

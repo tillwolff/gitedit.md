@@ -9,7 +9,7 @@ import { GitEditError, type AccountStatus } from '@gitedit/platform';
 import { defaultSleep, gitHubAppConfig, type GitHubFetch } from '@gitedit/git/hosts';
 import { openSecretStore, openTabChannel, type BroadcastChannelLike, type SecretStore } from '@gitedit/platform-web';
 import { memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
-import { createWebAccounts, REFRESH_LOCK, type WebAccounts } from '../src/repo/accounts';
+import { createWebAccounts, REFRESH_LOCK, SECRETS_LOCK, type WebAccounts } from '../src/repo/accounts';
 
 const HOUR = 3_600_000;
 const APP = gitHubAppConfig('Iv23liTEST', 'gitedit-md');
@@ -459,5 +459,40 @@ describe('the end of a sign-in (F58 security review)', () => {
     release();
     await out;
     expect(await w.stored()).toBeNull();
+  });
+
+  it('a sign-in that ended with the browser session tells the open tabs and removes the emptied storage (T1, T2)', async () => {
+    const w = world();
+    const t = await w.tab();
+    await t.api.signIn('github', { method: 'device' });
+    // A tab of the earlier session that the browser restored, still running.
+    const restored = await w.tab();
+    expect(await restored.api.status('github')).toMatchObject({ state: 'signed-in' });
+    const fresh = await w.tab({ newSession: true });
+    expect(await fresh.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    await until(() => restored.changes.at(-1)?.state === 'signed-out');
+    expect(await w.databases()).not.toContain('gitedit-secrets');
+  });
+
+  it('writes a sign-in only while no tab removes the storage (T2)', async () => {
+    const w = world();
+    const t = await w.tab();
+    await t.api.status('github');
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let taken!: () => void;
+    const lockTaken = new Promise<void>((r) => (taken = r));
+    void w.locks.request(SECRETS_LOCK, { mode: 'exclusive' }, async () => {
+      taken();
+      await held;
+    });
+    await lockTaken;
+    let done = false;
+    const signIn = t.api.signIn('gitlab', { method: 'pat', token: 'glpat-good' }).then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    release();
+    await signIn;
+    expect(await (await w.tab()).api.status('gitlab')).toMatchObject({ state: 'signed-in' });
   });
 });

@@ -94,7 +94,7 @@ function startApp(): void {
   }
 
   // Whether this tab continues the browser session (a reload): a GitHub sign-in without "Stay signed in" ends with it.
-  const repo = startRepoWorker({ continuing: continuesBrowserSession(tabStorage()) });
+  const repo = startRepoWorker({ continuing: continuesBrowserSession({ storage: tabStorage(), doc: document, secure: location.protocol === 'https:' }) });
   const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
   diag['services'] = 'real';
   repo
