@@ -61,7 +61,7 @@
         <p class="eyebrow">Legal</p>
         <h1 id="privacy-title">Privacy policy</h1>
         <p class="lead">What happens to your data when you visit this website or use the GitEdit.md app.</p>
-        <p class="legal__updated">Last updated on 14 December 2026.</p>
+        <p class="legal__updated">Last updated on 15 December 2026.</p>
       </section>
 
       <div class="legal container">
@@ -81,6 +81,10 @@
             <li>
               The app has no account, no telemetry and no crash reports, and its update checks carry no ID of your installation. Your documents stay on your
               computer and with the services you choose.
+            </li>
+            <li>
+              The web app keeps your repositories and your sign-in in your browser. Its relay passes on only encrypted data that it cannot read, and keeps no
+              record of which git host you use (see The web app).
             </li>
           </ul>
         </section>
@@ -219,6 +223,59 @@
             Store deletes what it stored; after uninstalling the app installed from this website, you can delete its folder @gitedit\desktop in %APPDATA% and
             %LOCALAPPDATA% yourself.
           </p>
+        </section>
+
+        <section class="legal__section" id="web-app" aria-labelledby="web-app-title">
+          <h2 id="web-app-title">The web app</h2>
+          <p>
+            GitEdit.md also runs in your browser. Like the desktop app, it has no account and sends no telemetry, usage statistics or crash reports, and none of
+            your documents or settings reach GitEdit.md. The web app and its relay run at Railway in its European data centre in Amsterdam (see Hosting), not
+            through Cloudflare.
+          </p>
+          <h3>Opening the web app</h3>
+          <p>
+            Loading the web app is a visit like any other: the server records the same access log as for this website (IP address, time, file requested, status,
+            size, referrer and user agent), for the same purpose, on the same legal basis and with the same deletion and transfer safeguards. Once loaded, the
+            app’s files are kept by your browser so that it also starts offline; this cache holds no data of yours.
+          </p>
+          <h3>The relay</h3>
+          <p>
+            Browsers cannot connect to git hosts such as GitHub or GitLab themselves, so the web app reaches them through GitEdit.md’s relay. The web app
+            encrypts every connection to the git host in your browser, with the git host’s own HTTPS encryption, before it reaches the relay. The relay passes
+            the encrypted data on without being able to read it: your documents, your sign-in and what you push or pull stay unreadable to it and to GitEdit.md.
+          </p>
+          <p>
+            For each connection, the relay sees your IP address and which git host the app connects to, only while the connection is open, to make it and to
+            limit how many connections one address may open (protection against abuse). The relay program writes no log and stores nothing; its counters of
+            connections per address exist only in its memory, and an address’s counter is dropped once its connections have ended and an hour has passed.
+            Railway’s network records each connection to the relay in its request log like a visit to this website (IP address, time, the relay’s address,
+            status and user agent), but not the git host, which travels inside the connection. These logs are deleted like the website’s. The legal basis is
+            Article 6(1)(b) GDPR, as the relay is needed to provide the web app you use, and Article 6(1)(f) GDPR for the protection against abuse.
+          </p>
+          <p>
+            Pull requests and the list of your repositories come from GitHub’s API (api.github.com), which your browser asks directly. Signing in to GitHub
+            works as in the desktop app (see Services you connect): you enter a code on github.com, and the sign-in comes back through the relay, encrypted, to
+            your browser. GitHub receives your IP address and the requests, under its own privacy policy.
+          </p>
+          <h3>Images and links in your pages</h3>
+          <p>
+            Images stored on other websites are handled as in the desktop app (see Images and links in your pages): with “Click to load”, each image waits until
+            you click it. The web app never loads images from its own address that a document points to.
+          </p>
+          <h3>What the web app keeps in your browser</h3>
+          <p>
+            The repositories you open, your unsaved changes, your settings and the list of recent repositories are stored in your browser’s storage for this
+            website. Your sign-in is stored there encrypted, with a key your browser keeps and does not let even the web app read out. None of this is sent to
+            GitEdit.md. Without “Stay signed in on this browser”, the sign-in ends after 8 hours or when you close the browser; to notice that the browser was
+            closed, the web app sets one cookie, gitedit-session, which holds only the value 1, is not used by the server and ends with the browser session. It
+            is strictly necessary for the sign-in you chose, so it needs no consent (§ 165(3) TKG 2021).
+          </p>
+          <p>
+            You can sign out in the sign-in dialog, remove a repository with its unsaved changes and settings from this browser on the start page, or delete
+            everything the web app stored by clearing this website’s data in your browser’s settings.
+          </p>
+          <h3>AI</h3>
+          <p>AI is not available in the web app: its AI features are only in the desktop app.</p>
         </section>
 
         <section class="legal__section" id="email" aria-labelledby="email-title">

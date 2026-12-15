@@ -62,7 +62,7 @@ export function WebHowItWorksDialog({ onClose }: { readonly onClose: () => void 
             </section>
             <section>
               <h3>What the relay sees for a moment</h3>
-              <p>Your IP address and which git host you use. It logs nothing and stores nothing.</p>
+              <p>Your IP address and which git host you use. The relay keeps neither. Like any website, our hosting logs your IP address for a while.</p>
             </section>
             <section>
               <h3>No GitEdit account</h3>
