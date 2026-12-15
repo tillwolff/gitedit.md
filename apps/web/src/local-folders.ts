@@ -18,7 +18,8 @@ export const LOCAL_FOLDER_LABEL = 'Folder on this computer';
  * folder picker and keeps the folder in the store of picked folders, which names it `/local/<id>` for the app. The
  * browser asks for its permission again after a reload, and only a window may ask, right after the user pressed
  * something: so before the repo worker opens a local folder, this asks (the press on the start page's row or button
- * is still fresh). Read access only for now: git in the browser only reads local folders. A folder picked in this visit
+ * is still fresh). It asks to edit the folder (`readwrite`): pages are edited and committed in place (D-61's write
+ * phase); when the user allows reading only, the folder opens read-only. A folder picked in this visit
  * goes to the repo worker directly (`share`), and its handle is kept here too: neither reads it back from the store.
  * Picking still reads the store's handles (`add` compares them with `isSameEntry` to keep a folder's id), which
  * Chromium on Windows survives for folders of the computer but not for the origin's own storage (the e2e stand-in's).
@@ -44,7 +45,7 @@ export function localFolderAccess(
   return {
     /** The picker, then the folder kept: its path, or `null` when the user closed the picker. */
     async pick(): Promise<string | null> {
-      const handle = await pickLocalFolder({ mode: 'read', ...(o.picker ? { host: o.picker } : {}) });
+      const handle = await pickLocalFolder({ mode: 'readwrite', ...(o.picker ? { host: o.picker } : {}) });
       if (!handle) return null;
       const rec = await (await open()).add(handle);
       known.set(rec.id, handle);
@@ -62,7 +63,8 @@ export function localFolderAccess(
         // A folder picked again while this read was on its way is the newer one: keep that.
         if (!known.has(id)) known.set(id, stored);
       }
-      await folderPermission(known.get(id)!, 'read', { request: true });
+      // Editing; when the user does not allow it, the repo worker opens the folder read-only if reading is allowed.
+      await folderPermission(known.get(id)!, 'readwrite', { request: true });
     },
   };
 }

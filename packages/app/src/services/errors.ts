@@ -110,7 +110,17 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
   // Print and export (FR-MD-13): the thrower's sentence says what is too large.
   TOO_LARGE: { export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] } },
   // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
-  LOCKED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
+  LOCKED: {
+    'staging-not-recorded': STAGING_NOT_RECORDED,
+    // The web app's local folder mode (D-61): desktop git holds .git/index.lock, or took it at the same moment.
+    'local-git-lock': { title: 'Another program is using git in this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
+  },
+  // The web app's local folder mode (D-61): git in the browser reads this repository but does not change it yet (the
+  // message says why: an index of version 4, a sparse checkout); the folder's files can still be edited.
+  READ_ONLY: { 'local-git-read-only': { title: 'Commit this folder with your git tool', severity: 'warning', actions: [A.dismiss] } },
+  // A merge, rebase or cherry-pick another git program left unfinished in a local folder: the web app has no Merge
+  // screen to finish it, so the message says to finish it there.
+  OPERATION_IN_PROGRESS: { 'local-operation': { title: 'Another git program has not finished', severity: 'warning', actions: [A.dismiss] } },
   GIT_FAILED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
   CONFIG_INVALID: {
     identity: {
@@ -192,6 +202,10 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
     // The web app's demo: its repository lives only in the browser, and fetch, pull and push say so.
     demo: { title: 'The demo has nowhere to sync', severity: 'warning', actions: [A.dismiss] },
+    // A local folder's fetch, pull and push stay with the user's own git tools (D-61).
+    'local-folder-remote': { title: 'Sync this folder with your git tool', severity: 'warning', actions: [A.dismiss] },
+    // Git LFS files in a local folder: the browser cannot write or stage them (D-61).
+    'local-lfs': { title: 'Git LFS files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
     // "Download a copy" of a local folder: it is on the computer already.
     'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
     // The web app in a browser that does not keep the files a site saves (a private window; F58).
@@ -199,7 +213,7 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
   },
   PERMISSION_DENIED: {
     // The web app's local folder mode: the browser asks again after a reload, and the user said no (or was not asked).
-    'local-folder-permission': { title: 'The browser may not read this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
+    'local-folder-permission': { title: 'The browser may not use this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
   },
 };
 

@@ -17,14 +17,22 @@ import {
 import { createPingHandler, createRpc, transfer, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
 import {
+  createAttributeReader,
   createIsoGitFs,
   createLocalIsoGitFs,
   createWebRepoReader,
   createWebRepoWriter,
   fetchBlobs,
+  fromWorktreeEol,
   inspectLocalRepository,
+  lfsPointerMatches,
   lineEndingOnlyChanges,
+  localGitWriteBlocker,
   looksLikeCrlfCheckout,
+  toWorktreeEol,
+  type EolSettings,
+  type LocalRepoInspection,
+  type PathAttributes,
   type WebRepoReader,
   type WebRepoWriter,
   type WorktreeEvent,
@@ -50,15 +58,21 @@ import {
   type GitHttpFactory,
 } from './git';
 import {
+  indexChecksum,
   LOCAL_GIT_CAPS,
+  LOCAL_GIT_CAPS_READ_ONLY,
   LOCAL_READ_ONLY_REASON,
+  LOCAL_REMOTE_REASON,
   localFolderError,
   localFolderIdOf,
   localPermissionError,
   localRootPath,
   localWatchIgnored,
   LOCK_FILES,
+  nativeEolOf,
   splitLocalEvents,
+  takeGitLocks,
+  type GitLockName,
   type LocalFolders,
 } from './local';
 import { DEMO_NO_REMOTE_REASON } from './demo';
@@ -93,10 +107,12 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
  *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
  *
- * Local folders (`/local/<id>`, the local folder mode, experimental, F59; `./local.ts`): a folder of the user's
- * computer the page picked. It opens only when the web engine can read it, read-only, with the browser's permission
- * checked first (`PERMISSION_DENIED` when the page has to ask again); a watcher reports what other programs change,
- * the working tree's files to the watches and the git folder's as `repo-change`.
+ * Local folders (`/local/<id>`, the local folder mode, experimental, F59, D-61; `./local.ts`): a folder of the user's
+ * computer the page picked. It opens only when the web engine can read it, with the browser's permission checked
+ * first (`PERMISSION_DENIED` when the page has to ask again; read-only when the browser may read but not edit it); a
+ * watcher reports what other programs change, the working tree's files to the watches and the git folder's as
+ * `repo-change`. Git writes there run one at a time and hold desktop git's `index.lock` ({@link RepoHostOptions}:
+ * `localGitWrite` below); fetch, pull and push do not run there.
  */
 
 /**
@@ -151,6 +167,8 @@ export interface RepoHostOptions {
   readonly localFolders?: LocalFolders;
   /** Watches a local folder (tests pass a fake); default `watchLocalFolder`. */
   readonly watchLocalFolder?: typeof watchLocalFolder;
+  /** The computer's line ending (`core.eol=native` in local folders); default from `navigator` (CRLF on Windows). */
+  readonly nativeEol?: 'lf' | 'crlf';
   /**
    * The demo (`./demo.ts`): no remote is ever contacted. Cloning, fetching, pulling and pushing fail with `UNSUPPORTED`
    * (reason `demo`, `DEMO_NO_REMOTE_REASON`); the sample repository is complete, so nothing is fetched on reads either.
@@ -222,8 +240,18 @@ interface RepoEntry {
 interface LocalState {
   readonly name: string;
   readonly handle: LocalDirectoryHandle;
+  /** The browser may change the folder (`readwrite` permission when it opened); otherwise it is read-only. */
+  readonly writable: boolean;
   /** `core.autocrlf` added for the browser (`'true'`: a CRLF checkout, or `.gitattributes` converts every file). */
   autocrlf: string | null;
+  /** The first status found a checkout made with `core.autocrlf=true` (what files written back get, D-61). */
+  crlfCheckout: boolean;
+  /** Git writes, one at a time (each holds `index.lock`). */
+  gitQueue: Promise<unknown>;
+  /** git's lock files the running git write holds: the snapshot does not report them as another program's. */
+  ownLocks: ReadonlySet<string>;
+  /** What commits here go ahead without (`GitIdentity.notRun`): the repository's hooks, signing its config asks for. */
+  readonly notRun: { readonly hooks: boolean; readonly signing: boolean };
   /** The first full status still has to look for a CRLF checkout (neither the repository nor `.gitattributes` says). */
   detect: boolean;
   /** That look, running: statuses that start meanwhile wait for it. */
@@ -301,13 +329,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   const conns = new Map<number, Conn>();
   const cursors = new Cursors();
   const maxPack = o.maxPackBytes ?? WEB_MAX_PACK_BYTES;
+  const nativeEol = o.nativeEol ?? nativeEolOf(globalThis.navigator as Parameters<typeof nativeEolOf>[0]);
   let nextConn = 1;
   let disposed = false;
 
   const readOnlyError = () => new GitEditError('READ_ONLY', WEB_READ_ONLY_REASON, { details: { reason: 'web-read-only' } });
   /** The working tree's writes: `READ_ONLY` in a read-only host, otherwise the writer lock. */
   async function requireWritable(entry: RepoEntry): Promise<void> {
-    if (entry.local) throw new GitEditError('READ_ONLY', LOCAL_READ_ONLY_REASON, { details: { reason: 'local-read-only' } });
+    if (entry.local && !entry.local.writable) throw new GitEditError('READ_ONLY', LOCAL_READ_ONLY_REASON, { details: { reason: 'local-read-only' } });
     if (o.readOnly) throw readOnlyError();
     await requireWriter(entry);
   }
@@ -505,13 +534,19 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   }
 
-  /** A folder of the user's computer, checked for the browser's permission. */
-  async function readableLocalFolder(id: string): Promise<{ readonly name: string; readonly handle: LocalDirectoryHandle; readonly fs: FileSystem } | null> {
+  /**
+   * A folder of the user's computer, checked for the browser's permission: `writable` when it may edit the folder
+   * (the page asks for that), read-only when it may only read it.
+   */
+  async function readableLocalFolder(
+    id: string,
+  ): Promise<{ readonly name: string; readonly handle: LocalDirectoryHandle; readonly fs: FileSystem; readonly writable: boolean } | null> {
     const rec = await localRecord(id);
     if (!rec) return null;
-    if ((await folderPermission(rec.handle, 'read')) !== 'granted') throw localPermissionError(rec.name);
+    const writable = (await folderPermission(rec.handle, 'readwrite')) === 'granted';
+    if (!writable && (await folderPermission(rec.handle, 'read')) !== 'granted') throw localPermissionError(rec.name);
     if (!(await folderExists(rec.handle))) return null;
-    return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }) };
+    return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }), writable };
   }
 
   async function inspectLocalFolder(id: string): Promise<HostFolderInspection> {
@@ -652,8 +687,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           local: {
             name: folder.name,
             handle: folder.handle,
+            writable: folder.writable,
             // The repository's own core.autocrlf wins in git; without it, `.gitattributes` may convert every file.
             autocrlf: insp.autocrlf === null && insp.attributesNormalize ? 'true' : null,
+            crlfCheckout: false,
+            gitQueue: Promise.resolve(),
+            ownLocks: new Set(),
+            notRun: { hooks: insp.problems.some((p) => p.code === 'hooks'), signing: insp.problems.some((p) => p.code === 'signing') },
             detect: insp.autocrlf === null && !insp.attributesNormalize,
             watch: null,
             gitKinds: new Set(),
@@ -714,7 +754,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   async function localSnapshot(entry: RepoEntry): Promise<RepoSnapshot> {
     const s = await readerOf(entry).snapshot();
     const held = await entry.fs.statMany(LOCK_FILES.map(([, p]) => p as RelPath));
-    const locks = LOCK_FILES.flatMap(([kind], i) => (held[i] ? [kind] : []));
+    const own = entry.local!.ownLocks;
+    const locks = LOCK_FILES.flatMap(([kind, path], i) => (held[i] && !own.has(path) ? [kind] : []));
     return { ...s, locks, fingerprint: `${s.fingerprint}|${locks.join(',')}` };
   }
 
@@ -729,9 +770,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (local.detect) {
       local.detect = false;
       local.detecting = (async () => {
-        const all = await readerOf(entry).status({});
+        const all = await withoutLfsFiles(entry, await readerOf(entry).status({}));
         if (!looksLikeCrlfCheckout(await lineEndingOnlyChanges(createIsoGitFs(entry.fs), all))) return;
         local.autocrlf = 'true';
+        local.crlfCheckout = true;
         entry.reader = null;
       })()
         .catch(() => {})
@@ -740,7 +782,43 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         });
     }
     if (local.detecting) await local.detecting;
-    return readerOf(entry).status(pathspec ? { pathspec } : {});
+    return withoutLfsFiles(entry, await readerOf(entry).status(pathspec ? { pathspec } : {}));
+  }
+
+  /** The text of a file in the folder, or `null` (an attributes file that is not there). */
+  const textOf = async (fs: FileSystem, path: string): Promise<string | null> => {
+    try {
+      return new TextDecoder().decode(await fs.readFile(path as RelPath));
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * The status without the Git LFS files that are the large file their pointer names: desktop git checks out the
+   * large file, the index holds the pointer, and git compares them through the LFS filter, which the browser has not.
+   */
+  async function withoutLfsFiles(entry: RepoEntry, all: StatusEntry[]): Promise<StatusEntry[]> {
+    const candidates = all.filter((e) => e.kind === 'tracked' && e.worktree === 'modified' && e.indexOid);
+    if (candidates.length === 0) return all;
+    const attrs = createAttributeReader((p) => textOf(entry.fs, p));
+    const same = new Set<string>();
+    for (const e of candidates) {
+      if ((await attrs(e.path)).filter !== 'lfs') continue;
+      const pointer = await readerOf(entry)
+        .readBlobs([e.indexOid!])
+        .then((m) => m.find(([oid]) => oid === e.indexOid)?.[1] ?? null)
+        .catch(() => null);
+      const file = await entry.fs.readFile(e.path).catch(() => null);
+      if (pointer && file && (await lfsPointerMatches(pointer, file))) same.add(e.path);
+    }
+    if (same.size === 0) return all;
+    return all.flatMap((e): StatusEntry[] => {
+      if (!same.has(e.path) || e.kind !== 'tracked') return [e];
+      // Only the worktree side was the large file: a staged change stays.
+      if (e.index === 'unmodified') return [];
+      return [{ ...e, worktree: 'unmodified' }];
+    });
   }
 
   function release(entry: RepoEntry, conn: Conn): void {
@@ -871,10 +949,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   /** Tells the connections that use the repository (and with `others`, the other tabs) that its git state changed. */
   async function announce(entry: RepoEntry, kinds: readonly RepoChangeKind[], own: boolean): Promise<void> {
-    const snapshot = await readerOf(entry)
-      .snapshot()
-      .catch(() => null);
+    const snapshot = await (entry.local ? localSnapshot(entry) : readerOf(entry).snapshot()).catch(() => null);
     if (!snapshot) return;
+    // The watcher's `repo-change` for the same state is not sent again.
+    if (entry.local) entry.local.emitted = snapshot.fingerprint;
     const change: RepoChange = { kinds, snapshot, ownOperation: own };
     for (const id of entry.subscribers) {
       const c = conns.get(id);
@@ -1051,16 +1129,117 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     kinds: readonly RepoChangeKind[],
     fn: (w: WebRepoWriter, entry: RepoEntry) => Promise<T>,
     paths: readonly RelPath[] = [],
-    o: { readonly worktree?: boolean } = {},
+    o: { readonly worktree?: boolean; readonly locks?: readonly GitLockName[] } = {},
   ): Promise<T> {
     const entry = getRepo(repoId, conn);
     await requireWritable(entry);
     try {
+      if (entry.local) return await localGitWrite(entry, (w) => fn(w, entry), { worktree: o.worktree === true, ...(o.locks ? { locks: o.locks } : {}) });
       return await (o.worktree ? exclusively(entry, () => fn(writerOf(entry), entry)) : fn(writerOf(entry), entry));
     } finally {
       markDirty(entry, paths);
       await announce(entry, kinds, true);
     }
+  }
+
+  /** The line-ending settings of a local folder for files written back ({@link toWorktreeEol}). */
+  const eolSettings = (entry: RepoEntry, insp: LocalRepoInspection): EolSettings => ({
+    autocrlf: insp.autocrlf ?? (entry.local!.crlfCheckout ? 'true' : null),
+    coreEol: insp.coreEol,
+    native: nativeEol,
+  });
+
+  /** `UNSUPPORTED` for Git LFS files among `paths`: the browser has no LFS filter to write or stage them with. */
+  async function refuseLfs(attrs: (path: string) => Promise<PathAttributes>, paths: readonly RelPath[]): Promise<void> {
+    const lfs: RelPath[] = [];
+    for (const p of paths) if ((await attrs(p)).filter === 'lfs') lfs.push(p);
+    if (lfs.length === 0) return;
+    const names = lfs.length === 1 ? lfs[0] : `${lfs.slice(0, 3).join(', ')}${lfs.length > 3 ? ` and ${lfs.length - 3} more` : ''}`;
+    throw new GitEditError(
+      'UNSUPPORTED',
+      `${names} ${lfs.length === 1 ? 'is' : 'are'} stored with Git LFS, which the browser cannot write. Stage, commit or undo ${lfs.length === 1 ? 'it' : 'them'} in your usual git tool or the GitEdit.md desktop app.`,
+      { details: { reason: 'local-lfs', paths: lfs } },
+    );
+  }
+
+  /**
+   * A git write in a local folder (D-61's write phase), after the ones already running there: it checks that git in
+   * the browser may change this repository now (`localGitWriteBlocker`), takes desktop git's `index.lock` (and `locks`),
+   * and runs `fn` on a writer made for this write, whose every write in the git folder first checks that the locks are
+   * still the browser's and, for the index, that nobody else wrote it since. Files written back get git's line endings;
+   * Git LFS files are refused. The locks go when it ends, and the next read reads the folder afresh.
+   */
+  async function localGitWrite<T>(
+    entry: RepoEntry,
+    fn: (w: WebRepoWriter) => Promise<T>,
+    opts: { readonly worktree: boolean; readonly locks?: readonly GitLockName[] },
+  ): Promise<T> {
+    const local = entry.local!;
+    const run = async (): Promise<T> => {
+      const plain = createIsoGitFs(entry.fs);
+      const insp = await inspectLocalRepository(plain, { maxPackBytes: WEB_MAX_PACK_BYTES });
+      const blocker = localGitWriteBlocker(insp);
+      if (blocker) throw blocker;
+      const gitDir = await local.handle.getDirectoryHandle('.git');
+      const locks = await takeGitLocks(gitDir, ['index', ...(opts.locks ?? [])]);
+      local.ownLocks = new Set(locks.paths);
+      const lost = () =>
+        new GitEditError('LOCKED', 'Another program started using git in this folder at the same time. Nothing more was changed; try again.', {
+          retryable: true,
+          details: { reason: 'local-git-lock' },
+        });
+      const readIndex = () => entry.fs.readFile('.git/index' as RelPath).catch(() => null);
+      try {
+        let expected = indexChecksum(await readIndex());
+        const attrs = createAttributeReader((p) => textOf(entry.fs, p));
+        const eol = eolSettings(entry, insp);
+        const writer = createWebRepoWriter({
+          fs: createLocalIsoGitFs(plain, {
+            autocrlf: () => local.autocrlf,
+            guard: {
+              async beforeWrite(path) {
+                // New objects change nothing another program reads until a ref names them.
+                if (path.startsWith('/.git/objects/')) return;
+                if (!(await locks.intact())) throw lost();
+                if (path === '/.git/index' && indexChecksum(await readIndex()) !== expected) throw lost();
+              },
+              afterIndexWrite(bytes) {
+                expected = indexChecksum(bytes);
+              },
+            },
+          }),
+          // Every file is checked out (no sparse cones: a sparse checkout keeps git read-only).
+          include: () => true,
+          status: () => localStatus(entry, undefined),
+          identity: fallbackIdentity,
+          maxPackBytes: WEB_MAX_PACK_BYTES,
+          onWorktreeChange: (events: readonly WorktreeEvent[]) => changed(entry, events),
+          worktreeFilters: {
+            toWorktree: async (path, blob) => toWorktreeEol(blob, await attrs(path), eol),
+            fromWorktree: async (path, file) => fromWorktreeEol(file, await attrs(path), eol),
+            beforeWrite: (paths) => refuseLfs(attrs, paths),
+          },
+        });
+        if (!(await locks.intact())) throw lost();
+        return await (opts.worktree ? exclusively(entry, () => fn(writer)) : fn(writer));
+      } finally {
+        await locks.release();
+        local.ownLocks = new Set();
+        entry.reader = null;
+      }
+    };
+    const p = local.gitQueue.then(run, run);
+    local.gitQueue = p.catch(() => {});
+    return p;
+  }
+
+  /** Git LFS files among `paths` of a local folder are not staged: `UNSUPPORTED` before anything changes. */
+  async function refuseLfsStage(entry: RepoEntry, paths: readonly RelPath[]): Promise<void> {
+    if (!entry.local) return;
+    await refuseLfs(
+      createAttributeReader((p) => textOf(entry.fs, p)),
+      paths,
+    );
   }
 
   /**
@@ -1078,6 +1257,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   ): Promise<T> {
     // Fetch, pull and push: the demo says it has nowhere to sync before anything else (a missing upstream, say).
     if (o.remote) noRemoteInDemo();
+    if (o.remote && repos.get(repoId)?.local) throw new GitEditError('UNSUPPORTED', LOCAL_REMOTE_REASON, { details: { reason: 'local-folder-remote' } });
     if (typeof taskId !== 'string' || taskId === '' || tasks.has(taskId)) throw new GitEditError('INVALID_ARGUMENT', 'The task id is missing or in use.');
     const ac = new AbortController();
     const onAbort = () => ac.abort();
@@ -1216,7 +1396,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         return {
           repoId: entry.id,
           location: entry.location,
-          caps: entry.local ? LOCAL_GIT_CAPS : o.readOnly ? WEB_GIT_CAPS_READ_ONLY : WEB_GIT_CAPS,
+          caps: entry.local
+            ? entry.local.writable && !o.readOnly
+              ? LOCAL_GIT_CAPS
+              : LOCAL_GIT_CAPS_READ_ONLY
+            : o.readOnly
+              ? WEB_GIT_CAPS_READ_ONLY
+              : WEB_GIT_CAPS,
           fsCaps: entry.fs.caps,
           // A clone notes the files it left out (`writeLeftOut`); a local folder has every file.
           leftOut: entry.local ? [] : await readLeftOut(entry.fs),
@@ -1321,7 +1507,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       gitRemoteUrl: async (repoId, remote) => readerOf(getRepo(repoId, conn)).remoteUrl(remote),
       gitConfig: async (repoId, key) => readerOf(getRepo(repoId, conn)).config(key),
       gitIdentity: async (repoId) => {
-        const id = await readerOf(getRepo(repoId, conn)).identity();
+        const entry = getRepo(repoId, conn);
+        const own = await readerOf(entry).identity();
+        // A local folder's hooks and signing: commits from the browser go ahead without them (D-61), and the commit form says so.
+        const id = entry.local ? { ...own, notRun: entry.local.notRun } : own;
         if (id.name && id.email) return id;
         const fallback = await fallbackIdentity();
         return { ...id, name: id.name ?? fallback?.name ?? null, email: id.email ?? fallback?.email ?? null };
@@ -1395,7 +1584,17 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           (w) => w.recordMoves(moves),
           moves.flatMap((m) => [m.from, m.to]),
         ),
-      gitStage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.stage(paths), paths),
+      gitStage: (repoId, paths) =>
+        gitWrite(
+          conn,
+          repoId,
+          ['index'],
+          async (w, entry) => {
+            await refuseLfsStage(entry, paths);
+            await w.stage(paths);
+          },
+          paths,
+        ),
       gitUnstage: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.unstage(paths), paths),
       gitDiscard: (repoId, paths) => gitWrite(conn, repoId, ['index'], (w) => w.discard(paths), paths, { worktree: true }),
       gitRestore: (repoId, paths, ro) => gitWrite(conn, repoId, ['index'], (w) => w.restore(paths, ro), paths, { worktree: true }),
@@ -1413,7 +1612,9 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         });
       },
       gitCreateBranch: (repoId, name, start) => gitWrite(conn, repoId, ['refs'], (w) => w.createBranch(name, start)),
-      gitDeleteBranch: (repoId, name, d) => gitWrite(conn, repoId, ['refs', 'config'], (w) => w.deleteBranch(name, d)),
+      // isomorphic-git rewrites packed-refs and the config to delete a branch: in a local folder it holds git's locks of both.
+      gitDeleteBranch: (repoId, name, d) =>
+        gitWrite(conn, repoId, ['refs', 'config'], (w) => w.deleteBranch(name, d), [], { locks: ['packed-refs', 'config'] }),
       gitCheckout: (repoId, taskId, target, co) =>
         gitTask(
           conn,

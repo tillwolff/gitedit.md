@@ -84,6 +84,25 @@ export interface WebRepoWriterOptions {
    * watcher, so the host tells the app's watches.
    */
   readonly onWorktreeChange?: (events: readonly WorktreeEvent[]) => void;
+  /**
+   * A working tree desktop git checked out (the local folder mode, D-61): files are written with the line endings git
+   * would give them and compared with the index the way git reads them. Absent: files are the blobs as they are (the
+   * web app's own repositories, which only it writes).
+   */
+  readonly worktreeFilters?: WorktreeFilters;
+}
+
+/** How files go between the repository and a working tree git checked out ({@link WebRepoWriterOptions.worktreeFilters}). */
+export interface WorktreeFilters {
+  /** A blob as git would write it into the working tree at `path` (`core.autocrlf`, `.gitattributes`). */
+  toWorktree(path: RelPath, blob: Uint8Array): Promise<Uint8Array>;
+  /** A working-tree file as git would put it into the repository (CRLF to LF where it converts). */
+  fromWorktree(path: RelPath, file: Uint8Array): Promise<Uint8Array>;
+  /**
+   * Every file a write is about to create, change or remove in the working tree, before it changes anything: throw to
+   * refuse the whole write (files the browser cannot write the way git would, such as Git LFS files).
+   */
+  beforeWrite?(paths: readonly RelPath[]): Promise<void>;
 }
 
 /** A working-tree file a write created, changed or removed. */
@@ -366,7 +385,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       () => true,
       () => false,
     );
-    await fs.promises.writeFile(`/${path}`, bytes);
+    await fs.promises.writeFile(`/${path}`, o.worktreeFilters ? await o.worktreeFilters.toWorktree(path, bytes) : bytes);
     touched.push({ type: existed ? 'update' : 'create', path });
     return statOf(path);
   }
@@ -397,7 +416,21 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     if (bytes === null) return true;
     const s = await statOf(path);
     if (s && e.stat.size === s.size && e.stat.mtimeMs === s.mtimeMs && e.stat.ctimeMs === s.ctimeMs && e.stat.mtimeMs !== 0) return false;
-    return (await iso.hashBlob({ object: bytes })).oid !== e.oid;
+    if ((await iso.hashBlob({ object: bytes })).oid === e.oid) return false;
+    // A checkout git made with CRLF: the file as git reads it (a blob committed with CRLF matched above, as in git).
+    return !o.worktreeFilters || (await iso.hashBlob({ object: await o.worktreeFilters.fromWorktree(path, bytes) })).oid !== e.oid;
+  }
+
+  /** The working-tree file as git would read it into the repository (see {@link WorktreeFilters.fromWorktree}). */
+  async function cleanWorktreeBytes(path: RelPath): Promise<Uint8Array | null> {
+    const bytes = await worktreeBytes(path);
+    return bytes && o.worktreeFilters ? o.worktreeFilters.fromWorktree(path, bytes) : bytes;
+  }
+
+  /** Lets {@link WorktreeFilters.beforeWrite} refuse a write before it changes anything. */
+  async function checkWorktreeWrites(paths: Iterable<RelPath>): Promise<void> {
+    const list = [...new Set(paths)];
+    if (list.length > 0) await o.worktreeFilters?.beforeWrite?.(list);
   }
 
   async function identity(): Promise<Ident> {
@@ -469,7 +502,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       }
       if (e?.skipWorktree || !inCheckout) continue;
       if (!(await worktreeDiffers(e, c.path))) continue;
-      const ours = await worktreeBytes(c.path);
+      const ours = await cleanWorktreeBytes(c.path);
       if (!e) {
         // A new file of `to` where an untracked file of the same content is: nothing is lost.
         if (ours && c.b && (await iso.hashBlob({ object: ours })).oid === c.b.oid) continue;
@@ -516,6 +549,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       throw new GitEditError('DIRTY_WORKTREE', `${fileList([...new Set(blocked)])} is in the way of the incoming files. Move or delete it first.`, {
         details: { paths: [...new Set(blocked)], reason: 'in-the-way' },
       });
+    await checkWorktreeWrites(changes.filter((c) => o.include(c.path)).map((c) => c.path));
     await ensureBlobs(wantBlobs, opts.signal);
     for (const m of mergeInputs) {
       const out = mergeText(await readBlob(m.base), m.ours, await readBlob(m.theirs));
@@ -715,6 +749,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const index = await readIndex();
         const byPath = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
         const restore = entries.filter((e) => e.kind === 'tracked' && e.worktree !== 'unmodified').map((e) => e.path);
+        await checkWorktreeWrites(restore);
         await ensureBlobs(restore.map((p) => byPath.get(p)?.oid).filter((x): x is string => !!x));
         const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
         for (const p of restore) {
@@ -737,11 +772,12 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const unknown = paths.filter((p) => ![...wanted.keys()].some((w) => under(w, p)) && !index.some((e) => under(e.path, p)));
         if (unknown.length > 0)
           throw new GitEditError('NOT_FOUND', `${fileList(unknown)} is not in that version, and git does not track it.`, { details: { paths: unknown } });
+        // Files under the paths that the source does not have: gone from the worktree (and the index with `staged`).
+        const tracked = index.filter((e) => e.stage === 0 && paths.some((p) => under(e.path, p)) && !wanted.has(e.path));
+        await checkWorktreeWrites([...[...wanted.keys()].filter((p) => o.include(p)), ...tracked.filter((e) => !e.skipWorktree).map((e) => e.path)]);
         await ensureBlobs([...wanted].filter(([p]) => o.include(p)).map(([, f]) => f.oid));
         const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
         for (const [path, f] of wanted) if (o.include(path)) stats.set(path, await writeWorktree(path, await readBlob(f.oid)));
-        // Files under the paths that the source does not have: gone from the worktree (and the index with `staged`).
-        const tracked = index.filter((e) => e.stage === 0 && paths.some((p) => under(e.path, p)) && !wanted.has(e.path));
         for (const e of tracked) if (!e.skipWorktree) await removeWorktree(e.path);
         if (!ro.staged) {
           // Only the worktree: entries whose content is unchanged get the new times.

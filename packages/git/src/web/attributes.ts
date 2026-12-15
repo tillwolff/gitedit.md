@@ -1,0 +1,259 @@
+/**
+ * `.gitattributes` and line endings for the web engine's writes in a local folder (the local folder mode's write phase,
+ * F59, D-61): desktop git checked the folder out with its line-ending rules, so a file the browser writes back into it
+ * (discard, restore, switching branches) has to get the same line endings git would give it, and a file it compares
+ * with the index has to be read the way git reads it. Only what that needs is here:
+ *
+ * - {@link createAttributeReader}: the attributes of a path from `.gitattributes` in its folder and every folder above
+ *   it, and `.git/info/attributes` (git's order: the deeper file wins, the later line wins, `info/attributes` above
+ *   all). Patterns as in `.gitignore`, without negation; `[attr]` macros are not read (`binary` is built in).
+ * - {@link toWorktreeEol} and {@link fromWorktreeEol}: git's `convert.c` rules for `text`, `eol`, `core.autocrlf` and
+ *   `core.eol` on checkout and on add.
+ * - {@link lfsPointerMatches}: whether a file is the one a Git LFS pointer names (desktop git checks out the large file
+ *   itself, the index holds the pointer).
+ */
+import picomatch from 'picomatch';
+
+/** What git's line-ending rules and LFS read from the attributes of one path. */
+export interface PathAttributes {
+  /** `text` set (`true`), unset (`-text`, `binary`: `false`), `text=auto` (`'auto'`); absent: unspecified. */
+  readonly text?: boolean | 'auto';
+  /** `eol=lf` or `eol=crlf`; absent: unspecified. */
+  readonly eol?: 'lf' | 'crlf';
+  /** The `filter` attribute (`'lfs'` for Git LFS); `false` when unset. */
+  readonly filter?: string | false;
+}
+
+interface Rule {
+  readonly matches: (relPath: string) => boolean;
+  readonly attrs: readonly (readonly [string, string | boolean | null])[];
+}
+
+/** The rules of one attributes file (its folder's paths are relative to it). Lines git would ignore are skipped. */
+export function parseAttributes(text: string): Rule[] {
+  const rules: Rule[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#') || line.startsWith('[attr]') || line.startsWith('"')) continue;
+    const [pattern, ...tokens] = line.split(/[ \t]+/);
+    // Negative patterns are forbidden; a trailing slash matches folders, never files (git warns and skips both).
+    if (!pattern || pattern.startsWith('!') || pattern.endsWith('/') || tokens.length === 0) continue;
+    const attrs: (readonly [string, string | boolean | null])[] = [];
+    for (const t of tokens) {
+      if (t === '') continue;
+      if (t.startsWith('-')) attrs.push([t.slice(1), false]);
+      else if (t.startsWith('!')) attrs.push([t.slice(1), null]);
+      else if (t.includes('=')) attrs.push([t.slice(0, t.indexOf('=')), t.slice(t.indexOf('=') + 1)]);
+      else attrs.push([t, true]);
+    }
+    const anchored = pattern.includes('/');
+    const glob = anchored ? pattern.replace(/^\/+/, '') : pattern;
+    let isMatch: (s: string) => boolean;
+    try {
+      isMatch = picomatch(glob, { dot: true, windows: false, nobrace: true, noextglob: true });
+    } catch {
+      continue;
+    }
+    rules.push({ matches: anchored ? isMatch : (rel) => isMatch(rel.slice(rel.lastIndexOf('/') + 1)), attrs });
+  }
+  return rules;
+}
+
+/** Folds the attributes git reads for line endings and filters; built-in macros (`binary`) and the old `crlf` included. */
+function apply(into: Map<string, string | boolean | null>, attrs: Rule['attrs']): void {
+  for (const [name, value] of attrs) {
+    if (name === 'binary' && value === true) {
+      into.set('text', false);
+      continue;
+    }
+    // The attribute git used before `text`: `crlf` is `text`, `-crlf` is `-text`, `crlf=input` is `eol=lf`.
+    if (name === 'crlf') {
+      if (value === 'input') into.set('eol', 'lf');
+      else into.set('text', value === null ? null : value === true);
+      continue;
+    }
+    if (name === 'text' || name === 'eol' || name === 'filter') into.set(name, value);
+  }
+}
+
+/**
+ * The attributes of repository paths, read through `read` (a file's text or `null`), each attributes file once per
+ * reader. Make one for each write: the files may change between writes.
+ */
+export function createAttributeReader(read: (path: string) => Promise<string | null>): (path: string) => Promise<PathAttributes> {
+  const files = new Map<string, Promise<Rule[]>>();
+  const rulesOf = (file: string) => {
+    let p = files.get(file);
+    if (!p) {
+      p = read(file).then(
+        (t) => (t ? parseAttributes(t) : []),
+        () => [],
+      );
+      files.set(file, p);
+    }
+    return p;
+  };
+  return async (path) => {
+    const parts = path.split('/');
+    // Lowest precedence first: the root's file, each folder down to the path's own, then `.git/info/attributes`.
+    const sources: { base: string; rules: Rule[] }[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      const base = parts.slice(0, i).join('/');
+      sources.push({ base, rules: await rulesOf(base === '' ? '.gitattributes' : `${base}/.gitattributes`) });
+    }
+    sources.push({ base: '', rules: await rulesOf('.git/info/attributes') });
+    const found = new Map<string, string | boolean | null>();
+    for (const { base, rules } of sources) {
+      const rel = base === '' ? path : path.slice(base.length + 1);
+      for (const r of rules) if (r.matches(rel)) apply(found, r.attrs);
+    }
+    const text = found.get('text');
+    const eol = found.get('eol');
+    const filter = found.get('filter');
+    return {
+      ...(text === true || text === false ? { text } : text === 'auto' ? { text: 'auto' as const } : {}),
+      ...(eol === 'lf' || eol === 'crlf' ? { eol } : {}),
+      ...(typeof filter === 'string' ? { filter } : filter === false ? { filter: false as const } : {}),
+    };
+  };
+}
+
+/** git's statistics of a buffer (`gather_stats` in convert.c). */
+interface TextStats {
+  readonly nul: number;
+  readonly loneCr: number;
+  readonly loneLf: number;
+  readonly crlf: number;
+  readonly printable: number;
+  readonly nonPrintable: number;
+}
+
+function gatherStats(b: Uint8Array): TextStats {
+  let nul = 0;
+  let loneCr = 0;
+  let loneLf = 0;
+  let crlf = 0;
+  let printable = 0;
+  let nonPrintable = 0;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i]!;
+    if (c === 13) {
+      if (b[i + 1] === 10) {
+        crlf++;
+        i++;
+      } else loneCr++;
+      continue;
+    }
+    if (c === 10) {
+      loneLf++;
+      continue;
+    }
+    if (c === 127) nonPrintable++;
+    else if (c < 32) {
+      // Backspace, tab, escape and form feed count as text, as in git.
+      if (c === 8 || c === 9 || c === 27 || c === 12) printable++;
+      else if (c === 0) {
+        nul++;
+        nonPrintable++;
+      } else nonPrintable++;
+    } else printable++;
+  }
+  // A DOS end-of-file character at the very end is not counted.
+  if (b.length > 0 && b[b.length - 1] === 26) nonPrintable--;
+  return { nul, loneCr, loneLf, crlf, printable, nonPrintable };
+}
+
+/** git's guess that a buffer is binary (`convert_is_binary`). */
+const isBinary = (s: TextStats) => s.loneCr > 0 || s.nul > 0 || s.printable >> 7 < s.nonPrintable;
+
+/** How git converts a path (`crlf_action` in convert.c). */
+type Action = 'binary' | 'text' | 'text-input' | 'text-crlf' | 'auto' | 'auto-input' | 'auto-crlf';
+
+/** The line-ending settings that apply besides the path's attributes. */
+export interface EolSettings {
+  /** `core.autocrlf` (`'true'`, `'input'`, `'false'`), or `null` when not set. */
+  readonly autocrlf: string | null;
+  /** `core.eol` (`'lf'`, `'crlf'`, `'native'`), or `null` when not set. */
+  readonly coreEol: string | null;
+  /** The line ending of the computer the folder is on (`core.eol=native`): CRLF on Windows. */
+  readonly native: 'lf' | 'crlf';
+}
+
+const truthy = (v: string | null) => v !== null && /^(true|yes|on|1)$/i.test(v.trim());
+
+function actionOf(a: PathAttributes, s: EolSettings): Action {
+  let action: Action | 'undefined' = a.text === true ? 'text' : a.text === false ? 'binary' : a.text === 'auto' ? 'auto' : 'undefined';
+  if (action !== 'binary' && a.eol) {
+    if (a.eol === 'lf') action = action === 'auto' ? 'auto-input' : 'text-input';
+    else action = action === 'auto' ? 'auto-crlf' : 'text-crlf';
+  }
+  if (action === 'undefined') {
+    const auto = s.autocrlf?.trim().toLowerCase() === 'input' ? 'input' : truthy(s.autocrlf) ? 'true' : null;
+    return auto === 'input' ? 'auto-input' : auto === 'true' ? 'auto-crlf' : 'binary';
+  }
+  return action;
+}
+
+/** The line ending `text` and `text=auto` files get on checkout without `eol` (`output_eol`). */
+function outputEolOf(action: Action, s: EolSettings): 'lf' | 'crlf' {
+  if (action === 'text-input' || action === 'auto-input') return 'lf';
+  if (action === 'text-crlf' || action === 'auto-crlf') return 'crlf';
+  const auto = s.autocrlf?.trim().toLowerCase();
+  if (auto === 'input') return 'lf';
+  if (truthy(s.autocrlf ?? null)) return 'crlf';
+  const eol = s.coreEol?.trim().toLowerCase();
+  return eol === 'lf' ? 'lf' : eol === 'crlf' ? 'crlf' : s.native;
+}
+
+/**
+ * A blob as git writes it into the working tree (`crlf_to_worktree`): lone LFs become CRLF where the path's attributes
+ * and the settings ask for CRLF; `text=auto` and `core.autocrlf` leave binary files and files with any CR alone. Other
+ * files are returned as they are.
+ */
+export function toWorktreeEol(blob: Uint8Array, a: PathAttributes, s: EolSettings): Uint8Array {
+  const action = actionOf(a, s);
+  if (action === 'binary' || outputEolOf(action, s) !== 'crlf') return blob;
+  const stats = gatherStats(blob);
+  if (stats.loneLf === 0) return blob;
+  if (action.startsWith('auto') && (stats.loneCr > 0 || stats.crlf > 0 || isBinary(stats))) return blob;
+  const out = new Uint8Array(blob.length + stats.loneLf);
+  let j = 0;
+  for (let i = 0; i < blob.length; i++) {
+    const c = blob[i]!;
+    if (c === 10 && (i === 0 || blob[i - 1] !== 13)) out[j++] = 13;
+    out[j++] = c;
+  }
+  return out;
+}
+
+/**
+ * A working-tree file as git puts it into the repository (`crlf_to_git`): CRLF becomes LF where the path converts line
+ * endings (`text=auto` and `core.autocrlf` only for files that look like text). git also leaves a file alone whose
+ * blob in the index has CRs; callers compare both versions with the index instead.
+ */
+export function fromWorktreeEol(file: Uint8Array, a: PathAttributes, s: EolSettings): Uint8Array {
+  const action = actionOf(a, s);
+  if (action === 'binary') return file;
+  const stats = gatherStats(file);
+  if (stats.crlf === 0) return file;
+  if (action.startsWith('auto') && isBinary(stats)) return file;
+  const out = new Uint8Array(file.length - stats.crlf);
+  let j = 0;
+  for (let i = 0; i < file.length; i++) if (!(file[i] === 13 && file[i + 1] === 10)) out[j++] = file[i]!;
+  return out;
+}
+
+/**
+ * Whether `file` is the large file the Git LFS pointer `pointer` names (its SHA-256 and size). `false` for a pointer
+ * that is not one (the file was committed as it is).
+ */
+export async function lfsPointerMatches(pointer: Uint8Array, file: Uint8Array): Promise<boolean> {
+  if (pointer.length > 1024) return false;
+  const text = new TextDecoder().decode(pointer);
+  if (!text.startsWith('version https://git-lfs.github.com/spec/v1\n')) return false;
+  const oid = /^oid sha256:([0-9a-f]{64})$/m.exec(text)?.[1];
+  const size = /^size (\d+)$/m.exec(text)?.[1];
+  if (!oid || size === undefined || Number(size) !== file.length) return false;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', file as Uint8Array<ArrayBuffer>));
+  return Array.from(digest, (x) => x.toString(16).padStart(2, '0')).join('') === oid;
+}

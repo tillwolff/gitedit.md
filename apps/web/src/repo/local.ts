@@ -1,6 +1,6 @@
 import { GitEditError, type RelPath, type WatchEvent } from '@gitedit/platform';
 import type { GitCapabilities, RepoChangeKind } from '@gitedit/git';
-import type { LocalDirectoryHandle } from '@gitedit/platform-web';
+import type { LocalDirectoryHandle, OpfsDirectoryHandle } from '@gitedit/platform-web';
 import { WEB_GIT_CAPS } from './git';
 
 export { LOCAL_DIR, localFolderIdOf, localRootPath } from './paths';
@@ -10,11 +10,18 @@ export { LOCAL_DIR, localFolderIdOf, localRootPath } from './paths';
  * folder of the user's computer, picked on the page (`showDirectoryPicker`) and kept in IndexedDB by an id, is the
  * repository `/local/<id>`. The host (`host.ts`) opens it like an OPFS repository, with these differences:
  *
- * - Read-only for now: git and the working tree, until in-browser commits are safe in a folder desktop git also
- *   writes (`index.lock`, the user's name and email; the web plan's table, docs/specs/web-git-parity.md).
+ * - Its files are edited in place once the browser may change the folder (`readwrite` permission); with read access
+ *   only, it opens read-only ({@link LOCAL_READ_ONLY_REASON}).
+ * - Git writes (stage, commit, branches, discard; D-61's write phase) first take desktop git's own `index.lock`
+ *   ({@link takeGitLocks}), refuse while another program holds it, and check before every write in the git folder that
+ *   the lock is still theirs and the index did not change. A repository git in the browser reads but does not write
+ *   (an index of version 4, a sparse checkout) or an unfinished merge keep git read-only (`localGitWriteBlocker`).
+ *   Fetch, pull and push stay with the user's usual git tools ({@link LOCAL_REMOTE_REASON}).
  * - It opens only when the web engine can read it (`inspectLocalRepository`): otherwise `UNSUPPORTED` with the reason.
  * - Line endings: a checkout Git for Windows made with `core.autocrlf=true` (a global setting the browser cannot read)
- *   is recognised on the first status, and the setting is added for the browser (`createLocalIsoGitFs`).
+ *   is recognised on the first status, and the setting is added for the browser (`createLocalIsoGitFs`). Files git
+ *   writes back get the line endings git would give them (`.gitattributes`, `core.autocrlf`, `core.eol`).
+ * - Git LFS files are compared with their pointers; the browser does not stage or write them.
  * - Other programs change it: a watcher (`watchLocalFolder`) reports the working tree's changes to the watches and the
  *   git folder's as `repo-change`.
  */
@@ -24,19 +31,25 @@ export interface LocalFolders {
   get(id: string): Promise<{ readonly name: string; readonly handle: LocalDirectoryHandle } | undefined>;
 }
 
-/** Why a local folder is read-only in this version (`GitCapabilities.readOnlyReason`). */
+/** Why a local folder the browser may only read is read-only (`GitCapabilities.readOnlyReason`). */
 export const LOCAL_READ_ONLY_REASON =
-  'Folders on your computer open read-only in the browser for now. Edit and commit them in the GitEdit.md desktop app, or in your usual tools: changes show up here.';
+  'The browser may read this folder but not change it. To edit here, open the folder again from the start page and allow the browser to edit its files.';
 
-/** What git can do in a local folder: the web engine's reads; other programs write it too. */
+/** Why fetch, pull and push do not run in a local folder (`UNSUPPORTED`, reason `local-folder-remote`). */
+export const LOCAL_REMOTE_REASON =
+  'Fetch, pull and push this folder with your usual git tool or the GitEdit.md desktop app. Your commits from the browser are in the folder already.';
+
+/** What git can do in a local folder: the web engine's reads and local writes; other programs write it too. */
 export const LOCAL_GIT_CAPS: GitCapabilities = {
   ...WEB_GIT_CAPS,
   partialClone: false,
   sparseCones: false,
   lazyHistory: false,
   externalWriters: true,
-  readOnlyReason: LOCAL_READ_ONLY_REASON,
 };
+
+/** {@link LOCAL_GIT_CAPS} of a folder the browser may only read. */
+export const LOCAL_GIT_CAPS_READ_ONLY: GitCapabilities = { ...LOCAL_GIT_CAPS, readOnlyReason: LOCAL_READ_ONLY_REASON };
 
 /** `UNSUPPORTED` for a local folder that cannot open (the app's guide: "This folder cannot open in the browser"). */
 export const localFolderError = (message: string, details: Record<string, unknown> = {}) =>
@@ -44,7 +57,7 @@ export const localFolderError = (message: string, details: Record<string, unknow
 
 /** `PERMISSION_DENIED` when the browser has not (or no longer) allowed reading the folder. */
 export const localPermissionError = (name: string) =>
-  new GitEditError('PERMISSION_DENIED', `Allow the browser to read the folder "${name}" when it asks, then open it again.`, {
+  new GitEditError('PERMISSION_DENIED', `Allow the browser to edit the files in "${name}" when it asks, then open it again.`, {
     details: { reason: 'local-folder-permission' },
     retryable: true,
   });
@@ -98,3 +111,91 @@ export const LOCK_FILES = [
   ['HEAD', '.git/HEAD.lock'],
   ['config', '.git/config.lock'],
 ] as const;
+
+/** git's lock files a git write in a local folder holds (in `.git`), by what they guard. */
+export type GitLockName = 'index' | 'packed-refs' | 'config';
+
+/** Locks {@link takeGitLocks} holds until {@link HeldGitLocks.release}. */
+export interface HeldGitLocks {
+  /** The lock files' paths (`.git/index.lock`, …), for the snapshot, which does not report them as another program's. */
+  readonly paths: readonly string[];
+  /** Whether every lock is still the browser's: there, and still empty (git writes the new file into its lock). */
+  intact(): Promise<boolean>;
+  /** Removes the locks that are still the browser's; another program's are left alone. */
+  release(): Promise<void>;
+}
+
+const domName = (e: unknown) => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
+
+/** `LOCKED`: another program holds one of git's locks in the folder. */
+export const gitLockHeldError = (path: string) =>
+  new GitEditError(
+    'LOCKED',
+    `Another program is using git in this folder (${path} exists). Try again when it is done. If no git program is running, delete ${path} and try again.`,
+    { retryable: true, details: { reason: 'local-git-lock', path } },
+  );
+
+/**
+ * Takes git's lock files (`<name>.lock` in `.git`) the way git does before it changes the index, refs or config, so
+ * that desktop git waits for the browser (git refuses to write while the lock exists) and the browser for git:
+ * `LOCKED` when one exists already. The File System Access API has no exclusive create, so this is check, then create
+ * without writing (an empty file): when git creates the same lock in between, the browser never overwrites git's,
+ * and {@link HeldGitLocks.intact} finds it changed (git fills its lock before it renames it into place).
+ */
+export async function takeGitLocks(gitDir: OpfsDirectoryHandle, names: readonly GitLockName[]): Promise<HeldGitLocks> {
+  const files = names.map((n) => `${n}.lock`);
+  const taken: string[] = [];
+  const isThere = async (file: string): Promise<boolean> => {
+    try {
+      await gitDir.getFileHandle(file);
+      return true;
+    } catch (e) {
+      // A folder of that name keeps git out too.
+      if (domName(e) === 'TypeMismatchError') return true;
+      if (domName(e) === 'NotFoundError') return false;
+      throw new GitEditError('IO_ERROR', `Could not check .git/${file}.`, { cause: e });
+    }
+  };
+  const ours = async (file: string): Promise<boolean> => {
+    try {
+      return (await (await gitDir.getFileHandle(file)).getFile()).size === 0;
+    } catch {
+      return false;
+    }
+  };
+  const release = async () => {
+    for (const file of taken.splice(0)) if (await ours(file)) await gitDir.removeEntry(file).catch(() => {});
+  };
+  try {
+    for (const file of files) {
+      if (await isThere(file)) throw gitLockHeldError(`.git/${file}`);
+      await gitDir.getFileHandle(file, { create: true });
+      taken.push(file);
+    }
+  } catch (e) {
+    await release();
+    if (e instanceof GitEditError) throw e;
+    throw new GitEditError('IO_ERROR', "Could not take git's lock in this folder.", { cause: e, retryable: true });
+  }
+  const held = [...taken];
+  return {
+    paths: files.map((f) => `.git/${f}`),
+    async intact() {
+      for (const file of held) if (!(await ours(file))) return false;
+      return true;
+    },
+    release,
+  };
+}
+
+/** The checksum at the end of an index file (hex), which changes with every write of it; `null` without an index. */
+export function indexChecksum(bytes: Uint8Array | null): string | null {
+  if (!bytes || bytes.length < 32) return null;
+  return Array.from(bytes.subarray(bytes.length - 20), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+/** The browser's native line ending (`core.eol=native`): CRLF on Windows. */
+export function nativeEolOf(nav: { readonly platform?: string; readonly userAgentData?: { readonly platform?: string } } | undefined): 'lf' | 'crlf' {
+  const platform = nav?.userAgentData?.platform ?? nav?.platform ?? '';
+  return /^win/i.test(platform) ? 'crlf' : 'lf';
+}

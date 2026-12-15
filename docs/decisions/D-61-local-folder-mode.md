@@ -1,6 +1,6 @@
-# D-61: The web app's local folder mode opens folders read-only, refuses what it cannot read, and recognises CRLF checkouts itself
+# D-61: The web app's local folder mode edits and commits in place under git's own index.lock, refuses what it cannot read, and recognises CRLF checkouts itself
 
-Status: Proposed · Date: 2026-12-14 · Refines: D-03 (local-folder mode), D-60 (the web version), FR-REPO-01, FR-GIT-11 to FR-GIT-14
+Status: Proposed · Date: 2026-12-14 (write phase added 2026-12-15) · Refines: D-03 (local-folder mode), D-60 (the web version), FR-REPO-01, FR-GIT-11 to FR-GIT-14
 
 ## Context
 
@@ -27,8 +27,38 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
 
 ## Decision
 
-- **Read-only first.** A local folder opens read-only: git and the working tree (`READ_ONLY`, the editor's read-only
-  notice). The browser asks only for read permission. Editing and commits come with the write phase, after F56.
+- **Read-only first, then the write phase.** The first version opened local folders read-only. Since the write phase
+  (F59's second half, after F56) the page asks to edit the folder (`readwrite`): pages are edited in place, and
+  staging, commits, branches, switching and discarding run there. A user who allows reading only gets the folder
+  read-only (`READ_ONLY`, "may read this folder but not change it").
+- **Git's own lock, taken first.** Every git write in a local folder runs after the others (one queue per folder) and
+  first creates `.git/index.lock` (with `packed-refs.lock` and `config.lock` when it deletes a branch), the way git
+  does; if one exists, it refuses (`LOCKED`, reason `local-git-lock`, with the path to delete when no git program is
+  running) and leaves it alone. The File System Access API has no exclusive create, so the lock is created empty and
+  never written: if git created it in the same moment, the browser never overwrites git's, and before every write in
+  `.git` (objects aside) the browser checks that its locks are still there and empty (git fills its lock before it
+  renames it into place) and, before writing the index, that the index's checksum is the one it last read or wrote.
+  Either failing stops the write (`LOCKED`) before the index or a ref changes. The locks go when the write ends, and
+  only while they are still the browser's; the snapshot does not report them as another program's.
+- **Keep git read-only where the browser would get it wrong.** Before each git write: what it cannot read (as below,
+  `UNSUPPORTED`), an index of version 4 (read as version 3, never written: `READ_ONLY`, reason
+  `local-git-read-only`), a sparse checkout (`core.sparseCheckout`, also in `config.worktree`), and a merge, rebase,
+  cherry-pick or revert another git program left unfinished (`OPERATION_IN_PROGRESS`: a commit would lose its second
+  parent). Editing the files is not affected. Fetch, pull and push do not run in local folders (`UNSUPPORTED`, reason
+  `local-folder-remote`): the user's usual git tools do that.
+- **Name and email in GitEdit.** The repository's own `user.name` and `user.email` win; otherwise the name and email
+  saved in the browser (the commit form asks for them, `web.git-identity`), else the signed-in account.
+- **Hooks and signing do not run, and the app says so.** `GitIdentity.notRun` tells the commit form that the
+  repository has hooks or asks for signed commits; the commit goes ahead without them, as `git commit --no-verify`
+  without a signing key would.
+- **Files written back as git writes them.** Discard, restore and switching branches write files with git's line
+  endings (`toWorktreeEol`: `.gitattributes` per path, nested files and `.git/info/attributes` as `git check-attr`
+  reads them, `text`, `eol`, `core.autocrlf` (the repository's own, else the detected CRLF checkout) and `core.eol`,
+  native CRLF on Windows), and compare files with the index the way git reads them (`fromWorktreeEol`), all checked
+  against git in `packages/git/test/web-local-write.test.ts`. Staging stays isomorphic-git's `add`, which converts with
+  `core.autocrlf` only.
+- **Git LFS.** Files with `filter=lfs` are compared with their pointer (SHA-256 and size): the large file desktop git
+  checked out is no change. The browser never stages or writes them (`UNSUPPORTED`, reason `local-lfs`).
 - **Refuse what cannot be read.** Before opening, the repo worker inspects the folder (`inspectLocalRepository`): SHA-256,
   reftable, unknown extensions, a split or sparse index, a linked worktree or a submodule's checkout, or a pack over
   the limit do not open; the user gets the reason and the desktop app (`UNSUPPORTED`, `reason: 'local-folder'`).
@@ -61,6 +91,13 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   Windows, and CI runs `e2e:webapp` only on Windows: it runs on Linux and macOS machines only. Folders of the computer
   are a different kind of handle, read back from IndexedDB by many web apps; reopening one after a reload is checked by
   hand in Chrome on Windows before the mode loses its Experimental label.
-- The write phase must: take `index.lock` before writing the index and check the index did not change before the
-  commit, ask for the user's name and email (global config is out of reach), say that hooks and signing do not run,
-  ask for `readwrite` permission, and stop refusing writes in `createLocalIsoGitFs`.
+- Desktop git sees the browser's commits at once, and a clean folder after them. The index the browser writes is
+  version 2 or 3 without git's extensions and with its own file times (no nanoseconds, uid or dev), so the next
+  `git status` on the desktop hashes the files once and refreshes the index.
+- Taking the lock stays best effort: in the moment between the check and the create, git can create the same lock;
+  the browser then stops before it writes the index or a ref, but files a branch switch already wrote stay written.
+- isomorphic-git leaves an empty `[branch "x"]` header in the config when it deletes a branch's settings; git reads it
+  as nothing.
+- Still not in the browser for local folders: fetch, pull and push, staging Git LFS files, writing an index of
+  version 4 or a sparse checkout, and the `.gitattributes` rules in staging (isomorphic-git converts with
+  `core.autocrlf` only, so a `-text` file with CRLF in a CRLF checkout is staged with LF).

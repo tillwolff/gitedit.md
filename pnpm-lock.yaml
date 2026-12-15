@@ -608,6 +608,13 @@ importers:
       isomorphic-git:
         specifier: 1.45.10
         version: 1.45.10
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
+    devDependencies:
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
 
   packages/markdown:
     dependencies:

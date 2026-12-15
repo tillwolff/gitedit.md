@@ -3129,6 +3129,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           hasUpstream: true,
           upstreamDeleted: false,
           protectedBranch: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
+          notRun: null,
         })),
       ...(options.web
         ? {

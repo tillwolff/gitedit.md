@@ -64,14 +64,18 @@ export {
   type WebRepoWriterOptions,
   type WebTransport,
   type WorktreeEvent,
+  type WorktreeFilters,
 } from './writer';
+export { createAttributeReader, fromWorktreeEol, lfsPointerMatches, parseAttributes, toWorktreeEol, type EolSettings, type PathAttributes } from './attributes';
 export {
   attributesNormalizeAll,
   createLocalIsoGitFs,
   inspectLocalRepository,
   lineEndingOnlyChanges,
+  localGitWriteBlocker,
   looksLikeCrlfCheckout,
   parseGitConfig,
+  type LocalGitWriteGuard,
   type LocalIsoGitFsOptions,
   type LocalRepoInspection,
   type LocalRepoProblem,

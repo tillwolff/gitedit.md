@@ -33,7 +33,8 @@ pull, push); stashes and branch merges are not written yet.**
 | `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
 | `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
 | `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides; `indexV4AsV3` (a v4 index as v3, for reading only) and `indexFileInfo` (version, extensions) |
-| `src/web/local.ts` | The local folder mode (D-61, F59): `inspectLocalRepository` (what isomorphic-git cannot read in a folder desktop git made: SHA-256, reftable, split or sparse index, linked worktrees, packs over the limit; limits: hooks, signing, submodules), `createLocalIsoGitFs` (index v4 read as v3, `core.autocrlf` added for the browser, writes refused), `lineEndingOnlyChanges` / `looksLikeCrlfCheckout` (a `core.autocrlf=true` checkout) |
+| `src/web/local.ts` | The local folder mode (D-61, F59): `inspectLocalRepository` (what isomorphic-git cannot read in a folder desktop git made: SHA-256, reftable, split or sparse index, linked worktrees, packs over the limit; limits: hooks, signing, submodules), `createLocalIsoGitFs` (index v4 read as v3, `core.autocrlf` added for the browser and never written back, writes refused or checked by the write phase's guard), `localGitWriteBlocker` (what keeps git read-only there: index v4, a sparse checkout, an unfinished merge), `lineEndingOnlyChanges` / `looksLikeCrlfCheckout` (a `core.autocrlf=true` checkout) |
+| `src/web/attributes.ts` | `.gitattributes` per path (nested files and `info/attributes`, as `git check-attr`), git's line-ending rules on checkout and add (`toWorktreeEol`, `fromWorktreeEol`: `text`, `eol`, `core.autocrlf`, `core.eol`), Git LFS pointers (`lfsPointerMatches`); the writer's `worktreeFilters` in a local folder (D-61) |
 | `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
 | `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
 | `src/web/objects.ts` | Object helpers of the writer: tree reading and diffing, `writeTreeOf` (rewrites only the trees along changed paths), `commitsBetween` (a painting walk), `isAncestor` |
@@ -345,6 +346,8 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
 - [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
 - [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
+- [x] Web: writes in a local folder: attributes and line endings as git has them, commits, discards and branch switches
+      in a CRLF checkout, the guard on every write in `.git` (D-61; `test/web-local-write.test.ts`)
 - [ ] Web engine: stashes, branch merges with the merge session, merge with rename detection, `.gitattributes` line
       endings in status and staging, an index refresh that keeps modes, pack size limit, NFD file names, `GitEditError`
       wrapping

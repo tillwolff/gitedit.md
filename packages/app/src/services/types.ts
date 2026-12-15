@@ -1595,6 +1595,11 @@ export interface CommitContextView {
   readonly upstreamDeleted: boolean;
   /** Committing directly to a protected branch → offer "Start a change" (FR-GIT-05). */
   readonly protectedBranch: boolean;
+  /**
+   * What the repository asks for that the commit here goes ahead without: its git hooks, and signing its config turns
+   * on. Only the web app's local folders (D-61: "say that hooks and signing do not run"); `null` everywhere else.
+   */
+  readonly notRun: { readonly hooks: boolean; readonly signing: boolean } | null;
 }
 
 export interface CommitOutcomeView {

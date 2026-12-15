@@ -24,8 +24,8 @@ the shared app's real services.
   without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
   The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
   browser, `web.git-identity`), else the signed-in account. Not in the browser yet: stashes, merging branches, resolving
-  conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) are
-  read-only.
+  conflicts (a pull whose edits overlap changes nothing and says so), signed commits. Local folders (below) commit
+  but do not fetch, pull or push.
   A file the app wants (a page, an image, a diagram) that alone is over the pack limit is left out of the clone (in git,
   not on disk); the clone notes it in `.git/gitedit-left-out.json` and the page tree's footer lists those files
   (WebLeftOut, `CurrentRepository.leftOut`).
@@ -48,11 +48,16 @@ the shared app's real services.
   and sign-outs over BroadcastChannel.
 - **Local folders (experimental, Chromium only; D-61, F59).** Where the browser has the folder picker, the start page
   offers "Open local folder…" (Experimental): the folder opens in place as `/local/<id>` (`src/local-folders.ts` keeps
-  it in IndexedDB and asks for read permission again after a reload; rows say "Folder on this computer"). The repo
-  worker opens it only when the web engine can read it (else the reason: SHA-256, reftable, a split or sparse index,
-  a linked worktree, a pack over 100 MB), read-only, recognises a `core.autocrlf=true` checkout on the first status,
-  and reports other programs' changes (`FileSystemObserver` or polling; `src/repo/local.ts`). Editing and commits
-  there come after the web app commits (F56).
+  it in IndexedDB and asks to edit it, again after a reload; rows say "Folder on this computer"). The repo worker opens
+  it only when the web engine can read it (else the reason: SHA-256, reftable, a split or sparse index, a linked
+  worktree, a pack over 100 MB), read-only when the user allowed reading only, recognises a `core.autocrlf=true`
+  checkout on the first status, and reports other programs' changes (`FileSystemObserver` or polling;
+  `src/repo/local.ts`). Pages are edited in place; staging, commits, branches and discarding (D-61's write phase) run
+  one at a time, each holding desktop git's own `.git/index.lock` (`LOCKED` while another program holds it), checking
+  before every write in `.git` that the lock is still theirs and the index unchanged, and writing files back with the
+  line endings git would give them. An index of version 4, a sparse checkout or a merge another program left
+  unfinished keep git read-only; Git LFS files are compared with their pointers and never staged or written; hooks and
+  signing do not run (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.
 - **Repository images** load from `/repo-asset/<repoId>/<rev|worktree>/<path>`, answered by the service worker, which
   asks the page that requested them (`src/sw-assets.ts`, `src/serve-assets.ts`); a `Range` request (video and audio
   seeking) gets the part it asks for (206). Without a service worker (the dev server, or the very first visit before it
@@ -151,7 +156,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
 | `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
-| `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, read-only caps, errors, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the permission asked before the worker inspects or opens one). |
+| `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, caps, errors, git's lock files taken before a git write, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the `readwrite` permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
 
 ## Layering
@@ -182,7 +187,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
-- [ ] Local folders: editing and commits (after F56: `index.lock`, name and email, `readwrite` permission)
+- [x] Local folders: editing and commits (`index.lock`, name and email, `readwrite` permission, line endings; D-61)
+- [ ] Local folders: fetch, pull and push; Git LFS files; an index of version 4 and sparse checkouts writable
 - [ ] "Other server" in WebSignIn: a self-hosted git server through a relay of your own (Continue is disabled)
 - [x] Hide the write actions (new page, rename, move, duplicate, delete, unused files) in read-only repositories
 - [x] Tell the user which files a clone left out because they were over the pack limit (`tooLarge`, WebLeftOut)

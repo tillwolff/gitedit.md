@@ -10,7 +10,8 @@
  *   what it reads but cannot do (hooks, signing, submodules).
  * - {@link createLocalIsoGitFs}: isomorphic-git's file system client on such a repository: it reads an index of
  *   version 4 as version 3, adds a `core.autocrlf` the user's global git config would have given (the browser cannot
- *   read that file) and, while the folder is read-only, refuses every write.
+ *   read that file), refuses every write where the browser only reads, and lets the write phase's guard (`index.lock`,
+ *   D-61) check every write in the git folder.
  * - {@link lineEndingOnlyChanges}: which files differ from the index only in their line endings, to tell a checkout
  *   made with `core.autocrlf=true` (Git for Windows' default) from real changes.
  */
@@ -47,7 +48,24 @@ export interface LocalRepoInspection {
   readonly autocrlf: string | null;
   /** The root `.gitattributes` turns on line-ending conversion for every file (`* text=auto`, `* text`, `* eol=…`). */
   readonly attributesNormalize: boolean;
+  /** `core.eol` as the repository's own config sets it, or `null`. */
+  readonly coreEol: string | null;
+  /** The index file's version (2 to 4), or `null` when there is none (yet) or it is not readable. */
+  readonly indexVersion: number | null;
+  /** `core.sparseCheckout` is on: git checks out only some files, by rules the browser does not apply. */
+  readonly sparseCheckout: boolean;
+  /** An operation another git program started and has not finished, or `null`. */
+  readonly operation: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
 }
+
+/** git's files for an operation in progress, by the operation. */
+const OPERATION_FILES = [
+  ['MERGE_HEAD', 'merge'],
+  ['rebase-merge', 'rebase'],
+  ['rebase-apply', 'rebase'],
+  ['CHERRY_PICK_HEAD', 'cherry-pick'],
+  ['REVERT_HEAD', 'revert'],
+] as const;
 
 const DESKTOP = 'Open it in the GitEdit.md desktop app instead.';
 
@@ -150,9 +168,12 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
         ? "This folder is a submodule: its git data is in the main repository's folder, which the browser cannot reach. Open the main repository's folder instead."
         : "This folder is a linked worktree: its git data is in the main repository's folder, which the browser cannot reach. Open the main folder instead.",
     );
-    return { problems, autocrlf: null, attributesNormalize: false };
+    return { problems, autocrlf: null, attributesNormalize: false, coreEol: null, indexVersion: null, sparseCheckout: false, operation: null };
   }
   const config = parseGitConfig((await readText(fs, '/.git/config')) ?? '');
+  // `git sparse-checkout` keeps its settings in the worktree's own config (extensions.worktreeConfig).
+  if (truthy(config.get('extensions.worktreeconfig')))
+    for (const [k, v] of parseGitConfig((await readText(fs, '/.git/config.worktree')) ?? '')) config.set(k, v);
   const version = Number(config.get('core.repositoryformatversion') ?? '0');
   const format = (config.get('extensions.objectformat') ?? 'sha1').toLowerCase();
   const refs = (config.get('extensions.refstorage') ?? 'files').toLowerCase();
@@ -201,11 +222,51 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
   if (hooksPath || hooks.length > 0 || husky || preCommit) add('hooks', false, 'This repository has git hooks. The browser cannot run them.');
   if (truthy(config.get('commit.gpgsign'))) add('signing', false, 'This repository signs its commits. The browser cannot sign them.');
 
+  let operation: LocalRepoInspection['operation'] = null;
+  for (const [file, op] of OPERATION_FILES) if (operation === null && (await fs.promises.stat(`/.git/${file}`).catch(() => null))) operation = op;
+
   return {
     problems,
     autocrlf: config.get('core.autocrlf') ?? null,
     attributesNormalize: attributesNormalizeAll(await readText(fs, '/.gitattributes')),
+    coreEol: config.get('core.eol') ?? null,
+    indexVersion: info?.version ?? null,
+    sparseCheckout: truthy(config.get('core.sparsecheckout')),
+    operation,
   };
+}
+
+/**
+ * Why git in the browser may not change this local folder now (the write phase, D-61), or `null`: what it cannot read
+ * (the inspection's blocking problems, `UNSUPPORTED`), what it reads but does not write yet (an index of version 4, a
+ * sparse checkout: `READ_ONLY`, reason `local-git-read-only`), and an operation another git program left unfinished
+ * (`OPERATION_IN_PROGRESS`: a commit here would lose its second parent). Editing the folder's files is not affected.
+ */
+export function localGitWriteBlocker(insp: LocalRepoInspection): GitEditError | null {
+  const blocking = insp.problems.find((p) => p.blocking);
+  if (blocking) return new GitEditError('UNSUPPORTED', blocking.message, { details: { reason: 'local-folder', problem: blocking.code } });
+  const readOnly = (message: string, problem: string) =>
+    new GitEditError('READ_ONLY', `${message} Edit the pages here, and stage and commit them in your usual git tool or the GitEdit.md desktop app.`, {
+      details: { reason: 'local-git-read-only', problem },
+    });
+  if (insp.indexVersion === 4)
+    return readOnly(
+      'This repository keeps its index in a compact format (version 4, from feature.manyFiles) that the browser reads but does not write yet.',
+      'index-version',
+    );
+  if (insp.sparseCheckout) return readOnly('This repository uses a sparse checkout, which the browser cannot keep up to date yet.', 'sparse-checkout');
+  if (insp.operation) {
+    const what =
+      insp.operation === 'cherry-pick' ? 'A cherry-pick' : insp.operation === 'revert' ? 'A revert' : insp.operation === 'rebase' ? 'A rebase' : 'A merge';
+    return new GitEditError(
+      'OPERATION_IN_PROGRESS',
+      `${what} that another git program started in this folder is not finished. Finish or abort it there first.`,
+      {
+        details: { reason: 'local-operation', operation: insp.operation },
+      },
+    );
+  }
+  return null;
 }
 
 export interface LocalIsoGitFsOptions {
@@ -214,20 +275,73 @@ export interface LocalIsoGitFsOptions {
    * `.git/config`, so it can change while the repository is open. The repository's own setting still wins, as in git.
    */
   readonly autocrlf?: () => string | null;
-  /** Refuse every write (`READ_ONLY`): the local folder mode reads only until in-browser commits are safe there. */
+  /** Refuse every write (`READ_ONLY`): reads, and folders whose git the browser may not change. */
   readonly readOnly?: boolean;
+  /** Writes in the git folder ask it first (the write phase's `index.lock`, D-61). */
+  readonly guard?: LocalGitWriteGuard;
+}
+
+/** What a git write in a local folder checks before it changes the git folder ({@link createLocalIsoGitFs}). */
+export interface LocalGitWriteGuard {
+  /** Before every write, removal or new folder in `.git` (`path` as isomorphic-git names it): throw to refuse it. */
+  beforeWrite(path: string): Promise<void>;
+  /** After the index was written, with its new bytes. */
+  afterIndexWrite?(bytes: Uint8Array): void;
 }
 
 /**
  * isomorphic-git's file system client for a repository in a local folder (see the module comment): `fs` with the
  * index read as version 3 when git wrote version 4, `core.autocrlf` from {@link LocalIsoGitFsOptions.autocrlf} put
- * before the repository's own config (isomorphic-git takes the last value, so the repository's own setting wins), and
- * with `readOnly` every write refused. Nothing it changes is ever written back to the folder.
+ * before the repository's own config (isomorphic-git takes the last value, so the repository's own setting wins). With
+ * `readOnly` every write is refused; otherwise writes in `.git` ask {@link LocalIsoGitFsOptions.guard} first. Neither
+ * change is ever written back: the index is written as isomorphic-git writes it (version 2 or 3), and a config written
+ * back loses the added `core.autocrlf` lines (`IO_ERROR` if they are not where they were put).
  */
 export function createLocalIsoGitFs(fs: IsoGitFs, o: LocalIsoGitFsOptions = {}): IsoGitFs {
   const p = fs.promises;
   const refuse = (path: string) => Promise.reject(new GitEditError('READ_ONLY', `"${path}" is in a folder the browser only reads.`, { details: { path } }));
   const norm = (path: string) => `/${path.replace(/^\/+/, '')}`;
+  // The `core.autocrlf` lines the last read of `.git/config` put before the repository's own (never written back).
+  let added: string | null = null;
+  const inGit = (path: string) => norm(path).startsWith('/.git/');
+  const guarded = async (path: string) => {
+    if (o.guard && inGit(path)) await o.guard.beforeWrite(norm(path));
+  };
+  const writes: Partial<IsoGitFs['promises']> = o.readOnly
+    ? {
+        writeFile: (path: string) => refuse(path),
+        unlink: (path: string) => refuse(path),
+        mkdir: (path: string) => refuse(path),
+        rmdir: (path: string) => refuse(path),
+        symlink: (_target: string, path: string) => refuse(path),
+      }
+    : {
+        async writeFile(path, data, opts) {
+          const at = norm(path);
+          await guarded(at);
+          let bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+          if (at === '/.git/config' && added !== null) {
+            // isomorphic-git writes back what it read: the lines added for the browser stay out of the folder.
+            const text = new TextDecoder().decode(bytes);
+            if (!text.startsWith(added)) throw new GitEditError('IO_ERROR', 'The repository settings could not be written safely.', { details: { path: at } });
+            bytes = new TextEncoder().encode(text.slice(added.length));
+          }
+          await p.writeFile(path, bytes, opts);
+          if (at === '/.git/index') o.guard?.afterIndexWrite?.(bytes);
+        },
+        async unlink(path) {
+          await guarded(path);
+          return p.unlink(path);
+        },
+        async mkdir(path, opts) {
+          await guarded(path);
+          return p.mkdir(path, opts);
+        },
+        async rmdir(path) {
+          await guarded(path);
+          return p.rmdir(path);
+        },
+      };
   return {
     promises: {
       ...p,
@@ -241,27 +355,20 @@ export function createLocalIsoGitFs(fs: IsoGitFs, o: LocalIsoGitFsOptions = {}):
         }
         if (at === '/.git/config') {
           const value = o.autocrlf?.() ?? null;
+          added = value === null ? null : `[core]\n\tautocrlf = ${value}\n`;
           if (value !== null) {
             const own = await p.readFile(path, 'utf8').catch((e: { code?: string }) => {
               if (e.code === 'ENOENT') return '';
               throw e;
             });
-            const text = `[core]\n\tautocrlf = ${value}\n${typeof own === 'string' ? own : new TextDecoder().decode(own)}`;
+            const text = `${added}${typeof own === 'string' ? own : new TextDecoder().decode(own)}`;
             const wantsText = opts === 'utf8' || (typeof opts === 'object' && opts?.encoding === 'utf8');
             return wantsText ? text : new TextEncoder().encode(text);
           }
         }
         return p.readFile(path, opts);
       },
-      ...(o.readOnly
-        ? {
-            writeFile: (path: string) => refuse(path),
-            unlink: (path: string) => refuse(path),
-            mkdir: (path: string) => refuse(path),
-            rmdir: (path: string) => refuse(path),
-            symlink: (_target: string, path: string) => refuse(path),
-          }
-        : {}),
+      ...writes,
     },
   };
 }

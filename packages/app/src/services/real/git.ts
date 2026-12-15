@@ -340,9 +340,11 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
       try {
         return await core.syncing(body(t));
       } catch (err) {
-        // The web demo refuses every remote operation before it touches anything: nothing to read again. (The one write
-        // before a pull, `pullCore` marking sorted-out overlaps resolved, needs an earlier pull, which the demo never has.)
-        if (isGitEditError(err, 'UNSUPPORTED') && err.details?.['reason'] === 'demo') changed = false;
+        // The web demo and a local folder (D-61) refuse every remote operation before they touch anything: nothing to read
+        // again. (The one write before a pull, `pullCore` marking sorted-out overlaps resolved, needs an earlier pull,
+        // which neither ever has.)
+        const reason = isGitEditError(err, 'UNSUPPORTED') ? err.details?.['reason'] : undefined;
+        if (reason === 'demo' || reason === 'local-folder-remote') changed = false;
         throw err;
       } finally {
         if (changed) await core.afterWrite(scopes);
@@ -717,6 +719,7 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         hasUpstream: snap.upstream !== null && !snap.upstream.gone,
         upstreamDeleted: !!snap.upstream?.gone && (await deletedOnRemote(snap.upstream.remote)),
         protectedBranch: core.isProtected(snap.head.branch),
+        notRun: ident.notRun && (ident.notRun.hooks || ident.notRun.signing) ? ident.notRun : null,
       };
     },
     // The web app has no git config file to edit: its repo worker keeps the name and email for commits.
