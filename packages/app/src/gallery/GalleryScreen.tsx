@@ -475,6 +475,102 @@ export const DESIGNED_STATES: readonly {
     },
     search: 'latency=0&repo=1&ai=edit&ai-demo=open',
   },
+  {
+    board: 'WebStart',
+    title: 'Web · start page in Chrome or Edge, with Open local folder… (dev:web &web-first=1: a first visit, with the demo)',
+    location: { route: { screen: 'welcome' }, overlay: null },
+    search: 'latency=0&web=1&web-local=1',
+  },
+  {
+    board: 'WebLocalNotRun',
+    title: 'Web · Local folder · commits skip git hooks and signing',
+    location: { route: { screen: 'changes' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-not-run=both',
+  },
+  {
+    board: 'WebRemoveRepo',
+    title: 'Web · Remove a repository from this browser, with work only here (a row’s trash button on the start page)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoNoWork',
+    title: 'Web · Remove a repository from this browser, everything pushed',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-design-system' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoStash',
+    title: 'Web · Remove a repository from this browser, with set-aside changes among the work only here (work="stash")',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-stash=1',
+  },
+  {
+    board: 'WebRemoveRepoError',
+    title: 'Web · Remove a repository from this browser, when the storage fails (press Remove)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-fails=1',
+  },
+  {
+    board: 'WebOpenRepo',
+    title: 'Web · Open repository (a public repository by its HTTPS address)',
+    location: { route: { screen: 'welcome', dialog: 'open-repository' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebSignIn',
+    title: 'Web · Sign in to your git host (GitHub by code; the mock confirms the code after a few seconds)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebSignInToken',
+    title: 'Web · Sign in with a token (GitLab.com; `bad-token` is refused)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in', host: 'gitlab' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebHowItWorks',
+    title: 'Web · How this works',
+    location: { route: { screen: 'welcome', dialog: 'how-it-works' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebEditorDemo',
+    title: 'Web · the demo repository',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-demo=1',
+  },
+  {
+    board: 'WebEditorUpdate',
+    title: 'Web · Reload to update',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-update=1',
+  },
+  {
+    board: 'WebDesktopInvite',
+    title: 'Web · the agent is in the desktop app (also: Suggest in Changes, "Why not here?" in Settings > Checks)',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-invite=ai',
+  },
+  {
+    board: 'WebReadOnly',
+    title: 'Web · a repository read-only in the browser (no write actions in the tree, page menu and folder page)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1',
+  },
+  {
+    board: 'WebLeftOut',
+    title: 'Web · files too large for the browser (the tree card; press it for the list)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1&web-left-out=1',
+  },
+  {
+    board: 'WebSettingsAI',
+    title: 'Web · Settings > AI',
+    location: { route: { screen: 'settings', section: 'ai' }, overlay: null },
+    search: 'latency=0&repo=1&web=1',
+  },
 ];
 
 type ThemeView = 'both' | 'light' | 'dark';

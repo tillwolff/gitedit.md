@@ -1,4 +1,16 @@
 /**
+ * A branch name the web engine can use (its config and its ref files): a valid one ({@link branchNameProblem}) without
+ * `"`, which isomorphic-git writes unescaped into a config section name (`[branch "<name>"]`; F58 security review, S5;
+ * git allows `"`, nobody uses it), and in NFC, the only form the browser's storage keeps apart (F58 review part 2).
+ */
+export function isConfigSafeBranchName(name: string): boolean {
+  return branchNameProblem(name) === null && !name.includes('"') && isNfc(name);
+}
+
+/** `name` is in Unicode NFC: the browser's storage stores another form as its NFC twin (F58 review part 2). */
+export const isNfc = (name: string): boolean => name.normalize('NFC') === name;
+
+/**
  * Validates a branch name with git's `check-ref-format --branch` rules, without spawning git (UI feedback while
  * typing). Returns `null` when valid, else a short reason (English sentence fragment for the field hint).
  *

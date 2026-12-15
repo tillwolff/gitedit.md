@@ -11,7 +11,8 @@ import { languageInUse, licenseLabel } from './model';
  * "Add a spelling language" (Settings board, Spelling → "Add language…"; FR-CHECK-13): the dictionary catalogue with
  * a filter, each row with its download size and licence and one of: "✓ Built in" / "✓ Installed" (in use), "Installed"
  * + "Add" (downloaded, not in use), "Download" (downloads once, then adds it), the download's progress with Cancel, or
- * the download's error with Retry. Adding writes `settings.spellcheck.languages` at once.
+ * the download's error with Retry. Adding writes `settings.spellcheck.languages` at once. The web app downloads them
+ * into the browser's storage (F57).
  */
 export function AddLanguageDialog({ onClose }: { readonly onClose: () => void }) {
   const services = useServices();

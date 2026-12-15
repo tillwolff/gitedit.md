@@ -1,26 +1,42 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { isGitEditError, type TaskProgress } from '@gitedit/platform';
-import { Button, Checkbox, IconButton, Spinner } from '@gitedit/ui';
+import { Button, Checkbox, Icon, IconButton, Spinner } from '@gitedit/ui';
 import { useObservable, useQuery, useServices } from '../../services/context';
 import { describeError, IDENTITY_COMMANDS, type ErrorGuide } from '../../services/errors';
 import type { ChangesView, CommitOutcomeView } from '../../services/types';
 import { navigate, setOverlay } from '../../router';
-import { commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote } from './model';
+import {
+  commitAiNames,
+  commitCheckRequest,
+  commitChecksSummary,
+  commitLabel,
+  commitMeta,
+  commitScope,
+  identityNote,
+  notRunNotes,
+  withAssistedBy,
+} from './model';
 import { operationNoun } from '../merge/model';
 import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
 import { useProblemsPanelStore } from '../../checks/panel/store';
+import { DesktopInviteTrigger } from '../../web/DesktopInvite';
+import { WebIdentityForm } from './WebIdentityForm';
 import '../../ai/ai.css';
 
 /**
  * The commit form (Changes.md §2.1 d; FR-GIT-02, FR-GIT-03, FR-GIT-05, FR-GIT-12, FR-GIT-15): message (prefilled from
  * the commit template), "Add Signed-off-by", the identity/hook line, "Commit N files" and "Commit & push".
  *
+ * When the commit holds changes still marked as an AI's (FR-AI-27), "Add Assisted-by: GitEdit.md" names each AI
+ * (FR-AI-45, D-59), checked as Settings > AI "Note AI help in commits" says; the trailers go into the message at commit.
+ *
  * Nothing staged: "Commit all N files" stages every unstaged change and commits it. The commit writes the open pages'
  * pending edits first (D-36), so it contains what the user sees.
  * States: disabled with nothing to commit or an empty message; running (progress from the task, hooks included);
  * committed (sha, files, pushed, hook output); hook failure with the hook's output; lock held by another tool;
- * nothing to commit; protected branch ("Start a change"); missing identity; operation in progress.
+ * nothing to commit; protected branch ("Start a change"); missing identity (in the web app, Name and Email fields that
+ * save them in the browser); operation in progress.
  *
  * Above the buttons, the summary before a commit (F32, Q-49, D-55): the pages the commit takes are checked in the
  * background ("2 broken links and 1 possible secret in the pages you are committing", Show problems). It only warns,
@@ -37,6 +53,9 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const c = ctx.status === 'ready' ? ctx.value : null;
   const [message, setMessage] = useState<string | null>(null);
   const [signoff, setSignoff] = useState<boolean | null>(null);
+  const [assisted, setAssisted] = useState<boolean | null>(null);
+  const settings = useObservable(services.settings.value);
+  const marks = useObservable(services.pages.changeMarks);
   const [run, setRun] = useState<
     | { readonly kind: 'idle' }
     | { readonly kind: 'running'; readonly push: boolean; readonly progress: TaskProgress | null }
@@ -47,6 +66,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   // Suggest (FR-AI-31, AiCommitSuggest board): AI writes the message from the changes about to be committed; shown
   // while the chat may read this repository and is ready (provider and key set).
   const availability = useObservable(services.ai.availability);
+  const isWeb = services.app.info.shell === 'web';
   const [suggesting, setSuggesting] = useState(false);
   const [suggestFailure, setSuggestFailure] = useState<string | null>(null);
   const suggestAbort = useRef<AbortController | null>(null);
@@ -62,6 +82,8 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   // Nothing staged: the commit stages and commits every unstaged change ("Commit all N files"), and the edits that
   // overlapped a pull once they are sorted out.
   const { staged, unstaged, all } = commitScope(changes, git?.operation);
+  const aiNames = commitAiNames(changes, git?.operation, marks);
+  const addAssisted = aiNames.length > 0 && (assisted ?? settings.ai.assistedBy);
   const running = run.kind === 'running';
   const blocked = git?.operation !== null && git?.operation !== undefined;
   const checks = useCommitChecks(commitCheckRequest(changes, git?.operation), changes);
@@ -86,7 +108,8 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   };
 
   const startCommit = (push: boolean) => {
-    const task = services.git.commit({ message: msg, signoff: sign, ...(push ? { push: true } : {}), ...(all ? { all: true } : {}) });
+    const text = addAssisted ? withAssistedBy(msg, aiNames) : msg;
+    const task = services.git.commit({ message: text, signoff: sign, ...(push ? { push: true } : {}), ...(all ? { all: true } : {}) });
     setRun({ kind: 'running', push, progress: task.progress.get() });
     const off = task.progress.subscribe((p) => setRun((r) => (r.kind === 'running' ? { ...r, progress: p } : r)));
     task.result.then(
@@ -94,6 +117,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
         off();
         setRun({ kind: 'done', outcome });
         setMessage(null);
+        setAssisted(null);
       },
       (err: unknown) => {
         off();
@@ -139,6 +163,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const suggestFrom = staged > 0 ? `${staged} staged ${staged === 1 ? 'file' : 'files'}` : `${unstaged} changed ${unstaged === 1 ? 'file' : 'files'}`;
 
   const meta = c ? commitMeta(c) : null;
+  const notRun = c ? notRunNotes(c) : [];
   // Only hooks that printed something: a hook that passed silently has nothing to show.
   const hookOutput = run.kind === 'done' ? run.outcome.hookOutput.filter((h) => h.output.trim() !== '') : [];
   return (
@@ -167,6 +192,22 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
               onPress={suggest}
               data-testid="commit-suggest"
             />
+          ) : isWeb && (staged > 0 || unstaged > 0) && !running ? (
+            // The web app has no AI: "Suggest" shows where suggested messages are (WebDesktopInvite `commit`).
+            <DesktopInviteTrigger feature="commit">
+              {(open) => (
+                <Button
+                  size={24}
+                  icon="chat"
+                  iconSize={12}
+                  className="ge-chg-commit__suggest"
+                  hint="Press to see where AI suggests commit messages"
+                  onPress={open}
+                >
+                  Suggest
+                </Button>
+              )}
+            </DesktopInviteTrigger>
           ) : canSuggest ? (
             <Button
               size={24}
@@ -242,12 +283,27 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
       <Checkbox isSelected={sign} onChange={setSignoff} isDisabled={running}>
         Add Signed-off-by
       </Checkbox>
-      {c && identityNote(c) ? (
+      {aiNames.length > 0 ? (
+        <Checkbox isSelected={addAssisted} onChange={setAssisted} isDisabled={running}>
+          Add Assisted-by: {aiNames.join(', ')}
+        </Checkbox>
+      ) : null}
+      {c && identityNote(c) && isWeb && services.git.saveIdentity ? (
+        // The web app: no terminal to set them in; fields here instead (kept in the browser).
+        <WebIdentityForm name={c.authorName} email={c.authorEmail} />
+      ) : c && identityNote(c) ? (
         <p className="ge-chg-commit__note is-warning" role="note">
           {identityNote(c)}
         </p>
       ) : meta ? (
         <p className="ge-chg-commit__meta">{meta}</p>
+      ) : null}
+      {notRun.length > 0 ? (
+        // A local folder in the web app: the commit goes ahead without the repository's hooks or signing (D-61).
+        <p className="ge-chg-commit__note ge-chg-commit__not-run" role="note">
+          <Icon name="info" size={13} strokeWidth={1.9} />
+          <span>{notRun.join(' ')}</span>
+        </p>
       ) : null}
       {c?.protectedBranch ? (
         <div className="ge-chg-commit__note is-warning" role="note">

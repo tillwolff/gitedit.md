@@ -89,7 +89,9 @@ production release.
    4. signs the installer on a Windows runner (or waits for the owner's PC), then checks the signature (see "Signing a
       release");
    5. publishes it (`pnpm ship --from`): uploads to the bucket, deploys the website, smoke-tests both channels;
-   6. tags the release commit `v<version>` and creates the GitHub Release with the version's section.
+   6. tags the release commit `v<version>` and creates the GitHub Release with the version's section;
+   7. while the repository variable `WEB_DEPLOY` is `true`, deploys the web app and its relay from the release commit
+      ([The web app and the relay](#the-web-app-and-the-relay)).
 
    Beside these, it builds the Microsoft Store packages on Windows (`pnpm build:store`), keeps them as the workflow
    artifact `microsoft-store-<version>` for 30 days and, once the website is published, submits them to Partner
@@ -174,12 +176,13 @@ then.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects but the timed benchmarks), `bench` (the timed benchmarks, one file at a time), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, and the website's smoke test (`e2e:website`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
+| `pnpm test:all` | Every check and test suite: `format:check`, `typecheck`, `lint`, `test` (all Vitest projects but the timed benchmarks), `bench` (the timed benchmarks, one file at a time), `e2e` (desktop build, Playwright web and electron), the Playwright suites of `@gitedit/ui` and `@gitedit/editor`, the website's smoke test (`e2e:website`) and the web app's (`e2e:webapp`). Runs all of them and lists every failure; `--bail` stops at the first, `--only lint,test` runs some. On one machine they run in phases, several at once (`scripts/lib/tests.mjs`); `--serial` runs them one after the other, as the Tests workflow's checks job does. A full pass on a clean working tree is recorded, so `pnpm ship` of the same commit does not run them again. |
 | `pnpm release:commit plan` / `apply` | What the next production release does (`release`, `reship` or `nothing`) and its version; `apply` writes the release commit's changes into the working tree. `notes <version>` prints a version's section, `merge-notes <version> <ref>` writes the release notes while `<ref>` is merged in, `check-merge <version> <ref>` compares the section with another branch. Needs no credentials. |
 | `pnpm build:installer` | The production installers for this OS into `apps/desktop/release/`, deploying nothing. `--channel beta` builds GitEdit.md Beta (version `<next minor>-beta.0` unless `--version` names one; a local build that updates to the next real beta). |
 | `pnpm build:store` | The Microsoft Store packages of GitEdit.md (AppX, x64 and arm64, unsigned) into `apps/desktop/release/`; Windows only. `--out <dir>` also copies them there (D-53). |
 | `pnpm release:version beta` | The version of the next beta, from what is published (reads the bucket). `production` shows the version in `apps/desktop/package.json` next to the newest published one. |
-| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm ship:beta` / `pnpm ship:production` | Deploys the channel (`pnpm ship --channel beta`): preflight, `pnpm test:all` (unless it passed on this commit), Railway project, installers, upload to the bucket, website, smoke test, tag `v<version>`. The workflows run it in two halves: `--build-only --out <dir>` (no credentials) and `--from <dir>` (with the Railway token). `--dry-run` changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. It publishes Windows installers only signed by the publisher (D-52): on Windows the whole run is refused, `--from` checks the signatures. Details: [the website README](../apps/website/README.md#deploy). |
+| `pnpm ship:web --channel beta\|production` | Deploys the channel's web app and its encrypted relay ([The web app and the relay](#the-web-app-and-the-relay)): preflight, `pnpm test:all` (unless it passed on this commit), Railway project and the two services' domains, the relay (bundle, image, smoke test), the web app (built with the relay's URL, image, smoke test). `--dry-run` builds and stages both images and changes nothing on Railway; `--skip-checks`, `--allow-dirty` and `--any-branch` lift the guards. |
 | `pnpm sign:release` | Signs the installers of the Beta release or Release run that waits for them and hands them back to the run (see "Signing a release"). Windows only; `--run <id>`, `--thumbprint <sha1>`, `--dry-run`, `--try <file>`. |
 | `pnpm test:live-ai` | The live AI checks against real models ([Live AI checks](#live-ai-checks)); needs a `GITEDIT_LIVE_*` key, skips everything without one. |
 | `pnpm railway:check` | Whether the Railway login or token reaches everything `pnpm ship` needs, without changing anything (the Railway check workflow). |
@@ -188,6 +191,64 @@ The code is in `scripts/` (`ship.mjs`, `release-commit.mjs`, `test-all.mjs`, `bu
 `release-version.mjs`, `railway-check.mjs`, shared parts in `scripts/lib/`), the workflows in `.github/workflows/`,
 the channel settings of the desktop build in `apps/desktop/scripts/release-channels.mjs`, the bucket keys and routes
 in `apps/website/nginx/download.js`.
+
+## The web app and the relay
+
+GitEdit.md on the web (D-60) is three Railway services per channel, declared in `.railway/railway.ts`: the web app
+(`web`, `web-beta`: apps/web's prebuilt static app), its encrypted relay (`relay`, `relay-beta`: apps/relay's bundle
+on Node) and its sandbox origin (`web-sandbox`, `web-beta-sandbox`: apps/web-sandbox's Mermaid sandbox, Word and
+PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app does on its own schemes).
+Each channel has its own origin, so the beta keeps its own browser storage, and its own relay, so beta code never
+carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) deploys all three; the Beta release and
+Release workflows run it in their job "Deploy the web app and the relay", after the publish job, from the same commit.
+
+- **Off until the owner turns it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
+  (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the deep internal
+  security review and then the outside review of the release candidate (D-60, F58; the brief for the reviewers is
+  [docs/security/web-review-brief.md](security/web-review-brief.md)). Until then `pnpm ship` still creates the six services when it applies `.railway/railway.ts`, but
+  they stay empty: no deployment and no domain.
+- **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
+  accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
+  (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
+  Railway, to the relay's `origins` in `RELAYS` and to the sandbox's `origins` in `SANDBOXES` in `.railway/railway.ts`
+  (the sandbox's pages are built to accept those origins too, so ship the web app again), then set `WEB_APP_URL` and
+  `WEB_DEMO_URL` so the website links to it. A custom domain for the sandbox must be on another registrable domain
+  than the web app's (not `sandbox.gitedit.md` next to `app.gitedit.md`), or draw.io shares the app's process.
+- **The web app knows its relay** twice: built with `VITE_RELAY_URL`, and its CSP's `connect-src` reads the web
+  service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` when it creates the
+  relay's domain). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it
+  to the build.
+- **The web app and its sandbox know each other.** The app is built with `VITE_SANDBOX_ORIGIN`, and its CSP's
+  `frame-src` reads the web service's `SANDBOX_ORIGIN` (`${{web-sandbox.RAILWAY_PUBLIC_DOMAIN}}`). The sandbox is built
+  to accept connections only from the web app's origins (`GITEDIT_SANDBOX_APP_ORIGINS`), and its pages' CSP
+  `frame-ancestors` reads its `APP_ORIGINS` (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). `pnpm ship:web` saves either reference
+  again when it creates the domain it names, and deploys the sandbox before the web app.
+- **Deploys do not cut off a push.** Railway sends the old relay SIGTERM once the new one is live and waits 75 s
+  (`drainingSeconds`) before SIGKILL; the relay refuses new connections and lets open ones finish for 60 s
+  (`RELAY_DRAIN_MS`).
+- **Smoke tests.** The relay: `/healthz` answers `ok`, a page of the web app's origin gets a connection to github.com,
+  any other origin is refused. The sandbox: `/healthz`, and the Mermaid, viewer and draw.io pages answer with
+  `frame-ancestors` naming the web app and no other site; `/` is a 404. The web app: `/build.json` names the deployed
+  commit, the start page with its CSP (Trusted Types, the relay in `connect-src`, only the sandbox in `frame-src`) and
+  HSTS, `/demo` and `/sw.js`.
+- **Anyone can check what is served (F58).** The web app is built from the commit `/build.json` names
+  (`GITEDIT_SOURCE_COMMIT`), About links that commit's source, and the build is reproducible on Linux: `pnpm
+  verify:web https://app.gitedit.md` in a clean checkout of that commit rebuilds it and its sandbox origin and compares
+  every file the servers send, with their security headers and types. The Tests workflow's "Web app builds reproducibly" job keeps it so; deploy from a machine on Linux (or WSL) so
+  that a deployed build stays checkable.
+- **If the relay refuses the web app's origin** (the smoke test says so): Railway resolved the reference before the
+  web service had its domain. `pnpm ship:web` saves it again when it creates that domain; if it still fails, open the
+  relay service's variables in Railway, save `RELAY_ALLOWED_ORIGINS` again with the value from `.railway/railway.ts`,
+  and re-run the job. The same goes for the sandbox's `APP_ORIGINS` when its smoke test says the web app may not frame
+  a page, and for the web service's `SANDBOX_ORIGIN` when the web app's says `frame-src` is not the sandbox.
+- **Limits** are the relay's defaults (apps/relay/README.md); change them with `RELAY_*` variables in
+  `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
+- **The relay's image for self-hosting.** After the web job, the Release workflow publishes the relay's image as
+  `ghcr.io/<owner>/gitedit-relay:<version>` and `:latest` ("Publish the relay image", the job's `GITHUB_TOKEN` with
+  `packages: write`). GitHub creates the package as private the first time: make it public once (the package's
+  settings, "Change visibility"). Betas publish no image.
+- **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),
+  with the Railway CLI logged in and linked as for `pnpm ship`.
 
 ## Live AI checks
 
@@ -302,6 +363,13 @@ Trusted People and install the package; uninstall it before installing from the 
   (an OpenAI model ID), which runs the same scenarios against that model too. Optional variable:
   `GITEDIT_LIVE_ANTHROPIC_MODEL` (default: the app's default model). Without the Anthropic key the job fails, and with
   it "Ready for beta" and "Ready to release".
+- **Repository variables** (Settings › Secrets and variables › Actions › Variables, optional): `WEB_APP_URL` (such as
+  `https://app.gitedit.md/`) and `WEB_DEMO_URL` (such as `https://app.gitedit.md/demo`), the website's links to the
+  web app and its demo. Both release workflows pass them to the website build (`VITE_WEB_APP_URL`,
+  `VITE_WEB_DEMO_URL`); while one is not set, the website says "Web version coming soon" or leaves the demo out. Set
+  them once the web app (and its demo) is deployed; the next beta or release deploys the website with the links.
+  `WEB_DEPLOY`: `true` deploys the web app and the relay in both release workflows
+  ([The web app and the relay](#the-web-app-and-the-relay)); unset, they are not deployed.
 - **Rulesets** (Settings › Rules, D-50):
   - "develop, beta and stable": pull request required, merge commits only; bypass: deploy keys (always), so the
     Release workflow can push its commit and merges, and the owner (for pull requests only).
@@ -332,14 +400,22 @@ When GitHub Actions cannot release, the owner can release from a Windows PC with
 (`railway login`, `railway link`, project `gitedit.md`), Node and pnpm as in the root `package.json`, `pnpm install`
 and Playwright's Chromium (`pnpm --filter @gitedit/e2e exec playwright install chromium`):
 
-- **Beta:** on an up-to-date `beta`, `pnpm ship:beta` (it computes the version), then
-  `git push origin v<version>`.
-- **Production:** on `stable` with the release commit (`pnpm release:commit apply`, commit
-  `chore(desktop): release <version>`), `pnpm ship:production`, push `stable` and the tag, then merge
-  `stable` into `beta` and `develop`.
+Installed apps refuse an update that is not signed by the publisher (D-52), so `pnpm ship` publishes Windows
+installers only signed: on Windows it refuses to build and publish in one go, and it refuses `--from` installers that are
+not signed by "Open Source Developer Till Jonathan Wolff" with a timestamp (on Windows also Windows' own check of the
+signature). A `--dry-run` only warns. So build, sign on the signing PC (see "Signing a release"), then publish:
 
-`pnpm ship` from a machine publishes unsigned installers. Once a signed version is out, use it only in an emergency:
-installed apps still accept an unsigned update, but Windows warns before running the installer.
+1. Build: `pnpm ship:beta --build-only --version <v> --out <dir>` (the version from `pnpm release:version beta`), or
+   `pnpm ship:production --build-only --out <dir>`.
+2. Sign: for each installer in `<dir>`, `pnpm sign:release --try <dir>/<installer>.exe`, and move the `.signed.exe` it
+   writes over the installer.
+3. Publish: `pnpm ship:beta --from <dir>` (or `pnpm ship:production --from <dir>`), which recomputes the update info
+   from the signed files.
+
+- **Beta:** on an up-to-date `beta`, the three steps above, then `git push origin v<version>`.
+- **Production:** on `stable` with the release commit (`pnpm release:commit apply`, commit
+  `chore(desktop): release <version>`), the three steps above, push `stable` and the tag, then merge
+  `stable` into `beta` and `develop`.
 
 A push to `beta` or `stable` from a machine needs two rulesets set to Disabled (Settings › Rules): the `beta` checks or
 `stable` checks ruleset, because its required check applies to the owner too, and "develop, beta and stable", because

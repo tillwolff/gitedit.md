@@ -1,4 +1,4 @@
-import { GitEditError, isRelPath } from '@gitedit/platform';
+import { GitEditError, hasDotSegment, hasGitSegment, isRelPath } from '@gitedit/platform';
 import type { HostMainApi } from '@gitedit/platform-electron';
 import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { endpointOrigin } from '@gitedit/ai';
@@ -46,15 +46,15 @@ const json: Check = (v, w) => {
   if (typeof v === 'string' && v.length > 16 * 1024 * 1024) fail('INVALID_ARGUMENT', `${w} is too large.`);
 };
 
-/** `.git` (and Windows aliases `.git.`, `GIT~1`) as a path segment. */
-export function hasGitSegment(path: string): boolean {
-  return path.split('/').some((s) => /^\.git\.*$/i.test(s) || /^git~\d+$/i.test(s));
-}
+/** `.git` (and its Windows and macOS aliases) as a path segment (`@gitedit/platform`). */
+export { hasGitSegment };
 
 /** A canonical RelPath (`''` = root) that never points into a git dir. */
 const relPath: Check = (v, w) => {
   if (typeof v !== 'string' || !isRelPath(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${String(v)}" is not a repository-relative path.`, { path: String(v) });
   if (hasGitSegment(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${v}" is inside the git directory, which only git may change.`, { path: v });
+  // `docs/.. ` is `docs/..` on Windows (F58 security review, S7).
+  if (hasDotSegment(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${v}" has a name Windows reads as "." or "..".`, { path: v });
 };
 const repoId: Check = (v, w) => {
   if (typeof v !== 'string' || !/^[a-z0-9-]{1,64}$/.test(v)) fail('INVALID_ARGUMENT', `${w} is not a repository id.`);

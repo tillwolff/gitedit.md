@@ -4,9 +4,11 @@
 # The Release workflow's merge of stable back into beta starts no beta: the version job skips it.
 # Between build and publish, sign.yml signs the installer on a Windows runner (D-52; if it cannot, it waits for
 # `pnpm sign:release` on the maintainer's PC) and checks the signature.
+# After publish, the web job deploys the beta web app, its relay and its sandbox origin (`pnpm ship:web`, services
+# web-beta, relay-beta and web-beta-sandbox, D-60), only while the repository variable WEB_DEPLOY is `true`.
 #
-# Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version and the publish
-# step). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
+# Secrets of the `beta` environment, which only the beta branch may use: RAILWAY_TOKEN (the version, publish and web
+# deploy steps). The release deploy key is NOT one of them, because it may bypass stable's rulesets: the tag job pushes the
 # beta tag with the workflow's own token: no ruleset restricts creating v*-beta.* tags, and "Tags: no update or deletion"
 # lets nobody move or delete one (D-50).
 name: Beta release
@@ -118,8 +120,35 @@ jobs:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
           RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+          # The website's links to the web app and its demo (apps/website README "Configuration"); empty: "Coming soon".
+          VITE_WEB_APP_URL: ${{ vars.WEB_APP_URL }}
+          VITE_WEB_DEMO_URL: ${{ vars.WEB_DEMO_URL }}
           VERSION: ${{ needs.version.outputs.version }}
         run: pnpm ship --channel beta --version "$VERSION" --from ship-out --any-branch --no-tag
+
+  web:
+    name: Deploy the web app and the relay
+    needs: [version, publish]
+    # Off until the owner turns it on (repository variable WEB_DEPLOY = true): the first public relay waits for the
+    # outside review (D-60, docs/RELEASING.md "The web app and the relay").
+    if: vars.WEB_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: beta
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/railway-cli
+      - name: Deploy the relay and the web app, smoke test
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+          RAILWAY_PROJECT_ID: ${{ secrets.RAILWAY_PROJECT_ID }}
+        run: pnpm ship:web --channel beta --any-branch --skip-checks
 
   tag:
     name: Tag

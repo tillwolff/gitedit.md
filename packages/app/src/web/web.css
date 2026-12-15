@@ -1,0 +1,555 @@
+/* The web app's own pieces (WebEditor, WebDesktopInvite, WebSettingsAI boards). */
+
+.ge-invite-anchor {
+  display: inline-flex;
+}
+
+.ge-invite-pop {
+  width: 360px;
+  box-sizing: border-box;
+}
+
+.ge-invite {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 240px;
+  box-sizing: border-box;
+  padding: 18px;
+  outline: none;
+  color: var(--ge-ink);
+}
+.ge-invite__chip {
+  align-self: flex-start;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-6);
+  font-size: var(--ge-fs-115);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+}
+.ge-invite__text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-grow: 1;
+}
+.ge-invite__title {
+  margin: 0;
+  font-size: var(--ge-fs-150);
+  line-height: 1.3;
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-invite__body {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-invite__actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* Settings > AI on the web (WebSettingsAI). */
+.ge-web-ai__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-14);
+  overflow: hidden;
+}
+.ge-web-ai__item {
+  display: flex;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.ge-web-ai__item + .ge-web-ai__item {
+  border-top: 1px solid var(--ge-border-subtle);
+}
+.ge-web-ai__icon {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-9);
+  color: var(--ge-text-strong);
+}
+.ge-web-ai__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ge-web-ai__name {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-web-ai__what {
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-ai__actions {
+  margin-top: 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* "A new version of GitEdit.md is ready" (WebEditorUpdate). */
+.ge-web-update {
+  position: fixed;
+  right: 16px;
+  bottom: 44px;
+  z-index: 50;
+  width: 380px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  box-shadow: var(--ge-shadow-menu);
+}
+.ge-web-update__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ge-web-update__title {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-web-update__body {
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-update__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---------------------------------------------------------------------------------------------------- start page
+ * WebStart board: Welcome's layout (welcome.css) with the web's own pieces. Content starts 96px below the header. */
+.ge-web-start__body {
+  padding-top: 96px;
+}
+.ge-web-start__actions {
+  margin-top: 36px;
+}
+.ge-web-start__hosts {
+  margin: 14px 0 0;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-tertiary);
+}
+.ge-web-start__privacy {
+  margin-top: 28px;
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-12);
+  background: var(--ge-surface-panel);
+}
+.ge-web-start__privacy > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.ge-web-start__privacy-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ge-web-start__privacy-text p {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.5;
+  color: var(--ge-ink);
+}
+.ge-web-start__note {
+  margin: 12px 2px 0;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-tertiary);
+}
+.ge-web-start__demo {
+  margin-top: 14px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 28px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-14);
+}
+.ge-web-start__demo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ge-web-start__demo-text h3 {
+  margin: 0;
+  font-size: var(--ge-fs-170);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-web-start__demo-text p {
+  margin: 0;
+  max-width: 440px;
+  font-size: var(--ge-fs-140);
+  line-height: 1.55;
+  color: var(--ge-text-secondary);
+}
+.ge-web-start__desktop {
+  margin-top: 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-14);
+}
+.ge-web-start__desktop .ge-start__tile {
+  flex-shrink: 0;
+}
+.ge-web-start__desktop-text {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-web-start__desktop-title {
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+
+/* ---------------------------------------------------------------------------------------------------- open repository
+ * WebOpenRepo board (560 wide). */
+.ge-web-open__suggest {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ge-web-open__suggest:hover {
+  background: var(--ge-surface-hover);
+}
+.ge-web-open__suggest:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+}
+.ge-web-open__suggest-text {
+  flex-grow: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-web-open__suggest-label {
+  font-size: var(--ge-fs-120);
+  color: var(--ge-text-secondary);
+}
+.ge-web-open__suggest-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--ge-font-mono);
+  font-size: var(--ge-fs-130);
+}
+.ge-web-open__suggest-button {
+  height: 30px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: var(--ge-radius-8);
+  background: var(--ge-ink);
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-on-ink);
+}
+.ge-web-open__facts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ge-web-open__facts li {
+  display: flex;
+  gap: 10px;
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-web-open__facts svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-web-open__keep {
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+
+/* ---------------------------------------------------------------------------------------------------- how this works
+ * WebHowItWorks board (640 wide). */
+.ge-how {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.ge-how__figure {
+  margin: 0;
+  display: flex;
+  align-items: stretch;
+}
+.ge-how__box {
+  width: 150px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1.5px solid var(--ge-ink);
+  border-radius: var(--ge-radius-12);
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-how__box:first-child {
+  width: 188px;
+}
+.ge-how__box--relay {
+  border: 1px dashed var(--ge-border-dashed);
+}
+.ge-how__box-title {
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-semibold);
+  color: var(--ge-ink);
+}
+.ge-how__arrow {
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: var(--ge-text-tertiary);
+}
+.ge-how__sections {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ge-how__sections section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ge-how__sections h3 {
+  margin: 0;
+  font-size: var(--ge-fs-140);
+  font-weight: var(--ge-weight-semibold);
+}
+.ge-how__sections p {
+  margin: 0;
+  font-size: var(--ge-fs-135);
+  line-height: 1.55;
+  color: var(--ge-text-strong);
+}
+.ge-how__links {
+  display: flex;
+  gap: 12px;
+}
+
+/* WebLeftOut: the page tree's card for files the clone left out, and their list. */
+.ge-tree__left-out {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+}
+.ge-tree__changes > svg.ge-tree__left-out-icon {
+  color: var(--ge-warning);
+}
+.ge-left-out {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--ge-ink);
+}
+.ge-left-out p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-left-out__list {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 12px;
+  list-style: none;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-6);
+  font-size: 12px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------------------------------------------- sign in
+ * WebSignIn board (540 wide): host chips (30 high, r15), the code step, the token step, Other server. */
+.ge-web-sign-in__hosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ge-web-sign-in__host {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 15px;
+  background: var(--ge-paper);
+  font: inherit;
+  font-size: var(--ge-fs-125);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-text-strong);
+  cursor: pointer;
+}
+.ge-web-sign-in__host:hover:not(.is-on) {
+  background: var(--ge-surface-hover);
+}
+.ge-web-sign-in__host.is-on {
+  border-color: var(--ge-ink);
+  background: var(--ge-ink);
+  color: var(--ge-on-ink);
+}
+.ge-web-sign-in__host:focus-visible {
+  outline: 2px solid var(--ge-ink);
+  outline-offset: 2px;
+}
+.ge-web-sign-in__host:disabled {
+  cursor: default;
+}
+.ge-web-sign-in__step {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ge-web-sign-in__code-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ge-web-sign-in__code {
+  margin: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 26px;
+  font-weight: var(--ge-weight-semibold);
+  letter-spacing: 0.08em;
+  color: var(--ge-ink);
+}
+.ge-web-sign-in__stay {
+  align-items: flex-start;
+}
+.ge-web-sign-in__stay-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ge-web-sign-in__stay-title {
+  font-size: var(--ge-fs-130);
+  font-weight: var(--ge-weight-medium);
+  color: var(--ge-ink);
+}
+.ge-web-sign-in__stay-hint {
+  font-size: var(--ge-fs-120);
+  line-height: 1.45;
+  color: var(--ge-text-secondary);
+}
+.ge-web-sign-in__kept {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--ge-fs-125);
+  line-height: 1.5;
+  color: var(--ge-text-secondary);
+}
+.ge-web-sign-in__kept svg {
+  flex-shrink: 0;
+}
+.ge-web-sign-in__relay {
+  margin: 0;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ge-border-subtle);
+  border-radius: var(--ge-radius-10);
+  background: var(--ge-surface-panel);
+  font-size: var(--ge-fs-130);
+  line-height: 1.5;
+  color: var(--ge-text-strong);
+}
+.ge-web-sign-in__relay svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ge-web-sign-in__stay {
+  gap: 10px;
+}
+.ge-web-sign-in__stay .ge-checkbox__box {
+  margin-top: 2px;
+}
+
+/* WebSignIn: what signing out leaves behind, muted below a hairline. */
+.ge-web-sign-in__keep {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ge-border-subtle);
+  font-size: var(--ge-fs-130);
+  color: var(--ge-text-tertiary);
+}
+
+/* WebRemoveRepo: the sentence, then the warning or the error. */
+.ge-web-remove {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ge-web-remove > p {
+  margin: 0;
+}

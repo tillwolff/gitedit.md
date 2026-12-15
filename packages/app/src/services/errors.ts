@@ -102,15 +102,33 @@ type GuideSpec = Omit<ErrorGuide, 'code' | 'message'> & { message?: string };
 /** Set-aside changes back in the files, the index not updated (B13): the error's own text says where the copy is. */
 const STAGING_NOT_RECORDED: GuideSpec = { title: 'Your changes are back', severity: 'warning', actions: [A.changes, A.dismiss] };
 
+/** The web app's git over its size limits (D-60; F58 review part 2): the thrower's sentence says what is too large. */
+const WEB_TOO_LARGE: GuideSpec = { title: 'Too large for the browser', severity: 'warning', actions: [A.dismiss] };
+
 /**
  * Guides for one cause of a code, chosen by the error's `details.reason`: the same code can have causes that need
  * different help (git without the user's name and email is `CONFIG_INVALID`, like a broken settings file).
  */
 const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec>>>> = {
   // Print and export (FR-MD-13): the thrower's sentence says what is too large.
-  TOO_LARGE: { export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] } },
+  TOO_LARGE: {
+    export: { title: 'Too large to export', severity: 'warning', actions: [A.dismiss] },
+    'pack-too-large': WEB_TOO_LARGE,
+    'push-too-large': WEB_TOO_LARGE,
+    'answer-too-large': WEB_TOO_LARGE,
+  },
   // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
-  LOCKED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
+  LOCKED: {
+    'staging-not-recorded': STAGING_NOT_RECORDED,
+    // The web app's local folder mode (D-61): desktop git holds .git/index.lock, or took it at the same moment.
+    'local-git-lock': { title: 'Another program is using git in this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
+  },
+  // The web app's local folder mode (D-61): git in the browser reads this repository but does not change it yet (the
+  // message says why: an index of version 4, a sparse checkout); the folder's files can still be edited.
+  READ_ONLY: { 'local-git-read-only': { title: 'Commit this folder with your git tool', severity: 'warning', actions: [A.dismiss] } },
+  // A merge, rebase or cherry-pick another git program left unfinished in a local folder: the web app has no Merge
+  // screen to finish it, so the message says to finish it there.
+  OPERATION_IN_PROGRESS: { 'local-operation': { title: 'Another git program has not finished', severity: 'warning', actions: [A.dismiss] } },
   GIT_FAILED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
   CONFIG_INVALID: {
     identity: {
@@ -119,6 +137,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
         'git writes them into every commit. Set them once in a terminal with git config --global user.name "Your Name" and git config --global user.email "you@example.com", then commit again.',
       severity: 'warning',
       actions: [A.identity, A.dismiss],
+    },
+    // The web app: no terminal and no git config file; the commit form asks for them (GitService.saveIdentity).
+    'web-identity': {
+      title: 'Tell git your name and email',
+      message: 'git writes them into every commit. Enter them above the Commit button, then commit again.',
+      severity: 'warning',
+      actions: [A.dismiss],
     },
   },
   NO_UPSTREAM: {
@@ -154,8 +179,13 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // Edits a pull or a stash could not put back cleanly, with no merge in progress: the message names the files that
     // still have both versions; they are sorted out in the page, not in the merge screen.
     overlap: { title: 'Sort out the overlapping changes first', severity: 'warning', actions: [A.changes, A.dismiss] },
+    // The web app refused a pull that rebases before changing anything (it cannot stop a rebase halfway): the message
+    // names the files; merging instead stops at the conflicts for the merge screen.
+    'web-conflict': { title: "Your commits and the remote's overlap", severity: 'warning', actions: [A.mergeOnce, A.changes, A.dismiss] },
   },
   NOT_FOUND: {
+    // The web app, offline: a file this switch or pull needs was never downloaded (the message says to connect).
+    'not-downloaded': { title: 'Connect to the internet first', severity: 'warning', actions: [A.retry, A.dismiss] },
     'remote-missing': {
       title: 'The remote repository was not found',
       message:
@@ -175,6 +205,31 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
   UNSUPPORTED: {
     // A submodule in Discard: the message names it and says whether the other changes were discarded.
     'linked-repository': { title: 'Discard leaves linked repositories alone', severity: 'warning', actions: [A.dismiss] },
+    // The web app's local folder mode (F59): a folder that is no repository, or one the browser cannot read (the
+    // message says why: SHA-256, reftable, a split index, a linked worktree, a pack too large).
+    'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
+    // The web app's demo: its repository lives only in the browser, and fetch, pull and push say so.
+    demo: { title: 'The demo has nowhere to sync', severity: 'warning', actions: [A.dismiss] },
+    // A local folder's fetch, pull and push stay with the user's own git tools (D-61).
+    'local-folder-remote': { title: 'Sync this folder with your git tool', severity: 'warning', actions: [A.dismiss] },
+    // Git LFS files in a local folder: the browser cannot write or stage them (D-61).
+    'local-lfs': { title: 'Git LFS files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
+    // Files a .gitattributes filter (git-crypt, working-tree-encoding, ident) changes: git's own tool stages and writes them (D-61).
+    'local-filter': { title: 'Your git tool changes these files', severity: 'warning', actions: [A.dismiss] },
+    // Symlinks and executable files in a local folder on macOS or Linux: the browser cannot set a file's mode (D-61).
+    // Merges, conflicts and stashes in a local folder: not in the browser yet (D-61).
+    'local-folder-merge': { title: 'Merge in your git tool for now', severity: 'warning', actions: [A.dismiss] },
+    'local-file-mode': { title: 'Symlinks and executable files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
+    // "Download a copy" of a local folder: it is on the computer already.
+    'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
+    // The web app in a browser that does not keep the files a site saves (a private window; F58).
+    'no-storage': { title: 'This browser cannot keep repositories', severity: 'warning', actions: [A.dismiss] },
+    // The web app's merge: a file on one branch where the other has a folder of that name (the message names it).
+    'web-file-folder': { title: 'This merge needs the desktop app', severity: 'warning', actions: [A.dismiss] },
+  },
+  PERMISSION_DENIED: {
+    // The web app's local folder mode: the browser asks again after a reload, and the user said no (or was not asked).
+    'local-folder-permission': { title: 'The browser may not use this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
   },
 };
 

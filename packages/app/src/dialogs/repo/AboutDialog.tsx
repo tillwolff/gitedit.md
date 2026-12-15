@@ -8,8 +8,21 @@ import './repo-dialogs.css';
 export const PRIVACY_URL = 'https://gitedit.md/privacy';
 /** GitEdit.md's source code (AGPL-3.0-only, D-46): Help / About links it, as the licence's section 5(d) asks. */
 export const SOURCE_URL = 'https://github.com/tillwolff/gitedit.md';
+
+/**
+ * The source code of the running version: the commit's tree when the build knows it (the web app, `WebShellService
+ * .sourceCommit`, AGPL-3.0 section 13), otherwise the repository.
+ */
+export function sourceUrl(commit: string | undefined): string {
+  return commit && /^[0-9a-f]{40}$/.test(commit) ? `${SOURCE_URL}/tree/${commit}` : SOURCE_URL;
+}
 /** The licence text on gnu.org; the desktop app also ships it (resources/licenses/LICENSE.txt). */
 export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
+/**
+ * Where the web app serves the licence texts of what it includes (apps/web/third-party.ts writes them, F58), on its own
+ * origin: a link, not `openExternal`, so it also opens from a local preview.
+ */
+export const WEB_NOTICES_PATH = '/licenses/THIRD-PARTY-NOTICES.txt';
 /** As in electron-builder.yml `copyright`. */
 export const COPYRIGHT = 'Copyright © 2026 Till Wolff and GitEdit.md contributors.';
 
@@ -30,6 +43,8 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
   const attributions = useQuery(() => services.app.attributions(), []);
   const gitState = useObservable(services.git.state);
   const [copied, setCopied] = useState(false);
+  const web = info.shell === 'web';
+  const commit = services.app.web?.sourceCommit;
 
   const details = about.status === 'ready' ? about.value : null;
   const gitVersion = details?.git?.version ?? gitState?.caps.version ?? null;
@@ -44,9 +59,11 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
   const rows: { readonly name: string; readonly value: string; readonly mono?: boolean }[] = [
     { name: 'Version', value: info.version, mono: true },
     ...(details?.versions ?? []).map((v) => ({ name: v.name, value: v.version, mono: true })),
-    { name: 'Git', value: gitLabel, mono: gitVersion !== null },
+    // The web app has no git program: its git (isomorphic-git in the browser) is one of `versions`.
+    ...(web ? [] : [{ name: 'Git', value: gitLabel, mono: gitVersion !== null }]),
     ...(details?.git?.path ? [{ name: 'Git path', value: details.git.path, mono: true }] : []),
     { name: 'System', value: `${OS_LABEL[info.os]} · ${info.shell === 'desktop' ? 'desktop app' : info.shell === 'web' ? 'web app' : 'demo data'}` },
+    ...(commit ? [{ name: 'Source', value: commit.slice(0, 12), mono: true }] : []),
   ];
 
   const copy = async () => {
@@ -70,7 +87,7 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
             </div>
           ))}
         </dl>
-        {details && (details.git === null || !details.git.supported) ? (
+        {!web && details && (details.git === null || !details.git.supported) ? (
           <p role="alert" className="ge-about__warning">
             GitEdit.md needs git 2.39 or newer. Install git or set its path in Settings.
           </p>
@@ -79,11 +96,19 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
           <h3 id="about-license">License</h3>
           <p>
             {COPYRIGHT} GitEdit.md is free software: you can share and change it under the GNU Affero General Public License, version 3 only. It comes with no
-            warranty. A copy of the license ships with the app (<span className="ge-about__mono">resources/licenses/LICENSE.txt</span>
-            ).
+            warranty.{' '}
+            {web ? (
+              commit ? (
+                'The source code below is the code of exactly this version.'
+              ) : null
+            ) : (
+              <>
+                A copy of the license ships with the app (<span className="ge-about__mono">resources/licenses/LICENSE.txt</span>).
+              </>
+            )}
           </p>
           <p>
-            <TextLink hint="Press to open the source code in your browser" onPress={() => void services.system.openExternal(SOURCE_URL)}>
+            <TextLink hint="Press to open the source code in your browser" onPress={() => void services.system.openExternal(sourceUrl(commit))}>
               Source code
             </TextLink>
             {' · '}
@@ -109,10 +134,20 @@ export function AboutDialog({ onClose }: { readonly onClose: () => void }) {
                 </p>
               ))
             : null}
-          <p>
-            The license texts of the open source software GitEdit.md includes ship with the app, in its{' '}
-            <span className="ge-about__mono">resources/licenses</span> folder (THIRD-PARTY-NOTICES.txt).
-          </p>
+          {web ? (
+            <p>
+              The license texts of the open source software GitEdit.md includes are in its{' '}
+              <TextLink href={WEB_NOTICES_PATH} target="_blank" rel="noopener noreferrer" hint="Press to open the license texts in a new tab">
+                third-party notices
+              </TextLink>
+              .
+            </p>
+          ) : (
+            <p>
+              The license texts of the open source software GitEdit.md includes ship with the app, in its{' '}
+              <span className="ge-about__mono">resources/licenses</span> folder (THIRD-PARTY-NOTICES.txt).
+            </p>
+          )}
           <p>
             Local-first. No telemetry. Pages leave this computer only when you push or use AI.{' '}
             <TextLink hint="Press to open the privacy policy in your browser" onPress={() => void services.system.openExternal(PRIVACY_URL)}>

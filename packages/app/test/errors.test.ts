@@ -151,16 +151,25 @@ describe('describeError (T23)', () => {
     // The causes with guides of their own (`details.reason`), besides each code's guide.
     const reasons: readonly [ErrorCode, string][] = [
       ['TOO_LARGE', 'export'],
+      ['TOO_LARGE', 'pack-too-large'],
+      ['TOO_LARGE', 'push-too-large'],
+      ['TOO_LARGE', 'answer-too-large'],
       ['LOCKED', 'staging-not-recorded'],
       ['GIT_FAILED', 'staging-not-recorded'],
       ['CONFIG_INVALID', 'identity'],
+      ['CONFIG_INVALID', 'web-identity'],
       ['NO_UPSTREAM', 'no-remote'],
       ['NO_UPSTREAM', 'gone'],
       ['NON_FAST_FORWARD', 'ff-only'],
       ['MERGE_CONFLICT', 'overlap'],
+      ['MERGE_CONFLICT', 'web-conflict'],
+      ['NOT_FOUND', 'not-downloaded'],
       ['NOT_FOUND', 'remote-missing'],
       ['PATH_TOO_LONG', 'git-long-paths'],
       ['UNSUPPORTED', 'linked-repository'],
+      ['UNSUPPORTED', 'local-folder-export'],
+      ['UNSUPPORTED', 'no-storage'],
+      ['UNSUPPORTED', 'demo'],
     ];
     const errors = [
       ...CODES.map((code) => new GitEditError(code, 'x')),

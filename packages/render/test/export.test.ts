@@ -38,7 +38,7 @@ Back to [the guide](guide.md#steps).
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" id="ge-mmd-1" viewBox="0 0 10 10"><style>#ge-mmd-1 rect{fill:red}</style><rect width="10" height="10"/></svg>';
+  '<svg xmlns="http://www.w3.org/2000/svg" id="ge-mmd-1" viewBox="0 0 10 10"><style>#ge-mmd-1 rect{fill:red}</style><rect width="10" height="10"/><a href="https://example.com/docs"><text>Docs</text></a></svg>';
 
 async function page(path: string, text: string, title: string, depth = 0): Promise<ExportPage> {
   const r = await renderer().render({ path, text, rev: null, theme: 'light' });
@@ -137,6 +137,9 @@ describe('buildExportDocument (FR-MD-13)', () => {
     const out = await buildExportDocument({ title: 'G', pages, css: '', hooks: hooks() });
     expect(out.html).toContain('<template shadowrootmode="open"><style>');
     expect(out.html).toContain('<svg');
+    // A diagram's link is a link again in the saved file (the app parks it, F58 security review part 2).
+    expect(out.html).toContain('<a href="https://example.com/docs">');
+    expect(out.html).not.toContain('data-ge-href');
     const doc = parse(out.html);
     expect(doc.querySelector('figure[data-mermaid]')).toBeNull();
     expect(doc.querySelector('.ge-export-diagram')?.getAttribute('aria-label')).toBe('Flowchart');

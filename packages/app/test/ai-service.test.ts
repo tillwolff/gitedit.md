@@ -83,7 +83,7 @@ describe('AI service (FR-AI-08 to FR-AI-34)', () => {
     expect(await s.pages.markdown(DEPLOY)).toContain('make smoke ENV=staging');
     // On disk already, with no editor open: nothing is held back until a save.
     expect(s.mock.pageText(DEPLOY)).toContain('make smoke ENV=staging');
-    expect(s.pages.changeMarks.get().get(DEPLOY)).toEqual({ ai: 'Chat', external: false });
+    expect(s.pages.changeMarks.get().get(DEPLOY)).toEqual({ ai: 'Chat', ais: ['Chat'], external: false });
     // The marks stay with the file: the page opened later shows them.
     const editor = await s.pages.openEditor(DEPLOY);
     expect(editor.changeMarks?.get().map((m) => [m.kind, m.by])).toEqual([['ai', 'Chat']]);
@@ -403,7 +403,7 @@ describe('AI service (FR-AI-08 to FR-AI-34)', () => {
     expect(textOf(done)).toMatch(/^Created docs\/guides\/rollback\.md, marked as yours/);
     expect(s.mock.pageText('docs/guides/rollback.md')).toBe('# Rollback\n');
     // Regression: the new page had the text already, so nothing marked it.
-    expect(s.pages.changeMarks.get().get('docs/guides/rollback.md')).toEqual({ ai: 'Claude Code', external: false });
+    expect(s.pages.changeMarks.get().get('docs/guides/rollback.md')).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
   });
 
   it('closes every page it opened for an edit, also when the edit is refused (FR-AI-22, D-36)', async () => {

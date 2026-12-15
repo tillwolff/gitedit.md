@@ -63,6 +63,14 @@ async function openRepo(files: Record<string, string | Uint8Array> = FILES) {
   return { h, r };
 }
 
+describe('Mermaid without a sandbox (the web app without its sandbox origin, D-60)', () => {
+  it('shows a note at once instead of waiting for a frame that never loads', async () => {
+    current = await createHarness(FILES, { deps: { mermaidUrl: null } });
+    const result = await current.services.pages.renderMermaid({ source: 'graph TD; A-->B', theme: 'light', startLine: 3, cacheKey: 'k' });
+    expect(result.error).toEqual({ message: expect.stringMatching(/no diagram sandbox/), line: 3 });
+  });
+});
+
 describe('repositories (FR-REPO-01..07)', () => {
   it('opens a configured repository: tree, current repository, recent list, window', async () => {
     const { h, r } = await openRepo();
@@ -75,6 +83,8 @@ describe('repositories (FR-REPO-01..07)', () => {
       docsRoot: 'docs',
       docsRootLabel: 'docs/',
       docsRootSource: 'shared',
+      readOnlyReason: null,
+      leftOut: [],
     });
     expect(r.landing.path).toBe('docs/README.md');
     const tree = h.services.workspace.tree.get()!;
@@ -376,7 +386,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     const marks = s.changeMarks!.get();
     expect(marks).toEqual([expect.objectContaining({ kind: 'external', by: 'outside GitEdit.md' })]);
     expect(`${API}\nAdded elsewhere.\n`.slice(marks[0]!.from, marks[0]!.to)).toContain('Added elsewhere.');
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, external: true });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, ais: [], external: true });
     expect(s.state.get().conflict).toBeNull();
     // Retyping the marked text takes the mark away.
     const from = marks[0]!.from;
@@ -555,7 +565,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     ]);
     await s.close();
     expect(h.host.fs.readText('docs/reference/api.md')).toBe(`${API}Added by the agent.\n`);
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', external: false });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', ais: ['Agent'], external: false });
     // The file changes while no editor has it open: the marks follow the text.
     await h.host.writeExternal('docs/reference/api.md', `Intro.\n\n${API}Added by the agent.\n`);
     await h.workspace.remote.idle();

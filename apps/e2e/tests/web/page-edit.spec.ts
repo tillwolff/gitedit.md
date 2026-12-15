@@ -61,6 +61,26 @@ test.describe('Edit (WYSIWYG)', () => {
     await expect.poll(() => saved(page)).toBe(original.replace('3. Run the smoke tests against staging.', '3. Run the smoke tests against staging. Now.'));
   });
 
+  test('the web app asks before a tab closes with an edit not written yet, and not after it is written', async ({ page }) => {
+    const original = await open(page, 'edit', '', '&web=1&write-delay=60000');
+    await caretAtEndOf(page, 'Run the smoke tests against staging.');
+    await page.keyboard.type(' Later.');
+    expect(await saved(page)).toBe(original);
+    const asked: string[] = [];
+    page.on('dialog', (d) => {
+      asked.push(d.type());
+      void d.dismiss();
+    });
+    // The close is cancelled (dismissed), and asking wrote the edit.
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => asked).toEqual(['beforeunload']);
+    expect(page.isClosed()).toBe(false);
+    await expect.poll(() => saved(page)).toBe(original.replace('3. Run the smoke tests against staging.', '3. Run the smoke tests against staging. Later.'));
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(asked).toEqual(['beforeunload']);
+  });
+
   test('the slash menu filters and inserts a heading in the repo style (ATX)', async ({ page }) => {
     const original = await open(page, 'edit');
     await caretAtEndOf(page, 'Production runs in two regions.');

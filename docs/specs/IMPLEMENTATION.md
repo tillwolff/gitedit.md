@@ -32,10 +32,10 @@ Decision IDs (D-xx), spike IDs (S-x) and question IDs (Q-xx) are stable. Tasks, 
 | D-09 | Rendering | **unified (mdast → hast)** in a worker with a GitHub-style sanitize schema and a per-block cache. Shiki for code. KaTeX for math, with MathJax as fallback. Mermaid pinned to the version GitHub runs. |
 | D-10 | Diff | **@codemirror/merge** for source diff. Our own **mdast-based rendered diff**: block alignment plus word-level diff. |
 | D-11 | Desktop git | The user's **system git CLI** (≥ 2.39), driven by a TypeScript driver. **Bundled dugite-native** is the fallback. |
-| D-12 | Web git | **isomorphic-git** as the object library, plus our own **sparse partial repo layer**. It uses protocol v2 with `filter`, fetches only the docs-root cones, and runs on OPFS in a worker. |
+| D-12 | Web git | **isomorphic-git** as the object library, plus our own **sparse partial repo layer**. It uses protocol v2 with `filter`, fetches only the docs-root cones, and runs on OPFS in a worker. *Transport amended by [D-60](../decisions/D-60-web-git-through-encrypted-relay.md): git traffic goes through our encrypted relay with TLS in the browser.* |
 | D-13 | Provider | A `GitProvider` interface. GitHub via `@octokit/core`: REST for writes, GraphQL for status and history reads. |
-| D-14 | Auth | **One public GitHub App.** Web: authorization code + PKCE through a stateless token exchange. Desktop: **device flow**, with no server. Personal access tokens (PATs) in both shells. |
-| D-15 | Backend | One **Hono** fetch handler with two routes: token exchange and a **same-origin git proxy**. Runs on **Cloudflare Workers + Static Assets**. Also ships as a Docker image or single binary for self-hosting. *Hosting superseded in part by [D-22](../decisions/D-22-docker-hosting.md): Docker images are the primary hosting.* |
+| D-14 | Auth | **One public GitHub App.** Web: authorization code + PKCE through a stateless token exchange. Desktop: **device flow**, with no server. Personal access tokens (PATs) in both shells. *Web half superseded by [D-60](../decisions/D-60-web-git-through-encrypted-relay.md): the web app uses the device flow through the relay too, with no token exchange.* |
+| D-15 | Backend | One **Hono** fetch handler with two routes: token exchange and a **same-origin git proxy**. Runs on **Cloudflare Workers + Static Assets**. Also ships as a Docker image or single binary for self-hosting. *Hosting superseded in part by [D-22](../decisions/D-22-docker-hosting.md): Docker images are the primary hosting.* *Amended by [D-60](../decisions/D-60-web-git-through-encrypted-relay.md): no token exchange; the encrypted relay replaces the git proxy, which stays the fallback.* |
 | D-16 | Sandboxing | **draw.io and Mermaid run in cross-origin iframes.** On web they use a separate registrable domain; on desktop, custom schemes whose network access is blocked by request filters keyed on the frame's origin. Their output is sanitized or validated. |
 | D-17 | draw.io | A **pinned, pruned jgraph/drawio webapp** (Apache-2.0, 54 MB raw, about 23 MB in the installer). It is **bundled in the desktop app**; on web it is self-hosted on the sandbox domain. Our own **clean-room `DrawioHost`** speaks the official JSON embed protocol through our own entry page and shim. A **warm editor instance** makes opening feel instant. A **`DrawioNormalizer`** makes saved files deterministic and minimal-diff. |
 | D-18 | Workspace core | A hexagonal TypeScript package running in a worker. Metadata is **cached by git blob OID**. **Every structural change is a previewable `WorkspaceEdit`.** |
@@ -344,6 +344,9 @@ The docs-root picker (FR-REPO-05) is an in-app tree picker in every shell. Nativ
 **Local-folder mode.**
 - Uses the File System Access API (`showDirectoryPicker`), so it is Chromium only (Q-06).
 - Git capabilities are limited here (section 5.1).
+- Experimental and read-only for now: what opens, what is refused and how CRLF checkouts are recognised is
+  [D-61](../decisions/D-61-local-folder-mode.md); the known problems rechecked against git are in
+  [web-git-parity.md](web-git-parity.md#local-folder-mode-the-known-problems-checked-again-f59).
 
 **Multiple tabs.** A Web Locks leader per repo is the only writer. BroadcastChannel carries change events to the other tabs.
 
@@ -734,7 +737,7 @@ The first git of at least `MIN_GIT_VERSION` (2.39) wins. Settings > Git shows wh
 - `api.github.com` does allow CORS, so API calls need no proxy.
 - GitHub supports protocol v2 with `filter`. It accepts `blob:none` and `tree:0` and rejects `tree:1`.
 
-isomorphic-git 1.42 stays as the object, pack, index and merge library. Its fetch uses protocol v1 without `filter`, and it has no sparse cones, rename detection or blame. The layer we add on top works like this:
+isomorphic-git (1.42 when this was written, 1.45.10 since the parity spike) stays as the object, pack, index and merge library. Its fetch uses protocol v1 without `filter`, and it has no sparse cones, rename detection or blame. The [parity spike](web-git-parity.md) (13 Dec 2026, isomorphic-git 1.45) compares it with the CLI engine and lists what the web engine still has to add. The layer we add on top works like this:
 
 - **Clone** (*tested*):
   1. `ls-refs`.
@@ -1282,6 +1285,8 @@ Optional further prunes would break features: languages (7 MB), templates (5 MB)
 
 ### 3.10 Web backend, auth and hosting (D-14, D-15)
 
+> **Amended by [D-60](../decisions/D-60-web-git-through-encrypted-relay.md).** The web app reaches git hosts through our encrypted relay (`apps/relay`) with TLS running in the browser (`packages/tls`, rustls in WebAssembly), and signs in with the device flow through that relay. The token exchange below is not built; the git proxy is the fallback if the relay fails in practice.
+
 **The GitHub App.**
 - Permissions: Contents RW, Pull requests RW, Metadata R, Checks R, Commit statuses R.
 - Settings: expiring user tokens (8 h access, 6 months refresh), Device Flow enabled, user authorization requested during installation.
@@ -1786,6 +1791,7 @@ Run these before Phase 1 is committed. S-1 and S-2 are the critical path and can
 | S-5 | Web git and auth | Staging Worker with a dev GitHub App: PKCE sign-in and refresh; sparse clone + commit + receive-pack push + LFS through the proxy; PR via REST; device flow on desktop | No Authorization header in logs; GitHub accepts pushes from a shallow promisor repo; LFS object hosts work through the proxy | 1–2 weeks (may move to just before Phase 3; the push assumption should be checked early) |
 | S-6 | Workspace at scale | Tree builds on GitLab `doc/` and a large slice of `azure-docs`; rename of the busiest folder page (100+ backlinks); FTS5 tokenizer and CJK checks | 0 unintended bytes changed; planning < 1 s; broken-link output matches the oracle | 1–2 weeks |
 | S-7 | draw.io integration | Prune script + manifest; `gitedit.html` entry page and shim; `DrawioHost` with warm editor and render instances, in **Electron** (`gitedit-drawio://` from `app.asar`, `webRequest` and permission filters, navigation blocking) and on a second web origin with our own service worker; `DrawioNormalizer` for all three formats; overlay UX with `passThroughKeys` and focus handling | Warm open < 100 ms; no-op save writes nothing, and a one-shape edit changes only that shape's lines in `.drawio` and `.drawio.svg`; zero requests to other origins; the 404 tour passes; blank-PNG guard works; the draw.io frame runs in its own renderer process in Electron; the partitioned third-party service worker works in Chrome, Safari and Firefox | 1–2 weeks (before Phase 2) |
+| S-8 | Encrypted relay (D-60) | rustls in WebAssembly as isomorphic-git's transport through our WebSocket relay: clone and push, bad certificates, flow control, relay hardening; github.com, badssl.com and the device flow live | Clone and push pass through the relay; every bad certificate refused; the relay refuses private addresses, other hosts and origins | 1 week (started 2026-12-13) |
 
 ### 7.2 Mapping to the requirement phases
 

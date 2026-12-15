@@ -381,3 +381,13 @@ describe('Settings > AI: the Claude plan through Claude Code (F45, D-58)', () =>
     expect(s.ai.models.get().some((o) => o.ref.provider === 'claude' && o.ref.id === 'claude-opus-5-5')).toBe(true);
   });
 });
+
+describe('Settings > AI: Note AI help in commits (FR-AI-45, D-59)', () => {
+  it('is on by default and turns the Assisted-by trailer off on this computer', async () => {
+    const s = mount();
+    const toggle = await screen.findByRole<HTMLInputElement>('switch', { name: 'Note AI help in commits' });
+    expect(toggle.checked).toBe(true);
+    await userEvent.click(toggle);
+    await until(() => !settingsAi(s).assistedBy);
+  });
+});

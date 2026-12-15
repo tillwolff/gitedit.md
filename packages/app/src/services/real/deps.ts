@@ -3,7 +3,17 @@ import type { Rpc } from '@gitedit/rpc';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '../../workers/api';
 import type { AppHostClient } from '../../workers/host';
 import type { ChecksFilePath } from '../checksFiles';
-import type { CompareService, DocumentOutputService, GitProgramView, GitService, MergeService, UpdateView, WindowFrameService } from '../types';
+import type {
+  CompareService,
+  DocumentOutputService,
+  GitHostId,
+  GitProgramView,
+  GitService,
+  MergeService,
+  UpdateView,
+  WebShellService,
+  WindowFrameService,
+} from '../types';
 import type { RealContext } from './context';
 import type { AiBackend } from '../ai/env';
 
@@ -17,10 +27,22 @@ export interface RealServicesDeps {
   readonly capabilities: PlatformCapabilities;
   readonly version: string;
   readonly shell?: 'desktop' | 'web';
+  /** The web app's shell (`shell: 'web'`): the demo and its updates; becomes `app.web`. */
+  readonly web?: WebShellService;
   /** Component versions for Help / About (`Electron 44.5.1`, `Chromium …`, `Node …`). */
   readonly versions?: readonly { readonly name: string; readonly version: string }[];
   /** The user's home folder, for `~/…` display paths and the clone destination (`~/src/<name>`). */
   readonly homeDir?: string | null;
+  /**
+   * How a repository's folder is shown (Welcome's rows, worktrees). Default: home-abbreviated (`~/src/platform`). The
+   * web app shows the git host instead (WebStart board), as its folders are its own.
+   */
+  readonly displayPath?: (absPath: string) => string;
+  /**
+   * Where a clone of `url` goes (`repositories.suggestCloneDestination`). Default: `~/src/<name>` under `homeDir`. The
+   * web app keeps one folder per address (`/repos/<host>+<owner>+<name>`).
+   */
+  readonly cloneDestination?: (url: string) => string;
   readonly dialogs: Dialogs & {
     /** The clone destination's parent folder (desktop `MainApi.pickCloneDestination`); default `pickFolder`. */
     pickCloneDestination?(o?: { defaultPath?: string }): Promise<string | null>;
@@ -63,8 +85,11 @@ export interface RealServicesDeps {
   readonly documents?: DocumentOutputService;
   /** Absolute path of a dropped folder (`webUtils.getPathForFile` through the bridge). */
   readonly pathForFile?: (file: File) => string | null;
-  /** The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`). */
-  readonly mermaidUrl?: string;
+  /**
+   * The Mermaid sandbox page (default `gitedit-render://mermaid/index.html`); `null` where the shell has none (the web
+   * app built without its sandbox origin): diagrams then show a note instead of waiting for a frame that never loads.
+   */
+  readonly mermaidUrl?: string | null;
   /**
    * The Word and PowerPoint viewer page (D-40): default the desktop's `gitedit-render://office/index.html`; `null` where
    * the shell has none (Word and PowerPoint files then show their simple views).
@@ -141,6 +166,10 @@ export interface RealAccountsApi {
    * returns the unsubscribe. Absent: only this window's own sign-in and sign-out change what it shows.
    */
   onChange?(listener: (status: AccountStatus) => void): () => void;
+  /** Web: "Stay signed in on this browser" for the sign-in by code that runs now (`AccountsService.setStaySignedIn`). */
+  setStaySignedIn?(on: boolean): Promise<void>;
+  /** Web: the other git hosts this shell signs in to by token (`gitlab`, …); absent: GitHub only. */
+  readonly hosts?: readonly GitHostId[];
 }
 
 /**

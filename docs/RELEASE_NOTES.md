@@ -66,6 +66,10 @@ How to keep it (CLAUDE.md "Release notes"):
 - **Agent** on selected text now works in **Markdown source** too: select text and press **Agent** to make it shorter,
   clearer or fix its grammar, or say what to change.
 
+- When a commit holds changes the agent or your AI tools made, GitEdit.md adds a line such as **Assisted-by: GitEdit.md**
+  to the commit message, so the history shows where AI helped. Uncheck **Add Assisted-by** next to Commit to leave it
+  out once, or turn off **Note AI help in commits** in **Settings › AI**.
+
 ### Improved
 
 - In the rendered diff, a changed piece of inline code or an inline picture is now filled red where it was removed and
@@ -95,6 +99,7 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- Links in Mermaid diagrams open in your browser. Before, clicking one did nothing.
 - GitEdit.md installs on Windows on ARM computers: the installer finished but left out the app itself, so it could
   not start.
 - Signing in to GitHub with a personal access token works: it always said GitHub can’t be reached.
@@ -118,6 +123,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Security
 
+- Updates on Windows install only when they are signed by GitEdit.md's publisher, so a changed or unsigned download
+  is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
 

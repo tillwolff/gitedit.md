@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ServicesProvider } from '../../services/context';
 import { createMockServices, MOCK_NOT_A_REPO, type MockAppServices } from '../../services/mock/index';
 import type { AppServices, GitHubAccountState, OpenResult } from '../../services/types';
-import { AboutDialog } from './AboutDialog';
+import { AboutDialog, sourceUrl } from './AboutDialog';
 import { CloneDialog } from './CloneDialog';
 import { GitHubSignInDialog } from './GitHubSignInDialog';
 import { InitRepositoryDialog } from './InitRepositoryDialog';
@@ -407,6 +407,63 @@ describe('AboutDialog (credits)', () => {
     expect(open).toHaveBeenLastCalledWith('https://github.com/tillwolff/gitedit.md');
     await user.click(within(license).getByRole('link', { name: 'AGPL-3.0-only' }));
     expect(open).toHaveBeenLastCalledWith('https://www.gnu.org/licenses/agpl-3.0.html');
+  });
+
+  it('on the web, names and links the source of exactly the running version (AGPL-3.0 section 13, F58)', async () => {
+    const user = userEvent.setup();
+    const commit = '0123456789abcdef0123456789abcdef01234567';
+    const web = {
+      demo: false,
+      startOverDemo: vi.fn(),
+      leaveDemo: vi.fn(),
+      openDemo: vi.fn(),
+      updateReady: new ValueStore(false),
+      reloadToUpdate: vi.fn(),
+      sourceCommit: commit,
+    };
+    const mock = createMockServices({ web });
+    const open = vi.spyOn(mock.system, 'openExternal');
+    renderWith(mock, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    expect(within(dialog).getByText('0123456789ab')).toBeTruthy();
+    const license = within(dialog).getByRole('region', { name: 'License' });
+    expect(license.textContent).toContain('the code of exactly this version');
+    // The desktop's files are not there in a browser.
+    expect(dialog.textContent).not.toContain('resources/licenses');
+    await user.click(within(license).getByRole('link', { name: 'Source code' }));
+    expect(open).toHaveBeenLastCalledWith(`https://github.com/tillwolff/gitedit.md/tree/${commit}`);
+    // The licence texts of what it includes, served by the web app itself (F58).
+    const notices = within(dialog).getByRole('link', { name: 'third-party notices' });
+    expect(notices.getAttribute('href')).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
+    expect(notices.getAttribute('target')).toBe('_blank');
+    expect(notices.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('on the web, names the in-browser git and never asks to install git', async () => {
+    const web = { demo: false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), openDemo: vi.fn(), updateReady: new ValueStore(false), reloadToUpdate: vi.fn() };
+    const mock = createMockServices({ web });
+    const app = {
+      ...mock.app,
+      about: async () => ({
+        versions: [
+          { name: 'Browser', version: 'Mozilla/5.0' },
+          { name: 'Git', version: 'isomorphic-git 1.45.10' },
+        ],
+        git: null,
+      }),
+    };
+    renderWith({ ...mock, app }, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    expect(await within(dialog).findByText('isomorphic-git 1.45.10')).toBeTruthy();
+    expect(within(dialog).getAllByText('Git')).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('Not found');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('links the repository when the build knows no commit, or a malformed one', () => {
+    expect(sourceUrl(undefined)).toBe('https://github.com/tillwolff/gitedit.md');
+    expect(sourceUrl('main')).toBe('https://github.com/tillwolff/gitedit.md');
+    expect(sourceUrl('0123456789abcdef0123456789abcdef01234567')).toBe('https://github.com/tillwolff/gitedit.md/tree/0123456789abcdef0123456789abcdef01234567');
   });
 
   it('falls back without about(): the git version comes from the open repository', async () => {

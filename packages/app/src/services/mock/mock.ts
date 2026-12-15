@@ -14,6 +14,7 @@
  *   board's pages and a finished run.
  * - Error states: `mock.failNext('git.push', 'NON_FAST_FORWARD')`.
  */
+import { webRepoFolder } from '../../web/repoFolders';
 import { basename, Emitter, GitEditError, ValueStore, mapObservable, runTask, toRelPath, type ErrorCode, type Task } from '@gitedit/platform';
 import { DEFAULT_ENCODING, applyEdits, describeEncoding, type TextEdit } from '@gitedit/text';
 import {
@@ -53,9 +54,13 @@ import type {
   FileInfo,
   FolderIndexView,
   GitGraphView,
+  AccountsService,
+  GitHostId,
   GitHubAccountState,
+  HostAccountState,
   GitProgramView,
   UpdateView,
+  WebShellService,
   GitStateView,
   Invalidation,
   LastChange,
@@ -109,6 +114,7 @@ import {
   MOCK_NOT_A_REPO,
   MOCK_NOW,
   MOCK_RECENT,
+  MOCK_WEB_RECENT,
   MOCK_REPO,
   MOCK_UNCONFIGURED_FOLDER,
   mockDocsRootPreview,
@@ -144,7 +150,39 @@ import { createAiService } from '../ai/service';
 import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type MockClaudeState } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
+/** The web app's reason (`apps/web` `WEB_READ_ONLY_REASON`) for the mock's read-only repository. */
+export const MOCK_READ_ONLY_REASON =
+  'The web app shows repositories read-only for now. Editing comes in the next version; until then, use the desktop app to edit.';
+
 export interface MockOptions {
+  /**
+   * Run as the web app (apps/web; dev:web `?web=1`, `&web-demo=1`, `&web-update=1`): `info.shell` is `web`, the web's
+   * capabilities, no git program and no app updates (Settings hides them), and `app.web` is this.
+   */
+  readonly web?: WebShellService;
+  /** With `web`: nothing in this browser yet (WebStart's first visit, dev:web `&web-first=1`). */
+  readonly webFirstVisit?: boolean;
+  /** With `web`: removing a repository from the browser fails (WebRemoveRepo's error state, dev:web `&web-remove-fails=1`). */
+  readonly webRemoveFails?: boolean;
+  /** With `web`: acme/platform's work only in this browser includes set-aside changes (WebRemoveRepo work="stash", dev:web `&web-remove-stash=1`). */
+  readonly webRemoveStash?: boolean;
+  /**
+   * git knows no name or email yet (dev:web `&no-identity=1`): Changes asks for them before a commit, and on the web
+   * `git.saveIdentity` sets them.
+   */
+  readonly noGitIdentity?: boolean;
+  /**
+   * The repository is read-only, as the web app's are until it writes (D-60; dev:web `&web-read-only=1`): `readOnlyReason`
+   * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
+   */
+  readonly readOnly?: boolean;
+  /**
+   * What commits go ahead without, as in a local folder of the web app (dev:web `&web-not-run=hooks|signing|both`; the
+   * commit form's note, D-61).
+   */
+  readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
+  /** Files the web app's clone left out as too large for the browser (dev:web `&web-left-out=1`; WebLeftOut). */
+  readonly leftOut?: readonly string[];
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
   readonly latencyMs?: number;
   /** Start with `acme/platform` open (skips Welcome). */
@@ -609,7 +647,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   const prefersDark = () => typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-color-scheme: dark)').matches;
   const theme = mapObservable(settings, (s) => (s.theme === 'system' ? (prefersDark() ? 'dark' : 'light') : s.theme));
 
-  const recent = new ValueStore<readonly RecentRepository[]>(MOCK_RECENT);
+  const recent = new ValueStore<readonly RecentRepository[]>(options.web ? (options.webFirstVisit ? [] : MOCK_WEB_RECENT) : MOCK_RECENT);
   const repoView: CurrentRepository = {
     id: MOCK_REPO.id,
     displayName: MOCK_REPO.displayName,
@@ -619,6 +657,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     docsRootLabel: `${DOCS}/`,
     docsRootSource: 'shared',
     spaces: [{ name: 'Docs', root: DOCS, label: `${DOCS}/`, active: true }],
+    readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
+    leftOut: options.leftOut ?? [],
   };
   const current = new ValueStore<CurrentRepository | null>(options.startWithRepository ? repoView : null);
   // Diagram drafts (NFR-05, D-28) follow the open repository; `seedDiagramDrafts` adds one for the overview diagram.
@@ -785,6 +825,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   let behind: number = MOCK_GIT.behind;
   let lastFetchedAt: string | null = MOCK_GIT.lastFetchedAt;
   let syncing = false;
+  let identity: { name: string | null; email: string | null } = options.noGitIdentity ? { name: null, email: null } : { ...MOCK_GIT.identity };
   const mergeSession = new ValueStore<MergeSessionView | null>(null);
   const refreshGit = () => {
     if (!current.get()) return git.set(null);
@@ -800,7 +841,9 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
       defaultBranch: MOCK_GIT.defaultBranch,
       protectedBranches: [...MOCK_GIT.protectedBranches],
       currentIsProtected: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
-      identity: { name: MOCK_GIT.identity.name, email: MOCK_GIT.identity.email },
+      identity: { ...identity },
+      // The web app counts the commits only in this browser (its "only in this browser" banner); the demo has no remote.
+      ...(options.web && !options.web.demo ? { unpushed: ahead } : {}),
       caps: { hooks: true, signing: { gpg: true, ssh: true, x509: false, providerVerified: false }, version: 'git 2.52.0 (system)' },
       syncing,
     });
@@ -2013,16 +2056,18 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         name: 'GitEdit.md',
         version: '0.1.0-mock',
         os: mockOs,
-        shell: 'mock',
-        capabilities: {
-          nativeFolderDialog: true,
-          clone: true,
-          revealInFileManager: true,
-          multipleWindows: false,
-          gitHooks: true,
-          hostPaths: true,
-          trash: true,
-        },
+        shell: options.web ? 'web' : 'mock',
+        capabilities: options.web
+          ? { nativeFolderDialog: false, clone: true, revealInFileManager: false, multipleWindows: false, gitHooks: false, hostPaths: false, trash: false }
+          : {
+              nativeFolderDialog: true,
+              clone: true,
+              revealInFileManager: true,
+              multipleWindows: false,
+              gitHooks: true,
+              hostPaths: true,
+              trash: true,
+            },
         now,
       },
       theme,
@@ -2113,6 +2158,33 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           return openRepo();
         }),
       removeRecent: (id) => call('repositories.removeRecent', () => recent.update((l) => l.filter((r) => r.id !== id))),
+      ...(options.web && !options.web.demo
+        ? {
+            // acme/platform has work only in this browser (WebRemoveRepo's warning); the others have none.
+            localOnlyWork: (id: string) =>
+              call('repositories.localOnlyWork', () =>
+                MOCK_WEB_RECENT[0]?.id === id
+                  ? { commits: 3, branches: 2, files: 1, stashes: options.webRemoveStash ? 1 : 0 }
+                  : { commits: 0, branches: 0, files: 0, stashes: 0 },
+              ),
+            removeFromBrowser: (id: string) =>
+              call('repositories.removeFromBrowser', () => {
+                if (options.webRemoveFails) throw new GitEditError('IO_ERROR', 'The browser’s storage did not answer.', { retryable: true });
+                recent.update((l) => l.filter((r) => r.id !== id));
+              }),
+            exportCopyOf: (id: string) =>
+              call('repositories.exportCopyOf', () => ({
+                fileName: `${
+                  recent
+                    .get()
+                    .find((r) => r.id === id)
+                    ?.displayName.split('/')
+                    .pop() ?? 'repository'
+                }.zip`,
+                bytes: Uint8Array.from([0x50, 0x4b, 5, 6, ...Array.from({ length: 18 }, () => 0)]),
+              })),
+          }
+        : {}),
       init: (absPath) =>
         call('repositories.init', (): OpenResult => ({
           kind: 'needs-docs-root',
@@ -2127,7 +2199,10 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             : { ok: false, transport: null, displayName: null, message: 'Use an HTTPS or SSH URL.' };
         }),
       suggestCloneDestination: (url) =>
-        call('repositories.suggestCloneDestination', () => `/home/maria/src/${(url.split('/').pop() ?? 'repo').replace(/\.git$/, '')}`),
+        call('repositories.suggestCloneDestination', () =>
+          // The web app keeps one folder per address in the browser's storage (apps/web).
+          options.web ? (webRepoFolder(url) ?? '') : `/home/maria/src/${(url.split('/').pop() ?? 'repo').replace(/\.git$/, '')}`,
+        ),
       pickCloneDestination: () => call('repositories.pickCloneDestination', () => '/home/maria/src'),
       clone: (request) =>
         fakeTask(
@@ -2180,7 +2255,12 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           runTask('Sign in to GitHub', async ({ signal }) => {
             await call('accounts.signIn', () => {});
             if (signal.aborted) throw new GitEditError('CANCELLED', 'Signing in to GitHub was cancelled.');
-            github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
+            github.set({
+              status: 'signing-in',
+              userCode: 'WDJB-MJHT',
+              verificationUri: 'https://github.com/login/device',
+              ...(options.web ? { staySignedIn: false } : {}),
+            });
             try {
               await new Promise<void>((resolve, reject) => {
                 const t = setTimeout(resolve, MOCK_BROWSER_SIGN_IN_MS);
@@ -2192,11 +2272,15 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
               github.set({ status: 'signed-out' });
               throw err;
             }
+            const was = github.get();
+            const stay = was.status === 'signing-in' ? was.staySignedIn : undefined;
             const s: GitHubAccountState = {
               status: 'signed-in',
               login: 'maria-keller',
               method: 'browser',
               accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+              // The web's sign-in by code ends after 8 hours unless it stays signed in.
+              ...(stay !== undefined ? { staySignedIn: stay, ...(stay ? {} : { expiresAt: Date.now() + 8 * 3_600_000 }) } : {}),
             };
             github.set(s);
             return s;
@@ -2488,7 +2572,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             fileInfo: fileInfo(),
             rendered: renderOf(path, text),
             oid: sha('0000000'),
-            readOnlyReason: null,
+            readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
           };
         }),
       render: (request) =>
@@ -2566,7 +2650,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             lastWrittenAt: null,
             deleted: false,
             conflict: null,
-            readOnlyReason: null,
+            readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
             error: null,
             movedTo: null,
           });
@@ -3071,23 +3155,41 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         }),
       commitContext: () =>
         call('git.commitContext', () => ({
-          authorName: MOCK_GIT.identity.name,
-          authorEmail: MOCK_GIT.identity.email,
+          authorName: identity.name,
+          authorEmail: identity.email,
           hooks: [...MOCK_GIT.hooks],
           suggestedMessage: MOCK_GIT.commitMessage,
           signoffDefault: true,
-          signing: { enabled: false, format: null },
+          // The repository asks for signed commits where the browser cannot sign them (the board's "signed" line, dropped).
+          signing: options.notRun?.signing ? { enabled: true, format: 'ssh' } : { enabled: false, format: null },
           stagedCount: staged.size,
           hasUpstream: true,
           upstreamDeleted: false,
           protectedBranch: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
+          notRun: options.notRun && (options.notRun.hooks || options.notRun.signing) ? options.notRun : null,
         })),
+      ...(options.web
+        ? {
+            saveIdentity: (who: { readonly name: string; readonly email: string }) =>
+              call('git.saveIdentity', () => {
+                identity = { name: who.name.trim(), email: who.email.trim() };
+                refreshGit();
+              }),
+            // An empty zip (the end-of-central-directory record only): the download, not its content, is what the mock shows.
+            exportCopy: () =>
+              call('git.exportCopy', () => ({ fileName: 'platform.zip', bytes: Uint8Array.from([0x50, 0x4b, 5, 6, ...Array.from({ length: 18 }, () => 0)]) })),
+          }
+        : {}),
       commit: (request) =>
         fakeTask(
           'git.commit',
           request.push ? 'Commit and push' : 'Commit',
-          ['hook:pre-commit', 'Writing commit', ...(request.push ? ['Pushing'] : [])],
+          [...(options.notRun?.hooks ? [] : ['hook:pre-commit']), 'Writing commit', ...(request.push ? ['Pushing'] : [])],
           (): CommitOutcomeView => {
+            if (!identity.name || !identity.email)
+              throw new GitEditError('CONFIG_INVALID', 'Tell GitEdit your name and email before you commit.', {
+                details: { reason: options.web ? 'web-identity' : 'identity' },
+              });
             // Pages of an overlap: one with both versions stops the commit; the sorted-out ones are marked resolved.
             const left = [...conflicted.keys()].filter(hasMarkers);
             if (left.length > 0) throw overlapError(left);
@@ -3123,7 +3225,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
               branch,
               files,
               pushed: !!request.push,
-              hookOutput: [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
+              // A local folder in the web app runs no hooks (D-61).
+              hookOutput: options.notRun?.hooks ? [] : [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
             };
           },
         ),
@@ -3634,7 +3737,50 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
   current.subscribe(() => mockChecks.repositoryChanged());
   if (options.seedProblems) mockChecks.seed();
   ai.attach(services);
+  if (options.web) {
+    // The web app has no git program to choose and no installed copy to update; it has the demo and its own updates.
+    const { gitProgram: _git, updates: _updates, ...app } = services.app;
+    return { ...services, app: { ...app, web: options.web }, accounts: webMockAccounts(services.accounts, github, call) };
+  }
   return services;
+}
+
+/**
+ * The web app's sign-ins (WebSignIn board, D-60): GitHub as on the desktop plus "Stay signed in on this browser", and
+ * personal access tokens for GitLab.com, Bitbucket, Azure DevOps and Codeberg (`maria-keller` where the host names
+ * the account; `bad-token` is refused, as a host would).
+ */
+function webMockAccounts(
+  base: AccountsService,
+  github: ValueStore<GitHubAccountState>,
+  call: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>,
+): AccountsService {
+  const signedOut: HostAccountState = { status: 'signed-out' };
+  const hosts = new ValueStore<Readonly<Record<GitHostId, HostAccountState>>>({
+    gitlab: signedOut,
+    bitbucket: signedOut,
+    azure: signedOut,
+    codeberg: signedOut,
+  });
+  return {
+    ...base,
+    setStaySignedIn: (on) =>
+      call('accounts.setStaySignedIn', () => {
+        const s = github.get();
+        if (s.status === 'signing-in') github.set({ ...s, staySignedIn: on });
+      }),
+    hosts,
+    signInToHost: (host, token) =>
+      call('accounts.signInToHost', (): HostAccountState => {
+        if (!token.trim()) throw new GitEditError('INVALID_ARGUMENT', 'Enter a token.');
+        if (token.trim() === 'bad-token')
+          throw new GitEditError('AUTH_FAILED', 'The host did not accept this token. It may have expired or been revoked; create a new one.');
+        const s: HostAccountState = host === 'bitbucket' || host === 'azure' ? { status: 'signed-in' } : { status: 'signed-in', login: 'maria-keller' };
+        hosts.set({ ...hosts.get(), [host]: s });
+        return s;
+      }),
+    signOutOfHost: (host) => call('accounts.signOutOfHost', () => hosts.set({ ...hosts.get(), [host]: signedOut })),
+  };
 }
 
 /** A small PNG for mock image assets without bytes (read_asset). */

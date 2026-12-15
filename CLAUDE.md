@@ -4,7 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GitEdit.md is a git-native documentation editor (open source, AGPL-3.0, D-46): a WYSIWYG editor
 over plain GitHub Flavored Markdown, with git workflows (branches, commits, diffs, merges) simplified for non-technical
-users. The MVP is an Electron desktop app; the web shell and backend are deferred.
+users. The MVP is an Electron desktop app; the web app (`apps/web`) is being built (on mock services so far), the
+backend is deferred.
 
 ## Where things are specified
 
@@ -34,6 +35,7 @@ pnpm install                     # once; also downloads the Electron binary (scr
 pnpm dev                         # desktop: renderer dev server on 127.0.0.1:5318 + Electron (restart for main/preload/host changes)
 pnpm dev:web                     # shared app in a browser with mock services on 127.0.0.1:5317 (#/gallery lists every designed state)
 pnpm dev:website                 # landing page (apps/website) on 127.0.0.1:5319; Docker image: apps/website/README.md
+pnpm dev:webapp                  # the web app (apps/web) on 127.0.0.1:5320: /demo opens the sample repository; apps/web/README.md
 pnpm build                       # turbo build (desktop output: apps/desktop/dist/{main,preload,host,renderer})
 pnpm typecheck                   # tsc per package
 pnpm lint                        # oxlint, includes the layering rules and import/no-cycle
@@ -42,7 +44,10 @@ pnpm test                        # every Vitest project once
 pnpm e2e                         # builds desktop, then Playwright web + electron projects (apps/e2e)
 pnpm e2e:web / pnpm e2e:electron
 pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
-pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website), several at once; --bail, --only a,b, --serial
+pnpm e2e:webapp                  # builds the web app, serves it with nginx's CSP: smoke test (demo, offline, Trusted Types, first load) in Chromium, Firefox and WebKit
+pnpm check:web-reproducible      # the web app's build is the same from a second checkout (clean tree; Linux)
+pnpm verify:web <url>            # rebuilds the commit a deployed web app names in /build.json and compares every file (and its sandbox's)
+pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website, webapp), several at once; --bail, --only a,b, --serial
 pnpm test:live-ai                # AI checks against real models (GITEDIT_LIVE_ANTHROPIC_API_KEY; skips without); not in test:all
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
 pnpm build:store                 # Microsoft Store packages (AppX x64 + arm64, unsigned; Windows only, D-53); the Release workflow builds them
@@ -100,8 +105,10 @@ released.
   `live-ai` environments and go only to the steps that need them. Never echo a secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
   out or run a pull request's code in a `pull_request_target` workflow.
 - **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project
-  (docs/RELEASING.md "Releasing from a machine"). `pnpm ship` refuses another branch than the channel's or
-  uncommitted changes, and runs `pnpm test:all` unless it already passed on that commit.
+  (docs/RELEASING.md "Releasing from a machine"), in two halves with the installers signed in between: `--build-only`,
+  `pnpm sign:release --try`, then `--from`; it refuses to publish unsigned Windows installers (T34). `pnpm ship`
+  refuses another branch than the channel's or uncommitted changes, and runs `pnpm test:all` unless it already passed
+  on that commit.
 
 **Release notes** (`docs/RELEASE_NOTES.md`, D-29). They are for end users: the website's `/release-notes` page is
 built from that file.
@@ -125,7 +132,8 @@ pnpm vitest run --project app -t "commit form"       # tests whose name matches
 pnpm --filter @gitedit/ui e2e                        # package-level Playwright suites (ui, editor) run via apps/e2e
 ```
 
-Playwright's Chromium is installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
+Playwright's browsers are installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit`
+(Firefox and WebKit only for `pnpm e2e:webapp`; `GITEDIT_WEBAPP_BROWSERS=chromium` runs it without them).
 Sample repositories matching the design boards: `node tools/fixture-repo/create.mjs <dest> [--state changes|clean|merge-ready|merging]`.
 
 Before handing in: `pnpm typecheck`, `pnpm lint`, `pnpm test`, plus `pnpm e2e` when touching the shell, app or services
@@ -138,8 +146,8 @@ the commit message. Install scripts are blocked except for the allow-list in `pn
 
 ## Architecture
 
-Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/website`, `apps/e2e`; later
-`apps/web`, `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
+Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/website`, `apps/e2e`;
+later `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
 `scripts/` dev helpers that are not workspace packages. Backends and websites ship as Docker images run on Railway
 (D-22, D-23): each has `apps/<app>/Dockerfile` (listening on `$PORT`; the website's serves its prebuilt `dist/`) and a
 `service()` in `.railway/railway.ts` (Infrastructure as Code, D-24; its own pnpm root). `scripts/ship.mjs` (`pnpm ship`,
@@ -172,7 +180,8 @@ index and search. `@gitedit/md-bridge` projects the text into ProseMirror for WY
 minimal text splice, so untouched bytes never change (FR-EDIT-02); Source mode is CodeMirror 6 on the same state.
 
 **Platform abstraction (PAL).** `@gitedit/platform` defines interfaces (fs, process, app data, tasks, events, errors);
-`platform-node` and `platform-electron` implement them. Domain packages depend only on the interfaces.
+`platform-node` and `platform-electron` implement them for the desktop, `platform-web` (OPFS, IndexedDB, Web Locks,
+BroadcastChannel; browser APIs only) for the web app's repo worker. Domain packages depend only on the interfaces.
 
 **Layering** (enforced by oxlint `no-restricted-imports` in `.oxlintrc.json`):
 - Domain packages (`platform`, `text`, `markdown`, `md-bridge`, `workspace`, `git`, `search`, `diff`, `render`) are

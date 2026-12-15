@@ -6,6 +6,7 @@ import { Button, Icon, IconButton, Spinner } from '@gitedit/ui';
 import { setOverlay, useLocation } from '../router';
 import { useCommand } from '../shell/CommandLayer';
 import { useServices } from '../services/context';
+import { useRepositoryReadOnly } from '../services/readOnly';
 import type { RepoPath } from '../services/types';
 import { useDiagramPicture } from '../diagrams/useDiagramPicture';
 import { useWarmDiagramEditor } from '../diagrams/useWarmDiagramEditor';
@@ -44,7 +45,9 @@ function DiagramViewer({ path, rev }: { readonly path: RepoPath; readonly rev: s
   const [zoom, setZoom] = useState<DiagramZoom | null>(null);
   const [level, setLevel] = useState(1);
   const name = path.slice(path.lastIndexOf('/') + 1);
-  const canEdit = rev === null && services.diagrams.editorBase !== null && diagramFormatOf(path) !== null;
+  // Not in a read-only repository (the web app's, D-60).
+  const writable = useRepositoryReadOnly() === null;
+  const canEdit = writable && rev === null && services.diagrams.editorBase !== null && diagramFormatOf(path) !== null;
   const url = picture.kind === 'image' ? picture.url : null;
   // Vector pictures may grow to fill the window; a PNG stops at its pixel size.
   const maxLevel = path.toLowerCase().endsWith('.png') ? 1 : 2;

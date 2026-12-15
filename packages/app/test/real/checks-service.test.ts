@@ -217,7 +217,8 @@ describe('runs (FR-CHECK-01, FR-CHECK-04)', () => {
     expect(states.every((p) => p.total === 300)).toBe(true);
     expect(Math.max(...states.map((p) => p.done))).toBeGreaterThan(0);
     expect(reports.some((r) => r.total === 300 && /^Checked \d+ of 300 pages$/.test(r.message ?? ''))).toBe(true);
-  });
+    // 300 pages with the real dictionaries: beside the other suites of test:all this took longer than the default 5 s.
+  }, 30_000);
 
   it('rejects with NO_REPOSITORY without a repository and resets when the repository closes', async () => {
     current = await createHarness(FILES);
@@ -1565,4 +1566,32 @@ describe('the summary before a commit (F32, D-55; real git)', () => {
     controller.abort();
     await expect(g.services.checks.checkCommit({ paths: [page], staged: false }, controller.signal)).rejects.toMatchObject({ code: 'CANCELLED' });
   }, 60_000);
+});
+
+describe('the worker before a repository opens (F58: the web app starts its workers with the first repository)', () => {
+  it('tells the checks worker the languages only once a repository is open, also after a settings change', async () => {
+    const calls: string[] = [];
+    current = await createHarness(FILES, {
+      checksClient: (rpc) => ({
+        ...rpc,
+        remote: new Proxy(rpc.remote, {
+          get(target, method) {
+            const fn = Reflect.get(target, method) as unknown;
+            if (typeof method !== 'string' || typeof fn !== 'function') return fn;
+            return (...args: unknown[]) => {
+              calls.push(method);
+              return (fn as (...a: unknown[]) => unknown)(...args);
+            };
+          },
+        }),
+      }),
+    });
+    const h = current;
+    // A saved setting that differs from the defaults (it loads after start-up), and one changed on the start page.
+    await h.services.settings.update({ spellcheck: { enabled: true, languages: ['en-US', 'de-DE'] } });
+    await sleep(FLUSH_WAIT);
+    expect(calls).toEqual([]);
+    expect((await h.services.repositories.open(ROOT)).kind).toBe('opened');
+    await eventually(() => expect(calls).toContain('setLanguages'));
+  });
 });

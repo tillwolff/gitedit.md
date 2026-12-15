@@ -4,6 +4,7 @@ import type { TreeNodeKind } from '@gitedit/ui';
 import type {
   ChangeEntry,
   ChangeGroup,
+  ChangeMarksSummary,
   ChangesView,
   CommitCheckRequest,
   CommitContextView,
@@ -106,11 +107,127 @@ export function commitScope(
  */
 export function commitCheckRequest(changes: ChangesView | null, operation: GitStateView['operation'] | undefined): CommitCheckRequest | null {
   if (!changes) return null;
-  const { staged, all } = commitScope(changes, operation);
-  const rows =
-    staged > 0 ? changes.groups.staged : all ? [...changes.groups.unstaged.filter(commitsSomething), ...(operation ? [] : changes.groups.conflicted)] : [];
-  const paths = [...new Set(rows.filter((e) => e.status !== 'D' && !e.isAsset && !e.linkedRepository).map((e) => e.path))].sort();
+  const { staged } = commitScope(changes, operation);
+  const paths = [
+    ...new Set(
+      commitRows(changes, operation)
+        .filter((e) => e.status !== 'D' && !e.isAsset && !e.linkedRepository)
+        .map((e) => e.path),
+    ),
+  ].sort();
   return paths.length > 0 ? { paths, staged: staged > 0 } : null;
+}
+
+/** The rows {@link commitScope} commits: the staged ones, or with nothing staged every unstaged one ("Commit all"). */
+function commitRows(changes: ChangesView, operation: GitStateView['operation'] | undefined): readonly ChangeEntry[] {
+  const { staged, all } = commitScope(changes, operation);
+  return staged > 0 ? changes.groups.staged : all ? [...changes.groups.unstaged.filter(commitsSomething), ...(operation ? [] : changes.groups.conflicted)] : [];
+}
+
+/**
+ * The AIs whose changes the commit holds (FR-AI-45, D-59): of each file {@link commitScope} commits, every AI with a
+ * change still marked there (FR-AI-27), as its trailer names it ({@link assistedByName}). The in-app chat comes first,
+ * then MCP clients by name. Marks are per file: a staged file counts when its marks lie in edits not staged yet, so the
+ * trailer may say a little too much, never too little.
+ */
+export function commitAiNames(changes: ChangesView | null, operation: GitStateView['operation'] | undefined, marks: ChangeMarksSummary): readonly string[] {
+  if (!changes || marks.size === 0) return [];
+  const names = new Set<string>();
+  for (const e of commitRows(changes, operation)) {
+    for (const by of marks.get(e.path)?.ais ?? []) names.add(assistedByName(by));
+  }
+  return [...names].sort((a, b) => (a === CHAT_TRAILER_NAME ? -1 : b === CHAT_TRAILER_NAME ? 1 : a.localeCompare(b)));
+}
+
+/** How the trailer names the in-app chat, whose marks say `Chat`. */
+const CHAT_TRAILER_NAME = 'GitEdit.md';
+
+/** The name an AI change mark's author gets in the trailer: `Chat` is GitEdit.md's own chat, MCP clients keep theirs. */
+export function assistedByName(by: string): string {
+  // A client's name is its own text: one short line without control or format characters (no bidi overrides), so it
+  // stays one readable trailer.
+  const name =
+    by === 'Chat'
+      ? CHAT_TRAILER_NAME
+      : by
+          .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+  return [...name].slice(0, 64).join('').trim() || 'AI';
+}
+
+/** A trailer line as git reads one: a token of letters, digits and `-`, optional spaces, then `:`. */
+const TRAILER_LINE = /^([A-Za-z0-9-]+)\s*:(.*)$/;
+
+/**
+ * Whether a paragraph is a trailer block, by git's rule (`trailer.c`, `find_trailer_block_start`): comment lines are
+ * skipped, an indented line continues the trailer above it, and the paragraph counts when every line is a trailer, or
+ * when it holds a line git writes itself (`Signed-off-by: `, `(cherry picked from commit `) and at least a quarter
+ * of its lines are trailers.
+ */
+function isTrailerBlock(lines: readonly string[]): boolean {
+  let trailers = 0;
+  let others = 0;
+  let recognized = false;
+  let afterTrailer = false;
+  for (const l of lines) {
+    if (l.startsWith('#')) {
+      afterTrailer = false;
+      continue;
+    }
+    // A continuation belongs to the trailer above it and counts as neither; elsewhere it is text.
+    if (/^\s/.test(l)) {
+      if (!afterTrailer) others++;
+    } else if (l.startsWith('Signed-off-by: ') || l.startsWith('(cherry picked from commit ')) {
+      trailers++;
+      recognized = true;
+      afterTrailer = true;
+    } else if (TRAILER_LINE.test(l)) {
+      trailers++;
+      afterTrailer = true;
+    } else {
+      others++;
+      afterTrailer = false;
+    }
+  }
+  return trailers > 0 && (others === 0 || (recognized && trailers * 3 >= others));
+}
+
+/** `assisted-by:gitedit.md` for `Assisted-by:  GitEdit.md`: two trailers with the same key say the same. */
+function trailerKey(line: string): string | null {
+  const m = TRAILER_LINE.exec(line);
+  return m ? `${m[1]!.toLowerCase()}:${m[2]!.trim().toLowerCase()}` : null;
+}
+
+/**
+ * The commit message with an `Assisted-by: <name>` trailer per AI (FR-AI-45, D-59), placed as
+ * `git interpret-trailers` would: in the message's trailer block when its last paragraph is one by git's rule
+ * ({@link isTrailerBlock}; never the subject: `docs: fix typo` looks like a trailer), else in a new paragraph after a
+ * blank line; before trailing comment lines, where `--signoff` puts its line too. A trailer the message already has is not repeated.
+ * `--signoff` adds its own line to the same block after these.
+ */
+export function withAssistedBy(message: string, names: readonly string[]): string {
+  if (!names.length || !message.trim()) return message;
+  const lines = message.replace(/\s+$/, '').split('\n');
+  let end = lines.length;
+  while (end > 0 && (lines[end - 1]!.startsWith('#') || lines[end - 1]!.trim() === '')) end--;
+  // Only comment-like lines (`#123 Fix login`): the app commits with whitespace clean-up, so git keeps them as text.
+  if (end === 0) end = lines.length;
+  const body = lines.slice(0, end);
+  const have = new Set(body.map(trailerKey));
+  const add: string[] = [];
+  for (const n of names) {
+    const line = `Assisted-by: ${n}`;
+    const key = trailerKey(line);
+    if (have.has(key)) continue;
+    have.add(key);
+    add.push(line);
+  }
+  if (!add.length) return message;
+  const lastBlank = body.findLastIndex((l) => l.trim() === '');
+  const firstText = body.findIndex((l) => l.trim() !== '');
+  const inBlock = lastBlank > firstText && isTrailerBlock(body.slice(lastBlank + 1));
+  return [...body, ...(inBlock ? [] : ['']), ...add, ...lines.slice(end)].join('\n');
 }
 
 /** The summary's groups, in the order they are named: what matters most first. */
@@ -159,17 +276,33 @@ export function commitLabel(staged: number, unstaged = 0): string {
   return unstaged > 0 ? `Commit all ${files(unstaged)}` : 'Commit';
 }
 
-/** `As Maria Keller · pre-commit hook runs first` (Changes.md §6), plus signing when configured (FR-GIT-15). */
-export function commitMeta(ctx: Pick<CommitContextView, 'authorName' | 'hooks' | 'signing'>): string | null {
+/**
+ * `As Maria Keller · pre-commit hook runs first` (Changes.md §6), plus signing when configured (FR-GIT-15). Hooks and
+ * signing the commit goes ahead without (`notRun`: the web app's local folders, D-61) are left out.
+ */
+export function commitMeta(ctx: Pick<CommitContextView, 'authorName' | 'hooks' | 'signing'> & Partial<Pick<CommitContextView, 'notRun'>>): string | null {
   const parts: string[] = [];
   if (ctx.authorName) parts.push(`As ${ctx.authorName}`);
-  if (ctx.hooks.length === 1) parts.push(`${ctx.hooks[0]} hook runs first`);
-  else if (ctx.hooks.length > 1) parts.push(`${ctx.hooks.slice(0, -1).join(', ')} and ${ctx.hooks[ctx.hooks.length - 1]} hooks run first`);
-  if (ctx.signing.enabled)
+  // Hooks that do not run here: the note below says so.
+  const hooks = ctx.notRun?.hooks ? [] : ctx.hooks;
+  if (hooks.length === 1) parts.push(`${hooks[0]} hook runs first`);
+  else if (hooks.length > 1) parts.push(`${hooks.slice(0, -1).join(', ')} and ${hooks[hooks.length - 1]} hooks run first`);
+  if (ctx.signing.enabled && !ctx.notRun?.signing)
     parts.push(
       `signed${ctx.signing.format === 'ssh' ? ' with SSH' : ctx.signing.format === 'x509' ? ' with X.509' : ctx.signing.format === 'openpgp' ? ' with GPG' : ''}`,
     );
   return parts.length ? parts.join(' · ') : null;
+}
+
+/**
+ * The commit form's grey note in a local folder of the web app (D-61; board "Local folder · commits skip git hooks and
+ * signing"): one sentence for each thing the commit goes ahead without; empty elsewhere.
+ */
+export function notRunNotes(ctx: Pick<CommitContextView, 'notRun'>): readonly string[] {
+  const notes: string[] = [];
+  if (ctx.notRun?.hooks) notes.push('This repository’s git hooks don’t run in the browser.');
+  if (ctx.notRun?.signing) notes.push('Commits made here are not signed.');
+  return notes;
 }
 
 /**

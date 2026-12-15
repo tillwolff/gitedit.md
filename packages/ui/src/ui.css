@@ -1842,6 +1842,13 @@
 .ge-banner-bar--danger .ge-banner-bar__icon {
   color: var(--ge-danger);
 }
+.ge-banner-bar--neutral {
+  min-height: 48px;
+  padding: 0 12px 0 24px;
+  border-bottom: 1px solid var(--ge-border-subtle);
+  background: var(--ge-surface-code);
+  color: var(--ge-text-strong);
+}
 .ge-banner-bar--inverse {
   min-height: 52px;
   padding: 0 12px 0 20px;

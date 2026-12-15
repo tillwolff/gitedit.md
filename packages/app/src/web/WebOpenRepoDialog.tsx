@@ -1,0 +1,254 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { isAbortError, isGitEditError, type Task } from '@gitedit/platform';
+import { Button, DialogBody, DialogFooter, DialogHeader, Icon, Modal, ProgressBar, TextField, type IconName } from '@gitedit/ui';
+import { useObservable, useServices } from '../services/context';
+import type { OpenResult } from '../services/types';
+import { RepoNotice, noticeFromError, type RepoNoticeState } from '../dialogs/repo/RepoNotice';
+import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder } from './repoFolders';
+import type { SignInHost } from '../router';
+import '../dialogs/repo/repo-dialogs.css';
+import './web.css';
+
+export interface WebOpenRepoDialogProps {
+  readonly onClose: () => void;
+  /** The repository was downloaded (or was already in this browser) and opened. */
+  readonly onOpened: (result: OpenResult) => void;
+  /** Prefilled address (tests). */
+  readonly initialUrl?: string;
+  /** A private repository needs a sign-in: opens Sign in (WebSignIn) for its git host. */
+  readonly onSignIn?: (host: SignInHost) => void;
+}
+
+/** The Sign in dialog's host for a repository address (`other` for hosts it has no chip for). */
+export function signInHostOf(url: string): SignInHost {
+  let host = '';
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return 'github';
+  }
+  const known: Record<string, SignInHost> = {
+    'github.com': 'github',
+    'gitlab.com': 'gitlab',
+    'bitbucket.org': 'bitbucket',
+    'dev.azure.com': 'azure',
+    'codeberg.org': 'codeberg',
+  };
+  return known[host] ?? 'other';
+}
+
+/** What the address field holds: an HTTPS address to open, an SSH address (offer the HTTPS one), or neither. */
+export type WebAddressCheck =
+  | { readonly kind: 'empty' }
+  | { readonly kind: 'ok'; readonly url: string; readonly hint: string; readonly name: string }
+  | { readonly kind: 'ssh'; readonly https: string | null }
+  | { readonly kind: 'invalid' }
+  /** An address too long to name a folder in the browser's storage by. */
+  | { readonly kind: 'too-long' };
+
+/** Checks an address as the WebOpenRepo board shows it (`GitHub · acme/platform` under the field). */
+export function checkWebAddress(raw: string): WebAddressCheck {
+  const value = raw.trim();
+  if (value === '') return { kind: 'empty' };
+  const https = httpsForSsh(value);
+  if (https !== null) return { kind: 'ssh', https: webRepoFolder(https) ? https : null };
+  if (/^https:\/\//i.test(value) && isWebRepoAddressTooLong(value)) return { kind: 'too-long' };
+  if (!/^https:\/\//i.test(value) || webRepoFolder(value) === null) return { kind: 'invalid' };
+  const u = new URL(value);
+  const parts = u.pathname
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '')
+    .split('/')
+    .filter((p) => p !== '');
+  const name = parts.slice(-2).join('/');
+  return { kind: 'ok', url: value, name, hint: `${gitHostLabel(u.host)} · ${name}` };
+}
+
+const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
+  { icon: 'files', text: 'GitEdit.md downloads your pages, images and diagrams with their history, not the rest of the code.' },
+  { icon: 'monitor', text: 'It keeps them in this browser, so they open fast and you can read them offline.' },
+  { icon: 'eye', text: 'Public repositories open without signing in. For now the web app shows them read-only; to edit, use the desktop app.' },
+];
+
+/**
+ * Open repository (WebOpenRepo board, 560 wide; the start page's "Open repository…", D-60): the HTTPS address of a
+ * repository, which is downloaded into this browser (a sparse clone: pages, images and diagrams with their history)
+ * and opened. An SSH address gets the HTTPS address of the same repository offered instead; an address already in
+ * this browser opens what is there. The download shows its progress and can be stopped (nothing is kept). The docs
+ * root is the one Setup would suggest, kept in this browser only (scope `local`): the repository is not changed.
+ */
+export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn }: WebOpenRepoDialogProps) {
+  const services = useServices();
+  const [url, setUrl] = useState(initialUrl);
+  const [task, setTask] = useState<Task<OpenResult> | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [notice, setNotice] = useState<RepoNoticeState | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const check = checkWebAddress(url);
+  const running = task !== null || opening;
+
+  useEffect(() => {
+    formRef.current?.querySelector<HTMLInputElement>('input[name="url"]')?.focus();
+  }, []);
+
+  /** Opens the repository at `dest`, choosing the suggested docs root when it has none yet (kept in this browser). */
+  const finish = async (result: OpenResult, dest: string): Promise<OpenResult> => {
+    if (result.kind !== 'needs-docs-root') return result;
+    const candidates = await services.repositories.docsRootCandidates(dest);
+    const root = (candidates.find((c) => c.suggested) ?? candidates[0])?.path ?? '';
+    return services.repositories.confirmDocsRoot(dest, { root, scope: 'local' });
+  };
+
+  const start = async () => {
+    if (check.kind !== 'ok' || running) return;
+    setNotice(null);
+    setOpening(true);
+    let dest = '';
+    try {
+      dest = await services.repositories.suggestCloneDestination(check.url);
+      const known = services.repositories.recent.get().find((r) => r.absPath === dest);
+      if (known) {
+        onOpened(await services.repositories.openRecent(known.id));
+        return;
+      }
+      const t = services.repositories.clone({ url: check.url, destination: dest });
+      setTask(t);
+      let result: OpenResult;
+      try {
+        result = await t.result;
+      } catch (err) {
+        // Downloaded before, but no longer on the list: open what this browser has.
+        if (!isGitEditError(err, 'ALREADY_EXISTS')) throw err;
+        result = await services.repositories.open(dest);
+      }
+      onOpened(await finish(result, dest));
+    } catch (err) {
+      setTask(null);
+      if (isAbortError(err)) setNotice({ tone: 'info', message: 'Stopped. Nothing was kept in this browser.' });
+      else {
+        // A private repository: GitHub and the others answer 401, or 404 to whoever may not see it.
+        const needsSignIn =
+          isGitEditError(err, 'AUTH_REQUIRED', 'AUTH_FAILED') || (isGitEditError(err, 'NOT_FOUND') && err.details?.['reason'] === 'maybe-private');
+        const signIn = onSignIn && needsSignIn && check.kind === 'ok' ? () => onSignIn(signInHostOf(check.url)) : undefined;
+        setNotice(
+          noticeFromError(
+            err,
+            { retry: () => void start(), copyDetails: (text) => void services.system.copyText(text), ...(signIn ? { signIn } : {}) },
+            signIn && isGitEditError(err, 'NOT_FOUND') ? [{ label: 'Sign in', run: signIn }] : [],
+          ),
+        );
+      }
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void start();
+  };
+
+  return (
+    <Modal
+      isOpen
+      width={560}
+      top={120}
+      isDismissable={!running}
+      isKeyboardDismissDisabled={running}
+      onOpenChange={(open) => {
+        if (!open && !running) onClose();
+      }}
+    >
+      <DialogHeader title="Open repository" hideClose={running} />
+      <form ref={formRef} className="ge-repo-dialog__form" onSubmit={submit} aria-busy={running}>
+        <DialogBody>
+          <TextField
+            label="Repository address"
+            mono
+            name="url"
+            value={url}
+            onChange={(v) => {
+              setUrl(v);
+              setNotice(null);
+            }}
+            isDisabled={running}
+            isInvalid={check.kind === 'ssh' || check.kind === 'invalid' || check.kind === 'too-long'}
+            placeholder="https://github.com/acme/platform"
+            description={
+              check.kind === 'ok'
+                ? check.hint
+                : check.kind === 'empty'
+                  ? 'The HTTPS address, as in the browser or the Clone button on your git host.'
+                  : undefined
+            }
+            errorMessage={
+              check.kind === 'ssh'
+                ? 'Browsers can’t use SSH addresses. Use the HTTPS address of the same repository.'
+                : check.kind === 'too-long'
+                  ? 'This address is too long to keep the repository in the browser.'
+                  : 'Use the HTTPS address of the repository, such as https://github.com/acme/platform.'
+            }
+            autoComplete="off"
+            spellCheck="false"
+          />
+          {check.kind === 'ssh' && check.https ? (
+            <button type="button" className="ge-web-open__suggest" title="Press to use this address" onClick={() => setUrl(check.https!)}>
+              <span className="ge-web-open__suggest-text">
+                <span className="ge-web-open__suggest-label">HTTPS address</span>
+                <span className="ge-web-open__suggest-url">{check.https}</span>
+              </span>
+              <span className="ge-web-open__suggest-button">Use this address</span>
+            </button>
+          ) : null}
+          {!running && check.kind !== 'ssh' ? (
+            <ul className="ge-web-open__facts">
+              {FACTS.map((f) => (
+                <li key={f.icon}>
+                  <Icon name={f.icon} size={16} strokeWidth={1.8} />
+                  <span>{f.text}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {task ? <WebOpenProgress task={task} name={check.kind === 'ok' ? check.name : ''} /> : null}
+          {notice ? <RepoNotice notice={notice} /> : null}
+        </DialogBody>
+        <DialogFooter>
+          {running ? (
+            <Button size={36} hint="Press to stop; nothing is kept" isDisabled={!task?.cancellable} onPress={() => task?.cancel('Stopped by the user')}>
+              Cancel
+            </Button>
+          ) : (
+            <Button size={36} onPress={onClose}>
+              Cancel
+            </Button>
+          )}
+          <Button size={36} variant="primary" type="submit" isDisabled={running || check.kind !== 'ok'}>
+            {running ? 'Opening…' : 'Open'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Modal>
+  );
+}
+
+/** The download's progress (WebOpenRepo board, "downloading"): what it does, how far, and that closing the tab stops it. */
+function WebOpenProgress({ task, name }: { readonly task: Task<OpenResult>; readonly name: string }) {
+  const progress = useObservable(task.progress);
+  const title = name ? `Downloading ${name}` : 'Downloading';
+  const phase = progress.message ?? 'Connecting';
+  const percent = progress.fraction !== undefined ? Math.round(progress.fraction * 100) : null;
+  return (
+    <div className="ge-repo-dialog__progress" aria-live="polite">
+      <div className="ge-repo-dialog__progress-line">
+        <span>{title}</span>
+        <span className="ge-repo-dialog__progress-phase">
+          {phase}
+          {percent !== null ? ` · ${percent}%` : ''}
+        </span>
+      </div>
+      <ProgressBar label={title} value={percent ?? 0} isIndeterminate={percent === null} valueLabel={phase} />
+      <span className="ge-web-open__keep">You can keep this tab in the background. Closing it stops the download; nothing is kept.</span>
+    </div>
+  );
+}

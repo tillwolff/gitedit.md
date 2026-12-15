@@ -18,6 +18,7 @@ import { fullTextSnapshotKey } from '../../workers/fullTextSnapshot';
 import type { AppHostClient, HostFolderInspection } from '../../workers/host';
 import type { CloneUrlCheck, CurrentRepository, OpenResult, RecentRepository, RepositoryService, SetupContext } from '../types';
 import type { OpenRepositoryState, RealContext } from './context';
+import { gitHostOf } from './gitHost';
 
 /**
  * Repositories (FR-REPO-01..07; Welcome, Setup, clone, init). Opening runs IMPLEMENTATION 4 "Open a repository":
@@ -135,7 +136,14 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
     await ctx.ready();
     await allowFolder(root, 'open');
     const opened = await host.remote.openRepository(root);
-    const state = { repoId: opened.repoId, rootPath: opened.location.root, location: opened.location, gitCaps: opened.caps, fsCaps: opened.fsCaps };
+    const state = {
+      repoId: opened.repoId,
+      rootPath: opened.location.root,
+      location: opened.location,
+      gitCaps: opened.caps,
+      fsCaps: opened.fsCaps,
+      leftOut: opened.leftOut ?? [],
+    };
     await ws.registerRepository({
       repoId: opened.repoId,
       rootPath: opened.location.root,
@@ -269,6 +277,15 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
     return openWorkspace(hr, insp, ov);
   };
 
+  /** The folder of the recent repository `id` in the browser's storage (not a local folder: those are on the computer). */
+  const webRepositoryPath = async (id: string): Promise<string> => {
+    await recentStore.load();
+    const rec = recentStore.get().find((r) => r.id === id);
+    if (!rec) throw new GitEditError('NOT_FOUND', 'This repository is not in the list any more.');
+    if (!rec.absPath.startsWith('/repos/')) throw new GitEditError('UNSUPPORTED', 'This folder is on your computer: remove it from the list instead.');
+    return rec.absPath;
+  };
+
   const service: RepositoryService = {
     current,
     recent,
@@ -314,6 +331,24 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
       const rec = recentStore.get().find((r) => r.id === id);
       for (const r of rec ? sameRepository(recentStore.get(), rec) : []) await forget(r.id);
     },
+    ...(deps.shell === 'web' && gitHostOf(ctx).repoRemove
+      ? {
+          async localOnlyWork(id: string) {
+            return gitHostOf(ctx).repoLocalOnly!(await webRepositoryPath(id));
+          },
+          async removeFromBrowser(id: string) {
+            const absPath = await webRepositoryPath(id);
+            // The repository this window showed last (left with Back, not closed), or one it holds without showing it
+            // (Setup left with Back): closed first, its writes flushed.
+            if (current.get()?.id === id || [...hostRepos.values()].some((h) => h.repoId === id)) await service.close();
+            await gitHostOf(ctx).repoRemove!(absPath);
+            await forget(id);
+          },
+          async exportCopyOf(id: string, signal?: AbortSignal) {
+            return gitHostOf(ctx).repoExportZipAt!(await webRepositoryPath(id), signal);
+          },
+        }
+      : {}),
     async init(absPath) {
       await ctx.ready();
       await allowFolder(absPath, 'init');
@@ -336,6 +371,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
       return { ok: true, transport, displayName: name };
     },
     async suggestCloneDestination(url) {
+      if (deps.cloneDestination) return deps.cloneDestination(url);
       const name = (trimTrailing(url.trim(), '/').split(/[/:]/).pop() ?? 'repository').replace(/\.git$/i, '') || 'repository';
       const home = deps.homeDir ?? null;
       const sep = (home ?? recentStore.get()[0]?.absPath ?? '').includes('\\') ? '\\' : '/';
@@ -467,6 +503,8 @@ function currentView(ctx: RealContext, r: OpenRepositoryState, c: ResolvedConfig
     docsRootLabel: docsRootLabel(c.space.root),
     spaces: c.repo.spaces.map((s) => ({ name: s.name, root: s.root, label: docsRootLabel(s.root), active: s.name === c.space.name })),
     docsRootSource: c.docsRootSource ?? (c.overrides.docsRoot !== undefined ? 'local' : c.fileExists ? 'shared' : 'default'),
+    readOnlyReason: r.gitCaps.readOnlyReason ?? null,
+    leftOut: r.leftOut,
   };
 }
 

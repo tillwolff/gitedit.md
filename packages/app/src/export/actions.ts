@@ -7,7 +7,7 @@ import { buildPagesDocument, type ExportPageRef } from './document';
  * Print and export (FR-MD-13) from the page menu (this page) and the tree's context menu (a page or folder and every page
  * below it). Export first asks where to save (the Save dialog, opened at the title as the file name), then builds the
  * document and writes it; a message names the saved file. Print builds the document and opens the system's print
- * dialog. While it works a message says so, with Cancel; one runs at a time. A page of a folder that cannot be read is
+ * dialog; so does Export as PDF where the shell saves PDFs from there (the web app), after saying to choose Save as PDF. While it works a message says so, with Cancel; one runs at a time. A page of a folder that cannot be read is
  * left out and named. Failures show as an error message with the usual guidance.
  */
 export interface ExportRequest {
@@ -78,6 +78,11 @@ export async function exportPages(services: AppServices, request: ExportRequest,
   try {
     if (!documents) throw new GitEditError('UNSUPPORTED', 'This app cannot save documents.');
     if (request.pages.length === 0) throw new GitEditError('NOT_FOUND', 'There are no pages to export here.');
+    // In a browser a PDF is saved from the print dialog (F57).
+    if (format === 'pdf' && documents.pdf === 'print') {
+      await printPdf(services, request);
+      return;
+    }
     target = await documents.chooseExportFile({ format, suggestedName: exportFileName(request.title, format) });
   } catch (error) {
     showError(error);
@@ -95,6 +100,17 @@ export async function exportPages(services: AppServices, request: ExportRequest,
         tone: 'error',
       });
     else showInfo(`Exported “${request.title}” as ${FORMAT_LABEL[format]}`, chosen.name);
+  });
+}
+
+/** Export as PDF where the shell saves PDFs from the print dialog (`DocumentOutputService.pdf: 'print'`, the web app). */
+async function printPdf(services: AppServices, request: ExportRequest): Promise<void> {
+  const documents = services.system.documents!;
+  await runOutput(`Exporting “${request.title}” as PDF`, request.pages.length, async (signal) => {
+    const built = await buildPagesDocument(services, { ...request, signal });
+    if (built.skipped.length) structureToasts.show({ title: 'Some pages were left out', description: leftOut(built.skipped), tone: 'error' });
+    showInfo('Choose “Save as PDF” in the print dialog', `The browser saves “${request.title}” as a PDF from there.`);
+    await documents.print(built.document, { signal });
   });
 }
 

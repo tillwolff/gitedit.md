@@ -47,6 +47,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | `src/export/` | Print and export (FR-MD-13): `actions.ts` (`exportPages`: the Save dialog first, then the document, then a message naming the file; `printPages`; while one runs a message with Cancel, and a second run only asks to wait; `exportFileName`), `document.ts` (`pagesOfNode`: a node and every page below it in tree order; `buildPagesDocument`: each page's current text rendered like Read mode, pictures through `pages.assetBytes`, plain `.drawio` files as their rendered picture, Mermaid in the light theme, images from other websites as Read mode shows them, then `@gitedit/render/dom` `buildExportDocument`; a page of a folder that cannot be read is left out and named, repository pictures over 200 MB together are `TOO_LARGE`), `styles.ts` (the inlined stylesheets, its own chunk) | app-shell |
 | `src/components/` | `Rendered` (Trusted Types commit of rendered HTML), `remoteImages` (the per-page gate for images from other websites, Q-28: setting plus what the user loaded this session, shared by Read, previews, diffs and the editor), `Breadcrumb`, `DiffView`, `compare/` (`CompareDialog`, `ComparePanes`, `PageDiffCompare`, `DiagramCompare` (pictures of the disk version and of diagram XML): the compare-and-decide dialog frame of D-28, shared by recovery and the diagram side) | app-shell / diff-ui |
 | `src/gallery/GalleryScreen.tsx` | `#/gallery`: links to every designed state (`DESIGNED_STATES`: the boards, Problems and ProblemsFooter, each Settings section and dialog and the Git and Checks variants, plus the recovery dialogs; an entry's `search` adds the dev:web options it needs) and every status bar checks state | app-shell |
+| `src/web/` | The web app's parts (`AppInfoService.web`, apps/web; the "Web App" boards): `DesktopInvite.tsx` + `invites.ts` (the desktop app's invitation where the web leaves a feature out: the agent button and Ctrl L, Suggest in Changes, links to other websites in Settings > Checks; WebDesktopInvite), `WebAiSection.tsx` (Settings > AI on the web, WebSettingsAI), `DemoBanner.tsx` (WebEditorDemo), `UpdatePrompt.tsx` ("Reload to update", WebEditorUpdate), `WebStart.tsx` (the start page instead of Welcome, WebStart), `WebOpenRepoDialog.tsx` (a public repository by its HTTPS address, WebOpenRepo), `WebHowItWorksDialog.tsx` (WebHowItWorks), `WebSignInDialog.tsx` (sign in to a git host: GitHub's code with "Stay signed in", a token for GitLab.com, Bitbucket, Azure DevOps and Codeberg, "Other server" with the relay note; WebSignIn; `accounts.signIn` / `signInToHost`), `repoFolders.ts` (a repository's folder in the browser, `/repos/<host>+<owner>+<name>`, and its git host as the place shown), `LeftOutFiles.tsx` (the page tree's card and list of files a clone left out as too large for the browser, WebLeftOut). Read-only repositories (`CurrentRepository.readOnlyReason`, `services/readOnly.ts`) leave out the write actions of the tree, the page menu and the folder page. dev:web `?web=1` (`&web-demo=1`, `&web-update=1`, `&web-invite=ai`, `&web-first=1`, `&web-read-only=1`, `&web-left-out=1`) | app-shell |
 | `src/lib/trusted.ts` | Trusted Types policies `gitedit-html`, `gitedit-worker` | app-shell (security review required) |
 | `src/workers/` | `api.ts` (`WorkspaceWorkerApi`, `MarkdownWorkerApi`, `ChecksWorkerApi`, events), `host.ts` (`AppHostApi`, the structural host contract), `hostPorts.ts` (PAL ports over the host), `workspaceCore.ts` / `markdownCore.ts` / `checksCore.ts` (worker logic, `@gitedit/app/workers/core`; the workspace worker also keeps the quick-open and full-text indexes, both of the pages the page tree shows (the tree's file filter: docs root, `include`, `exclude`, no agent files), while the link index keeps every page; `savePage` answers once the file is written, and a written page is indexed when writes pause (3 s), re-parsing only around the change; `diskChange` merges and diffs a change made outside GitEdit.md to an open page off the main thread; `watcherIdle()` waits for the watch pipeline only, `idle()` also for that indexing (D-36); `checksCore.ts` runs `@gitedit/checks` with `createSpellingEngine` over `@gitedit/spell`, each page with its `conflict-marker-size` from one `gitConflictMarkerSizes` host call per run, and with "Check grammar and style" on lints each page's grammar texts first with the checker `loadGrammar` gives (`loadHarperGrammar`: Harper, imported on first use; FR-CHECK-22, D-56)), `searchDocument.ts` (a page as the full-text index sees it, shared with the mock), `fullTextSnapshot.ts` (the full-text index kept in app data between sessions, F36: loaded before the first search, then only pages whose blob oid changed are read again; deleted with the repository's Recent entry), `checksIgnore.ts` ("ignore once" keys: the quote only as SHA-256 hashes, `sha256.ts`, never as text; keys of an earlier version are hashed when loaded), `workspace.worker.ts`, `markdown.worker.ts`, `checks.worker.ts`, `spawn.ts` | app-services |
 | `dev/` + `vite.web.config.ts` | dev:web entry (mock services, port 5317) | app-shell |
@@ -56,6 +57,7 @@ implemented; the real services, git, compare and merge included, run the desktop
 | Board (design-specs) | Location |
 | --- | --- |
 | Welcome | `#/welcome` |
+| WebStart, WebOpenRepo, WebHowItWorks (the web app, `app.info.shell` `web`) | `#/welcome` instead of Welcome; `#/welcome?dialog=open-repository\|how-it-works\|sign-in` (`&host=gitlab\|bitbucket\|azure\|codeberg\|other` for sign-in; dev:web `?web=1`, `&web-first=1` a first visit with the demo) |
 | Setup | `#/setup?path=<absolute folder>` |
 | Main / Edit / Source | `#/page?path=docs%2Fguides%2Fdeploy.md&mode=read\|edit\|source` (Read and Edit are app-wide, `settings.pageMode`: the page adopts `read` / `edit` and drops it from the URL; without `mode` a page opens in the current mode) |
 | PageMenu, QuickOpen, Branch, BranchPicker, MergeStart | `#/page?...&overlay=page-menu\|quick-open\|branch-menu\|branch-picker\|merge-start` |
@@ -82,7 +84,8 @@ Open `#/gallery` for the full list. dev:web URL options: `?repo=1` (start with a
 desktop window buttons of Windows and Linux in the page header), `?problems=1` (a finished checks run over the
 Problems board's pages, panel open), `?checks-files=1|broken` (the repository's `.gitedit/checks.json` and project
 dictionary; `broken`: a `checks.json` with problems), `?unused=1` (five more files no page links to, for Unused
-files). The desktop renderer uses the real services; `?services=mock` switches it to the
+files), `?web=1` (the app as apps/web runs it: Settings > AI points to the desktop app, no Git or Updates sections, the desktop app's invitations; `&web-demo=1`
+the demo banner, `&web-update=1` "Reload to update", `&web-invite=ai` the agent's invitation open, `&web-first=1` a first visit: no repositories in this browser). The desktop renderer uses the real services; `?services=mock` switches it to the
 mock.
 
 ## Rules
@@ -123,8 +126,8 @@ Screen-level ownership (IDs from each board):
 - History: FR-GIT-08, FR-GIT-09
 - Graph, CommitDiff: FR-GIT-16, FR-GIT-17, FR-GIT-03, FR-GIT-04 (new branch), FR-DIFF-04 to FR-DIFF-06
 - MergeStart, Merge: FR-GIT-06 (compare URL only), FR-GIT-07, FR-GIT-14
-- Settings: REQUIREMENTS §12 (user layer), FR-UX-03, FR-EDIT-01, FR-EDIT-15, FR-TREE-03, FR-DIO-07, FR-REPO-03, FR-CHECK-11, FR-CHECK-13, FR-CHECK-14, FR-CHECK-15, FR-CHECK-19, FR-CHECK-23, FR-AI-09, FR-AI-11, FR-AI-14, FR-AI-28, FR-AI-29, FR-AI-33, FR-AI-36, FR-AI-39 (Settings › AI, AI activity)
-- AI (D-34, D-42; `src/services/ai/`, `src/ai/`): FR-AI-09 to FR-AI-27, FR-AI-29 to FR-AI-41, FR-AI-44 — the AI service (several providers at once with their keys, accounts and model lists; chat, history, context chips, Ask/Edit, rewrite, commit message, activity log, MCP serving and approvals) over the shared tools of `@gitedit/ai`, the tool host over the services, the chat panel (page and diagram editor; its width divider, the model picker with provider marks, Ask/Edit), the Agent entry points and selection popover, AI marks and purple unsaved dots, the MCP approval dialog and status bar entry, Suggest on Changes
+- Settings: REQUIREMENTS §12 (user layer), FR-UX-03, FR-EDIT-01, FR-EDIT-15, FR-TREE-03, FR-DIO-07, FR-REPO-03, FR-CHECK-11, FR-CHECK-13, FR-CHECK-14, FR-CHECK-15, FR-CHECK-19, FR-CHECK-23, FR-AI-09, FR-AI-11, FR-AI-14, FR-AI-28, FR-AI-29, FR-AI-33, FR-AI-36, FR-AI-39, FR-AI-45 (Settings › AI, AI activity, Note AI help in commits)
+- AI (D-34, D-42; `src/services/ai/`, `src/ai/`): FR-AI-09 to FR-AI-27, FR-AI-29 to FR-AI-41, FR-AI-44, FR-AI-45 — the AI service (several providers at once with their keys, accounts and model lists; chat, history, context chips, Ask/Edit, rewrite, commit message, activity log, MCP serving and approvals) over the shared tools of `@gitedit/ai`, the tool host over the services, the chat panel (page and diagram editor; its width divider, the model picker with provider marks, Ask/Edit), the Agent entry points and selection popover, AI marks and purple unsaved dots, the MCP approval dialog and status bar entry, Suggest on Changes
 - Cross-cutting: FR-UX-03 (themes), NFR-05 (writing every edit, D-36; drafts of earlier versions), NFR-11 (a11y)
 
 ## TODO
@@ -410,6 +413,11 @@ Screen-level ownership (IDs from each board):
       `get_app_state` do not care about the mode; tests in `test/ai-context.test.ts`, `test/ai-mentions.test.ts`,
       `test/read-selection.test.ts`, `test/agent-selection.test.tsx`, `src/ai/ChatPanel.test.tsx`,
       `src/ai/AddToChatMenu.test.tsx`
+- [x] AI help noted in commits (FR-AI-45, D-59, F53): the commit form's "Add Assisted-by: GitEdit.md, Claude Code" when
+      the files it commits carry AI change marks (`commitAiNames`, every AI per file from `ChangeMarksEntry.ais`), checked as Settings › AI "Note AI help in commits"
+      (`ai.assistedBy`, on by default) says, and `withAssistedBy` adds one trailer per AI to the message
+      (`screens/changes/model.ts`); tests in `test/assisted-by.test.ts`, `test/commit-form.test.tsx`,
+      `test/settings-ai.test.tsx`, `test/ai-settings.test.ts`. No design board yet
 - [ ] AI: the AiChatBranch board (a request cancelled by a branch switch) has no gallery state; AiAskSelection and
       AiChatWorking are transient (no gallery link)
 - [x] AI: Agent on a selection in Source mode (F12): the editor's selection toolbar shows the app's Agent button alone
@@ -422,6 +430,20 @@ Screen-level ownership (IDs from each board):
       after the open pages wrote, sizes from the disk; mock: the real link index over the mock pages), the
       `UnusedFiles` overlay with bulk delete, entries in the repository menu, the tree context menu of folders and the
       command registry; tests in `src/overlays/UnusedFiles.test.tsx`, `test/real/unused-files.test.ts`
+- [x] The web app's parts (`src/web/`, the "Web App" boards): `AppInfoService.web` (`WebShellService`), the desktop
+      app's invitation (WebDesktopInvite) on the agent button and Ctrl L, Suggest in Changes and links to other websites
+      in Settings > Checks; Settings > AI on the web (WebSettingsAI); the demo banner (WebEditorDemo); "Reload to
+      update" (WebEditorUpdate); the mock's `web` option and dev:web `?web=1`
+- [x] The web app's start page (WebStart, D-60): Open repository by HTTPS address (WebOpenRepo, with the SSH address's
+      HTTPS form suggested and the docs root confirmed for this browser), How this works (WebHowItWorks), repositories in
+      this browser or the demo on a first visit; the real services' `shell: 'web'` (display paths and clone folders from
+      the shell, read-only reason from the git capabilities); tests in `test/web-start.test.tsx`
+- [x] Read-only repositories (D-60, F55): `CurrentRepository.readOnlyReason` leaves out the write actions of the tree
+      (menu items, the rows' "+", rename, drag and drop, the keys), the page menu, the folder page and "Find unused
+      files"; `CurrentRepository.leftOut` and the tree's WebLeftOut card; Settings > Spelling on the web offers no
+      downloads. Tests in `src/tree/PageTree.test.tsx`, `src/overlays/PageMenu.test.tsx`,
+      `src/shell/PageTreePanel.test.tsx`, `test/web-shell.test.tsx`
+- [ ] The `mcp` invitation (WebDesktopInvite) has no place yet: the web app has no MCP entry point to put it on
 
 ## Tests
 

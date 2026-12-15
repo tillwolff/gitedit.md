@@ -117,14 +117,25 @@ describe('ChangeMarks while typing (D-36: the editor must not wait for the marks
     b.add([{ from: 0, to: 0, insert: 'Out.\n' }], 'Out.\nB.\n', 'external', 'outside GitEdit.md', AT);
     const before = marks.summary.get();
     expect([...before]).toEqual([
-      ['docs/a.md', { ai: 'Chat', external: false }],
-      ['docs/b.md', { ai: null, external: true }],
+      ['docs/a.md', { ai: 'Chat', ais: ['Chat'], external: false }],
+      ['docs/b.md', { ai: null, ais: [], external: true }],
     ]);
     a.add([{ from: 4, to: 4, insert: 'More.\n' }], 'AI.\nMore.\nA.\n', 'external', 'outside GitEdit.md', AT);
     const after = marks.summary.get();
-    expect(after.get('docs/a.md')).toEqual({ ai: 'Chat', external: true });
+    expect(after.get('docs/a.md')).toEqual({ ai: 'Chat', ais: ['Chat'], external: true });
     expect(after.get('docs/b.md')).toBe(before.get('docs/b.md'));
     a.clear();
     expect([...marks.summary.get().keys()]).toEqual(['docs/b.md']);
+  });
+
+  it('names every AI with a change still marked, by their last change (FR-AI-45)', () => {
+    const marks = new ChangeMarks();
+    const a = marks.for('docs/a.md', 'A.\n');
+    a.add([{ from: 0, to: 0, insert: 'One.\n' }], 'One.\nA.\n', 'ai', 'Claude Code', '2026-12-13T10:00:00.000Z');
+    a.add([{ from: 7, to: 7, insert: 'Two.\n' }], 'One.\nA.\nTwo.\n', 'ai', 'Chat', '2026-12-13T11:00:00.000Z');
+    expect(marks.summary.get().get('docs/a.md')).toEqual({ ai: 'Chat', ais: ['Claude Code', 'Chat'], external: false });
+    // Undoing the chat's text leaves Claude Code alone.
+    a.map([{ from: 7, to: 12, insert: '' }], 'One.\nA.\n');
+    expect(marks.summary.get().get('docs/a.md')).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
   });
 });

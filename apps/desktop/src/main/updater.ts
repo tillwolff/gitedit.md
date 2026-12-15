@@ -8,7 +8,9 @@
  *   provider in electron-builder.yml, baked into the app as `resources/app-update.yml`); the beta, a separate app,
  *   reads `beta.yml` / `beta-linux.yml` there (its `channel`, D-41), so each only ever offers versions of its own
  *   channel. It downloads the installer it
- *   names and checks its SHA-512 before offering it. On Windows NSIS installs it silently into the existing
+ *   names and checks its SHA-512 before offering it; on Windows also that the installer is validly signed by the
+ *   publisher in `app-update.yml` (`win.signtoolOptions.publisherName` in electron-builder.yml, D-52), else the update
+ *   fails with an error. On Windows NSIS installs it silently into the existing
  *   installation (`--updated`, keeping shortcuts and the taskbar pin); deb and rpm are installed with the system's
  *   password prompt (`pkexec`). Then the app starts again.
  * - macOS is not supported: electron-updater needs a signed app and a zip build there (Q-03).

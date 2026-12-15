@@ -23,13 +23,24 @@
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
+ * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
+ * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
+ * `&web-remove-fails=1` removing a repository from the browser fails (WebRemoveRepo's error), `&web-remove-stash=1` its warning
+ * also names set-aside changes (WebRemoveRepo work="stash"),
+ * `&web-local=1` a Chromium browser that opens folders of the computer ("Open local folder…", experimental),
+ * `&web-invite=ai` the agent's invitation open, `&web-read-only=1` the repository read-only as the web app shows it (no
+ * write actions), `&web-left-out=1` two files the clone left out as too large for the browser (WebLeftOut) and
+ * `&web-not-run=hooks|signing|both` the commit form of a local folder, whose hooks and signing do not run (D-61);
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from '../src/index';
 import { DRAWIO_VERSION } from '@gitedit/drawio';
+import { ValueStore } from '@gitedit/platform';
 import { createMockServices, type MockGitProgramSeed, type MockUpdateSeed } from '../src/services/mock/index';
+import type { WebShellService } from '../src/services/types';
+import { useAgentInviteStore } from '../src/web/invites';
 import { playAiDemo, type AiDemo } from './aiDemo';
 import { playDiskDemo, type DiskDemo } from './diskDemo';
 import '../src/styles/app.css';
@@ -43,6 +54,34 @@ const CHECKS_FILE_SEEDS: ReadonlyMap<string | null, 'valid' | 'broken'> = new Ma
 ]);
 const AI_ACCESS = new Set(['off', 'read', 'edit']);
 const CLAUDE_STATES = new Set(['missing', 'signed-out', 'signed-in']);
+const web: WebShellService | null =
+  params.get('web') === '1'
+    ? (() => {
+        const updateReady = new ValueStore(params.get('web-update') === '1');
+        const withoutParam = (name: string) => {
+          const next = new URLSearchParams(location.search);
+          next.delete(name);
+          return `${location.pathname}?${next}${location.hash}`;
+        };
+        return {
+          demo: params.get('web-demo') === '1',
+          localFolders: params.get('web-local') === '1',
+          startOverDemo: () => {
+            globalThis.sessionStorage?.clear();
+            location.reload();
+          },
+          leaveDemo: () => location.assign(withoutParam('web-demo')),
+          openDemo: () => {
+            const next = new URLSearchParams(location.search);
+            next.set('web-demo', '1');
+            next.set('repo', '1');
+            location.assign(`${location.pathname}?${next}`);
+          },
+          updateReady,
+          reloadToUpdate: () => location.replace(withoutParam('web-update')),
+        };
+      })()
+    : null;
 const aiParam = params.get('ai');
 const mcpParam = params.get('mcp');
 const services = createMockServices({
@@ -79,6 +118,22 @@ const services = createMockServices({
   // On the app's own origin its frame shares this page's main thread (no `drawioIsolated`), so the editor warms up on the
   // first hover or focus of "Edit diagram", never on idle (D-30).
   drawioBase: `/__drawio/${DRAWIO_VERSION}/`,
+  // The web app (apps/web) and its demo and update states.
+  ...(web
+    ? {
+        web,
+        webFirstVisit: params.get('web-first') === '1',
+        webRemoveFails: params.get('web-remove-fails') === '1',
+        webRemoveStash: params.get('web-remove-stash') === '1',
+      }
+    : {}),
+  // The web app's read-only repositories (D-60) and the files a clone left out (WebLeftOut).
+  ...(params.get('web-read-only') === '1' ? { readOnly: true } : {}),
+  ...(params.get('web-left-out') === '1' ? { leftOut: ['docs/media/launch-video.mp4', 'docs/img/office-scan.png'] } : {}),
+  // A local folder's commit form: the repository's hooks and signing do not run in the browser (D-61).
+  ...(['hooks', 'signing', 'both'].includes(params.get('web-not-run') ?? '')
+    ? { notRun: { hooks: params.get('web-not-run') !== 'signing', signing: params.get('web-not-run') !== 'hooks' } }
+    : {}),
   // AI: the chat (and MCP clients) on for acme/platform, with a scripted provider.
   ...(AI_ACCESS.has(aiParam ?? '') || AI_ACCESS.has(mcpParam ?? '')
     ? {
@@ -98,6 +153,8 @@ const services = createMockServices({
 (globalThis as { __gitedit?: unknown }).__gitedit = { services, ai: services.mock.ai };
 // The Problems board shows the panel open (settings `problemsPanel`).
 if (params.get('problems') === '1') void services.settings.update({ problemsPanel: { ...services.settings.value.get().problemsPanel, open: true } });
+
+if (web && params.get('web-invite') === 'ai') useAgentInviteStore.getState().setOpen(true);
 
 const aiDemo = params.get('ai-demo') as AiDemo | null;
 if (aiDemo) void playAiDemo(services, aiDemo);

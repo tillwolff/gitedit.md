@@ -313,6 +313,8 @@ export async function createHarness(
      * races); `Harness.workspace` stays the unwrapped connection.
      */
     workspaceClient?: (rpc: Rpc<WorkspaceWorkerApi, WorkspaceWorkerEvents>) => Rpc<WorkspaceWorkerApi, WorkspaceWorkerEvents>;
+    /** Wraps the services' connection to the checks worker (to see its calls); `Harness.checks` stays the unwrapped one. */
+    checksClient?: (rpc: Rpc<ChecksWorkerApi, ChecksWorkerEvents>) => Rpc<ChecksWorkerApi, ChecksWorkerEvents>;
   } = {},
 ): Promise<Harness> {
   const host = await createMemoryHost(files, o);
@@ -362,7 +364,7 @@ export async function createHarness(
       revealInFileManager: async (abs) => void opened.push(`reveal:${abs}`),
     },
     host: host.connect(),
-    workers: { workspace: o.workspaceClient ? o.workspaceClient(workspace) : workspace, markdown, checks },
+    workers: { workspace: o.workspaceClient ? o.workspaceClient(workspace) : workspace, markdown, checks: o.checksClient ? o.checksClient(checks) : checks },
     window: {
       openRepositoryWindow: async (root) => (window.calls.push(`open-window ${root}`), { where: 'this-window' }),
       setWindowRepository: async (root, title) => void window.calls.push(`set-window ${root ?? 'null'} ${title}`),

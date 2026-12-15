@@ -72,8 +72,8 @@ export interface ImageRegistration {
  *   `https:/host/x` and `https:\host\x` all mean `https://host/x`.
  *
  * Returns `{ url }` with the resolved URL (what the image loads, and the key the click-to-load gate remembers, the
- * same one Read mode uses), `'invalid'` for an `http(s)` src that is no valid URL (never loaded), or `null` for any
- * other src (page-relative paths, `data:` images), which the host resolves.
+ * same one Read mode uses), `'invalid'` for an `http(s)` src that is no valid URL or is on the app's own origin (never
+ * loaded), or `null` for any other src (page-relative paths, `data:` images), which the host resolves.
  */
 export function remoteImageUrl(src: string, baseURI: string, markdown: boolean): { readonly url: string } | 'invalid' | null {
   let s = src.trim();
@@ -82,7 +82,10 @@ export function remoteImageUrl(src: string, baseURI: string, markdown: boolean):
   if (!/^https?:/i.test(s)) return null;
   try {
     const url = new URL(s, baseURI);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? { url: url.href } : 'invalid';
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'invalid';
+    // Never the app's own origin (`@gitedit/render` `isOwnOriginImageUrl`, F58 review): a document must not reach the
+    // app's files and service worker.
+    return url.origin === new URL(baseURI).origin ? 'invalid' : { url: url.href };
   } catch {
     return 'invalid';
   }
@@ -103,7 +106,7 @@ export function normalizeUri(value: string): string {
     if (code === 37 && isAsciiAlnum(value.charCodeAt(index + 1)) && isAsciiAlnum(value.charCodeAt(index + 2))) {
       skip = 2;
     } else if (code < 128) {
-      if (!/[!#$&-;=?-Z_a-z~]/.test(String.fromCharCode(code))) replace = String.fromCharCode(code);
+      if (!/[!#$&'()*+,\-./0-9:;=?@A-Z_a-z~]/.test(String.fromCharCode(code))) replace = String.fromCharCode(code);
     } else if (code > 55_295 && code < 57_344) {
       const next = value.charCodeAt(index + 1);
       if (code < 56_320 && next > 56_319 && next < 57_344) {

@@ -90,9 +90,13 @@ describe('Read mode: a click on a diagram opens the read-only viewer (FR-DIO-05)
     const s = createMockServices({ startWithRepository: true, latencyMs: 0, drawioBase: '/__drawio/31.5.3/' });
     const warmUp = vi.spyOn(diagramEditorPool(s)!, 'warmUp').mockImplementation(() => {});
     const { img } = await mountPage(s);
+    // The pointer on the diagram in the page already warms it (T26).
     await user.click(img);
+    expect(warmUp).toHaveBeenCalledTimes(1);
+    warmUp.mockClear();
     await screen.findByTestId('diagram-viewer');
     expect(warmUp).not.toHaveBeenCalled();
+    // The pool here never becomes warm (warmUp is a stub), so Edit diagram's hover asks again.
     await user.hover(screen.getByRole('button', { name: 'Edit diagram' }));
     expect(warmUp).toHaveBeenCalledTimes(1);
     expect(warmUp).toHaveBeenCalledWith({ dark: false });

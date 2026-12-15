@@ -407,6 +407,17 @@ export function shortRefName(ref: string): string {
   return ref;
 }
 
+/** Branch name from a MERGE_MSG first line (`Merge branch 'main' into x`, `Merge remote-tracking branch 'origin/main'`). */
+export function labelFromMergeMsg(msg: string): string | null {
+  const first = msg.split('\n')[0] ?? '';
+  // "Merge branch 'main' of <url>" (pull) names the remote's branch: let the caller find the remote-tracking ref.
+  if (/^Merge (?:branch|tag)(?:es)? '[^']+' of /.test(first)) return null;
+  const m = /^Merge (?:remote-tracking )?branch(?:es)? '([^']+)'/.exec(first) ?? /^Merge tag '([^']+)'/.exec(first);
+  if (m) return m[1]!;
+  const c = /^Merge commit '([0-9a-f]+)'/.exec(first);
+  return c ? c[1]!.slice(0, 7) : null;
+}
+
 /** Remote name of a remote-tracking ref, given the configured remotes (longest match; names may contain `/`). */
 export function remoteOfRef(ref: string, remotes: readonly string[]): string | undefined {
   const short = shortRefName(ref);
@@ -626,6 +637,15 @@ export interface PushRefStatus {
   reason?: string;
 }
 
+/**
+ * `[rejected] (fetch first)` as its summary and reason: the reason runs from the first ` (` to a `)` that ends the
+ * line. Without a regex (`/^(.*?)(?: \((.*)\))?$/` was polynomial on long lines of ` (a`, CodeQL).
+ */
+function splitPushSummary(text: string): { summary: string; reason: string | undefined } {
+  const open = text.endsWith(')') ? text.indexOf(' (') : -1;
+  return open < 0 ? { summary: text, reason: undefined } : { summary: text.slice(0, open), reason: text.slice(open + 2, -1) };
+}
+
 /** Parses `git push --porcelain` stdout (`<flag>\t<from>:<to>\t<summary> (<reason>)`). */
 export function parsePushPorcelain(stdout: Uint8Array | string): { url: string | null; refs: PushRefStatus[] } {
   let url: string | null = null;
@@ -638,14 +658,13 @@ export function parsePushPorcelain(stdout: Uint8Array | string): { url: string |
     const m = /^([ +\-*!=])\t([^\t]*)\t(.*)$/.exec(line);
     if (!m) continue;
     const colon = m[2]!.lastIndexOf(':');
-    const summaryAll = m[3]!;
-    const r = /^(.*?)(?: \((.*)\))?$/.exec(summaryAll)!;
+    const { summary, reason } = splitPushSummary(m[3]!);
     refs.push({
       flag: m[1] as PushRefStatus['flag'],
       from: colon >= 0 ? m[2]!.slice(0, colon) : m[2]!,
       to: colon >= 0 ? m[2]!.slice(colon + 1) : m[2]!,
-      summary: r[1]!,
-      ...(r[2] ? { reason: r[2] } : {}),
+      summary,
+      ...(reason ? { reason } : {}),
     });
   }
   return { url, refs };

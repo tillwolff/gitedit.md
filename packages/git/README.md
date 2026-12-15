@@ -3,7 +3,11 @@
 The git layer: `GitEngine`/`Repo` interfaces and every result type the app shows, the git CLI driver (desktop; runs
 in the host utility process on a `ProcessRunner` port), status helpers and the `GitProvider` contract (D-11 to
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
-2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred.**
+2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
+first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
+([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
+the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
+pull, push, merges of branches with conflicts resolved in the browser, stashes).**
 
 ## Responsibilities
 
@@ -23,11 +27,29 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 | `src/cli/refname.ts` | `branchNameProblem` (`check-ref-format --branch` rules, no spawn) |
 | `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `BundledGit`, `bundledGitLayout`, `isBundledGit`, `gitEnv` (the git that ships with the app), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
 | `src/cli/changes.ts` | Change detection logic: `classifyGitDirPath`, `classifyGitDirEvents` (pure), `RepoChangeTracker` (debounce, own-op buffering, fingerprint diff), `toGitDirPath` |
+| `src/web/fs.ts` | `createIsoGitFs`: isomorphic-git's fs client over a platform `FileSystem` (OPFS on the web); Node error codes, no modes or symlinks |
+| `src/web/similarity.ts` | git's similarity estimate (diffcore-delta: chunk hashes, `estimateSimilarity`, `MAX_SCORE`) |
+| `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
+| `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
+| `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them; `restoreIndexModes` after a checkout |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides; `indexV4AsV3` (a v4 index as v3, for reading only) and `indexFileInfo` (version, extensions) |
+| `src/web/local.ts` | The local folder mode (D-61, F59): `inspectLocalRepository` (what isomorphic-git cannot read in a folder desktop git made: SHA-256, reftable, split or sparse index, linked worktrees, packs over the limit; limits: hooks, signing, submodules), `createLocalIsoGitFs` (index v4 read as v3, `core.autocrlf` added for the browser and never written back, writes refused or checked by the write phase's guard), `localGitWriteBlocker` (what keeps git read-only there: index v4, a sparse checkout, an unfinished merge), `lineEndingOnlyChanges` / `looksLikeCrlfCheckout` (a `core.autocrlf=true` checkout) |
+| `src/web/attributes.ts` | `.gitattributes` per path (nested files and `info/attributes`, as `git check-attr`), git's line-ending rules on checkout and add (`toWorktreeEol`, `fromWorktreeEol`: `text`, `eol`, `core.autocrlf`, `core.eol`), Git LFS pointers (`lfsPointerMatches`), files a filter changes (`needsFilter`); the writer's `worktreeFilters` in a local folder, staging included (D-61) |
+| `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
+| `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
+| `src/web/objects.ts` | Object helpers of the writer: tree reading and diffing, `writeTreeOf` (rewrites only the trees along changed paths), `commitsBetween` (a painting walk), `isAncestor` |
+| `src/web/merge.ts` | `mergeContent` / `mergeText` (git's xdiff merge from `@gitedit/diff/merge3`, git's markers) and `mergeTreesFull` (git's merge of two trees with rename detection: rename/rename, rename/delete, modify/delete, add/add, binary conflicts) |
+| `src/web/operation.ts`, `src/web/stash.ts` | `readOperation` and `conflictsOf` (operations in progress and conflict entries from git's state files and index stages); `readStashes`, `storeStash`, `dropStash` (`refs/stash` and its reflog) |
+| `src/web/fetch.ts`, `src/web/push.ts` | `webFetch` (protocol v2 with `haves` and `filter blob:none`, refs, prune, `FETCH_HEAD`) and `webPush` (receive-pack with only the objects the remote lacks, lease and fast-forward checks, `report-status`) |
+| `src/web/writer.ts` | `createWebRepoWriter`: the web app's git writes with the CLI engine's semantics (stage, unstage, discard, restore, commit with git's message cleanup and sign-off, branches, switch carrying edits, fetch, pull by merge, fast-forward or rebase, push, delete a remote branch); `cleanupMessage`, `appendSignoff`, `lineStat` |
+| `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log (following one path across renames, as `log --follow`), tree diffs with renames, merge base, branches, tags, remotes, config) |
+| `src/hosts/` (`./hosts`) | Signing in to git hosts, shared by the desktop's main process and the web app's repo worker (both pass a `fetch`: Node's, or the relay's over in-browser TLS): `runDeviceFlow` and `refreshGitHubToken` (GitHub's device flow, `github-device-flow.ts`), `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG`, `gitHubAppConfig` (`github-app.ts`), `checkGitHubToken` (`/user`, `github-user.ts`), and for tokens (`token-hosts.ts`) `TOKEN_HOSTS` (GitHub, GitLab.com, Bitbucket, Azure DevOps, Codeberg), `tokenHostOfUrl`, `cleanToken`, `basicAuthHeaders` (each host's user name) and `checkHostToken` (GitLab's and Codeberg's user API) |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
 
-Depends on `@gitedit/platform` and `@gitedit/text`. DOM-free and Node-free: the CLI driver only talks to a
+Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `@gitedit/diff` and `isomorphic-git` (pinned; it needs a `Buffer`
+polyfill on `globalThis` in browsers). DOM-free and Node-free: the CLI driver only talks to a
 `ProcessRunner` and `FileSystem`s opened on host directories (git dirs, worktree), so it unit-tests with fake runners
 and runs in the host. Only `test/` imports `node:*`.
 
@@ -315,10 +337,26 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
       not offered by this package yet). `core.longpaths` needs none: every call sets it (`GIT_STABLE_CONFIG`)
 - [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
       bundled git has its own)
-- [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
+- [x] Sign-in building blocks for every shell (`./hosts`, F56a): the device flow (moved from the desktop's main
+      process), the GitHub App's config, token checks and HTTP Basic auth per host (`test/hosts.test.ts`); `./web`'s
+      smart HTTP answers `AUTH_REQUIRED` / `AUTH_FAILED` on 401 and 403, and a 404 without a sign-in may be private
+- [ ] `createGitHubProvider` (deferred: PR creation)
+- [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
+      ([report](../../docs/specs/web-git-parity.md))
+- [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
+      `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
+- [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
+- [x] Web: writes in a local folder: attributes and line endings as git has them, staging as `git add` does,
+      commits, discards and branch switches in a CRLF checkout, the guard on every write in `.git` (D-61;
+      `test/web-local-write.test.ts`)
+- [x] Web: branch merges, conflicts, resolve, finish and abort, merge preview, rename-aware merges, stashes, `numstat`
+      (F57; `test/web-merge.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [ ] Web engine: directory renames and criss-cross merges, `.gitattributes` line endings in status and staging, an
+      index refresh that keeps modes, NFD file names, `GitEditError` wrapping
 
 ## Tests
 
-`pnpm vitest run --project git` (224 tests plus the opt-in perf test, ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
+`pnpm vitest run --project git` (about 270 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
 global config and no system config). `test/helpers/node.ts` holds the Node `ProcessRunner`/`FileSystem` used by the
-tests.
+tests; `test/helpers/http-backend.ts` an in-process smart-HTTP transport (`git http-backend`) for isomorphic-git.

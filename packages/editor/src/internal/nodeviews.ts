@@ -1076,7 +1076,8 @@ export function imgTagAttrs(source: string): ImgTagAttrs {
 /**
  * Images (`image` atoms and `<img>` raw inline HTML) with alt text and resize handles (FR-EDIT-19). Embedded draw.io
  * diagrams (`.drawio.svg`, `.drawio.png`, `.drawio`) also carry an "Edit diagram" button; a click on the diagram or
- * the button asks the app to open the diagram editor (`diagram-edit-request`, FR-DIO-05).
+ * the button asks the app to open the diagram editor (`diagram-edit-request`, FR-DIO-05), and the pointer moving onto
+ * the diagram or the focus reaching the button tells the app a click may follow (`diagram-edit-intent`, T26).
  */
 /** "Load all images on this page" (the same words as the Read mode placeholder, `@gitedit/render/dom`). */
 export const LOAD_ALL_IMAGES_LABEL = 'Load all images on this page';
@@ -1131,6 +1132,7 @@ export class ImageView implements NodeView {
       'Edit diagram',
     );
     this.#edit.addEventListener('mousedown', (e) => e.preventDefault());
+    this.#edit.addEventListener('focus', () => this.#diagramIntent());
     this.#edit.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -1168,6 +1170,10 @@ export class ImageView implements NodeView {
     );
     this.dom.addEventListener('click', (e) => {
       if (e.target === this.#img && this.#registration.assetPath !== null && isDiagramPath(this.#registration.assetPath)) this.#editDiagram();
+    });
+    // Mouse and pen only: a touch has no hover, and its click follows at once.
+    this.dom.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'touch') this.#diagramIntent();
     });
     this.dom.addEventListener('dblclick', (e) => {
       e.preventDefault();
@@ -1215,6 +1221,12 @@ export class ImageView implements NodeView {
     if (pos === undefined) return;
     this.view.dispatch(this.view.state.tr.setSelection(NodeSelection.create(this.view.state.doc, pos)));
     this.view.focus();
+  }
+
+  /** A diagram the pointer or the focus reached (T26): the app may start the diagram editor before the click. */
+  #diagramIntent(): void {
+    const path = this.#registration.assetPath;
+    if (path !== null && isDiagramPath(path)) this.ctx.emit({ type: 'diagram-edit-intent', assetPath: path });
   }
 
   #editDiagram(): void {
