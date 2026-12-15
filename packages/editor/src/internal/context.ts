@@ -106,7 +106,7 @@ export function normalizeUri(value: string): string {
     if (code === 37 && isAsciiAlnum(value.charCodeAt(index + 1)) && isAsciiAlnum(value.charCodeAt(index + 2))) {
       skip = 2;
     } else if (code < 128) {
-      if (!/[!#$&-;=?-Z_a-z~]/.test(String.fromCharCode(code))) replace = String.fromCharCode(code);
+      if (!/[!#$&'()*+,\-./0-9:;=?@A-Z_a-z~]/.test(String.fromCharCode(code))) replace = String.fromCharCode(code);
     } else if (code > 55_295 && code < 57_344) {
       const next = value.charCodeAt(index + 1);
       if (code < 56_320 && next > 56_319 && next < 57_344) {

@@ -637,6 +637,15 @@ export interface PushRefStatus {
   reason?: string;
 }
 
+/**
+ * `[rejected] (fetch first)` as its summary and reason: the reason runs from the first ` (` to a `)` that ends the
+ * line. Without a regex (`/^(.*?)(?: \((.*)\))?$/` was polynomial on long lines of ` (a`, CodeQL).
+ */
+function splitPushSummary(text: string): { summary: string; reason: string | undefined } {
+  const open = text.endsWith(')') ? text.indexOf(' (') : -1;
+  return open < 0 ? { summary: text, reason: undefined } : { summary: text.slice(0, open), reason: text.slice(open + 2, -1) };
+}
+
 /** Parses `git push --porcelain` stdout (`<flag>\t<from>:<to>\t<summary> (<reason>)`). */
 export function parsePushPorcelain(stdout: Uint8Array | string): { url: string | null; refs: PushRefStatus[] } {
   let url: string | null = null;
@@ -649,14 +658,13 @@ export function parsePushPorcelain(stdout: Uint8Array | string): { url: string |
     const m = /^([ +\-*!=])\t([^\t]*)\t(.*)$/.exec(line);
     if (!m) continue;
     const colon = m[2]!.lastIndexOf(':');
-    const summaryAll = m[3]!;
-    const r = /^(.*?)(?: \((.*)\))?$/.exec(summaryAll)!;
+    const { summary, reason } = splitPushSummary(m[3]!);
     refs.push({
       flag: m[1] as PushRefStatus['flag'],
       from: colon >= 0 ? m[2]!.slice(0, colon) : m[2]!,
       to: colon >= 0 ? m[2]!.slice(colon + 1) : m[2]!,
-      summary: r[1]!,
-      ...(r[2] ? { reason: r[2] } : {}),
+      summary,
+      ...(reason ? { reason } : {}),
     });
   }
   return { url, refs };

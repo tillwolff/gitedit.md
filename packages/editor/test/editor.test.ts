@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INPUT_RULES, SLASH_ITEMS, filterSlashItems, mathPreviewFrom, mermaidPreviewFrom } from '../src/index';
 import { moveSlashIndex } from '../src/internal/slash';
-import { resolveRelative } from '../src/internal/context';
+import { normalizeUri, resolveRelative } from '../src/internal/context';
 
 describe('slash menu items (Edit.md §4.3)', () => {
   it('has the 16 designed items in order', () => {
@@ -74,5 +74,16 @@ describe('host adapters for @gitedit/render', () => {
     const math = mathPreviewFrom({ renderInline: (t) => `i:${t}`, renderDisplay: (t) => `d:${t}` });
     expect(math('x', true)).toBe('d:x');
     expect(math('x', false)).toBe('i:x');
+  });
+});
+
+describe('normalizeUri (as micromark)', () => {
+  it('keeps exactly the characters micromark keeps and encodes every other ASCII character (CodeQL: overly permissive range)', () => {
+    const kept = "!#$&'()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~";
+    for (let code = 0; code < 128; code++) {
+      const c = String.fromCharCode(code);
+      if (c === '%') continue;
+      expect(normalizeUri(`a${c}b`), `character ${code}`).toBe(`a${kept.includes(c) ? c : encodeURIComponent(c)}b`);
+    }
   });
 });
