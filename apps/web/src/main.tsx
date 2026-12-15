@@ -26,6 +26,7 @@ import { App, formatLocation } from '@gitedit/app';
 import { createMockServices, MOCK_REPO } from '@gitedit/app/services/mock';
 import '@gitedit/app/styles.css';
 import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platform-web';
+import { continuesBrowserSession } from './browser-session';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
 import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
@@ -92,7 +93,8 @@ function startApp(): void {
     return;
   }
 
-  const repo = startRepoWorker();
+  // Whether this tab continues the browser session (a reload): a GitHub sign-in without "Stay signed in" ends with it.
+  const repo = startRepoWorker({ continuing: continuesBrowserSession(tabStorage()) });
   const real = startRealServices({ repo, web, version: __GITEDIT_APP_VERSION__ });
   diag['services'] = 'real';
   repo

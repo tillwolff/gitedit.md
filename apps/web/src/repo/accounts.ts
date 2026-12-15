@@ -29,8 +29,9 @@ import type { LockManagerLike, SecretStore, TabChannel } from '@gitedit/platform
  *   never see a token. Its access token lasts 8 hours. With "Stay signed in on this browser" the refresh token is kept
  *   and the access token renewed 5 minutes before it ends (one tab at a time: a Web Lock, and the tab reads what
  *   another one renewed first, since GitHub's refresh tokens work once); without it the refresh token is dropped at
- *   once and the sign-in ends after 8 hours. With GitHub's public client id a refresh token works for anyone who has
- *   it, which is why keeping it is the user's choice.
+ *   once and the sign-in ends after 8 hours, or when the browser closes (the first tab of a new browser session
+ *   removes it, `browser-session.ts`). With GitHub's public client id a refresh token works for anyone who has it,
+ *   which is why keeping it is the user's choice. Personal access tokens stay until the user signs out.
  * - **Personal access tokens** for GitHub, GitLab.com, Bitbucket, Azure DevOps and Codeberg. GitHub's, GitLab's and
  *   Codeberg's are checked with the host (and name the account) before they are kept; Bitbucket's and Azure DevOps'
  *   cannot be checked from here and are kept as given.
@@ -81,6 +82,12 @@ export interface WebAccountsOptions {
    * relay for the device flow, its API (`<origin>/api`) and git; the GitHub account is used for that host instead.
    */
   readonly testGitHubOrigin?: string;
+  /**
+   * Whether this tab is the first of a new browser session (`browser-session.ts`), asked once before the sign-ins are
+   * first read: then a GitHub sign-in by code made without "Stay signed in" has ended with the last session (F58 review,
+   * T1) and is removed. Absent: never.
+   */
+  readonly newBrowserSession?: () => Promise<boolean>;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly setTimer?: (fn: () => void, ms: number) => () => void;
@@ -276,8 +283,20 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     });
     return loaded;
   };
+  /** Asked once: a sign-in the user chose not to keep ends with the browser session. */
+  let sessionChecked = false;
+  async function endSessionSignIn(): Promise<void> {
+    if (sessionChecked || !o.newBrowserSession) return;
+    if (await o.newBrowserSession()) {
+      const stored = await readGitHub();
+      if (stored?.method === 'device' && !stored.stay) await o.secrets.delete(secretName('github'));
+    }
+    sessionChecked = true;
+  }
+
   async function reload(report = false): Promise<boolean> {
     try {
+      await endSessionSignIn();
       const before = { github: JSON.stringify(githubView()), hosts: OTHER_HOSTS.map((h) => JSON.stringify(hostView(h))) };
       github = await readGitHub();
       for (const id of OTHER_HOSTS) {
@@ -499,11 +518,18 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       const id = providerOf(provider);
       if (id !== 'github') {
         await serial(() => commitHost(id, null));
-        return;
+      } else {
+        pending?.controller.abort();
+        pending = null;
+        // Under the renewal lock: a renewal running in another tab must not write the sign-in back afterwards (T3).
+        await withRefreshLock(() => serial(() => commitGitHub(null)));
       }
-      pending?.controller.abort();
-      pending = null;
-      await serial(() => commitGitHub(null));
+      // The last sign-in gone: the database goes too, key included, so the browser can drop its files (T2).
+      await serial(async () => {
+        if (github !== null || hosts.size > 0 || pending) return;
+        const others = await Promise.all([readGitHub(), ...OTHER_HOSTS.map((h) => readHost(h))]);
+        if (others.every((a) => a === null)) await o.secrets.wipe();
+      }).catch((err: unknown) => o.log?.('the sign-in storage could not be removed', err));
     },
     async setStaySignedIn(on) {
       await load();

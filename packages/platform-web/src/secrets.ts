@@ -2,21 +2,28 @@ import { GitEditError, isGitEditError } from '@gitedit/platform';
 
 /**
  * Secrets at rest in the browser (D-60; web plan: "Sign-in, secrets"): the web app's sign-in tokens, encrypted with a
- * **non-extractable** AES-GCM key that lives in IndexedDB next to them. Script on this origin can still use the key
- * (XSS stays the real risk, which the CSP with Trusted Types and keeping tokens inside the repo worker answer); what
- * the key adds is that the tokens are never readable from the browser's files on disk, a copied profile or an
- * IndexedDB export, since the key's bytes never leave the browser's crypto implementation.
+ * **non-extractable** AES-GCM key that lives in IndexedDB next to them. What the key adds is limited (F58 review, T2):
+ * no script can read its bytes (`exportKey` refuses), so a token is never plain text in what script can dump. It does
+ * not protect the browser's files: the browser stores the key's bytes in the same profile (Chromium in its IndexedDB
+ * files), so whoever can copy the profile can decrypt the tokens, and script on this origin can use the key (XSS stays
+ * the real risk, which the CSP with Trusted Types and keeping tokens inside the repo worker answer).
  *
  * Its own database (`gitedit-secrets`: `keys` with the one key, `secrets` with name → `{ iv, data }`), so the app
  * data's database and its version stay as they are. Each secret is bound to its name (AES-GCM additional data), so
  * records cannot be swapped. A secret that no longer decrypts (the key was cleared on its own) reads as absent and is
- * removed.
+ * removed. Once the last sign-in is gone, {@link SecretStore.wipe} deletes the whole database, key included, so the
+ * browser can drop its files; the store opens a new one on next use.
  */
 export interface SecretStore {
   /** The secret, or `null` when none is stored (or it no longer decrypts). */
   get(name: string): Promise<string | null>;
   set(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
+  /**
+   * Deletes the database with every secret and the key (sign-out of the last account). Other tabs' stores let go of it
+   * and, like this one, open a new database on next use.
+   */
+  wipe(): Promise<void>;
   close(): void;
 }
 
@@ -73,28 +80,50 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
   if (!webCrypto?.subtle)
     throw new GitEditError('UNSUPPORTED', 'This browser cannot keep a sign-in safely (no WebCrypto; the page must be served over HTTPS).');
   const subtle = webCrypto.subtle;
+  const dbName = o.name ?? SECRETS_IDB_NAME;
 
-  const open = factory.open(o.name ?? SECRETS_IDB_NAME, VERSION);
-  open.onupgradeneeded = () => {
-    const db = open.result;
-    if (!db.objectStoreNames.contains(KEYS)) db.createObjectStore(KEYS);
-    if (!db.objectStoreNames.contains(SECRETS)) db.createObjectStore(SECRETS);
+  /** The open database; opened again after a wipe (here or in another tab) or when the browser closed it. */
+  let opened: Promise<IDBDatabase> | null = null;
+  /** The key, read (or made) once per opened database. */
+  let key: Promise<CryptoKey> | null = null;
+  let current: IDBDatabase | null = null;
+  const forget = (db: IDBDatabase) => {
+    db.close();
+    if (current === db) {
+      current = null;
+      opened = null;
+      key = null;
+    }
   };
-  let db: IDBDatabase;
-  try {
-    db = await request(open);
-  } catch (e) {
-    throw storeError(e, 'open the sign-in storage');
-  }
-  db.onversionchange = () => db.close();
+  const database = (): Promise<IDBDatabase> => {
+    opened ??= (async () => {
+      const open = factory.open(dbName, VERSION);
+      open.onupgradeneeded = () => {
+        const db = open.result;
+        if (!db.objectStoreNames.contains(KEYS)) db.createObjectStore(KEYS);
+        if (!db.objectStoreNames.contains(SECRETS)) db.createObjectStore(SECRETS);
+      };
+      const db = await request(open);
+      current = db;
+      // Another tab wipes the database (or upgrades it): let go, and open again on next use.
+      db.onversionchange = () => forget(db);
+      db.onclose = () => forget(db);
+      return db;
+    })().catch((e: unknown) => {
+      opened = null;
+      throw storeError(e, 'open the sign-in storage');
+    });
+    return opened;
+  };
+  await database();
 
   /**
    * The key: the stored one, else a new one stored in the same transaction that looked (a key made by another tab at
    * the same moment wins, since `add` fails when one is there and the stored one is read again).
    */
-  let key: Promise<CryptoKey> | null = null;
   const getKey = (): Promise<CryptoKey> => {
     key ??= (async () => {
+      const db = await database();
       const read = async () => {
         const tx = db.transaction(KEYS, 'readonly');
         const k = await request(tx.objectStore(KEYS).get(KEY_ID) as IDBRequest<CryptoKey | undefined>);
@@ -125,6 +154,7 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
 
   async function remove(name: string): Promise<void> {
     try {
+      const db = await database();
       const tx = db.transaction(SECRETS, 'readwrite');
       tx.objectStore(SECRETS).delete(name);
       await done(tx);
@@ -137,6 +167,7 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
     async get(name) {
       let record: SecretRecord | undefined;
       try {
+        const db = await database();
         const tx = db.transaction(SECRETS, 'readonly');
         record = (await request(tx.objectStore(SECRETS).get(name))) as SecretRecord | undefined;
         await done(tx);
@@ -160,6 +191,7 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
       const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad(name) }, k, new TextEncoder().encode(value));
       const record: SecretRecord = { v: 1, iv, data };
       try {
+        const db = await database();
         const tx = db.transaction(SECRETS, 'readwrite');
         tx.objectStore(SECRETS).put(record, name);
         await done(tx);
@@ -168,6 +200,22 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
       }
     },
     delete: remove,
-    close: () => db.close(),
+    async wipe() {
+      if (current) forget(current);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const del = factory.deleteDatabase(dbName);
+          del.onsuccess = () => resolve();
+          del.onerror = () => reject(del.error);
+          // Another connection that does not let go (an older tab): the delete waits for it and finishes later.
+          del.onblocked = () => resolve();
+        });
+      } catch (e) {
+        throw storeError(e, 'remove the sign-in storage');
+      }
+    },
+    close: () => {
+      if (current) forget(current);
+    },
   };
 }

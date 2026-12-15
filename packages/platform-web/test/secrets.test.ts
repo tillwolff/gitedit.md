@@ -115,6 +115,20 @@ describe('openSecretStore (sign-in tokens encrypted at rest, D-60)', () => {
     expect((await rawRecords(factory)).keys).toHaveLength(1);
   });
 
+  it('wipe deletes the database and the key; this store and another tab’s open a new one on next use (F58 review, T2)', async () => {
+    const factory = new IDBFactory();
+    const [a, b] = await Promise.all([open(factory), open(factory)]);
+    await a.set('github', 'ghu_old');
+    await a.wipe();
+    expect((await factory.databases()).map((d) => d.name)).not.toContain('gitedit-secrets');
+    // The other tab's store let go of the database and opens a new, empty one.
+    expect(await b.get('github')).toBeNull();
+    await b.set('github', 'ghu_new');
+    expect(await a.get('github')).toBe('ghu_new');
+    a.close();
+    b.close();
+  });
+
   it('is unsupported without IndexedDB', async () => {
     // Node has no IndexedDB of its own.
     await expect(openSecretStore()).rejects.toMatchObject({ code: 'UNSUPPORTED' });
