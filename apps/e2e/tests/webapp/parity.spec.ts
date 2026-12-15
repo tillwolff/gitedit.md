@@ -39,16 +39,23 @@ async function stubPrintDialogs(page: Page): Promise<() => Promise<{ title: stri
       for (const r of records)
         for (const n of r.addedNodes)
           if (n instanceof HTMLIFrameElement && n.hasAttribute('srcdoc')) {
+            // Stubbed whenever the app reads the frame's window (after its document loaded), not on a `load` event:
+            // Firefox can replace the window a `load` listener stubbed (the first about:blank), and the real print()
+            // then opened no dialog headless, so the test waited for a print that never came.
             const frame = n;
-            const stub = () => {
-              const win = frame.contentWindow!;
-              win.print = () => {
-                w.gePrinted.push({ title: frame.contentDocument!.title, text: frame.contentDocument!.body.textContent ?? '' });
-                win.dispatchEvent(new Event('afterprint'));
-              };
-            };
-            if (frame.contentDocument?.readyState === 'complete' && frame.contentDocument.body?.childElementCount) stub();
-            frame.addEventListener('load', stub, { once: true });
+            const real = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow')!.get!;
+            Object.defineProperty(frame, 'contentWindow', {
+              configurable: true,
+              get() {
+                const win = real.call(frame) as Window | null;
+                if (win)
+                  win.print = () => {
+                    w.gePrinted.push({ title: frame.contentDocument!.title, text: frame.contentDocument!.body.textContent ?? '' });
+                    win.dispatchEvent(new Event('afterprint'));
+                  };
+                return win;
+              },
+            });
           }
     }).observe(document.body, { childList: true });
   });
