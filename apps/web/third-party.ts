@@ -30,16 +30,21 @@ export function workerModulesPlugin(): Plugin {
 /**
  * Writes the licence texts the web app serves (F58), as the desktop app ships them in `resources/licenses`:
  * `THIRD-PARTY-NOTICES.txt` (every third-party package of the page's and the workers' bundles with its licence files,
- * from `scripts/lib/third-party.mjs`, then the Rust crates inside the TLS client's WebAssembly), GitEdit.md's own
+ * from `scripts/lib/third-party.mjs`, then the Rust crates and the Rust standard library inside the TLS client's WebAssembly), GitEdit.md's own
  * `LICENSE.txt` (AGPL-3.0-only), `ATTRIBUTION.txt` (icons copied from other projects) and `dictionary-en.txt` (the
  * built-in spelling dictionary's terms). The build fails on a package
  * with no licence text, so a new dependency cannot ship without its notice. Not precached: About links them, and they
- * are only read online.
+ * are read online (offline, the service worker leaves them to the browser, which says it is offline).
  */
 export function thirdPartyNoticesPlugin(): Plugin {
   return {
     name: 'gitedit-webapp-third-party-notices',
     apply: 'build',
+    // The workers are built during this build (when the page's modules load), after this: a second build in the same
+    // process starts from nothing.
+    buildStart() {
+      workerModules.clear();
+    },
     async generateBundle(_options, bundle) {
       const pageModules = Object.values(bundle).flatMap((item) => (item.type === 'chunk' ? item.moduleIds : []));
       // Vite's and Rolldown's runtime helpers are virtual modules with no node_modules path; the fonts come from CSS.
@@ -57,10 +62,10 @@ export function thirdPartyNoticesPlugin(): Plugin {
         fallback: {
           // isomorphic-git's: Apache-2.0 by its package.json (the plain licence text, from MathJax's copy).
           'clean-git-ref': `clean-git-ref, Copyright Eli White (https://github.com/TheSavior/clean-git-ref)\n\n${mathjaxLicence}`,
-          // isomorphic-git's: MIT by its package.json; its two files carry these copyright lines.
+          // isomorphic-git's: MIT by its package.json (author Tyler Wanek, https://github.com/axosoft/diff3); its two files carry
+          // these copyright lines.
           diff3: mitNotice(
             [
-              'Copyright (c) Tyler Wanek (https://github.com/axosoft/diff3)',
               'Copyright (c) 2006, 2008 Tony Garnock-Jones <tonyg@lshift.net>',
               'Copyright (c) 2006, 2008 LShift Ltd. <query@lshift.net>',
               'Copyright (c) 2013 Tatsuhiko Kubo <cubicdaiya@gmail.com> (onp.js, https://github.com/cubicdaiya/onp)',

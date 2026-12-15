@@ -12,6 +12,11 @@ describe('planFetch (the service worker, offline after one visit)', () => {
     expect(planFetch(req(`${ORIGIN}/demo`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('shell');
   });
 
+  it('leaves the licence texts to the server, so offline they never open as the app (F58)', () => {
+    expect(planFetch(req(`${ORIGIN}/licenses/THIRD-PARTY-NOTICES.txt`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('passthrough');
+    expect(planFetch(req(`${ORIGIN}/licenses/LICENSE.txt`), ORIGIN, PRECACHE)).toBe('passthrough');
+  });
+
   it('answers built and precached files from the cache first', () => {
     expect(planFetch(req(`${ORIGIN}/assets/index-abc.js`), ORIGIN, PRECACHE)).toBe('cache-first');
     // Not precached (a Shiki language): cached on first use.

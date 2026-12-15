@@ -11,6 +11,9 @@ import { dirname, join, resolve, sep } from 'node:path';
 // source files such as `notice.js` or `third-party.d.ts` are never taken for one.
 const LICENCE_FILE = /^(licen[cs]e|notice|copying|third[-_]party|ofl|mit-licen[cs]e)([-_][\w-]*)?(\.(txt|md|markdown|html?))?$/i;
 
+/** Plain code-unit order: the same on every machine, whatever its locale (the web build must be reproducible). */
+const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
 /** The package folder of a module path under node_modules (`…/node_modules/@scope/name/…` → `…/node_modules/@scope/name`), or `null`. */
 export function packageDirOf(path) {
   const clean = path.replace(/^\0+/, '').split('?')[0].split(sep).join('/');
@@ -85,7 +88,7 @@ export async function thirdPartyNotices(paths, { extra = [], own = (name) => nam
     if (!packages.has(key)) packages.set(key, { name: pkg.name, version: pkg.version, license: licenceOf(pkg), dir });
   }
   const sections = [];
-  for (const p of [...packages.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))) {
+  for (const p of [...packages.values()].sort((a, b) => byCode(a.name, b.name) || byCode(a.version, b.version))) {
     const files = only[p.name] ? [] : await licenceFiles(p.dir);
     const texts = only[p.name]
       ? [only[p.name]]
