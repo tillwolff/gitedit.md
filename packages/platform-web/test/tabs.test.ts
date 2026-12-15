@@ -68,6 +68,8 @@ describe('openTabChannel', () => {
       { type: 'accounts-changed' },
     ]);
     expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: 'docs/a.md' })).toBe(false);
+    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: '.git/config' }] })).toBe(false);
+    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: new Array(1) })).toBe(false);
     a.close();
     b.close();
   });
@@ -88,9 +90,12 @@ describe('openTabChannel', () => {
         ],
       });
     create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] });
+    // A sparse array: its holes are no events.
+    create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: new Array(2) });
+    create(TAB_CHANNEL).postMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/.. /x' }] });
     a.post({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/b.md' }] });
     expect(got).toEqual([
-      ...Array.from({ length: 7 }, () => ({ type: 'fs-changed', repoId: 'r', events: [{ type: 'overflow' }] })),
+      ...Array.from({ length: 9 }, () => ({ type: 'fs-changed', repoId: 'r', events: [{ type: 'overflow' }] })),
       { type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/b.md' }] },
     ]);
     a.close();

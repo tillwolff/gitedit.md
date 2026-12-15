@@ -48,6 +48,11 @@ describe('repository assets (FR-MD-08, D-60)', () => {
       `${ORIGIN}/repo-asset/r-1/worktree/.git/config`,
       `${ORIGIN}/repo-asset/r-1/worktree/docs/.GIT./config`,
       `${ORIGIN}/repo-asset/r-1/worktree/git~1/config`,
+      // The other spellings of the git folder (F58 security review, S7), as `@gitedit/platform` refuses them.
+      `${ORIGIN}/repo-asset/r-1/worktree/.git%20/config`,
+      `${ORIGIN}/repo-asset/r-1/worktree/.g%E2%80%8Cit/config`,
+      `${ORIGIN}/repo-asset/r-1/worktree/.git::$INDEX_ALLOCATION/config`,
+      `${ORIGIN}/repo-asset/r-1/worktree/.git~1/config`,
       `${ORIGIN}/repo-asset/r-1/worktree/%2E%2E/%2E%2E/secret.png`,
       `${ORIGIN}/repo-asset/r-1/worktree/docs%2Fa.png/..%2F..%2Fb.png`,
       `${ORIGIN}/repo-asset/r-1/worktree/docs//a.png`,
