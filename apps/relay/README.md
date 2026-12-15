@@ -60,7 +60,7 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | `RELAY_DRAIN_MS` | 60000 | How long open connections may finish after SIGTERM |
 | `PORT` | 8080 | Listening port |
 
-The relay logs nothing and stores nothing; it only prints the port it listens on.
+The relay logs nothing and stores nothing; it only prints the port it listens on. The hosting in front of it may log the WebSocket requests (on Railway: client address, time, `/v1`, status, user agent, duration, bytes), never the git host, which travels inside the connection; the privacy policy (apps/website/privacy.html, "The web app") says so.
 
 ## The live spike
 
