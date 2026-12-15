@@ -55,11 +55,20 @@ scope.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll([...PRECACHE])));
 });
 
+/** Deletes the caches of older versions no open tab may still need (`staleCaches`). Best effort. */
+async function deleteStaleCaches(): Promise<void> {
+  try {
+    const windows = (await scope.clients.matchAll({ type: 'window', includeUncontrolled: true })).length;
+    for (const name of staleCaches(await caches.keys(), CACHE, windows)) await caches.delete(name);
+  } catch {
+    // The next start or navigation tries again.
+  }
+}
+
 scope.addEventListener('activate', (e) => {
   e.waitUntil(
     (async () => {
-      const windows = (await scope.clients.matchAll({ type: 'window', includeUncontrolled: true })).length;
-      for (const name of staleCaches(await caches.keys(), CACHE, windows)) await caches.delete(name);
+      await deleteStaleCaches();
       // The first visit's page is controlled at once, so it works offline without a reload.
       await scope.clients.claim();
     })(),
@@ -86,7 +95,11 @@ async function cacheFirst(request: Request): Promise<Response> {
   for (const name of await caches.keys()) {
     if (name === CACHE || !isAppCache(name)) continue;
     const older = await (await caches.open(name)).match(request, { ignoreVary: true });
-    if (older) return older;
+    if (older) {
+      // Kept in this version's cache too, so it is found at once next time and stays once the older cache goes.
+      void cache.put(request, older.clone()).catch(() => {});
+      return older;
+    }
   }
   const response = await fetch(request);
   // Content-hashed assets never change, so a whole, good answer is kept (one not precached: loaded on first use). Keeping
@@ -148,7 +161,10 @@ scope.addEventListener('message', (e) => {
 
 scope.addEventListener('fetch', (e) => {
   const plan = planFetch(e.request, scope.location.origin, PRECACHE);
-  if (plan === 'shell') e.respondWith(shell(e.request));
-  else if (plan === 'cache-first') e.respondWith(cacheFirst(e.request));
+  if (plan === 'shell') {
+    e.respondWith(shell(e.request));
+    // A tab navigates: a cache kept for another tab of an older version may not be needed any more.
+    e.waitUntil(deleteStaleCaches());
+  } else if (plan === 'cache-first') e.respondWith(cacheFirst(e.request));
   else if (plan === 'repo-asset') e.respondWith(repoAsset(e));
 });

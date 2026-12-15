@@ -13,8 +13,8 @@
  *
  * A new deployment changes `sw.js` (the precache list and the version are in it), the browser installs the new worker
  * next to the old one, and it takes over once every tab of the old version is closed, or when a tab asks it to ("Reload
- * to update"). The caches of older versions are kept while other tabs are open, since they may still run an older
- * version and load its chunks (F58 review, W3), and are deleted when a new version starts with at most one tab.
+ * to update"). The cache of the previous version is kept while other tabs are open, since they may still run it and
+ * load its chunks (F58 review, W3); it is deleted on a navigation once at most one tab is left.
  */
 
 import { SW_REPO_ASSET_PREFIX } from './sw-assets';
@@ -46,18 +46,22 @@ export function planFetch(request: RequestLike, origin: string, precache: Readon
   }
   if (url.origin !== origin) return 'passthrough';
   if (request.mode === 'navigate') return 'shell';
-  if (url.search === '' && (url.pathname.startsWith('/assets/') || precache.has(url.pathname))) return 'cache-first';
+  // Not `url.search`: it is empty for a bare `?`, which the Cache API still keys apart.
+  const query = (request.url.split('#')[0] ?? '').includes('?');
+  if (!query && (url.pathname.startsWith('/assets/') || precache.has(url.pathname))) return 'cache-first';
   if (url.pathname.startsWith(SW_REPO_ASSET_PREFIX)) return 'repo-asset';
   return 'passthrough';
 }
 
 /**
- * The caches an activated worker deletes: the web app's caches of other versions (never other caches of the origin),
- * but none while more than one tab is open (`windows`): those may still run an older version (W3).
+ * The caches to delete: the web app's caches of other versions (never other caches of the origin). While more than one
+ * tab is open (`windows`), the newest of them stays, since another tab may still run that version (W3); `names` is in
+ * creation order, as `caches.keys()` lists them. The worker deletes them when it starts and again on each navigation,
+ * so a kept cache goes once at most one tab is left.
  */
 export function staleCaches(names: readonly string[], current: string, windows = 0): string[] {
-  if (windows > 1) return [];
-  return names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== current);
+  const stale = names.filter((n) => n.startsWith(CACHE_PREFIX) && n !== current);
+  return windows > 1 ? stale.slice(0, -1) : stale;
 }
 
 /** Whether `name` is one of the web app's caches (the fallback for a chunk of an older version that is still open). */

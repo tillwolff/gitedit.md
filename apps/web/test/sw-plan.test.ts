@@ -22,8 +22,9 @@ describe('planFetch (the service worker, offline after one visit)', () => {
   it('never caches a URL with a query: a document could fill the storage with ?1, ?2, … (F58 review, W1)', () => {
     expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?1`), ORIGIN, PRECACHE)).toBe('passthrough');
     expect(planFetch(req(`${ORIGIN}/manifest.webmanifest?x`), ORIGIN, PRECACHE)).toBe('passthrough');
-    // A bare `?` is no query to the URL parser: the same file.
-    expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?`), ORIGIN, PRECACHE)).toBe('cache-first');
+    // A bare `?` is an empty query to the URL parser, but another key to the Cache API.
+    expect(planFetch(req(`${ORIGIN}/assets/index-abc.js?`), ORIGIN, PRECACHE)).toBe('passthrough');
+    expect(planFetch(req(`${ORIGIN}/assets/index-abc.js#x`), ORIGIN, PRECACHE)).toBe('cache-first');
   });
 
   it('leaves other origins, other methods and unknown paths to the browser', () => {
@@ -42,8 +43,9 @@ describe('staleCaches', () => {
     expect(staleCaches([cacheName('v1'), current], current, 1)).toEqual([cacheName('v1')]);
   });
 
-  it('keeps them while other tabs are open, which may still run an older version (W3)', () => {
+  it('keeps only the newest older one while other tabs are open, which may still run it (W3)', () => {
     expect(staleCaches([cacheName('v1'), cacheName('v2')], cacheName('v2'), 2)).toEqual([]);
+    expect(staleCaches([cacheName('v0'), 'other', cacheName('v1'), cacheName('v2')], cacheName('v2'), 3)).toEqual([cacheName('v0')]);
     expect(isAppCache(cacheName('v1'))).toBe(true);
     expect(isAppCache('other-cache')).toBe(false);
   });
