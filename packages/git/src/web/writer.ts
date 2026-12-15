@@ -142,6 +142,12 @@ export interface WebRepoWriter {
    * branches): the work that exists only here (the web app's "only in this browser" banner, NFR-05).
    */
   unpushed(signal?: AbortSignal): Promise<number>;
+  /**
+   * Everything that exists only in this browser (F58 security review, S2): the commits of every local branch that no
+   * remote-tracking branch has (each counted once), how many branches have such commits, and the files with changes
+   * not committed (staged, unstaged, untracked or conflicted). What removing the repository from the browser loses.
+   */
+  localOnly(signal?: AbortSignal): Promise<LocalOnlyWork>;
   /** Runs `fn` between this writer's writes (in its queue), so it reads the repository with no write halfway done. */
   idle<T>(fn: () => Promise<T>): Promise<T>;
   /**
@@ -166,6 +172,13 @@ export interface WebRepoWriter {
   stashDrop(oid: Oid): Promise<void>;
   /** The conflicts with the labels of the set-aside changes this writer put back (`ConflictEntry.markerLabels`). */
   withStashLabels(conflicts: readonly ConflictEntry[]): ConflictEntry[];
+}
+
+/** {@link WebRepoWriter.localOnly}. */
+export interface LocalOnlyWork {
+  readonly commits: number;
+  readonly branches: number;
+  readonly files: number;
 }
 
 interface Ident {
@@ -1557,6 +1570,27 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
         // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here (S2).
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
+      }),
+
+    localOnly: (signal) =>
+      write(async () => {
+        const tips: string[] = [];
+        for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
+        // One walk from every local tip (and a detached HEAD, whose commits are on no branch) down to the remote tips.
+        const locals: string[] = [];
+        for (const name of await iso.listBranches({ fs, dir: DIR, gitdir: GITDIR })) {
+          const tip = await refOid(store, `refs/heads/${name}`);
+          if (tip) locals.push(tip);
+        }
+        const h = await head();
+        const starts = !h.branch && h.oid ? [...locals, h.oid] : locals;
+        const only = new Set(starts.length > 0 ? await commitsBetween(store, starts, tips, signal) : []);
+        // A branch has commits of its own exactly when its tip is one of them (no remote reaches it).
+        const branches = locals.filter((tip) => only.has(tip)).length;
+        const files = (await o.status()).filter(
+          (e) => e.kind === 'untracked' || e.kind === 'unmerged' || (e.kind === 'tracked' && (e.index !== 'unmodified' || e.worktree !== 'unmodified')),
+        ).length;
+        return { commits: only.size, branches, files };
       }),
 
     merge: (theirs, mo = {}) =>

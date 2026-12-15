@@ -8,6 +8,7 @@ import { GitEditError } from '@gitedit/platform';
 import type { OpenResult, WebShellService, WebStorageView } from '../src/services/types';
 import { WEB_PRIVACY_TEXT, WebStart } from '../src/web/WebStart';
 import { checkWebAddress, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
+import { localOnlyText } from '../src/web/WebRemoveRepoDialog';
 import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder, webRepoHost, webRepoUrl } from '../src/web/repoFolders';
 import { StorageFullBanner, storageSizeLabel } from '../src/web/StorageNotice';
 
@@ -121,8 +122,56 @@ describe('the start page (WebStart board)', () => {
     expect(within(list).getByRole('button', { name: /^acme\/handbook, gitlab\.com/ })).toBeTruthy();
     expect(screen.queryByText('Try it with the demo repository')).toBeNull();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Filter repositories' }), 'gitlab');
-    expect(within(list).getAllByRole('button')).toHaveLength(1);
+    expect(within(list).getAllByRole('button', { name: /, opened / })).toHaveLength(1);
     expect(screen.getByText('Pushed work is safe on your git host. Work you haven’t pushed lives only in this browser.')).toBeTruthy();
+  });
+
+  it('removes a repository from this browser, warning about work only here (F58 security review, S1)', async () => {
+    const { services } = mount(<WebStart />);
+    const list = screen.getByRole('list');
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove acme/platform from this browser' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    expect(await within(dialog).findByText('3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.')).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Download a copy' })).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(services.repositories.recent.get().map((r) => r.displayName)).not.toContain('acme/platform');
+    expect(within(list).queryByRole('button', { name: /^acme\/platform,/ })).toBeNull();
+
+    // Everything pushed: no warning and no copy to offer.
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove acme/design-system from this browser' }));
+    const second = await screen.findByRole('dialog', { name: 'Remove acme/design-system from this browser?' });
+    await within(second).findByRole('button', { name: 'Remove' });
+    await act(async () => {});
+    expect(within(second).queryByText(/not pushed yet/)).toBeNull();
+    expect(within(second).queryByRole('button', { name: 'Download a copy' })).toBeNull();
+    await userEvent.click(within(second).getByRole('button', { name: 'Cancel' }));
+    expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/design-system');
+  });
+
+  it('says why a repository could not be removed, and keeps it', async () => {
+    const web = webShell();
+    services = createMockServices({ latencyMs: 0, web, webRemoveFails: true });
+    history.replaceState(null, '', '#/welcome?dialog=remove-repository&repo=repo-acme-platform');
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    await within(dialog).findByText(/not pushed yet/);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(await within(dialog).findByText('acme/platform could not be removed: the browser’s storage did not answer. Try again.')).toBeTruthy();
+    expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/platform');
+  });
+
+  it('words the work only in this browser', () => {
+    expect(localOnlyText({ commits: 0, branches: 0, files: 0 })).toBeNull();
+    expect(localOnlyText({ commits: 1, branches: 1, files: 0 })).toBe('1 commit is not pushed yet. It will be lost.');
+    expect(localOnlyText({ commits: 4, branches: 1, files: 0 })).toBe('4 commits are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 0, branches: 0, files: 1 })).toBe('Changes to 1 file are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 3, branches: 2, files: 1 })).toBe('3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.');
   });
 
   it('explains how it works, and links the desktop app', async () => {

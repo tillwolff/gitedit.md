@@ -1,6 +1,7 @@
 import picomatch from 'picomatch';
 import {
   GitEditError,
+  isGitEditError,
   isRelPath,
   notImplemented,
   type AppDataStore,
@@ -202,6 +203,10 @@ interface RepoEntry {
   readonly openers: Set<number>;
   readonly watches: Map<string, Watch>;
   lock: WriterLock | null;
+  /** Lets go of the shared `gitedit:repo-open:<id>` lock this tab holds while the entry is open (S1). */
+  openHold?: () => void;
+  /** Calls of the start page running on it without a connection opening it (`withRepository`). */
+  uses?: number;
   locking: Promise<WriterLock | null> | null;
   /** The web engine's reads, made on the first git call. */
   reader: WebRepoReader | null;
@@ -531,6 +536,40 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     else await marks.removeEntry(name).catch(() => {});
   }
 
+  /** The Web Lock every tab holds (shared) while it has the repository `id` open; a removal takes it alone. */
+  const openLockName = (id: RepoId) => `gitedit:repo-open:${id}`;
+  const lockManager = (): LockManagerLike | undefined => o.locks ?? (globalThis.navigator as { locks?: LockManagerLike } | undefined)?.locks;
+
+  /**
+   * Holds the open lock of `id` (shared) until the returned function runs; resolves once it is held, so an open that
+   * meets a removal waits for it and then finds the folder gone.
+   */
+  function holdOpen(id: RepoId): Promise<() => void> {
+    const locks = lockManager();
+    if (!locks) return Promise.resolve(() => {});
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    return new Promise((resolve, reject) => {
+      locks
+        .request(openLockName(id), { mode: 'shared' }, () => {
+          resolve(release);
+          return held;
+        })
+        .catch(reject);
+    });
+  }
+
+  /** Runs `fn` holding the open lock of `id` alone, or returns `null` at once when any tab has the repository open. */
+  async function aloneWith<T>(id: RepoId, fn: () => Promise<T>): Promise<{ value: T } | null> {
+    const locks = lockManager();
+    if (!locks) return { value: await fn() };
+    let out: { value: T } | null = null;
+    await locks.request(openLockName(id), { mode: 'exclusive', ifAvailable: true }, async (lock) => {
+      if (lock) out = { value: await fn() };
+    });
+    return out;
+  }
+
   /** Removes the folder `name` of `repos/`; whether it is gone (it was not there, or the removal worked). */
   async function removeRepoFolder(repos: OpfsDirectoryHandle, name: string): Promise<boolean> {
     try {
@@ -672,8 +711,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     let pending = opening.get(id);
     if (!pending) {
       pending = (async () => {
+        // Held before the folder is looked at (S1): a removal running in any tab finishes first.
+        const openHold = await holdOpen(id);
         const dir = (await isIncomplete(name)) ? null : await repoFolder(name);
-        if (!dir || !(await hasGitFolder(dir))) throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
+        if (!dir || !(await hasGitFolder(dir))) {
+          openHold();
+          throw new GitEditError('NOT_A_REPOSITORY', 'This folder is not a git repository.', { details: { path: root } });
+        }
         const entry: RepoEntry = {
           id,
           location: locationOf(root),
@@ -693,6 +737,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           subscribers: new Set(),
           local: null,
         };
+        // Held while open here: a removal in any tab waits for no one and refuses instead (S1).
+        entry.openHold = openHold;
         repos.set(id, entry);
         return entry;
       })().finally(() => opening.delete(id));
@@ -836,11 +882,13 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         entry.watches.delete(watchId);
         conn.watches.delete(watchId);
       }
-    if (entry.openers.size === 0) dropEntry(entry);
+    if (entry.openers.size === 0 && !entry.uses) dropEntry(entry);
   }
 
   function dropEntry(entry: RepoEntry): void {
     if (repos.get(entry.id) === entry) repos.delete(entry.id);
+    entry.openHold?.();
+    entry.openHold = undefined;
     entry.lock?.release();
     entry.lock = null;
     stopLocal(entry);
@@ -1295,6 +1343,74 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     }
   }
 
+  /**
+   * Runs `fn` on the repository at `absPath` (one of `/repos/`), opened for the call when no connection has it open,
+   * and closed again after it.
+   */
+  async function withRepository<T>(absPath: string, fn: (entry: RepoEntry) => Promise<T>): Promise<T> {
+    const name = repoNameOf(absPath);
+    if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
+    let entry = await openEntry(name);
+    // Another call may have let it go in the tick before this one counts itself: open it again.
+    for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openEntry(name);
+    if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
+    entry.uses = (entry.uses ?? 0) + 1;
+    try {
+      return await fn(entry);
+    } finally {
+      entry.uses--;
+      // The last of them lets it go (a count and a copy may overlap), unless a page opened it meanwhile.
+      if (entry.openers.size === 0 && entry.uses === 0) dropEntry(entry);
+    }
+  }
+
+  /**
+   * Removes the repository at `absPath` from this browser (F58 security review, S1): its folder (files and history),
+   * its drafts and the app's data about it (`repo/<id>/…`: recent branches, search index, merge notes). `LOCKED` while
+   * a page of this tab has it open or another tab writes it (holds its writer lock); the lock is held while it goes,
+   * so no tab starts writing meanwhile.
+   */
+  async function removeRepository(absPath: string): Promise<void> {
+    const name = repoNameOf(absPath);
+    if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
+    const root = repoRootPath(name);
+    const id = await repoIdOf(root);
+    const inUse = () =>
+      new GitEditError('LOCKED', 'This repository is open. Close it first, also in other tabs.', { retryable: true, details: { path: root } });
+    // Open in this tab (a page, or a count or copy for the start page still running).
+    if (repos.has(id) || opening.has(id)) throw inUse();
+    // Being downloaded in another tab.
+    const clone = await cloneLock(name);
+    if (!clone) throw inUse();
+    try {
+      // Open in any other tab (each holds the open lock while it has the repository open), or written by one.
+      const done = await aloneWith(id, async () => {
+        const writer = await requestWriterLock(id, o.locks ? { locks: o.locks } : {}).catch((e: unknown) => {
+          // Without Web Locks no other tab can be writing it (the web app needs them to write at all).
+          if (isGitEditError(e, 'UNSUPPORTED')) return { release: () => {} };
+          throw e;
+        });
+        if (!writer) return false;
+        try {
+          // Marked unfinished first: a removal that stops halfway leaves no repository that still opens.
+          await markIncomplete(name, true);
+          const reposDir = await o.root.getDirectoryHandle(REPOS_DIR).catch(() => null);
+          if (reposDir && !(await removeRepoFolder(reposDir, name)))
+            throw new GitEditError('IO_ERROR', 'The browser’s storage did not let the repository go.', { retryable: true, details: { path: root } });
+          await markIncomplete(name, false).catch(() => {});
+          for (const d of await o.appData.drafts.list(id).catch(() => [])) await o.appData.drafts.delete(id, d.path).catch(() => {});
+          for (const key of await o.appData.keys(`repo/${id}/`).catch(() => [])) await o.appData.delete(key).catch(() => {});
+          return true;
+        } finally {
+          writer.release();
+        }
+      });
+      if (!done?.value) throw inUse();
+    } finally {
+      clone.release();
+    }
+  }
+
   function apiFor(conn: Conn): AppGitHostApi {
     return {
       ...createPingHandler('repo-host'),
@@ -1317,7 +1433,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openIt();
         if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
         if (disposed || conn.rpc.closed) {
-          if (entry.openers.size === 0) dropEntry(entry);
+          if (entry.openers.size === 0 && !entry.uses) dropEntry(entry);
           throw new GitEditError('RPC_CLOSED', 'The connection closed while the repository opened.');
         }
         entry.openers.add(conn.id);
@@ -1443,6 +1559,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
         if (entry.local) return 0;
         // Reads only (no writer lock, so a tab that only reads still counts), with the writer's object cache.
         return writerOf(entry).unpushed();
+      },
+      repoLocalOnly: async (absPath) => withRepository(absPath, (entry) => writerOf(entry).localOnly()),
+      repoRemove: async (absPath) => removeRepository(absPath),
+      async repoExportZipAt(absPath, signal) {
+        const copy = await withRepository(absPath, (entry) => exportZip(entry, signal));
+        return transfer(copy, [copy.bytes.buffer]);
       },
       async repoExportZip(repoId, signal) {
         const copy = await exportZip(getRepo(repoId, conn), signal);
@@ -1676,10 +1798,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       disposed = true;
       offTabs();
       for (const c of conns.values()) c.rpc.close();
-      for (const entry of repos.values()) {
-        entry.lock?.release();
-        stopLocal(entry);
-      }
+      for (const entry of repos.values()) dropEntry(entry);
       repos.clear();
       cursors.dispose();
     },
