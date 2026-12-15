@@ -38,6 +38,7 @@ const HELLO_RETRY_RANDOM = Uint8Array.from(
   'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c'.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [],
 );
 const CHANGE_CIPHER_SPEC = 0x14;
+const ALERT = 0x15;
 const SERVER_HELLO = 0x02;
 /** Record header, handshake header, legacy_version and random: what tells a HelloRetryRequest from a ServerHello. */
 const SERVER_HELLO_PREFIX = 5 + 4 + 2 + 32;
@@ -83,19 +84,24 @@ export class HandshakeGate {
 
   /** Bytes from the git host (forwarded as they are): what held client bytes to forward now, or `'refused'`. */
   fromServer(chunk: Uint8Array): Uint8Array[] | 'refused' {
-    if (this.state !== 'await-server') return [];
+    if (this.state === 'open' || this.state === 'second-hello') return [];
+    // A TLS server never speaks first.
+    if (this.state === 'first-hello') return 'refused';
     this.serverHead = concat(this.serverHead, chunk.subarray(0, SERVER_HELLO_PREFIX - this.serverHead.length));
     if (this.serverHead.length < 5) return [];
     const head = this.serverHead;
-    const isHandshake = head[0] === HANDSHAKE && u16(head, 3) >= SERVER_HELLO_PREFIX - 5;
-    if (isHandshake && head.length < SERVER_HELLO_PREFIX) return [];
-    const retry = isHandshake && head[5] === SERVER_HELLO && HELLO_RETRY_RANDOM.every((b, i) => head[11 + i] === b);
+    // An alert: the handshake is over, no second ClientHello will be accepted.
+    if (head[0] === ALERT) return this.release();
+    // Anything else must be a ServerHello whose record holds at least its random: whether it asks for a second
+    // ClientHello must be known before the client's bytes go on.
+    if (head[0] !== HANDSHAKE || u16(head, 3) < SERVER_HELLO_PREFIX - 5) return 'refused';
+    if (head.length < SERVER_HELLO_PREFIX) return [];
+    if (head[5] !== SERVER_HELLO) return 'refused';
     this.serverHead = new Uint8Array(0);
-    if (retry) {
+    if (HELLO_RETRY_RANDOM.every((b, i) => head[11 + i] === b)) {
       this.state = 'second-hello';
       return this.drainSecondHello();
     }
-    // A ServerHello, an alert or anything else: no second ClientHello will be accepted.
     return this.release();
   }
 

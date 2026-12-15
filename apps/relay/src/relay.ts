@@ -141,7 +141,9 @@ export interface Relay {
 /**
  * Resolves `host`. A public host is looked up as an absolute name (`github.com.`), so the resolver's search domains
  * never apply (F58 review, R9). A private host is looked up as written, because an absolute name skips the hosts file
- * (`/etc/hosts`, Docker's `--add-host`, Kubernetes' `hostAliases`), where a company's git server is often named.
+ * (`/etc/hosts`, Docker's `--add-host`, Kubernetes' `hostAliases`), where a company's git server is often named. Its
+ * search domains then apply too (Kubernetes: `ndots:5`): whoever controls that DNS can point it elsewhere, but only to
+ * an address a private host may have (`isPrivateHostAddress()`).
  */
 async function systemLookup(host: string, isPrivate: boolean): Promise<readonly string[]> {
   const found = await dns.lookup(isPrivate ? host : `${host}.`, { all: true, verbatim: true });

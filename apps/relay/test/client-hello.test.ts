@@ -97,6 +97,27 @@ describe('HandshakeGate', () => {
     expect(gate.fromServer(serverHello(true))).toBe('refused');
   });
 
+  it('refuses a server that speaks first, or whose first record is not a whole ServerHello prefix', () => {
+    const early = new HandshakeGate('gitlab.com');
+    expect(early.fromServer(serverHello(false))).toBe('refused');
+
+    const short = new HandshakeGate('gitlab.com');
+    short.fromClient(clientHello({ names: ['gitlab.com'] }));
+    // A HelloRetryRequest split into small records.
+    expect(short.fromServer(Uint8Array.from([0x16, 3, 3, 0, 10, 2, 0, 0, 70, 3, 3, 0, 0, 0, 0]))).toBe('refused');
+
+    const data = new HandshakeGate('gitlab.com');
+    data.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(data.fromServer(Uint8Array.from([0x17, 3, 3, 0, 40, ...new Uint8Array(40)]))).toBe('refused');
+  });
+
+  it('opens on an alert: the handshake is over', () => {
+    const gate = new HandshakeGate('gitlab.com');
+    gate.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(gate.fromServer(Uint8Array.from([0x15, 3, 3, 0, 2, 2, 40]))).toEqual([]);
+    expect(gate.open).toBe(true);
+  });
+
   it('refuses more held bytes than one record and some slack', () => {
     const gate = new HandshakeGate('gitlab.com');
     gate.fromClient(clientHello({ names: ['gitlab.com'] }));

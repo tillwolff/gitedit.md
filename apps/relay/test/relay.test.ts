@@ -1,4 +1,6 @@
 import * as fs from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
 import { connect as connectTcp, createServer as createTcpServer } from 'node:net';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -287,6 +289,7 @@ describe('relay and TLS client against a local git server', () => {
   let server: TestGitServer;
   let relay: TestRelay;
   let http: RelayHttp;
+  const FIXTURES = join(import.meta.dirname, 'fixtures', 'tls');
   const wsFactory = (url: string) => new WebSocket(url) as never;
 
   beforeAll(async () => {
@@ -430,6 +433,30 @@ describe('relay and TLS client against a local git server', () => {
     );
     // The git server answers a ClientHello for git.test (here a fake one it cannot parse) with an alert: not refused.
     expect(await first(clientHello({ names: ['git.test'] }))).not.toContainEqual(JSON.stringify({ type: 'error', code: 'host-not-allowed' }));
+  });
+
+  it('lets a real client through a HelloRetryRequest: its second ClientHello is checked and forwarded', async () => {
+    // A server that accepts only P-256: rustls offers an X25519 key share first, so the server asks again.
+    const p256 = createHttpsServer(
+      { cert: readFileSync(join(FIXTURES, 'valid.pem')), key: readFileSync(join(FIXTURES, 'valid.key')), ecdhCurve: 'P-256' },
+      (_req, res) => res.end('after a retry'),
+    );
+    await new Promise<void>((resolve) => p256.listen(0, '127.0.0.1', resolve));
+    const port = (p256.address() as { port: number }).port;
+    const retry = await startRelay(port);
+    try {
+      const stream = await connectTls({ host: 'valid.test', port, relayUrl: retry.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      // The key exchange the server asked for in its HelloRetryRequest.
+      expect(stream.info.keyExchange).toMatch(/secp256r1/i);
+      stream.close();
+      const client = createRelayHttp({ relayUrl: retry.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      const response = await client.fetch(`https://valid.test:${port}/`);
+      expect(await response.text()).toBe('after a retry');
+    } finally {
+      await retry.close();
+      p256.closeAllConnections();
+      await new Promise<void>((resolve) => p256.close(() => resolve()));
+    }
   });
 
   it('pushes request bodies larger than one WebSocket message (R8: a pack over 1 MiB failed)', async () => {

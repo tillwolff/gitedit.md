@@ -209,9 +209,10 @@ async function readUpTo(body: AsyncIterable<Uint8Array>, limit: number): Promise
       length += take.length;
       if (length >= limit) break;
     }
-  } catch {
+  } catch (error) {
     // A body cut off is still an answer with a status (a 401 must still ask for a sign-in): keep what arrived. The
-    // loop's exit closed the connection.
+    // loop's exit closed the connection. A cancellation stays one.
+    if (error instanceof GitEditError && error.code === 'CANCELLED') throw error;
   }
   return readAll(parts);
 }

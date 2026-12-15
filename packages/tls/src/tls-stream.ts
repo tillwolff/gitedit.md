@@ -87,6 +87,13 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
     client.free();
     throw deadline.signal.aborted && options.signal?.aborted !== true ? timeoutError() : error;
   }
+  // A transport that ignores the signal may still open after the deadline.
+  if (deadline.signal.aborted) {
+    transport.close();
+    client.free();
+    if (options.signal?.aborted === true) throw new GitEditError('CANCELLED', 'Cancelled.');
+    throw timeoutError();
+  }
 
   const queue: Uint8Array[] = [];
   let queued = 0;
