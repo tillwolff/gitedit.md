@@ -4,6 +4,7 @@
  * a clean repository that git itself reads as a valid partial clone, the pack size limit, and the fallback for servers
  * that cannot filter.
  */
+import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -164,6 +165,20 @@ describe('sparseClone', () => {
     const fs = createIsoGitFs(await createTestFileSystem(dir));
     const err = await sparseClone({ fs, http: s.http, url: s.url, include: docs, maxPackBytes: 100 }).catch((e: unknown) => e);
     expect(isPackTooLarge(err)).toBe(true);
+  });
+
+  it('refuses a main branch whose name could not go into the config (F58 security review, S5)', async () => {
+    for (const filter of [true, false]) {
+      const s = serve({ filter });
+      git(s.bare, ['branch', '-m', 'main', 'say"hi']);
+      git(s.bare, ['symbolic-ref', 'HEAD', 'refs/heads/say"hi']);
+      const dir = tempDir('gesparse-quote-');
+      const fs = createIsoGitFs(await createTestFileSystem(dir));
+      await expect(sparseClone({ fs, http: s.http, url: s.url, include: docs })).rejects.toMatchObject({ code: 'INVALID_REF' });
+      expect(nodeFs.existsSync(nodePath.join(dir, '.git', 'config')) ? nodeFs.readFileSync(nodePath.join(dir, '.git', 'config'), 'utf8') : '').not.toContain(
+        'say',
+      );
+    }
   });
 
   it('falls back to the whole branch on a server that cannot filter', async () => {

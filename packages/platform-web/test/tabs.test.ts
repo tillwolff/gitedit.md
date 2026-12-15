@@ -68,6 +68,10 @@ describe('openTabChannel', () => {
       { type: 'accounts-changed' },
     ]);
     expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'moved', path: 'a' }] })).toBe(false);
+    // Only working-tree paths (F58 security review, S8).
+    for (const path of ['.git/config', 'docs/.GIT /x', '../x', '/abs', 'a//b', 'cafe\u0301.md'])
+      expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path }] }), `${path}`).toBe(false);
+    expect(isTabMessage({ type: 'fs-changed', repoId: 'r', events: [{ type: 'update', path: 'docs/a.md' }] })).toBe(true);
     a.close();
     b.close();
   });

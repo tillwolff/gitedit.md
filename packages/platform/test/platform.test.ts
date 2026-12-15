@@ -187,3 +187,18 @@ describe('platform helpers', () => {
     expect(formatShortcut('mac', ['Mod', 'Shift', 'Z'])).toBe('⌘ ⇧ Z');
   });
 });
+
+describe('git folder and dot segments (FR-GIT-11, F58 security review S7)', () => {
+  it('finds .git in every spelling that reaches the git folder on Windows or macOS', async () => {
+    const { hasGitSegment } = await import('../src/paths');
+    for (const p of ['.git', '.git/config', 'docs/.GIT', '.git.', '.git. .', '.git ', '.git::$INDEX_ALLOCATION', '.g‌it', '﻿.git', 'GIT~1', 'a/.git~2/b'])
+      expect(hasGitSegment(p), `${p}`).toBe(true);
+    for (const p of ['', '.gitignore', '.github/workflows', 'docs/git', 'my.git', '.gitkeep', 'git~', 'x/.gita']) expect(hasGitSegment(p), `${p}`).toBe(false);
+  });
+
+  it('finds names Windows reads as "." or ".."', async () => {
+    const { hasDotSegment } = await import('../src/paths');
+    for (const p of ['...', 'docs/.. /x', '. ', 'a/ . /b', '..:x']) expect(hasDotSegment(p), `${p}`).toBe(true);
+    for (const p of ['', 'docs/.hidden', '.x.', 'a b', 'docs/v1..2']) expect(hasDotSegment(p), `${p}`).toBe(false);
+  });
+});

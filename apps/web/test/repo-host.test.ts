@@ -133,6 +133,22 @@ describe('createRepoHost (the repo worker, files)', () => {
     await expect(remote.fsReadFile(id, rel('.git/HEAD'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsWriteFile(id, rel('docs/.GIT/x'), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
     await expect(remote.fsRename(id, rel('README.md'), rel('.git/README.md'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    // Git calls name paths too (F58 security review, S3).
+    const bad = '.git/config' as RelPath;
+    const git = remote as unknown as AppGitHostApi;
+    await expect(git.gitMove(id, bad, rel('docs/config'))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStage(id, [rel('README.md'), bad])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitDiscard(id, [bad])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStatus(id, { pathspec: [bad] })).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitCommit(id, 't', { message: 'x', only: [bad] })).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitRecordMoves(id, [{ from: rel('README.md'), to: bad }])).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    await expect(git.gitStage(id, ['./README.md' as RelPath])).rejects.toMatchObject({ code: 'INVALID_PATH' });
+    // The git folder's other spellings, and names Windows reads as "..".
+    for (const p of ['.git /config', '.GIT./x', 'docs/.git::$INDEX_ALLOCATION/x', '.g\u200Cit/config', 'git~1/config', 'docs/.. /x'])
+      await expect(remote.fsWriteFile(id, rel(p), enc(''))).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    // Config can hold credentials: only the settings the app reads.
+    await expect(git.gitConfig(id, 'remote.origin.url')).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(await git.gitConfig(id, 'merge.conflictStyle')).toBeNull();
     await expect(remote.openRepository('/elsewhere')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
     await expect(remote.openRepository('/repos/missing')).rejects.toMatchObject({ code: 'NOT_A_REPOSITORY' });
     await expect(remote.fsStat('nope', rel('README.md'))).rejects.toMatchObject({ code: 'NO_REPOSITORY' });

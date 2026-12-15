@@ -4,7 +4,9 @@
  * The folder name says which repository it is, so opening the same address again finds it, and the start page shows
  * the git host of each repository from it (WebStart board: `github.com` under `acme/platform`).
  *
- * Each part of the address is percent-encoded (`+` becomes `%2B`), so two addresses never share a folder.
+ * Each part of the address is percent-encoded (`+` becomes `%2B`), so two addresses never share a folder. A name
+ * longer than OPFS allows (255 characters) is refused rather than shortened: a shortened name could be shared by
+ * two repositories, and the second would open the first one's files and push to its remote (F58 security review, S11).
  */
 export const WEB_REPOS_ROOT = '/repos';
 
@@ -12,6 +14,19 @@ const SEPARATOR = '+';
 
 /** The folder for the repository at `url` (an HTTPS address), or `null` when it has no host and path to name it by. */
 export function webRepoFolder(url: string): string | null {
+  const name = webRepoFolderName(url);
+  return name !== null && name.length <= MAX_FOLDER_NAME ? `${WEB_REPOS_ROOT}/${name}` : null;
+}
+
+/** OPFS's limit for one name. */
+const MAX_FOLDER_NAME = 255;
+
+/** Whether `url` names a repository whose folder name would be longer than the browser allows. */
+export function isWebRepoAddressTooLong(url: string): boolean {
+  return (webRepoFolderName(url)?.length ?? 0) > MAX_FOLDER_NAME;
+}
+
+function webRepoFolderName(url: string): string | null {
   let u: URL;
   try {
     u = new URL(url.trim());
@@ -30,17 +45,7 @@ export function webRepoFolder(url: string): string | null {
   } catch {
     decoded = parts;
   }
-  const name = [u.host.toLowerCase(), ...decoded].map((p) => encodeURIComponent(p.normalize('NFC'))).join(SEPARATOR);
-  // OPFS names are at most 255 characters; a longer address keeps its host, a hash of the whole name (so two long
-  // addresses still never share a folder) and the end of its path.
-  return `${WEB_REPOS_ROOT}/${name.length <= 255 ? name : `${name.slice(0, 110)}${SEPARATOR}${fnv1a(name)}${SEPARATOR}${name.slice(-134)}`}`;
-}
-
-/** FNV-1a (32 bits) as 8 hex digits: a short, stable name for a long one. */
-function fnv1a(text: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  return h.toString(16).padStart(8, '0');
+  return [u.host.toLowerCase(), ...decoded].map((p) => encodeURIComponent(p.normalize('NFC'))).join(SEPARATOR);
 }
 
 /** The git host of a repository folder made by {@link webRepoFolder} (`github.com`), or `null` for any other path. */

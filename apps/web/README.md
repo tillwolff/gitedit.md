@@ -206,5 +206,12 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
       origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
       the public relay opens
+- [x] Review part 1, repository data: git calls and drafts checked for paths into the git folder like the file calls
+      (and the git settings the app may read), the git folder's Windows and macOS spellings refused, a failed clone that
+      could not be removed stays marked unfinished, branch names that would break the git config refused, pages named
+      in NFD left out of the checkout, other tabs' file events checked, addresses too long for a folder name refused,
+      and the "only in this browser" count includes the whole history when no remote branch is known
+- [ ] Review part 1, still open: "Remove from this browser" (and on sign-out), and a safety net that counts every
+      local branch and unsaved edits (S1, S2)
 - [x] Railway services and the web deploy jobs in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
 - [x] Use `VITE_RELAY_URL` for the relay and add its origin to `connect-src` in `nginx.conf`

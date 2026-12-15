@@ -1,4 +1,4 @@
-import { GitEditError, toRelPath, type FileSystem, type RelPath } from '@gitedit/platform';
+import { GitEditError, isRelPath, toRelPath, type FileSystem, type RelPath } from '@gitedit/platform';
 import type { GitCapabilities } from '@gitedit/git';
 import { createIsoGitFs, sparseClone, type SparseCloneProgress, type SparseCloneResult } from '@gitedit/git/web';
 import { decode, DEFAULT_ENCODING, encode } from '@gitedit/text';
@@ -48,6 +48,9 @@ const SETTINGS_FILES = new Set(['.gitignore', '.gitattributes', '.markdownlint.j
  * diagrams with their history, not the rest of the code", WebOpenRepo board).
  */
 export function inWebCheckout(path: RelPath): boolean {
+  // A name not in NFC is left out (kept in the index only): the browser's files are named in NFC, where it would share
+  // one file with its NFC twin, and every RelPath of the app is NFC (F58 security review, S6).
+  if (path.normalize('NFC') !== path) return false;
   const name = path.slice(path.lastIndexOf('/') + 1);
   return isMarkdownPath(path) || isAssetPath(path) || path.startsWith('.gitedit/') || SETTINGS_FILES.has(name);
 }
@@ -123,7 +126,7 @@ export function cloneInto(o: CloneIntoOptions): Promise<SparseCloneResult> {
     fs: createIsoGitFs(o.fs),
     http: o.http,
     url: o.url,
-    include: (p) => inWebCheckout(toRelPath(p)),
+    include: (p) => isRelPath(p) && inWebCheckout(p),
     maxPackBytes: o.maxPackBytes ?? WEB_MAX_PACK_BYTES,
     ...(o.headers ? { headers: o.headers } : {}),
     ...(o.signal ? { signal: o.signal } : {}),

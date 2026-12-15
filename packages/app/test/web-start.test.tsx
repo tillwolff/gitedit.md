@@ -7,7 +7,7 @@ import { createMockServices, type MockAppServices } from '../src/services/mock';
 import type { OpenResult, WebShellService } from '../src/services/types';
 import { WEB_PRIVACY_TEXT, WebStart } from '../src/web/WebStart';
 import { checkWebAddress, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
-import { gitHostLabel, httpsForSsh, webRepoFolder, webRepoHost } from '../src/web/repoFolders';
+import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder, webRepoHost } from '../src/web/repoFolders';
 
 /**
  * The web app's start (the web plan's phase 2, D-60): the start page (WebStart board), Open repository (WebOpenRepo)
@@ -54,11 +54,14 @@ describe('where the web app keeps a repository', () => {
     expect(webRepoFolder('https://github.com/a/b+c')).not.toBe(webRepoFolder('https://github.com/a+b/c'));
     expect(webRepoFolder('https://github.com/')).toBeNull();
     expect(webRepoFolder('not an address')).toBeNull();
-    expect(webRepoFolder(`https://github.com/acme/${'x'.repeat(400)}`)!.length).toBeLessThanOrEqual('/repos/'.length + 255);
-    // Two long addresses that differ only in the middle still get folders of their own.
-    const long = (middle: string) => webRepoFolder(`https://github.com/acme/${'a'.repeat(150)}${middle}${'z'.repeat(150)}`);
-    expect(long('one')).not.toBe(long('two'));
-    expect(webRepoHost(long('one')!)).toBe('github.com');
+    // A name the browser cannot hold is refused, never shortened: two repositories would share a folder (F58 review, S11).
+    const longest = `https://github.com/acme/${'x'.repeat(255 - 'github.com+acme+'.length)}`;
+    expect(webRepoFolder(longest)!.length).toBe('/repos/'.length + 255);
+    expect(webRepoHost(webRepoFolder(longest)!)).toBe('github.com');
+    expect(webRepoFolder(`${longest}x`)).toBeNull();
+    expect(isWebRepoAddressTooLong(`${longest}x`)).toBe(true);
+    expect(isWebRepoAddressTooLong(longest)).toBe(false);
+    expect(checkWebAddress(`${longest}x`)).toEqual({ kind: 'too-long' });
   });
 
   it('shows the git host of its folders', () => {

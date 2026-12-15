@@ -37,6 +37,41 @@ export function toRelPath(input: string): RelPath {
   return p;
 }
 
+/** Characters HFS+ ignores in names (zero-width joiners, direction marks, BOM): `.g\u200Cit` is `.git` there. */
+const HFS_IGNORABLE = /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/g;
+
+/**
+ * A segment's name as Windows and macOS resolve it: HFS+ ignorables dropped, an NTFS stream (`name:stream`) cut,
+ * trailing dots and spaces dropped (Win32), lowercased.
+ */
+function resolvedSegment(segment: string): string {
+  return segment
+    .replace(HFS_IGNORABLE, '')
+    .split(':')[0]!
+    .replace(/[. ]+$/, '')
+    .toLowerCase();
+}
+
+/**
+ * `.git` as a path segment, also in the spellings that reach the git folder on Windows or macOS (`.git.`, `.git `,
+ * `.git::$INDEX_ALLOCATION`, `GIT~1`, `.g\u200Cit`): only git may change it (FR-GIT-11; git's own
+ * `verify_path` with `core.protectNTFS` and `core.protectHFS`; F58 security review, S7).
+ */
+export function hasGitSegment(path: string): boolean {
+  return path.split('/').some((s) => {
+    const name = resolvedSegment(s);
+    return name === '.git' || /^\.?git~\d+$/.test(name);
+  });
+}
+
+/**
+ * A segment that Windows reads as `.` or `..`: only dots and spaces (`...`, `.. `). `toRelPath` removes `.` and `..`
+ * themselves; these stay, and on Windows they name the folder itself or its parent (git refuses them too).
+ */
+export function hasDotSegment(path: string): boolean {
+  return path.split('/').some((s) => s !== '' && /^[. ]+$/.test(s.replace(HFS_IGNORABLE, '').split(':')[0]!));
+}
+
 /** `true` if `p` is already in canonical {@link RelPath} form. */
 export function isRelPath(p: string): boolean {
   try {

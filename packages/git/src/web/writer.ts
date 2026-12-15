@@ -20,7 +20,7 @@
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
-import { branchNameProblem } from '../cli/refname';
+import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
 import type {
   CheckoutResult,
   CommitResult,
@@ -664,6 +664,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5).
+    if (!isConfigSafeBranchName(name))
+      throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. A branch name cannot contain '"'.`, { details: { name } });
     return `refs/heads/${name}`;
   }
 
@@ -674,6 +677,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   }
 
   async function setUpstream(branch: string, remote: string, remoteBranch: string): Promise<void> {
+    // Names written into the config (`[branch "<name>"]`): never one that could end the section early (S5).
+    for (const name of [branch, remoteBranch])
+      if (!isConfigSafeBranchName(name)) throw new GitEditError('INVALID_REF', `"${name}" cannot be used as a branch name here.`, { details: { name } });
+    if (!/^[\w.-]+$/.test(remote)) throw new GitEditError('INVALID_REF', `"${remote}" cannot be used as a remote name here.`, { details: { remote } });
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.remote`, value: remote });
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.merge`, value: `refs/heads/${remoteBranch}` });
   }
@@ -1032,8 +1039,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (!h.oid) return 0;
         const tips: string[] = [];
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
-        // Nothing fetched to compare with (no remote): not counted, rather than the whole history.
-        if (tips.length === 0) return 0;
+        // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here (S2).
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
       }),
 

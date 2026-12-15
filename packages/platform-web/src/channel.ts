@@ -1,4 +1,4 @@
-import type { RepoId, WatchEvent } from '@gitedit/platform';
+import { hasGitSegment, isRelPath, type RepoId, type WatchEvent } from '@gitedit/platform';
 
 /**
  * What one tab tells the others of the same origin (web plan: "other tabs follow through BroadcastChannel"): files the
@@ -36,7 +36,8 @@ export interface TabChannel {
 export function isTabMessage(data: unknown): data is TabMessage {
   if (typeof data !== 'object' || data === null) return false;
   const m = data as Record<string, unknown>;
-  if (m['type'] === 'fs-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['events']) && m['events'].every(isWatchEvent);
+  if (m['type'] === 'fs-changed')
+    return typeof m['repoId'] === 'string' && Array.isArray(m['events']) && m['events'].length <= 100_000 && m['events'].every(isWatchEvent);
   if (m['type'] === 'app-data-changed') return typeof m['key'] === 'string';
   if (m['type'] === 'git-changed') return typeof m['repoId'] === 'string' && Array.isArray(m['kinds']) && m['kinds'].every((k) => typeof k === 'string');
   if (m['type'] === 'accounts-changed') return true;
@@ -47,7 +48,13 @@ function isWatchEvent(e: unknown): boolean {
   if (typeof e !== 'object' || e === null) return false;
   const v = e as Record<string, unknown>;
   if (v['type'] === 'overflow') return true;
-  return (v['type'] === 'create' || v['type'] === 'update' || v['type'] === 'delete') && typeof v['path'] === 'string';
+  // A working-tree path, as the writer sends (F58 security review, S8): never one into the git folder.
+  return (
+    (v['type'] === 'create' || v['type'] === 'update' || v['type'] === 'delete') &&
+    typeof v['path'] === 'string' &&
+    isRelPath(v['path']) &&
+    !hasGitSegment(v['path'])
+  );
 }
 
 export function openTabChannel(create: (name: string) => BroadcastChannelLike = (name) => new BroadcastChannel(name)): TabChannel {
