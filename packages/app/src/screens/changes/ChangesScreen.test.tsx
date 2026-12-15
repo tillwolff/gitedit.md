@@ -508,6 +508,22 @@ describe('ChangesScreen (Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15)', () => {
     expect(within(form).queryByText(/hook runs first/)).toBeNull();
   });
 
+  it('a local folder whose hooks and signing both do not run: both sentences, no hook or signing in the line', async () => {
+    const user = userEvent.setup();
+    mount(createMockServices({ startWithRepository: true, notRun: { hooks: true, signing: true } }));
+    const form = screen.getByRole('form', { name: 'Commit' });
+    await waitFor(() =>
+      expect(within(form).getByRole('note').textContent).toBe('This repository’s git hooks don’t run in the browser. Commits made here are not signed.'),
+    );
+    expect(within(form).getByText('As Maria Keller')).toBeTruthy();
+    // No hook runs: the commit shows no hook step and no hook output.
+    await waitFor(() => expect(commitButton().textContent).toBe('Commit 2 files'));
+    await user.click(commitButton());
+    await waitFor(() => expect(within(form).queryByText(/Committed|c0ffee1/)).toBeTruthy());
+    expect(within(form).queryByText(/markdownlint/)).toBeNull();
+    expect(within(form).queryByText(/pre-commit hook/)).toBeNull();
+  });
+
   it('commits: template message, sign-off, identity and hook line, post-commit state', async () => {
     const services = mount();
     const user = userEvent.setup();

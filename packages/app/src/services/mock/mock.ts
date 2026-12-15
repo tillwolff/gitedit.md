@@ -3129,7 +3129,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           hooks: [...MOCK_GIT.hooks],
           suggestedMessage: MOCK_GIT.commitMessage,
           signoffDefault: true,
-          signing: { enabled: false, format: null },
+          // The repository asks for signed commits where the browser cannot sign them (the board's "signed" line, dropped).
+          signing: options.notRun?.signing ? { enabled: true, format: 'ssh' } : { enabled: false, format: null },
           stagedCount: staged.size,
           hasUpstream: true,
           upstreamDeleted: false,
@@ -3152,7 +3153,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         fakeTask(
           'git.commit',
           request.push ? 'Commit and push' : 'Commit',
-          ['hook:pre-commit', 'Writing commit', ...(request.push ? ['Pushing'] : [])],
+          [...(options.notRun?.hooks ? [] : ['hook:pre-commit']), 'Writing commit', ...(request.push ? ['Pushing'] : [])],
           (): CommitOutcomeView => {
             if (!identity.name || !identity.email)
               throw new GitEditError('CONFIG_INVALID', 'Tell GitEdit your name and email before you commit.', {
@@ -3193,7 +3194,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
               branch,
               files,
               pushed: !!request.push,
-              hookOutput: [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
+              // A local folder in the web app runs no hooks (D-61).
+              hookOutput: options.notRun?.hooks ? [] : [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
             };
           },
         ),
