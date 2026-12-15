@@ -27,7 +27,8 @@
  * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
  * `&web-local=1` a Chromium browser that opens folders of the computer ("Open local folder…", experimental),
  * `&web-invite=ai` the agent's invitation open, `&web-read-only=1` the repository read-only as the web app shows it (no
- * write actions) and `&web-left-out=1` two files the clone left out as too large for the browser (WebLeftOut);
+ * write actions), `&web-left-out=1` two files the clone left out as too large for the browser (WebLeftOut) and
+ * `&web-not-run=hooks|signing|both` the commit form of a local folder, whose hooks and signing do not run (D-61);
  * `#/gallery` lists every designed screen state.
  */
 import { StrictMode } from 'react';
@@ -120,6 +121,10 @@ const services = createMockServices({
   // The web app's read-only repositories (D-60) and the files a clone left out (WebLeftOut).
   ...(params.get('web-read-only') === '1' ? { readOnly: true } : {}),
   ...(params.get('web-left-out') === '1' ? { leftOut: ['docs/media/launch-video.mp4', 'docs/img/office-scan.png'] } : {}),
+  // A local folder's commit form: the repository's hooks and signing do not run in the browser (D-61).
+  ...(['hooks', 'signing', 'both'].includes(params.get('web-not-run') ?? '')
+    ? { notRun: { hooks: params.get('web-not-run') !== 'signing', signing: params.get('web-not-run') !== 'hooks' } }
+    : {}),
   // AI: the chat (and MCP clients) on for acme/platform, with a scripted provider.
   ...(AI_ACCESS.has(aiParam ?? '') || AI_ACCESS.has(mcpParam ?? '')
     ? {

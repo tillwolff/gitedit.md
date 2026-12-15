@@ -172,6 +172,11 @@ export interface MockOptions {
    * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
    */
   readonly readOnly?: boolean;
+  /**
+   * What commits go ahead without, as in a local folder of the web app (dev:web `&web-not-run=hooks|signing|both`; the
+   * commit form's note, D-61).
+   */
+  readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
   /** Files the web app's clone left out as too large for the browser (dev:web `&web-left-out=1`; WebLeftOut). */
   readonly leftOut?: readonly string[];
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
@@ -3129,7 +3134,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           hasUpstream: true,
           upstreamDeleted: false,
           protectedBranch: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
-          notRun: null,
+          notRun: options.notRun && (options.notRun.hooks || options.notRun.signing) ? options.notRun : null,
         })),
       ...(options.web
         ? {

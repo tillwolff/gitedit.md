@@ -8,7 +8,18 @@ import { createMockServices, type MockAppServices } from '../../services/mock/in
 import type { AppServices, ChangeEntry, ChangesView, CommitOutcomeView, GitStateView, Invalidation } from '../../services/types';
 import { parseLocation } from '../../router';
 import { ChangesScreen } from './ChangesScreen';
-import { commitLabel, commitMeta, commitScope, discardCopy, identityNote, linkedRepositoryNote, orderByPage, resolveSelection, rowAction } from './model';
+import {
+  commitLabel,
+  commitMeta,
+  commitScope,
+  discardCopy,
+  identityNote,
+  linkedRepositoryNote,
+  notRunNotes,
+  orderByPage,
+  resolveSelection,
+  rowAction,
+} from './model';
 
 function mount(services: AppServices = createMockServices({ startWithRepository: true })) {
   render(
@@ -489,6 +500,14 @@ describe('ChangesScreen (Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15)', () => {
     expect(treeLabel(document.activeElement as HTMLElement)).toBe('deploy.assets');
   });
 
+  it('a local folder in the web app: the form says that hooks and signing do not run (D-61)', async () => {
+    mount(createMockServices({ startWithRepository: true, notRun: { hooks: true, signing: false } }));
+    const form = screen.getByRole('form', { name: 'Commit' });
+    await waitFor(() => expect(within(form).getByRole('note').textContent).toBe('This repository’s git hooks don’t run in the browser.'));
+    expect(within(form).getByText('As Maria Keller')).toBeTruthy();
+    expect(within(form).queryByText(/hook runs first/)).toBeNull();
+  });
+
   it('commits: template message, sign-off, identity and hook line, post-commit state', async () => {
     const services = mount();
     const user = userEvent.setup();
@@ -731,6 +750,12 @@ describe('Changes model', () => {
     expect(commitMeta({ authorName: 'A', hooks: ['pre-commit', 'commit-msg'], signing: { enabled: true, format: 'ssh' } })).toBe(
       'As A · pre-commit and commit-msg hooks run first · signed with SSH',
     );
+    // A local folder in the web app (D-61): hooks and signing that do not run leave the line, the note says so.
+    const notRun = { hooks: true, signing: true };
+    expect(commitMeta({ authorName: 'A', hooks: ['pre-commit'], signing: { enabled: true, format: 'ssh' }, notRun })).toBe('As A');
+    expect(notRunNotes({ notRun })).toEqual(['This repository’s git hooks don’t run in the browser.', 'Commits made here are not signed.']);
+    expect(notRunNotes({ notRun: { hooks: false, signing: true } })).toEqual(['Commits made here are not signed.']);
+    expect(notRunNotes({ notRun: null })).toEqual([]);
     // git refuses to commit without a name or without an email: the note shows for either.
     expect(identityNote({ authorName: 'Maria Keller', authorEmail: 'maria@example.com' })).toBeNull();
     expect(identityNote({ authorName: null, authorEmail: null })).toBe('Set your name and email (user.name, user.email) in git before you commit.');

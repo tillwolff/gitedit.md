@@ -1,11 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { isGitEditError, type TaskProgress } from '@gitedit/platform';
-import { Button, Checkbox, IconButton, Spinner } from '@gitedit/ui';
+import { Button, Checkbox, Icon, IconButton, Spinner } from '@gitedit/ui';
 import { useObservable, useQuery, useServices } from '../../services/context';
 import { describeError, IDENTITY_COMMANDS, type ErrorGuide } from '../../services/errors';
 import type { ChangesView, CommitOutcomeView } from '../../services/types';
 import { navigate, setOverlay } from '../../router';
-import { commitAiNames, commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote, withAssistedBy } from './model';
+import {
+  commitAiNames,
+  commitCheckRequest,
+  commitChecksSummary,
+  commitLabel,
+  commitMeta,
+  commitScope,
+  identityNote,
+  notRunNotes,
+  withAssistedBy,
+} from './model';
 import { operationNoun } from '../merge/model';
 import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
@@ -286,6 +296,13 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
         </p>
       ) : meta ? (
         <p className="ge-chg-commit__meta">{meta}</p>
+      ) : null}
+      {c && notRunNotes(c).length > 0 ? (
+        // A local folder in the web app: the commit goes ahead without the repository's hooks or signing (D-61).
+        <p className="ge-chg-commit__note ge-chg-commit__not-run" role="note">
+          <Icon name="info" size={13} strokeWidth={1.9} />
+          <span>{notRunNotes(c).join(' ')}</span>
+        </p>
       ) : null}
       {c?.protectedBranch ? (
         <div className="ge-chg-commit__note is-warning" role="note">

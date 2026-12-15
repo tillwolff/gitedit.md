@@ -276,17 +276,33 @@ export function commitLabel(staged: number, unstaged = 0): string {
   return unstaged > 0 ? `Commit all ${files(unstaged)}` : 'Commit';
 }
 
-/** `As Maria Keller · pre-commit hook runs first` (Changes.md §6), plus signing when configured (FR-GIT-15). */
-export function commitMeta(ctx: Pick<CommitContextView, 'authorName' | 'hooks' | 'signing'>): string | null {
+/**
+ * `As Maria Keller · pre-commit hook runs first` (Changes.md §6), plus signing when configured (FR-GIT-15). Hooks and
+ * signing the commit goes ahead without (`notRun`: the web app's local folders, D-61) are left out.
+ */
+export function commitMeta(ctx: Pick<CommitContextView, 'authorName' | 'hooks' | 'signing'> & Partial<Pick<CommitContextView, 'notRun'>>): string | null {
   const parts: string[] = [];
   if (ctx.authorName) parts.push(`As ${ctx.authorName}`);
-  if (ctx.hooks.length === 1) parts.push(`${ctx.hooks[0]} hook runs first`);
+  if (ctx.notRun?.hooks) {
+    // The note below says that hooks do not run here.
+  } else if (ctx.hooks.length === 1) parts.push(`${ctx.hooks[0]} hook runs first`);
   else if (ctx.hooks.length > 1) parts.push(`${ctx.hooks.slice(0, -1).join(', ')} and ${ctx.hooks[ctx.hooks.length - 1]} hooks run first`);
-  if (ctx.signing.enabled)
+  if (ctx.signing.enabled && !ctx.notRun?.signing)
     parts.push(
       `signed${ctx.signing.format === 'ssh' ? ' with SSH' : ctx.signing.format === 'x509' ? ' with X.509' : ctx.signing.format === 'openpgp' ? ' with GPG' : ''}`,
     );
   return parts.length ? parts.join(' · ') : null;
+}
+
+/**
+ * The commit form's grey note in a local folder of the web app (D-61; board "Local folder · commits skip git hooks and
+ * signing"): one sentence for each thing the commit goes ahead without; empty elsewhere.
+ */
+export function notRunNotes(ctx: Pick<CommitContextView, 'notRun'>): string[] {
+  const notes: string[] = [];
+  if (ctx.notRun?.hooks) notes.push('This repository’s git hooks don’t run in the browser.');
+  if (ctx.notRun?.signing) notes.push('Commits made here are not signed.');
+  return notes;
 }
 
 /**

@@ -482,6 +482,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&web=1&web-local=1',
   },
   {
+    board: 'WebLocalNotRun',
+    title: 'Web · Local folder · commits skip git hooks and signing',
+    location: { route: { screen: 'changes' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-not-run=both',
+  },
+  {
     board: 'WebOpenRepo',
     title: 'Web · Open repository (a public repository by its HTTPS address)',
     location: { route: { screen: 'welcome', dialog: 'open-repository' }, overlay: null },
