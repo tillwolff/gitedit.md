@@ -92,6 +92,19 @@ export function isRemoteImageUrl(value: string, doc: Document): boolean {
 }
 
 /**
+ * `true` for an absolute `http(s)` URL on the document's own origin (`https://<app>/x`, `//<app>/x`): one a document
+ * wrote, never one the app made (its images are root-relative, `/repo-asset/…` on the web, or have a scheme of their
+ * own). Such an image is never loaded (F58 review, W1): it would reach the app's own files and
+ * service worker from a repository's document (`/assets/<large file>?1`, `?2`, … filling the storage the repositories
+ * live in).
+ */
+export function isOwnOriginImageUrl(value: string, doc: Document): boolean {
+  const url = parseUrl(value, doc);
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:') || url.origin !== ownOrigin(doc)) return false;
+  return /^(?:https?:|[/\\]{2})/i.test(value.trim());
+}
+
+/**
  * The gate's key for an image URL: the URL the browser loads (`new URL(value, baseURI).href`), so every spelling of
  * one image agrees (`https:host/x` and `https://host/x`; `ü` and `%C3%BC`, which Read mode's HTML already has and the
  * editor's Markdown does not). `null` for a value that is no valid URL.
@@ -119,7 +132,7 @@ function srcsetUrls(srcset: string): string[] {
 
 function firstRemote(srcset: string | null, doc: Document): string | null {
   if (srcset === null) return null;
-  return srcsetUrls(srcset).find((u) => isRemoteImageUrl(u, doc)) ?? null;
+  return srcsetUrls(srcset).find((u) => isRemoteImageUrl(u, doc) || isOwnOriginImageUrl(u, doc)) ?? null;
 }
 
 /**
@@ -130,7 +143,7 @@ function firstRemote(srcset: string | null, doc: Document): string | null {
 export function holdRemoteImages(root: ParentNode, doc: Document): void {
   for (const el of root.querySelectorAll('img, source')) {
     const src = el.getAttribute('src');
-    if (src !== null && isRemoteImageUrl(src, doc)) {
+    if (src !== null && (isRemoteImageUrl(src, doc) || isOwnOriginImageUrl(src, doc))) {
       // `<source src>` belongs to audio and video, which the sanitizer does not allow: it is dropped, never restored.
       if (el.localName === 'img' && !el.hasAttribute(REMOTE_SRC_ATTR)) el.setAttribute(REMOTE_SRC_ATTR, src);
       el.removeAttribute('src');
@@ -243,6 +256,7 @@ function ensurePlaceholder(img: HTMLImageElement, url: string, doc: Document, he
 function srcsetAllowed(srcset: string | null, doc: Document, ok: (url: URL) => boolean): boolean {
   if (srcset === null) return true;
   for (const u of srcsetUrls(srcset)) {
+    if (isOwnOriginImageUrl(u, doc)) return false;
     if (!isRemoteImageUrl(u, doc)) continue;
     const parsed = parseUrl(u, doc);
     if (parsed && !ok(parsed)) return false;
@@ -268,7 +282,8 @@ export function applyRemoteImages(
   for (const img of root.querySelectorAll<HTMLImageElement>(`img[${REMOTE_SRC_ATTR}]`)) {
     const url = img.getAttribute(REMOTE_SRC_ATTR) ?? '';
     const parsed = parseUrl(url, doc);
-    const usable = parsed !== null && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
+    // An image on the app's own origin is never loaded and gets no placeholder ({@link isOwnOriginImageUrl}).
+    const usable = parsed !== null && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !isOwnOriginImageUrl(url, doc);
     const show = usable && allowed(parsed.href);
     const consented = (u: URL): boolean => u.host === parsed?.host || allowed(u.href);
     // Sources first: the image picks its source when its own URL is set.

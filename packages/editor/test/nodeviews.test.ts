@@ -740,6 +740,11 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(nodes(e).filter((n) => imgOf(n).getAttribute('src')?.startsWith('http'))).toHaveLength(3);
   });
 
+  it('never loads an image on the app’s own origin (F58 review: a document must not reach the app’s files)', () => {
+    e = open(`A ![Own](${location.origin}/assets/big.wasm?1) b ![Upper](${location.origin.toUpperCase()}/x.png)\n`);
+    expect(nodes(e).map((n) => imgOf(n).getAttribute('src'))).toEqual([null, null]);
+  });
+
   it('with "Click to load" shows a placeholder, makes no request, and a press loads every image with that URL', async () => {
     const g = gateHost('click-to-load');
     e = open(TEXT, { host: g.host });

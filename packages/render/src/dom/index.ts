@@ -41,6 +41,7 @@ export { icon, ICONS, type IconName } from './icons';
 export {
   applyRemoteImages,
   holdRemoteImages,
+  isOwnOriginImageUrl,
   isRemoteImageUrl,
   LOAD_ALL_IMAGES_LABEL,
   placeholderOf,
