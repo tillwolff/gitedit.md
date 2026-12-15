@@ -27,11 +27,13 @@ export function useWarmDiagramEditor(): WarmDiagramEditorHandlers {
 /**
  * Warms the services' editor pool ({@link diagramEditorPool}) unless the editor is isolated (the idle preload covers
  * it), there is no bundled editor, the pool already holds an instance (booting, ready, or failed: the next open replaces
- * a failed one, so a failing boot is not repeated on every hover), the user setting `diagramEditorPreload` is off, or
- * the open repository has no diagram files. Uses the app's current theme.
+ * a failed one, so a failing boot is not repeated on every hover), the user setting `diagramEditorPreload` is off, the
+ * open repository is read-only (no diagram can be edited there), or it has no diagram files. Uses the app's current
+ * theme. Besides "Edit diagram" actions, a diagram in a page calls it when the pointer reaches it (T26).
  */
 export function warmDiagramEditorOnIntent(services: AppServices): void {
   if (services.diagrams.editorIsolated) return;
+  if (services.repositories.current.get()?.readOnlyReason) return;
   const pool = diagramEditorPool(services);
   if (!pool || pool.warm) return;
   if (!services.settings.value.get().diagramEditorPreload) return;

@@ -98,11 +98,7 @@ export function SpellingSection() {
           {languages.length === 0 ? (
             <div className="ge-settings-row__note">With no default language, spelling is checked only on pages and in repositories that set one.</div>
           ) : null}
-          <div className="ge-settings-row__note">
-            {services.app.info.shell === 'web'
-              ? 'The web app has the built-in languages for now. The desktop app downloads the others.'
-              : 'A dictionary is downloaded once per language, then spelling works offline.'}
-          </div>
+          <div className="ge-settings-row__note">A dictionary is downloaded once per language, then spelling works offline.</div>
         </SettingRow>
       ) : null}
       <SettingRow

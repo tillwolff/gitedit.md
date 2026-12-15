@@ -9,6 +9,8 @@ import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers
 export const TEST_REPO_PATH = 'acme/platform.git';
 /** A copy of it the edit test pushes to, so the tests that read the other one never see its commit. */
 export const EDIT_REPO_PATH = 'acme/handbook.git';
+/** Pages for the feature parity test (`parity.spec.ts`, F57): a guide renamed in its history, a page to search for. */
+export const PARITY_REPO_PATH = 'acme/guides.git';
 /** A private copy: git answers only with the fake GitHub's token (`https://valid.test:<port>/acme/private.git`). */
 export const PRIVATE_REPO_PATH = 'acme/private.git';
 /** The code the fake GitHub hands out (`signIn.spec.ts`). */
@@ -136,6 +138,41 @@ function makeRepository(root: string): void {
   git(edit, ['config', 'uploadpack.allowFilter', 'true']);
   // The edit test pushes (the server runs `git http-backend` with a REMOTE_USER, as an authenticated host would).
   git(edit, ['config', 'http.receivepack', 'true']);
+  makeParityRepository(root);
+}
+
+/** `acme/guides.git` (`parity.spec.ts`): a guide that was renamed and then changed, and a runbook to search for. */
+function makeParityRepository(root: string): void {
+  const work = join(root, 'guides-work');
+  mkdirSync(join(work, 'docs', 'runbooks'), { recursive: true });
+  git(work, ['init', '-q', '-b', 'main']);
+  writeFileSync(join(work, 'docs', 'README.md'), '# Team handbook\n\n- [Local development](guides/local-development.md)\n- [Keys](runbooks/keys.md)\n');
+  const setup = [
+    '# Local development',
+    '',
+    'Install Node and pnpm, then run the install once.',
+    '',
+    '## Start',
+    '',
+    'Run the dev server and open the app.',
+    '',
+  ];
+  writeFileSync(join(work, 'docs', 'setup.md'), setup.join('\n'));
+  writeFileSync(
+    join(work, 'docs', 'runbooks', 'keys.md'),
+    '# Keys\n\nOnce a year, rotate the signing keys and tell the team.\n\nThis is a example of a sentence.\n',
+  );
+  git(work, ['add', '-A']);
+  git(work, ['commit', '-q', '-m', 'Write the setup guide'], '2026-11-01T09:00:00Z');
+  mkdirSync(join(work, 'docs', 'guides'), { recursive: true });
+  git(work, ['mv', 'docs/setup.md', 'docs/guides/local-development.md']);
+  git(work, ['commit', '-q', '-m', 'Move the setup guide into guides'], '2026-11-02T09:00:00Z');
+  writeFileSync(join(work, 'docs', 'guides', 'local-development.md'), [...setup, '## Stop', '', 'Press Ctrl C in the terminal.', ''].join('\n'));
+  git(work, ['commit', '-q', '-am', 'Say how to stop the dev server'], '2026-11-03T09:00:00Z');
+  const bare = join(root, PARITY_REPO_PATH);
+  git(root, ['clone', '-q', '--bare', work, bare]);
+  git(bare, ['config', 'uploadpack.allowFilter', 'true']);
+  rmSync(work, { recursive: true, force: true });
 }
 
 /**

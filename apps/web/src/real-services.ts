@@ -6,6 +6,7 @@ import { localFoldersSupported } from '@gitedit/platform-web';
 import { createRpc, fromWorker, transfer, type DomPortLike } from '@gitedit/rpc';
 import { deferWorkers } from './lazy-workers';
 import { LOCAL_FOLDER_LABEL, localFolderAccess, withLocalPermission } from './local-folders';
+import { createWebDocuments } from './documents';
 import type { RepoWorker } from './repo/client';
 import { localFolderIdOf } from './repo/paths';
 import { repoAssetUrl } from './repo-assets';
@@ -45,10 +46,10 @@ declare const __GITEDIT_GIT_ENGINE__: string;
  * worker, so file bytes never cross this thread. Those three start when they are first used, which is when a
  * repository opens: the start page runs only the repo worker (`lazy-workers.ts`, F58). Repository images load from `/repo-asset/…` (`repo-assets.ts`).
  *
- * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`). What the browser
- * has no part in: other native dialogs, the file manager, windows, a git program, updates of an installed app (the
- * service worker's "Reload to update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the
- * page sees account states only.
+ * Folders of the computer open through the browser's picker where it has one (`localFolderAccess`); print and export
+ * go through the browser's print dialog and downloads (`documents.ts`). What the browser has no part in: other native
+ * dialogs, the file manager, windows, a git program, updates of an installed app (the service worker's "Reload to
+ * update" is `app.web`) and AI. Sign-ins live in the repo worker (`repo/accounts.ts`): the page sees account states only.
  */
 export function startRealServices(o: {
   readonly repo: RepoWorker;
@@ -117,5 +118,7 @@ export function startRealServices(o: {
     // Mermaid, the Word and PowerPoint viewer and draw.io on the sandbox origin (`sandbox.ts`), as on desktop.
     ...sandboxDeps(SANDBOX_ORIGIN, navigator.userAgent),
     clipboard: { writeText: (text) => navigator.clipboard.writeText(text) },
+    // Print and export (F57): the browser's print dialog (also for PDFs) and HTML as a download.
+    documents: createWebDocuments(),
   });
 }

@@ -111,6 +111,22 @@ describe('export (FR-MD-13)', () => {
     expect(services.mock.documents().map((d) => d.kind)).toEqual(['saved']);
   });
 
+  it('exports a PDF through the print dialog where the shell saves PDFs from there (the web app, F57)', async () => {
+    for (const t of structureToasts.visibleToasts) structureToasts.close(t.key);
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const documents = services.system.documents!;
+    const choose = vi.spyOn(documents, 'chooseExportFile');
+    (services.system as { documents?: typeof documents }).documents = Object.assign(Object.create(documents) as typeof documents, { pdf: 'print' as const });
+    const request = { title: 'Deploy to production', pages: [{ path: 'docs/guides/deploy.md', title: 'Deploy to production', depth: 0 }] };
+    await exportPages(services, request, 'pdf');
+    expect(choose).not.toHaveBeenCalled();
+    expect(services.mock.documents().map((d) => d.kind)).toEqual(['printed']);
+    expect(structureToasts.visibleToasts.map((t) => t.content.title)).toContain('Choose “Save as PDF” in the print dialog');
+    // HTML is still a file.
+    await exportPages(services, request, 'html');
+    expect(services.mock.documents().map((d) => d.kind)).toEqual(['printed', 'saved']);
+  });
+
   it('names the pages of a folder export it had to leave out', async () => {
     for (const t of structureToasts.visibleToasts) structureToasts.close(t.key);
     const services = createMockServices({ startWithRepository: true, latencyMs: 0 });

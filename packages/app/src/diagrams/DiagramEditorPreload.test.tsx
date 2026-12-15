@@ -8,15 +8,16 @@ import { createMockServices } from '../services/mock/index';
 import type { AppServices } from '../services/types';
 import { DiagramEditorPreload } from './DiagramEditorPreload';
 import { diagramEditorPool } from './editorPool';
-import { treeHasDiagrams } from './useWarmDiagramEditor';
+import { treeHasDiagrams, warmDiagramEditorOnIntent } from './useWarmDiagramEditor';
 
 /**
  * The start-up preload of the draw.io editor (IMPLEMENTATION 3.9 "Start-up", setting `diagramEditorPreload`, D-30):
  * on idle only where the editor's frame has a process of its own (`isolated`, the desktop; default here).
  */
-function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean } = {}) {
+function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean; readOnly?: boolean } = {}) {
   const s = createMockServices({
     startWithRepository: o.repository ?? true,
+    ...(o.readOnly ? { readOnly: true } : {}),
     latencyMs: 0,
     ...(o.drawio === false ? {} : { drawioBase: '/__drawio/31.5.3/' }),
     drawioIsolated: o.isolated ?? true,
@@ -151,5 +152,31 @@ describe('DiagramEditorPreload', () => {
     expect(none.pool).toBeNull();
     mount(none.s);
     await settle();
+  });
+});
+
+describe('warmDiagramEditorOnIntent (hover on "Edit diagram" or on a diagram in a page, T26)', () => {
+  it('boots the editor where it shares the page, once, and not where it has its own process, in a read-only repository or with the setting off', async () => {
+    const shared = setup({ isolated: false });
+    await settle();
+    warmDiagramEditorOnIntent(shared.s);
+    expect(shared.warmUp).toHaveBeenCalledWith({ dark: false });
+
+    const isolated = setup({ isolated: true });
+    await settle();
+    warmDiagramEditorOnIntent(isolated.s);
+    expect(isolated.warmUp).not.toHaveBeenCalled();
+
+    const readOnly = setup({ isolated: false, readOnly: true });
+    await settle();
+    expect(readOnly.s.repositories.current.get()?.readOnlyReason).toBeTruthy();
+    warmDiagramEditorOnIntent(readOnly.s);
+    expect(readOnly.warmUp).not.toHaveBeenCalled();
+
+    const off = setup({ isolated: false });
+    await settle();
+    await off.s.settings.update({ diagramEditorPreload: false });
+    warmDiagramEditorOnIntent(off.s);
+    expect(off.warmUp).not.toHaveBeenCalled();
   });
 });
