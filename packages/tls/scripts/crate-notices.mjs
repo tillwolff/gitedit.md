@@ -16,6 +16,39 @@ const NESTED_LICENCE = /^(licen[cs]e|copying|notice)([-_][\w-]*)?(\.(txt|md))?$/
 /** Plain code-unit order: the same on every machine, whatever its locale. */
 const byCode = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Elements whose content is no text of the page. */
+const SKIPPED = new Set(['head', 'script', 'style']);
+/** Elements that end a line. */
+const LINE_ENDS = new Set(['br', '/p', '/h1', '/h2', '/h3', '/h4', '/h5', '/h6', '/li', '/pre', '/div', '/tr']);
+const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', '#39': "'", nbsp: ' ' };
+
+/**
+ * The text of the toolchain's own HTML notice, for a plain-text file (never HTML again): one pass over the tags, the
+ * content of `head`, `script` and `style` left out, a line break after block ends, then the few entities it uses.
+ */
+function htmlToText(html) {
+  const lower = html.toLowerCase();
+  let out = '';
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf('<', at);
+    if (open < 0) {
+      out += html.slice(at);
+      break;
+    }
+    out += html.slice(at, open);
+    const close = html.indexOf('>', open);
+    if (close < 0) break;
+    const name = /^\/?[a-z0-9]+/.exec(lower.slice(open + 1, close))?.[0] ?? '';
+    at = close + 1;
+    if (SKIPPED.has(name)) {
+      const end = lower.indexOf(`</${name}`, at);
+      at = end < 0 ? html.length : lower.indexOf('>', end) + 1 || html.length;
+    } else if (LINE_ENDS.has(name)) out += '\n';
+  }
+  return out.replace(/&(lt|gt|amp|quot|#39|nbsp);/g, (_, e) => ENTITIES[e]);
+}
+
 /**
  * The Rust standard library's notices as the toolchain pinned for `crateDir` ships them (`share/doc/rust`: its
  * COPYRIGHT-library.html as text, and the MIT and Apache-2.0 texts it names). Every toolchain has them (rustc's
@@ -26,11 +59,7 @@ export async function rustLibraryNotice(crateDir) {
   const version = run('rustc', ['--version']).split(' ')[1];
   const doc = join(run('rustc', ['--print', 'sysroot']), 'share', 'doc', 'rust');
   const html = await readFile(join(doc, 'COPYRIGHT-library.html'), 'utf8');
-  const text = html
-    .replace(/<(script|style|head)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(br|\/p|\/h\d|\/li|\/pre|\/div|\/tr)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&(lt|gt|amp|quot|#39|nbsp);/g, (_, e) => ({ lt: '<', gt: '>', amp: '&', quot: '"', '#39': "'", nbsp: ' ' })[e])
+  const text = htmlToText(html)
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
