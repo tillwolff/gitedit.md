@@ -12,7 +12,7 @@ and the relay").**
 | File | What it holds |
 | --- | --- |
 | `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, the ClientHello check, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work and proof of work while busy, flow control window, denied client builds, draining `close(graceMs)` |
-| `src/client-hello.ts` | `checkClientHello()`: the client's first TLS record must be a ClientHello naming exactly the host it opened, without an encrypted ClientHello, so the relay cannot reach other sites behind the same front end (a CDN) |
+| `src/client-hello.ts` | `checkClientHello()`: the client's first TLS record must be a ClientHello naming exactly the host it opened, without an encrypted ClientHello, so its TLS session cannot be for another site behind the same front end (a CDN); `HandshakeGate`: holds the client's bytes until the server's first answer and checks a second ClientHello after a HelloRetryRequest the same way |
 | `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused, IPv6 only in global unicast (2000::/3); `isPrivateHostAddress()`: what a private host may resolve to (never loopback, link-local or multicast); `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv4 /24 and IPv6 /48 |
 | `src/rate-limit.ts` | New connections per minute and per hour, open connections per key (`allows()` then `open()`, so both levels are checked before either counts); nothing persisted |
 | `src/config.ts` | Settings from environment variables (below) |
@@ -46,7 +46,7 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | --- | --- | --- |
 | `RELAY_ALLOWED_ORIGINS` | (required) | Page origins of the web app, comma-separated |
 | `RELAY_ALLOWED_HOSTS` | github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org | Git hosts the relay connects to (port 443). Setting it replaces the list |
-| `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server. Loopback, link-local (cloud metadata) and multicast addresses stay refused. Keep such a relay inside your network |
+| `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server. Loopback, link-local (cloud metadata) and multicast addresses stay refused. They are resolved as written (the hosts file and search domains apply), public hosts as absolute names. Keep such a relay inside your network |
 | `RELAY_PRIVATE_LOOPBACK` | off | `1`: private hosts may also resolve to loopback (the relay runs on the git server's own machine) |
 | `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry (with or without a port); connections without a readable one are refused. Only behind a proxy that sets or appends it |
 | `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 12 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64. Raise `RELAY_MAX_CONCURRENT` when many people share one address (an office behind one NAT) |

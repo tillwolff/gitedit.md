@@ -36,8 +36,10 @@ spec's sparse layer, D-12) uses an HTTP/1.1 client over that TLS stream as its `
   it.
 - **The relay is not an open proxy.** Only allow-listed hosts (github.com, gitlab.com, bitbucket.org, dev.azure.com,
   codeberg.org by default; LFS storage hosts are added with the LFS work) and port 443. The client's first TLS record
-  must be a ClientHello whose server name is exactly the host it opened, without an encrypted ClientHello, so it cannot
-  ask a shared front end (a CDN in front of an allowed host) for another site (F58 review). It resolves the name itself,
+  must be a ClientHello whose server name is exactly the host it opened, without an encrypted ClientHello (and so must
+  a second one after a HelloRetryRequest), so its TLS session cannot be for another site behind a shared front end (a
+  CDN in front of an allowed host) (F58 review). The HTTP `Host` header inside the encrypted stream is out of its
+  reach (domain fronting; the large front ends refuse it). It resolves the name itself,
   connects only to an address it resolved, and refuses private and reserved addresses: loopback, RFC 1918, carrier-grade
   NAT (100.64.0.0/10), link-local and cloud metadata, unique-local IPv6 (Railway's private network), multicast,
   documentation ranges and every IPv6 range that embeds IPv4 (mapped, NAT64, 6to4, Teredo). It checks the page's

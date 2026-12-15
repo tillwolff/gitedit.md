@@ -8,7 +8,7 @@ import { isGitEditError, type RelPath } from '@gitedit/platform';
 import { connectRelay, connectTls, createRelayHttp, hasLeadingZeroBits, readAll, solveChallenge, type ByteTransport, type RelayHttp } from '@gitedit/tls';
 import * as isogit from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { WebSocket } from 'ws';
+import { WebSocket, WebSocketServer } from 'ws';
 
 import { clientKey, isPrivateHostAddress, isPublicAddress, mappedIPv4, subnetKey } from '../src/addresses';
 import { relayOptionsFromEnv } from '../src/config';
@@ -17,6 +17,7 @@ import { createRelay, forwardedAddress, proofTimeoutMs, validProof } from '../sr
 import {
   clientHello,
   git,
+  serverHello,
   loadTlsForTests,
   makeBareRepo,
   startGitServer,
@@ -171,6 +172,8 @@ describe('addresses (D-60: the relay connects only to public addresses)', () => 
     ['224.0.0.1', false],
     ['0.0.0.0', false],
     ['::ffff:10.0.0.1', false],
+    ['::ffff:0:7f00:1', false],
+    ['64:ff9b::7f00:1', false],
     ['git.example.com', false],
   ])('a private host may resolve to %s → %s (R4)', (address, expected) => {
     expect(isPrivateHostAddress(address)).toBe(expected);
@@ -246,9 +249,9 @@ describe('proof of work (optional)', () => {
 
   it('gives an unsolved challenge only as long as solving takes, with a margin (R5)', () => {
     expect(proofTimeoutMs(8)).toBeLessThan(11_000);
-    expect(proofTimeoutMs(16)).toBeLessThan(16_000);
-    expect(proofTimeoutMs(18)).toBeLessThan(32_000);
-    expect(proofTimeoutMs(18)).toBeGreaterThan(4 * ((2 ** 18 / 50_000) * 1000));
+    expect(proofTimeoutMs(16)).toBeLessThan(21_000);
+    expect(proofTimeoutMs(18)).toBeLessThan(53_000);
+    expect(proofTimeoutMs(18)).toBeGreaterThan(8 * ((2 ** 18 / 50_000) * 1000));
   });
 
   it('refuses a relay setting outside 0 to 18 bits', () => {
@@ -469,29 +472,41 @@ describe('relay and TLS client against a local git server', () => {
   });
 
   it('asks every new connection for a proof of work while more than half of the connections are in use (R2)', async () => {
-    const strict = await startRelay(server.port, { maxConnections: 4, busyProofOfWorkBits: 6 });
+    const strict = await startRelay(server.port, { maxConnections: 6, busyProofOfWorkBits: 6 });
+    const open = () => connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
+    const first = async (raw: RawClient): Promise<unknown> => {
+      await expect.poll(() => raw.messages.length).toBe(1);
+      return JSON.parse(raw.messages[0] ?? '{}');
+    };
+    const transports = [await open(), await open(), await open()];
+    const raws: RawClient[] = [];
     try {
-      const open = () => connectRelay({ relayUrl: strict.url, host: 'git.test', port: server.port, client: 'test', webSocket: wsFactory });
-      const firstTwo = [await open(), await open()];
-      const { ws, messages, opened } = rawClient(strict.url, server.port, false);
-      await opened;
-      await expect.poll(() => messages.length).toBe(1);
-      expect(JSON.parse(messages[0] ?? '{}')).toMatchObject({ type: 'challenge', bits: 6 });
-      ws.terminate();
+      // Three others of six: half, not more. No proof of work.
+      raws.push(rawClient(strict.url, server.port, false));
+      expect(await first(raws[0] as RawClient)).toMatchObject({ type: 'open', ok: true });
+      // Four others: more than half.
+      raws.push(rawClient(strict.url, server.port, false));
+      expect(await first(raws[1] as RawClient)).toMatchObject({ type: 'challenge', bits: 6 });
+      raws[1]?.ws.terminate();
+      await expect.poll(() => strict.relay.connections()).toBe(4);
       // The client solves it.
-      (await open()).close();
-      for (const t of firstTwo) t.close();
+      transports.push(await open());
     } finally {
+      for (const raw of raws) raw.ws.terminate();
+      for (const t of transports) t.close();
       await strict.close();
     }
   });
 
   it('ends a connection whose client goes away while the git host is not reading (R3)', async () => {
-    // A "git host" that accepts and never reads, so the relay pauses the client's WebSocket.
+    // A "git host" that answers the ClientHello and then never reads, so the relay pauses the client's WebSocket.
     const sockets: ReturnType<typeof connectTcp>[] = [];
     const stuck = createTcpServer((socket) => {
-      socket.pause();
       sockets.push(socket);
+      socket.once('data', () => {
+        socket.pause();
+        socket.write(serverHello(false));
+      });
     });
     await new Promise<void>((resolve) => stuck.listen(0, '127.0.0.1', resolve));
     const stuckPort = (stuck.address() as { port: number }).port;
@@ -499,7 +514,10 @@ describe('relay and TLS client against a local git server', () => {
     try {
       const { ws, opened } = rawClient(strict.url, stuckPort);
       await opened;
+      const answered = new Promise<void>((resolve) => ws.on('message', (_data: Buffer, isBinary: boolean) => isBinary && resolve()));
       ws.send(clientHello({ names: ['git.test'] }));
+      // Like a TLS client, it waits for the server's answer before it sends more.
+      await answered;
       const chunk = new Uint8Array(200 * 1024);
       // Fill the host's socket and the kernel's buffers until the relay stops reading from the client.
       for (let i = 0; i < 400 && ws.bufferedAmount < 8 * 1024 * 1024; i++) {
@@ -510,7 +528,8 @@ describe('relay and TLS client against a local git server', () => {
       expect(ws.bufferedAmount).toBeGreaterThanOrEqual(8 * 1024 * 1024);
       expect(strict.relay.connections()).toBe(1);
       ws.terminate();
-      await expect.poll(() => strict.relay.connections(), { timeout: 3_000 }).toBe(0);
+      // Noticed by the second ping after the client left (one a second); generous for a busy machine.
+      await expect.poll(() => strict.relay.connections(), { timeout: 10_000 }).toBe(0);
     } finally {
       await strict.close();
       for (const s of sockets) s.destroy();
@@ -525,6 +544,21 @@ describe('relay and TLS client against a local git server', () => {
     expect(isGitEditError(error, 'NETWORK')).toBe(true);
     expect((error as { details: { reason: string } }).details.reason).toBe('timeout');
     expect(closed).toBe(true);
+  });
+
+  it('gives up a relay that accepts the WebSocket and never answers the open', async () => {
+    const mute = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    try {
+      await new Promise<void>((resolve) => mute.once('listening', () => resolve()));
+      const port = (mute.address() as { port: number }).port;
+      const error = await connectTls({ host: 'valid.test', relayUrl: `ws://127.0.0.1:${port}`, webSocket: wsFactory, handshakeTimeoutMs: 200 }).catch(
+        (e: unknown) => e,
+      );
+      expect((error as { details: { reason: string } }).details.reason).toBe('timeout');
+    } finally {
+      for (const client of mute.clients) client.terminate();
+      await new Promise<void>((resolve) => mute.close(() => resolve()));
+    }
   });
 
   it('cancels a pending read when the connection is closed here, and allows one read at a time', async () => {

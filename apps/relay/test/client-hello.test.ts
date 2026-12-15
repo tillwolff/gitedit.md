@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { checkClientHello, MAX_FIRST_RECORD } from '../src/client-hello';
-import { clientHello, type ClientHelloParts } from './helpers';
+import { checkClientHello, HandshakeGate, MAX_FIRST_RECORD } from '../src/client-hello';
+import { clientHello, serverHello, type ClientHelloParts } from './helpers';
 
 /** The relay's check of the client's first TLS record (F58 review, R1: no proxying to other sites behind a front end). */
 describe('checkClientHello', () => {
@@ -56,5 +56,50 @@ describe('checkClientHello', () => {
       const result = checkClientHello(garbled, 'gitlab.com');
       expect(['ok', 'refused', 'incomplete']).toContain(result.kind);
     }
+  });
+});
+
+/** Every ClientHello in the clear is checked, also the second one after a HelloRetryRequest (F58 review). */
+describe('HandshakeGate', () => {
+  const ccs = Uint8Array.from([0x14, 3, 3, 0, 1, 1]);
+  const bytes = (out: Uint8Array[] | 'refused') => (out === 'refused' ? 'refused' : out.reduce((n, b) => n + b.length, 0));
+
+  it('forwards the first ClientHello, holds what follows until the server answers, then only forwards', () => {
+    const gate = new HandshakeGate('gitlab.com');
+    const hello = clientHello({ names: ['gitlab.com'] });
+    expect(bytes(gate.fromClient(hello.subarray(0, 10)))).toBe(0);
+    expect(bytes(gate.fromClient(Uint8Array.from([...hello.subarray(10), 0x17, 3, 3])))).toBe(hello.length);
+    // Held: three bytes sent before the server answered.
+    expect(bytes(gate.fromServer(serverHello(false).subarray(0, 20)))).toBe(0);
+    expect(bytes(gate.fromServer(serverHello(false).subarray(20)))).toBe(3);
+    expect(gate.open).toBe(true);
+    expect(bytes(gate.fromClient(new Uint8Array(100)))).toBe(100);
+  });
+
+  it('checks the second ClientHello after a HelloRetryRequest, after an optional change_cipher_spec', () => {
+    const ok = new HandshakeGate('gitlab.com');
+    ok.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(bytes(ok.fromServer(serverHello(true)))).toBe(0);
+    const second = clientHello({ names: ['gitlab.com'] });
+    expect(bytes(ok.fromClient(Uint8Array.from([...ccs, ...second])))).toBe(ccs.length + second.length);
+    expect(ok.open).toBe(true);
+
+    const other = new HandshakeGate('gitlab.com');
+    other.fromClient(clientHello({ names: ['gitlab.com'] }));
+    other.fromServer(serverHello(true));
+    expect(other.fromClient(Uint8Array.from([...ccs, ...clientHello({ names: ['example.com'] })]))).toBe('refused');
+  });
+
+  it('refuses a second ClientHello sent ahead, before the HelloRetryRequest arrived', () => {
+    const gate = new HandshakeGate('gitlab.com');
+    const first = clientHello({ names: ['gitlab.com'] });
+    expect(bytes(gate.fromClient(Uint8Array.from([...first, ...clientHello({ names: ['example.com'] })])))).toBe(first.length);
+    expect(gate.fromServer(serverHello(true))).toBe('refused');
+  });
+
+  it('refuses more held bytes than one record and some slack', () => {
+    const gate = new HandshakeGate('gitlab.com');
+    gate.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(gate.fromClient(new Uint8Array(MAX_FIRST_RECORD + 2048))).toBe('refused');
   });
 });

@@ -280,3 +280,13 @@ export function clientHello(parts: ClientHelloParts): Uint8Array {
   const handshake = [1, (body.length >> 16) & 255, (body.length >> 8) & 255, body.length & 255, ...body];
   return Uint8Array.from([0x16, 3, 1, ...u16(handshake.length), ...handshake]);
 }
+
+/** SHA-256 of "HelloRetryRequest", the random of a TLS 1.3 HelloRetryRequest. */
+const HRR_RANDOM = 'cf21ad74e59a6111be1d8c021e65b891c2a211167abb8c5e079e09e2c8a8339c'.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? [];
+
+/** A server's first TLS record: a ServerHello, or a HelloRetryRequest with `retry` (only its framing matters). */
+export function serverHello(retry: boolean): Uint8Array {
+  const body = [3, 3, ...(retry ? HRR_RANDOM : Array.from({ length: 32 }, () => 7)), 0, 0x13, 0x01, 0, 0, 0];
+  const handshake = [2, 0, 0, body.length, ...body];
+  return Uint8Array.from([0x16, 3, 3, 0, handshake.length, ...handshake]);
+}

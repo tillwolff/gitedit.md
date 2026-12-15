@@ -71,12 +71,21 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
       if (options.relayUrl === undefined) throw new GitEditError('CONFIG_INVALID', 'No relay is configured.');
       return connectRelay({ relayUrl: options.relayUrl, host, port: p, client: build, webSocket: options.webSocket, signal });
     });
+  // One deadline for the relay's answer (also a proof of work) and the TLS handshake (F58 review).
+  const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const timeoutError = (): GitEditError =>
+    new GitEditError('NETWORK', `${options.host} did not answer in time.`, { retryable: true, details: { reason: 'timeout', host: options.host } });
+  const deadline = new AbortController();
+  let onTimeout = (): void => deadline.abort();
+  const timer = setTimeout(() => onTimeout(), timeoutMs);
+  const openSignal = options.signal === undefined ? deadline.signal : AbortSignal.any([options.signal, deadline.signal]);
   let transport: ByteTransport;
   try {
-    transport = await open(options.host, port, tlsBuildId(), options.signal);
+    transport = await open(options.host, port, tlsBuildId(), openSignal);
   } catch (error) {
+    clearTimeout(timer);
     client.free();
-    throw error;
+    throw deadline.signal.aborted && options.signal?.aborted !== true ? timeoutError() : error;
   }
 
   const queue: Uint8Array[] = [];
@@ -158,11 +167,7 @@ export async function connectTls(options: TlsConnectOptions): Promise<TlsStream>
   const handshakeDone = new Promise<void>((resolve, reject) => {
     handshake = { resolve, reject };
   });
-  const timeoutMs = options.handshakeTimeoutMs ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
-  const timer = setTimeout(
-    () => fail(new GitEditError('NETWORK', `${options.host} did not answer in time.`, { retryable: true, details: { reason: 'timeout', host: options.host } })),
-    timeoutMs,
-  );
+  onTimeout = () => fail(timeoutError());
   pump(); // ClientHello
   try {
     await handshakeDone;

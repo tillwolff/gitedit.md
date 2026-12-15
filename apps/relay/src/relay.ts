@@ -16,7 +16,7 @@ import {
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 
 import { clientKey, isPrivateHostAddress, isPublicAddress, subnetKey } from './addresses';
-import { checkClientHello } from './client-hello';
+import { HandshakeGate } from './client-hello';
 import { RateLimiter } from './rate-limit';
 
 /**
@@ -93,8 +93,8 @@ export interface RelayOptions {
    * default 16, about 1 s in a browser; 0: off), so a flood of connections costs its sender while others still get in.
    */
   readonly busyProofOfWorkBits?: number;
-  /** Resolver (tests). */
-  readonly lookup?: (host: string) => Promise<readonly string[]>;
+  /** Resolver (tests); `isPrivate` when the host is one of {@link privateHosts}. */
+  readonly lookup?: (host: string, isPrivate: boolean) => Promise<readonly string[]>;
   readonly now?: () => number;
 }
 
@@ -138,18 +138,23 @@ export interface Relay {
   close(graceMs?: number): Promise<void>;
 }
 
-async function systemLookup(host: string): Promise<readonly string[]> {
-  // The trailing dot makes the name absolute: the resolver's search domains never apply (F58 review, R9).
-  const found = await dns.lookup(`${host}.`, { all: true, verbatim: true });
+/**
+ * Resolves `host`. A public host is looked up as an absolute name (`github.com.`), so the resolver's search domains
+ * never apply (F58 review, R9). A private host is looked up as written, because an absolute name skips the hosts file
+ * (`/etc/hosts`, Docker's `--add-host`, Kubernetes' `hostAliases`), where a company's git server is often named.
+ */
+async function systemLookup(host: string, isPrivate: boolean): Promise<readonly string[]> {
+  const found = await dns.lookup(isPrivate ? host : `${host}.`, { all: true, verbatim: true });
   return found.map((a) => a.address);
 }
 
 /**
- * How long a client may take for a proof of work of `bits`: 10 s plus four times the average solving time in a browser
- * (about 50,000 hashes a second), so an unsolved challenge cannot hold a slot for long (F58 review, R5).
+ * How long a client may take for a proof of work of `bits`: 10 s plus eight times the average solving time in a
+ * browser (about 50,000 hashes a second; a slow phone manages less), so an unsolved challenge cannot hold a slot for
+ * long (F58 review, R5).
  */
 export function proofTimeoutMs(bits: number): number {
-  return 10_000 + Math.ceil((4 * 1000 * 2 ** bits) / 50_000);
+  return 10_000 + Math.ceil((8 * 1000 * 2 ** bits) / 50_000);
 }
 
 /**
@@ -320,7 +325,7 @@ export function createRelay(options: RelayOptions): Relay {
   /** The proof of work a new connection must bring now: the configured one, or more while the relay is busy. */
   function proofBitsNow(): number {
     // `live` includes the connection asking.
-    const busy = busyProofBits > 0 && live.size - 1 >= Math.ceil(maxConnections / 2);
+    const busy = busyProofBits > 0 && live.size - 1 > maxConnections / 2;
     return busy ? Math.max(proofBits, busyProofBits) : proofBits;
   }
 
@@ -335,13 +340,8 @@ export function createRelay(options: RelayOptions): Relay {
     let challenge: string | undefined;
     let challengeBits = 0;
     let challengedAt = 0;
-    /** The allow-listed host this connection opened, normalized; its ClientHello must name it. */
-    let target = '';
-    /**
-     * The client's first bytes, held back until its first TLS record is complete and checked (`client-hello.ts`);
-     * `undefined` once forwarded. At most one record (16 KiB and its header).
-     */
-    let firstRecord: Buffer | undefined = Buffer.alloc(0);
+    /** Checks every ClientHello the client sends in the clear (`client-hello.ts`); set once the host is known. */
+    let gate: HandshakeGate | undefined;
     /** Whether the client's WebSocket is paused until the git host's socket drains. */
     let paused = false;
 
@@ -436,26 +436,21 @@ export function createRelay(options: RelayOptions): Relay {
         resumeIfReady();
         return;
       }
-      if (state !== 'open' || tcp === undefined) return finish('bad-request');
-      if (firstRecord === undefined) return forward(chunk);
-      // The first TLS record is held back until it is complete; it must be a ClientHello for the host opened.
-      firstRecord = firstRecord.length === 0 ? chunk : Buffer.concat([firstRecord, chunk]);
-      const check = checkClientHello(firstRecord, target);
-      if (check.kind === 'incomplete') return;
-      if (check.kind === 'refused') return finish('host-not-allowed');
-      const first = firstRecord;
-      firstRecord = undefined;
-      forward(first);
+      if (state !== 'open' || tcp === undefined || gate === undefined) return finish('bad-request');
+      if (gate.open) return forward(chunk);
+      const out = gate.fromClient(chunk);
+      if (out === 'refused') return finish('host-not-allowed');
+      for (const bytes of out) forward(toBuffer(bytes));
     });
 
     async function open(rawHost: string, port: number, client: string): Promise<void> {
       const host = normalizeHost(rawHost);
       if (host === undefined || !allowedHosts.has(host) || !allowedPorts.has(port)) return finish('host-not-allowed');
-      target = host;
+      gate = new HandshakeGate(host);
       if ((options.deniedClients ?? []).some((prefix) => client.startsWith(prefix))) return finish('client-outdated');
       let addresses: readonly string[];
       try {
-        addresses = await lookup(host);
+        addresses = await lookup(host, privateHosts.has(host));
       } catch {
         return finish('connect-failed');
       }
@@ -483,6 +478,12 @@ export function createRelay(options: RelayOptions): Relay {
       socket.setNoDelay(true);
       socket.on('data', (chunk: Buffer) => {
         if (!count(chunk.length)) return;
+        if (gate !== undefined && !gate.open) {
+          // The server's first answer decides whether a second ClientHello may follow; held client bytes go out now.
+          const released = gate.fromServer(chunk);
+          if (released === 'refused') return finish('host-not-allowed');
+          for (const bytes of released) forward(toBuffer(bytes));
+        }
         unacked += chunk.length;
         // A client can ack without reading; the send callback runs once the bytes left the WebSocket's buffer.
         ws.send(chunk, { binary: true }, () => resumeIfReady());
@@ -561,6 +562,10 @@ function tryConnect(address: string, port: number): Promise<Socket | undefined> 
       resolve(undefined);
     });
   });
+}
+
+function toBuffer(bytes: Uint8Array): Buffer {
+  return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
 }
 
 function rawToBuffer(data: RawData): Buffer {

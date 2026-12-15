@@ -140,7 +140,11 @@ in the relay and the TLS client (F58):
 
 - The relay forwarded any ClientHello, so a client could open an allowed host and ask the same front end (a CDN that
   serves many sites) for another site. The client's first TLS record must now be a ClientHello naming exactly the
-  opened host, with no encrypted ClientHello (`apps/relay/src/client-hello.ts`).
+  opened host, with no encrypted ClientHello; after a HelloRetryRequest the second ClientHello is checked the same way,
+  and nothing the client sends ahead of the server's answer gets through unchecked (`apps/relay/src/client-hello.ts`).
+  What the relay cannot see is the HTTP `Host` header inside the encrypted stream: a front end that serves another site
+  inside a TLS session for an allowed host (domain fronting) stays possible as far as the relay goes; the large front
+  ends refuse it. A question for the outside review.
 - About 84 IPv4 addresses could fill all connection slots. Now: 12 open connections per address (was 24), a second
   level per IPv4 /24 (IPv6 /48 already had one), and a 16-bit proof of work for every new connection while more than
   half of the slots are in use. An unsolved challenge holds its slot for at most 10 s plus four times its average
@@ -154,9 +158,11 @@ in the relay and the TLS client (F58):
 - A request body over 1 MiB (a push of a larger pack) was one WebSocket message over the relay's limit. The client
   now sends at most 64 KiB per frame and encrypts in 16 KiB slices; the relay's limit is 256 KiB.
 - Smaller items: drain listeners added once per pause, text frames counted towards the byte cap, acks above the
-  bytes in flight refused, names resolved as absolute (`host.`), a 30 s TLS handshake timeout, one read at a time and
+  bytes in flight refused, public names resolved as absolute (`host.`; private hosts as written, so the hosts file
+  still applies), a 30 s timeout for the relay's answer and the TLS handshake together, one read at a time and
   reads after a local close cancelled, interim 1xx answers skipped, header values with control characters refused,
-  error bodies read and their connections closed, invalid redirects and URLs reported without echoing them.
+  error bodies read (a cut-off one keeps its status) and their connections closed, invalid redirects and URLs reported
+  without echoing them.
 
 The other part-1 findings (service worker, storage in the browser, sign-in tokens) are listed here as their fixes
 merge. **Part 2** (areas 3, 7 and 8, and a pass over what changed since part 1) runs once F55, F56b, F57 and the demo

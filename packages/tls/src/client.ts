@@ -195,15 +195,23 @@ async function drain(body: AsyncIterable<Uint8Array>): Promise<void> {
   }
 }
 
-/** The first `limit` bytes of `body`; stops reading there (which closes a {@link sendRequest} body's connection). */
+/**
+ * The first `limit` bytes of `body`, or what arrived before it failed; stops reading there (which closes a
+ * {@link sendRequest} body's connection).
+ */
 async function readUpTo(body: AsyncIterable<Uint8Array>, limit: number): Promise<Uint8Array> {
   const parts: Uint8Array[] = [];
   let length = 0;
-  for await (const part of body) {
-    const take = part.subarray(0, limit - length);
-    parts.push(take);
-    length += take.length;
-    if (length >= limit) break;
+  try {
+    for await (const part of body) {
+      const take = part.subarray(0, limit - length);
+      parts.push(take);
+      length += take.length;
+      if (length >= limit) break;
+    }
+  } catch {
+    // A body cut off is still an answer with a status (a 401 must still ask for a sign-in): keep what arrived. The
+    // loop's exit closed the connection.
   }
   return readAll(parts);
 }
