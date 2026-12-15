@@ -1316,7 +1316,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   async function withRepository<T>(absPath: string, fn: (entry: RepoEntry) => Promise<T>): Promise<T> {
     const name = repoNameOf(absPath);
     if (name === null) throw new GitEditError('INVALID_PATH', 'The web app keeps repositories in its own folder.', { details: { path: absPath } });
-    const entry = await openEntry(name);
+    let entry = await openEntry(name);
+    // Another call may have let it go in the tick before this one counts itself: open it again.
+    for (let tries = 0; repos.get(entry.id) !== entry && tries < 3; tries++) entry = await openEntry(name);
+    if (repos.get(entry.id) !== entry) throw new GitEditError('IO_ERROR', 'The repository closed while it opened. Try again.', { retryable: true });
     entry.uses = (entry.uses ?? 0) + 1;
     try {
       return await fn(entry);

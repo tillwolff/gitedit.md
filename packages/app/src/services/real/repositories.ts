@@ -339,7 +339,7 @@ export function createRepositoryModule(ctx: RealContext): RepositoryModule {
           async removeFromBrowser(id: string) {
             const absPath = await webRepositoryPath(id);
             // The repository this window showed last (left with Back, not closed), or one it holds without showing it
-            // (Setup left with Back, an open that failed): closed first, its writes flushed.
+            // (Setup left with Back): closed first, its writes flushed.
             if (current.get()?.id === id || [...hostRepos.values()].some((h) => h.repoId === id)) await service.close();
             await gitHostOf(ctx).repoRemove!(absPath);
             await forget(id);
