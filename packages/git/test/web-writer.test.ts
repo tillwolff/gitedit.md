@@ -304,6 +304,13 @@ describe('push', () => {
     await expect(s.writer.createBranch('docs/fix')).rejects.toMatchObject({ code: 'BRANCH_EXISTS' });
     await expect(s.writer.createBranch('docs')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('bad name')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // A name that would end its config section early (F58 security review, S5).
+    await expect(s.writer.createBranch('x"]\n[core]')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    await expect(s.writer.createBranch('say"hi')).rejects.toMatchObject({ code: 'INVALID_REF' });
+    // One made elsewhere (or before) can still be deleted.
+    git(s.dir, ['branch', 'say"hi']);
+    await s.writer.deleteBranch('say"hi');
+    expect(git(s.dir, ['branch', '--list', 'say*'])).toBe('');
     await s.writer.checkout('docs/fix', { localChanges: 'carry' });
     writeFiles(s.dir, { 'docs/guides/setup.md': 'on a branch\n' });
     await s.writer.stage(['docs/guides/setup.md' as RelPath]);
@@ -348,7 +355,7 @@ describe('unpushed', () => {
     expect(gitCount(s.dir)).toBe(0);
   });
 
-  it('is 0 behind the remote, and when nothing was fetched to compare with', async () => {
+  it('is 0 behind the remote, and counts the whole history when no remote branch is known (F58 security review, S2)', async () => {
     const s = await setup();
     const o = s.other();
     writeFiles(o, { 'docs/guides/setup.md': 'theirs\n' });
@@ -364,9 +371,10 @@ describe('unpushed', () => {
     expect(await s.writer.unpushed()).toBe(0);
     git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/gone']);
     expect(await s.writer.unpushed()).toBe(1);
-    // No remote-tracking branch at all: nothing to compare with, so nothing is counted (rather than all history).
+    // No remote-tracking branch at all: as far as this repository knows, no remote has any of it (as git counts).
     git(s.dir, ['update-ref', '-d', 'refs/remotes/origin/main']);
-    expect(await s.writer.unpushed()).toBe(0);
+    expect(await s.writer.unpushed()).toBe(Number(git(s.dir, ['rev-list', '--count', 'HEAD'])));
+    expect(gitCount(s.dir)).toBe(Number(git(s.dir, ['rev-list', '--count', 'HEAD'])));
   });
 });
 

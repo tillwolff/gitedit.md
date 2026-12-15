@@ -22,6 +22,7 @@
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
+import { isConfigSafeBranchName } from '../cli/refname';
 import type { IsoGitFs } from './fs';
 import { writeIndexFile, type IndexEntryToWrite } from './index-file';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
@@ -236,6 +237,9 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     branch = o.branch ?? (fetched.defaultBranch ?? 'refs/heads/main').replace(/^refs\/heads\//, '');
   }
   throwIfAborted(o.signal);
+  // The server names the branch: it goes into the config and the refs only when it is a valid name (S5).
+  if (!isConfigSafeBranchName(branch))
+    throw new GitEditError('INVALID_REF', 'The repository’s main branch has a name the browser cannot use.', { details: { name: branch } });
   await writeConfig(o, branch, mode === 'filter');
   await writeRefs(o, branch, head);
 

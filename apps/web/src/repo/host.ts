@@ -1,5 +1,15 @@
 import picomatch from 'picomatch';
-import { GitEditError, notImplemented, type AppDataStore, type FileKind, type FileSystem, type RelPath, type RepoId, type WatchEvent } from '@gitedit/platform';
+import {
+  GitEditError,
+  isRelPath,
+  notImplemented,
+  type AppDataStore,
+  type FileKind,
+  type FileSystem,
+  type RelPath,
+  type RepoId,
+  type WatchEvent,
+} from '@gitedit/platform';
 import {
   createOpfsFileSystem,
   checkOpfsKeepsFiles,
@@ -257,20 +267,69 @@ function ignoreMatcher(globs: readonly string[] | undefined): (path: string, kin
   return (p, kind) => p === '.git' || hasGitSegment(p) || isMatch(p) || (kind === 'dir' && isMatch(`${p}/`));
 }
 
-/** Methods whose second argument (and, for `fsRename`, third) are working-tree paths or lists of them. */
-const PATH_METHODS = new Set([
-  'fsStat',
-  'fsStatMany',
-  'fsReadFile',
-  'fsReadMany',
-  'fsWriteFile',
-  'fsReadDir',
-  'fsWalk',
-  'fsMkdir',
-  'fsRename',
-  'fsRemove',
-  'fsTrueCase',
-]);
+/** Each argument, or option, of a method that names repository paths (the desktop host's schema, `validate.ts`). */
+type PathArgs = (args: readonly unknown[]) => readonly unknown[];
+const one =
+  (i: number): PathArgs =>
+  (args) => [args[i]];
+const many =
+  (i: number): PathArgs =>
+  (args) =>
+    Array.isArray(args[i]) ? (args[i] as unknown[]) : [args[i]];
+const option =
+  (i: number, key: string, list = false): PathArgs =>
+  (args) => {
+    const o = args[i];
+    if (o === undefined) return [];
+    if (!isObject(o)) return [o];
+    const v = (o as Record<string, unknown>)[key];
+    if (v === undefined) return [];
+    return list ? (Array.isArray(v) ? v : [v]) : [v];
+  };
+const moves: PathArgs = (args) =>
+  Array.isArray(args[1])
+    ? (args[1] as unknown[]).flatMap((m) => (isObject(m) ? [(m as { from?: unknown }).from, (m as { to?: unknown }).to] : [m]))
+    : [args[1]];
+const PATH_ARGS: Readonly<Record<string, readonly PathArgs[]>> = {
+  fsStat: [one(1)],
+  fsStatMany: [many(1)],
+  fsReadFile: [one(1)],
+  fsReadMany: [many(1)],
+  fsWriteFile: [one(1)],
+  fsReadDir: [one(1)],
+  fsWalk: [one(1)],
+  fsMkdir: [one(1)],
+  fsRename: [one(1), one(2)],
+  fsRemove: [one(1)],
+  fsTrueCase: [one(1)],
+  // Git calls too (F58 security review, S3): `gitMove('.git/config', …)` must not reach the git folder.
+  gitStatus: [option(1, 'pathspec', true)],
+  gitStage: [many(1)],
+  gitUnstage: [many(1)],
+  gitDiscard: [many(1)],
+  gitMove: [one(1), one(2)],
+  gitRecordMoves: [moves],
+  gitIndexEntries: [option(1, 'prefix')],
+  gitReadBlob: [one(2)],
+  gitDiffTrees: [option(3, 'pathspec', true)],
+  gitLog: [option(1, 'paths', true)],
+  gitCommit: [option(2, 'only', true)],
+  gitConflictMarkerSizes: [many(1)],
+  gitResolve3: [one(1)],
+  gitListTree: [option(2, 'prefix')],
+  gitRestore: [many(1)],
+  gitBlame: [one(2)],
+  draftGet: [one(1)],
+  draftDelete: [one(1)],
+  draftPut: [option(0, 'path')],
+};
+/**
+ * Methods that only read at a revision: a path there may be one a commit has in NFD (written on a Mac), which the
+ * history shows as it is. Every other path is a canonical (NFC) RelPath.
+ */
+const READS_AT_REVISION: ReadonlySet<string> = new Set(['gitReadBlob', 'gitLog', 'gitDiffTrees', 'gitListTree']);
+/** The git config keys the app may read: config can hold secrets (credentials in a URL), and the app needs only these. */
+const READABLE_CONFIG_KEYS: ReadonlySet<string> = new Set(['merge.conflictStyle']);
 
 const isObject = (v: unknown) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isStringList = (v: unknown) => v === undefined || (Array.isArray(v) && v.length <= 1000 && v.every((g) => typeof g === 'string' && g.length <= 1000));
@@ -289,11 +348,15 @@ function validate(method: string, args: unknown[]): void {
     )
       throw new GitEditError('INVALID_ARGUMENT', 'fsWalk: the options are missing or malformed.');
   }
-  if (!PATH_METHODS.has(method)) return;
-  if (typeof args[0] !== 'string') throw new GitEditError('INVALID_ARGUMENT', `${method}: the repository id is missing.`);
-  const paths = method === 'fsRename' ? [args[1], args[2]] : Array.isArray(args[1]) ? args[1] : [args[1]];
-  for (const p of paths) {
-    if (typeof p !== 'string') throw new GitEditError('INVALID_PATH', `${method}: "${String(p)}" is not a repository-relative path.`);
+  if (method === 'gitConfig' && !READABLE_CONFIG_KEYS.has(args[1] as string))
+    throw new GitEditError('INVALID_ARGUMENT', `gitConfig: "${String(args[1])}" is not a setting the app reads.`);
+  const pathArgs = PATH_ARGS[method];
+  if (!pathArgs) return;
+  if (method !== 'draftPut' && typeof args[0] !== 'string') throw new GitEditError('INVALID_ARGUMENT', `${method}: the repository id is missing.`);
+  const nfdAllowed = READS_AT_REVISION.has(method);
+  for (const p of pathArgs.flatMap((f) => f(args))) {
+    if (typeof p !== 'string' || !isRelPath(nfdAllowed ? p.normalize('NFC') : p))
+      throw new GitEditError('INVALID_PATH', `${method}: "${String(p)}" is not a repository-relative path.`);
     requireWorkingTreePath(p, method);
   }
 }
@@ -466,6 +529,16 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     if (!marks) return;
     if (on) await marks.getFileHandle(name, { create: true });
     else await marks.removeEntry(name).catch(() => {});
+  }
+
+  /** Removes the folder `name` of `repos/`; whether it is gone (it was not there, or the removal worked). */
+  async function removeRepoFolder(repos: OpfsDirectoryHandle, name: string): Promise<boolean> {
+    try {
+      await repos.removeEntry(name, { recursive: true });
+      return true;
+    } catch (e) {
+      return (e as { name?: unknown } | null)?.name === 'NotFoundError';
+    }
   }
 
   async function isIncomplete(name: string): Promise<boolean> {
@@ -1170,7 +1243,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       signal?.addEventListener('abort', onAbort, { once: true });
       if (signal?.aborted) ac.abort();
       // A clone that did not finish (the tab closed during the download): start over.
-      if (await isIncomplete(name)) await repos.removeEntry(name, { recursive: true }).catch(() => {});
+      if ((await isIncomplete(name)) && !(await removeRepoFolder(repos, name)))
+        throw new GitEditError('IO_ERROR', 'The repository could not be downloaded: an earlier, unfinished download could not be removed.', {
+          retryable: true,
+          details: { path: repoRootPath(name) },
+        });
       let existing: OpfsDirectoryHandle | null = null;
       try {
         existing = await repos.getDirectoryHandle(name);
@@ -1207,10 +1284,9 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       return locationOf(repoRootPath(name));
     } catch (err) {
       // Nothing is kept of a clone that did not finish (the WebOpenRepo board: "Closing it stops the download; nothing is kept").
-      if (started) {
-        await repos.removeEntry(name, { recursive: true }).catch(() => {});
-        await markIncomplete(name, false);
-      }
+      // The mark stays when the folder could not go (F58 security review, S4): the half clone is never opened as a
+      // repository, and the next clone into it removes it first.
+      if (started && (await removeRepoFolder(repos, name))) await markIncomplete(name, false).catch(() => {});
       throw err;
     } finally {
       tasks.delete(taskId);

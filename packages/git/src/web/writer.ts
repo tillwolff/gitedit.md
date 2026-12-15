@@ -23,7 +23,7 @@
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
-import { branchNameProblem } from '../cli/refname';
+import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
 import { GITEDIT_STASH_TAG } from '../cli/parsers';
 import { randomTag } from '../cli/util';
 import type {
@@ -686,6 +686,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5).
+    if (!isConfigSafeBranchName(name))
+      throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. A branch name cannot contain '"'.`, { details: { name } });
     return `refs/heads/${name}`;
   }
 
@@ -695,7 +698,18 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     return branches.find((b) => b !== name && (b.startsWith(`${name}/`) || name.startsWith(`${b}/`))) ?? null;
   }
 
+  /**
+   * Names written into the config (`[branch "<name>"]`): never one that could end the section early (S5). Checked
+   * before anything changes (the switch, the push), and again when written.
+   */
+  function requireUpstreamNames(branch: string, remote: string, remoteBranch: string): void {
+    for (const name of [branch, remoteBranch])
+      if (!isConfigSafeBranchName(name)) throw new GitEditError('INVALID_REF', `"${name}" cannot be used as a branch name here.`, { details: { name } });
+    if (!/^[\w.-]+$/.test(remote)) throw new GitEditError('INVALID_REF', `"${remote}" cannot be used as a remote name here.`, { details: { remote } });
+  }
+
   async function setUpstream(branch: string, remote: string, remoteBranch: string): Promise<void> {
+    requireUpstreamNames(branch, remote, remoteBranch);
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.remote`, value: remote });
     await iso.setConfig({ fs, dir: DIR, gitdir: GITDIR, path: `branch.${branch}.merge`, value: `refs/heads/${remoteBranch}` });
   }
@@ -1284,7 +1298,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
     deleteBranch: (name, d = {}) =>
       write(async () => {
-        const ref = await branchFor(name);
+        // Any valid name, also one made before `"` was refused (branchFor), so that it can still go.
+        const problem = branchNameProblem(name);
+        if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
+        const ref = `refs/heads/${name}`;
         const h = await head();
         if (h.branch === name)
           throw new GitEditError('INVALID_ARGUMENT', 'You cannot delete the branch you are on. Switch to another branch first.', { details: { name } });
@@ -1343,6 +1360,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
           if (existing) oid = existing;
           else {
             await branchFor(branch);
+            requireUpstreamNames(branch, remote, branch);
             // Checked before any file changes: the branch could not be written after the switch.
             const clash = await refClash(branch);
             if (clash)
@@ -1504,6 +1522,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         // A branch goes to the branch of its own name (`push.default=simple`), and then tracks it.
         const sameName = up !== null && up.remote === remote && up.branch === branch;
         const wantUpstream = po.setUpstream === true || (up !== null && !sameName);
+        // Before the push: a push the remote took must not then fail on its upstream.
+        if (wantUpstream) requireUpstreamNames(branch, remote, branch);
         const dest = `refs/heads/${branch}`;
         const trackingRef = `refs/remotes/${remote}/${branch}`;
         const tracking = await refOid(store, trackingRef);
@@ -1535,8 +1555,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (!h.oid) return 0;
         const tips: string[] = [];
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
-        // Nothing fetched to compare with (no remote): not counted, rather than the whole history.
-        if (tips.length === 0) return 0;
+        // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here (S2).
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
       }),
 

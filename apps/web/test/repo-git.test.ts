@@ -233,6 +233,40 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     expect(marks).toEqual([]);
   });
 
+  it('checks out a page named in NFC, and leaves out its twin named in NFD (F58 security review, S6)', async () => {
+    server.addRepo('acme/names.git', [{ 'docs/caf\u00e9.md': 'NFC\n', 'docs/cafe\u0301.md': 'NFD\n', 'docs/only-nfd-\u0065\u0301.md': 'alone\n' }]);
+    const { remote } = await tab();
+    await remote.cloneRepository('a', server.url('acme/names.git'), '/repos/names');
+    const { repoId } = await remote.openRepository('/repos/names');
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/caf\u00e9.md')))).toBe('NFC\n');
+    expect((await remote.fsReadDir(repoId, rel('docs'))).map((e) => e.name)).toEqual(['caf\u00e9.md']);
+    expect(await (remote as unknown as AppGitHostApi).gitStatus(repoId)).toEqual([]);
+  });
+
+  it('keeps the unfinished mark of a failed clone whose folder could not be removed (F58 security review, S4)', async () => {
+    server.addRepo('acme/platform.git', PAGES);
+    const root = new MemDir();
+    const { remote } = await tab({ root });
+    const repos = await root.getDirectoryHandle('repos', { create: true });
+    const removeEntry = repos.removeEntry.bind(repos);
+    let failRemovals = 1;
+    repos.removeEntry = async (name, o) => {
+      if (failRemovals-- > 0) throw new DOMException('busy', 'NoModificationAllowedError');
+      return removeEntry(name, o);
+    };
+    server.failWith = 404;
+    await expect(remote.cloneRepository('a', server.url('acme/none.git'), '/repos/q')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    server.failWith = null;
+    // The half clone is still there, but it is no repository, and the next clone starts over.
+    await repos.getDirectoryHandle('q');
+    expect(await remote.inspectFolder('/repos/q')).toMatchObject({ exists: false, repository: null });
+    // A removal that fails again: the clone says so, rather than "already in this browser".
+    failRemovals = 1;
+    await expect(remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/q')).rejects.toMatchObject({ code: 'IO_ERROR' });
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/q');
+    expect(await remote.inspectFolder('/repos/q')).toMatchObject({ exists: true, repository: { root: '/repos/q' } });
+  });
+
   it('leaves out a file too large for the browser, keeps the repository clean, and reports it when opened (WebLeftOut)', async () => {
     // 48 KB that hardly compress (SHA-256 digests, the same on every run), with packs capped at 16 KB.
     const big = Array.from({ length: 1100 }, (_, i) => createHash('sha256').update(`huge ${i}`).digest('base64')).join('');

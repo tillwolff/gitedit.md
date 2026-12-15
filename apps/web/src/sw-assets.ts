@@ -36,8 +36,20 @@ export function parseRepoAssetUrl(url: string, origin: string): Omit<RepoAssetRe
   if (!rev || /[\s\0\\]/.test(rev) || rev.startsWith('-') || rev.includes('..')) return null;
   if (parts.some((s) => s === null || s === '' || s === '.' || s === '..' || s.includes('/') || s.includes('\\') || s.includes('\0'))) return null;
   const path = (parts as string[]).join('/').normalize('NFC');
-  if (path.split('/').some((s) => /^\.git\.*$/i.test(s) || /^git~\d+$/i.test(s))) return null;
+  if (path.split('/').some(isGitName)) return null;
   return { repoId, rev, path };
+}
+
+/**
+ * `.git` in every spelling that reaches the git folder on Windows or macOS: `@gitedit/platform`'s `hasGitSegment`,
+ * repeated here so that the service worker imports nothing (the repo worker checks the path again before any read).
+ */
+function isGitName(segment: string): boolean {
+  const name = segment.replace(/[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/g, '').split(':')[0]!;
+  let end = name.length;
+  while (end > 0 && (name[end - 1] === '.' || name[end - 1] === ' ')) end--;
+  const resolved = name.slice(0, end).toLowerCase();
+  return resolved === '.git' || /^\.?git~\d+$/.test(resolved);
 }
 
 const ASSET_MIME: Readonly<Record<string, string>> = {
