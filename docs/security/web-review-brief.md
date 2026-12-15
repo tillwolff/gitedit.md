@@ -164,6 +164,59 @@ in the relay and the TLS client (F58):
   error bodies read (a cut-off one keeps its status) and their connections closed, invalid redirects and URLs reported
   without echoing them.
 
-The other part-1 findings (service worker, storage in the browser, sign-in tokens) are listed here as their fixes
-merge. **Part 2** (areas 3, 7 and 8, and a pass over what changed since part 1) runs once F55, F56b, F57 and the demo
-are merged.
+Fixed in the web app (F58, merged with the combined pull request 145):
+
+- **Storage in the browser (area 1).** Nothing could delete a downloaded repository from the browser, and signing out
+  left private clones behind: each repository now has "Remove from this browser" on the start page (files, history,
+  drafts and the app's data about it; refused while any tab has it open or writes it), which first warns about work
+  that exists only in this browser (commits on any branch no remote has, changed files) and offers a copy. Git calls
+  and drafts that name paths are checked like file calls (no path into `.git`, one `hasGitSegment` with git's own NTFS
+  and HFS+ rules for desktop and web); a failed clone that cannot be removed stays marked unfinished; a branch name
+  from the server that could break `.git/config` never reaches it; tree paths not in NFC stay out of the checkout; file
+  events from other tabs must be working-tree paths; an address too long for a folder name is refused instead of
+  shortened with a hash two repositories could share.
+- **Service worker and repository images (area 4).** URLs with a query are no longer cached (a document could fill the
+  storage with `?1`, `?2`, ...); documents never load images from the app's own origin; "Reload to update" in one tab
+  keeps the caches older tabs still load from.
+- **Sign-in tokens (area 2).** "Stay signed in on this browser" off now ends the sign-in when the browser closes;
+  signing out of the last account deletes the sign-in database with its key; signing out waits for a token renewal in
+  another tab; the GitLab and Codeberg hints name the scope the token check needs. Not changed: password managers and
+  the token field (unverified; the field has `autocomplete="off"`) and links to revoke a token after sign-out (needs a
+  design).
+
+**Part 2 (2026-12-15, on `develop` at 66cd99a): areas 3, 7 and 8, and a pass over what changed since part 1**, four
+reviewers. Nothing critical or high. Fixed (F58):
+
+- **Rendering (area 3).** A link inside a Mermaid diagram (its SVG's `<a href>`) navigated the app's own tab. Links in
+  diagrams are now parked when the SVG is sanitized and open as external links (https and mailto only); exported files
+  keep them as links.
+- **Git in the browser (area 7).**
+  - A merge, pull or stash apply whose conflict is on a file name in another Unicode form (NFD) than the browser's
+    storage uses wrote over its NFC twin, which could hold unsaved work. The web engine now refuses such a write
+    ("Finish it in the desktop app") and its file system refuses non-NFC names.
+  - The fetch for servers without protocol version 2 had no size limit; it now has the pack limit.
+  - A clone takes the server's default branch only when it is a branch with a full object id.
+  - Answers other than packs (capabilities, `ls-refs`, the push advertisement and report) were read whole; they stop
+    at 32 MiB.
+- **Build and deploy (area 8).** `pnpm verify:web` compared the built files and the headers of `/` only. It now also
+  fetches `/`, `/demo`, `/demo/<name>` and an unknown path (each must be the built `index.html`), checks the security
+  headers and `Content-Type` of every answer, and rebuilds and compares the sandbox origin with its headers.
+  `pnpm check:web-reproducible` builds the sandbox twice too.
+- **Since part 1.** Removing a repository did not count set-aside changes (stash entries), which exist only in the
+  browser; the warning names them now. Drafts need no count: nothing writes them since D-36.
+
+Open, as follow-ups (low or hardening; none blocks the beta):
+
+- Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
+  be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
+  limit bounds what is downloaded, not what it expands to).
+- Rendering: the Trusted Types policy for sanitized HTML passes strings through (sanitizing happens before it); all
+  repositories share one sandbox origin and the Office viewer's frames are pooled (frames per repository would
+  separate them); the read-only editor's link `href` (a hardening note, not checked further).
+- Deploy: the Docker base images are pinned by tag, not by digest; the relay image on GHCR has no provenance
+  attestation and its tags can be moved; the reproducibility check builds without the channel's variables and pinned
+  toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
+- Storage: removing a repository does not clear the sandbox origin's storage (what draw.io keeps there is not checked
+  yet); nothing checks that the sandbox origin differs from the app's own.
+- The owner decides whether the beta's deploy token is limited to the beta services (it can reach the production
+  services today).
