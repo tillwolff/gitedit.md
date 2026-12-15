@@ -237,7 +237,9 @@
             Loading the web app is a visit like any other: the server records the same access log as for this website (IP address, time, file requested, status,
             size, referrer and user agent), for the same purpose, on the same legal basis and with the same deletion and transfer safeguards. While a tab is
             open, it asks the server for a new version every hour, and these requests are logged the same way. Once loaded, the app’s files are kept by your
-            browser so that it also starts offline; this cache holds no data of yours.
+            browser so that it also starts offline; this cache holds no data of yours. When a page shows a Mermaid diagram, a draw.io diagram or a Word or
+            PowerPoint file, the web app loads the program that displays it from a separate address of the web app (its sandbox, also at Railway), which logs
+            these requests the same way; the content itself is handed to it inside your browser and never reaches the server.
           </p>
           <h3>The relay</h3>
           <p>
@@ -248,8 +250,8 @@
           <p>
             For each connection, the relay sees your IP address, which git host the app connects to and the version of the app’s encryption code, to make the
             connection and to limit how many connections one address may open (protection against abuse). The relay program writes no log and stores nothing on
-            disk. It keeps only a count of connections per IP address (for IPv6, per address block) in its memory, and drops it about an hour after that
-            address’s last connection has ended. Railway’s network records each connection to the relay in its request log like a visit to this website (IP
+            disk. It keeps only a count of connections per IP address and per address block (IPv4 /24, IPv6 /48) in its memory, and drops it about an hour after
+            that address’s last connection has ended. Railway’s network records each connection to the relay in its request log like a visit to this website (IP
             address, time, the relay’s address, status, user agent, duration and amount of data), but not the git host, which travels inside the encrypted
             connection. These logs are deleted like the website’s. The legal basis is Article 6(1)(f) GDPR: the legitimate interest in providing the web app you
             chose to use and in protecting the relay against abuse.
@@ -265,7 +267,8 @@
           <h3>Images and links in your pages</h3>
           <p>
             Images stored on other websites are handled as in the desktop app (see Images and links in your pages): with “Click to load”, each image waits until
-            you click it. A website an image comes from also learns the web app’s address (not the page you are on). Links are not checked in the web app.
+            you click it. A website an image comes from also learns the web app’s address (not the page you are on). Links are not checked in the web app. When
+            you add a spelling language, the web app downloads its dictionary from jsDelivr, as the desktop app does (see Dictionaries and AI helper programs).
           </p>
           <h3>What the web app keeps in your browser</h3>
           <p>

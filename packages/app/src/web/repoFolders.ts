@@ -64,14 +64,12 @@ export function webRepoHost(absPath: string): string | null {
 
 /**
  * The HTTPS address of the repository a folder made by {@link webRepoFolder} holds (`https://github.com/acme/platform`),
- * or `null` for any other path and for a long address whose folder name was shortened.
+ * or `null` for any other path.
  */
 export function webRepoUrl(absPath: string): string | null {
   const prefix = `${WEB_REPOS_ROOT}/`;
   if (!absPath.startsWith(prefix)) return null;
   const name = absPath.slice(prefix.length).replace(/\/$/, '');
-  // A shortened name (see webRepoFolder: 110 characters, the hash, the last 134) no longer holds the whole address.
-  if (name.length === 254 && /^\+[0-9a-f]{8}\+$/.test(name.slice(110, 120))) return null;
   let parts: string[];
   try {
     parts = name.split(SEPARATOR).map((p) => decodeURIComponent(p));

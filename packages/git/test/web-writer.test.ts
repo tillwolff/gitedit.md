@@ -6,7 +6,7 @@
 import * as nodePath from 'node:path';
 import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import * as iso from 'isomorphic-git';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
 import { createWebRepoReader } from '../src/web/reader';
@@ -15,12 +15,18 @@ import { webStatus } from '../src/web/status';
 import { appendSignoff, cleanupMessage, createWebRepoWriter, lineStat, type WebRepoWriter } from '../src/web/writer';
 import { mergeText } from '../src/web/merge';
 import { createHttpBackend, type HttpBackend } from './helpers/http-backend';
-import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, openRepo, tempDir, writeFiles } from './helpers/node';
+import { cleanupTempDirs, createTestFileSystem, git, gitTry, isolatedGitEnv, openRepo, packRef, tempDir, writeFiles } from './helpers/node';
 
 beforeAll(() => {
   isolatedGitEnv();
+  // Commits made with the git CLI here (the served repository, other people's pushes) get a fixed date before T0, so
+  // the web writer's commits (T0 onwards) are never older than their parents. With the real clock they were once it
+  // passed T0, and git's fast-forward check (`in_merge_bases`, which walks by commit date) then refused the push.
+  vi.stubEnv('GIT_AUTHOR_DATE', '2026-12-14T09:00:00Z');
+  vi.stubEnv('GIT_COMMITTER_DATE', '2026-12-14T09:00:00Z');
 });
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await cleanupTempDirs();
 });
 
@@ -308,7 +314,8 @@ describe('push', () => {
     await expect(s.writer.createBranch('x"]\n[core]')).rejects.toMatchObject({ code: 'INVALID_REF' });
     await expect(s.writer.createBranch('say"hi')).rejects.toMatchObject({ code: 'INVALID_REF' });
     // One made elsewhere (or before) can still be deleted.
-    git(s.dir, ['branch', 'say"hi']);
+    // Packed, because Windows cannot create the loose ref file `refs/heads/say"hi` (`git branch` fails there).
+    packRef(nodePath.join(s.dir, '.git'), 'refs/heads/say"hi', git(s.dir, ['rev-parse', 'HEAD']));
     await s.writer.deleteBranch('say"hi');
     expect(git(s.dir, ['branch', '--list', 'say*'])).toBe('');
     await s.writer.checkout('docs/fix', { localChanges: 'carry' });

@@ -48,6 +48,7 @@ async function withRelay(overrides: Partial<RelayOptions>, run: (url: string) =>
     privateHosts: ['git.test'],
     allowedPorts: [gitPort],
     allowedOrigins: [WEB_ORIGIN],
+    allowLoopback: true,
     lookup: () => Promise.resolve(['127.0.0.1']),
     ...overrides,
   });

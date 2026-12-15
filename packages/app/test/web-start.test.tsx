@@ -83,7 +83,8 @@ describe('where the web app keeps a repository', () => {
   it('gives back the address of a folder (a repository to download again)', () => {
     for (const url of ['https://github.com/acme/platform', 'https://gitlab.com/acme/docs/handbook', 'https://git.example.com:8443/a+b/c'])
       expect(webRepoUrl(webRepoFolder(url)!)).toBe(url);
-    expect(webRepoUrl(webRepoFolder(`https://github.com/acme/${'x'.repeat(400)}`)!)).toBeNull();
+    const longest = `https://github.com/acme/${'x'.repeat(255 - 'github.com+acme+'.length)}`;
+    expect(webRepoUrl(webRepoFolder(longest)!)).toBe(longest);
     expect(webRepoUrl('/repos/handbook')).toBeNull();
     expect(webRepoUrl('/home/maria/src/platform')).toBeNull();
   });

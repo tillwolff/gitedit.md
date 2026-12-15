@@ -141,6 +141,14 @@ describe('DiagramEditorPreload', () => {
     expect(warmUp).toHaveBeenCalledTimes(1);
   });
 
+  it('does not boot in a read-only repository (the web app: read-only clones and local folders)', async () => {
+    const { s, warmUp } = setup({ isolated: true, readOnly: true });
+    expect(s.repositories.current.get()?.readOnlyReason).toBeTruthy();
+    mount(s);
+    await settle();
+    expect(warmUp).not.toHaveBeenCalled();
+  });
+
   it('waits for a repository, and does nothing without a bundled editor', async () => {
     const closed = setup({ repository: false });
     mount(closed.s);

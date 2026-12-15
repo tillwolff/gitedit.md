@@ -234,10 +234,11 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
-- [x] Internal security review, part 1, service worker (F58): the service worker caches only exact built paths (no queries), keeps
-  older versions' caches while other tabs may run them, and documents never load images from the app's own origin
-- [x] Internal security review, part 1, sign-in (F58): "Stay signed in" off ends with the browser session, the last sign-out
-  deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes the check needs
+- [x] Internal security review, part 1 (F58), service worker: it caches only exact built paths (no queries), keeps
+      older versions' caches while other tabs may run them, and documents never load images from the app's own origin
+- [x] Internal security review, part 1 (F58), sign-in: "Stay signed in" off ends with the browser session, the last
+      sign-out deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes
+      the check needs
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)

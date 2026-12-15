@@ -12,8 +12,8 @@ const PRELOAD_DELAY_MS = 1500;
  *
  * - Only where the editor's frame runs in a process of its own (`diagrams.editorIsolated`: the desktop, and the web app's
  *   sandbox origin where the browser isolates sites), with the user
- *   setting `diagramEditorPreload` on, a bundled editor, an open repository whose tree has loaded (titles included)
- *   and has diagram files, and then only once the main thread is idle. A frame on the app's own origin (dev:web) boots
+ *   setting `diagramEditorPreload` on, a bundled editor, an open repository that is not read-only and whose tree has
+ *   loaded (titles included) and has diagram files, and then only once the main thread is idle. A frame on the app's own origin (dev:web) boots
  *   on the page's main thread and held typing for 1.2–1.8 s: there the editor warms up on the first hover or focus of
  *   an "Edit diagram" action instead ({@link useWarmDiagramEditor}).
  * - Turning the setting off drops a preloaded instance that was never used. An editor that was opened (or warmed up)
@@ -27,7 +27,9 @@ export function DiagramEditorPreload() {
   const enabled = useObservable(services.settings.value).diagramEditorPreload;
   const dark = useObservable(services.app.theme) === 'dark';
   const tree = useObservable(services.workspace.tree);
-  const settled = tree !== null && tree.titlesComplete && treeHasDiagrams(tree);
+  // A read-only repository (the web app's read-only clones and local folders) edits no diagram: nothing to warm up.
+  const readOnly = Boolean(useObservable(services.repositories.current)?.readOnlyReason);
+  const settled = tree !== null && tree.titlesComplete && treeHasDiagrams(tree) && !readOnly;
 
   useEffect(() => {
     const pool = diagramEditorPool(services);

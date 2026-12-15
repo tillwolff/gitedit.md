@@ -9,7 +9,8 @@
  *   like without a worker, so a document cannot fill the cache (and the storage the repositories share) with
  *   `/assets/<file>?1`, `?2`, … (F58 review, W1).
  * - `/repo-asset/*` (an image of a repository, `repo-assets.ts`): answered by the page that asked, from its repo worker.
- * - `/licenses/*` (the licence texts About links) and anything else (other origins, non-GET, unknown paths): not touched, the browser fetches it as without a worker.
+ * - `/licenses/*` (the licence texts About links) and anything else (other origins, non-GET, unknown paths): not
+ *   touched, the browser fetches it as without a worker.
  *
  * A new deployment changes `sw.js` (the precache list and the version are in it), the browser installs the new worker
  * next to the old one, and it takes over once every tab of the old version is closed, or when a tab asks it to ("Reload
