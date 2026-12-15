@@ -11,8 +11,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs } from '../src/web/fs';
 import { readIndexEntries } from '../src/web/index-file';
+import { receivePackAdvertisement } from '../src/web/push';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '../src/web/remote';
-import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
+import { webFetch } from '../src/web/fetch';
+import { cappedHttp, fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { webStatus } from '../src/web/status';
 import { createHttpBackend } from './helpers/http-backend';
 import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, packRef, tempDir, writeFiles } from './helpers/node';
@@ -57,6 +59,31 @@ function serve(o: { filter?: boolean; big?: number } = {}) {
   return { root, work, bare, http, url: http.url('repo.git') };
 }
 
+/** `http` whose `ls-refs` answers have each line passed through `lie`: a server that does not answer as asked. */
+function lyingLsRefs(http: iso.HttpClient, lie: (line: string) => string): iso.HttpClient {
+  const all = async (body: AsyncIterable<Uint8Array> | undefined) => {
+    const parts: Uint8Array[] = [];
+    if (body) for await (const p of body) parts.push(p);
+    return parts;
+  };
+  async function* stream(parts: Uint8Array[]) {
+    yield* parts;
+  }
+  return {
+    async request(req) {
+      const up = await all(req.body);
+      const res = await http.request({ ...req, body: stream(up) });
+      if (!new TextDecoder().decode(Buffer.concat(up)).includes('command=ls-refs')) return res;
+      const out: Uint8Array[] = [];
+      for await (const p of readPkts(res.body)) {
+        if (p.kind === 'data') out.push(pkt(lie(new TextDecoder().decode(p.data))));
+        else out.push(new TextEncoder().encode(p.kind === 'flush' ? '0000' : p.kind === 'delim' ? '0001' : '0002'));
+      }
+      return { ...res, body: stream(out) };
+    },
+  };
+}
+
 describe('pkt-lines', () => {
   it('reads packets however the stream is split', async () => {
     const bytes = new Uint8Array([...pkt('version 2\n'), ...new TextEncoder().encode('0000'), ...pkt('fetch=filter\n'), ...new TextEncoder().encode('0001')]);
@@ -98,6 +125,17 @@ describe('protocol version 2', () => {
     // 2 commits, 2 versions of 4 trees (root, docs, docs/guides, plus src/.gitedit/docs/img once), no blobs
     const objects = new DataView(pack.buffer, pack.byteOffset).getUint32(8);
     expect(objects).toBe(Number(git(s.bare, ['rev-list', '--objects', '--no-object-names', '--filter=blob:none', 'main']).split('\n').length));
+  });
+
+  it('stops reading an answer that is not a pack over its limit (F58 review part 2, L2)', async () => {
+    const s = serve();
+    const tooLarge = { code: 'TOO_LARGE', details: { reason: 'answer-too-large', maxBytes: 64 } };
+    await expect(discoverV2({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    await expect(lsRefs({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    await expect(receivePackAdvertisement({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
+    // The defaults read them.
+    expect((await lsRefs({ http: s.http, url: s.url })).map((r) => r.name)).toContain('refs/heads/main');
+    expect((await receivePackAdvertisement({ http: s.http, url: s.url })).refs.get('refs/heads/main')).toBe(git(s.bare, ['rev-parse', 'main']));
   });
 
   it('stops a pack over its limit with TOO_LARGE', async () => {
@@ -197,6 +235,79 @@ describe('sparseClone', () => {
     expect(git(dir, ['status', '--porcelain=v2'])).toBe('');
     expect(git(dir, ['fsck', '--no-progress'])).toBe('');
     expect(git(dir, ['ls-files', '-t', 'src/main.ts'])).toBe('S src/main.ts');
+  });
+
+  it('refuses a default branch that is not a branch, or an object id that is not one (F58 review part 2, L3)', async () => {
+    const s = serve();
+    const main = git(s.bare, ['rev-parse', 'main']);
+    const lies: ((line: string) => string)[] = [
+      // HEAD names a tag, and the server lists it although only branches were asked for.
+      (l) => l.replaceAll('refs/heads/main', 'refs/tags/main'),
+      (l) => l.replaceAll(main, 'z'.repeat(40)),
+    ];
+    for (const lie of lies) {
+      const dir = tempDir('gesparse-lie-');
+      const fs = createIsoGitFs(await createTestFileSystem(dir));
+      await expect(sparseClone({ fs, http: lyingLsRefs(s.http, lie), url: s.url, include: docs })).rejects.toMatchObject({
+        code: 'NETWORK',
+        details: { reason: 'bad-ref' },
+      });
+    }
+  });
+
+  it('keeps the pack size limit when fetching from a server that cannot filter (F58 review part 2, L1)', async () => {
+    const s = serve({ filter: false });
+    const dir = tempDir('gesparse-fetchcap-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    let n = 1;
+    const bytes = new Uint8Array(200_000).map(() => ((n ^= n << 13), (n ^= n >>> 17), (n ^= n << 5), n & 0xff));
+    writeFiles(s.work, { 'docs/video.png': bytes });
+    git(s.work, ['add', '-A']);
+    git(s.work, ['commit', '-q', '-m', 'big']);
+    git(s.work, ['push', '-q', s.bare, 'main']);
+    const err = await webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 50_000 }).catch((e: unknown) => e);
+    expect(isPackTooLarge(err)).toBe(true);
+    // Under the limit, the same fetch goes through.
+    await expect(webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 })).resolves.toMatchObject({
+      defaultBranch: 'main',
+    });
+  });
+
+  it('leaves out a branch whose name is not NFC, which the browser would store as its NFC twin (F58 review part 2)', async () => {
+    const nfd = 'cafe\u0301';
+    const s = serve();
+    const dir = tempDir('gesparse-nfdbranch-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    git(s.bare, ['branch', nfd, 'main']);
+    git(s.bare, ['branch', 'docs/new', 'main']);
+    const r = await webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 });
+    expect(r.updatedRefs.map((u) => u.ref)).toEqual(['refs/remotes/origin/docs/new']);
+    // A clone whose main branch has such a name is refused before anything is written.
+    git(s.bare, ['symbolic-ref', 'HEAD', `refs/heads/${nfd}`]);
+    const other = createIsoGitFs(await createTestFileSystem(tempDir('gesparse-nfdmain-')));
+    await expect(sparseClone({ fs: other, http: s.http, url: s.url, include: docs })).rejects.toMatchObject({ code: 'INVALID_REF' });
+  });
+
+  it('says why a server that cannot filter cannot be fetched from when a branch name is not NFC (F58 review part 2)', async () => {
+    const s = serve({ filter: false });
+    const dir = tempDir('gesparse-nfdfull-');
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await sparseClone({ fs, http: s.http, url: s.url, include: docs });
+    git(s.bare, ['branch', 'cafe\u0301', 'main']);
+    await expect(webFetch({ store: { fs, cache: {} }, remote: 'origin', http: s.http, url: s.url, maxPackBytes: 1 << 20 })).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'web-nfd-name' },
+    });
+  });
+
+  it("reads a server's version 1 ref list under the answer limit, not the pack limit (F58 review part 2, L2)", async () => {
+    const s = serve({ filter: false });
+    const capped = cappedHttp({ http: s.http, maxAnswerBytes: 64 }, 1 << 20, () => {});
+    // isomorphic-git reports the cut-off list as an empty answer: what matters is that reading it stopped.
+    await expect(iso.getRemoteInfo({ http: capped, url: s.url })).rejects.toBeInstanceOf(Error);
+    expect((await iso.getRemoteInfo({ http: cappedHttp({ http: s.http }, 0, () => {}), url: s.url })).HEAD).toBe('refs/heads/main');
   });
 
   it('stops when cancelled', async () => {

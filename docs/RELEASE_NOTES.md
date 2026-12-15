@@ -99,6 +99,7 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- Links in Mermaid diagrams open in your browser. Before, clicking one did nothing.
 - GitEdit.md installs on Windows on ARM computers: the installer finished but left out the app itself, so it could
   not start.
 - Signing in to GitHub with a personal access token works: it always said GitHub can’t be reached.

@@ -8,8 +8,10 @@ import { createRelay, type RelayOptions } from '../../apps/relay/src/relay';
 import { readFileSync } from 'node:fs';
 import {
   checkRelay,
+  contentTypeProblem,
   cspSources,
   DEFAULT_RELAY_URL,
+  headerProblems,
   nginxSecurityHeaders,
   relayHandshake,
   SANDBOX_PAGES,
@@ -194,5 +196,43 @@ describe('verify:web reads the same security headers and default relay as the we
       'x',
     ])
       expect(sandboxFrameSource(value)).toBe(previewSandboxOrigin(value ?? undefined));
+  });
+});
+
+describe('verify:web checks what every answer is served as (F58 review part 2)', () => {
+  it('needs the media type of each kind of file, with or without a charset', () => {
+    expect(contentTypeProblem('/index.html', 'text/html; charset=utf-8')).toBeNull();
+    expect(contentTypeProblem('/assets/index-abc.js', 'application/javascript')).toBeNull();
+    expect(contentTypeProblem('/assets/pdf.worker-abc.mjs', 'text/javascript; charset=utf-8')).toBeNull();
+    expect(contentTypeProblem('/manifest.webmanifest', 'application/manifest+json')).toBeNull();
+    expect(contentTypeProblem('/assets/tls-abc.wasm', 'application/wasm')).toBeNull();
+    expect(contentTypeProblem('/assets/index-abc.js', 'text/plain')).toBe(
+      '/assets/index-abc.js is served as "text/plain", not text/javascript or application/javascript',
+    );
+    expect(contentTypeProblem('/assets/tls-abc.wasm', null)).toBe('/assets/tls-abc.wasm is served as "", not application/wasm');
+  });
+
+  it('refuses a document type that the file name does not say', () => {
+    expect(contentTypeProblem('/licenses/dictionary-en.dic', 'application/octet-stream')).toBeNull();
+    expect(contentTypeProblem('/assets/font-abc.ttf', 'font/ttf')).toBeNull();
+    expect(contentTypeProblem('/assets/en-abc.dic', 'text/html')).toBe('/assets/en-abc.dic is served as "text/html", a document type its name does not say');
+    expect(contentTypeProblem('/assets/logo.png', 'image/svg+xml')).toBe('/assets/logo.png is served as "image/svg+xml", not image/png');
+    // Any XML type is a document a browser runs scripts in.
+    expect(contentTypeProblem('/assets/a.bin', 'application/rss+xml')).toBe(
+      '/assets/a.bin is served as "application/rss+xml", a document type its name does not say',
+    );
+  });
+
+  it('names every header that is missing or has another value', () => {
+    const headers = new Headers({ 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer' });
+    const expected: [string, string][] = [
+      ['X-Frame-Options', 'DENY'],
+      ['Referrer-Policy', 'strict-origin-when-cross-origin'],
+      ['X-Content-Type-Options', 'nosniff'],
+    ];
+    expect(headerProblems('/assets/a.js', headers, expected, 'apps/web/nginx.conf')).toEqual([
+      '/assets/a.js: the Referrer-Policy header is "no-referrer", not "strict-origin-when-cross-origin" (apps/web/nginx.conf)',
+      '/assets/a.js: the X-Content-Type-Options header is null, not "nosniff" (apps/web/nginx.conf)',
+    ]);
   });
 });

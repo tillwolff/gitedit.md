@@ -151,6 +151,22 @@ describe('the start page (WebStart board)', () => {
     expect(services.repositories.recent.get().map((r) => r.displayName)).toContain('acme/design-system');
   });
 
+  it('names set-aside changes among the work only in this browser, and offers a copy (WebRemoveRepo work="stash")', async () => {
+    const web = webShell();
+    services = createMockServices({ latencyMs: 0, web, webRemoveStash: true });
+    history.replaceState(null, '', '#/welcome?dialog=remove-repository&repo=repo-acme-platform');
+    render(
+      <ServicesProvider services={services}>
+        <WebStart />
+      </ServicesProvider>,
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Remove acme/platform from this browser?' });
+    expect(
+      await within(dialog).findByText('3 commits on 2 branches, changes to 1 file and 1 set of set-aside changes are not pushed yet. They will be lost.'),
+    ).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Download a copy' })).toBeTruthy();
+  });
+
   it('says why a repository could not be removed, and keeps it', async () => {
     const web = webShell();
     services = createMockServices({ latencyMs: 0, web, webRemoveFails: true });
@@ -168,11 +184,19 @@ describe('the start page (WebStart board)', () => {
   });
 
   it('words the work only in this browser', () => {
-    expect(localOnlyText({ commits: 0, branches: 0, files: 0 })).toBeNull();
-    expect(localOnlyText({ commits: 1, branches: 1, files: 0 })).toBe('1 commit is not pushed yet. It will be lost.');
-    expect(localOnlyText({ commits: 4, branches: 1, files: 0 })).toBe('4 commits are not pushed yet. They will be lost.');
-    expect(localOnlyText({ commits: 0, branches: 0, files: 1 })).toBe('Changes to 1 file are not pushed yet. They will be lost.');
-    expect(localOnlyText({ commits: 3, branches: 2, files: 1 })).toBe('3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 0, branches: 0, files: 0, stashes: 0 })).toBeNull();
+    expect(localOnlyText({ commits: 1, branches: 1, files: 0, stashes: 0 })).toBe('1 commit is not pushed yet. It will be lost.');
+    expect(localOnlyText({ commits: 4, branches: 1, files: 0, stashes: 0 })).toBe('4 commits are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 0, branches: 0, files: 1, stashes: 0 })).toBe('Changes to 1 file are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 3, branches: 2, files: 1, stashes: 0 })).toBe(
+      '3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.',
+    );
+    // Set-aside changes are only in this browser too (F58 review part 2).
+    expect(localOnlyText({ commits: 0, branches: 0, files: 0, stashes: 1 })).toBe('1 set of set-aside changes is not pushed yet. It will be lost.');
+    expect(localOnlyText({ commits: 0, branches: 0, files: 0, stashes: 2 })).toBe('2 sets of set-aside changes are not pushed yet. They will be lost.');
+    expect(localOnlyText({ commits: 3, branches: 2, files: 1, stashes: 1 })).toBe(
+      '3 commits on 2 branches, changes to 1 file and 1 set of set-aside changes are not pushed yet. They will be lost.',
+    );
   });
 
   it('explains how it works, and links the desktop app', async () => {

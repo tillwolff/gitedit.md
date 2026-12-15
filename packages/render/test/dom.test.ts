@@ -159,6 +159,35 @@ describe('commitBlocks (keyed DOM commit, NFR-03)', () => {
     await vi.waitFor(() => expect(button.textContent).toContain('Copied'));
   });
 
+  it("opens a diagram's link as an external link, never in the app's own tab (F58 security review, part 2)", async () => {
+    const onNavigate = vi.fn();
+    const mermaid: MermaidRenderer = {
+      async render() {
+        // As the renderer host hands it over: sanitized, its link parked.
+        const svg = purifySvg('<svg viewBox="0 0 10 10"><a href="https://example.com/docs"><text>Docs</text></a><rect width="1" height="1"/></svg>');
+        return { svg, width: 10, height: 10, ariaLabel: 'Flowchart' };
+      },
+    };
+    commitBlocks(container, await render(), { sync: true, mermaid, theme: 'light', onNavigate });
+    const figure = container.querySelector<HTMLElement>('figure.ge-mermaid')!;
+    await vi.waitFor(() => expect(figure.classList.contains('ge-mermaid--ready')).toBe(true));
+    const root = figure.querySelector<HTMLElement>('.ge-mermaid__canvas')!.shadowRoot!;
+    const click = () => new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, button: 0 });
+    const onLink = click();
+    root.querySelector('text')!.dispatchEvent(onLink);
+    expect(onLink.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenLastCalledWith('https://example.com/docs', 'external', null, expect.anything());
+    // Elsewhere in the diagram nothing happens.
+    root.querySelector('rect')!.dispatchEvent(click());
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    // Enter on the focused link opens it too.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+    root.querySelector('a')!.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(onNavigate).toHaveBeenLastCalledWith('https://example.com/docs', 'external', null);
+  });
+
   it('mounts Mermaid figures with the zoom toolbar and the SVG in a shadow root; follows the theme', async () => {
     const mermaid = fakeMermaid();
     const handle = commitBlocks(container, await render(), { sync: true, mermaid, theme: 'light' });
@@ -693,15 +722,49 @@ describe('anchors and zoom', () => {
       ].join(''),
     );
     expect(out).not.toMatch(/tracker\.example/);
-    // Local references and ordinary styles stay; links (which load nothing) too.
+    // Local references and ordinary styles stay; links (which load nothing) too, parked (see the next test).
     expect(out).toContain('fill:url(#g)');
     expect(out).toContain('stroke:#000');
     expect(out).toContain('marker-end="url(#arrow)"');
     expect(out).toContain('filter="url(#g)"');
     expect(out).toContain('stroke:red');
     expect(out).toContain('href="#g"');
-    expect(out).toContain('href="https://example.com/docs"');
+    expect(out).toContain('data-ge-href="https://example.com/docs"');
     expect(out).not.toContain('stroke:blue');
+  });
+
+  it("keeps a diagram's links from navigating the app's tab by themselves (F58 security review, part 2)", () => {
+    // Regression: `click A "https://example.com/phish"` in a Mermaid block replaced the GitEdit tab with that page on
+    // one click (the click is retargeted out of the shadow root, so the page's link handling never saw it).
+    const out = purifySvg(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">',
+        '<a xlink:href="https://example.com/phish" target="_top"><text>one</text></a>',
+        '<a href="mailto:team@example.com"><text>two</text></a>',
+        '<a href="other.md"><text>three</text></a><a href="#/welcome?dialog=remove-repository"><text>four</text></a>',
+        '<a href="http://example.com/plain"><text>five</text></a>',
+        // An address of its own is never trusted, on a link or elsewhere (review of the fix).
+        '<a href="#x" data-ge-href="javascript:alert(1)"><text>six</text></a><g data-ge-href="https://example.com/g"/></svg>',
+      ].join(''),
+    );
+    const doc = new DOMParser().parseFromString(out, 'image/svg+xml');
+    const links = [...doc.querySelectorAll('a')].map((a) => [a.getAttribute('href') ?? a.getAttribute('xlink:href'), a.getAttribute('data-ge-href')]);
+    expect(links).toEqual([
+      [null, 'https://example.com/phish'],
+      [null, 'mailto:team@example.com'],
+      [null, null],
+      // A `#` link would set the app's own hash: the router opens screens and dialogs from it.
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    expect(out).not.toContain('target=');
+    expect(doc.querySelectorAll('[data-ge-href]')).toHaveLength(2);
+    // Keyboard users reach a parked link as a link.
+    expect([...doc.querySelectorAll('a[data-ge-href]')].map((a) => [a.getAttribute('tabindex'), a.getAttribute('role')])).toEqual([
+      ['0', 'link'],
+      ['0', 'link'],
+    ]);
   });
 
   it('purifies Mermaid SVG like GitHub (no script, no handlers, styles kept)', () => {
