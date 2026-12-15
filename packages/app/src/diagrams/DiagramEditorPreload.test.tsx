@@ -5,7 +5,7 @@ import { ValueStore } from '@gitedit/platform';
 import type { TreeSnapshot } from '@gitedit/workspace';
 import { ServicesProvider } from '../services/context';
 import { createMockServices } from '../services/mock/index';
-import type { AppServices } from '../services/types';
+import type { AppServices, WebShellService } from '../services/types';
 import { DiagramEditorPreload } from './DiagramEditorPreload';
 import { diagramEditorPool } from './editorPool';
 import { treeHasDiagrams, warmDiagramEditorOnIntent } from './useWarmDiagramEditor';
@@ -14,9 +14,10 @@ import { treeHasDiagrams, warmDiagramEditorOnIntent } from './useWarmDiagramEdit
  * The start-up preload of the draw.io editor (IMPLEMENTATION 3.9 "Start-up", setting `diagramEditorPreload`, D-30):
  * on idle only where the editor's frame has a process of its own (`isolated`, the desktop; default here).
  */
-function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean; readOnly?: boolean } = {}) {
+function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean; readOnly?: boolean; web?: boolean } = {}) {
   const s = createMockServices({
     startWithRepository: o.repository ?? true,
+    ...(o.web ? { web: webShell() } : {}),
     ...(o.readOnly ? { readOnly: true } : {}),
     latencyMs: 0,
     ...(o.drawio === false ? {} : { drawioBase: '/__drawio/31.5.3/' }),
@@ -26,6 +27,18 @@ function setup(o: { drawio?: boolean; repository?: boolean; isolated?: boolean; 
   const warmUp = pool ? vi.spyOn(pool, 'warmUp').mockImplementation(() => {}) : null;
   const coolDown = pool ? vi.spyOn(pool, 'coolDown').mockImplementation(() => {}) : null;
   return { s, pool, warmUp, coolDown };
+}
+
+/** The web app's shell (`services.app.web`), with nothing else to do here. */
+function webShell(): WebShellService {
+  return {
+    demo: false,
+    startOverDemo: vi.fn(),
+    leaveDemo: vi.fn(),
+    openDemo: vi.fn(),
+    updateReady: new ValueStore(false),
+    reloadToUpdate: vi.fn(),
+  };
 }
 
 function mount(s: AppServices) {
@@ -149,6 +162,14 @@ describe('DiagramEditorPreload', () => {
     expect(warmUp).not.toHaveBeenCalled();
   });
 
+  it('never boots on idle in the web app, even where the sandbox origin isolates the editor: draw.io loads on first use (F58)', async () => {
+    const { s, warmUp } = setup({ isolated: true, web: true });
+    expect(s.diagrams.editorIsolated).toBe(true);
+    mount(s);
+    await settle();
+    expect(warmUp).not.toHaveBeenCalled();
+  });
+
   it('waits for a repository, and does nothing without a bundled editor', async () => {
     const closed = setup({ repository: false });
     mount(closed.s);
@@ -174,6 +195,12 @@ describe('warmDiagramEditorOnIntent (hover on "Edit diagram" or on a diagram in 
     await settle();
     warmDiagramEditorOnIntent(isolated.s);
     expect(isolated.warmUp).not.toHaveBeenCalled();
+
+    // The web app has no idle preload, so the pointer warms an isolated editor up too (T26, F58).
+    const web = setup({ isolated: true, web: true });
+    await settle();
+    warmDiagramEditorOnIntent(web.s);
+    expect(web.warmUp).toHaveBeenCalledWith({ dark: false });
 
     const readOnly = setup({ isolated: false, readOnly: true });
     await settle();

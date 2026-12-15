@@ -180,6 +180,11 @@ describe('sparseClone', () => {
       expect(nodeFs.existsSync(nodePath.join(dir, '.git', 'config')) ? nodeFs.readFileSync(nodePath.join(dir, '.git', 'config'), 'utf8') : '').not.toContain(
         'say',
       );
+      // Nor a ref: the name is checked before anything is fetched (on Windows, writing that ref file failed first).
+      const refs = (await iso.listBranches({ fs, dir: '/', remote: 'origin' }).catch(() => [])).concat(
+        await iso.listBranches({ fs, dir: '/' }).catch(() => []),
+      );
+      expect(refs.filter((r) => r.includes('say'))).toEqual([]);
     }
   });
 

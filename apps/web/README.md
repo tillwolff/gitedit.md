@@ -83,7 +83,7 @@ the shared app's real services.
   export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
   dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
   as PDF (browsers write PDFs only from there). The diagram editor boots when the pointer reaches a diagram in a page
-  where its frame shares the page's process (T26), in the browser from the sandbox origin. Changes, Compare, merging
+  (T26), never on idle: draw.io loads on first use (F58). Changes, Compare, merging
   and conflicts work too (F57).
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
@@ -96,8 +96,9 @@ the shared app's real services.
   `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
   the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
   show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
-  build (`VITE_CHANNEL`) refuses to start without one. draw.io boots on idle (D-30) only in browsers that give another
-  site its own process (desktop Chrome, Edge and Firefox), so the sandbox must stay on another registrable domain.
+  build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
+  Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
+  domain; draw.io still boots only when the pointer reaches a diagram (F58).
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
@@ -217,8 +218,7 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
 - [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
       (F57; the Playwright test `parity.spec.ts`)
-- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; in the browser from the sandbox
-      origin)
+- [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
       history as a zip; NFR-05, IMPLEMENTATION 3.7)
 - [x] Local folders, read-only (experimental, Chromium; D-61)
