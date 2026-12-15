@@ -198,20 +198,21 @@ export async function openSecretStore(o: SecretStoreOptions = {}): Promise<Secre
         } catch (e) {
           throw storeError(e, 'keep a sign-in');
         }
-        const k = await keyOf(db);
-        const iv = webCrypto.getRandomValues(new Uint8Array(12));
-        const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad(name) }, k, new TextEncoder().encode(value));
-        const record: SecretRecord = { v: 1, iv, data };
-        if (current !== db) {
-          if (attempt < 2) continue;
-          throw new GitEditError('IO_ERROR', 'The sign-in storage was removed while a sign-in was kept.', { retryable: true });
-        }
+        const gone = () => current !== db && attempt < 2;
         try {
+          const k = await keyOf(db);
+          const iv = webCrypto.getRandomValues(new Uint8Array(12));
+          const data = await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad(name) }, k, new TextEncoder().encode(value));
+          const record: SecretRecord = { v: 1, iv, data };
+          if (gone()) continue;
+          if (current !== db) throw new GitEditError('IO_ERROR', 'The sign-in storage was removed while a sign-in was kept.', { retryable: true });
           const tx = db.transaction(SECRETS, 'readwrite');
           tx.objectStore(SECRETS).put(record, name);
           await done(tx);
           return;
         } catch (e) {
+          // The database closed under the write (a wipe, or the browser): again, in the new one.
+          if (gone()) continue;
           throw storeError(e, 'keep a sign-in');
         }
       }

@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { describe, expect, it } from 'vitest';
-import { openSecretStore } from '../src/secrets';
+import { openSecretStore, type CryptoLike } from '../src/secrets';
 
 const open = (factory = new IDBFactory()) => openSecretStore({ indexedDB: factory });
 
@@ -127,6 +127,45 @@ describe('openSecretStore (sign-in tokens encrypted at rest, D-60)', () => {
     expect(await a.get('github')).toBe('ghu_new');
     a.close();
     b.close();
+  });
+
+  it('a write that a wipe overtakes lands in the new database, readable with its key (F58 review, T2)', async () => {
+    const factory = new IDBFactory();
+    // Encryption held until released, so another tab's wipe lands between the key read and the write.
+    let hold: Promise<void> | null = null;
+    const crypto = {
+      getRandomValues: <T extends ArrayBufferView>(a: T): T => globalThis.crypto.getRandomValues(a as unknown as Uint8Array<ArrayBuffer>) as unknown as T,
+      subtle: new Proxy(globalThis.crypto.subtle, {
+        get(target, prop) {
+          if (prop === 'encrypt')
+            return async (...args: Parameters<SubtleCrypto['encrypt']>) => {
+              const wait = hold;
+              hold = null;
+              if (wait) await wait;
+              return target.encrypt(...args);
+            };
+          const v = Reflect.get(target, prop) as unknown;
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      }),
+    } as unknown as CryptoLike;
+    const a = await openSecretStore({ indexedDB: factory, crypto });
+    const b = await open(factory);
+    // A knows its key now.
+    await a.set('gitlab', 'glpat-old');
+    let release!: () => void;
+    hold = new Promise((r) => (release = r));
+    const write = a.set('github', 'ghu_new');
+    await new Promise((r) => setTimeout(r, 10));
+    await b.wipe();
+    release();
+    await write;
+    expect(await a.get('github')).toBe('ghu_new');
+    const fresh = await open(factory);
+    expect(await fresh.get('github')).toBe('ghu_new');
+    expect(await fresh.get('gitlab')).toBeNull();
+    expect((await rawRecords(factory)).keys).toHaveLength(1);
+    for (const s of [a, b, fresh]) s.close();
   });
 
   it('is unsupported without IndexedDB', async () => {

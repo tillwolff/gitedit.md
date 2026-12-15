@@ -40,6 +40,19 @@ describe('browser session', () => {
     expect(continuesBrowserSession({ storage: tabStorage(), doc: jar(), secure: true })).toBe(false);
   });
 
+  it('cookies blocked in the settings (read as none, writes dropped) tell nothing, as a throwing jar does', () => {
+    const dropping = {
+      get cookie() {
+        return '';
+      },
+      set cookie(_v: string) {},
+    };
+    expect(continuesBrowserSession({ storage: null, doc: dropping, secure: true })).toBe(true);
+    const storage = tabStorage();
+    expect(continuesBrowserSession({ storage, doc: dropping, secure: true })).toBe(false);
+    expect(continuesBrowserSession({ storage, doc: dropping, secure: true })).toBe(true);
+  });
+
   it('a tab mark is enough where cookies are blocked; with neither readable, it counts as continuing', () => {
     const blockedDoc = {
       get cookie(): string {
@@ -67,5 +80,12 @@ describe('browser session', () => {
     expect(await firstTabOfBrowserSession(null)).toBe(false);
     const together = memoryLocks();
     expect((await Promise.all([firstTabOfBrowserSession(together), firstTabOfBrowserSession(together)])).filter(Boolean)).toHaveLength(1);
+    // The second probe right after the first one lets go (one tick later): the first one's hold is queued by then.
+    for (const ticks of [0, 1, 2, 3]) {
+      const l = memoryLocks();
+      const first = firstTabOfBrowserSession(l);
+      for (let i = 0; i < ticks; i++) await Promise.resolve();
+      expect((await Promise.all([first, firstTabOfBrowserSession(l)])).filter(Boolean), `${ticks} ticks`).toHaveLength(1);
+    }
   });
 });

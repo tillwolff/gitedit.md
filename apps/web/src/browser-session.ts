@@ -43,6 +43,8 @@ export function continuesBrowserSession(env: BrowserSessionEnv): boolean {
     if (env.doc) {
       cookie = env.doc.cookie.split(';').some((c) => c.trim() === `${BROWSER_SESSION_COOKIE}=1`);
       env.doc.cookie = `${BROWSER_SESSION_COOKIE}=1; Path=/; SameSite=Strict${env.secure ? '; Secure' : ''}`;
+      // Cookies blocked in the browser's settings read as none and drop writes without an error: nothing tells then.
+      if (!env.doc.cookie.split(';').some((c) => c.trim() === `${BROWSER_SESSION_COOKIE}=1`)) cookie = null;
     }
   } catch {
     cookie = null;

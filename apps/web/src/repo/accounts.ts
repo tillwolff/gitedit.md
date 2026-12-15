@@ -317,9 +317,14 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   async function endSessionSignIn(): Promise<void> {
     if (sessionChecked || !o.newBrowserSession) return;
     if (await o.newBrowserSession()) {
-      const stored = await readGitHub();
-      if (stored?.method === 'device' && !stored.stay) {
-        await withSecretsLock(() => o.secrets.delete(secretName('github')));
+      // Read and delete under the lock: a sign-in another tab writes meanwhile is never the one that goes.
+      const removed = await withSecretsLock(async () => {
+        const stored = await readGitHub();
+        if (stored?.method !== 'device' || stored.stay) return false;
+        await o.secrets.delete(secretName('github'));
+        return true;
+      });
+      if (removed) {
         // Other open tabs (of an earlier session restored by the browser) drop it too; the database may now be empty.
         tellTabs();
         ended = true;
@@ -366,16 +371,16 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     github = null;
     stopTimer();
     // Only the expired record: another tab may have signed in again since this one last read it; then that sign-in is
-    // this tab's too. (Read and delete are two steps: a sign-in written by another tab in between could still go. The
-    // window is a few milliseconds, every 8 hours at most, and the user then signs in again.)
+    // this tab's too. Read and delete under the lock, so a sign-in written in between is never the one that goes.
     void serial(async () => {
       if (github !== null || disposed) return;
-      const stored = await readGitHub();
-      if (!stored) return;
-      if (stored.tokens.accessToken === a.tokens.accessToken) {
+      const stored = await withSecretsLock(async () => {
+        const s = await readGitHub();
+        if (s?.tokens.accessToken !== a.tokens.accessToken) return s;
         await o.secrets.delete(secretName('github'));
-        return;
-      }
+        return null;
+      });
+      if (!stored) return;
       github = stored;
       expireIfDue();
       schedule();
