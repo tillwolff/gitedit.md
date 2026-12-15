@@ -39,7 +39,7 @@ describe('local folders on the page (F59)', () => {
     const access = localFolderAccess({ store: async () => store, picker });
     const path = await access.pick();
     expect(localFolderIdOf(path!)).not.toBeNull();
-    expect(picker.showDirectoryPicker).toHaveBeenCalledWith({ id: 'gitedit-folder', mode: 'read' });
+    expect(picker.showDirectoryPicker).toHaveBeenCalledWith({ id: 'gitedit-folder', mode: 'readwrite' });
     expect((await store.list()).map((r) => r.name)).toEqual(['handbook']);
     result = Promise.reject(Object.assign(new Error('closed'), { name: 'AbortError' }));
     expect(await access.pick()).toBeNull();
@@ -55,7 +55,7 @@ describe('local folders on the page (F59)', () => {
     const id = localFolderIdOf(path!)!;
     expect(share).toHaveBeenCalledWith({ id, name: 'handbook', handle: f.handle });
     await access.allow(path!);
-    expect(f.requests).toHaveBeenCalledWith({ mode: 'read' });
+    expect(f.requests).toHaveBeenCalledWith({ mode: 'readwrite' });
     expect(get).not.toHaveBeenCalled();
   });
 
@@ -77,13 +77,23 @@ describe('local folders on the page (F59)', () => {
     await wrapped.remote.inspectFolder('/repos/github.com+acme+platform');
     expect(f.requests).not.toHaveBeenCalled();
     await wrapped.remote.inspectFolder(`/local/${id}`);
-    expect(f.requests).toHaveBeenCalledWith({ mode: 'read' });
+    expect(f.requests).toHaveBeenCalledWith({ mode: 'readwrite' });
     await wrapped.remote.openRepository(`/local/${id}`);
     expect(f.requests).toHaveBeenCalledOnce();
     expect(calls).toEqual(['inspect /repos/github.com+acme+platform', `inspect /local/${id}`, `open /local/${id}`]);
     expect(wrapped.on).toBe(host.on);
     // A folder this browser forgot: the repo worker says so.
     await wrapped.remote.inspectFolder('/local/ffffffffffffffff');
+  });
+
+  it('asks to read the folder when the user does not allow editing it (D-61: it opens read-only)', async () => {
+    const store = memoryStore();
+    const states: Record<string, PermissionState> = { read: 'prompt', readwrite: 'prompt' };
+    const requests = vi.fn(async ({ mode }: { mode: 'read' | 'readwrite' }) => (states[mode] = mode === 'read' ? 'granted' : 'denied'));
+    const handle = { kind: 'directory', name: 'handbook', queryPermission: async ({ mode }: { mode: string }) => states[mode], requestPermission: requests };
+    const { id } = await store.add(handle as unknown as LocalDirectoryHandle);
+    await localFolderAccess({ store: async () => store }).allow(`/local/${id}`);
+    expect(requests.mock.calls).toEqual([[{ mode: 'readwrite' }], [{ mode: 'read' }]]);
   });
 
   it('keeps picked folders in their own IndexedDB database', async () => {

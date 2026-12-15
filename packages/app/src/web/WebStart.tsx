@@ -25,7 +25,8 @@ export const WEB_PRIVACY_TEXT =
  * - Sign in to GitHub (WebSignIn, `#/welcome?dialog=sign-in&host=…`): GitHub by code or token, the other git hosts by
  *   token, for private repositories and push; signed in, the button names the account.
  * - Open local folder… (Experimental; only where the browser can open folders of the computer, `web.localFolders`: Chrome
- *   and Edge): the browser's folder picker, then the folder opens in place, read-only for now (the local folder mode, F59).
+ *   and Edge): the browser's folder picker, then the folder opens in place, to edit and commit there (the local folder
+ *   mode, F59, D-61).
  * - The privacy promise with "How this works".
  * - Repositories in this browser (git host, branch, last opened), filterable; on a first visit the demo instead. Under
  *   them where work lives (in Safari: that it clears the site's data after 7 days without a visit), and a warning when

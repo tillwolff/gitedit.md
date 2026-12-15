@@ -176,6 +176,11 @@ export interface MockOptions {
    * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
    */
   readonly readOnly?: boolean;
+  /**
+   * What commits go ahead without, as in a local folder of the web app (dev:web `&web-not-run=hooks|signing|both`; the
+   * commit form's note, D-61).
+   */
+  readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
   /** Files the web app's clone left out as too large for the browser (dev:web `&web-left-out=1`; WebLeftOut). */
   readonly leftOut?: readonly string[];
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
@@ -3155,11 +3160,13 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           hooks: [...MOCK_GIT.hooks],
           suggestedMessage: MOCK_GIT.commitMessage,
           signoffDefault: true,
-          signing: { enabled: false, format: null },
+          // The repository asks for signed commits where the browser cannot sign them (the board's "signed" line, dropped).
+          signing: options.notRun?.signing ? { enabled: true, format: 'ssh' } : { enabled: false, format: null },
           stagedCount: staged.size,
           hasUpstream: true,
           upstreamDeleted: false,
           protectedBranch: (MOCK_GIT.protectedBranches as readonly string[]).includes(branch),
+          notRun: options.notRun && (options.notRun.hooks || options.notRun.signing) ? options.notRun : null,
         })),
       ...(options.web
         ? {
@@ -3177,7 +3184,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         fakeTask(
           'git.commit',
           request.push ? 'Commit and push' : 'Commit',
-          ['hook:pre-commit', 'Writing commit', ...(request.push ? ['Pushing'] : [])],
+          [...(options.notRun?.hooks ? [] : ['hook:pre-commit']), 'Writing commit', ...(request.push ? ['Pushing'] : [])],
           (): CommitOutcomeView => {
             if (!identity.name || !identity.email)
               throw new GitEditError('CONFIG_INVALID', 'Tell GitEdit your name and email before you commit.', {
@@ -3218,7 +3225,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
               branch,
               files,
               pushed: !!request.push,
-              hookOutput: [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
+              // A local folder in the web app runs no hooks (D-61).
+              hookOutput: options.notRun?.hooks ? [] : [{ name: 'pre-commit', output: 'markdownlint ... passed' }],
             };
           },
         ),

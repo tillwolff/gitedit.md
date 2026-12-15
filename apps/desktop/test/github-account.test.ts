@@ -373,8 +373,9 @@ describe('GitHub browser sign-in (F3)', () => {
     const { accounts, changes } = await browserStore(gh, c);
     const controller = new AbortController();
     const first = accounts.signInWithBrowser(controller.signal);
-    await settle();
-    expect(await accounts.status()).toMatchObject({ state: 'signing-in', userCode: 'WDJB-MJHT' });
+    // The code shows once GitHub answered (on a busy machine, later than one tick): wait for it, not for a tick.
+    const showsCode = async () => expect(await accounts.status()).toMatchObject({ state: 'signing-in', userCode: 'WDJB-MJHT' });
+    await vi.waitFor(showsCode);
     controller.abort();
     await expect(first).rejects.toMatchObject({ code: 'CANCELLED' });
     expect(changes.at(-1)).toEqual({ provider: 'github', state: 'signed-out' });
@@ -384,11 +385,10 @@ describe('GitHub browser sign-in (F3)', () => {
       () => null,
       (err: unknown) => err,
     );
-    await settle();
+    await vi.waitFor(showsCode);
     const third = accounts.signInWithBrowser();
     expect(await secondEnds).toMatchObject({ code: 'CANCELLED' });
-    await settle();
-    expect(await accounts.status()).toMatchObject({ state: 'signing-in' });
+    await vi.waitFor(showsCode);
     const thirdEnds = third.then(
       () => null,
       (err: unknown) => err,
@@ -497,7 +497,7 @@ describe('GitHub browser sign-in (F3)', () => {
       () => null,
       (err: unknown) => err,
     );
-    await settle();
+    await vi.waitFor(async () => expect(await accounts.status()).toMatchObject({ state: 'signing-in', userCode: 'WDJB-MJHT' }));
     expect(await accounts.signIn(TOKEN)).toEqual({ provider: 'github', state: 'signed-in', login: 'octocat', method: 'pat' });
     expect(await browser).toMatchObject({ code: 'CANCELLED' });
     expect(await accounts.status()).toMatchObject({ state: 'signed-in', method: 'pat' });

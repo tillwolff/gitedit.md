@@ -1,11 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { isGitEditError, type TaskProgress } from '@gitedit/platform';
-import { Button, Checkbox, IconButton, Spinner } from '@gitedit/ui';
+import { Button, Checkbox, Icon, IconButton, Spinner } from '@gitedit/ui';
 import { useObservable, useQuery, useServices } from '../../services/context';
 import { describeError, IDENTITY_COMMANDS, type ErrorGuide } from '../../services/errors';
 import type { ChangesView, CommitOutcomeView } from '../../services/types';
 import { navigate, setOverlay } from '../../router';
-import { commitAiNames, commitCheckRequest, commitChecksSummary, commitLabel, commitMeta, commitScope, identityNote, withAssistedBy } from './model';
+import {
+  commitAiNames,
+  commitCheckRequest,
+  commitChecksSummary,
+  commitLabel,
+  commitMeta,
+  commitScope,
+  identityNote,
+  notRunNotes,
+  withAssistedBy,
+} from './model';
 import { operationNoun } from '../merge/model';
 import { useCommitChecks, type CommitChecksState } from './useCommitChecks';
 import { setProblemsPanelOpen, startChecks } from '../../checks/panel/actions';
@@ -153,6 +163,7 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
   const suggestFrom = staged > 0 ? `${staged} staged ${staged === 1 ? 'file' : 'files'}` : `${unstaged} changed ${unstaged === 1 ? 'file' : 'files'}`;
 
   const meta = c ? commitMeta(c) : null;
+  const notRun = c ? notRunNotes(c) : [];
   // Only hooks that printed something: a hook that passed silently has nothing to show.
   const hookOutput = run.kind === 'done' ? run.outcome.hookOutput.filter((h) => h.output.trim() !== '') : [];
   return (
@@ -286,6 +297,13 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
         </p>
       ) : meta ? (
         <p className="ge-chg-commit__meta">{meta}</p>
+      ) : null}
+      {notRun.length > 0 ? (
+        // A local folder in the web app: the commit goes ahead without the repository's hooks or signing (D-61).
+        <p className="ge-chg-commit__note ge-chg-commit__not-run" role="note">
+          <Icon name="info" size={13} strokeWidth={1.9} />
+          <span>{notRun.join(' ')}</span>
+        </p>
       ) : null}
       {c?.protectedBranch ? (
         <div className="ge-chg-commit__note is-warning" role="note">

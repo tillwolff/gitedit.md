@@ -23,7 +23,7 @@ export interface LocalDirectoryHandle extends OpfsDirectoryHandle {
   isSameEntry?(other: LocalDirectoryHandle): Promise<boolean>;
 }
 
-/** `read` while git in the browser only reads a local folder; `readwrite` once it edits and commits there. */
+/** `readwrite` to edit and commit in a local folder (D-61); `read` is what the browser may still allow when the user refuses that. */
 export type LocalFolderMode = 'read' | 'readwrite';
 
 /**

@@ -189,6 +189,16 @@
 .ge-chg-commit__note.is-warning {
   color: var(--ge-warning);
 }
+/* Hooks and signing that do not run in a local folder of the web app (D-61). */
+.ge-chg-commit__not-run {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ge-chg-commit__not-run > svg {
+  flex: none;
+  margin-top: 2px;
+}
 /* The web app's Name and Email fields while git knows neither (WebIdentityForm). */
 .ge-chg-identity {
   display: flex;

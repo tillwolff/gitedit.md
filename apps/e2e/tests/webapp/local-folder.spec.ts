@@ -3,9 +3,9 @@ import { expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
- * The local folder mode (experimental, Chromium only; F59) in a real Chromium under the enforced CSP (the Chromium
- * project only, `webapp.config.ts`; `smoke.spec.ts` checks that other browsers do not offer it): Open local
- * folder… opens a folder in place, read-only. Playwright cannot answer the browser's folder picker (it cancels
+ * The local folder mode (experimental, Chromium only; F59, D-61) in a real Chromium under the enforced CSP (the
+ * Chromium project only, `webapp.config.ts`; `smoke.spec.ts` checks that other browsers do not offer it): Open local
+ * folder… opens a folder in place, to edit and commit there. Playwright cannot answer the browser's folder picker (it cancels
  * `showDirectoryPicker` once it intercepts file choosers), so it is replaced by one that hands back a folder of the
  * origin's own storage: a repository downloaded first with Open repository, which is the same kind of
  * `FileSystemDirectoryHandle` (kept in IndexedDB, permission asked, watched with `FileSystemObserver`) as a folder of
@@ -40,14 +40,54 @@ async function openLocalFolder(page: Page) {
   await expect(page.getByRole('tree', { name: 'Pages' }).getByRole('treeitem', { name: 'Platform docs' })).toBeVisible({ timeout: 30_000 });
 }
 
-test('Open local folder opens a repository folder in place, read-only', async ({ page }) => {
+test('Open local folder opens a repository folder in place, to edit and commit there', async ({ page }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await openLocalFolder(page);
   await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}`);
   await expect(page.getByRole('heading', { level: 1, name: /^Deploy/ })).toBeVisible();
   await expect(page.getByText('Run the pipeline, then check the dashboard.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit' })).toBeDisabled();
+
+  // Edit in place: main is protected (the default branch), so the change gets its own branch first.
+  await page.goto(`/#/page?path=${encodeURIComponent('docs/guides/deploy.md')}&mode=edit`);
+  const start = page.getByRole('dialog', { name: 'Start a change' });
+  await start.getByRole('textbox', { name: 'Name your change' }).fill('docs/local-folder');
+  await start.getByRole('button', { name: 'Start change' }).click();
+  // A git write (under git's lock in the folder): longer than the 5 s default on a busy machine.
+  await expect(start).toHaveCount(0, { timeout: 15_000 });
+  const prose = page.locator('.ge-ed-prose');
+  await prose.getByText('Run the pipeline, then check the dashboard.').click();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Edited in the folder.');
+  await expect(page.getByText('Saved to working tree')).toBeVisible({ timeout: 15_000 });
+
+  // Commit there: the browser asks for the name and email git writes into the commit (global config is out of reach).
+  await page.goto('/#/changes');
+  const form = page.getByRole('form', { name: 'Commit' });
+  await expect(page.getByRole('region', { name: 'Changes' }).getByText('Unstaged · 1')).toBeVisible();
+  const identity = form.getByRole('group', { name: 'Your name and email' });
+  await identity.getByRole('textbox', { name: 'Name' }).fill('Jonas Weber');
+  await identity.getByRole('textbox', { name: 'Email' }).fill('jonas@example.com');
+  await identity.getByRole('button', { name: 'Save name and email' }).click();
+  await expect(identity).toHaveCount(0, { timeout: 15_000 });
+  await form.getByRole('textbox', { name: 'Commit message' }).fill('Edit the deploy guide in the folder');
+  await form.getByRole('button', { name: /^Commit all 1 file$/ }).click();
+  await expect(form.getByTestId('commit-done')).toBeVisible({ timeout: 15_000 });
+  // desktop git's lock is given back once the commit is written.
+  expect(
+    await page.evaluate(async () => {
+      const repos = await (await navigator.storage.getDirectory()).getDirectoryHandle('repos');
+      for await (const handle of (repos as unknown as { values(): AsyncIterable<FileSystemDirectoryHandle> }).values()) {
+        const git = await handle.getDirectoryHandle('.git');
+        return git.getFileHandle('index.lock').then(
+          () => true,
+          () => false,
+        );
+      }
+      return null;
+    }),
+  ).toBe(false);
   problems.check();
 });
 

@@ -464,4 +464,9 @@ export interface GitIdentity {
   readonly pullStrategy: 'merge' | 'rebase' | 'ff-only' | null;
   /** Hooks present and executable in the effective hooks dir (`core.hooksPath` honoured). */
   readonly hooks: readonly string[];
+  /**
+   * What the repository asks for that this engine does not do, so commits go ahead without it: git hooks it has, and
+   * signing its config turns on (`commit.gpgsign`). Only the web engine in a local folder sets it (D-61); absent: none.
+   */
+  readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
 }

@@ -1,15 +1,17 @@
 /**
- * The local folder mode in the repo worker (the web plan's "Local folder mode", experimental, Chromium only; F59): a
- * folder of the computer that desktop git made, opened read-only as `/local/<id>`. The folder is a git repository made
- * with real git on disk and copied into the in-memory stand-in of a `FileSystemDirectoryHandle`.
+ * The local folder mode in the repo worker (the web plan's "Local folder mode", experimental, Chromium only; F59,
+ * D-61): a folder of the computer that desktop git made, opened as `/local/<id>`, edited and committed in place. The
+ * folder is a git repository made with real git on disk and copied into the in-memory stand-in of a
+ * `FileSystemDirectoryHandle`; what the browser wrote is copied back to disk and checked with real git.
  */
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
-import type { RelPath, WatchEvent } from '@gitedit/platform';
+import type { AppDataStore, RelPath, WatchEvent } from '@gitedit/platform';
 import {
   createOpfsFileSystem,
   LOCAL_FOLDER_CAPS,
@@ -23,7 +25,7 @@ import { MemDir, memoryBroadcast, memoryLocks } from '@gitedit/platform-web/test
 import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
-import { LOCAL_GIT_CAPS, localFolderIdOf, localRootPath, localWatchIgnored, splitLocalEvents } from '../src/repo/local';
+import { LOCAL_GIT_CAPS, LOCAL_GIT_CAPS_READ_ONLY, localFolderIdOf, localRootPath, localWatchIgnored, splitLocalEvents, takeGitLocks } from '../src/repo/local';
 import { git } from './git-server';
 
 const rel = (p: string) => p as RelPath;
@@ -82,7 +84,23 @@ interface FakeWatch {
   polls: number;
 }
 
-async function tab(folders: Record<string, LocalDirectoryHandle>) {
+/** The folder as the browser left it, copied to a new folder on disk for real git to look at. */
+async function onDisk(handle: MemDir): Promise<string> {
+  const dir = tempDir();
+  const fs = createOpfsFileSystem(handle);
+  for await (const p of fs.walk(rel(''), { includeDirs: true })) {
+    const abs = join(dir, ...p.split('/'));
+    if ((await fs.stat(p))?.kind === 'dir') mkdirSync(abs, { recursive: true });
+    else writeFileSync(abs, await fs.readFile(p));
+  }
+  return dir;
+}
+
+/** A handle the browser may read but not edit (the user refused editing). */
+const readOnlyHandle = (h: MemDir) =>
+  Object.assign(h, { queryPermission: async (d: { mode: string }) => (d.mode === 'read' ? 'granted' : 'prompt') as PermissionState });
+
+async function tab(folders: Record<string, LocalDirectoryHandle>, o: { readonly nativeEol?: 'lf' | 'crlf'; readonly appData?: AppDataStore } = {}) {
   const watches: FakeWatch[] = [];
   const fakeWatch = ((_h: LocalDirectoryHandle, options: LocalFolderWatchOptions) => {
     const w: FakeWatch = { options, closed: false, polls: 0 };
@@ -93,13 +111,13 @@ async function tab(folders: Record<string, LocalDirectoryHandle>) {
       close: () => void (w.closed = true),
     };
   }) as typeof watchLocalFolder;
-  const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+  const appData = o.appData ?? (await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange }));
   const host = createRepoHost({
     root: new MemDir(),
     appData,
     tabs: openTabChannel(memoryBroadcast()),
     locks: memoryLocks(),
-    readOnly: true,
+    nativeEol: o.nativeEol ?? 'lf',
     localFolders: { get: async (id) => (folders[id] ? { name: folders[id].name, handle: folders[id] } : undefined) },
     watchLocalFolder: fakeWatch,
   });
@@ -148,17 +166,17 @@ describe('local folder paths', () => {
   });
 });
 
-describe('opening a folder of the computer (read-only)', () => {
-  it('inspects and opens it read-only: pages, status and history as git sees them', async () => {
+describe('opening a folder of the computer', () => {
+  it('inspects and opens it, read-only where the browser may only read it: pages, status and history as git sees them', async () => {
     const dir = gitRepo({ 'docs/index.md': '# Handbook\n', 'docs/guides/setup.md': '# Setup\n', 'src/app.ts': 'export {};\n' });
     git(dir, ['remote', 'add', 'origin', 'https://github.com/acme/handbook.git']);
     writeFileSync(join(dir, 'docs', 'index.md'), '# Handbook, edited on the desktop\n');
-    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { remote } = await tab({ [ID]: readOnlyHandle(await handleOf(dir)) });
     const insp = await remote.inspectFolder(ROOT);
     expect(insp).toMatchObject({ absPath: ROOT, exists: true, isDirectory: true, displayName: 'handbook', originUrl: 'https://github.com/acme/handbook.git' });
     const opened = await remote.openRepository(ROOT);
-    expect(opened.caps).toEqual(LOCAL_GIT_CAPS);
-    expect(opened.caps.readOnlyReason).toMatch(/read-only/);
+    expect(opened.caps).toEqual(LOCAL_GIT_CAPS_READ_ONLY);
+    expect(opened.caps.readOnlyReason).toMatch(/may read this folder but not change it/);
     expect(opened.fsCaps).toEqual(LOCAL_FOLDER_CAPS);
     expect(new TextDecoder().decode(await remote.fsReadFile(opened.repoId, rel('docs/guides/setup.md')))).toBe('# Setup\n');
     expect((await remote.gitStatus(opened.repoId)).map((e) => [e.path, e.worktree])).toEqual([['docs/index.md', 'modified']]);
@@ -267,5 +285,334 @@ describe('opening a folder of the computer (read-only)', () => {
     await t.remote.watchStop(watchId);
     await t.remote.closeRepository(repoId);
     expect(t.watches[0]!.closed).toBe(true);
+  });
+});
+
+describe('editing and committing in a folder of the computer (D-61)', () => {
+  const identity = { name: 'Maria Example', email: 'maria@example.com' };
+  const web = (remote: AppGitHostApi) => remote as unknown as Required<Pick<AppGitHostApi, 'gitSaveIdentity' | 'gitUnpushed'>>;
+
+  it('edits, stages and commits in place: git on the computer sees the commit and a clean folder, and no lock is left', async () => {
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n', 'docs/setup.md': '# Setup\n' });
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const opened = await remote.openRepository(ROOT);
+    expect(opened.caps).toEqual(LOCAL_GIT_CAPS);
+    expect(opened.caps.readOnlyReason).toBeUndefined();
+    const { repoId } = opened;
+    await remote.fsWriteFile(repoId, rel('docs/index.md'), enc('# Handbook\n\nEdited in the browser.\n'));
+    await remote.fsWriteFile(repoId, rel('docs/new.md'), enc('# New\n'));
+    // No name in the folder's config: the commit form asks, and the browser keeps it (global config is out of reach).
+    await remote.gitStage(repoId, [rel('docs/index.md'), rel('docs/new.md')]);
+    await expect(remote.gitCommit(repoId, 'c1', { message: 'Edit the handbook' } as never)).rejects.toMatchObject({
+      code: 'CONFIG_INVALID',
+      details: { reason: 'web-identity' },
+    });
+    await web(remote).gitSaveIdentity(identity);
+    expect(await remote.gitIdentity(repoId)).toMatchObject({ ...identity, notRun: { hooks: false, signing: false } });
+    const result = await remote.gitCommit(repoId, 'c2', { message: 'Edit the handbook' } as never);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    expect(await web(remote).gitUnpushed(repoId)).toBe(0);
+    const back = await onDisk(handle);
+    expect(readdirSync(join(back, '.git')).filter((n) => n.endsWith('.lock'))).toEqual([]);
+    expect(git(back, ['status', '--porcelain'])).toBe('');
+    expect(git(back, ['log', '-1', '--format=%H %an <%ae> %s'])).toBe(`${result.oid} Maria Example <maria@example.com> Edit the handbook`);
+    expect(git(back, ['show', 'HEAD:docs/new.md'])).toBe('# New');
+    git(back, ['fsck', '--no-progress', '--strict']);
+  });
+
+  it('waits for desktop git: a held index.lock refuses git writes and is left alone; editing files still works', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    const fs = createOpfsFileSystem(handle);
+    await fs.writeFile(rel('.git/index.lock'), enc('desktop git is writing'));
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toMatchObject({
+      code: 'LOCKED',
+      retryable: true,
+      details: { reason: 'local-git-lock', path: '.git/index.lock' },
+    });
+    expect(new TextDecoder().decode(await fs.readFile(rel('.git/index.lock')))).toBe('desktop git is writing');
+    // Desktop git is done: the browser takes the lock itself and gives it back.
+    await fs.remove(rel('.git/index.lock'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect((await remote.gitStatus(repoId)).map((e) => [e.path, e.index, e.worktree])).toEqual([['docs/a.md', 'modified', 'unmodified']]);
+    expect(git(await onDisk(handle), ['status', '--porcelain'])).toBe('M  docs/a.md');
+  });
+
+  it('a Windows checkout made with core.autocrlf=true: a commit and a discard as git would make them', async () => {
+    const pages = Object.fromEntries(Array.from({ length: 5 }, (_, i) => [`docs/page-${i}.md`, `# Page ${i}\n\nText.\n`]));
+    const src = gitRepo(pages);
+    const dir = join(tempDir(), 'wt');
+    git(src, ['-c', 'core.autocrlf=true', 'clone', '-q', src, dir]);
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle }, { nativeEol: 'crlf' });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    // The editor keeps a page's CRLF line endings.
+    await remote.fsWriteFile(repoId, rel('docs/page-1.md'), enc('# Page 1\r\n\r\nEdited.\r\n'));
+    await remote.fsWriteFile(repoId, rel('docs/page-2.md'), enc('# Page 2\r\n\r\nThrown away.\r\n'));
+    await remote.gitDiscard(repoId, [rel('docs/page-2.md')]);
+    const fs = createOpfsFileSystem(handle);
+    expect(new TextDecoder().decode(await fs.readFile(rel('docs/page-2.md')))).toBe('# Page 2\r\n\r\nText.\r\n');
+    await remote.gitStage(repoId, [rel('docs/page-1.md')]);
+    await remote.gitCommit(repoId, 'c1', { message: 'Edit page 1' } as never);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    const back = await onDisk(handle);
+    expect(git(back, ['-c', 'core.autocrlf=true', 'status', '--porcelain'])).toBe('');
+    expect(git(back, ['show', 'HEAD:docs/page-1.md'])).toBe('# Page 1\n\nEdited.');
+    expect(git(back, ['log', '-1', '--format=%an'])).toBe('Desktop User');
+    // The setting added for the browser stays out of the folder.
+    expect(readFileSync(join(back, '.git', 'config'), 'utf8')).not.toMatch(/autocrlf/);
+  });
+
+  it('fetch, pull and push stay with the usual git tools; an index of version 4 keeps git read-only, not the files', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    git(dir, ['remote', 'add', 'origin', 'https://github.com/acme/handbook.git']);
+    git(dir, ['update-index', '--index-version', '4']);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    await expect(remote.gitFetch(repoId, 'f1', {} as never)).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'local-folder-remote' } });
+    await expect(remote.gitPush(repoId, 'p1', {} as never)).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'local-folder-remote' } });
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toMatchObject({
+      code: 'READ_ONLY',
+      details: { reason: 'local-git-read-only', problem: 'index-version' },
+    });
+  });
+
+  it('Git LFS files: the large file checked out is no change; an edited one is not staged', async () => {
+    const big = 'not really large\n';
+    const sha = createHash('sha256').update(big).digest('hex');
+    const pointer = `version https://git-lfs.github.com/spec/v1\noid sha256:${sha}\nsize ${big.length}\n`;
+    const dir = gitRepo({ '.gitattributes': 'images/** filter=lfs diff=lfs merge=lfs -text\n', 'images/logo.png': pointer, 'docs/a.md': '# A\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    // What git-lfs leaves in the working tree: the large file itself.
+    writeFileSync(join(dir, 'images', 'logo.png'), big);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    await remote.fsWriteFile(repoId, rel('images/logo.png'), enc('another image\n'));
+    expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['images/logo.png']);
+    await expect(remote.gitStage(repoId, [rel('images/logo.png')])).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-lfs', paths: ['images/logo.png'] },
+    });
+    await expect(remote.gitDiscard(repoId, [rel('images/logo.png')])).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'local-lfs' } });
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('images/logo.png')))).toBe('another image\n');
+  });
+
+  it('files a filter changes (git-crypt, a working-tree encoding) are neither staged nor written back', async () => {
+    const dir = gitRepo({
+      '.gitattributes': 'secret/** filter=git-crypt diff=git-crypt\n*.utf16 working-tree-encoding=UTF-16LE\n',
+      'secret/key.md': 'encrypted\n',
+      'docs/a.md': '# A\n',
+    });
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('secret/key.md'), enc('changed\n'));
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStage(repoId, [rel('docs/a.md'), rel('secret/key.md')])).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-filter', paths: ['secret/key.md'] },
+    });
+    await expect(remote.gitDiscard(repoId, [rel('secret/key.md')])).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'local-filter' } });
+    // Nothing was staged, the other file included.
+    const back = await onDisk(handle);
+    expect(git(back, ['diff', '--cached', '--name-only'])).toBe('');
+    expect(git(back, ['diff', '--name-only'])).toBe('docs/a.md\nsecret/key.md');
+  });
+
+  it('line endings .gitattributes sets are no change, and do not make the folder look like a CRLF checkout', async () => {
+    const files: Record<string, string> = { '.gitattributes': '*.md text eol=crlf\n' };
+    for (let i = 0; i < 5; i++) files[`docs/page-${i}.md`] = `# Page ${i}\n`;
+    for (let i = 0; i < 3; i++) files[`notes/n-${i}.txt`] = `note ${i}\n`;
+    const src = gitRepo(files);
+    const dir = join(tempDir(), 'wt');
+    git(src, ['clone', '-q', src, dir]);
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    // git wrote the pages with CRLF, as the attribute says, and the notes with LF.
+    expect(readFileSync(join(dir, 'docs', 'page-0.md'), 'utf8')).toBe('# Page 0\r\n');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    // No CRLF checkout: a discarded note comes back with LF, a page with CRLF.
+    await remote.fsWriteFile(repoId, rel('notes/n-1.txt'), enc('thrown away\n'));
+    await remote.fsWriteFile(repoId, rel('docs/page-1.md'), enc('thrown away\n'));
+    await remote.gitDiscard(repoId, [rel('notes/n-1.txt'), rel('docs/page-1.md')]);
+    const fs = createOpfsFileSystem(handle);
+    expect(new TextDecoder().decode(await fs.readFile(rel('notes/n-1.txt')))).toBe('note 1\n');
+    expect(new TextDecoder().decode(await fs.readFile(rel('docs/page-1.md')))).toBe('# Page 1\r\n');
+    await remote.fsWriteFile(repoId, rel('docs/page-2.md'), enc('# Page 2\r\n\r\nEdited.\r\n'));
+    await remote.gitStage(repoId, [rel('docs/page-2.md')]);
+    await remote.gitCommit(repoId, 'c1', { message: 'Edit page 2' } as never);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    const back = await onDisk(handle);
+    expect(git(back, ['status', '--porcelain'])).toBe('');
+    expect(git(back, ['show', 'HEAD:docs/page-2.md'])).toBe('# Page 2\n\nEdited.');
+  });
+
+  it('a branch whose .gitattributes adds Git LFS files is not switched to: its pointers would replace the files', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'images/logo.png': 'an image\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'lfs']);
+    writeFileSync(join(dir, '.gitattributes'), '*.png filter=lfs diff=lfs merge=lfs -text\n');
+    writeFileSync(join(dir, 'images', 'logo.png'), 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 9\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'lfs']);
+    git(dir, ['checkout', '-q', 'main']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await expect(remote.gitCheckout(repoId, 't1', 'lfs', { localChanges: 'fail' } as never)).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-lfs', paths: ['images/logo.png'] },
+    });
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('images/logo.png')))).toBe('an image\n');
+    expect(git(await onDisk(handle), ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+  });
+
+  it('symlinks and executable files are not written on macOS and Linux, where git keeps their mode', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'run.sh': 'echo hi\n' });
+    git(dir, ['update-index', '--chmod=+x', 'run.sh']);
+    git(dir, ['commit', '-q', '-m', 'executable']);
+    // As git init writes it on macOS and Linux (Git for Windows writes false).
+    git(dir, ['config', 'core.filemode', 'true']);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('run.sh'), enc('echo changed\n'));
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitDiscard(repoId, [rel('run.sh')])).rejects.toMatchObject({
+      code: 'UNSUPPORTED',
+      details: { reason: 'local-file-mode', paths: ['run.sh'] },
+    });
+    // Other files are discarded as usual.
+    await remote.gitDiscard(repoId, [rel('docs/a.md')]);
+    // Windows, where git does not keep the executable bit (core.filemode=false): written.
+    const win = gitRepo({ 'run.sh': 'echo hi\n' });
+    git(win, ['update-index', '--chmod=+x', 'run.sh']);
+    git(win, ['commit', '-q', '-m', 'executable']);
+    git(win, ['config', 'core.filemode', 'false']);
+    const other = await tab({ [ID]: await handleOf(win) }, { nativeEol: 'crlf' });
+    const opened = await other.remote.openRepository(ROOT);
+    await other.remote.fsWriteFile(opened.repoId, rel('run.sh'), enc('echo changed\n'));
+    await other.remote.gitDiscard(opened.repoId, [rel('run.sh')]);
+  });
+
+  it('a Windows checkout of a single page is recognised as made with core.autocrlf=true', async () => {
+    const src = gitRepo({ 'README.md': '# Notes\n' });
+    const dir = join(tempDir(), 'wt');
+    git(src, ['-c', 'core.autocrlf=true', 'clone', '-q', src, dir]);
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle }, { nativeEol: 'crlf' });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    await remote.fsWriteFile(repoId, rel('README.md'), enc('# Notes\r\n\r\nMore.\r\n'));
+    await remote.gitStage(repoId, [rel('README.md')]);
+    await remote.gitCommit(repoId, 'c1', { message: 'More notes' } as never);
+    expect(git(await onDisk(handle), ['show', 'HEAD:README.md'])).toBe('# Notes\n\nMore.');
+  });
+
+  it("git's locks a closed tab left in the middle of a write are removed by the next write, another program's are not", async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    const handle = await handleOf(dir);
+    const gitDir = await handle.getDirectoryHandle('.git');
+    const fs = createOpfsFileSystem(handle);
+    // The tab that closed: it took the locks and recorded them, and never gave them back.
+    const appData = await openIdbAppDataStore({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange });
+    const left = await takeGitLocks(gitDir, ['index', 'HEAD']);
+    await appData.set(`web.local-git-locks.${ID}`, left.records);
+    const { remote } = await tab({ [ID]: handle }, { appData });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await remote.gitStage(repoId, [rel('docs/a.md')]);
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/HEAD.lock'))).toBeNull();
+    expect(await appData.get(`web.local-git-locks.${ID}`)).toBeUndefined();
+    // A lock another program made (not one the browser recorded) stays, and the write waits for it.
+    await fs.writeFile(rel('.git/index.lock'), new Uint8Array());
+    await expect(remote.gitUnstage(repoId, [rel('docs/a.md')])).rejects.toMatchObject({ code: 'LOCKED', details: { reason: 'local-git-lock' } });
+    expect(await fs.stat(rel('.git/index.lock'))).not.toBeNull();
+  });
+
+  it('merging branches and setting changes aside stay with the usual git tools for now', async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    git(dir, ['branch', '-q', 'feature']);
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    const refused = { code: 'UNSUPPORTED', details: { reason: 'local-folder-merge' } };
+    await expect(remote.gitMerge(repoId, 'm1', 'feature', {} as never)).rejects.toMatchObject(refused);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    await expect(remote.gitStashPush(repoId, 'wip', {} as never)).rejects.toMatchObject(refused);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/a.md')))).toBe('# A, edited\n');
+  });
+
+  it("says that the repository's hooks and signing do not run in the browser", async () => {
+    const dir = gitRepo({ 'docs/a.md': '# A\n' });
+    writeFileSync(join(dir, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n');
+    git(dir, ['config', 'commit.gpgsign', 'true']);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect((await remote.gitIdentity(repoId)).notRun).toEqual({ hooks: true, signing: true });
+  });
+});
+
+describe("git's lock files in a folder of the computer", () => {
+  it('are made empty where git makes them, given back, and left alone once another program changed them', async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    const locks = await takeGitLocks(gitDir, ['index', 'HEAD', 'refs/heads/feature/x']);
+    expect(locks.records.map((r) => r.file)).toEqual(['index.lock', 'HEAD.lock', 'refs/heads/feature/x.lock']);
+    expect(locks.paths).toEqual(['.git/index.lock', '.git/HEAD.lock', '.git/refs/heads/feature/x.lock']);
+    for (const p of locks.paths) expect((await fs.stat(rel(p)))?.size).toBe(0);
+    expect(await locks.intact()).toBe(true);
+    // Another program wrote into one of them (it took the lock in the same moment): no longer the browser's.
+    await fs.writeFile(rel('.git/HEAD.lock'), enc('ref: refs/heads/main\n'));
+    expect(await locks.intact()).toBe(false);
+    await locks.release();
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/refs/heads/feature/x.lock'))).toBeNull();
+    expect(new TextDecoder().decode(await fs.readFile(rel('.git/HEAD.lock')))).toBe('ref: refs/heads/main\n');
+  });
+
+  it("an empty lock made again by another program is not the browser's either", async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    const locks = await takeGitLocks(gitDir, ['index']);
+    await fs.remove(rel('.git/index.lock'));
+    await fs.writeFile(rel('.git/index.lock'), new Uint8Array());
+    expect(await locks.intact()).toBe(false);
+    await locks.release();
+    expect(await fs.stat(rel('.git/index.lock'))).not.toBeNull();
+  });
+
+  it('one held already: LOCKED, and the locks taken before it are given back', async () => {
+    const root = new MemDir('handbook');
+    const gitDir = await root.getDirectoryHandle('.git', { create: true });
+    const fs = createOpfsFileSystem(root);
+    await fs.writeFile(rel('.git/config.lock'), enc('[core]\n'));
+    await expect(takeGitLocks(gitDir, ['index', 'HEAD', 'config'])).rejects.toMatchObject({
+      code: 'LOCKED',
+      details: { reason: 'local-git-lock', path: '.git/config.lock' },
+    });
+    expect(await fs.stat(rel('.git/index.lock'))).toBeNull();
+    expect(await fs.stat(rel('.git/HEAD.lock'))).toBeNull();
+    expect(new TextDecoder().decode(await fs.readFile(rel('.git/config.lock')))).toBe('[core]\n');
   });
 });

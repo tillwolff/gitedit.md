@@ -17,6 +17,12 @@ export interface WebStageOptions {
   readonly cache?: object;
   /** Files to stage: changed and new files are added, missing ones removed from the index. Not folders. */
   readonly paths: readonly RelPath[];
+  /**
+   * A file as git puts it into the repository (line endings by `.gitattributes`; a folder desktop git checked out, D-61),
+   * given the blob the index holds for it now (`null` for a new file). Absent: isomorphic-git's `add`, which converts
+   * by `core.autocrlf` only.
+   */
+  readonly clean?: (path: RelPath, file: Uint8Array, indexOid: string | null) => Promise<Uint8Array>;
 }
 
 type RepoOptions = Pick<WebStageOptions, 'fs' | 'dir' | 'gitdir' | 'cache'>;
@@ -82,9 +88,23 @@ export async function webStage(o: WebStageOptions): Promise<void> {
   const folder = o.paths.find((_, i) => kinds[i] === 'dir');
   if (folder !== undefined) throw new GitEditError('INVALID_PATH', `${folder} is a folder; stage its files instead.`, { details: { path: folder } });
   const wanted = new Map<string, { mode: string }>();
+  const staged = new Map<string, string>();
+  if (o.clean) for (const e of await readIndex(fs, gitdir)) if (e.stage === 0) staged.set(e.path, e.oid);
   for (const [i, filepath] of o.paths.entries()) {
     if (kinds[i] === 'missing') {
       await iso.remove({ fs, dir, gitdir, filepath, cache });
+      continue;
+    }
+    if (o.clean && !(await fs.promises.lstat(`${base}/${filepath}`)).isSymbolicLink()) {
+      const indexOid = staged.get(filepath) ?? null;
+      // As `add` does: a new file the ignore rules match is not added.
+      if (indexOid === null && !byStage.has(filepath) && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) continue;
+      const raw = await fs.promises.readFile(`${base}/${filepath}`);
+      const blob = await o.clean(filepath, typeof raw === 'string' ? new TextEncoder().encode(raw) : raw, indexOid);
+      const oid = await iso.writeBlob({ fs, dir, gitdir, blob });
+      const mode = keptMode(filepath);
+      // No file times: status compares the content (the file's bytes are not the blob's where line endings convert).
+      await iso.updateIndex({ fs, dir, gitdir, cache, filepath, oid, add: true, mode: parseInt(mode ?? '100644', 8) });
       continue;
     }
     await iso.add({ fs, dir, gitdir, filepath, cache });

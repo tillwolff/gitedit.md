@@ -18,6 +18,10 @@
     "@gitedit/diff": "workspace:*",
     "@gitedit/platform": "workspace:*",
     "@gitedit/text": "workspace:*",
-    "isomorphic-git": "1.45.10"
+    "isomorphic-git": "1.45.10",
+    "picomatch": "^4.0.7"
+  },
+  "devDependencies": {
+    "@types/picomatch": "^4.0.3"
   }
 }

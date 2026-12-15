@@ -161,7 +161,8 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
   await expect(name).toHaveValue('docs/deploy');
   await name.fill(branch);
   await start.getByRole('button', { name: 'Start change' }).click();
-  await expect(start).toHaveCount(0);
+  // A git write in the repo worker, like the commit below: Firefox under load takes longer than the 5 s default.
+  await expect(start).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByRole('button', { name: `Branch ${branch}. Open branch menu` })).toBeVisible();
   const prose = page.locator('.ge-ed-prose');
   await prose.getByText('Run the pipeline, then check the dashboard.').click();
@@ -180,7 +181,7 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
     await identity.getByRole('textbox', { name: 'Name' }).fill('Jonas Weber');
     await identity.getByRole('textbox', { name: 'Email' }).fill('jonas@example.com');
     await identity.getByRole('button', { name: 'Save name and email' }).click();
-    await expect(identity).toHaveCount(0);
+    await expect(identity).toHaveCount(0, { timeout: 15_000 });
     await form.getByRole('textbox', { name: 'Commit message' }).fill('Explain where to look after a deploy');
     await form.getByRole('button', { name: /^Commit all 1 file$/ }).click();
     await expect(form.getByTestId('commit-done')).toBeVisible({ timeout: 15_000 });

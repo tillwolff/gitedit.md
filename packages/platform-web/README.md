@@ -50,7 +50,8 @@ NFR-05 (atomic writes, recovery drafts), NFR-07 (tokens encrypted at rest), NFR-
 - [x] In-memory stand-ins (`./testing`) and unit tests; the real APIs run in Chromium through the repo worker
 - [ ] Storage pressure: warn before the quota is reached (`estimate()`), and what to do when the browser evicted a repository
 - [x] Local folder mode (File System Access API, Chromium only): a `FileSystem` over a folder the user picked, the
-      picker and permissions, picked folders in IndexedDB, a watcher (D-61; read-only in the web app for now)
+      picker and permissions (`readwrite` to edit and commit, `read` what remains when the user refuses that), picked
+      folders in IndexedDB, a watcher (D-61)
 
 ## Tests
 

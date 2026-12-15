@@ -482,6 +482,12 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&web=1&web-local=1',
   },
   {
+    board: 'WebLocalNotRun',
+    title: 'Web · Local folder · commits skip git hooks and signing',
+    location: { route: { screen: 'changes' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-not-run=both',
+  },
+  {
     board: 'WebRemoveRepo',
     title: 'Web · Remove a repository from this browser, with work only here (a row’s trash button on the start page)',
     location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
