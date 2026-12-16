@@ -4,6 +4,8 @@
 //   dist/mermaid/            the Mermaid sandbox (@gitedit/render sandboxViteConfig)
 //   dist/office/             the Word and PowerPoint viewer (@gitedit/preview viewerViteConfig, D-40)
 //   dist/drawio/             the pinned draw.io webapp with our entry page (@gitedit/drawio ensureWebapp)
+//   dist/sw.js               the service worker that keeps the three working offline (src/sw.ts, `buildServiceWorker`)
+//   dist/offline/            the page the web app frames to register it (offline/)
 //   dist/sandbox.json        what it was built for (the app origins, draw.io's version); served to nobody (a 404)
 //
 // draw.io is not under its version, as on desktop: a tab of an older web app (one waiting for "Reload to update")
@@ -15,8 +17,9 @@
 // GITEDIT_SANDBOX_APP_ORIGINS (comma-separated) names the web app that frames them; `pnpm ship:web` sets the channel's
 // web origin, and nginx's frame-ancestors (the image's APP_ORIGINS) must name the same ones. Without it: the local web
 // app (`vite preview` and `pnpm dev:webapp` on 127.0.0.1:5320).
+import { createHash } from 'node:crypto';
 import { cp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'vite';
 import { drawioPin, ensureWebapp } from '@gitedit/drawio/webapp';
@@ -37,6 +40,12 @@ export const SANDBOX_PATHS = {
   office: 'office/index.html',
   drawio: 'drawio/',
 };
+
+/** The page the web app frames to register the service worker (apps/web/src/sandbox-offline.ts; a test compares them). */
+export const OFFLINE_PAGE = 'offline/index.html';
+
+/** The pages cached when the service worker installs (every file of them); draw.io is cached as it is used. */
+export const PRECACHED_PAGES = ['mermaid', 'office'];
 
 /** What a build was made for, next to the pages (`dist/sandbox.json`); `pnpm ship:web` checks it before deploying. */
 export const BUILD_INFO = 'sandbox.json';
@@ -94,10 +103,61 @@ export async function buildSandbox({ outDir = resolve(here, 'dist'), appOrigins 
   const drawio = await ensureWebapp({ log });
   const version = drawioPin().version;
   await cp(drawio, resolve(outDir, SANDBOX_PATHS.drawio), { recursive: true, filter: (src) => !src.endsWith('.gitedit-manifest.json') });
-  await writeFile(resolve(outDir, BUILD_INFO), `${JSON.stringify({ appOrigins, drawioVersion: version }, null, 2)}\n`);
   log(`[web-sandbox] draw.io ${version} ok`);
+  await cp(resolve(here, 'offline'), resolve(outDir, 'offline'), { recursive: true });
+  const sw = await buildServiceWorker(outDir, version);
+  log(`[web-sandbox] service worker ok (${sw.precache.length} files cached at install, version ${sw.version})`);
+  await writeFile(resolve(outDir, BUILD_INFO), `${JSON.stringify({ appOrigins, drawioVersion: version }, null, 2)}\n`);
   log(`[web-sandbox] built ${outDir} for ${appOrigins.join(', ')}`);
   return { outDir, appOrigins, drawioVersion: version };
+}
+
+/** Every file below `dir`, as sorted paths relative to it with `/`. */
+async function filesBelow(dir) {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((e) => e.isFile())
+    .map((e) => relative(dir, resolve(e.parentPath, e.name)).split(sep).join('/'))
+    .sort();
+}
+
+/**
+ * The precache list and the version of the service worker for the build in `outDir`: every file of
+ * {@link PRECACHED_PAGES} as a URL path, and a hash of the paths and bytes of every file of the build (the pages, the
+ * offline page, draw.io's version), so a deployment that changes any file gets a new worker and a new cache.
+ */
+export async function serviceWorkerManifest(outDir, drawioVersion) {
+  const precache = [];
+  const hash = createHash('sha256').update(`drawio ${drawioVersion}\n`);
+  for (const page of [...PRECACHED_PAGES, 'offline']) {
+    for (const file of await filesBelow(resolve(outDir, page))) {
+      const path = `/${page}/${file}`;
+      if (PRECACHED_PAGES.includes(page)) precache.push(path);
+      hash.update(`${path}\n`).update(await readFile(resolve(outDir, page, file)));
+    }
+  }
+  return { precache, version: hash.digest('hex').slice(0, 16) };
+}
+
+/** Bundles src/sw.ts into `outDir/sw.js` (one classic script: browsers without module workers run it too). */
+export async function buildServiceWorker(outDir, drawioVersion) {
+  const manifest = await serviceWorkerManifest(outDir, drawioVersion);
+  await build({
+    configFile: false,
+    logLevel: 'warn',
+    define: {
+      __GITEDIT_SANDBOX_PRECACHE__: JSON.stringify(manifest.precache),
+      __GITEDIT_SANDBOX_SW_VERSION__: JSON.stringify(manifest.version),
+    },
+    build: {
+      outDir,
+      emptyOutDir: false,
+      target: WEB_TARGET,
+      copyPublicDir: false,
+      lib: { entry: resolve(here, 'src/sw.ts'), formats: ['iife'], name: 'geSandboxWorker', fileName: () => 'sw.js' },
+    },
+  });
+  return manifest;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

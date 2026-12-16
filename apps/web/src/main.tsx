@@ -29,6 +29,8 @@ import { ensurePersistentStorage, localFoldersSupported } from '@gitedit/platfor
 import { continuesBrowserSession } from './browser-session';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
+import { SANDBOX_ORIGIN } from './sandbox';
+import { prepareSandboxOffline } from './sandbox-offline';
 import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
 import { startRepoWorker } from './repo/client';
 import { DEMO_REPO_ROOT, demoWorkerName } from './repo/demo';
@@ -130,6 +132,7 @@ function startRealApp(web: WebShell, storage: { refresh(): void } | null): void 
     if (!r) return;
     queueMicrotask(() => offAsk());
     void ensurePersistentStorage();
+    keepSandboxForOffline();
   });
   // A reload (or "Reload to update") reopens the tab's repository first, so the app starts on the screen it showed.
   const reopened = keepRepositoryAcrossReloads({ storage: tabStorage(), repositories: real.services.repositories, reloaded: isReload() });
@@ -178,6 +181,7 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
             </StrictMode>,
           );
           keepForOffline(zipUrl);
+          keepSandboxForOffline();
         })
         .catch((err: unknown) => {
           real.services.dispose();
@@ -185,6 +189,14 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
         });
     })
     .catch(mock);
+}
+
+/**
+ * Diagrams and Office previews offline (`sandbox-offline.ts`): once a repository or the demo opens, the sandbox origin
+ * registers its service worker. Production builds only, as the app's own worker.
+ */
+function keepSandboxForOffline(): void {
+  if (import.meta.env.PROD) void prepareSandboxOffline(SANDBOX_ORIGIN, { doc: document, win: window, online: navigator.onLine });
 }
 
 /**

@@ -9,13 +9,28 @@ never shares the app's origin, storage or Trusted Types. The desktop app serves 
 | `/mermaid/index.html` | the Mermaid sandbox (`@gitedit/render` `sandboxViteConfig`, FR-MD-04) | `buildRenderSandboxCsp`: no network, no frames |
 | `/office/index.html` | the Word and PowerPoint viewer (`@gitedit/preview` `viewerViteConfig`, D-40) | `buildOfficeViewerCsp`: no network, workers or frames |
 | `/drawio/` | the pinned draw.io webapp with our entry page and shim (`@gitedit/drawio`, FR-DIO-08); not under its version, so a tab of an older app keeps working after a deploy |  `buildDrawioSandboxCsp`: only its own files, `data:` and `blob:` |
+| `/offline/index.html` | the page the web app frames, hidden, to register the service worker (`offline/`, apps/web `sandbox-offline.ts`) | `script-src 'self'; worker-src 'self'`, nothing else |
+| `/sw.js` | the service worker (`src/sw.ts`, `src/sw-plan.ts`): the three pages offline after one visit | `connect-src 'self'`, nothing else |
 
 Every page is framed only by the web app (`frame-ancestors`, the image's `APP_ORIGINS`), and the Mermaid sandbox and
 the viewer accept a connection only from the app origins built into them (`GITEDIT_SANDBOX_APP_ORIGINS`; the build
 checks that they are in, and writes them to `dist/sandbox.json`, which `pnpm ship:web` compares and nobody is served).
 The pages send `Cross-Origin-Opener-Policy: same-origin`, so another site that opens one as a window cannot talk to it
 through `window.opener` (draw.io's embed protocol answers its opener). Nothing else is served: `/` and every other path
-are a 404, `/healthz` answers `ok`. The site stores nothing. The pages are built for the web app's browsers (`es2023`),
+are a 404, `/healthz` answers `ok`.
+
+**Offline.** The app's own service worker cannot answer for frames of another origin, so this one has a worker of its
+own. Once a repository or the demo opens (online, production builds), the web app frames `/offline/index.html`, which
+registers `/sw.js` and answers `ready`, `failed` or `unsupported`; the frame is then removed. The worker caches every
+file of Mermaid and the viewer at install (the precache list and a hash of the build are written into `sw.js`, so each
+deployment that changes a file installs a new one), answers their content-hashed files from the cache and everything
+else of the three pages from the network first, keeping good answers for offline use: draw.io (about 60 MB) works
+offline in the parts a visit used. Pages opened in a frame are kept once under their path, whatever the query
+(draw.io's settings); other requests with a query are not touched, so nothing can fill the cache. A new worker takes over
+at once (the frames run what the server has, as before) and keeps the previous version's cache for frames of older app
+tabs. The caches hold only the build's files and draw.io's: documents and diagrams reach the frames as messages from the
+app, never as requests to this origin. In a cross-site frame the browser partitions the worker by the app's site (Chrome,
+Firefox, Safari); where it gives such a frame no worker, the pages work online only, as before. The pages are built for the web app's browsers (`es2023`),
 not only Electron's Chromium.
 
 Keep the sandbox on another registrable domain than the web app (two generated `*.up.railway.app` names are; two
@@ -47,9 +62,14 @@ app on `127.0.0.1`, so the frames are on another site, as deployed. `pnpm dev:we
   `apps/web/src/sandbox.ts` frames; a test compares them).
 - `nginx.conf`: the image's config, one location per page with that page's headers (an envsubst template: `PORT`,
   `APP_ORIGINS`).
-- `serve.mjs`: a static server that sends nginx.conf's headers per location, for the Playwright suite.
+- `serve.mjs`: a static server that sends nginx.conf's headers per location, for the Playwright suite and
+  `pnpm dev:webapp`.
+- `src/sw.ts`, `src/sw-plan.ts`: the service worker and what it does with each request; `buildServiceWorker()` and
+  `serviceWorkerManifest()` in `build.mjs` bundle it with the precache list and the version.
+- `offline/`: the page that registers it.
 - `Dockerfile`, `.dockerignore`: unprivileged nginx with `dist/`.
-- `test/sandbox.test.ts`: the CSPs are the desktop's, framed only by the app; nothing else is served; the server.
+- `test/sandbox.test.ts`: the CSPs are the desktop's, framed only by the app; nothing else is served; the server; the
+  worker's precache list and version. `test/sw-plan.test.ts`: what the worker answers from where.
 
 ## Layering
 
@@ -63,7 +83,7 @@ NFR-07.
 ## TODO
 
 - [x] The three pages on one origin, the desktop CSPs, framed only by the web app; Railway services per channel
-- [ ] A service worker, so the pages work offline after one visit like the app
+- [x] A service worker, so the pages work offline after one visit like the app (draw.io in the parts a visit used)
 - [x] `pnpm dev:webapp` with a sandbox (apps/web `scripts/dev.mjs`: built for the dev server, served on `localhost:5321`)
 - [ ] draw.io's renderer on a site of its own (desktop: `gitedit-drawio://render/`), so a slow render never shares the
       editor's process
