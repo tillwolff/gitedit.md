@@ -97,3 +97,32 @@ export function keepable(response: { readonly status: number; readonly type: str
   // A redirected answer would fail a navigation that later gets it from the cache.
   return response.status === 200 && response.type === 'basic' && !response.redirected;
 }
+
+/**
+ * How many files the install fetches at once. `cache.addAll()` asks for every file at the same moment (over 100 for
+ * Mermaid and the viewer), which takes every connection the browser keeps to this origin: a frame opened meanwhile, such
+ * as draw.io's while the user edits a diagram, waited behind them (Firefox, beta checks of 2026-12-16). A few at a time
+ * leaves room for the frames.
+ */
+export const PRECACHE_CONCURRENCY = 2;
+
+/**
+ * Caches `paths` with at most `concurrency` requests at a time, as `cache.addAll()` would (every answer must be
+ * {@link keepable}, else it rejects and the install fails, to be tried again on the next visit).
+ */
+export async function precacheGently(
+  paths: readonly string[],
+  fetchOne: (path: string) => Promise<Response>,
+  put: (path: string, response: Response) => Promise<void>,
+  concurrency = PRECACHE_CONCURRENCY,
+): Promise<void> {
+  const queue = [...paths];
+  const worker = async () => {
+    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+      const response = await fetchOne(path);
+      if (!keepable(response)) throw new TypeError(`${path}: ${response.status}`);
+      await put(path, response);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, paths.length)) }, worker));
+}

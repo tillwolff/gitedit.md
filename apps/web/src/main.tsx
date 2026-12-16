@@ -30,7 +30,7 @@ import { continuesBrowserSession } from './browser-session';
 import { startRealServices } from './real-services';
 import { registerServiceWorker } from './register-sw';
 import { SANDBOX_ORIGIN } from './sandbox';
-import { prepareSandboxOffline } from './sandbox-offline';
+import { prepareSandboxOffline, whenSandboxIdle } from './sandbox-offline';
 import { isReload, keepRepositoryAcrossReloads, tabStorage } from './reopen';
 import { startRepoWorker } from './repo/client';
 import { DEMO_REPO_ROOT, demoWorkerName } from './repo/demo';
@@ -193,10 +193,10 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
 
 /**
  * Diagrams and Office previews offline (`sandbox-offline.ts`): once a repository or the demo opens, the sandbox origin
- * registers its service worker. Production builds only, as the app's own worker.
+ * registers its service worker, once the tab is idle (`whenSandboxIdle`). Production builds only, as the app's own worker.
  */
 function keepSandboxForOffline(): void {
-  if (import.meta.env.PROD) void prepareSandboxOffline(SANDBOX_ORIGIN, { doc: document, win: window, online: navigator.onLine });
+  if (import.meta.env.PROD) whenSandboxIdle(() => void prepareSandboxOffline(SANDBOX_ORIGIN, { doc: document, win: window, online: navigator.onLine }), window);
 }
 
 /**

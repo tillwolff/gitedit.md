@@ -8,7 +8,7 @@
  * It holds no user data: the frames get documents and diagrams from the app through messages, never as requests to
  * this origin, so the caches hold only the files the build made and draw.io's.
  */
-import { isSandboxCache, keepable, pageCacheKey, planSandboxFetch, sandboxCacheName, staleSandboxCaches } from './sw-plan';
+import { isSandboxCache, keepable, pageCacheKey, planSandboxFetch, precacheGently, sandboxCacheName, staleSandboxCaches } from './sw-plan';
 
 /** Replaced at build time (build.mjs): the paths to cache at install and a hash of every file of the build. */
 declare const __GITEDIT_SANDBOX_PRECACHE__: readonly string[];
@@ -36,7 +36,13 @@ const CACHE = sandboxCacheName(__GITEDIT_SANDBOX_SW_VERSION__);
 scope.addEventListener('install', (e) => {
   e.waitUntil(
     (async () => {
-      await (await caches.open(CACHE)).addAll([...__GITEDIT_SANDBOX_PRECACHE__]);
+      // A few at a time, not addAll's all at once: the frames this origin serves meanwhile get their files (sw-plan.ts).
+      const cache = await caches.open(CACHE);
+      await precacheGently(
+        __GITEDIT_SANDBOX_PRECACHE__,
+        (path) => fetch(path),
+        (path, response) => cache.put(path, response),
+      );
       // The frames run what the server has (sw-plan.ts): no waiting for older frames to close.
       await scope.skipWaiting();
     })(),

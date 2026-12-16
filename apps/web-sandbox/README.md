@@ -20,9 +20,9 @@ through `window.opener` (draw.io's embed protocol answers its opener). Nothing e
 are a 404, `/healthz` answers `ok`.
 
 **Offline.** The app's own service worker cannot answer for frames of another origin, so this one has a worker of its
-own. Once a repository or the demo opens (online, production builds), the web app frames `/offline/index.html`, which
+own. Once a repository or the demo opens (online, production builds) and the tab is idle (5 s at the earliest), the web app frames `/offline/index.html`, which
 registers `/sw.js` and answers `ready`, `failed` or `unsupported`; the frame is then removed. The worker caches every
-file of Mermaid and the viewer at install (the precache list and a hash of the build are written into `sw.js`, so each
+file of Mermaid and the viewer at install, two at a time so the frames opened meanwhile get their files (the precache list and a hash of the build are written into `sw.js`, so each
 deployment that changes a file installs a new one), answers their content-hashed files from the cache and everything
 else of the three pages from the network first, keeping good answers for offline use: draw.io (about 60 MB) works
 offline in the parts a visit used. Pages opened in a frame are kept once under their path, whatever the query
