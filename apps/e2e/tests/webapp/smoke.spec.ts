@@ -126,16 +126,25 @@ test('says it is loading until the app renders, instead of a blank page (first v
   // Holds the app's entry script back, like a slow first visit.
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
+  let hits = 0;
   await page.route(/\/assets\/index-[^/]*\.js$/, async (route) => {
+    hits++;
     await held;
     await route.continue();
   });
-  await page.goto('/demo', { waitUntil: 'commit' });
-  const loading = page.getByRole('status').filter({ hasText: 'Loading GitEdit.md…' });
-  await expect(loading).toBeVisible();
-  release();
-  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
-  await expect(loading).toHaveCount(0);
+  try {
+    await page.goto('/demo', { waitUntil: 'commit' });
+    const loading = page.getByRole('status').filter({ hasText: 'Loading GitEdit.md…' });
+    await expect(loading).toBeVisible();
+    release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
+    await expect(loading).toHaveCount(0);
+    // The entry script was held back (a renamed chunk would make this test prove nothing). The service worker's
+    // install can fetch it a second time for its cache.
+    expect(hits).toBeGreaterThanOrEqual(1);
+  } finally {
+    release();
+  }
   problems.check();
 });
 
