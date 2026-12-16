@@ -78,7 +78,29 @@ export function hostedDictionariesPlugin(): Plugin {
         }
         response.setHeader('Content-Type', file?.kind === 'license' ? 'text/plain; charset=utf-8' : 'application/octet-stream');
         response.setHeader('Content-Length', String(statSync(source).size));
-        createReadStream(source).pipe(response);
+        createReadStream(source)
+          .on('error', () => response.destroy())
+          .pipe(response);
+      });
+    },
+    configurePreviewServer(server) {
+      // `vite preview` (the e2e suite): a missing file is a 404 as in nginx, not the app's index.html in its place.
+      server.middlewares.use((request, response, next) => {
+        const path = (request.url ?? '').split('?')[0] ?? '';
+        if (!path.startsWith(HOSTED_DICTIONARIES_PREFIX)) return next();
+        const dist = isAbsolute(outDir) ? outDir : join(root, outDir);
+        let file: string;
+        try {
+          file = join(dist, decodeURIComponent(path));
+        } catch {
+          file = '';
+        }
+        if (!file.startsWith(join(dist, HOSTED_DICTIONARIES_PREFIX)) || !existsSync(file) || !statSync(file).isFile()) {
+          response.statusCode = 404;
+          response.end();
+          return;
+        }
+        next();
       });
     },
   };

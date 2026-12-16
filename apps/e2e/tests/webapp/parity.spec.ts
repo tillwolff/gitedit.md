@@ -158,7 +158,8 @@ test('downloads a spelling language from the web app itself, with no CDN in the 
   expect(response?.headers()['content-security-policy'] ?? '').not.toContain('jsdelivr');
   test.skip(!(await browserKeepsFiles(page)), 'This browser keeps no files (Playwright WebKit on Windows): git.spec.ts checks what the app says.');
   const fetched: string[] = [];
-  page.on('request', (r) => {
+  // The context, not the page: the repo worker fetches them (a dedicated worker's requests, in every browser).
+  page.context().on('request', (r) => {
     if (r.url().includes('dictionary-de')) fetched.push(new URL(r.url()).origin + new URL(r.url()).pathname);
   });
   await openRepository(page);
