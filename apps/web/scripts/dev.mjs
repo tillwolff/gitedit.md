@@ -29,15 +29,18 @@ export const DEV_SANDBOX_PORT = 5321;
 export function devSandboxPlan(env) {
   const appPort = Number(env.GITEDIT_WEBAPP_PORT ?? 5320);
   const sandboxPort = Number(env.GITEDIT_DEV_SANDBOX_PORT ?? DEV_SANDBOX_PORT);
+  if (!isPort(appPort)) throw new Error(`GITEDIT_WEBAPP_PORT: "${env.GITEDIT_WEBAPP_PORT}" is not a port.`);
   const appOrigin = `http://127.0.0.1:${appPort}`;
   const mode = (env.GITEDIT_DEV_SANDBOX ?? '').trim().toLowerCase();
   if (mode === 'off') return { kind: 'none', appOrigin };
   if (env.VITE_SANDBOX_ORIGIN) return { kind: 'external', appOrigin, sandboxOrigin: env.VITE_SANDBOX_ORIGIN };
   if (mode !== '' && mode !== 'reuse' && mode !== 'build') throw new Error(`GITEDIT_DEV_SANDBOX: "${env.GITEDIT_DEV_SANDBOX}" is not off, reuse or build.`);
-  if (!Number.isInteger(sandboxPort) || sandboxPort <= 0 || sandboxPort === appPort)
+  if (!isPort(sandboxPort) || sandboxPort === appPort)
     throw new Error(`GITEDIT_DEV_SANDBOX_PORT: "${env.GITEDIT_DEV_SANDBOX_PORT}" is not a free port next to the app's ${appPort}.`);
   return { kind: mode === 'reuse' ? 'reuse' : 'build', appOrigin, sandboxPort, sandboxOrigin: `http://localhost:${sandboxPort}` };
 }
+
+const isPort = (port) => Number.isInteger(port) && port > 0 && port <= 65535;
 
 /** Whether `dir` holds a sandbox build (its `sandbox.json`) made for exactly `appOrigins`. */
 export function builtFor(dir, appOrigins) {
@@ -58,7 +61,8 @@ async function main() {
     const { buildSandbox } = await import('../../web-sandbox/build.mjs');
     const { serveSandbox } = await import('../../web-sandbox/serve.mjs');
     const appOrigins = [plan.appOrigin];
-    if (plan.kind === 'reuse' && builtFor(DEV_SANDBOX_DIR, appOrigins)) console.log(`[dev:webapp] reusing the sandbox in ${DEV_SANDBOX_DIR}`);
+    if (plan.kind === 'reuse' && builtFor(DEV_SANDBOX_DIR, appOrigins))
+      console.log(`[dev:webapp] reusing the sandbox in ${DEV_SANDBOX_DIR} (built earlier: changes since then are not in it)`);
     else await buildSandbox({ outDir: DEV_SANDBOX_DIR, appOrigins, log: (line) => console.log(line) });
     try {
       sandbox = await serveSandbox({ dir: DEV_SANDBOX_DIR, port: plan.sandboxPort, host: 'localhost', appOrigins });
@@ -91,7 +95,9 @@ async function main() {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main().catch((error) => {
-    console.error(error instanceof Error ? error.message : error);
+    // The stack and the cause too: a failed sandbox build says where.
+    console.error(error instanceof Error ? (error.stack ?? error.message) : error);
+    if (error instanceof Error && error.cause) console.error('Caused by:', error.cause);
     process.exit(1);
   });
 }

@@ -222,7 +222,7 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   yet); nothing checks that the sandbox origin differs from the app's own.
 - Since the review: the sandbox origin has a service worker of its own (`apps/web-sandbox/src/sw.ts`), so Mermaid, the
   Office viewer and draw.io work offline. It caches only that origin's built files and draw.io's (documents reach the
-  frames as messages, never as requests), keeps no request with a query except a framed page under its path, its
+  frames as messages, never as requests), keeps no request with a query except a framed page under its path, nor a path spelled with `//` or percent-encoding, its
   script may fetch only its own origin (`connect-src 'self'`), and it is registered by a page only the web app may frame
   (`/offline/`). It has not had a review of its own yet; area 4's questions apply to it too.
 - The beta's deploy token can reach the production services (one Railway project). Accepted by the owner for the

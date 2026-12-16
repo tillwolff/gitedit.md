@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSandboxCache, keepable, pageCacheKey, planSandboxFetch, sandboxCacheName, staleSandboxCaches } from '../src/sw-plan';
+import { canonicalPath, isSandboxCache, keepable, pageCacheKey, planSandboxFetch, sandboxCacheName, staleSandboxCaches } from '../src/sw-plan';
 
 const ORIGIN = 'https://sandbox.example';
 const get = (path: string, method = 'GET', mode = 'cors') => ({ method, mode, url: `${ORIGIN}${path}` });
@@ -22,8 +22,25 @@ describe("the sandbox origin's service worker (D-60, offline)", () => {
       expect({ path, plan: planSandboxFetch(get(path), ORIGIN) }).toEqual({ path, plan: 'passthrough' });
     for (const path of ['/sw.js', '/offline/index.html', '/offline/register.js', '/healthz', '/', '/assets/x.js', '/mermaidx/index.html'])
       expect({ path, plan: planSandboxFetch(get(path), ORIGIN) }).toEqual({ path, plan: 'passthrough' });
-    for (const path of ['/drawio/%2e%2e/sw.js', '/drawio/..%2fsw.js', '/drawio/a%5cb'])
+    // Other spellings of a file the server answers the same (nginx merges slashes and decodes): one key per file, so
+    // none of them is kept, and a document cannot fill the cache with them (F58 review W1).
+    for (const path of [
+      '/drawio/%2e%2e/sw.js',
+      '/drawio/..%2fsw.js',
+      '/drawio/a%5cb',
+      '/drawio//js/app.min.js',
+      '/drawio///img/x.png',
+      '/drawio/%6As/x.js',
+      '/mermaid//assets/a.js',
+    ])
       expect({ path, plan: planSandboxFetch(get(path), ORIGIN) }).toEqual({ path, plan: 'passthrough' });
+    expect(planSandboxFetch(get('/drawio/js/app.min.js'), ORIGIN)).toBe('network-first');
+    expect([canonicalPath('/drawio/js/app.min.js'), canonicalPath('/drawio//js'), canonicalPath('/drawio/a%20b'), canonicalPath('/a\\b')]).toEqual([
+      true,
+      false,
+      false,
+      false,
+    ]);
     expect(planSandboxFetch({ method: 'GET', mode: 'cors', url: 'not a url' }, ORIGIN)).toBe('passthrough');
   });
 
@@ -33,7 +50,7 @@ describe("the sandbox origin's service worker (D-60, offline)", () => {
     expect(planSandboxFetch(open('/mermaid/index.html'), ORIGIN)).toBe('page');
     expect(pageCacheKey(`${ORIGIN}${drawio}#x`)).toBe(`${ORIGIN}/drawio/gitedit.html`);
     expect(pageCacheKey(`${ORIGIN}/mermaid/index.html`)).toBe(`${ORIGIN}/mermaid/index.html`);
-    for (const path of ['/offline/index.html', '/sw.js', '/', '/drawio/%2e%2e/offline/index.html'])
+    for (const path of ['/offline/index.html', '/sw.js', '/', '/drawio/%2e%2e/offline/index.html', '/drawio//gitedit.html?embed=1', '/drawio/gitedit%2ehtml'])
       expect({ path, plan: planSandboxFetch(open(path), ORIGIN) }).toEqual({ path, plan: 'passthrough' });
   });
 
@@ -48,13 +65,15 @@ describe("the sandbox origin's service worker (D-60, offline)", () => {
   });
 
   it('keeps only whole, good answers of its own origin', () => {
-    expect(keepable({ status: 200, type: 'basic' })).toBe(true);
+    expect(keepable({ status: 200, type: 'basic', redirected: false })).toBe(true);
     for (const answer of [
-      { status: 206, type: 'basic' },
-      { status: 404, type: 'basic' },
-      { status: 200, type: 'opaque' },
-      { status: 0, type: 'opaqueredirect' },
-      { status: 200, type: 'cors' },
+      { status: 206, type: 'basic', redirected: false },
+      { status: 404, type: 'basic', redirected: false },
+      { status: 200, type: 'opaque', redirected: false },
+      { status: 0, type: 'opaqueredirect', redirected: false },
+      { status: 200, type: 'cors', redirected: false },
+      // A navigation that later got it from the cache would fail.
+      { status: 200, type: 'basic', redirected: true },
     ])
       expect({ answer, keep: keepable(answer) }).toEqual({ answer, keep: false });
   });

@@ -44,6 +44,9 @@ export const SANDBOX_PATHS = {
 /** The page the web app frames to register the service worker (apps/web/src/sandbox-offline.ts; a test compares them). */
 export const OFFLINE_PAGE = 'offline/index.html';
 
+/** The service worker's sources (their bytes are part of its version). */
+export const WORKER_SOURCES = ['src/sw.ts', 'src/sw-plan.ts'];
+
 /** The pages cached when the service worker installs (every file of them); draw.io is cached as it is used. */
 export const PRECACHED_PAGES = ['mermaid', 'office'];
 
@@ -124,11 +127,13 @@ async function filesBelow(dir) {
 /**
  * The precache list and the version of the service worker for the build in `outDir`: every file of
  * {@link PRECACHED_PAGES} as a URL path, and a hash of the paths and bytes of every file of the build (the pages, the
- * offline page, draw.io's version), so a deployment that changes any file gets a new worker and a new cache.
+ * offline page, draw.io's version) and of the worker's own sources, so a deployment that changes any of them gets a new
+ * worker and a new cache (nothing kept under an older worker's rules stays in use).
  */
 export async function serviceWorkerManifest(outDir, drawioVersion) {
   const precache = [];
   const hash = createHash('sha256').update(`drawio ${drawioVersion}\n`);
+  for (const source of WORKER_SOURCES) hash.update(`${source}\n`).update(await readFile(resolve(here, source)));
   for (const page of [...PRECACHED_PAGES, 'offline']) {
     for (const file of await filesBelow(resolve(outDir, page))) {
       const path = `/${page}/${file}`;

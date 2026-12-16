@@ -6,7 +6,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDrawioSandboxCsp, buildOfficeViewerCsp, buildRenderSandboxCsp } from '@gitedit/platform-electron';
 import { SANDBOX_PAGES } from '../../web/src/sandbox';
 import { SANDBOX_OFFLINE_PAGE } from '../../web/src/sandbox-offline';
-import { appOriginsFrom, hasBuiltInOrigins, LOCAL_APP_ORIGINS, OFFLINE_PAGE, SANDBOX_PATHS, serviceWorkerManifest, WEB_TARGET } from '../build.mjs';
+import {
+  appOriginsFrom,
+  hasBuiltInOrigins,
+  LOCAL_APP_ORIGINS,
+  OFFLINE_PAGE,
+  SANDBOX_PATHS,
+  serviceWorkerManifest,
+  WEB_TARGET,
+  WORKER_SOURCES,
+} from '../build.mjs';
 import { locationFor, locationHeaders, NGINX_CONF_PATH, serveSandbox } from '../serve.mjs';
 
 const conf = await readFile(NGINX_CONF_PATH, 'utf8');
@@ -164,6 +173,8 @@ describe('serve.mjs (the e2e server, as nginx serves the image)', () => {
       expect(changed.version).not.toBe(first.version);
       await writeFile(join(out, 'offline/index.html'), 'r2');
       expect((await serviceWorkerManifest(out, '1.0.0')).version).not.toBe(changed.version);
+      // The worker's own sources are part of it too, so a worker with other rules never reuses a cache kept by these.
+      expect(WORKER_SOURCES).toEqual(['src/sw.ts', 'src/sw-plan.ts']);
     } finally {
       await rm(out, { recursive: true, force: true });
     }

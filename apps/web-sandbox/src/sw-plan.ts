@@ -12,12 +12,15 @@
  * - A frame opening one of the pages (a navigation) the same way, kept under its path without the query: the app opens
  *   draw.io's page with its settings in the query (`gitedit.html?embed=1&…`), and those may change, but one entry per
  *   page is all the cache ever holds.
- * - Anything else (other origins, non-GET, a query on a file, `/sw.js`, `/offline/`, `/healthz`): not touched. Only exact
- *   paths are kept, so a document cannot fill the cache with `/drawio/x.png?1`, `?2`, … (as apps/web, F58 review W1).
+ * - Anything else (other origins, non-GET, a query on a file, a path spelled with `//` or percent-encoding, `/sw.js`,
+ *   `/offline/`, `/healthz`): not touched. Only one spelling of each path is kept, so a document cannot fill the cache
+ *   with `/drawio/x.png?1`, `?2`, … or `/drawio//x.png` (as apps/web, F58 review W1).
  *
  * A new deployment changes `sw.js` (the precache list and a hash of the files are in it). Unlike the app's worker, the
  * new one takes over at once: the frames run whatever the server has, as they did before there was a worker. The cache
- * of the version before it stays, so a frame of an older app tab still finds that version's chunks.
+ * of the version before it stays, so a frame of an older app tab still finds that version's hashed chunks; files kept
+ * under names that do not change (the pages, draw.io's) come only from the current version's cache, so offline a page
+ * never runs with another version's scripts.
  */
 
 /** Every cache of the sandbox origin starts with this; the version follows. */
@@ -49,14 +52,23 @@ export function planSandboxFetch(request: RequestLike, origin: string): SandboxF
     return 'passthrough';
   }
   if (url.origin !== origin) return 'passthrough';
-  // A path that climbs (`/drawio/../x`) is normalised by URL already; a backslash or an encoded dot segment is not.
-  if (url.pathname.includes('\\') || /%2e|%2f|%5c/i.test(url.pathname)) return 'passthrough';
+  // One key per file: the server answers `/drawio//x` and `/drawio/%78` with `/drawio/x` (nginx merges slashes and
+  // decodes), so such spellings would each be kept apart and could fill the cache. None of the pages asks for one.
+  if (!canonicalPath(url.pathname)) return 'passthrough';
   const page = SANDBOX_PAGE_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
   if (request.mode === 'navigate') return page ? 'page' : 'passthrough';
   // Not `url.search`: it is empty for a bare `?`, which the Cache API still keys apart.
   if ((request.url.split('#')[0] ?? '').includes('?')) return 'passthrough';
   if (HASHED.test(url.pathname)) return 'cache-first';
   return page ? 'network-first' : 'passthrough';
+}
+
+/**
+ * Whether `pathname` is spelled the one way the pages ask for their files: no empty segment (`//`), no percent-encoding,
+ * no backslash. (`URL` already resolves `.` and `..` segments.)
+ */
+export function canonicalPath(pathname: string): boolean {
+  return !pathname.includes('//') && !pathname.includes('%') && !pathname.includes('\\');
 }
 
 /** Where a page (a navigation, `page`) is kept: its URL without the query and the fragment. */
@@ -81,6 +93,7 @@ export function staleSandboxCaches(names: readonly string[], current: string): s
 }
 
 /** Whether a fetched answer may be kept: a whole, good answer of this origin (no error page, redirect or opaque one). */
-export function keepable(response: { readonly status: number; readonly type: string }): boolean {
-  return response.status === 200 && response.type === 'basic';
+export function keepable(response: { readonly status: number; readonly type: string; readonly redirected: boolean }): boolean {
+  // A redirected answer would fail a navigation that later gets it from the cache.
+  return response.status === 200 && response.type === 'basic' && !response.redirected;
 }

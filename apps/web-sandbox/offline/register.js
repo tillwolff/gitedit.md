@@ -11,17 +11,20 @@
     tell('unsupported');
     return;
   }
-  navigator.serviceWorker
-    .register('/sw.js', { scope: '/' })
-    .then(function () {
-      return navigator.serviceWorker.ready;
-    })
-    .then(
-      function () {
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(
+    function (reg) {
+      // An install that fails (a file missing, a full quota) makes the new worker redundant, and `ready` would wait on.
+      var installing = reg.installing;
+      if (installing)
+        installing.addEventListener('statechange', function () {
+          if (installing.state === 'redundant' && !reg.active) tell('failed');
+        });
+      navigator.serviceWorker.ready.then(function () {
         tell('ready');
-      },
-      function () {
-        tell('failed');
-      },
-    );
+      });
+    },
+    function () {
+      tell('failed');
+    },
+  );
 })();

@@ -56,11 +56,14 @@ scope.addEventListener('activate', (e) => {
   );
 });
 
-/** `request` from this version's cache, else from the version before (a frame of an older app tab). */
-async function fromCaches(request: Request | string): Promise<Response | undefined> {
+/**
+ * `request` from this version's cache, else (`olderToo`, content-hashed files only) from the version before: a frame of
+ * an older app tab. Files whose names do not change never come from another version (sw-plan.ts).
+ */
+async function fromCaches(request: Request | string, olderToo = false): Promise<Response | undefined> {
   // `ignoreVary`: the install's requests carry no `Origin`, the pages' module scripts do; these files never vary.
   const cached = await (await caches.open(CACHE)).match(request, { ignoreVary: true });
-  if (cached) return cached;
+  if (cached || !olderToo) return cached;
   for (const name of await caches.keys()) {
     if (name === CACHE || !isSandboxCache(name)) continue;
     const older = await (await caches.open(name)).match(request, { ignoreVary: true });
@@ -80,7 +83,7 @@ function keep(request: Request | string, response: Response): void {
 }
 
 async function cacheFirst(request: Request): Promise<Response> {
-  const cached = await fromCaches(request);
+  const cached = await fromCaches(request, true);
   if (cached) return cached;
   const response = await fetch(request);
   keep(request, response);

@@ -24,10 +24,12 @@ describe('pnpm dev:webapp with a sandbox origin (D-60)', () => {
     });
   });
 
-  it('refuses an unknown mode and a sandbox port that is the app port', () => {
+  it('refuses an unknown mode, a port that is none and a sandbox port that is the app port', () => {
     expect(() => devSandboxPlan({ GITEDIT_DEV_SANDBOX: 'yes' })).toThrow(/off, reuse or build/);
     expect(() => devSandboxPlan({ GITEDIT_DEV_SANDBOX_PORT: '5320' })).toThrow(/GITEDIT_DEV_SANDBOX_PORT/);
     expect(() => devSandboxPlan({ GITEDIT_DEV_SANDBOX_PORT: 'x' })).toThrow(/GITEDIT_DEV_SANDBOX_PORT/);
+    expect(() => devSandboxPlan({ GITEDIT_DEV_SANDBOX_PORT: '70000' })).toThrow(/GITEDIT_DEV_SANDBOX_PORT/);
+    expect(() => devSandboxPlan({ GITEDIT_WEBAPP_PORT: 'x' })).toThrow(/GITEDIT_WEBAPP_PORT/);
   });
 
   describe('reusing the last build', () => {
