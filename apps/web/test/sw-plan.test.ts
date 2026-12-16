@@ -17,6 +17,11 @@ describe('planFetch (the service worker, offline after one visit)', () => {
     expect(planFetch(req(`${ORIGIN}/licenses/LICENSE.txt`), ORIGIN, PRECACHE)).toBe('passthrough');
   });
 
+  it('leaves the spelling dictionaries to the server and the repo worker: never cached, never the app (F57)', () => {
+    expect(planFetch(req(`${ORIGIN}/dictionaries/dictionary-de@3.0.0/index.dic`), ORIGIN, PRECACHE)).toBe('passthrough');
+    expect(planFetch(req(`${ORIGIN}/dictionaries/dictionary-de@3.0.0/license`, { mode: 'navigate' }), ORIGIN, PRECACHE)).toBe('passthrough');
+  });
+
   it('answers built and precached files from the cache first', () => {
     expect(planFetch(req(`${ORIGIN}/assets/index-abc.js`), ORIGIN, PRECACHE)).toBe('cache-first');
     // Not precached (a Shiki language): cached on first use.

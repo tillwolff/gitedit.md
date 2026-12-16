@@ -88,8 +88,8 @@ Each reviewer gets this brief, its area's files and the decisions it names, and 
    and memory, ref names and paths, `.gitmodules`, `.gitattributes` and filters, LFS pointers, what a malicious
    repository can make a push send (can it push other repositories' data or a token?).
 8. **Build, deploy and supply chain.** Reproducibility (`pnpm check:web-reproducible`, `pnpm verify:web`), the
-   committed WebAssembly (`check:wasm`), dependencies on the web origin (lockfile, install scripts, CDN use such as the
-   dictionaries from jsDelivr), the Docker images and nginx config, `pnpm ship:web` (never a test-only TLS root,
+   committed WebAssembly (`check:wasm`), dependencies on the web origin (lockfile, install scripts, the spelling
+   dictionaries, fetched from npm's CDN at build time and served from the web origin), the Docker images and nginx config, `pnpm ship:web` (never a test-only TLS root,
    secrets only where needed), the workflows that deploy (D-47), and the privacy policy's description of the relay.
 
 ## Questions for the outside review
