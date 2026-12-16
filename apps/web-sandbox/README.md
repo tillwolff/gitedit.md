@@ -38,7 +38,8 @@ in `frame-src` (`SANDBOX_ORIGIN`).
 `pnpm ship:web` builds it with the channel's web origin (and the custom domains in `SANDBOXES`, `.railway/railway.ts`)
 and deploys it to `web-sandbox` / `web-beta-sandbox` before the web app (docs/RELEASING.md "The web app and the relay").
 `pnpm e2e:webapp` builds it into `apps/e2e/out/web-sandbox` and serves it with `serve.mjs` on `localhost` next to the
-app on `127.0.0.1`, so the frames are on another site, as deployed.
+app on `127.0.0.1`, so the frames are on another site, as deployed. `pnpm dev:webapp` does the same for the dev server
+(apps/web `scripts/dev.mjs`: `node_modules/.cache/gitedit-dev-sandbox`, `http://localhost:5321`).
 
 ## Files
 
@@ -63,6 +64,6 @@ NFR-07.
 
 - [x] The three pages on one origin, the desktop CSPs, framed only by the web app; Railway services per channel
 - [ ] A service worker, so the pages work offline after one visit like the app
-- [ ] `pnpm dev:webapp` with a sandbox (today only `vite preview` builds and the Playwright suite have one)
+- [x] `pnpm dev:webapp` with a sandbox (apps/web `scripts/dev.mjs`: built for the dev server, served on `localhost:5321`)
 - [ ] draw.io's renderer on a site of its own (desktop: `gitedit-drawio://render/`), so a slow render never shares the
       editor's process

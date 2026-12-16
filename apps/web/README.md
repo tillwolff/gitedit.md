@@ -102,7 +102,8 @@ the shared app's real services.
   Word and PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app frames them from
   `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
   `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
-  the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
+  the app's origins, which are built into it. `pnpm dev:webapp` builds one for the dev server and serves it on
+  `http://localhost:5321` (`scripts/dev.mjs`). Without a sandbox origin (`GITEDIT_DEV_SANDBOX=off`), Word and PowerPoint files
   show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
   build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
   Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
@@ -151,7 +152,8 @@ the shared app's real services.
 ## Commands
 
 ```sh
-pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker)
+pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker) and its sandbox origin on http://localhost:5321
+GITEDIT_DEV_SANDBOX=reuse pnpm dev:webapp  # the same, reusing the last sandbox build (=off: no sandbox, no diagrams)
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite in Chromium, Firefox and WebKit (apps/e2e/webapp.config.ts; GITEDIT_WEBAPP_BROWSERS=chromium for fewer)
@@ -242,8 +244,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] `Range` requests for repository video and audio in the service worker
 - [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
 - [x] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, apps/web-sandbox)
-- [ ] Mermaid, draw.io and the Office viewer offline and in `pnpm dev:webapp` (the sandbox origin has no service worker, and
-      the dev server names no sandbox)
+- [x] Mermaid, draw.io and the Office viewer in `pnpm dev:webapp` (`scripts/dev.mjs` builds and serves a sandbox origin)
+- [ ] Mermaid, draw.io and the Office viewer offline (the sandbox origin has no service worker)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)

@@ -5,7 +5,7 @@
   "description": "GitEdit.md in the browser: the web shell (Vite entry, manifest, service worker, security headers) around the shared app.",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",

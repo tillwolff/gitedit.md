@@ -35,7 +35,7 @@ pnpm install                     # once; also downloads the Electron binary (scr
 pnpm dev                         # desktop: renderer dev server on 127.0.0.1:5318 + Electron (restart for main/preload/host changes)
 pnpm dev:web                     # shared app in a browser with mock services on 127.0.0.1:5317 (#/gallery lists every designed state)
 pnpm dev:website                 # landing page (apps/website) on 127.0.0.1:5319; Docker image: apps/website/README.md
-pnpm dev:webapp                  # the web app (apps/web) on 127.0.0.1:5320: /demo opens the sample repository; apps/web/README.md
+pnpm dev:webapp                  # the web app (apps/web) on 127.0.0.1:5320 with its sandbox origin on localhost:5321: /demo opens the sample repository; apps/web/README.md
 pnpm build                       # turbo build (desktop output: apps/desktop/dist/{main,preload,host,renderer})
 pnpm typecheck                   # tsc per package
 pnpm lint                        # oxlint, includes the layering rules and import/no-cycle
