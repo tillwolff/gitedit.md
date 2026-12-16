@@ -7,7 +7,7 @@ import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutt
 import { toChangeSpec } from '@gitedit/md-bridge';
 import type { TextEdit } from '@gitedit/text';
 import type { EditorContext } from './context';
-import { fencedCodeStyle, languages, sourceHighlight } from './cm';
+import { codeSpellcheckOff, fencedCodeStyle, languages, sourceHighlight } from './cm';
 import { cmProblemIds, cmProblems, type CMProblemsField } from './problem-decorations';
 import { cmChangeMarks, cmChangeMarksEffect } from './change-marks';
 
@@ -110,6 +110,7 @@ export class Source {
       keymap.of([...keys, ...sourceDefaultKeymap]),
       markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true, extensions: [fencedCodeStyle] }),
       syntaxHighlighting(sourceHighlight),
+      codeSpellcheckOff,
       search({ top: true }),
       problems.extension,
       theme,
