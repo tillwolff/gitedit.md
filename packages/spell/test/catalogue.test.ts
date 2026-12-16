@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BUNDLED_LANG, DICTIONARY_CATALOGUE, dictionaryFor, normalizeLang } from '../src/index';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { requireDictionaries } from './helpers';
 import {
   BUNDLED_LANGS,
@@ -28,6 +30,9 @@ describe('DICTIONARY_CATALOGUE', () => {
         expect(f.url).toBe(`https://cdn.jsdelivr.net/npm/${d.package}@${d.version}/${f === d.aff ? 'index.aff' : 'index.dic'}`);
       }
       expect(d.licenseUrl).toBe(`https://cdn.jsdelivr.net/npm/${d.package}@${d.version}/license`);
+      expect(d.licenseFile.url).toBe(d.licenseUrl);
+      expect(d.licenseFile.bytes).toBeGreaterThan(0);
+      expect(d.licenseFile.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(d.name).toMatch(/^[A-Z][\p{L} ()-]+$/u);
       expect(d.license.length).toBeGreaterThan(2);
       expect(Object.isFrozen(d) && Object.isFrozen(d.aff)).toBe(true);
@@ -68,13 +73,17 @@ describe('DICTIONARY_CATALOGUE', () => {
 
 describe('ensureDictionaries failures', () => {
   const sl = catalogueEntry('sl');
+  // A folder of its own: the real vendor folder may hold `sl` (the web app's build fetches every language).
+  let vendor = '';
+  beforeEach(() => void (vendor = mkdtempSync(join(tmpdir(), 'ge-spell-vendor-'))));
+  afterEach(() => rmSync(vendor, { recursive: true, force: true }));
 
   it('names the URL and the fetch command when the network fails, and writes nothing', async () => {
     const offline = (() => Promise.reject(new TypeError('fetch failed'))) as unknown as typeof fetch;
-    await expect(ensureDictionaries({ langs: ['sl'], fetch: offline, retries: 1, log: () => {} })).rejects.toThrowError(
+    await expect(ensureDictionaries({ langs: ['sl'], fetch: offline, retries: 1, log: () => {}, vendorDir: vendor })).rejects.toThrowError(
       /could not fetch the sl dictionary \(https:\/\/cdn\.jsdelivr\.net\/npm\/dictionary-sl@3\.0\.0\/index\.aff\): fetch failed.*pnpm --filter @gitedit\/spell run fetch/s,
     );
-    expect(existsSync(dictionaryPaths('sl').dir)).toBe(false);
+    expect(existsSync(dictionaryPaths('sl', vendor).dir)).toBe(false);
   });
 
   it('rejects files with the wrong size or hash without retrying', async () => {
@@ -83,13 +92,17 @@ describe('ensureDictionaries failures', () => {
       calls++;
       return new Response(new Uint8Array(sl.aff.bytes));
     }) as unknown as typeof fetch;
-    await expect(ensureDictionaries({ langs: ['sl'], fetch: wrongHash, retries: 3, log: () => {} })).rejects.toThrowError(/SHA-256 mismatch/);
+    await expect(ensureDictionaries({ langs: ['sl'], fetch: wrongHash, retries: 3, log: () => {}, vendorDir: vendor })).rejects.toThrowError(
+      /SHA-256 mismatch/,
+    );
     expect(calls).toBe(1);
     const wrongSize = (async () => new Response('short')) as unknown as typeof fetch;
-    await expect(ensureDictionaries({ langs: ['sl'], fetch: wrongSize, retries: 0, log: () => {} })).rejects.toThrowError(/size mismatch/);
+    await expect(ensureDictionaries({ langs: ['sl'], fetch: wrongSize, retries: 0, log: () => {}, vendorDir: vendor })).rejects.toThrowError(/size mismatch/);
     const notFound = (async () => new Response('', { status: 404, statusText: 'Not Found' })) as unknown as typeof fetch;
-    await expect(ensureDictionaries({ langs: ['sl'], fetch: notFound, retries: 0, log: () => {} })).rejects.toThrowError(/HTTP 404 Not Found/);
-    expect(existsSync(dictionaryPaths('sl').dir)).toBe(false);
+    await expect(ensureDictionaries({ langs: ['sl'], fetch: notFound, retries: 0, log: () => {}, vendorDir: vendor })).rejects.toThrowError(
+      /HTTP 404 Not Found/,
+    );
+    expect(existsSync(dictionaryPaths('sl', vendor).dir)).toBe(false);
   });
 });
 

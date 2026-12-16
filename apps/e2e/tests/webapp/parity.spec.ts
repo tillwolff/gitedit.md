@@ -150,3 +150,29 @@ test('checks grammar with Harper in the browser (F57, FR-CHECK-22)', async ({ pa
   await expect(panel).toContainText('grammar/grammar');
   problems.check();
 });
+
+test('downloads a spelling language from the web app itself, with no CDN in the CSP (F57, FR-CHECK-13)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const problems = watchProblems(page);
+  const response = await page.goto('/');
+  expect(response?.headers()['content-security-policy'] ?? '').not.toContain('jsdelivr');
+  test.skip(!(await browserKeepsFiles(page)), 'This browser keeps no files (Playwright WebKit on Windows): git.spec.ts checks what the app says.');
+  const fetched: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('dictionary-de')) fetched.push(new URL(r.url()).origin + new URL(r.url()).pathname);
+  });
+  await openRepository(page);
+  await page.goto('/#/settings?section=spelling');
+  await page.getByRole('button', { name: 'Add language…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add a spelling language' });
+  await dialog.getByRole('searchbox', { name: 'Filter languages' }).fill('german');
+  const row = dialog.getByRole('listitem').filter({ hasText: 'German (Germany)' });
+  await row.getByRole('button', { name: 'Download' }).click();
+  await expect(row).toContainText('Installed', { timeout: 60_000 });
+  const origin = new URL(page.url()).origin;
+  expect(fetched.length).toBeGreaterThan(0);
+  for (const url of fetched) expect(url).toMatch(new RegExp(`^${origin.replaceAll('.', '\\.')}/dictionaries/dictionary-de@[^/]+/index\\.(aff|dic)$`));
+  // Served beside it, its licence (nginx's caching of /dictionaries/ is checked in apps/web/test/nginx.test.ts).
+  expect((await page.request.get(fetched[0]!.replace(/index\.(aff|dic)$/, 'license'))).ok()).toBe(true);
+  problems.check();
+});

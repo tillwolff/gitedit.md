@@ -85,8 +85,9 @@ the shared app's real services.
 - **What the desktop app does, in the browser too (F57).** Search, page history (following a page across its renames,
   as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), print and export (Mermaid,
   draw.io and the Word and PowerPoint viewer run on the sandbox origin, below). **Spelling dictionaries**: English (US) ships with
-  the app; the other languages of the catalogue are downloaded on demand from their pinned jsDelivr URLs (`connect-src`
-  allows `https://cdn.jsdelivr.net`), checked against the catalogue's size and SHA-256 (again on every read) and kept in
+  the app; the other 29 languages of the catalogue are served by the web app's own origin (`/dictionaries/<package>@<version>/`,
+  with their licences; `hosted-dictionaries-build.ts` fetches and checks them at build time, so the CSP names no CDN)
+  and downloaded on demand, checked against the catalogue's size and SHA-256 (again on every read) and kept in
   OPFS under `dictionaries/<lang>/`, one tab installing a language at a time (`src/repo/dictionaries.ts`). **Print and
   export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
   dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
@@ -195,10 +196,11 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
 | `src/documents.ts` | Print and export (`system.documents`, F57): Export as HTML as a download, Print in a hidden frame without scripts with the browser's print dialog, Export as PDF through that dialog (`pdf: 'print'`). |
-| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from their pinned jsDelivr URLs, checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
+| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from the app's own `/dictionaries/` (`hosted-dictionaries.ts`), checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. |
 | `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, caps, errors, git's lock files taken before a git write, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the `readwrite` permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
@@ -229,8 +231,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
       Playwright gate: edit, commit offline, publish online)
 - [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
-- [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
-      (F57; the Playwright test `parity.spec.ts`)
+- [x] Search, page history across renames, grammar checks, spelling dictionaries for every language (served by the web
+      app itself, no CDN), print and export (F57; the Playwright test `parity.spec.ts`)
 - [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58;
       the Playwright test `diagrams.spec.ts` edits a diagram in the browser)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
@@ -267,9 +269,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       browser deleted (NFR-05)
 - [x] Load KaTeX on first use: it was on the start page through the demo's mock services (F58)
 - [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
-- [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
-      origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
-      the public relay opens
+- [x] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
+      origins, the relay; parts 1 and 2, `docs/security/web-review-brief.md`)
+- [ ] The outside review of the release candidate (`docs/security/web-review-brief.md`), before the public relay opens
 - [x] Review part 1, repository data: git calls and drafts checked for paths into the git folder like the file calls
       (and the git settings the app may read), the git folder's Windows and macOS spellings refused, a failed clone that
       could not be removed stays marked unfinished, branch names that would break the git config refused, pages named

@@ -1,5 +1,5 @@
 {
-  "about": "Pinned Hunspell dictionaries (wooorm/dictionaries on npm, served by jsDelivr). Single source of truth for catalogue.ts and scripts/dictionaries.mjs (D-33). Hashes verified against data.jsdelivr.com when pinned.",
+  "about": "Pinned Hunspell dictionaries (wooorm/dictionaries on npm, served by jsDelivr). Single source of truth for catalogue.ts and scripts/dictionaries.mjs (D-33). Hashes verified against data.jsdelivr.com when pinned. Licence texts (licenseFile) pinned the same way: the package's licence file, hashed from the npm registry's tarball of the same version (the files jsDelivr serves).",
   "source": "wooorm/dictionaries via jsDelivr npm CDN; all packages published from git a7c018ca64fcb125cabbd5e4ab120b146b2fa0e8; hashes verified against data.jsdelivr.com",
   "pinned": "2026-10-11",
   "entries": [
@@ -10,6 +10,11 @@
       "version": "4.0.0",
       "license": "(MIT AND BSD)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en@4.0.0/license",
+        "bytes": 15731,
+        "sha256": "2a7e8d8ae9e8facc84818546ae2a8d83aec5e9c80a675ff789acd1c338b53b3d"
+      },
       "bundled": true,
       "foldDiacritics": true,
       "aff": {
@@ -30,6 +35,11 @@
       "version": "3.0.0",
       "license": "(MIT AND BSD)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-gb@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-gb@3.0.0/license",
+        "bytes": 15739,
+        "sha256": "81b644347b40804c25811267efbea024a30b2bb1642fefa9c9c50f7b0bbcb67f"
+      },
       "bundled": false,
       "foldDiacritics": true,
       "aff": {
@@ -50,6 +60,11 @@
       "version": "3.0.0",
       "license": "(MIT AND BSD)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-au@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-au@3.0.0/license",
+        "bytes": 15731,
+        "sha256": "510a37a13ae92cd25989211834b342747d6b96bceb80c48301e4d15142fd6d0a"
+      },
       "bundled": false,
       "foldDiacritics": true,
       "aff": {
@@ -70,6 +85,11 @@
       "version": "3.0.0",
       "license": "(MIT AND BSD)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-en-ca@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-en-ca@3.0.0/license",
+        "bytes": 15731,
+        "sha256": "5df9138713211272cc2da7e8595cf5898f4b9793fb67eb6ebff494de4052fdd6"
+      },
       "bundled": false,
       "foldDiacritics": true,
       "aff": {
@@ -90,6 +110,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR GPL-3.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/license",
+        "bytes": 760,
+        "sha256": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -110,6 +135,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR GPL-3.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de-at@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-at@3.0.0/license",
+        "bytes": 760,
+        "sha256": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -130,6 +160,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR GPL-3.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-de-ch@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-de-ch@3.0.0/license",
+        "bytes": 760,
+        "sha256": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -150,6 +185,11 @@
       "version": "3.0.0",
       "license": "MPL-2.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-fr@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-fr@3.0.0/license",
+        "bytes": 2758,
+        "sha256": "0c785aebc7aae8aa00b8163e9b3219a8785a9900b71e85475204e48a5651ced4"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -170,6 +210,11 @@
       "version": "4.0.0",
       "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-es@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-es@4.0.0/license",
+        "bytes": 2596,
+        "sha256": "a21581497f07b5e550e438d26890ea2b1704492357de67740613bd589b1c652a"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -190,6 +235,11 @@
       "version": "2.0.0",
       "license": "GPL-3.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-it@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-it@2.0.0/license",
+        "bytes": 38596,
+        "sha256": "e48a7f7b3ec37ebb2c0d625528a7a677818de039bbae43e8f2c1dce6fd2a13e6"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -210,6 +260,11 @@
       "version": "2.0.0",
       "license": "(BSD-3-Clause OR CC-BY-3.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nl@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nl@2.0.0/license",
+        "bytes": 25817,
+        "sha256": "fd9e95c360245eab3c388885062820754785faa4123964994cfdecb950b71948"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -230,6 +285,11 @@
       "version": "4.0.0",
       "license": "(LGPL-3.0 OR MPL-2.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pt@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt@4.0.0/license",
+        "bytes": 1461,
+        "sha256": "bb064f3db7ba5f5536da7d079773f692c5f928822e8aebc3d78259ff6cceb9e5"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -250,6 +310,11 @@
       "version": "2.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pt-pt@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pt-pt@2.0.0/license",
+        "bytes": 1148,
+        "sha256": "a5d807381c41a7186b235f17cdf472f53d83831cb05a2bae3c44581cc818570c"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -270,6 +335,11 @@
       "version": "2.0.0",
       "license": "(GPL-3.0 OR LGPL-3.0 OR MPL-2.0)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-pl@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-pl@2.0.0/license",
+        "bytes": 2138,
+        "sha256": "8bb92c291eb431ffe32f7c42a719a0b54acf2851690fe12ca292e248a12a37e6"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -290,6 +360,11 @@
       "version": "4.0.0",
       "license": "LGPL-3.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sv@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sv@4.0.0/license",
+        "bytes": 378,
+        "sha256": "1314b6004bff32053ca25aca5fc419e905d75a6d49f9f9825baf4f02298af6d9"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -310,6 +385,11 @@
       "version": "6.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-da@6.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-da@6.0.0/license",
+        "bytes": 787,
+        "sha256": "ef2785b76dbcb1d0b620435158624a9002b995ee4521cf5d41b055e29eb9d1af"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -330,6 +410,11 @@
       "version": "3.0.0",
       "license": "GPL-2.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nb@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nb@3.0.0/license",
+        "bytes": 284,
+        "sha256": "583b1f60fd05cd7dec21293ebfb1f9f1d5b50d217521ef4f76287b50f2824770"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -350,6 +435,11 @@
       "version": "3.0.0",
       "license": "GPL-2.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-nn@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-nn@3.0.0/license",
+        "bytes": 284,
+        "sha256": "85fbc8cb7925ce44e34d5c6a96abf2a8a45c4a66ab542044a6c827a44af9c526"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -370,6 +460,11 @@
       "version": "4.0.0",
       "license": "GPL-2.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-cs@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-cs@4.0.0/license",
+        "bytes": 48038,
+        "sha256": "1bd9054040365c2c749565d791dc8fb1659a2566996c57b1f85031f6489c4b84"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -390,6 +485,11 @@
       "version": "2.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sk@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sk@2.0.0/license",
+        "bytes": 822,
+        "sha256": "04903300e57a64a9967f85cdc65038470165b56bd34843e161f89d1fb9bcc0cd"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -410,6 +510,11 @@
       "version": "3.0.0",
       "license": "BSD-3-Clause",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ru@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ru@3.0.0/license",
+        "bytes": 1886,
+        "sha256": "262af2f6ad70a61e5ee1332ff44fa8ee50edca819cf33207d8ad6ba6a0c9be52"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -430,6 +535,11 @@
       "version": "4.0.0",
       "license": "GPL-3.0",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-uk@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-uk@4.0.0/license",
+        "bytes": 35142,
+        "sha256": "d62f065830aa3739cc031156b9690805c7b2e811b4a178c8b4acd8725d561c94"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -450,6 +560,11 @@
       "version": "2.0.0",
       "license": "MIT",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-tr@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-tr@2.0.0/license",
+        "bytes": 1086,
+        "sha256": "c18fd6425a62f50a0f1d4ec1dd45611e2051a66c56c44349a5f9045325549c0c"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -470,6 +585,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-hu@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hu@3.0.0/license",
+        "bytes": 6859,
+        "sha256": "4ec41032bbc61fe4554d4db7bd71c3edea449a85ff5bf14419b13867d8b46be9"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -490,6 +610,11 @@
       "version": "4.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-el@4.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-el@4.0.0/license",
+        "bytes": 2238,
+        "sha256": "53970cbce0276c3cc4ba4fff842789e95fb167458d257568faa0ff5f68ffe61a"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -510,6 +635,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ro@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ro@3.0.0/license",
+        "bytes": 1633,
+        "sha256": "854c3b7e6575da37d066d5a09945af336a8ecc62c5e3c1049e97504dc67cbd81"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -530,6 +660,11 @@
       "version": "3.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-ca@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-ca@3.0.0/license",
+        "bytes": 219,
+        "sha256": "0287b97b6dc8932f58d8d91dc8364aa0be78d6800517875a76624af7cc92782b"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -550,6 +685,11 @@
       "version": "2.0.0",
       "license": "(LGPL-2.1 OR SISSL)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-hr@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-hr@2.0.0/license",
+        "bytes": 153,
+        "sha256": "4edabc6989973eea67423ff9dedd133b33d032a09d821c70acaa43f49184e96c"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -570,6 +710,11 @@
       "version": "2.0.0",
       "license": "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-bg@2.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-bg@2.0.0/license",
+        "bytes": 3516,
+        "sha256": "04f8571e50b57ddcd93e74416e1949325c899b902af36e83fa669b6205f56b2e"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {
@@ -590,6 +735,11 @@
       "version": "3.0.0",
       "license": "(GPL-3.0 OR LGPL-2.1)",
       "licenseUrl": "https://cdn.jsdelivr.net/npm/dictionary-sl@3.0.0/license",
+      "licenseFile": {
+        "url": "https://cdn.jsdelivr.net/npm/dictionary-sl@3.0.0/license",
+        "bytes": 2076,
+        "sha256": "80e3fb8a78bf7c3cf1c76679ff1f11d4cb100440c9362553636b02edca005eb8"
+      },
       "bundled": false,
       "foldDiacritics": false,
       "aff": {

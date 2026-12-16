@@ -21,6 +21,7 @@ const DE: DictionaryInfo = {
   version: '3.0.0',
   license: 'GPL-2.0-or-later OR GPL-3.0-or-later',
   licenseUrl: 'https://cdn.jsdelivr.net/npm/dictionary-de@3.0.0/license',
+  licenseFile: file('license', enc('GPL')),
   aff: file('index.aff', AFF),
   dic: file('index.dic', DIC),
 };
@@ -40,12 +41,14 @@ function cdn(o: { bytes?: (url: string) => Uint8Array; status?: number; gate?: P
 }
 
 const never = () => new AbortController().signal;
+/** The app's origin, which serves the dictionaries (hosted-dictionaries.ts). */
+const ORIGIN = 'https://app.example';
 
 describe('web dictionaries (F57, FR-CHECK-13)', () => {
   it('lists English (US) as built in and the rest as not installed, installs one from its pinned URL, reads and removes it', async () => {
     const root = new MemDir();
     const net = cdn();
-    const d = createWebDictionaries({ root, fetch: net.fetch, locks: memoryLocks(), catalogue: [EN, DE] });
+    const d = createWebDictionaries({ origin: ORIGIN, root, fetch: net.fetch, locks: memoryLocks(), catalogue: [EN, DE] });
     expect(await d.list()).toEqual([
       { lang: 'en-US', installed: true, bundled: true, bytes: AFF.byteLength + DIC.byteLength },
       { lang: 'de-DE', installed: false, bundled: false, bytes: AFF.byteLength + DIC.byteLength },
@@ -54,8 +57,12 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
 
     const progress: (number | undefined)[] = [];
     await d.install('de-DE', never(), (p) => progress.push(p.fraction));
-    expect(net.requests.map((r) => r.url)).toEqual([DE.aff.url, DE.dic.url]);
-    // No cookies or referrer go to the CDN.
+    // From the app's own origin, not the CDN the catalogue names (no third party sees who adds which language).
+    expect(net.requests.map((r) => r.url)).toEqual([
+      `${ORIGIN}/dictionaries/dictionary-de@3.0.0/index.aff`,
+      `${ORIGIN}/dictionaries/dictionary-de@3.0.0/index.dic`,
+    ]);
+    // No cookies or referrer.
     expect(net.requests[0]!.init).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' });
     expect(progress[0]).toBe(0);
     expect(progress.at(-1)).toBe(1);
@@ -77,7 +84,7 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
   });
 
   it('refuses a language outside the catalogue, so no other folder name is ever used', async () => {
-    const d = createWebDictionaries({ root: new MemDir(), fetch: cdn().fetch, locks: memoryLocks(), catalogue: [EN, DE] });
+    const d = createWebDictionaries({ origin: ORIGIN, root: new MemDir(), fetch: cdn().fetch, locks: memoryLocks(), catalogue: [EN, DE] });
     for (const bad of ['../repos', 'xx', '']) {
       await expect(d.install(bad, never(), () => {})).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
       await expect(d.read(bad)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
@@ -85,9 +92,10 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
     }
   });
 
-  it('installs nothing when a file does not match its pinned size or hash, or the CDN fails', async () => {
+  it('installs nothing when a file does not match its pinned size or hash, or the server fails', async () => {
     const root = new MemDir();
     const tampered = createWebDictionaries({
+      origin: ORIGIN,
       root,
       fetch: cdn({ bytes: (u) => (u.endsWith('.dic') ? enc('2\nHaus\nTuer\n') : AFF) }).fetch,
       locks: memoryLocks(),
@@ -96,13 +104,14 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
     await expect(tampered.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/checksum/) });
     expect((await tampered.list())[0]!.installed).toBe(false);
     const longer = createWebDictionaries({
+      origin: ORIGIN,
       root,
       fetch: cdn({ bytes: () => enc('much longer than the pinned file') }).fetch,
       locks: memoryLocks(),
       catalogue: [DE],
     });
     await expect(longer.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/size/) });
-    const down = createWebDictionaries({ root, fetch: cdn({ status: 503 }).fetch, locks: memoryLocks(), catalogue: [DE] });
+    const down = createWebDictionaries({ origin: ORIGIN, root, fetch: cdn({ status: 503 }).fetch, locks: memoryLocks(), catalogue: [DE] });
     await expect(down.install('de-DE', never(), () => {})).rejects.toMatchObject({ code: 'NETWORK', retryable: true });
     expect((await down.list())[0]!.installed).toBe(false);
   });
@@ -110,7 +119,7 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
   it('cancels a download and keeps nothing', async () => {
     let open!: () => void;
     const gate = new Promise<void>((r) => (open = r));
-    const d = createWebDictionaries({ root: new MemDir(), fetch: cdn({ gate }).fetch, locks: memoryLocks(), catalogue: [DE] });
+    const d = createWebDictionaries({ origin: ORIGIN, root: new MemDir(), fetch: cdn({ gate }).fetch, locks: memoryLocks(), catalogue: [DE] });
     const ac = new AbortController();
     const install = d.install('de-DE', ac.signal, () => {});
     ac.abort();
@@ -121,7 +130,7 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
 
   it('reads a damaged copy as damaged and a half-written one as not installed', async () => {
     const root = new MemDir();
-    const d = createWebDictionaries({ root, fetch: cdn().fetch, locks: memoryLocks(), catalogue: [DE] });
+    const d = createWebDictionaries({ origin: ORIGIN, root, fetch: cdn().fetch, locks: memoryLocks(), catalogue: [DE] });
     await d.install('de-DE', never(), () => {});
     const dir = await (await root.getDirectoryHandle(DICTIONARIES_DIR)).getDirectoryHandle('de-DE');
     // Same size, other bytes: only the hash finds it.
@@ -143,8 +152,8 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
     const root = new MemDir();
     const locks = memoryLocks();
     const slow = cdn({ gate });
-    const first = createWebDictionaries({ root, fetch: slow.fetch, locks, catalogue: [DE] });
-    const second = createWebDictionaries({ root, fetch: cdn().fetch, locks, catalogue: [DE] });
+    const first = createWebDictionaries({ origin: ORIGIN, root, fetch: slow.fetch, locks, catalogue: [DE] });
+    const second = createWebDictionaries({ origin: ORIGIN, root, fetch: cdn().fetch, locks, catalogue: [DE] });
     const running = first.install('de-DE', never(), () => {});
     // The first tab holds the lock and downloads.
     await vi.waitFor(() => expect(slow.requests).toHaveLength(1));
@@ -163,8 +172,8 @@ describe('web dictionaries (F57, FR-CHECK-13)', () => {
     const root = new MemDir();
     const locks = memoryLocks();
     const net = cdn();
-    const a = createWebDictionaries({ root, fetch: net.fetch, locks, catalogue: [DE] });
-    const b = createWebDictionaries({ root, fetch: net.fetch, locks, catalogue: [DE] });
+    const a = createWebDictionaries({ origin: ORIGIN, root, fetch: net.fetch, locks, catalogue: [DE] });
+    const b = createWebDictionaries({ origin: ORIGIN, root, fetch: net.fetch, locks, catalogue: [DE] });
     await Promise.all([a.install('de-DE', never(), () => {}), b.install('de-DE', never(), () => {})]);
     expect(net.requests).toHaveLength(2);
     expect((await b.read('de-DE')).dic.byteLength).toBe(DIC.byteLength);
