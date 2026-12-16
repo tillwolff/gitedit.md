@@ -24,7 +24,6 @@ interface FetchEventLike extends ExtendableEventLike {
 }
 interface ServiceWorkerScopeLike {
   readonly location: { readonly origin: string };
-  readonly clients: { claim(): Promise<void> };
   skipWaiting(): Promise<void>;
   addEventListener(type: 'install' | 'activate', l: (e: ExtendableEventLike) => void): void;
   addEventListener(type: 'fetch', l: (e: FetchEventLike) => void): void;
@@ -38,11 +37,17 @@ scope.addEventListener('install', (e) => {
     (async () => {
       // A few at a time, not addAll's all at once: the frames this origin serves meanwhile get their files (sw-plan.ts).
       const cache = await caches.open(CACHE);
-      await precacheGently(
-        __GITEDIT_SANDBOX_PRECACHE__,
-        (path) => fetch(path),
-        (path, response) => cache.put(path, response),
-      );
+      try {
+        await precacheGently(
+          __GITEDIT_SANDBOX_PRECACHE__,
+          (path) => fetch(path),
+          (path, response) => cache.put(path, response),
+        );
+      } catch (err) {
+        // Nothing half-filled stays behind for a later version to keep as "the version before" (staleSandboxCaches).
+        await caches.delete(CACHE).catch(() => {});
+        throw err;
+      }
       // The frames run what the server has (sw-plan.ts): no waiting for older frames to close.
       await scope.skipWaiting();
     })(),
@@ -57,7 +62,8 @@ scope.addEventListener('activate', (e) => {
       } catch {
         // The next version tries again.
       }
-      await scope.clients.claim();
+      // No `clients.claim()`: taking over a frame that is still loading (draw.io, with its synchronous requests) stalled
+      // it in Firefox (beta checks, 2026-12-16). Every frame opened after this is controlled anyway.
     })(),
   );
 });

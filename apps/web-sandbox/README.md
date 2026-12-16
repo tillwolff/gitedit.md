@@ -27,8 +27,8 @@ deployment that changes a file installs a new one), answers their content-hashed
 else of the three pages from the network first, keeping good answers for offline use: draw.io (about 60 MB) works
 offline in the parts a visit used. Pages opened in a frame are kept once under their path, whatever the query
 (draw.io's settings); other requests with a query, and paths spelled another way than the one the server answers (`//`,
-percent-encoding), are not touched, so a document cannot fill the cache. A new worker takes over at once (the frames
-run what the server has, as before) and keeps the previous version's cache for the hashed files of older app tabs'
+percent-encoding), are not touched, so a document cannot fill the cache. A new worker is active at once for every frame
+opened after it (the frames run what the server has, as before; it never takes over a frame that is still loading) and keeps the previous version's cache for the hashed files of older app tabs'
 frames; the version hashes the build and the worker's sources. The caches hold only the build's files and draw.io's: documents and diagrams reach the frames as messages from the
 app, never as requests to this origin. In a cross-site frame the browser partitions the worker by the app's site (Chrome,
 Firefox, Safari); where it gives such a frame no worker, the pages work online only, as before. The pages are built for the web app's browsers (`es2023`),
