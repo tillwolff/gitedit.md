@@ -9,9 +9,42 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <style>
+      /* Shown until the app renders into #root (the first visit loads about 1 MB; the demo unpacks its repository first).
+         Plain HTML, so it shows before any script runs; faded in late, so a fast start never flashes it. */
+      html {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+      }
+      .ge-boot {
+        display: flex;
+        height: 100vh;
+        align-items: center;
+        justify-content: center;
+        font:
+          13px/1.4 system-ui,
+          sans-serif;
+        /* No tokens yet (they come with the app's CSS): the browser's own text colour, softened. */
+        color: CanvasText;
+        opacity: 0;
+        animation: ge-boot-in 0.2s ease-out 0.4s forwards;
+      }
+      @keyframes ge-boot-in {
+        to {
+          opacity: 0.6;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ge-boot {
+          animation-duration: 0s;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="ge-boot" role="status">Loading GitEdit.md…</div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

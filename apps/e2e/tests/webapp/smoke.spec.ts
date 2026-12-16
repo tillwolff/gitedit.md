@@ -121,6 +121,24 @@ test('the app opens offline after one visit (service worker)', async ({ page, ap
   problems.check();
 });
 
+test('says it is loading until the app renders, instead of a blank page (first visit)', async ({ page }) => {
+  const problems = watchProblems(page);
+  // Holds the app's entry script back, like a slow first visit.
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/\/assets\/index-[^/]*\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/demo', { waitUntil: 'commit' });
+  const loading = page.getByRole('status').filter({ hasText: 'Loading GitEdit.md…' });
+  await expect(loading).toBeVisible();
+  release();
+  await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
+  await expect(loading).toHaveCount(0);
+  problems.check();
+});
+
 test('the manifest names the app and its icons', async ({ request }) => {
   const response = await request.get('/manifest.webmanifest');
   expect(response.ok()).toBe(true);
