@@ -1,7 +1,8 @@
 /**
  * The pinned dictionary catalogue (FR-CHECK-13, D-33): 30 Hunspell dictionaries from wooorm/dictionaries, each with a
- * pinned jsDelivr URL, byte size and SHA-256 for `index.aff` and `index.dic`. English (US) is built in; the others are
- * downloaded on demand by the desktop host and verified against these hashes. The data lives in `catalogue.json`,
+ * pinned jsDelivr URL, byte size and SHA-256 for `index.aff`, `index.dic` and the licence. English (US) is built in; the
+ * others are downloaded on demand (by the desktop host from jsDelivr, by the web app from its own origin, which copies
+ * them at build time) and verified against these hashes. The data lives in `catalogue.json`,
  * which `scripts/dictionaries.mjs` reads too (one source of truth).
  */
 import data from './catalogue.json';
@@ -22,8 +23,10 @@ export interface DictionaryInfo {
   readonly version: string;
   /** SPDX expression. */
   readonly license: string;
-  /** The package's licence text (informational; not hashed). */
+  /** The package's licence text (informational: `licenseFile` pins it). */
   readonly licenseUrl: string;
+  /** The package's licence file, pinned like the dictionary: the web app serves it next to the files (D-33, D-60). */
+  readonly licenseFile: DictionaryFile;
   readonly aff: DictionaryFile;
   readonly dic: DictionaryFile;
   /** True only for en-US, which ships with the app. */
@@ -45,6 +48,7 @@ function freezeEntry(e: (typeof data.entries)[number]): DictionaryInfo {
     version: e.version,
     license: e.license,
     licenseUrl: e.licenseUrl,
+    licenseFile: Object.freeze({ url: e.licenseFile.url, bytes: e.licenseFile.bytes, sha256: e.licenseFile.sha256 }),
     aff: Object.freeze({ url: e.aff.url, bytes: e.aff.bytes, sha256: e.aff.sha256 }),
     dic: Object.freeze({ url: e.dic.url, bytes: e.dic.bytes, sha256: e.dic.sha256 }),
     ...(e.bundled ? { bundled: true } : {}),

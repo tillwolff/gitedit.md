@@ -67,7 +67,7 @@ export function checkWebAddress(raw: string): WebAddressCheck {
 const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
   { icon: 'files', text: 'GitEdit.md downloads your pages, images and diagrams with their history, not the rest of the code.' },
   { icon: 'monitor', text: 'It keeps them in this browser, so they open fast and you can read them offline.' },
-  { icon: 'eye', text: 'Public repositories open without signing in. For now the web app shows them read-only; to edit, use the desktop app.' },
+  { icon: 'eye', text: 'Public repositories open without signing in. You can edit and commit right away; sign in when you want to push.' },
 ];
 
 /**

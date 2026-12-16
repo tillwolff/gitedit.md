@@ -29,16 +29,16 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(csp.get('frame-ancestors')).toEqual(["'none'"]);
   });
 
-  it('connects only to its own origin, the relay, api.github.com and jsDelivr', () => {
+  it('connects only to its own origin, the relay and api.github.com', () => {
     // The relay's origin is filled in at start from the image's environment, by default the app's default relay;
     // api.github.com allows browsers, so the sign-in checks a token there directly (D-60); spelling dictionaries come
-    // from their pinned jsDelivr URLs, checked against the catalogue's hashes (F57).
-    expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}', 'https://api.github.com', 'https://cdn.jsdelivr.net']);
+    // from this origin (/dictionaries/), checked against the catalogue's hashes: no CDN (F57).
+    expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}', 'https://api.github.com']);
     const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
     expect(/RELAY_ORIGIN=(\S+)/.exec(dockerfile)?.[1]).toBe(DEFAULT_RELAY_URL);
     expect(PREVIEW_DEFAULT_RELAY_URL).toBe(DEFAULT_RELAY_URL);
     const filled = new Map(nginxSecurityHeaders(conf, { RELAY_ORIGIN: 'wss://relay-beta.example' })).get('Content-Security-Policy') ?? '';
-    expect(filled).toContain("connect-src 'self' wss://relay-beta.example https://api.github.com https://cdn.jsdelivr.net;");
+    expect(filled).toContain("connect-src 'self' wss://relay-beta.example https://api.github.com;");
   });
 
   it('frames only the sandbox origin, and nothing without one (D-60)', () => {
@@ -49,6 +49,13 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     const filled = (env: Record<string, string>) => new Map(nginxSecurityHeaders(conf, env)).get('Content-Security-Policy') ?? '';
     expect(filled({ SANDBOX_ORIGIN: 'https://web-sandbox.example' })).toContain('; frame-src https://web-sandbox.example;');
     expect(filled({ SANDBOX_ORIGIN: "'none'" })).toContain("; frame-src 'none';");
+  });
+
+  it('serves the spelling dictionaries as bytes, and a missing one as a 404, never the app', () => {
+    const block = /location \^~ \/dictionaries\/ \{([^}]*\{[^}]*\}[^}]*)\}/.exec(conf)?.[1] ?? '';
+    expect(block).toContain('default_type application/octet-stream;');
+    expect(block).toContain('try_files $uri =404;');
+    expect(block).toContain('charset off;');
   });
 
   it('sends the other security headers on every answer', () => {
@@ -63,9 +70,9 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
     expect(conf).toMatch(/location = \/manifest\.webmanifest \{\s*types \{ \}\s*default_type application\/manifest\+json;/);
   });
 
-  it('caches only found built files for a year', () => {
+  it('caches only found built files and dictionaries (their folders name their version) for a year', () => {
     expect(conf).toMatch(
-      /map "\$status:\$uri" \$webapp_cache_control \{\s*~\^\(200\|304\):\/assets\/\s+"public, max-age=31536000, immutable";\s*default\s+"no-cache";/,
+      /map "\$status:\$uri" \$webapp_cache_control \{\s*~\^\(200\|304\):\/assets\/\s+"public, max-age=31536000, immutable";\s*~\^\(200\|304\):\/dictionaries\/\s+"public, max-age=31536000, immutable";\s*default\s+"no-cache";/,
     );
   });
 

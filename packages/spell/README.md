@@ -207,7 +207,9 @@ languages), FR-CHECK-15 (user and project words), FR-EDIT-17. Decision D-33.
 a7c018c; hashes verified against jsDelivr's own). `pnpm --filter @gitedit/spell run fetch [lang …|--all]` fills the
 git-ignored `vendor/` (default: en-US plus the test set en-GB, de-DE, de-AT, de-CH); the root `postinstall` runs
 `scripts/ensure-dictionaries.mjs`, which does the same and only warns when offline (`GITEDIT_SKIP_DICTIONARIES=1`
-skips it). The German dictionaries are GPL, the English ones MIT/BSD; only en-US ships with the app.
+skips it). The German dictionaries are GPL, the English ones MIT/BSD; only en-US ships with the desktop app. Each
+entry also pins its licence file (`licenseFile`); `--all` fetches the licences too, and the web app's build
+(`apps/web/hosted-dictionaries-build.ts`) fetches every language with its licence and serves them from its own origin.
 
 ## Performance
 

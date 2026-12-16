@@ -186,7 +186,7 @@ export interface RepoHostOptions {
   readonly watchLocalFolder?: typeof watchLocalFolder;
   /** The computer's line ending (`core.eol=native` in local folders); default from `navigator` (CRLF on Windows). */
   readonly nativeEol?: 'lf' | 'crlf';
-  /** Spelling dictionaries (`./dictionaries.ts`); default: downloaded from jsDelivr into the OPFS root's `dictionaries/`. */
+  /** Spelling dictionaries (`./dictionaries.ts`); default: downloaded from the app's own `/dictionaries/` into the OPFS root's `dictionaries/`. */
   readonly dictionaries?: WebDictionaries;
   /**
    * The demo (`./demo.ts`): no remote is ever contacted. Cloning, fetching, pulling and pushing fail with `UNSUPPORTED`
