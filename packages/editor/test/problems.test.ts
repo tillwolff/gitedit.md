@@ -1060,6 +1060,23 @@ describe('native spellcheck', () => {
     e.editor.setMode('wysiwyg');
     for (const el of e.view.dom.querySelectorAll('.ge-ed-code .cm-content')) expect(el.getAttribute('spellcheck')).toBe('false');
   });
+
+  it('never underlines inline code or code blocks, in WYSIWYG and Source (regression: `deploy/production.yaml` was underlined)', () => {
+    const text = 'The bake time is set in `deploy/production.yaml`. Longer bake times.\n\n```yaml\nbake: 15m\n```\n\n    indented code\n';
+    e = open(text, { options: { spellcheck: { enabled: true, languages: ['en-US'] } } });
+    expect(e.view.dom.getAttribute('spellcheck')).toBe('true');
+    const code = e.view.dom.querySelector('p code')!;
+    expect(code.textContent).toBe('deploy/production.yaml');
+    expect(code.getAttribute('spellcheck')).toBe('false');
+    e.editor.setMode('source');
+    const cm = e.ctl.cmView!;
+    expect(cm.contentDOM.getAttribute('spellcheck')).toBe('true');
+    const off = [...cm.contentDOM.querySelectorAll('[spellcheck="false"]')].map((el) => el.textContent);
+    expect(off).toEqual(['`deploy/production.yaml`', '```yaml', 'bake: 15m', '```', 'indented code']);
+    // The prose around it keeps the browser's spellchecker.
+    const prose = [...cm.contentDOM.querySelectorAll('.cm-line')].find((l) => l.textContent!.startsWith('The bake'))!;
+    expect(prose.firstChild!.nodeType).toBe(Node.TEXT_NODE);
+  });
 });
 
 describe('ProblemStore (mapping rules)', () => {
