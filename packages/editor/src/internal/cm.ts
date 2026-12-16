@@ -55,7 +55,7 @@ function codeRanges(state: EditorState, ranges: readonly { from: number; to: num
 }
 
 /**
- * Source mode: the browser's own spellchecker (the `spellcheck` attribute, on until our checks have run; FR-CHECK-07)
+ * Source mode: the browser's own spellchecker (the `spellcheck` attribute, on until our checks have run; FR-EDIT-17)
  * leaves inline code and code blocks alone, as our checks do (FR-CHECK-12). Marks the visible code with
  * `spellcheck="false"`.
  */

@@ -374,7 +374,7 @@ const marks: Record<string, MarkSpec> = {
   },
   code: {
     parseDOM: [{ tag: 'code' }],
-    // The browser's own spellchecker (on in the editor until our checks have run, FR-CHECK-07) never underlines
+    // The browser's own spellchecker (on in the editor until our checks have run, FR-EDIT-17) never underlines
     // inline code: our checks skip it too (FR-CHECK-12).
     toDOM: () => ['code', { spellcheck: 'false' }, 0],
   },
