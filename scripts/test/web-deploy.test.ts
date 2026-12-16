@@ -164,7 +164,7 @@ describe('the sandbox smoke test', () => {
 
   it('reports a page framed by another site, by any site or by more, a missing page, and a root that answers', async () => {
     for (const ancestors of ['https://other.example', `${WEB} *`, `${WEB} https://*.example.app`, "'none'"])
-      expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(ancestors)))).toHaveLength(3);
+      expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(ancestors)))).toHaveLength(SANDBOX_PAGES.length);
     const { '/drawio/gitedit.html': _drawio, ...withoutDrawio } = all(WEB);
     expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(withoutDrawio))).toEqual(['/drawio/gitedit.html answered 404']);
     expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(WEB), { root: 200, health: 'no' }))).toEqual([

@@ -112,8 +112,8 @@ export function webHeaderProblems(headers, relayOrigin, sandboxOrigin) {
   return problems;
 }
 
-/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder). */
-export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html'];
+/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder; the offline page). */
+export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html', '/offline/index.html'];
 
 /**
  * The sandbox origin's smoke test (apps/web-sandbox): `/healthz` answers, each page is served with frame-ancestors

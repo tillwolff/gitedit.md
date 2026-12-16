@@ -102,7 +102,8 @@ the shared app's real services.
   Word and PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app frames them from
   `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
   `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
-  the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
+  the app's origins, which are built into it. `pnpm dev:webapp` builds one for the dev server and serves it on
+  `http://localhost:5321` (`scripts/dev.mjs`). Without a sandbox origin (`GITEDIT_DEV_SANDBOX=off`), Word and PowerPoint files
   show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
   build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
   Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
@@ -151,7 +152,8 @@ the shared app's real services.
 ## Commands
 
 ```sh
-pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker)
+pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker) and its sandbox origin on http://localhost:5321
+GITEDIT_DEV_SANDBOX=reuse pnpm dev:webapp  # the same, reusing the last sandbox build (=off: no sandbox, no diagrams)
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite in Chromium, Firefox and WebKit (apps/e2e/webapp.config.ts; GITEDIT_WEBAPP_BROWSERS=chromium for fewer)
@@ -184,6 +186,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: every load of the demo starts from a fresh copy. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
+| `src/sandbox-offline.ts` | Frames the sandbox origin's `offline/index.html`, hidden, once per tab when a repository or the demo opens (online, production builds), so that origin registers its own service worker: Mermaid, the Office viewer and draw.io offline (apps/web-sandbox). `data-sandbox-offline` says how it went. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
 | `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
@@ -242,8 +245,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] `Range` requests for repository video and audio in the service worker
 - [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
 - [x] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, apps/web-sandbox)
-- [ ] Mermaid, draw.io and the Office viewer offline and in `pnpm dev:webapp` (the sandbox origin has no service worker, and
-      the dev server names no sandbox)
+- [x] Mermaid, draw.io and the Office viewer in `pnpm dev:webapp` (`scripts/dev.mjs` builds and serves a sandbox origin)
+- [x] Mermaid, draw.io and the Office viewer offline (the sandbox origin's service worker, registered through its
+      `offline/` page once a repository or the demo opens: `src/sandbox-offline.ts`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
