@@ -73,6 +73,14 @@ describe('web clone settings', () => {
     expect(['src/app.ts', 'package.json', 'Dockerfile', 'go.mod'].filter((p) => inWebCheckout(rel(p)))).toEqual([]);
   });
 
+  it('leaves out a path that is not canonical: to the file system it is another file (round 3 review, R3-11)', () => {
+    // The clone and every later write ask this one rule. `docs//x.md` comes from a tree entry with an empty name; the
+    // writer once asked a rule that let it in, and wrote and deleted `docs/x.md` for it.
+    const odd = ['docs//x.md', '/x.md', 'docs/x.md/', 'docs/./x.md', 'docs/../x.md', 'docs\\x.md', 'docs/cafe\u0301.md'];
+    expect(odd.filter((p) => inWebCheckout(rel(p)))).toEqual([]);
+    expect(inWebCheckout(rel('docs/x.md'))).toBe(true);
+  });
+
   it('takes HTTPS addresses only, without credentials', () => {
     expect(cloneUrlOf(' https://github.com/acme/platform/?tab=readme#top ')).toBe('https://github.com/acme/platform');
     expect(() => cloneUrlOf('git@github.com:acme/platform.git')).toThrow(/not a repository address/);

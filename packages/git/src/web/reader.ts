@@ -41,6 +41,7 @@ import type { IsoGitFs } from './fs';
 import { readIndexEntries, type IndexEntry } from './index-file';
 import { isoDate } from './dates';
 import { looksBinary, mergeTreesFull } from './merge';
+import { checkedTreeEntries } from './objects';
 import { conflictsOf, operationFingerprint, readOperation } from './operation';
 import { readStashes } from './stash';
 import { lineStat } from './linestat';
@@ -281,7 +282,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     else if (type === 'tag') tree = (await readCommit(await peelToCommit(treeish))).tree;
     const walk = async (oid: string, prefix: string) => {
       const { tree: entries } = await iso.readTree({ ...base, oid });
-      for (const e of entries) {
+      for (const e of checkedTreeEntries(entries, oid)) {
         const path = prefix === '' ? e.path : `${prefix}/${e.path}`;
         if (e.type === 'tree') {
           if (folderMayMatch(path, pathspec)) await walk(e.oid, path);

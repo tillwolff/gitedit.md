@@ -25,6 +25,7 @@ import { GitEditError, type RelPath } from '@gitedit/platform';
 import { isConfigSafeBranchName } from '../cli/refname';
 import type { IsoGitFs } from './fs';
 import { writeIndexFile, type IndexEntryToWrite } from './index-file';
+import { checkedTreeEntries } from './objects';
 import { cappedAnswer, discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
 
 export interface SparseCloneProgress {
@@ -92,7 +93,7 @@ async function listTree(o: { fs: IsoGitFs; cache?: object }, commit: string): Pr
   const cache = o.cache ?? {};
   const walkTree = async (oid: string, prefix: string): Promise<void> => {
     const { tree } = await iso.readTree({ fs: o.fs, dir: DIR, gitdir: GITDIR, oid, cache });
-    for (const e of tree) {
+    for (const e of checkedTreeEntries(tree, oid)) {
       const path = prefix === '' ? e.path : `${prefix}/${e.path}`;
       if (e.type === 'tree') await walkTree(e.oid, path);
       else out.push({ path: path as RelPath, oid: e.oid, mode: e.mode });

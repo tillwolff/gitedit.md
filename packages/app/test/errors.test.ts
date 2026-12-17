@@ -171,6 +171,7 @@ describe('describeError (T23)', () => {
       ['UNSUPPORTED', 'no-storage'],
       ['UNSUPPORTED', 'demo'],
       ['RATE_LIMITED', 'relay'],
+      ['GIT_FAILED', 'empty-tree-name'],
     ];
     const errors = [
       ...CODES.map((code) => new GitEditError(code, 'x')),

@@ -61,10 +61,26 @@ export async function readCommit(s: ObjectStore, oid: string): Promise<iso.Commi
   return (await iso.readCommit({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).commit;
 }
 
+/**
+ * A tree's entries as isomorphic-git read them, refused when one has an empty name (round 3 review, R3-11). git
+ * refuses such a tree ("empty filename in tree entry") and no git program writes one, but isomorphic-git's check of
+ * entry names lets it through. Joined into a path, the entry stands for another file: `docs//x.md` is read, written
+ * and deleted as `docs/x.md`, and an empty name at the root is the root itself. A commit from a git host could so
+ * change or delete a file it does not name, past the check for uncommitted changes. Every walk over a tree's entries
+ * goes through here.
+ */
+export function checkedTreeEntries<T extends { readonly path: string }>(entries: T[], oid: string): T[] {
+  if (entries.some((e) => e.path === ''))
+    throw new GitEditError('GIT_FAILED', 'This commit has a file or folder with an empty name, which git does not allow. It cannot be used here.', {
+      details: { reason: 'empty-tree-name', tree: oid },
+    });
+  return entries;
+}
+
 /** The entries of a tree object; `null` (no tree) has none. */
 export async function readTreeEntries(s: ObjectStore, oid: string | null): Promise<iso.TreeEntry[]> {
   if (oid === null || oid === EMPTY_TREE) return [];
-  return (await iso.readTree({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).tree;
+  return checkedTreeEntries((await iso.readTree({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).tree, oid);
 }
 
 /** The tree of a commit, or `null` for none (an unborn branch). */

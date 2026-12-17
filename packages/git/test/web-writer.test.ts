@@ -4,11 +4,13 @@
  * (`git http-backend`) receives only new objects, and fetch, pull, branch switches and push behave as the CLI engine's.
  */
 import * as nodePath from 'node:path';
-import { mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import * as iso from 'isomorphic-git';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs, type IsoGitFs } from '../src/web/fs';
+import { readIndexEntries, writeIndexFile } from '../src/web/index-file';
+import { diffTreeIds, flatTree, serializeTree } from '../src/web/objects';
 import { createWebRepoReader } from '../src/web/reader';
 import { fetchBlobs, sparseClone } from '../src/web/sparse-clone';
 import { webStatus } from '../src/web/status';
@@ -373,6 +375,64 @@ describe('unpushed', () => {
     await expect(s.writer.stashApply(oid)).rejects.toMatchObject({ code: 'UNSUPPORTED', details: { reason: 'web-nfd-name', paths: [nfd] } });
     expect(readdirSync(nodePath.join(s.dir, 'docs')).filter((n) => n.startsWith('caf'))).toEqual([]);
     expect(git(s.dir, ['rev-parse', 'refs/stash'])).toBe(oid);
+  });
+
+  it('refuses a version whose tree has an entry with an empty name, and leaves the page it would stand for alone (round 3 review, R3-11)', async () => {
+    // Regression: no git program writes such a tree and git refuses it, but isomorphic-git reads it. `docs//x.md` was
+    // left out of the checkout by the clone (index only) and then written or deleted as `docs/x.md` by a switch or a
+    // pull, past the check for uncommitted changes. git's own server does not send such a tree, so what such a clone
+    // left is put into the repository by hand.
+    for (const next of ['removed', 'changed'] as const) {
+      const s = await setup();
+      const g = { fs: s.fs, dir: '/', gitdir: '/.git' };
+      const store = { fs: s.fs, cache: {} };
+      const blob = (text: string) => iso.writeBlob({ ...g, blob: new TextEncoder().encode(text) });
+      const tree = (entries: readonly { name: string; mode: string; oid: string }[]) =>
+        iso.writeObject({ ...g, type: 'tree', object: serializeTree(entries), format: 'content' });
+      const entriesOf = async (oid: string) => (await iso.readTree({ ...g, oid })).tree.map((e) => ({ name: e.path, mode: e.mode, oid: e.oid }));
+      const base = await iso.resolveRef({ ...g, ref: 'refs/heads/main' });
+      const top = await entriesOf((await iso.readCommit({ ...g, oid: base })).commit.tree);
+      const docsEntries = await entriesOf(top.find((e) => e.name === 'docs')!.oid);
+      /** main's tree with `docs//x.md` (a folder with an empty name in `docs`), or without it. */
+      const treeWith = async (text: string | null) => {
+        const hidden = text === null ? [] : [{ name: '', mode: '040000', oid: await tree([{ name: 'x.md', mode: '100644', oid: await blob(text) }]) }];
+        const docsTree = await tree([...docsEntries, ...hidden]);
+        return tree(top.map((e) => (e.name === 'docs' ? { ...e, oid: docsTree } : e)));
+      };
+      const who = { name: 'Somebody', email: 'somebody@example.com', timestamp: 1797500000, timezoneOffset: 0 };
+      const commit = (t: string, parent: string) =>
+        iso.writeCommit({ ...g, commit: { message: 'next\n', tree: t, parent: [parent], author: who, committer: who } });
+      const odd = await treeWith('hidden\n');
+      const c1 = await commit(odd, base);
+      const c2 = await commit(await treeWith(next === 'removed' ? null : 'from the git host\n'), c1);
+      const indexPath = nodePath.join(s.dir, '.git', 'index');
+      writeFileSync(
+        indexPath,
+        await writeIndexFile([
+          ...readIndexEntries(new Uint8Array(readFileSync(indexPath))),
+          { path: 'docs//x.md' as RelPath, oid: await blob('hidden\n'), mode: '100644', stat: null, skipWorktree: true },
+        ]),
+      );
+      await iso.writeRef({ ...g, ref: 'refs/heads/main', value: c1, force: true });
+      await iso.writeRef({ ...g, ref: 'refs/heads/next', value: c2, force: true });
+      // The user's own new page, not committed.
+      writeFiles(s.dir, { 'docs/x.md': '# My new page\n' });
+
+      const refused = { code: 'GIT_FAILED', details: { reason: 'empty-tree-name' } };
+      await expect(s.writer.checkout('next', { localChanges: 'carry' })).rejects.toMatchObject(refused);
+      expect(readFileSync(nodePath.join(s.dir, 'docs', 'x.md'), 'utf8')).toBe('# My new page\n');
+      expect(git(s.dir, ['symbolic-ref', '--short', 'HEAD'])).toBe('main');
+      // Every walk over such a tree refuses it: the one that lists a version's files, and the one that compares two.
+      await expect(flatTree(store, odd)).rejects.toMatchObject(refused);
+      await expect(diffTreeIds(store, (await iso.readCommit({ ...g, oid: base })).commit.tree, odd)).rejects.toMatchObject(refused);
+      const reader = createWebRepoReader({
+        fs: s.fs,
+        location: { root: s.dir, gitDir: '', commonDir: '', isBare: false, isLinkedWorktree: false, objectFormat: 'sha1' },
+      });
+      await expect(reader.readBlob(c1, 'docs/guides/deploy.md' as RelPath)).rejects.toMatchObject(refused);
+      // A version without the odd tree still reads.
+      expect(new TextDecoder().decode((await reader.readBlob(base, 'README.md' as RelPath)).bytes)).toBe('# Platform\n');
+    }
   });
 
   it('counts what is only in this browser across every branch, and the changed files (F58 security review, S2)', async () => {

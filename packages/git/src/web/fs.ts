@@ -89,11 +89,16 @@ function rel(path: string): RelPath {
 
 /**
  * {@link rel} for a call that changes something: a name not in NFC is refused (`EINVAL`) instead of being turned into
- * NFC, where it would write or delete its NFC twin, another file (F58 security review, part 2; S6).
+ * NFC, where it would write or delete its NFC twin, another file (F58 security review, part 2; S6). The same for a
+ * path with an empty or `.` part or a `\`, which {@link rel} would turn into another file's path (`docs//x.md` into
+ * `docs/x.md`; round 3 review, R3-11). Slashes at the start and the end are the caller's (`/`, `//x`, `x/`).
  */
 function relToChange(path: string): RelPath {
   if (path.normalize('NFC') !== path) throw nodeError('EINVAL', path);
-  return rel(path);
+  const r = rel(path);
+  const given = path.replace(/^\/+/, '').replace(/\/+$/, '');
+  if (given !== r && given !== '.') throw nodeError('EINVAL', path);
+  return r;
 }
 
 function toStat(s: FileStat): IsoGitStat {

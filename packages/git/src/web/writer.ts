@@ -22,7 +22,7 @@
  * later GitHub-signed commit), directory renames and criss-cross merges (see `merge.ts`).
  */
 import * as iso from 'isomorphic-git';
-import { GitEditError, type RelPath } from '@gitedit/platform';
+import { GitEditError, isRelPath, type RelPath } from '@gitedit/platform';
 import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
 import { GITEDIT_STASH_TAG } from '../cli/parsers';
 import { randomTag } from '../cli/util';
@@ -439,7 +439,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   /** Removes a worktree file and the folders it leaves empty, as git does. */
   async function removeWorktree(path: RelPath): Promise<void> {
     // A name not in NFC is never in the working tree here (`requireNfcWrites`): removing it would delete its NFC twin.
-    if (path.normalize('NFC') !== path) return;
+    // The same for any other path that is not canonical (an empty part): it names another file (round 3 review, R3-11).
+    if (!isRelPath(path)) return;
     const removed = await fs.promises.unlink(`/${path}`).then(
       () => true,
       (e: { code?: string }) => {
