@@ -134,7 +134,7 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'staging-not-recorded': STAGING_NOT_RECORDED,
     // The web app's git: a tree entry with an empty name, which git refuses too (the thrower's sentence says so).
     // Trying again does not help.
-    'empty-tree-name': { title: 'git does not allow a name in this commit', severity: 'error', actions: [A.dismiss] },
+    'empty-tree-name': { title: 'This version has a file with an empty name', severity: 'error', actions: [A.dismiss] },
   },
   // The web app's relay limits connections and data per network (apps/relay): the thrower's sentence says to wait.
   // Without this, the guide of the code is the AI provider's.

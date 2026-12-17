@@ -87,9 +87,15 @@ describe('createIsoGitFs names (F58 review part 2)', () => {
       stat: () => Promise.resolve(null),
     } as unknown as FileSystem).promises;
     // `docs//x.md` (a tree entry with an empty name, which git refuses and isomorphic-git reads) is `docs/x.md` here.
-    for (const odd of ['/docs//x.md', '/docs/./x.md', '/docs\\x.md'])
-      for (const p of [fs.writeFile(odd, 'x'), fs.unlink(odd), fs.mkdir(odd), fs.rmdir(odd), fs.symlink('x', odd)])
-        expect((await failure(p)).code).toBe('EINVAL');
+    // One call at a time: a call that goes through must not leave the others rejecting with nobody waiting.
+    const changes = [
+      (p: string) => fs.writeFile(p, 'x'),
+      (p: string) => fs.unlink(p),
+      (p: string) => fs.mkdir(p),
+      (p: string) => fs.rmdir(p),
+      (p: string) => fs.symlink('x', p),
+    ];
+    for (const odd of ['/docs//x.md', '/docs/./x.md', '/docs\\x.md']) for (const change of changes) expect((await failure(change(odd))).code).toBe('EINVAL');
     expect(calls).toEqual([]);
     // Slashes at the start and the end are how isomorphic-git writes paths.
     await fs.writeFile('//docs/x.md', 'x');

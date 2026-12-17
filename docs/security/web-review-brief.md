@@ -244,19 +244,39 @@ Fixed in the git engine and the sign-in (round 3):
   refuse).** git refuses a tree with an empty entry name and no git program writes one; isomorphic-git reads it.
   Joined into a path it stands for another file: `docs//x.md` was left out of the checkout by the clone (index only),
   then written or deleted as `docs/x.md` by a switch or a pull, past the check for uncommitted changes, so the user's
-  own uncommitted page was lost. Every walk over a tree's entries now refuses such a tree (`GIT_FAILED`,
-  `empty-tree-name`), as git does. Behind that: the clone and the writer ask one checkout rule (`inWebCheckout`
-  refuses every path that is not canonical), removing a file skips such a path, and the file system client refuses to
-  write, create or delete a path with an empty or `.` part.
+  own uncommitted page was lost. Every walk over a tree's entries that reads a version or leads to a write (clone,
+  switch, pull, merge, set-aside changes, the history and diffs) now refuses such a tree (`GIT_FAILED`,
+  `empty-tree-name`), as git does; the status only reads and walks with isomorphic-git's own walker. Behind that: the
+  clone and the writer ask one checkout rule (`inWebCheckout` refuses every path that is not canonical), removing a
+  file skips such a path, and the file system client refuses to write, create or delete a path with an empty or `.`
+  part.
+- **A file where the index says none is checked out (found by the review of these fixes).** What made the empty name
+  harmful was a pair of conditions: the check for uncommitted changes skipped an entry marked skip-worktree, the write
+  asked only the checkout rule. Two more ways to make them disagree: in a folder of the computer, a file the user
+  marked with `git update-index --skip-worktree` and changed (git refuses to overwrite it; the web app switched and
+  replaced it); in a web clone, a file made where the clone left one out, once the checkout rule takes that kind of
+  file in. Now every check that guards a write looks at the file whatever the mark says (no file, or the file the
+  index has: nothing is lost), and a folder of the computer with such a mark keeps git read-only, like a sparse
+  checkout. Left for the day the checkout rule grows: such a file is then refused by a switch but not shown as a
+  change.
 - **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
   decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
   after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
   nobody ended the sign-in. Now the page that finds the session new says when, and its tab removes every such sign-in
-  saved before that moment, first or not; the record carries the time it was saved. Left as it is: a first page that
-  is closed within about a second, before its worker looked, leaves the sign-in until its 8 hours are over.
-- **A token in a local folder's remote address (low).** `https://user:token@host/…` in the folder's git settings
-  reached the page through the folder's inspection and the list of remotes. Remote addresses now leave the repo worker
-  without user name and password.
+  saved before that moment even when it is not the first tab; the record carries the time it was saved. The first tab
+  of a new session removes it without asking the clock, and a sign-in whose time has not come yet (the clock was set
+  back) is removed too. Left as it is: the page marks the session when it loads, so a first page that is closed,
+  reloaded or left before its worker first read the sign-ins (a moment after the load) leaves the sign-in until its 8
+  hours are over; and clearing the cookie while the app is open ends the sign-in in every tab when the next tab opens.
+  This is no barrier against somebody who uses the browser's developer tools on the same profile (the sign-in is
+  stored until a tab removes it, and the cookie can be set by hand): it keeps the next person who simply opens the app
+  from being signed in.
+- **A token in a local folder's git settings (low).** `https://user:token@host/…` as a remote's address reached the
+  page through the folder's inspection and the list of remotes, and as a branch's remote (`git push -u <address>`)
+  through the branch's upstream. Remote addresses now leave the repo worker without user name and password (one
+  function with the desktop's host, `withoutUrlCredentials` in `@gitedit/git/hosts`), and a branch whose remote is an
+  address has no upstream, as in git. This keeps the token out of what the page is handed and shows; the page itself
+  holds the folder's handle, so script running in the page could still read the folder's files.
 - **Two readings of one address (hardening).** `https://github.com\@gitlab.com/…` is github.com to `new URL` and
   gitlab.com to isomorphic-git, which would then send the GitHub token there. No stored address could be one (clone
   addresses are normalised), and the web engine's own requests use `new URL`. A token now goes only to an address

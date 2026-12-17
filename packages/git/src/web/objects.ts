@@ -67,7 +67,8 @@ export async function readCommit(s: ObjectStore, oid: string): Promise<iso.Commi
  * entry names lets it through. Joined into a path, the entry stands for another file: `docs//x.md` is read, written
  * and deleted as `docs/x.md`, and an empty name at the root is the root itself. A commit from a git host could so
  * change or delete a file it does not name, past the check for uncommitted changes. Every walk over a tree's entries
- * goes through here.
+ * that reads a version or leads to a write goes through here (the status and the index's modes walk with
+ * isomorphic-git's own walker: they follow HEAD, which no clone, switch or pull sets to such a commit).
  */
 export function checkedTreeEntries<T extends { readonly path: string }>(entries: T[], oid: string): T[] {
   if (entries.some((e) => e.path === ''))

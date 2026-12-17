@@ -260,9 +260,14 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       sign-out deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes
       the check needs
 - [x] Internal security review, round 3: a version whose tree has an entry with an empty name is refused (it stood
-      for another file), one checkout rule for the clone and later writes; "Stay signed in" off also ends when two tabs
-      open together after a restart; a remote address reaches the page without its user name and password; a token
-      goes only to an address every reader takes for the same host
+      for another file), one checkout rule for the clone and later writes, and a switch looks at a file where the
+      index says none is checked out (a file marked skip-worktree keeps a local folder's git read-only); "Stay signed
+      in" off also ends when two tabs open together after a restart or the clock was set back; remote addresses and
+      upstreams reach the page without user name and password; a token goes only to an address every reader takes for
+      the same host
+- [ ] When the checkout rule (`inWebCheckout`) takes in more kinds of files: check those files out in existing
+      clones. Until then a file the user made at such a path is refused by a switch (`DIRTY_WORKTREE`) but not shown
+      as a change
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)
