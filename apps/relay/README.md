@@ -48,9 +48,11 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | `RELAY_ALLOWED_HOSTS` | github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org | Git hosts the relay connects to (port 443). Setting it replaces the list |
 | `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server. Loopback, link-local (cloud metadata) and multicast addresses stay refused. They are resolved as written (the hosts file and search domains apply), public hosts as absolute names. Keep such a relay inside your network |
 | `RELAY_PRIVATE_LOOPBACK` | off | `1`: private hosts may also resolve to loopback (the relay runs on the git server's own machine) |
-| `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry (with or without a port); connections without a readable one are refused. Only behind a proxy that sets or appends it |
+| `RELAY_CLIENT_ADDRESS_HEADER` | none | The request header your proxy sets to the client's address, overwriting what the client sent, such as `x-real-ip` (Railway). It must hold exactly one IP address (with or without a port); other connections are refused |
+| `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry (with or without a port); connections without a readable one are refused. Only behind a proxy that appends the address it saw as the last entry (nginx's `$proxy_add_x_forwarded_for`). Set this or `RELAY_CLIENT_ADDRESS_HEADER`, never both, and check which one your proxy fills: every limit is per client address, so with the wrong one all clients share one limit, or choose their own address |
 | `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 12 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64. Raise `RELAY_MAX_CONCURRENT` when many people share one address (an office behind one NAT) |
-| `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT` | 8 times the above | The same per IPv4 /24 and IPv6 /48 |
+| `RELAY_BYTES_PER_HOUR` | 10 GiB | Bytes per hour per IPv4 address or IPv6 /64, both directions and all its connections together. Over it, its connections end and new ones are refused until the hour has passed |
+| `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT`, `RELAY_SUBNET_BYTES_PER_HOUR` | 8 times the above | The same per IPv4 /24 and IPv6 /48 |
 | `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total. Sockets in total, also those still in their handshake, are capped at four times this plus `RELAY_MAX_REFUSING`; a socket that sends no complete handshake within 10 s is closed (checked every second). Exposed directly rather than behind a proxy, also cap connections per address in your firewall |
 | `RELAY_MAX_REFUSING` | 256 | Refused connections being told why at once; beyond it a bare HTTP 503 |
 | `RELAY_MAX_BYTES`, `RELAY_MAX_DURATION_MS` | 2 GiB, 30 min | Per connection, both directions together |
@@ -94,6 +96,12 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
   busy, clients gone while paused noticed, `X-Forwarded-For` with ports, private hosts never reach loopback or
   link-local, 256 KiB messages (the client sends at most 64 KiB frames), text frames counted, acks checked
 - [x] Refused connections cut after a second and capped; close-delimited bodies cut without close_notify tested
+- [x] Internal security review, round 3: the client address from the header the proxy sets (`RELAY_CLIENT_ADDRESS_HEADER`,
+  `x-real-ip` on Railway), an answer delivered to its end on a slow connection (the relay waits for the client's
+  acknowledgements after the git host closed), warning alerts no longer open the ClientHello check, a byte budget per
+  address and hour
+- [ ] On the first beta deployment: 13 connections from one machine (the 13th is refused) while a second network still
+  gets in, and a clone with the browser throttled to 1 Mbit/s
 - [ ] The first public deployment (owner's go-ahead, after the outside review)
 - [x] Publish the image (GitHub Container Registry) so self-hosting needs no checkout (release.yml, F58; the owner makes the package public once)
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)

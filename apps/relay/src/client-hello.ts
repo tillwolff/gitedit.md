@@ -39,9 +39,16 @@ const HELLO_RETRY_RANDOM = Uint8Array.from(
 );
 const CHANGE_CIPHER_SPEC = 0x14;
 const ALERT = 0x15;
+/** An alert in the clear is one record of two bytes: its level and its description. */
+const ALERT_RECORD = 5 + 2;
+const ALERT_WARNING = 1;
+/** Warning alerts a server may send before its ServerHello (TLS 1.2's `unrecognized_name` is the one in use). */
+const MAX_WARNINGS = 4;
 const SERVER_HELLO = 0x02;
 /** Record header, handshake header, legacy_version and random: what tells a HelloRetryRequest from a ServerHello. */
 const SERVER_HELLO_PREFIX = 5 + 4 + 2 + 32;
+/** The most the gate keeps of the server's first bytes: the warnings it skips, then the start of the ServerHello. */
+const MAX_SERVER_HEAD = MAX_WARNINGS * ALERT_RECORD + SERVER_HELLO_PREFIX;
 /** Client bytes held while the relay waits for the server's first answer: one full record, and some slack. */
 const MAX_HELD = MAX_FIRST_RECORD + 1024;
 
@@ -50,15 +57,19 @@ const MAX_HELD = MAX_FIRST_RECORD + 1024;
  * must name the opened host:
  * - the first: held until its record is complete, then checked ({@link checkClientHello});
  * - after it the client's bytes are held until the server's first record shows whether it asks for a second
- *   ClientHello (a TLS 1.3 HelloRetryRequest); an honest client sends nothing before that answer;
+ *   ClientHello (a TLS 1.3 HelloRetryRequest); an honest client sends nothing before that answer. A warning alert
+ *   before it is skipped (the handshake goes on, so it decides nothing; round 3 review, R3-3); a fatal alert ends
+ *   the handshake, and nothing more of the client's goes to the server;
  * - after a HelloRetryRequest the second ClientHello (after an optional change_cipher_spec record) is checked like the
  *   first; TLS 1.3 allows no third.
  * Then everything is encrypted and the gate only forwards.
  */
 export class HandshakeGate {
-  private state: 'first-hello' | 'await-server' | 'second-hello' | 'open' = 'first-hello';
+  private state: 'first-hello' | 'await-server' | 'second-hello' | 'open' | 'over' = 'first-hello';
   private held: Uint8Array = new Uint8Array(0);
   private serverHead: Uint8Array = new Uint8Array(0);
+  /** Warning alerts skipped before the server's hello. */
+  private warnings = 0;
 
   constructor(private readonly host: string) {}
 
@@ -70,6 +81,8 @@ export class HandshakeGate {
   /** Bytes from the client: what to forward to the git host now, or `'refused'`. */
   fromClient(chunk: Uint8Array): Uint8Array[] | 'refused' {
     if (this.state === 'open') return [chunk];
+    // The server ended the handshake with a fatal alert and is closing: the client's bytes are dropped.
+    if (this.state === 'over') return [];
     this.held = concat(this.held, chunk);
     if (this.held.length > MAX_HELD) return 'refused';
     if (this.state === 'first-hello') {
@@ -84,14 +97,26 @@ export class HandshakeGate {
 
   /** Bytes from the git host (forwarded as they are): what held client bytes to forward now, or `'refused'`. */
   fromServer(chunk: Uint8Array): Uint8Array[] | 'refused' {
-    if (this.state === 'open' || this.state === 'second-hello') return [];
+    if (this.state === 'open' || this.state === 'second-hello' || this.state === 'over') return [];
     // A TLS server never speaks first.
     if (this.state === 'first-hello') return 'refused';
-    this.serverHead = concat(this.serverHead, chunk.subarray(0, SERVER_HELLO_PREFIX - this.serverHead.length));
+    this.serverHead = concat(this.serverHead, chunk.subarray(0, MAX_SERVER_HEAD - this.serverHead.length));
+    // Alerts first. Only a fatal one ends the handshake; after a warning the server may still ask for a second
+    // ClientHello, so the gate must not open on it.
+    while (this.serverHead.length >= 5 && this.serverHead[0] === ALERT) {
+      if (u16(this.serverHead, 3) !== ALERT_RECORD - 5 || this.warnings >= MAX_WARNINGS) return 'refused';
+      if (this.serverHead.length < ALERT_RECORD) return [];
+      if (this.serverHead[5] !== ALERT_WARNING) {
+        this.state = 'over';
+        this.held = new Uint8Array(0);
+        this.serverHead = new Uint8Array(0);
+        return [];
+      }
+      this.warnings += 1;
+      this.serverHead = this.serverHead.subarray(ALERT_RECORD);
+    }
     if (this.serverHead.length < 5) return [];
     const head = this.serverHead;
-    // An alert: the handshake is over, no second ClientHello will be accepted.
-    if (head[0] === ALERT) return this.release();
     // Anything else must be a ServerHello whose record holds at least its random: whether it asks for a second
     // ClientHello must be known before the client's bytes go on.
     if (head[0] !== HANDSHAKE || u16(head, 3) < SERVER_HELLO_PREFIX - 5) return 'refused';

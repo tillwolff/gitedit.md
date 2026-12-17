@@ -109,7 +109,9 @@ function relay(name: string) {
     regions: AMSTERDAM,
     env: {
       RELAY_ALLOWED_ORIGINS: relayAllowedOrigins(name),
-      RELAY_TRUST_PROXY: '1',
+      // Railway's edge sets X-Real-IP to the client's address and overwrites what the client sent. X-Forwarded-For may
+      // get another hop inside Railway's network, whose address every client would share (round 3 review, R3-1).
+      RELAY_CLIENT_ADDRESS_HEADER: 'x-real-ip',
       RELAY_DRAIN_MS: '60000',
     },
   });

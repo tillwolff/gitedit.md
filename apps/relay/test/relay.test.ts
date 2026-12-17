@@ -223,6 +223,30 @@ describe('RateLimiter', () => {
     expect(concurrent.tryOpen('c')).toBe(true);
   });
 
+  it("has a byte budget per hour, over all of a key's connections (round 3 review, R3-4)", () => {
+    let t = 0;
+    const limiter = new RateLimiter({ perMinute: 100, perHour: 100, maxConcurrent: 10, bytesPerHour: 1000, now: () => t });
+    // A key that never opened a connection is not tracked.
+    expect(limiter.addBytes('a', 5000)).toBe(true);
+    expect(limiter.size).toBe(0);
+    limiter.open('a');
+    limiter.open('a');
+    expect(limiter.addBytes('a', 600)).toBe(true);
+    expect(limiter.addBytes('a', 400)).toBe(true);
+    expect(limiter.allows('a')).toBe(true);
+    expect(limiter.addBytes('a', 1)).toBe(false);
+    expect(limiter.allows('a')).toBe(false);
+    expect(limiter.allows('b')).toBe(true);
+    t += 3_600_000;
+    expect(limiter.allows('a')).toBe(true);
+    expect(limiter.addBytes('a', 1000)).toBe(true);
+    // Without a budget, bytes never end a connection.
+    const open = new RateLimiter({ perMinute: 100, perHour: 100, maxConcurrent: 10, now: () => t });
+    open.open('a');
+    expect(open.addBytes('a', Number.MAX_SAFE_INTEGER)).toBe(true);
+    expect(open.allows('a')).toBe(true);
+  });
+
   it('checks without counting, so several levels can be checked before one counts', () => {
     const limiter = new RateLimiter({ perMinute: 1, perHour: 10, maxConcurrent: 10, now: () => 0 });
     expect(limiter.allows('a')).toBe(true);
@@ -281,6 +305,29 @@ describe('relayOptionsFromEnv', () => {
     expect(busy.busyProofOfWorkBits).toBe(0);
     expect(busy.allowLoopback).toBe(true);
     expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_BUSY_PROOF_OF_WORK_BITS: '19' })).toThrow(/RELAY_BUSY_PROOF_OF_WORK_BITS/);
+  });
+
+  it('reads the header a proxy sets the client address in, and the byte budgets (round 3 review, R3-1, R3-4)', () => {
+    const options = relayOptionsFromEnv({
+      RELAY_ALLOWED_ORIGINS: 'x',
+      RELAY_CLIENT_ADDRESS_HEADER: ' X-Real-IP ',
+      RELAY_BYTES_PER_HOUR: '1000',
+      RELAY_SUBNET_BYTES_PER_HOUR: '5000',
+    });
+    expect(options.clientAddressHeader).toBe('x-real-ip');
+    expect(options.trustProxy).toBe(false);
+    expect(options.bytesPerHour).toBe(1000);
+    expect(options.subnet?.bytesPerHour).toBe(5000);
+    const plain = relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x' });
+    expect(plain.clientAddressHeader).toBeUndefined();
+    expect(plain.bytesPerHour).toBeUndefined();
+    expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_CLIENT_ADDRESS_HEADER: 'x real ip' })).toThrow(/RELAY_CLIENT_ADDRESS_HEADER/);
+    // One way to learn the client's address, never two that could disagree.
+    expect(() => relayOptionsFromEnv({ RELAY_ALLOWED_ORIGINS: 'x', RELAY_CLIENT_ADDRESS_HEADER: 'x-real-ip', RELAY_TRUST_PROXY: '1' })).toThrow(
+      /RELAY_TRUST_PROXY/,
+    );
+    expect(() => createRelay({ allowedHosts: [], allowedOrigins: [], clientAddressHeader: 'x-real-ip', trustProxy: true })).toThrow(/not both/);
+    expect(() => createRelay({ allowedHosts: [], allowedOrigins: [], clientAddressHeader: 'x real ip' })).toThrow(/header name/);
   });
 });
 
@@ -496,6 +543,171 @@ describe('relay and TLS client against a local git server', () => {
     } finally {
       await strict.close();
     }
+  });
+
+  it('takes the client address from the header a proxy sets, and refuses what is not one address (round 3 review, R3-1)', async () => {
+    const strict = await startRelay(server.port, { clientAddressHeader: 'X-Real-IP', perMinute: 1 });
+    try {
+      const open = (headers: Record<string, string | string[]>) =>
+        connectRelay({
+          relayUrl: strict.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, { headers }) as never,
+        }).then(
+          (t) => {
+            t.close();
+            return 'open';
+          },
+          (e: unknown) => (e as { details: { relayCode: string } }).details.relayCode,
+        );
+      // Missing, unreadable, a list, or sent twice: never one shared limit, and never the client's choice of two.
+      expect(await open({})).toBe('bad-request');
+      expect(await open({ 'x-forwarded-for': '198.51.100.1' })).toBe('bad-request');
+      expect(await open({ 'x-real-ip': 'garbage' })).toBe('bad-request');
+      expect(await open({ 'x-real-ip': '198.51.100.1, 203.0.113.9' })).toBe('bad-request');
+      expect(await open({ 'x-real-ip': ['198.51.100.1', '198.51.100.1'] })).toBe('bad-request');
+      // The limits (here one new connection a minute) are per that address, whatever X-Forwarded-For says.
+      expect(await open({ 'x-real-ip': '198.51.100.1', 'x-forwarded-for': '203.0.113.50' })).toBe('open');
+      expect(await open({ 'x-real-ip': '198.51.100.1', 'x-forwarded-for': '203.0.113.51' })).toBe('rate-limited');
+      expect(await open({ 'x-real-ip': '198.51.100.2', 'x-forwarded-for': '203.0.113.50' })).toBe('open');
+      expect(await open({ 'x-real-ip': '[2001:db8::1]:4711' })).toBe('open');
+    } finally {
+      await strict.close();
+    }
+  });
+
+  it('ends the connections of an address over its hourly byte budget and refuses new ones until the hour has passed (round 3 review, R3-4)', async () => {
+    let t = 1_000_000;
+    const strict = await startRelay(server.port, { bytesPerHour: 200_000, now: () => t });
+    try {
+      const client = createRelayHttp({ relayUrl: strict.url, webSocket: wsFactory, extraRootsPem: TEST_CA, mozillaRoots: false });
+      const code = (e: unknown) => (e as { details?: { relayCode?: string } }).details?.relayCode;
+      const big = await client.request({ url: url('valid.test', '/big?bytes=1000000') });
+      expect(code(await readAll(big.body).catch((e: unknown) => e))).toBe('rate-limited');
+      // The connection is gone, and the address gets no new one in this hour.
+      expect(code(await client.request({ url: url('valid.test', '/big?bytes=10') }).catch((e: unknown) => e))).toBe('rate-limited');
+      expect(strict.relay.connections()).toBe(0);
+      t += 3_600_000;
+      const small = await client.request({ url: url('valid.test', '/big?bytes=10') });
+      expect((await readAll(small.body)).length).toBe(10);
+    } finally {
+      await strict.close();
+    }
+  });
+
+  describe('after the git host sent everything and closed (round 3 review, R3-2)', () => {
+    const answered = serverHello(false).length;
+
+    /** A "git host" that answers the ClientHello, sends `bytes` more and closes, as a server does after its answer. */
+    async function hostSending(bytes: number): Promise<{ port: number; close(): Promise<void> }> {
+      const sockets = new Set<ReturnType<typeof connectTcp>>();
+      const host = createTcpServer((socket) => {
+        sockets.add(socket);
+        socket.on('error', () => undefined);
+        socket.once('data', () => {
+          socket.write(serverHello(false));
+          socket.end(Buffer.alloc(bytes, 7));
+        });
+      });
+      await new Promise<void>((resolve) => host.listen(0, '127.0.0.1', resolve));
+      return {
+        port: (host.address() as { port: number }).port,
+        close: () =>
+          new Promise<void>((resolve) => {
+            for (const s of sockets) s.destroy();
+            host.close(() => resolve());
+          }),
+      };
+    }
+
+    /** A client that opens git.test, sends a ClientHello and counts what comes; it confirms nothing by itself. */
+    function drainingClient(relayUrl: string, port: number) {
+      const ws = new WebSocket(`${relayUrl}/v1`);
+      const texts: string[] = [];
+      const state = { received: 0 };
+      let onEnd: () => void = () => undefined;
+      const ended = new Promise<void>((resolve) => (onEnd = resolve));
+      const closed = new Promise<number>((resolve) => ws.on('close', (code: number) => resolve(code)));
+      ws.on('error', () => undefined);
+      ws.on('message', (data: Buffer, isBinary: boolean) => {
+        if (isBinary) {
+          state.received += data.length;
+          return;
+        }
+        const text = data.toString('utf8');
+        texts.push(text);
+        const type = (JSON.parse(text) as { type: string }).type;
+        if (type === 'open') ws.send(clientHello({ names: ['git.test'] }));
+        if (type === 'end') onEnd();
+      });
+      ws.on('open', () => ws.send(JSON.stringify({ type: 'open', host: 'git.test', port, client: 'test' })));
+      return { ws, texts, state, ended, closed };
+    }
+
+    it('keeps the connection, counted, until the client has confirmed every byte', async () => {
+      const host = await hostSending(200_000);
+      // The close timeout that used to cut the socket, and with it the end of the answer on a slow connection.
+      const strict = await startRelay(host.port, { closeTimeoutMs: 50 });
+      try {
+        const { ws, state, ended, closed } = drainingClient(strict.url, host.port);
+        await ended;
+        expect(state.received).toBe(answered + 200_000);
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        expect(ws.readyState).toBe(ws.OPEN);
+        expect(strict.relay.connections()).toBe(1);
+        // What the client still sends has nowhere to go; it is not an error.
+        ws.send(new Uint8Array(10));
+        ws.send(JSON.stringify({ type: 'ack', bytes: state.received - 1 }));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(ws.readyState).toBe(ws.OPEN);
+        ws.send(JSON.stringify({ type: 'ack', bytes: 1 }));
+        expect(await closed).toBe(1000);
+        expect(strict.relay.connections()).toBe(0);
+      } finally {
+        await strict.close();
+        await host.close();
+      }
+    });
+
+    it('ends when the client closes, as the app does when it reads `end`', async () => {
+      const host = await hostSending(50_000);
+      const strict = await startRelay(host.port);
+      try {
+        const { ws, state, texts, ended, closed } = drainingClient(strict.url, host.port);
+        await ended;
+        expect(state.received).toBe(answered + 50_000);
+        ws.close(1000);
+        expect(await closed).toBe(1000);
+        expect(texts.at(-1)).toBe(JSON.stringify({ type: 'end' }));
+        await expect.poll(() => strict.relay.connections()).toBe(0);
+      } finally {
+        await strict.close();
+        await host.close();
+      }
+    });
+
+    it('still ends a connection that acknowledges more than it got, and one that goes quiet, at the idle limit', async () => {
+      const host = await hostSending(50_000);
+      const strict = await startRelay(host.port, { idleTimeoutMs: 300 });
+      try {
+        const greedy = drainingClient(strict.url, host.port);
+        await greedy.ended;
+        greedy.ws.send(JSON.stringify({ type: 'ack', bytes: greedy.state.received + 1 }));
+        expect(await greedy.closed).toBe(4000);
+        expect(greedy.texts.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'bad-request' }));
+
+        const quiet = drainingClient(strict.url, host.port);
+        await quiet.ended;
+        expect(await quiet.closed).toBe(4000);
+        expect(quiet.texts.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'limit-exceeded' }));
+        expect(strict.relay.connections()).toBe(0);
+      } finally {
+        await strict.close();
+        await host.close();
+      }
+    });
   });
 
   it('asks every new connection for a proof of work while more than half of the connections are in use (R2)', async () => {
