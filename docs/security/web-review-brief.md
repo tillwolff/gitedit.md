@@ -238,12 +238,33 @@ origin or reach a site off the relay's allow-list. Fixed in the relay:
   second ClientHello after a HelloRetryRequest then passed unchecked. Warning alerts are skipped now, and after a
   fatal alert nothing more of the client's goes to the server.
 
+Fixed in the git engine and the sign-in (round 3):
+
+- **A tree entry with an empty name (low; needs a git host that serves such a tree, which github.com and gitlab.com
+  refuse).** git refuses a tree with an empty entry name and no git program writes one; isomorphic-git reads it.
+  Joined into a path it stands for another file: `docs//x.md` was left out of the checkout by the clone (index only),
+  then written or deleted as `docs/x.md` by a switch or a pull, past the check for uncommitted changes, so the user's
+  own uncommitted page was lost. Every walk over a tree's entries now refuses such a tree (`GIT_FAILED`,
+  `empty-tree-name`), as git does. Behind that: the clone and the writer ask one checkout rule (`inWebCheckout`
+  refuses every path that is not canonical), removing a file skips such a path, and the file system client refuses to
+  write, create or delete a path with an empty or `.` part.
+- **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
+  decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
+  after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
+  nobody ended the sign-in. Now the page that finds the session new says when, and its tab removes every such sign-in
+  saved before that moment, first or not; the record carries the time it was saved. Left as it is: a first page that
+  is closed within about a second, before its worker looked, leaves the sign-in until its 8 hours are over.
+- **A token in a local folder's remote address (low).** `https://user:token@host/…` in the folder's git settings
+  reached the page through the folder's inspection and the list of remotes. Remote addresses now leave the repo worker
+  without user name and password.
+- **Two readings of one address (hardening).** `https://github.com\@gitlab.com/…` is github.com to `new URL` and
+  gitlab.com to isomorphic-git, which would then send the GitHub token there. No stored address could be one (clone
+  addresses are normalised), and the web engine's own requests use `new URL`. A token now goes only to an address
+  that names its host as written, without `\`, spaces or control characters.
+
 Open, as follow-ups (low or hardening; none blocks the beta):
 
-- Round 3, fixes to follow in their own pull requests: a tree entry with an empty name (`docs//x.md`) is written to and
-  deleted as `docs/x.md` by a pull or a switch, past the check for uncommitted changes (a git host that serves such a
-  tree; github.com and gitlab.com refuse it); with "Stay signed in" off, a token can outlive the browser session when
-  two tabs are open; a local folder's remote address with a token in it reaches the page; a pattern in
+- Round 3, fixes to follow in their own pull request: a pattern in
   `.gitedit/checks.json` can hang the checks worker; `.gitedit/dictionary.txt` has no size limit; the web build does
   not verify the built-in English dictionary against its pinned hash. Hardening: the relay has no handler for
   unexpected errors (Railway stops restarting after 5 failures); `#/gallery` ships in the production web app.

@@ -51,7 +51,8 @@ the shared app's real services.
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
   under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
-  the first tab of a new browser session removes it). Signing out of the last account deletes the sign-in database,
+  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first).
+  Signing out of the last account deletes the sign-in database,
   key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
@@ -258,6 +259,10 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Internal security review, part 1 (F58), sign-in: "Stay signed in" off ends with the browser session, the last
       sign-out deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes
       the check needs
+- [x] Internal security review, round 3: a version whose tree has an entry with an empty name is refused (it stood
+      for another file), one checkout rule for the clone and later writes; "Stay signed in" off also ends when two tabs
+      open together after a restart; a remote address reaches the page without its user name and password; a token
+      goes only to an address every reader takes for the same host
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)
