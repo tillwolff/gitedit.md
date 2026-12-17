@@ -596,6 +596,10 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     const remote = await config(`branch.${branch}.remote`);
     const merge = await config(`branch.${branch}.merge`);
     if (!remote || !merge || remote === '.') return null;
+    // An address in place of a remote's name (`git push -u https://user:token@host/… main` writes it there): no
+    // remote-tracking branch belongs to it, and git names no upstream for such a branch either. The address would
+    // reach the page with whatever user name and password it holds (review of the round 3 fixes).
+    if (!(await iso.listRemotes({ ...base })).some((r) => r.remote === remote)) return null;
     const short = merge.replace(/^refs\/heads\//, '');
     const name = `${remote}/${short}`;
     let theirs: string;

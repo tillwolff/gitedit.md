@@ -11,6 +11,7 @@ import {
   runDeviceFlow,
   TOKEN_HOSTS,
   tokenHostOfUrl,
+  withoutUrlCredentials,
   type GitHubFetch,
 } from '../src/hosts';
 
@@ -121,8 +122,9 @@ describe('token hosts (WebSignIn)', () => {
         return { url: req.url, method: req.method, statusCode: 404, statusMessage: 'Not Found', headers: {}, body: (async function* () {})() };
       },
     };
-    await iso.getRemoteInfo({ http, url: twoHosts, headers: { ...basicAuthHeaders('maria', 'token') } }).catch(() => {});
-    expect(seen.map((r) => [new URL(r.url).hostname, r.authorization !== undefined])).toEqual([['gitlab.com', true]]);
+    const headers = basicAuthHeaders('maria', 'token');
+    await iso.getRemoteInfo({ http, url: twoHosts, headers: { ...headers } }).catch(() => {});
+    expect(seen.map((r) => [new URL(r.url).hostname, r.authorization])).toEqual([['gitlab.com', headers.Authorization]]);
     // So the sign-in gives such an address nothing.
     expect(tokenHostOfUrl(twoHosts)).toBeNull();
     for (const url of [
@@ -173,5 +175,48 @@ describe('token hosts (WebSignIn)', () => {
     await expect(checkHostToken({ fetch, id: 'bitbucket', token: 'x' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
     await expect(checkHostToken({ fetch: async () => json(500, {}), id: 'gitlab', token: 'gl' })).rejects.toMatchObject({ code: 'NETWORK' });
     expect(seen.some((s) => s.includes('User-Agent'))).toBe(true);
+  });
+});
+
+describe('a remote address for the window or page that shows it (NFR-07)', () => {
+  it('leaves passwords and tokens out of http(s) remote URLs and SSH addresses as they are', () => {
+    expect(withoutUrlCredentials('https://user:ghp_secret@github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
+    expect(withoutUrlCredentials('https://ghp_secret@github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
+    expect(withoutUrlCredentials('HTTP://a:b@host:8080/x')).toBe('HTTP://host:8080/x');
+    expect(withoutUrlCredentials('HTTP://u:p@git.example:8080/a/b.git?x=1#y')).toBe('HTTP://git.example:8080/a/b.git?x=1#y');
+    expect(withoutUrlCredentials('https://github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
+    expect(withoutUrlCredentials('git@github.com:acme/docs.git')).toBe('git@github.com:acme/docs.git');
+    expect(withoutUrlCredentials('ssh://git@github.com/acme/docs.git')).toBe('ssh://git@github.com/acme/docs.git');
+    // The last @ before the path ends the user info; an @ in the path is none.
+    expect(withoutUrlCredentials('https://a@b:secret@host.example/r.git')).toBe('https://host.example/r.git');
+    expect(withoutUrlCredentials('https://host/a@b')).toBe('https://host/a@b');
+  });
+
+  it('keeps the user name but not the password of other URL schemes', () => {
+    expect(withoutUrlCredentials('ssh://git:secret@host/acme/docs.git')).toBe('ssh://git@host/acme/docs.git');
+    expect(withoutUrlCredentials('ftps://me:pw@host/docs.git')).toBe('ftps://me@host/docs.git');
+    expect(withoutUrlCredentials('git+ssh://git@host/docs.git')).toBe('git+ssh://git@host/docs.git');
+  });
+
+  it('reads an address as git and a browser would, whichever finds credentials (review of the round 3 fixes)', () => {
+    // A remote helper in front, and space before the address.
+    expect(withoutUrlCredentials('hg::https://maria:secret@host.example/repo')).toBe('hg::https://host.example/repo');
+    expect(withoutUrlCredentials('  https://maria:secret@host.example/repo')).toBe('  https://host.example/repo');
+    // A browser reads these as https://host.example/…; git would not connect with them.
+    expect(withoutUrlCredentials('https:\\\\maria:secret@host.example\\r.git')).toBe('https:\\\\host.example\\r.git');
+    expect(withoutUrlCredentials('https:/maria:secret@host.example/r.git')).toBe('https:/host.example/r.git');
+    // git ends the host at the first `/`, `?` or `#`: what follows is no user info, and the host shown stays the host.
+    for (const plain of [
+      'https://host.example?x=maria:secret@other.example/r.git',
+      'https://host.example#maria:secret@other.example/r.git',
+      '../other.git',
+      '/srv/git/handbook.git',
+      'C:\\Users\\maria@work\\handbook',
+      'C:\\maria@work\\handbook',
+      'file:///srv/git/a@b.git',
+      'user:secret@host.example:path/repo.git',
+      'ext::ssh -i key git@host.example %S repo',
+    ])
+      expect(withoutUrlCredentials(plain)).toBe(plain);
   });
 });

@@ -230,6 +230,47 @@ describe('opening a folder of the computer', () => {
     expect(JSON.stringify([inspection, await remote.gitSnapshot(repoId)])).not.toContain(secret);
   });
 
+  it('a branch pushed to an address with a token has no upstream, and nothing the page reads holds the token (review of the round 3 fixes)', async () => {
+    // Regression: `git push -u https://user:token@host/… main` writes the address itself as the branch's remote, and
+    // the branch's upstream carried it to the page. git names no upstream for such a branch either.
+    const secret = 'glpat-NOT-FOR-THE-PAGE';
+    const address = `https://maria:${secret}@gitlab.com/acme/handbook.git`;
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', address]);
+    git(dir, ['config', 'branch.main.remote', address]);
+    git(dir, ['config', 'branch.main.merge', 'refs/heads/main']);
+    git(dir, ['branch', 'named']);
+    git(dir, ['config', 'branch.named.remote', 'origin']);
+    git(dir, ['config', 'branch.named.merge', 'refs/heads/named']);
+    const { remote, repoChanges } = await tab({ [ID]: await handleOf(dir) });
+    const inspection = await remote.inspectFolder(ROOT);
+    const { repoId } = await remote.openRepository(ROOT);
+    const snapshot = await remote.gitSnapshot(repoId);
+    expect(snapshot.upstream).toBeNull();
+    const branches = await remote.gitBranches(repoId, { includeRemote: true });
+    expect(branches.find((b) => b.name === 'main')?.upstream).toBeUndefined();
+    // A remote by its name is an upstream as before (its branch is not fetched yet: gone).
+    expect(branches.find((b) => b.name === 'named')?.upstream).toMatchObject({ name: 'origin/named', remote: 'origin', gone: true });
+    // Everything the page can read of this folder's git.
+    const read = [
+      inspection,
+      snapshot,
+      branches,
+      await remote.gitRemotes(repoId),
+      await remote.gitRemoteUrl(repoId),
+      await remote.gitIdentity(repoId),
+      await remote.gitStatus(repoId),
+      await remote.gitOperation(repoId),
+      await remote.gitTags(repoId),
+      await remote.gitStashes(repoId),
+      await remote.gitConflicts(repoId),
+      await remote.gitRefresh(repoId),
+      repoChanges,
+    ];
+    expect(JSON.stringify(read)).not.toContain(secret);
+    expect(JSON.stringify(read)).toContain('https://gitlab.com/acme/handbook.git');
+  });
+
   it('what the browser cannot read does not open, and says why', async () => {
     const sha256 = await handleOf(gitRepo({}, { init: ['--object-format=sha256'] }));
     const split = gitRepo({ 'docs/a.md': '# A\n' });

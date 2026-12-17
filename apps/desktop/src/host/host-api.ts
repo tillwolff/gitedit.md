@@ -54,7 +54,7 @@ import type {
 import { startAskpassServer, type AskpassServer } from './askpass';
 import { ASKPASS_TOKEN_VAR, createCredentialRunner, REJECT_TIMEOUT_MS, type ChildAskpass, type Forgotten, type RejectPlace } from './credential-runner';
 import { AI_KEY_ORIGINS_KEY, createKeyOrigins } from './ai-key-origin';
-import { withoutUrlCredentials } from './remote-url';
+import { withoutUrlCredentials } from '@gitedit/git/hosts';
 import { GITHUB_HANDED_KEY, NO_HANDED, readHandedNote, tokenId, withHanded, withoutHanded, withSettled, type HandedNote } from './github-handed';
 import { createChecksHost, createFetchTransport, type ChecksHostOptions, type LinkTransport } from './checks-host';
 import { createFetchImageTransport, createImageDownloader, type ImageTransport } from './image-download';

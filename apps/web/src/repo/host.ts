@@ -27,6 +27,7 @@ import {
 } from '@gitedit/platform-web';
 import { createPingHandler, createRpc, transfer, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
+import { withoutUrlCredentials } from '@gitedit/git/hosts';
 import {
   createAttributeReader,
   createIsoGitFs,
@@ -62,7 +63,6 @@ import {
   cloneUrlOf,
   inWebCheckout,
   readLeftOut,
-  remoteUrlForPage,
   repositoryNameOf,
   WEB_GIT_CAPS,
   WEB_GIT_CAPS_READ_ONLY,
@@ -705,8 +705,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }), writable };
   }
 
-  /** {@link remoteUrlForPage} for an address that may be missing. */
-  const forPage = (url: string | null): string | null => (url === null ? null : remoteUrlForPage(url));
+  /** A remote's address as the page may see it, without the user name and password in it (round 3 review, R3-6). */
+  const forPage = (url: string | null): string | null => (url === null ? null : withoutUrlCredentials(url));
 
   async function inspectLocalFolder(id: string): Promise<HostFolderInspection> {
     const root = localRootPath(id);
@@ -1892,7 +1892,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       gitTags: async (repoId) => readerOf(getRepo(repoId, conn)).tags(),
       // A remote's address leaves the worker without credentials (a local folder's git settings may hold a token).
       gitRemotes: async (repoId) =>
-        (await readerOf(getRepo(repoId, conn)).remotes()).map((r) => ({ ...r, fetchUrl: remoteUrlForPage(r.fetchUrl), pushUrl: remoteUrlForPage(r.pushUrl) })),
+        (await readerOf(getRepo(repoId, conn)).remotes()).map((r) => ({
+          ...r,
+          fetchUrl: withoutUrlCredentials(r.fetchUrl),
+          pushUrl: withoutUrlCredentials(r.pushUrl),
+        })),
       gitRemoteUrl: async (repoId, remote) => forPage(await readerOf(getRepo(repoId, conn)).remoteUrl(remote)),
       gitConfig: async (repoId, key) => readerOf(getRepo(repoId, conn)).config(key),
       gitIdentity: async (repoId) => {

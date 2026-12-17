@@ -8,7 +8,6 @@ import { endpointOrigin } from '@gitedit/ai';
 import { AI_KEY_ORIGINS_KEY, createKeyOrigins, readBindings } from '../src/host/ai-key-origin';
 import { createAiProvider } from '../src/host/ai-provider';
 import { validateHostCall } from '../src/host/validate';
-import { withoutUrlCredentials } from '../src/host/remote-url';
 import { connect, connectMain, makeCore } from './helpers';
 
 /**
@@ -180,22 +179,5 @@ describe('what renderers may read of git (NFR-07)', () => {
     for (const bad of ['https://api.openai.com/v1', 'api.openai.com', 'https://u:p@api.openai.com', 42])
       expect(() => validateHostCall('aiUseKey', ['openai', KEY, 'stored', bad], fromMain)).toThrowError(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
     expect(() => validateHostCall('aiUseKey', ['openai', KEY, 'stored', OPENAI])).toThrowError(expect.objectContaining({ code: 'PERMISSION_DENIED' }));
-  });
-
-  it('keeps the user name but not the password of other URL schemes', () => {
-    expect(withoutUrlCredentials('ssh://git:secret@host/acme/docs.git')).toBe('ssh://git@host/acme/docs.git');
-    expect(withoutUrlCredentials('ftps://me:pw@host/docs.git')).toBe('ftps://me@host/docs.git');
-    expect(withoutUrlCredentials('git+ssh://git@host/docs.git')).toBe('git+ssh://git@host/docs.git');
-  });
-
-  it('leaves passwords and tokens out of http(s) remote URLs and SSH addresses as they are', () => {
-    expect(withoutUrlCredentials('https://user:ghp_secret@github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
-    expect(withoutUrlCredentials('https://ghp_secret@github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
-    expect(withoutUrlCredentials('HTTP://a:b@host:8080/x')).toBe('HTTP://host:8080/x');
-    expect(withoutUrlCredentials('https://github.com/acme/docs.git')).toBe('https://github.com/acme/docs.git');
-    expect(withoutUrlCredentials('git@github.com:acme/docs.git')).toBe('git@github.com:acme/docs.git');
-    expect(withoutUrlCredentials('ssh://git@github.com/acme/docs.git')).toBe('ssh://git@github.com/acme/docs.git');
-    // An @ in the path is not user info.
-    expect(withoutUrlCredentials('https://host/a@b')).toBe('https://host/a@b');
   });
 });
