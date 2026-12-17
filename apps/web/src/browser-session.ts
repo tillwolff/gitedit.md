@@ -17,9 +17,15 @@ import type { LockManagerLike } from '@gitedit/platform-web';
  * page found no cookie and set it, the second page found it, and when the second tab's worker started first, the one
  * tab that held the lock was told "continuing" and the one that knew better was not the first. The sign-in then
  * outlived the browser. So where the cookie works, the page that finds the session new says when
- * ({@link BrowserSession.startedAt}), and its worker ends every such sign-in saved before that moment, first tab or
- * not; a sign-in another tab makes in the new session is younger and stays. The lock decides only where the cookie
- * cannot tell.
+ * ({@link BrowserSession.startedAt}), and its worker ends every such sign-in saved before that moment even when it is
+ * not the first tab; a sign-in another tab makes in the new session is younger and stays ({@link endsSessionSignIns}).
+ *
+ * What this does not do. The page marks the session when it loads, and only that load says the session is new: a page
+ * that is closed, reloaded or left before its worker first read the sign-ins (a moment after the load) leaves the
+ * sign-in until its 8 hours are over. Clearing the cookie while the app is open in another tab ends the sign-in in
+ * every tab the next time a tab opens. And none of this is a barrier against somebody who uses the browser's developer
+ * tools on this profile: the sign-in is still stored (encrypted) until a tab removes it, and whoever sets the cookie
+ * by hand continues the session. It keeps the next person who simply opens the app from being signed in.
  */
 
 /** The `sessionStorage` key this tab sets on its first load. */
@@ -112,11 +118,13 @@ export async function firstTabOfBrowserSession(locks: LockManagerLike | null | u
  * saved before `before`, or none (`false`). `session` is what the tab's page read ({@link readBrowserSession}),
  * `firstTab` what its worker's lock said ({@link firstTabOfBrowserSession}).
  *
- * - The page found the session new by its cookie: every such sign-in saved before that moment, whichever tab's worker
- *   started first (round 3 review, R3-5).
- * - The cookie cannot tell (blocked): all of them, if no other tab is open and this tab was not loaded before.
+ * - No other tab is open and the page found the session new (by its cookie, or by the tab's mark where the cookie is
+ *   blocked): all of them. This case asks no clock, so a clock set back since the sign-in changes nothing.
+ * - Another tab's worker started first, but this tab's page found the session new by its cookie: every such sign-in
+ *   saved before that moment (round 3 review, R3-5). This compares two readings of the clock; `accounts.ts` also ends a
+ *   sign-in whose time has not come yet, which is what a clock set back leaves.
  */
 export function endsSessionSignIns(session: BrowserSession, firstTab: boolean): false | { readonly before: number } {
-  if (session.startedAt !== null) return { before: session.startedAt };
-  return firstTab && !session.continuing ? { before: Number.POSITIVE_INFINITY } : false;
+  if (firstTab && !session.continuing) return { before: Number.POSITIVE_INFINITY };
+  return session.startedAt !== null ? { before: session.startedAt } : false;
 }

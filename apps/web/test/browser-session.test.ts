@@ -66,9 +66,10 @@ describe('browser session', () => {
     };
     expect(readBrowserSession({ storage: tabStorage(), doc: dropping, secure: true }, () => 7_000)).toEqual({ continuing: false, startedAt: null });
 
-    // The page that found the session new ends what was saved before, whether or not its worker is the first.
+    // The page that found the session new ends what was saved before, also when its worker is not the first. As the
+    // first tab it ends everything, without comparing times.
     expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, false)).toEqual({ before: 5_000 });
-    expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, true)).toEqual({ before: 5_000 });
+    expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, true)).toEqual({ before: Number.POSITIVE_INFINITY });
     // Where the cookie cannot tell: everything, but only when no other tab is open.
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, true)).toEqual({ before: Number.POSITIVE_INFINITY });
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, false)).toBe(false);
@@ -175,11 +176,12 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     let broadcast = memoryBroadcast();
     return {
       clock,
-      restart() {
+      /** The browser closes and opens again, a minute later by the clock unless the clock was changed (`clock`, in ms). */
+      restart(o: { readonly clock?: number } = {}) {
         doc = jar();
         locks = memoryLocks();
         broadcast = memoryBroadcast();
-        clock.t += 60_000;
+        clock.t += o.clock ?? 60_000;
       },
       /** A tab's page starts (`main.tsx`): it reads and sets the cookie and the tab's mark. */
       page: (): BrowserSession => readBrowserSession({ storage: tabStorage(), doc, secure: true }, () => clock.t),
@@ -240,7 +242,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
       // was not the first, and neither ended the sign-in of the session before.
       const [workerA, workerB] =
         order === 'second tab first'
-          ? (await Promise.all([b.worker(pageB), b.worker(pageA)])).reverse()
+          ? (await Promise.all([b.worker(pageB), b.worker(pageA)])).toReversed()
           : await Promise.all([b.worker(pageA), b.worker(pageB)]);
       // Each tab asks for the sign-in when it starts.
       expect(await workerB!.api.status('github')).toMatchObject({ provider: 'github' });
@@ -250,6 +252,33 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
       expect(await workerB!.auth('https://github.com/acme/private.git')).toBeNull();
     },
   );
+
+  // Regression of the first R3-5 fix: it compared the time the sign-in was saved with the time the new session began,
+  // also for a lone first tab. With the clock set back in between (a computer that starts two operating systems, a
+  // change by hand) the old sign-in looked younger than the session and stayed.
+  it('ends it in one tab after a restart although the clock was set back (review of the round 3 fixes)', async () => {
+    const b = browser();
+    await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+    b.restart({ clock: -10 * 60_000 });
+    // The first tab of a new session asks no clock.
+    const only = await b.worker(b.page());
+    expect(await only.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await b.stored()).toBeNull();
+  });
+
+  it('ends it in two tabs after a restart although the clock was set back, the second tab first (review of the round 3 fixes)', async () => {
+    const b = browser();
+    await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+    b.restart({ clock: -10 * 60_000 });
+    const pageA = b.page();
+    const pageB = b.page();
+    const workerB = await b.worker(pageB);
+    const workerA = await b.worker(pageA);
+    // A is not the first tab: the sign-in's time has not come yet by the clock, so it is not one of this session.
+    expect(await workerB.api.status('github')).toMatchObject({ provider: 'github' });
+    expect(await workerA.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await b.stored()).toBeNull();
+  });
 
   it('a sign-in another tab made in the new session stays when the worker of the tab that started the session starts later', async () => {
     const b = browser();

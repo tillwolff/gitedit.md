@@ -334,8 +334,9 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       const removed = await withSecretsLock(async () => {
         const stored = await readGitHub();
         if (stored?.method !== 'device' || stored.stay) return false;
-        // Saved in this browser session (by another tab, before this one first looked): not the last session's.
-        if (stored.savedAt >= ends.before) return false;
+        // Saved in this browser session (by another tab, before this one first looked): not the last session's. A
+        // time that has not come yet is no such sign-in: the clock was set back since it was saved.
+        if (stored.savedAt >= ends.before && stored.savedAt <= now()) return false;
         await o.secrets.delete(secretName('github'));
         return true;
       });
