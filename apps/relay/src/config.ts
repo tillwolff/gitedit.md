@@ -9,15 +9,16 @@ import { DEFAULT_ALLOWED_HOSTS, type RelayOptions } from './relay';
  *   other public hosts again if they should stay reachable. Loopback, link-local and multicast addresses stay refused.
  * - `RELAY_PRIVATE_LOOPBACK=1`: private hosts may resolve to loopback (a relay on the git server's own machine).
  * - `RELAY_DENIED_CLIENTS`: client build prefixes to refuse (known TLS bugs).
- * - `RELAY_CLIENT_ADDRESS_HEADER`: the request header a proxy in front of the relay sets to the client's address,
- *   overwriting what the client sent (Railway: `x-real-ip`). Connections without exactly one IP address in it are
- *   refused.
+ * - `RELAY_CLIENT_ADDRESS_HEADER`: the request header a proxy in front of the relay sets to the client's address
+ *   (Railway: `x-real-ip`). Connections without exactly one such header holding one IP address are refused. Only for
+ *   a header the proxy overwrites when the client sends its own, or clients choose their address.
  * - `RELAY_TRUST_PROXY=1`: take the client address from the last `X-Forwarded-For` entry instead, behind a proxy that
  *   appends the address it saw (nginx); connections without a readable entry are refused. Set one of the two, never
  *   both: every limit is per client address, so with the wrong one all clients share a limit or choose their own.
  * - `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT`, `RELAY_MAX_CONNECTIONS`, `RELAY_MAX_BYTES`,
  *   `RELAY_MAX_DURATION_MS`, `RELAY_MAX_REFUSING`.
- * - `RELAY_BYTES_PER_HOUR`: bytes per client address per hour, all its connections together (default 10 GiB).
+ * - `RELAY_BYTES_PER_HOUR`: bytes per client address per hour, all its connections together (default 10 GiB); over
+ *   it each connection ends at its next byte.
  * - `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT`, `RELAY_SUBNET_BYTES_PER_HOUR`:
  *   the limits per IPv4 /24 and IPv6 /48 (default eight times the per-client ones).
  * - `RELAY_PROOF_OF_WORK_BITS`: ask every connection for a proof of work (1 to 18 bits; unset: off).

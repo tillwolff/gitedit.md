@@ -576,6 +576,28 @@ describe('relay and TLS client against a local git server', () => {
     } finally {
       await strict.close();
     }
+    // Sent twice is refused for every header name, also one of which Node's `headers` keeps only the first line.
+    const from = await startRelay(server.port, { clientAddressHeader: 'from' });
+    try {
+      const open = (headers: Record<string, string | string[]>) =>
+        connectRelay({
+          relayUrl: from.url,
+          host: 'git.test',
+          port: server.port,
+          client: 'test',
+          webSocket: (u) => new WebSocket(u, { headers }) as never,
+        }).then(
+          (t) => {
+            t.close();
+            return 'open';
+          },
+          (e: unknown) => (e as { details: { relayCode: string } }).details.relayCode,
+        );
+      expect(await open({ from: '198.51.100.1' })).toBe('open');
+      expect(await open({ from: ['198.51.100.1', '198.51.100.2'] })).toBe('bad-request');
+    } finally {
+      await from.close();
+    }
   });
 
   it('ends the connections of an address over its hourly byte budget and refuses new ones until the hour has passed (round 3 review, R3-4)', async () => {
@@ -601,11 +623,15 @@ describe('relay and TLS client against a local git server', () => {
     const answered = serverHello(false).length;
 
     /** A "git host" that answers the ClientHello, sends `bytes` more and closes, as a server does after its answer. */
-    async function hostSending(bytes: number): Promise<{ port: number; close(): Promise<void> }> {
+    async function hostSending(bytes: number): Promise<{ port: number; taken: Promise<void>; close(): Promise<void> }> {
       const sockets = new Set<ReturnType<typeof connectTcp>>();
+      let onTaken: () => void = () => undefined;
+      /** Resolves when a connection is over: the relay has read the whole answer and its end. */
+      const taken = new Promise<void>((resolve) => (onTaken = resolve));
       const host = createTcpServer((socket) => {
         sockets.add(socket);
         socket.on('error', () => undefined);
+        socket.on('close', () => onTaken());
         socket.once('data', () => {
           socket.write(serverHello(false));
           socket.end(Buffer.alloc(bytes, 7));
@@ -614,6 +640,7 @@ describe('relay and TLS client against a local git server', () => {
       await new Promise<void>((resolve) => host.listen(0, '127.0.0.1', resolve));
       return {
         port: (host.address() as { port: number }).port,
+        taken,
         close: () =>
           new Promise<void>((resolve) => {
             for (const s of sockets) s.destroy();
@@ -621,6 +648,51 @@ describe('relay and TLS client against a local git server', () => {
           }),
       };
     }
+
+    /**
+     * A slow connection without a clock: a TCP proxy in front of the relay that passes the relay's first `free` bytes
+     * to the client and reads no more of them until `release()`.
+     */
+    async function heldLink(relayUrl: string, free: number): Promise<{ url: string; release(): void; close(): Promise<void> }> {
+      const sockets = new Set<ReturnType<typeof connectTcp>>();
+      let released = false;
+      let release: () => void = () => undefined;
+      const proxy = createTcpServer((client) => {
+        const upstream = connectTcp(Number(new URL(relayUrl).port), '127.0.0.1');
+        sockets.add(client).add(upstream);
+        client.on('error', () => upstream.destroy());
+        upstream.on('error', () => client.destroy());
+        client.pipe(upstream);
+        let passed = 0;
+        upstream.on('data', (chunk: Buffer) => {
+          client.write(chunk);
+          passed += chunk.length;
+          if (!released && passed >= free) upstream.pause();
+        });
+        upstream.on('end', () => client.end());
+        release = () => {
+          released = true;
+          upstream.resume();
+        };
+      });
+      await new Promise<void>((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+      return {
+        url: `ws://127.0.0.1:${(proxy.address() as { port: number }).port}`,
+        release: () => release(),
+        close: () =>
+          new Promise<void>((resolve) => {
+            for (const s of sockets) s.destroy();
+            proxy.close(() => resolve());
+          }),
+      };
+    }
+
+    /** Resolves once the relay has read every frame this client sent before: it answers a ping in their order. */
+    const relayHasRead = (ws: WebSocket): Promise<void> =>
+      new Promise<void>((resolve) => {
+        ws.once('pong', () => resolve());
+        ws.ping();
+      });
 
     /** A client that opens git.test, sends a ClientHello and counts what comes; it confirms nothing by itself. */
     function drainingClient(relayUrl: string, port: number) {
@@ -688,21 +760,69 @@ describe('relay and TLS client against a local git server', () => {
       }
     });
 
-    it('still ends a connection that acknowledges more than it got, and one that goes quiet, at the idle limit', async () => {
+    it('delivers what the client had not read when the host closed, long after the close timeout', async () => {
+      // More than the sockets between relay and client hold, so most of it waits in the relay.
+      const size = 24 * 1024 * 1024;
+      const host = await hostSending(size);
+      // A window above the answer: the relay takes all of it from the host while the client reads nothing.
+      const strict = await startRelay(host.port, { closeTimeoutMs: 50, window: 2 * size });
+      const link = await heldLink(strict.url, 64 * 1024);
+      try {
+        const { ws, state, ended, closed } = drainingClient(link.url, host.port);
+        await host.taken;
+        // Well past the close timeout, after which the relay used to cut the socket with the rest of the answer.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        link.release();
+        await Promise.race([ended, closed]);
+        expect(state.received).toBe(answered + size);
+        ws.close(1000);
+        expect(await closed).toBe(1000);
+        await expect.poll(() => strict.relay.connections()).toBe(0);
+      } finally {
+        await link.close();
+        await strict.close();
+        await host.close();
+      }
+    });
+
+    it('still ends a connection that acknowledges more than it got', async () => {
       const host = await hostSending(50_000);
-      const strict = await startRelay(host.port, { idleTimeoutMs: 300 });
+      const strict = await startRelay(host.port);
       try {
         const greedy = drainingClient(strict.url, host.port);
         await greedy.ended;
         greedy.ws.send(JSON.stringify({ type: 'ack', bytes: greedy.state.received + 1 }));
         expect(await greedy.closed).toBe(4000);
         expect(greedy.texts.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'bad-request' }));
-
-        const quiet = drainingClient(strict.url, host.port);
-        await quiet.ended;
-        expect(await quiet.closed).toBe(4000);
-        expect(quiet.texts.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'limit-exceeded' }));
         expect(strict.relay.connections()).toBe(0);
+      } finally {
+        await strict.close();
+        await host.close();
+      }
+    });
+
+    it('gives the client the idle timeout from the end of the answer, whatever it sends meanwhile (review of the fix)', async () => {
+      let t = 1_000_000;
+      const host = await hostSending(50_000);
+      const strict = await startRelay(host.port, { idleTimeoutMs: 60_000, now: () => t });
+      try {
+        const quiet = drainingClient(strict.url, host.port);
+        const trickle = drainingClient(strict.url, host.port);
+        await Promise.all([quiet.ended, trickle.ended]);
+        // 40 s after the end of the answer: frames and a small acknowledgement, which must not count as activity, or
+        // a client could hold its slot and the queued bytes for the whole duration limit at no cost.
+        t += 40_000;
+        trickle.ws.send(new Uint8Array(1));
+        trickle.ws.send(JSON.stringify({ type: 'ack', bytes: 1 }));
+        await relayHasRead(trickle.ws);
+        expect(strict.relay.connections()).toBe(2);
+        // 80 s after it, 40 s after those frames: both are over the limit.
+        t += 40_000;
+        await expect.poll(() => strict.relay.connections(), { timeout: 4_000 }).toBe(0);
+        for (const client of [quiet, trickle]) {
+          expect(await client.closed).toBe(4000);
+          expect(client.texts.at(-1)).toBe(JSON.stringify({ type: 'error', code: 'limit-exceeded' }));
+        }
       } finally {
         await strict.close();
         await host.close();

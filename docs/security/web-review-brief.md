@@ -211,21 +211,29 @@ reviewers. Nothing critical or high. Fixed (F58):
 runs of parallel reviewers were cut short). Nothing critical; no way found to take a token, run script in the app's
 origin or reach a site off the relay's allow-list. Fixed in the relay:
 
-- **Whose address the limits count (high, from Railway's documentation; to confirm on the first beta deployment).** The
-  relay took the client's address from the last `X-Forwarded-For` entry. Railway documents `X-Real-IP` as the client's
-  address and may add a hop of its own to `X-Forwarded-For`, whose address every client would then share: 12 open
-  connections and 120 new ones a minute for everybody. The relay now reads a named header
-  (`RELAY_CLIENT_ADDRESS_HEADER`, `x-real-ip` on Railway) that must hold exactly one address; the last
-  `X-Forwarded-For` entry stays for proxies that append (`RELAY_TRUST_PROXY`), and the two cannot be set together.
-  Check on beta: 13 connections from one machine (the 13th refused) while a second network still gets in.
+- **Whose address the limits count (high, from what Railway publishes; to confirm on the first beta deployment).** The
+  relay took the client's address from the last `X-Forwarded-For` entry. Railway's documentation names `X-Real-IP` as
+  the header with the client's address and does not mention `X-Forwarded-For`; its staff say in their help forum that
+  `X-Forwarded-For` may get a hop of Railway's own, whose address every client would then share: 12 open connections
+  and 120 new ones a minute for everybody. The relay now reads a named header (`RELAY_CLIENT_ADDRESS_HEADER`,
+  `x-real-ip` on Railway) that must be there once and hold exactly one address; the last `X-Forwarded-For` entry stays
+  for proxies that append (`RELAY_TRUST_PROXY`), and the two cannot be set together. That Railway overwrites an
+  `X-Real-IP` the client sends is also only said in that forum, and nothing here could test it. Check on beta, with
+  a script: 13 connections from one machine (the 13th refused), also when each sends its own `X-Real-IP`,
+  `CF-Connecting-IP` and `X-Forwarded-For`, while a second network still gets in. If the header held a proxy's
+  address, everybody would share one limit and the hourly byte budget below would lock all of them out together. A
+  missing header refuses every connection, and `pnpm ship:web`'s smoke test says so.
 - **The end of an answer on a slow connection (medium).** When the git host had sent everything and closed, the relay
   sent its close frame and cut the socket 5 s later; what the client had not received by then (up to the 1 MiB window)
   was lost, so below about 1.7 Mbit/s a clone failed on every retry. The relay now says `end` behind those bytes and
-  keeps the connection, counted and under the idle and duration limits, until the client closes it or has acknowledged
-  every byte. Measured before and after on a 100 kB/s link: 521,265 of 921,649 bytes, then all of them.
-- **No byte budget per client (medium).** One address could move about 13 TB a day through the relay (12 connections
-  of 2 GiB each, 2,000 new ones an hour). Now 10 GiB an hour per address and 80 GiB per IPv4 /24 or IPv6 /48
-  (`RELAY_BYTES_PER_HOUR`, `RELAY_SUBNET_BYTES_PER_HOUR`); over it, connections end with `rate-limited`.
+  keeps the connection, counted, until the client closes it or has acknowledged every byte, for at most the idle
+  timeout from the end of the answer and whatever the client sends meanwhile (2 minutes for at most 1 MiB, so from
+  about 70 kbit/s). Measured before and after on a 100 kB/s link: 521,265 of 921,649 bytes, then all of them.
+- **No byte budget per client (medium).** Only the connection limits bounded what one address moves through the
+  relay: 12 connections at a time of up to 2 GiB each and 2,000 new ones an hour, which is about 13 TB a day at
+  150 MB/s (the limits alone allow several times that). Now 10 GiB an hour per address and 80 GiB per IPv4 /24 or
+  IPv6 /48 (`RELAY_BYTES_PER_HOUR`, `RELAY_SUBNET_BYTES_PER_HOUR`); over it, each connection ends with `rate-limited`
+  at its next byte and new ones are refused until the hour has passed. People behind one address share the budget.
 - **A warning alert opened the ClientHello check (low).** After a warning-level alert the handshake goes on, and a
   second ClientHello after a HelloRetryRequest then passed unchecked. Warning alerts are skipped now, and after a
   fatal alert nothing more of the client's goes to the server.

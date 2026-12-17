@@ -11,10 +11,10 @@ and the relay").**
 
 | File | What it holds |
 | --- | --- |
-| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, the ClientHello check, own DNS resolution and public addresses only, origin check, rate limits at two levels, byte, time and idle caps, refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work and proof of work while busy, flow control window, denied client builds, draining `close(graceMs)` |
+| `src/relay.ts` | `createRelay(options)`: `/v1` WebSocket endpoint (protocol in `@gitedit/tls/protocol`), `/healthz`; host and port allow-list, the ClientHello check, own DNS resolution and public addresses only, origin check, rate limits and an hourly byte budget at two levels, byte, time and idle caps, an answer's end kept for a slow client after the git host closed (at most the idle timeout), refused connections cut after a second and capped, a 10 s limit for handshake headers and a total socket cap, optional proof of work and proof of work while busy, flow control window, denied client builds, draining `close(graceMs)` |
 | `src/client-hello.ts` | `checkClientHello()`: the client's first TLS record must be a ClientHello naming exactly the host it opened, without an encrypted ClientHello, so its TLS session cannot be for another site behind the same front end (a CDN); `HandshakeGate`: holds the client's bytes until the server's first answer and checks a second ClientHello after a HelloRetryRequest the same way |
 | `src/addresses.ts` | `isPublicAddress()`: private, reserved, link-local, unique-local, multicast and IPv4-embedding IPv6 ranges refused, IPv6 only in global unicast (2000::/3); `isPrivateHostAddress()`: what a private host may resolve to (never loopback, link-local or multicast); `clientKey()`: IPv6 clients by /64; `subnetKey()`: the second level, IPv4 /24 and IPv6 /48 |
-| `src/rate-limit.ts` | New connections per minute and per hour, open connections per key (`allows()` then `open()`, so both levels are checked before either counts); nothing persisted |
+| `src/rate-limit.ts` | New connections per minute and per hour, open connections and bytes per hour per key (`allows()` then `open()`, so both levels are checked before either counts; `addBytes()` for what a connection forwards); nothing persisted |
 | `src/config.ts` | Settings from environment variables (below) |
 | `src/main.ts` | Entry point: listens on `$PORT`, drains on SIGTERM (`RELAY_DRAIN_MS`, default 60 s) so a deploy does not cut off a push |
 | `vite.build.config.ts`, `Dockerfile` | `pnpm --filter @gitedit/relay build` bundles everything into `dist/relay.mjs` (about 140 KB); the image is that file on `node:22-alpine`, as the `node` user, with a health check on `/healthz` |
@@ -48,10 +48,10 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | `RELAY_ALLOWED_HOSTS` | github.com, gitlab.com, bitbucket.org, dev.azure.com, codeberg.org | Git hosts the relay connects to (port 443). Setting it replaces the list |
 | `RELAY_PRIVATE_HOSTS` | none | Hosts (also in `RELAY_ALLOWED_HOSTS`) that may resolve to private addresses, such as your own git server. Loopback, link-local (cloud metadata) and multicast addresses stay refused. They are resolved as written (the hosts file and search domains apply), public hosts as absolute names. Keep such a relay inside your network |
 | `RELAY_PRIVATE_LOOPBACK` | off | `1`: private hosts may also resolve to loopback (the relay runs on the git server's own machine) |
-| `RELAY_CLIENT_ADDRESS_HEADER` | none | The request header your proxy sets to the client's address, overwriting what the client sent, such as `x-real-ip` (Railway). It must hold exactly one IP address (with or without a port); other connections are refused |
+| `RELAY_CLIENT_ADDRESS_HEADER` | none | The request header your proxy sets to the client's address, such as `x-real-ip` (Railway). It must be there once and hold exactly one IP address (with or without a port); other connections are refused. Only for a header the proxy overwrites when the client sends its own, or clients choose their address: check that on your deployment (for Railway its documentation names the header, and only its staff's forum answers say it is overwritten) |
 | `RELAY_TRUST_PROXY` | off | `1`: the client address is the last `X-Forwarded-For` entry (with or without a port); connections without a readable one are refused. Only behind a proxy that appends the address it saw as the last entry (nginx's `$proxy_add_x_forwarded_for`). Set this or `RELAY_CLIENT_ADDRESS_HEADER`, never both, and check which one your proxy fills: every limit is per client address, so with the wrong one all clients share one limit, or choose their own address |
 | `RELAY_PER_MINUTE`, `RELAY_PER_HOUR`, `RELAY_MAX_CONCURRENT` | 120, 2,000, 12 | New connections per minute and hour, open connections, per IPv4 address or IPv6 /64. Raise `RELAY_MAX_CONCURRENT` when many people share one address (an office behind one NAT) |
-| `RELAY_BYTES_PER_HOUR` | 10 GiB | Bytes per hour per IPv4 address or IPv6 /64, both directions and all its connections together. Over it, its connections end and new ones are refused until the hour has passed |
+| `RELAY_BYTES_PER_HOUR` | 10 GiB | Bytes per hour per IPv4 address or IPv6 /64, both directions and all its connections together. Over it, each of its connections ends at its next byte and new ones are refused until the hour has passed. People behind one address share it |
 | `RELAY_SUBNET_PER_MINUTE`, `RELAY_SUBNET_PER_HOUR`, `RELAY_SUBNET_MAX_CONCURRENT`, `RELAY_SUBNET_BYTES_PER_HOUR` | 8 times the above | The same per IPv4 /24 and IPv6 /48 |
 | `RELAY_MAX_CONNECTIONS` | 2,000 | Open connections in total. Sockets in total, also those still in their handshake, are capped at four times this plus `RELAY_MAX_REFUSING`; a socket that sends no complete handshake within 10 s is closed (checked every second). Exposed directly rather than behind a proxy, also cap connections per address in your firewall |
 | `RELAY_MAX_REFUSING` | 256 | Refused connections being told why at once; beyond it a bare HTTP 503 |
@@ -98,10 +98,11 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
 - [x] Refused connections cut after a second and capped; close-delimited bodies cut without close_notify tested
 - [x] Internal security review, round 3: the client address from the header the proxy sets (`RELAY_CLIENT_ADDRESS_HEADER`,
   `x-real-ip` on Railway), an answer delivered to its end on a slow connection (the relay waits for the client's
-  acknowledgements after the git host closed), warning alerts no longer open the ClientHello check, a byte budget per
-  address and hour
-- [ ] On the first beta deployment: 13 connections from one machine (the 13th is refused) while a second network still
-  gets in, and a clone with the browser throttled to 1 Mbit/s
+  acknowledgements after the git host closed, at most the idle timeout), warning alerts no longer open the ClientHello
+  check, a byte budget per address and hour
+- [ ] On the first beta deployment, with a script: 13 connections from one machine (the 13th is refused), also when
+  each sends its own `X-Real-IP`, `CF-Connecting-IP` and `X-Forwarded-For` (a client must not choose its address),
+  while a second network still gets in; and a clone with the browser throttled to 1 Mbit/s
 - [ ] The first public deployment (owner's go-ahead, after the outside review)
 - [x] Publish the image (GitHub Container Registry) so self-hosting needs no checkout (release.yml, F58; the owner makes the package public once)
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)

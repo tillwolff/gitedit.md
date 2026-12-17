@@ -63,10 +63,10 @@ export interface RelayOptions {
    */
   readonly trustProxy?: boolean;
   /**
-   * Take the client address from this request header (lowercase, such as `x-real-ip`): behind a proxy that sets the
-   * address it saw in a header of its own and overwrites whatever the client sent (Railway: `X-Real-IP`; round 3
-   * review, R3-1). The header must be there once and hold one IP address; any other connection is refused, so
-   * connections never share one limit (the proxy's address).
+   * Take the client address from this request header (such as `x-real-ip`): behind a proxy that sets the address it
+   * saw in a header of its own (Railway: `X-Real-IP`; round 3 review, R3-1). Only safe when the proxy overwrites what
+   * the client sent under that name; otherwise clients choose their address. The header must be there once and hold
+   * one IP address; any other connection is refused, so connections never share one limit (the proxy's address).
    */
   readonly clientAddressHeader?: string;
   /** Bytes in flight towards the client before the relay waits for an ack. */
@@ -84,7 +84,8 @@ export interface RelayOptions {
   readonly maxConcurrent?: number;
   /**
    * Bytes per client key per hour, both directions and all its connections together (default 10 GiB; round 3 review,
-   * R3-4). Over it, the key's connections end with `rate-limited` and new ones are refused until the hour has passed.
+   * R3-4). Over it, each of the key's connections ends with `rate-limited` at its next byte and new ones are refused
+   * until the hour has passed.
    */
   readonly bytesPerHour?: number;
   /**
@@ -301,9 +302,10 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function clientAddress(req: IncomingMessage): string | undefined {
     if (addressHeader !== undefined) {
-      // Node joins a header sent twice with ", " (or gives a list): neither is one address.
-      const value = req.headers[addressHeader];
-      return typeof value === 'string' ? forwardedAddress(value) : undefined;
+      // Every line of that name: `headers` keeps only the first of some names (`from`, `referer`) and joins others.
+      const values = req.headersDistinct[addressHeader];
+      const value = values?.length === 1 ? values[0] : undefined;
+      return value === undefined ? undefined : forwardedAddress(value);
     }
     if (options.trustProxy === true) {
       const forwarded = req.headers['x-forwarded-for'];
@@ -430,7 +432,8 @@ export function createRelay(options: RelayOptions): Relay {
 
     const count = (n: number): boolean => {
       bytes += n;
-      lastActivity = now();
+      // While draining nothing the client sends is activity: it has the idle timeout from the host's end (see `drain`).
+      if (state !== 'draining') lastActivity = now();
       if (bytes > maxBytes) {
         finish('limit-exceeded');
         return false;
@@ -446,12 +449,15 @@ export function createRelay(options: RelayOptions): Relay {
     /**
      * The git host sent everything and closed (round 3 review, R3-2). Up to a window of its answer may still be on
      * its way to the client, and cutting the socket after the close timeout lost the end of it on a slow connection.
-     * So the relay says `end` behind those bytes and keeps the connection, counted and under the idle and duration
-     * limits, until the client closes it (the app does when it reads `end`) or has acknowledged every byte.
+     * So the relay says `end` behind those bytes and keeps the connection, counted, until the client closes it (the
+     * app does when it reads `end`) or has acknowledged every byte. It has the idle timeout for that, from this moment
+     * and whatever it sends meanwhile (at the defaults 1 MiB in 2 minutes, 70 kbit/s): frames or small
+     * acknowledgements must not hold the slot and the queued bytes for the whole duration limit.
      */
     const drain = (): void => {
       if (state !== 'open') return;
       state = 'draining';
+      lastActivity = now();
       tcp?.destroy();
       // Paused for a git host that is gone now: the client's acknowledgements and its close must be read.
       if (paused) {
