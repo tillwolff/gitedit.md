@@ -110,6 +110,26 @@ export function cloneUrlOf(url: string): string {
   return u.toString().replace(/\/+$/, '');
 }
 
+/**
+ * A remote's address as the page may see it: without the user name and password in it (round 3 review, R3-6).
+ * `https://user:token@host/…` is a common way to give desktop git a token, and a folder of the computer may have one in
+ * its git settings; tokens stay in the repo worker. An SSH user name (`ssh://git@host/…`, `git@host:path`) is no secret
+ * and stays, a password after it goes. An address the web app cloned never has either ({@link cloneUrlOf}).
+ *
+ * The user part ends at the last `@` before the first `/`, as git reads it: to git a password may hold a `?` or `#`
+ * (`https://user:p?ss@host/…`), where a browser's reading of the address would already see the query.
+ */
+export function remoteUrlForPage(url: string): string {
+  const m = /^([a-z][a-z0-9+.-]*):\/\/([^/]*)(.*)$/is.exec(url);
+  if (!m) return url;
+  const [, scheme = '', authority = '', rest = ''] = m;
+  const at = authority.lastIndexOf('@');
+  if (at < 0) return url;
+  const host = authority.slice(at + 1);
+  const user = authority.slice(0, at).split(':')[0] ?? '';
+  return /^https?$/i.test(scheme) || user === '' ? `${scheme}://${host}${rest}` : `${scheme}://${user}@${host}${rest}`;
+}
+
 export interface CloneIntoOptions {
   readonly fs: FileSystem;
   readonly url: string;

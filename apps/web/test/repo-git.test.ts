@@ -14,7 +14,7 @@ import { createLoopbackPair, createRpc } from '@gitedit/rpc';
 import type { AppHostEvents } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { createRepoHost, type RepoHost } from '../src/repo/host';
-import { cloneProgressText, cloneUrlOf, inWebCheckout, repositoryNameOf, WEB_GIT_CAPS, WEB_GIT_CAPS_READ_ONLY } from '../src/repo/git';
+import { cloneProgressText, cloneUrlOf, inWebCheckout, remoteUrlForPage, repositoryNameOf, WEB_GIT_CAPS, WEB_GIT_CAPS_READ_ONLY } from '../src/repo/git';
 import { createTestGitHost, git, type TestGitHost } from './git-server';
 
 const rel = (p: string) => p as RelPath;
@@ -87,6 +87,22 @@ describe('web clone settings', () => {
     expect(() => cloneUrlOf('http://github.com/acme/platform')).toThrow(/HTTPS/);
     expect(() => cloneUrlOf('https://me:secret@github.com/acme/platform')).toThrow(/password/);
     expect(repositoryNameOf('https://github.com/acme/platform.git')).toBe('acme/platform');
+  });
+
+  it('shows the page a remote address without the user name and password in it (round 3 review, R3-6)', () => {
+    expect(remoteUrlForPage('https://maria:glpat-secret@gitlab.com/acme/handbook.git')).toBe('https://gitlab.com/acme/handbook.git');
+    expect(remoteUrlForPage('https://ghp_secret@github.com/acme/handbook')).toBe('https://github.com/acme/handbook');
+    expect(remoteUrlForPage('HTTP://u:p@git.example:8080/a/b.git?x=1#y')).toBe('HTTP://git.example:8080/a/b.git?x=1#y');
+    // The last @ before the path ends the user part.
+    expect(remoteUrlForPage('https://a@b:secret@host.example/r.git')).toBe('https://host.example/r.git');
+    // git ends it at the first `/` only, so a password may hold a `?` or `#`.
+    expect(remoteUrlForPage('https://maria:se?cr#et@host.example/r.git')).toBe('https://host.example/r.git');
+    // An SSH user name is no secret; a password after it is.
+    expect(remoteUrlForPage('ssh://git@github.com/acme/handbook.git')).toBe('ssh://git@github.com/acme/handbook.git');
+    expect(remoteUrlForPage('ssh://git:secret@github.com/acme/handbook.git')).toBe('ssh://git@github.com/acme/handbook.git');
+    // Nothing to remove.
+    for (const plain of ['https://github.com/acme/handbook.git', 'git@github.com:acme/handbook.git', '../other.git', 'https://github.com/acme/a@b.git'])
+      expect(remoteUrlForPage(plain)).toBe(plain);
   });
 
   it('reports progress as the board words it', () => {

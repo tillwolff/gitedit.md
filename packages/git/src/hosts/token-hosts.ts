@@ -83,6 +83,12 @@ export function tokenHost(id: TokenHostId): TokenHost {
  * The host a git URL belongs to: `https:` only, matched by the exact host name (case-insensitive) and the default port.
  * `hosts` maps ids to other host names (tests: a local GitHub). `null` for every other URL, so a token is never sent to
  * a host it was not made for.
+ *
+ * The address must also name that host as it is written, right after `https://` and up to the first `/`, `?` or `#`,
+ * and hold no `\`, space or control character (round 3 review, R3-7). Readers of an address disagree on those: to
+ * `new URL`, `https://github.com\@gitlab.com/x` is github.com with a path, to isomorphic-git's own reading it is
+ * gitlab.com with a user name, and a token for the one would go to the other. What every reader agrees on gets a
+ * token; anything else gets none.
  */
 export function tokenHostOfUrl(url: string, hosts: Readonly<Partial<Record<TokenHostId, string>>> = {}): TokenHostId | null {
   let u: URL;
@@ -92,7 +98,14 @@ export function tokenHostOfUrl(url: string, hosts: Readonly<Partial<Record<Token
     return null;
   }
   if (u.protocol !== 'https:' || u.username || u.password) return null;
-  for (const h of TOKEN_HOSTS) if (u.host.toLowerCase() === (hosts[h.id] ?? h.host).toLowerCase()) return h.id;
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what this refuses
+  if (/[\\\s\u0000-\u001f\u007f]/.test(url)) return null;
+  const written = /^https:\/\/([^/?#]*)/i.exec(url)?.[1]?.toLowerCase();
+  if (written === undefined) return null;
+  for (const h of TOKEN_HOSTS) {
+    const host = (hosts[h.id] ?? h.host).toLowerCase();
+    if (u.host.toLowerCase() === host && (written === host || written === `${host}:443`)) return h.id;
+  }
   return null;
 }
 

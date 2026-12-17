@@ -211,6 +211,25 @@ describe('opening a folder of the computer', () => {
     expect((await again.remote.gitStatus(reopened.repoId)).map((e) => e.path)).toEqual(['docs/page-2.md']);
   });
 
+  it('keeps a token in the remote address of the folder away from the page (round 3 review, R3-6)', async () => {
+    // Regression: `https://user:token@host/…` in the folder's git settings (a common way to give desktop git a token)
+    // reached the page whole, through the folder's inspection and the list of remotes. Tokens stay in the repo worker.
+    const secret = 'glpat-NOT-FOR-THE-PAGE';
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', `https://maria:${secret}@gitlab.com/acme/handbook.git`]);
+    git(dir, ['remote', 'set-url', '--push', 'origin', `https://maria:${secret}@gitlab.com/acme/handbook-push.git`]);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const inspection = await remote.inspectFolder(ROOT);
+    expect(inspection.originUrl).toBe('https://gitlab.com/acme/handbook.git');
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitRemotes(repoId)).toEqual([
+      { name: 'origin', fetchUrl: 'https://gitlab.com/acme/handbook.git', pushUrl: 'https://gitlab.com/acme/handbook-push.git' },
+    ]);
+    expect(await remote.gitRemoteUrl(repoId, 'origin')).toBe('https://gitlab.com/acme/handbook.git');
+    expect(await remote.gitRemoteUrl(repoId, 'nothing')).toBeNull();
+    expect(JSON.stringify([inspection, await remote.gitSnapshot(repoId)])).not.toContain(secret);
+  });
+
   it('what the browser cannot read does not open, and says why', async () => {
     const sha256 = await handleOf(gitRepo({}, { init: ['--object-format=sha256'] }));
     const split = gitRepo({ 'docs/a.md': '# A\n' });

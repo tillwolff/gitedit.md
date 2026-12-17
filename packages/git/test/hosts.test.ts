@@ -1,3 +1,4 @@
+import * as iso from 'isomorphic-git';
 import { describe, expect, it } from 'vitest';
 import {
   basicAuthHeaders,
@@ -99,9 +100,47 @@ describe('token hosts (WebSignIn)', () => {
       '',
     ])
       expect(tokenHostOfUrl(url)).toBeNull();
+    expect(tokenHostOfUrl('https://github.com:443/acme/docs')).toBe('github');
+    expect(tokenHostOfUrl('https://github.com')).toBe('github');
+    expect(tokenHostOfUrl('https://github.com/acme/docs?x=@evil.example#@evil.example')).toBe('github');
     // A test build's local GitHub takes GitHub's place.
     expect(tokenHostOfUrl('https://valid.test:4443/acme/private.git', { github: 'valid.test:4443' })).toBe('github');
     expect(tokenHostOfUrl('https://github.com/acme/private.git', { github: 'valid.test:4443' })).toBeNull();
+  });
+
+  it('gives no token to an address that two readers could take for different hosts (round 3 review, R3-7)', async () => {
+    // `new URL` reads a backslash as a slash: github.com with the path /@gitlab.com/...
+    const twoHosts = 'https://github.com\\@gitlab.com/somebody/repo';
+    expect(new URL(twoHosts).host).toBe('github.com');
+    // isomorphic-git cuts "github.com\@" out as a user name and asks gitlab.com, keeping an Authorization header it was
+    // given: with the GitHub sign-in's header, the GitHub token would go to gitlab.com.
+    const seen: { url: string; authorization: string | undefined }[] = [];
+    const http: iso.HttpClient = {
+      async request(req) {
+        seen.push({ url: req.url, authorization: req.headers?.['Authorization'] });
+        return { url: req.url, method: req.method, statusCode: 404, statusMessage: 'Not Found', headers: {}, body: (async function* () {})() };
+      },
+    };
+    await iso.getRemoteInfo({ http, url: twoHosts, headers: { ...basicAuthHeaders('maria', 'token') } }).catch(() => {});
+    expect(seen.map((r) => [new URL(r.url).hostname, r.authorization !== undefined])).toEqual([['gitlab.com', true]]);
+    // So the sign-in gives such an address nothing.
+    expect(tokenHostOfUrl(twoHosts)).toBeNull();
+    for (const url of [
+      'https://gitlab.com\\@github.com/a/b',
+      'https:\\\\github.com\\a\\b',
+      'https:///github.com/a/b',
+      ' https://github.com/a/b',
+      'https://github.com/a/b\n',
+      'https://github.com/a\tb',
+      'https://github.com./a/b',
+      'https://ｇｉｔｈｕｂ.com/a/b',
+      'https://github.com%2eevil.example/a/b',
+      'https://:pw@github.com/a/b',
+      'https://github.com@evil.example/a/b',
+      '//github.com/a/b',
+      'github.com/a/b',
+    ])
+      expect([url, tokenHostOfUrl(url)]).toEqual([url, null]);
   });
 
   it('sends the user name each host expects with a token', () => {
