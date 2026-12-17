@@ -48,7 +48,9 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
 - **Keep git read-only where the browser would get it wrong.** Before each git write, and again once the locks are
   held: what it cannot read (as below,
   `UNSUPPORTED`), an index of version 4 (read as version 3, never written: `READ_ONLY`, reason
-  `local-git-read-only`), a sparse checkout (`core.sparseCheckout`, also in `config.worktree`), and a merge, rebase,
+  `local-git-read-only`), a sparse checkout (`core.sparseCheckout`, also in `config.worktree`), a file marked
+  skip-worktree (`git update-index --skip-worktree`: git hides its changes and refuses to overwrite them, the
+  browser's git writes every file), and a merge, rebase,
   cherry-pick or revert (also a sequence of them) another git program left unfinished (`OPERATION_IN_PROGRESS`: a commit would lose its second
   parent). Editing the files is not affected. Fetch, pull and push do not run in local folders (`UNSUPPORTED`, reason
   `local-folder-remote`): the user's usual git tools do that.

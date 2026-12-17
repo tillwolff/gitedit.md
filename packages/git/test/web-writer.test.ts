@@ -69,10 +69,10 @@ async function setup(o: { files?: Record<string, string> } = {}) {
   return { root, work, bare, http, url, dir, fs, writer, other: () => otherClone(root, bare) };
 }
 
-function makeWriter(fs: IsoGitFs, http: HttpBackend, url: string, now: () => Date): WebRepoWriter {
+function makeWriter(fs: IsoGitFs, http: HttpBackend, url: string, now: () => Date, include: (p: RelPath) => boolean = docs): WebRepoWriter {
   return createWebRepoWriter({
     fs,
-    include: docs,
+    include,
     status: () => webStatus({ fs, dir: '/', execBit: false }),
     transport: async () => ({ http }),
     fetchMissing: async (oids) => {
@@ -512,6 +512,46 @@ describe('branches', () => {
     expect(gitTry(s.dir, ['cat-file', '-e', 'HEAD:docs/only-there.md']).status).not.toBe(0);
     expect(readdirSync(nodePath.join(s.dir, 'docs'))).not.toContain('only-there.md');
     expect(git(s.dir, ['fsck', '--no-dangling'])).toBe('');
+  });
+
+  it('looks at a file where an entry is marked as left out, before a switch writes or removes it (review of the round 3 fixes)', async () => {
+    // Regression: the check for uncommitted changes trusted the mark (skip-worktree), the write trusted the checkout
+    // rule. Where the two disagree (the rule takes in a kind of file that an earlier clone left out, and the user made
+    // such a file since), a switch replaced or deleted the user's file without a word. git looks at such a file too.
+    const s = await setup();
+    const wider = makeWriter(
+      s.fs,
+      s.http,
+      s.url,
+      () => new Date('2026-12-14T11:00:00Z'),
+      (p) => docs(p) || p.endsWith('.ts'),
+    );
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/other']);
+    writeFiles(o, { 'src/main.ts': 'changed code\n' });
+    git(o, ['rm', '-q', 'src/deep/a/b.ts']);
+    git(o, ['commit', '-qam', 'other']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
+    await wider.fetch();
+    expect(git(s.dir, ['ls-files', '-t', 'src'])).toBe('S src/deep/a/b.ts\nS src/main.ts');
+    // The user's own files where the clone left the repository's out. Status does not show them (as in git).
+    writeFiles(s.dir, { 'src/main.ts': 'my own\n', 'src/deep/a/b.ts': 'mine too\n' });
+    expect(porcelain(s.dir)).toBe('');
+    await expect(wider.checkout('origin/docs/other', { localChanges: 'fail' })).rejects.toMatchObject({
+      code: 'DIRTY_WORKTREE',
+      details: { paths: ['src/deep/a/b.ts', 'src/main.ts'] },
+    });
+    await expect(wider.checkout('origin/docs/other', { localChanges: 'carry' })).rejects.toMatchObject({ code: 'DIRTY_WORKTREE' });
+    expect(readFileSync(nodePath.join(s.dir, 'src', 'main.ts'), 'utf8')).toBe('my own\n');
+    expect(readFileSync(nodePath.join(s.dir, 'src', 'deep', 'a', 'b.ts'), 'utf8')).toBe('mine too\n');
+    expect(git(s.dir, ['branch', '--show-current'])).toBe('main');
+    // No file there, or the file the index has: nothing of the user's is lost, and the switch checks the file out.
+    rmSync(nodePath.join(s.dir, 'src', 'deep'), { recursive: true });
+    writeFiles(s.dir, { 'src/main.ts': 'export const x = 1;\n' });
+    await wider.checkout('origin/docs/other', { localChanges: 'fail' });
+    expect(readFileSync(nodePath.join(s.dir, 'src', 'main.ts'), 'utf8')).toBe('changed code\n');
+    expect(git(s.dir, ['ls-files', '-t', 'src'])).toBe('H src/main.ts');
+    expect(porcelain(s.dir)).toBe('');
   });
 
   it('checks what is in the way before a switch changes anything, and replaces a folder by a file (review)', async () => {

@@ -124,7 +124,8 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-git-lock': { title: 'Another program is using git in this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
   },
   // The web app's local folder mode (D-61): git in the browser reads this repository but does not change it yet (the
-  // message says why: an index of version 4, a sparse checkout); the folder's files can still be edited.
+  // message says why: an index of version 4, a sparse checkout, files marked skip-worktree); the folder's files can
+  // still be edited.
   READ_ONLY: { 'local-git-read-only': { title: 'Commit this folder with your git tool', severity: 'warning', actions: [A.dismiss] } },
   // A merge, rebase or cherry-pick another git program left unfinished in a local folder: the web app has no Merge
   // screen to finish it, so the message says to finish it there.

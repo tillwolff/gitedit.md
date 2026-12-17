@@ -60,6 +60,12 @@ export interface LocalRepoInspection {
   readonly symlinks: boolean | null;
   /** `core.sparseCheckout` is on: git checks out only some files, by rules the browser does not apply. */
   readonly sparseCheckout: boolean;
+  /**
+   * An index entry is marked skip-worktree without a sparse checkout (`git update-index --skip-worktree`, commonly
+   * for a settings file changed on this computer only): git neither shows nor commits that file's changes, and refuses
+   * to overwrite them. The browser's git writes every file (review of the round 3 fixes).
+   */
+  readonly skipWorktree: boolean;
   /** An operation another git program started and has not finished, or `null`. */
   readonly operation: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
 }
@@ -186,6 +192,7 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
       fileMode: null,
       symlinks: null,
       sparseCheckout: false,
+      skipWorktree: false,
       operation: null,
     };
   }
@@ -254,6 +261,7 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
     fileMode: config.has('core.filemode') ? truthy(config.get('core.filemode')!) : null,
     symlinks: config.has('core.symlinks') ? truthy(config.get('core.symlinks')!) : null,
     sparseCheckout: truthy(config.get('core.sparsecheckout')),
+    skipWorktree: info?.skipWorktree ?? false,
     operation,
   };
 }
@@ -261,7 +269,7 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
 /**
  * Why git in the browser may not change this local folder now (the write phase, D-61), or `null`: what it cannot read
  * (the inspection's blocking problems, `UNSUPPORTED`), what it reads but does not write yet (an index of version 4, a
- * sparse checkout: `READ_ONLY`, reason `local-git-read-only`), and an operation another git program left unfinished
+ * sparse checkout, files marked skip-worktree: `READ_ONLY`, reason `local-git-read-only`), and an operation another git program left unfinished
  * (`OPERATION_IN_PROGRESS`: a commit here would lose its second parent). Editing the folder's files is not affected.
  */
 export function localGitWriteBlocker(insp: LocalRepoInspection): GitEditError | null {
@@ -277,6 +285,9 @@ export function localGitWriteBlocker(insp: LocalRepoInspection): GitEditError | 
       'index-version',
     );
   if (insp.sparseCheckout) return readOnly('This repository uses a sparse checkout, which the browser cannot keep up to date yet.', 'sparse-checkout');
+  // Without this, a switch would overwrite such a file's changes, which git keeps and status does not show.
+  if (insp.skipWorktree)
+    return readOnly('Some files of this repository are marked for git to leave alone (skip-worktree), which the browser cannot do yet.', 'skip-worktree');
   if (insp.operation) {
     const what =
       insp.operation === 'cherry-pick' ? 'A cherry-pick' : insp.operation === 'revert' ? 'A revert' : insp.operation === 'rebase' ? 'A rebase' : 'A merge';

@@ -15,7 +15,8 @@ export { LOCAL_DIR, localFolderIdOf, localRootPath } from './paths';
  * - Git writes (stage, commit, branches, discard; D-61's write phase) first take desktop git's own `index.lock`
  *   ({@link takeGitLocks}), refuse while another program holds it, and check before every write in the git folder that
  *   the lock is still theirs and the index did not change. A repository git in the browser reads but does not write
- *   (an index of version 4, a sparse checkout) or an unfinished merge keep git read-only (`localGitWriteBlocker`).
+ *   (an index of version 4, a sparse checkout, a file marked skip-worktree) or an unfinished merge keep git read-only
+ *   (`localGitWriteBlocker`).
  *   Fetch, pull and push stay with the user's usual git tools ({@link LOCAL_REMOTE_REASON}).
  * - It opens only when the web engine can read it (`inspectLocalRepository`): otherwise `UNSUPPORTED` with the reason.
  * - Line endings: a checkout Git for Windows made with `core.autocrlf=true` (a global setting the browser cannot read)

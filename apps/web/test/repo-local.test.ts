@@ -405,6 +405,34 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     });
   });
 
+  it('a file marked skip-worktree keeps git read-only: a switch does not replace its changes (review of the round 3 fixes)', async () => {
+    // Regression: `git update-index --skip-worktree` (a settings file changed on this computer only) hides the file's
+    // changes from status, and git refuses a switch that would overwrite them. Here the switch went through and the
+    // file held the other branch's text.
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared settings\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'other']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'settings of the other branch\n');
+    git(dir, ['commit', '-q', '-am', 'other']);
+    git(dir, ['checkout', '-q', 'main']);
+    git(dir, ['update-index', '--skip-worktree', 'docs/settings.md']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'my own settings, not committed\n');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    const readOnly = { code: 'READ_ONLY', details: { reason: 'local-git-read-only', problem: 'skip-worktree' } };
+    await expect(remote.gitCheckout(repoId, 't1', 'other', { localChanges: 'fail' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't2', 'other', { localChanges: 'carry' } as never)).rejects.toMatchObject(readOnly);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/settings.md')))).toBe('my own settings, not committed\n');
+    const after = await onDisk(handle);
+    expect(git(after, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+    expect(git(after, ['ls-files', '-t', 'docs/settings.md'])).toBe('S docs/settings.md');
+    // Editing files is not affected.
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+  });
+
   it('Git LFS files: the large file checked out is no change; an edited one is not staged', async () => {
     const big = 'not really large\n';
     const sha = createHash('sha256').update(big).digest('hex');

@@ -1488,7 +1488,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
               },
             },
           }),
-          // Every file is checked out (no sparse cones: a sparse checkout keeps git read-only).
+          // Every file is checked out (no sparse cones: a sparse checkout or a file marked skip-worktree keeps git
+          // read-only).
           include: () => true,
           status: () => localStatus(entry, undefined),
           identity: fallbackIdentity,

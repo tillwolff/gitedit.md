@@ -428,6 +428,25 @@ describe('what keeps git in the browser read-only in a local folder', () => {
     expect(await blockerOf(sparse)).toMatchObject({ code: 'READ_ONLY', details: { problem: 'sparse-checkout' } });
   });
 
+  it('a file marked skip-worktree, in an index of version 3 or 4 (review of the round 3 fixes)', async () => {
+    // git neither shows nor commits such a file's changes and refuses to overwrite them; the browser's git writes every
+    // file, and a switch replaced the changed file without a word.
+    for (const version of ['3', '4']) {
+      const dir = initRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared\n' });
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(false);
+      git(dir, ['update-index', '--skip-worktree', 'docs/settings.md']);
+      git(dir, ['update-index', '--index-version', version]);
+      // An index of version 4 is named first; both keep git read-only.
+      expect(await blockerOf(dir)).toMatchObject({
+        code: 'READ_ONLY',
+        details: { reason: 'local-git-read-only', problem: version === '4' ? 'index-version' : 'skip-worktree' },
+      });
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(true);
+      git(dir, ['update-index', '--no-skip-worktree', 'docs/settings.md']);
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(false);
+    }
+  });
+
   it('a merge another git program left unfinished', async () => {
     const dir = initRepo({ 'docs/a.md': '# A\n' });
     git(dir, ['checkout', '-q', '-b', 'other']);

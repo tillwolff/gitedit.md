@@ -67,8 +67,8 @@ the shared app's real services.
   `src/repo/local.ts`). Pages are edited in place; staging, commits, branches and discarding (D-61's write phase) run
   one at a time, each holding desktop git's own `.git/index.lock` (`LOCKED` while another program holds it), checking
   before every write in `.git` that the lock is still theirs and the index unchanged, and writing files back with the
-  line endings git would give them. An index of version 4, a sparse checkout or a merge another program left
-  unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
+  line endings git would give them. An index of version 4, a sparse checkout, a file marked skip-worktree or a merge
+  another program left unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
   (git-crypt) changes, never staged or written; symlinks and executable files are not written where git keeps their
   mode (macOS, Linux); locks a closed tab left are removed by the next git write; hooks and signing do not run
   (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.

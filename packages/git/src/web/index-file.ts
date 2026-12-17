@@ -265,14 +265,18 @@ export async function indexV4AsV3(data: Uint8Array): Promise<Uint8Array | null> 
   return out;
 }
 
-/** The version of an index file and the extensions it carries (`link`: split index, `sdir`: sparse index), or `null`. */
-export function indexFileInfo(data: Uint8Array): { readonly version: number; readonly extensions: readonly string[] } | null {
+/**
+ * The version of an index file, the extensions it carries (`link`: split index, `sdir`: sparse index) and whether an
+ * entry is marked skip-worktree, or `null`.
+ */
+export function indexFileInfo(data: Uint8Array): { readonly version: number; readonly extensions: readonly string[]; readonly skipWorktree: boolean } | null {
   if (data.length < 32) return null;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   if (view.getUint32(0) !== 0x44495243) return null;
   const version = view.getUint32(4);
   const extensions: string[] = [];
-  if (version < 2 || version > 4) return { version, extensions };
+  let skipWorktree = false;
+  if (version < 2 || version > 4) return { version, extensions, skipWorktree };
   // Skip the entries (as readIndexEntries reads them), then read the extension headers up to the checksum.
   const count = view.getUint32(8);
   const end = data.length - 20;
@@ -280,18 +284,20 @@ export function indexFileInfo(data: Uint8Array): { readonly version: number; rea
   // A truncated or broken file: the version, without extensions (reading it fails later with its own error).
   for (let i = 0; i < count; i++) {
     const start = off;
-    if (off + 62 > end) return { version, extensions };
+    if (off + 62 > end) return { version, extensions, skipWorktree };
     const flags = view.getUint16(off + 60);
+    // The extended flags (version 3 and later): skip-worktree is 0x4000 of the second word.
+    if (flags & 0x4000 && off + 64 <= end && view.getUint16(off + 62) & 0x4000) skipWorktree = true;
     off += flags & 0x4000 ? 64 : 62;
-    if (off >= end) return { version, extensions };
+    if (off >= end) return { version, extensions, skipWorktree };
     if (version === 4) {
       while (off < end && data[off++]! & 128);
       const nul = data.indexOf(0, off);
-      if (nul < 0 || nul >= end) return { version, extensions };
+      if (nul < 0 || nul >= end) return { version, extensions, skipWorktree };
       off = nul + 1;
     } else {
       const nul = data.indexOf(0, off);
-      if (nul < 0 || nul >= end) return { version, extensions };
+      if (nul < 0 || nul >= end) return { version, extensions, skipWorktree };
       off = start + ((nul - start + 8) & ~7);
     }
   }
@@ -302,5 +308,5 @@ export function indexFileInfo(data: Uint8Array): { readonly version: number; rea
     extensions.push(sig);
     off += 8 + size;
   }
-  return { version, extensions };
+  return { version, extensions, skipWorktree };
 }

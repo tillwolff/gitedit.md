@@ -458,11 +458,18 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     }
   }
 
-  /** Whether the worktree file differs from the index entry (hashing only when its times or size changed). */
+  /**
+   * Whether the worktree file differs from the index entry (hashing only when its times or size changed).
+   *
+   * An entry left out of the working tree (skip-worktree) has no file, and that is how it should be. A file that is
+   * there anyway is the user's own unless it holds what the entry has: git too looks again at such an entry before it
+   * overwrites the file. So every check that guards a write asks here, whatever the flag says; the write itself is
+   * decided by the checkout rule alone, and the two cannot disagree (review of the round 3 fixes).
+   */
   async function worktreeDiffers(e: IndexEntry | undefined, path: RelPath): Promise<boolean> {
     const bytes = await worktreeBytes(path);
     if (!e) return bytes !== null;
-    if (bytes === null) return true;
+    if (bytes === null) return !e.skipWorktree;
     const s = await statOf(path);
     if (s && e.stat.size === s.size && e.stat.mtimeMs === s.mtimeMs && e.stat.ctimeMs === s.ctimeMs && e.stat.mtimeMs !== 0) return false;
     if ((await iso.hashBlob({ object: bytes })).oid === e.oid) return false;
@@ -601,7 +608,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         blocked.push(c.path);
         continue;
       }
-      if (e?.skipWorktree || !inCheckout) continue;
+      // Nothing is written outside the checkout. Inside it the file is looked at even for an entry marked as left out
+      // (skip-worktree): the write below does not ask the mark, so the check must not either.
+      if (!inCheckout) continue;
       if (!(await worktreeDiffers(e, c.path))) continue;
       const ours = await cleanWorktreeBytes(c.path);
       if (!e) {
@@ -892,7 +901,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const conflicted = new Set<RelPath>(r.conflicts.map((c) => c.path));
     for (const p of r.touched) {
       const e = byPath.get(p);
-      if (e?.skipWorktree || (!o.include(p) && !conflicted.has(p))) continue;
+      if (!o.include(p) && !conflicted.has(p)) continue;
       if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null) blocked.add(p);
     }
     if (blocked.size > 0)
@@ -1827,7 +1836,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         for (const p of back) {
           if (unmerged.has(p)) continue;
           const e = stage0.get(p);
-          if (e?.skipWorktree || (e && !o.include(p))) continue;
+          if (e && !o.include(p)) continue;
           if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null && !(await sameAsHead(p, headFiles.get(p)))) edited.push(p);
         }
         if (edited.length > 0)
