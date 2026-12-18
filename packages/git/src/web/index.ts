@@ -109,4 +109,4 @@ export {
   type LocalRepoProblem,
   type LocalRepoProblemCode,
 } from './local';
-export { indexFileInfo, indexV4AsV3 } from './index-file';
+export { indexFileInfo, indexV4AsV3, type IndexFileInfo } from './index-file';

@@ -499,6 +499,46 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
     await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
   });
 
+  it('a file marked assume-unchanged keeps git read-only, and the mark stays (P4 of the review of the follow-up commits)', async () => {
+    // Regression: `git update-index --assume-unchanged` (the other mark for a file changed on this computer only) tells
+    // git not to look at the file. The browser staged and committed its changes with the others, and its next write of
+    // the index (an unstage, a switch) took the mark off every file, so that desktop git showed and committed them too.
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared settings\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'other']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'settings of the other branch\n');
+    git(dir, ['commit', '-q', '-am', 'other']);
+    git(dir, ['checkout', '-q', 'main']);
+    git(dir, ['update-index', '--assume-unchanged', 'docs/settings.md']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'my own settings, not committed\n');
+    expect(git(dir, ['status', '--porcelain'])).toBe('');
+    expect(git(dir, ['ls-files', '-v', 'docs/settings.md'])).toBe('h docs/settings.md');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    const readOnly = { code: 'READ_ONLY', details: { reason: 'local-git-read-only', problem: 'assume-unchanged' } };
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toThrow(/\(assume-unchanged\)/);
+    await expect(remote.gitUnstage(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitDiscard(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCommit(repoId, 'c1', { message: 'All of it' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't1', 'other', { localChanges: 'fail' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't2', 'other', { localChanges: 'carry' } as never)).rejects.toMatchObject(readOnly);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/settings.md')))).toBe('my own settings, not committed\n');
+    // For desktop git nothing changed: the branch, the mark, and what it shows (the page edited here, not the marked file).
+    const after = await onDisk(handle);
+    expect(git(after, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+    expect(git(after, ['ls-files', '-v', 'docs/settings.md'])).toBe('h docs/settings.md');
+    expect(git(after, ['status', '--porcelain'])).toBe('M docs/a.md');
+    // With the mark taken off, git works here again.
+    git(dir, ['update-index', '--no-assume-unchanged', 'docs/settings.md']);
+    const again = await tab({ [ID]: await handleOf(dir) });
+    const reopened = await again.remote.openRepository(ROOT);
+    await again.remote.gitStage(reopened.repoId, [rel('docs/settings.md')]);
+  });
+
   it('Git LFS files: the large file checked out is no change; an edited one is not staged', async () => {
     const big = 'not really large\n';
     const sha = createHash('sha256').update(big).digest('hex');

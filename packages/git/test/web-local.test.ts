@@ -177,8 +177,8 @@ describe('index formats', () => {
       new DataView(b.buffer).setUint32(8, count);
       return b;
     };
-    expect(indexFileInfo(header(2, 1, 8))).toEqual({ version: 2, extensions: [], skipWorktree: false });
-    expect(indexFileInfo(header(4, 3, 70))).toEqual({ version: 4, extensions: [], skipWorktree: false });
+    expect(indexFileInfo(header(2, 1, 8))).toEqual({ version: 2, extensions: [], skipWorktree: false, assumeUnchanged: false });
+    expect(indexFileInfo(header(4, 3, 70))).toEqual({ version: 4, extensions: [], skipWorktree: false, assumeUnchanged: false });
     await expect(indexV4AsV3(header(4, 1, 8))).rejects.toMatchObject({ code: 'UNSUPPORTED' });
     // A strip count of 5 varint bytes overflows to a negative number: refused, not read as a path.
     const v4 = header(4, 1, 62 + 6);

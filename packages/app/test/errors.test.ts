@@ -121,6 +121,15 @@ describe('describeError (T23)', () => {
     expect(g.actions.map((a) => a.id)).toEqual(['copy-details']);
   });
 
+  it('a local folder whose git stays read-only: the guide keeps the sentence that names the cause (D-61)', () => {
+    // The guide is one for every cause; the thrower's sentence names it (P4 of the review of the follow-up commits:
+    // a file marked assume-unchanged, beside skip-worktree, an index of version 4 and a sparse checkout).
+    const sentence = 'Some files of this repository are marked for git to take as unchanged (assume-unchanged), which the browser cannot do yet.';
+    const g = describeError(new GitEditError('READ_ONLY', sentence, { details: { reason: 'local-git-read-only', problem: 'assume-unchanged' } }));
+    expect(g).toMatchObject({ title: 'Commit this folder with your git tool', message: sentence, severity: 'warning' });
+    expect(g.actions.map((a) => a.id)).toEqual(['dismiss']);
+  });
+
   it('no guide offers an action no screen runs', () => {
     // The ids the screens run or answer (services/errors.ts lists the hints the surrounding screen answers).
     const known = new Set<GuidedActionId>([
@@ -172,6 +181,7 @@ describe('describeError (T23)', () => {
       ['UNSUPPORTED', 'demo'],
       ['RATE_LIMITED', 'relay'],
       ['GIT_FAILED', 'empty-tree-name'],
+      ['READ_ONLY', 'local-git-read-only'],
     ];
     const errors = [
       ...CODES.map((code) => new GitEditError(code, 'x')),
