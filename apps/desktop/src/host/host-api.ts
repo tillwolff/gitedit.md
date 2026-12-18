@@ -1311,7 +1311,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         onRepo(repoId, (repo) =>
           runHostTask(conn, taskId, 'checkout', opts.signal, (signal) => repo.checkout(target, { localChanges: opts.localChanges, signal })),
         ),
-      // Remote URLs leave the host without a password or token in them (`remote-url.ts`).
+      // Remote URLs leave the host without a password or token in them (`withoutUrlCredentials`, `@gitedit/git/hosts`).
       gitRemotes: (repoId) =>
         onRepo(repoId, async (r) =>
           (await r.remotes()).map((x) => ({ ...x, fetchUrl: withoutUrlCredentials(x.fetchUrl), pushUrl: withoutUrlCredentials(x.pushUrl) })),

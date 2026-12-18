@@ -263,12 +263,19 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Internal security review, round 3: a version whose tree has an entry with an empty name is refused (it stood
       for another file), one checkout rule for the clone and later writes, and a switch looks at a file where the
       index says none is checked out (a file marked skip-worktree or assume-unchanged keeps a local folder's git
-      read-only); "Stay signed in" off also ends when two tabs open together after a restart or the clock was set back; remote addresses and
-      upstreams reach the page without user name and password; a token goes only to an address every reader takes for
-      the same host
-- [ ] When the checkout rule (`inWebCheckout`) takes in more kinds of files: check those files out in existing
-      clones. Until then a file the user made at such a path is refused by a switch (`DIRTY_WORKTREE`) but not shown
-      as a change
+      read-only); "Stay signed in" off also ends when two tabs open together after a restart or the clock was set back;
+      remote addresses reach the page without a password, and for http(s) without the user name, and a branch whose
+      remote is an address that is not one of the remotes has no upstream; a token goes only to an address every
+      reader takes for the same host
+- [ ] A file of the user's where the index says none is checked out although the checkout rule takes the path.
+      Reachable today: a page or picture the clone leaves out because it alone is over the pack limit (the "left out"
+      list) keeps a marked index entry, and the user can put a file of their own there (a smaller version under the
+      same name). A switch, merge or pull that would change or remove it refuses (`DIRTY_WORKTREE`; a folder there is
+      "in the way"), but the changes list does not show the file, so "commit them or undo them first" has nothing to
+      act on: deleting or renaming the file is the only way out. To do: show such a file as a change in a web clone
+      (the mark is the app's own there), or let an upload pick another name when the index has the path. The same
+      once the checkout rule (`inWebCheckout`) takes in more kinds of files; then also check those files out in
+      existing clones
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)

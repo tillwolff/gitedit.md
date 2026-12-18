@@ -254,29 +254,52 @@ Fixed in the git engine and the sign-in (round 3):
   harmful was a pair of conditions: the check for uncommitted changes skipped an entry marked skip-worktree, the write
   asked only the checkout rule. Two more ways to make them disagree: in a folder of the computer, a file the user
   marked with `git update-index --skip-worktree` and changed (git refuses to overwrite it; the web app switched and
-  replaced it); in a web clone, a file made where the clone left one out, once the checkout rule takes that kind of
-  file in. Now every check that guards a write looks at the file whatever the mark says (no file, or the file the
-  index has: nothing is lost), and a folder of the computer with such a mark keeps git read-only, like a sparse
-  checkout. Left for the day the checkout rule grows: such a file is then refused by a switch but not shown as a
-  change.
+  replaced it); in a web clone, a file the user makes where the clone left one out. The second is reachable today: a
+  page or picture that alone is over the pack limit is left out with a marked entry, and the user can put a smaller
+  one there under the same name. What holds now, each with a test that fails when the condition is put back
+  (`web-writer.test.ts`): a switch, a merge or pull, cancelling a merge and putting set-aside changes back write and
+  remove by the checkout rule alone; inside the rule their checks look at the file whatever the mark says (no file,
+  or the file the index has: nothing is lost), outside it they neither look nor write nor remove (a merge and
+  cancelling one deleted a file there unchecked before the second review); setting changes aside goes by the mark and
+  leaves the place of a marked entry alone; a folder where a file is to be deleted is "in the way". A folder of the
+  computer with a file marked skip-worktree or assume-unchanged keeps git read-only, like a sparse checkout (the
+  browser's git showed and staged a file marked assume-unchanged, and took the mark off every file when it wrote the
+  index). Left open: in a web clone such a file is refused by a switch, merge or pull but not shown as a change, so
+  the message's "commit them or undo them first" has nothing to act on and deleting or renaming the file is the way
+  out (`apps/web/README.md`, TODO); the same will hold for more files the day the checkout rule grows.
 - **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
   decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
   after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
   nobody ended the sign-in. Now the page that finds the session new says when, and its tab removes every such sign-in
   saved before that moment even when it is not the first tab; the record carries the time it was saved. The first tab
   of a new session removes it without asking the clock, and a sign-in whose time has not come yet (the clock was set
-  back) is removed too. Left as it is: the page marks the session when it loads, so a first page that is closed,
-  reloaded or left before its worker first read the sign-ins (a moment after the load) leaves the sign-in until its 8
-  hours are over; and clearing the cookie while the app is open ends the sign-in in every tab when the next tab opens.
+  back) is removed too. The worker reads the sign-ins when it starts, not when the page first asks, so what the first
+  tab ends is what was stored when it started: asked late, it took a sign-in another tab had made in the new session
+  meanwhile (second review). Left as it is: the page marks the session when it loads, so a first page that is closed,
+  reloaded or left before its worker has started and read the sign-ins leaves the sign-in until its 8 hours are over
+  (a moment when the app comes from the service worker's cache, as long as the load on a slow first load after an
+  update); a tab the browser brings back with its `sessionStorage` but without the session cookie continues the
+  session; a browser set to restore its last session with its session cookies ends the sign-in only with its 8 hours;
+  and clearing the cookie while the app is open ends the sign-in in every tab when the next tab opens.
   This is no barrier against somebody who uses the browser's developer tools on the same profile (the sign-in is
   stored until a tab removes it, and the cookie can be set by hand): it keeps the next person who simply opens the app
   from being signed in.
 - **A token in a local folder's git settings (low).** `https://user:token@host/…` as a remote's address reached the
   page through the folder's inspection and the list of remotes, and as a branch's remote (`git push -u <address>`)
-  through the branch's upstream. Remote addresses now leave the repo worker without user name and password (one
-  function with the desktop's host, `withoutUrlCredentials` in `@gitedit/git/hosts`), and a branch whose remote is an
-  address has no upstream, as in git. This keeps the token out of what the page is handed and shows; the page itself
-  holds the folder's handle, so script running in the page could still read the folder's files.
+  through the branch's upstream. Remote addresses now leave the repo worker without a password, and for http(s)
+  without the user name (other schemes keep it: `ssh://git@host/…`), through one function with the desktop's host
+  (`withoutUrlCredentials` in `@gitedit/git/hosts`). It reads the user info as git does and as a browser does,
+  whichever finds more: a backslash in the user name or password (`https://CORP\maria:password@host/…`, which the
+  first version of the shared function left whole: the second review's blocker), any number of slashes after
+  `http:` or `https:` including none, and helper prefixes (`hg::https://…`); its tests compare with
+  `git credential fill`. A branch whose remote is an address that is not one of the remotes has no upstream, as in
+  git, in the web engine and for a branch without a commit in the desktop engine. The desktop's display name of a
+  folder is made from the stripped address (it was made from the raw one, so a token before a one-part path became
+  the window's title), and a pull's merge message names the stripped address. Not covered: a password written with a
+  bare `?` or `#` (git reads no credentials there either, and the address never worked), a token in the query
+  (`?private_token=…`), and a remote whose name is itself an address (written by hand; `git remote add` refuses it).
+  This keeps the token out of what the page is handed and shows; the page itself holds the folder's handle, so script
+  running in the page could still read the folder's files.
 - **Two readings of one address (hardening).** `https://github.com\@gitlab.com/…` is github.com to `new URL` and
   gitlab.com to isomorphic-git, which would then send the GitHub token there. No stored address could be one (clone
   addresses are normalised), and the web engine's own requests use `new URL`. A token now goes only to an address

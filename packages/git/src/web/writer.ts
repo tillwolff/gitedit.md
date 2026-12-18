@@ -26,6 +26,7 @@ import { GitEditError, isRelPath, type RelPath } from '@gitedit/platform';
 import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
 import { GITEDIT_STASH_TAG } from '../cli/parsers';
 import { randomTag } from '../cli/util';
+import { withoutUrlCredentials } from '../hosts/remote-url';
 import type {
   CheckoutResult,
   CommitResult,
@@ -567,6 +568,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   /**
    * Refuses, before anything changes, a file where a written file needs a folder, or a folder where it needs a file,
    * that is not going away (`removing`: the files the same step deletes), as git does ("would lose untracked files").
+   * Also a folder where a file is to be deleted: it is the user's own (it can only stand where the index says no file
+   * is checked out; elsewhere the checks before find the file missing), and deleting a file there would fail halfway.
    */
   async function requireNotInTheWay(writes: readonly RelPath[], removing: ReadonlySet<string>): Promise<void> {
     // A folder where a file comes is in the way unless every file in it goes (a folder replaced by a file).
@@ -586,6 +589,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       }
       if ((await kindAt(path)) === 'dir' && !(await onlyRemoved(path))) blocked.add(path);
     }
+    for (const path of removing) if ((await kindAt(path)) === 'dir') blocked.add(path as RelPath);
     if (blocked.size > 0)
       throw new GitEditError('DIRTY_WORKTREE', `${fileList([...blocked])} is in the way of the incoming files. Move or delete it first.`, {
         details: { paths: [...blocked], reason: 'in-the-way' },
@@ -621,7 +625,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         continue;
       }
       // Nothing is written outside the checkout. Inside it the file is looked at even for an entry marked as left out
-      // (skip-worktree): the write below does not ask the mark, so the check must not either.
+      // (skip-worktree): the write below does not ask the mark, so the check must not either. Such an entry exists
+      // today for a file the clone left out because it alone is over the pack limit. The status does not show a file
+      // made there, so the refusal below names a change the changes list does not have (apps/web/README.md, TODO).
       if (!inCheckout) continue;
       if (!(await worktreeDiffers(e, c.path))) continue;
       const ours = await cleanWorktreeBytes(c.path);
@@ -1681,7 +1687,9 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
             oursTree,
             await treeOf(store, theirs),
           );
-          const url = (await config(`remote.${up.remote}.url`)) ?? up.remote;
+          // The address goes into the commit's message, which is pushed: without the password, and for http(s) the
+          // user name, an address may carry (git takes them out of this line too).
+          const url = withoutUrlCredentials((await config(`remote.${up.remote}.url`)) ?? up.remote);
           const message = `Merge branch '${up.branch}' of ${url}`;
           if (full.conflicts.length > 0) {
             // As `git pull --no-rebase`: the merge stays in progress with its conflicts, for the Merge screen. Edits that

@@ -705,7 +705,10 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }), writable };
   }
 
-  /** A remote's address as the page may see it, without the user name and password in it (round 3 review, R3-6). */
+  /**
+   * A remote's address as the page may see it: without a password, and for http(s) without the user name (other
+   * schemes keep it: `ssh://git@host/...`; `withoutUrlCredentials` says what is covered; round 3 review, R3-6).
+   */
   const forPage = (url: string | null): string | null => (url === null ? null : withoutUrlCredentials(url));
 
   async function inspectLocalFolder(id: string): Promise<HostFolderInspection> {

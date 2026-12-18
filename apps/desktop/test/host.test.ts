@@ -92,9 +92,9 @@ describe('repositories', () => {
       ['https://maria:SECRET-two@git.example.com/acme/handbook.git', 'https://git.example.com/acme/handbook.git', 'acme/handbook'],
     ] as const) {
       git(tokenRepo, ['remote', 'set-url', 'origin', address]);
-      const info = await ui.remote.inspectFolder(tokenRepo);
-      expect({ address, originUrl: info.originUrl, displayName: info.displayName }).toEqual({ address, originUrl, displayName });
-      expect(JSON.stringify(info)).not.toContain('SECRET');
+      const shown = await ui.remote.inspectFolder(tokenRepo);
+      expect({ address, originUrl: shown.originUrl, displayName: shown.displayName }).toEqual({ address, originUrl, displayName });
+      expect(JSON.stringify(shown)).not.toContain('SECRET');
     }
 
     expect(await ui.remote.inspectFolder(join(root, 'nope'))).toMatchObject({ exists: false, repository: null });

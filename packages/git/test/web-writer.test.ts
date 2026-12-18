@@ -37,7 +37,7 @@ const WHO = { name: 'Web User', email: 'web@example.com' };
 const T0 = new Date('2026-12-14T10:00:00Z');
 
 /** A served repository with pages and code, a web clone of it, and its writer. */
-async function setup(o: { files?: Record<string, string> } = {}) {
+async function setup(o: { files?: Record<string, string | Uint8Array>; maxPackBytes?: number } = {}) {
   const root = tempDir('gewrite-');
   const work = nodePath.join(root, 'work');
   git(root, ['init', '-q', '-b', 'main', work]);
@@ -63,7 +63,7 @@ async function setup(o: { files?: Record<string, string> } = {}) {
   const dir = nodePath.join(root, 'web');
   mkdirSync(dir);
   const fs = createIsoGitFs(await createTestFileSystem(dir));
-  await sparseClone({ fs, http, url, include: docs });
+  await sparseClone({ fs, http, url, include: docs, ...(o.maxPackBytes !== undefined ? { maxPackBytes: o.maxPackBytes } : {}) });
   let clock = T0.getTime();
   const writer = makeWriter(fs, http, url, () => new Date((clock += 60_000)));
   return { root, work, bare, http, url, dir, fs, writer, other: () => otherClone(root, bare) };
@@ -720,6 +720,24 @@ describe('fetch and pull', () => {
     await expect(s.writer.pull({ strategy: 'ff-only', override: true })).resolves.toMatchObject({ outcome: 'up-to-date' });
   });
 
+  // P10.9 of the review of the follow-up commits: the message of a pull's merge names the remote's address, and the
+  // commit is pushed. An address with a token in it (a folder of the computer, once a pull runs there) went in whole.
+  it.each(['merged', 'conflicts'] as const)("leaves the address's user name and password out of the merge message: %s", async (outcome) => {
+    const s = await setup();
+    const o = s.other();
+    writeFiles(o, outcome === 'merged' ? { 'docs/guides/setup.md': 'theirs\n' } : { 'docs/guides/deploy.md': 'theirs\n' });
+    git(o, ['commit', '-qam', 'theirs']);
+    git(o, ['push', '-q']);
+    writeFiles(s.dir, { 'docs/guides/deploy.md': 'mine\n' });
+    await s.writer.stage(['docs/guides/deploy.md' as RelPath]);
+    await s.writer.commit({ message: 'Mine' });
+    git(s.dir, ['remote', 'set-url', 'origin', s.url.replace('://', '://maria:SECRET-token@')]);
+    expect((await s.writer.pull({ strategy: 'merge' })).outcome).toBe(outcome);
+    const message = outcome === 'merged' ? git(s.dir, ['log', '-1', '--format=%B']) : readFileSync(nodePath.join(s.dir, '.git/MERGE_MSG'), 'utf8');
+    expect(message.split('\n')[0]).toBe(`Merge branch 'main' of ${s.url}`);
+    expect(message).not.toContain('SECRET');
+  });
+
   it('stops at a conflict with nothing changed, and ff-only refuses a diverged branch', async () => {
     const s = await setup();
     const o = s.other();
@@ -827,6 +845,65 @@ describe('a file of the user where the index says none is checked out', () => {
     expect(read(s.dir, 'docs/guides/setup.md')).toBe('# Setup\n');
     expect(git(s.dir, ['ls-files', '-t', 'src'])).toBe('S src/deep/a/b.ts\nS src/main.ts');
     expect(gitTry(s.dir, ['fsck', '--strict']).status).toBe(0);
+  });
+
+  // Reachable with today's checkout rule (P5 of the review of the follow-up commits): the clone leaves out a picture
+  // that alone is over the pack limit, so its entry is marked although the rule takes its path. A smaller picture the
+  // user puts there under the same name is their own file.
+  it.each(['removes', 'changes'] as const)(
+    "a picture the clone left out for its size: a switch to a branch that %s it keeps the user's own (P5)",
+    async (how) => {
+      let seed = 0x2545f491;
+      const big = new Uint8Array(300_000).map(() => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), seed & 0xff));
+      const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/guides/setup.md': '# Setup\n', 'docs/big.png': big }, maxPackBytes: 100_000 });
+      expect(docs('docs/big.png' as RelPath)).toBe(true);
+      expect(git(s.dir, ['ls-files', '-t', 'docs/big.png'])).toBe('S docs/big.png');
+      const o = s.other();
+      git(o, ['switch', '-q', '-c', 'docs/other']);
+      if (how === 'removes') git(o, ['rm', '-q', 'docs/big.png']);
+      else writeFiles(o, { 'docs/big.png': 'their small picture\n' });
+      git(o, ['add', '-A']);
+      git(o, ['commit', '-qm', 'other']);
+      git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
+      await s.writer.fetch();
+      writeFiles(s.dir, { 'docs/big.png': 'MY OWN picture\n' });
+      // Real git refuses the switch.
+      expect(gitTry(twin(s, 'twin-size'), ['switch', '-q', 'docs/other']).stderr).toContain('would be overwritten by checkout');
+      for (const localChanges of ['fail', 'carry'] as const)
+        await expect(s.writer.checkout('origin/docs/other', { localChanges })).rejects.toMatchObject({
+          code: 'DIRTY_WORKTREE',
+          details: { paths: ['docs/big.png'] },
+        });
+      expect(read(s.dir, 'docs/big.png')).toBe('MY OWN picture\n');
+      expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe('first');
+      // Left open (apps/web/README.md, TODO): the changes list does not show the file, so the refusal's "commit them or
+      // undo them" has nothing to act on; deleting or renaming the file is the way out.
+      expect(await webStatus({ fs: s.fs, dir: '/', execBit: false })).toEqual([]);
+    },
+  );
+
+  // The same place with a folder of the user's in it: no file is there for the check to compare, and the removal met
+  // the folder and failed with the file system's error. git refuses ("would lose untracked files in them").
+  it('a folder of the user where the clone left a picture out: a switch that removes the picture says it is in the way (P5)', async () => {
+    let seed = 0x2545f491;
+    const big = new Uint8Array(300_000).map(() => ((seed ^= seed << 13), (seed ^= seed >>> 17), (seed ^= seed << 5), seed & 0xff));
+    const s = await setup({ files: { 'README.md': '# Platform\n', 'docs/guides/setup.md': '# Setup\n', 'docs/big.png': big }, maxPackBytes: 100_000 });
+    const o = s.other();
+    git(o, ['switch', '-q', '-c', 'docs/other']);
+    git(o, ['rm', '-q', 'docs/big.png']);
+    git(o, ['commit', '-qm', 'other']);
+    git(o, ['push', '-q', '-u', 'origin', 'docs/other']);
+    await s.writer.fetch();
+    writeFiles(s.dir, { 'docs/big.png/mine.md': '# Mine\n' });
+    expect(gitTry(twin(s, 'twin-folder'), ['switch', '-q', 'docs/other']).stderr).toContain('would lose untracked files in them');
+    for (const localChanges of ['fail', 'carry'] as const)
+      await expect(s.writer.checkout('origin/docs/other', { localChanges })).rejects.toMatchObject({
+        code: 'DIRTY_WORKTREE',
+        details: { paths: ['docs/big.png'], reason: 'in-the-way' },
+      });
+    expect(read(s.dir, 'docs/big.png/mine.md')).toBe('# Mine\n');
+    expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe('first');
+    expect(git(s.dir, ['ls-files', '-t', 'docs/big.png'])).toBe('S docs/big.png');
   });
 
   it('refuses a merge where a file outside the checkout stands where an incoming page needs a folder (P2)', async () => {
