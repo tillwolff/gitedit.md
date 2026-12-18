@@ -463,8 +463,19 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
    *
    * An entry left out of the working tree (skip-worktree) has no file, and that is how it should be. A file that is
    * there anyway is the user's own unless it holds what the entry has: git too looks again at such an entry before it
-   * overwrites the file. So every check that guards a write asks here, whatever the flag says; the write itself is
-   * decided by the checkout rule alone, and the two cannot disagree (review of the round 3 fixes).
+   * overwrites the file.
+   *
+   * Who asks here, and what the write then goes by (review of the round 3 fixes, and P2 of the review of its
+   * follow-up commits):
+   * - A switch, a merge or pull, cancelling a merge and putting set-aside changes back write and remove by the
+   *   checkout rule (`o.include`), not by the mark. Inside the rule their checks ask here whatever the mark says (the
+   *   put-back for marked entries only: the status shows the others). Outside the rule they neither look nor write
+   *   nor remove, so a file of the user's there stays where git would have refused.
+   * - A file in conflict is written wherever it is, and looked at wherever it is, before a merge and a put-back.
+   *   Cancelling a merge does not look at one: it is the merge's own, as in git.
+   * - Setting changes aside goes by the mark: it neither reads nor resets the place of a marked entry.
+   * - Discard acts on what the status shows, which is never a file under a marked entry. Restore and resolving a
+   *   conflict write the paths the user names, whatever is there.
    */
   async function worktreeDiffers(e: IndexEntry | undefined, path: RelPath): Promise<boolean> {
     const bytes = await worktreeBytes(path);
@@ -915,7 +926,8 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     // An untracked folder where a file comes (or a file where a folder comes): refused before any file changes.
     const onDisk = new Set<RelPath>(r.conflicts.filter((c) => c.worktree).map((c) => c.path));
     const writes = [...r.touched].filter((p) => onDisk.has(p) || (r.files.has(p) && o.include(p)));
-    const removing = new Set<string>([...r.touched].filter((p) => !r.files.has(p) && !conflicted.has(p)));
+    // Only what `writeResultFiles` removes goes away: a file outside the checkout stays, and is in the way then.
+    const removing = new Set<string>([...r.touched].filter((p) => !r.files.has(p) && !conflicted.has(p) && o.include(p)));
     await requireNotInTheWay(writes, removing);
   }
 
@@ -935,8 +947,10 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     await storeMergeBlobs(store, r);
     const conflicted = new Map(r.conflicts.map((c) => [c.path, c]));
     const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
-    // Removals first: a file the merge deletes may be the folder of an incoming one.
-    for (const p of r.touched) if (!r.files.has(p) && !conflicted.has(p)) await removeWorktree(p);
+    // Removals first: a file the merge deletes may be the folder of an incoming one. Like the writes below, a removal
+    // asks the checkout rule: outside it nothing was checked out and no check looked, so a file there is the user's own
+    // (P2 of the review of the follow-up commits).
+    for (const p of r.touched) if (!r.files.has(p) && !conflicted.has(p) && o.include(p)) await removeWorktree(p);
     for (const p of r.touched) {
       const f = r.files.get(p);
       if (f) {
@@ -1109,6 +1123,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const headModes = await flatTree(store, headTree);
     for (const p of changedPaths) {
       const e = byPath.get(p);
+      // An entry marked as left out: the staged version is set aside, the working tree is not read (nor reset below).
       if (e?.skipWorktree) continue;
       if (!e) {
         // Removed from the index but on disk (`git rm --cached`): git's `update-index --add` records the file.
@@ -1143,11 +1158,15 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     for (const [p, f] of stagedNow) if (!sameFile(f, headFiles.get(p))) touchedPaths.add(p);
     for (const p of headFiles.keys()) if (!stagedNow.has(p)) touchedPaths.add(p);
     const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
-    await ensureBlobs([...touchedPaths].flatMap((p) => (headFiles.get(p) && o.include(p) ? [headFiles.get(p)!.oid] : [])));
+    // The reset leaves the working tree alone where an entry is marked as left out: no file was read there above, so
+    // one that is there anyway is the user's own and was not set aside. Removing it, or writing HEAD's version over
+    // it, would lose it (P2 of the review of the follow-up commits). The entry goes back to HEAD's and keeps its mark.
+    const reset = [...touchedPaths].filter((p) => !byPath.get(p)?.skipWorktree);
+    await ensureBlobs(reset.flatMap((p) => (headFiles.get(p) && o.include(p) ? [headFiles.get(p)!.oid] : [])));
     // As git: the saved new files go first (`clean`), then the reset, so a file staged as deleted but present as a
     // new file comes back as HEAD has it.
     for (const p of saved) await removeWorktree(p);
-    for (const p of touchedPaths) {
+    for (const p of reset) {
       const f = headFiles.get(p);
       if (!f) await removeWorktree(p);
       else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
@@ -1204,12 +1223,15 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const overwritten = st
       .filter((e) => (e.kind === 'tracked' && e.worktree !== 'unmodified' && touchedByStash.has(e.path)) || (e.kind === 'untracked' && present.has(e.path)))
       .map((e) => e.path);
-    if (overwritten.length > 0)
-      throw new GitEditError(
-        'DIRTY_WORKTREE',
-        `${fileList(overwritten)} ${overwritten.length === 1 ? 'has' : 'have'} changes that are not committed, which putting the set-aside changes back would overwrite. Commit or discard them first; the set-aside changes are kept.`,
-        { details: { oid, paths: overwritten } },
-      );
+    const requireNotOverwritten = (paths: readonly RelPath[]) => {
+      if (paths.length > 0)
+        throw new GitEditError(
+          'DIRTY_WORKTREE',
+          `${fileList(paths)} ${paths.length === 1 ? 'has' : 'have'} changes that are not committed, which putting the set-aside changes back would overwrite. Commit or discard them first; the set-aside changes are kept.`,
+          { details: { oid, paths } },
+        );
+    };
+    requireNotOverwritten(overwritten);
     const staged = st.some(
       (e) => e.kind === 'tracked' && e.index !== 'unmodified' && [e.path, e.origPath].some((p) => p !== undefined && touchedByStash.has(p)),
     );
@@ -1234,6 +1256,16 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       r.conflicts.map((c) => c.path),
       'putting the set-aside changes back',
     );
+    // The status above does not show a file under an entry marked as left out, and the writes below ask the checkout
+    // rule (a conflict: nobody), not the mark. So such a file is looked at here, as before a merge.
+    const marked = new Map(index.filter((e) => e.stage === 0 && e.skipWorktree).map((e) => [e.path, e]));
+    const inConflict = new Set<RelPath>(r.conflicts.map((c) => c.path));
+    const unseen: RelPath[] = [];
+    for (const p of r.touched) {
+      const e = marked.get(p);
+      if (e && (o.include(p) || inConflict.has(p)) && (await worktreeDiffers(e, p))) unseen.push(p);
+    }
+    requireNotOverwritten(unseen.sort());
     const stats = await writeResultFiles(r);
     for (const [p, f] of untrackedFiles) await writeWorktree(p, await readBlobEnsured(f.oid));
     if (r.conflicts.length > 0) {
@@ -1833,10 +1865,11 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const unmerged = new Set(index.filter((e) => e.stage !== 0).map((e) => e.path));
         const stage0 = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
         const edited: RelPath[] = [];
+        // Outside the checkout nothing is written or removed below, so nothing is looked at; inside it the file is, also
+        // under an entry marked as left out. A file in conflict is the merge's own (its markers): cancelling drops it.
         for (const p of back) {
-          if (unmerged.has(p)) continue;
+          if (unmerged.has(p) || !o.include(p)) continue;
           const e = stage0.get(p);
-          if (e && !o.include(p)) continue;
           if (e ? await worktreeDiffers(e, p) : (await worktreeBytes(p)) !== null && !(await sameAsHead(p, headFiles.get(p)))) edited.push(p);
         }
         if (edited.length > 0)
@@ -1849,8 +1882,11 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
         for (const p of back) {
           const f = headFiles.get(p);
-          if (!f) await removeWorktree(p);
-          else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
+          // A file the merge brought goes. Outside the checkout the merge wrote none (but a conflict's), so a file
+          // there is the user's own and stays (P2 of the review of the follow-up commits).
+          if (!f) {
+            if (o.include(p) || unmerged.has(p)) await removeWorktree(p);
+          } else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
         }
         const next = index.filter((e) => !back.has(e.path)).map(toWrite);
         const was = new Map(index.filter((e) => e.stage === 0).map((e) => [e.path, e]));
