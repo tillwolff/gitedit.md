@@ -1,5 +1,5 @@
 import picomatch from 'picomatch';
-import { GitEditError, type ErrorCode, type RelPath } from '@gitedit/platform';
+import { GitEditError, slowGlobReason, type ErrorCode, type RelPath } from '@gitedit/platform';
 import { applyEdits, LineIndex, type TextEdit } from '@gitedit/text';
 import { jsonPointer, parseJsonc, type JsonMember, type JsonNode, type JsonValue } from './jsonc';
 import { RULES } from './rules/catalogue';
@@ -176,18 +176,30 @@ function readStringList(
   node: JsonNode | undefined,
   pointer: string,
   fallback: readonly string[],
-  o: { allowSingle?: boolean } = {},
+  o: { allowSingle?: boolean; globs?: boolean } = {},
 ): readonly string[] {
   if (!node) return fallback;
-  if (node.type === 'string' && o.allowSingle) return (node.value as string).trim() === '' ? fallback : [node.value as string];
+  // A glob that could take very long to match (R3-8) stays in the list and is said to be one: `globMatcher` then
+  // reads it as a plain path.
+  const glob = (value: string, at: string, from: number) => {
+    const reason = o.globs ? slowGlobReason(value) : null;
+    if (reason) report(r, 'warning', at, `Not used as a pattern, only as a path written exactly like this: ${reason}.`, from);
+  };
+  if (node.type === 'string' && o.allowSingle) {
+    if ((node.value as string).trim() === '') return fallback;
+    glob(node.value as string, pointer, node.from);
+    return [node.value as string];
+  }
   if (node.type !== 'array') {
     report(r, 'warning', pointer, 'Expected a list of texts; using the default.', node.from);
     return fallback;
   }
   const out: string[] = [];
   (node.items ?? []).forEach((item, i) => {
-    if (item.type === 'string' && (item.value as string).trim() !== '') out.push(item.value as string);
-    else report(r, 'warning', `${pointer}/${i}`, 'Expected a non-empty text; this entry is ignored.', item.from);
+    if (item.type === 'string' && (item.value as string).trim() !== '') {
+      glob(item.value as string, `${pointer}/${i}`, item.from);
+      out.push(item.value as string);
+    } else report(r, 'warning', `${pointer}/${i}`, 'Expected a non-empty text; this entry is ignored.', item.from);
   });
   return out;
 }
@@ -267,7 +279,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
   }
 
   const rules = readRules(r, lastMember(root, 'rules')?.value, ['rules']);
-  const ignore = readStringList(r, lastMember(root, 'ignore')?.value, '/ignore', []);
+  const ignore = readStringList(r, lastMember(root, 'ignore')?.value, '/ignore', [], { globs: true });
 
   const overrides: ChecksOverride[] = [];
   const ov = lastMember(root, 'overrides')?.value;
@@ -279,7 +291,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
         return;
       }
       unknownKeys(r, item, ['files', 'rules'], ['overrides', i]);
-      const files = readStringList(r, lastMember(item, 'files')?.value, `/overrides/${i}/files`, [], { allowSingle: true });
+      const files = readStringList(r, lastMember(item, 'files')?.value, `/overrides/${i}/files`, [], { allowSingle: true, globs: true });
       if (files.length === 0) {
         report(r, 'warning', `/overrides/${i}/files`, 'An override needs "files" (a list of globs); it is ignored.', item.from);
         return;
@@ -385,8 +397,11 @@ function globMatcher(globs: readonly string[]): (p: string) => boolean {
   let m = matcherCache.get(key);
   if (!m) {
     const valid = globs.filter((g) => g.trim() !== '');
+    // The globs are the repository's text, and picomatch makes a regular expression of each: one that could take
+    // very long to match is not compiled (R3-8, `slowGlobReason`) and counts as a plain path only.
+    const fast = valid.filter((g) => slowGlobReason(g) === null);
     // `windows: false`: repository paths are POSIX everywhere, and `\` escapes glob characters.
-    const isMatch = valid.length > 0 ? picomatch(valid as string[], { dot: true, windows: false }) : () => false;
+    const isMatch = fast.length > 0 ? picomatch(fast as string[], { dot: true, windows: false }) : () => false;
     const exact = new Set(valid);
     m = (p) => exact.has(p) || isMatch(p);
     if (matcherCache.size > 256) matcherCache.clear();

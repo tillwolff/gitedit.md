@@ -121,6 +121,10 @@ with a few English loanwords stays German, so the loanwords are still reported.
   no "Ignore once" (whose key stores the quote).
 - Nothing here executes repository content: `checks.json` is parsed by an own JSON(C) parser, YAML with `yaml`,
   globs with picomatch (`windows: false`, POSIX paths everywhere).
+- A glob of `checks.json` cannot hold the checks up: picomatch makes a regular expression of a glob, and one that
+  could take minutes for a single page (`slowGlobReason` in `@gitedit/platform`: three `*` in one name, round
+  brackets, …) is not compiled. It gets a `CONFIG_INVALID` warning and still stands for the page whose path is
+  written exactly like it (review R3-8).
 
 ## Layering
 

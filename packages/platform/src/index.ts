@@ -9,6 +9,7 @@ export * from './errors';
 export * from './events';
 export * from './tasks';
 export * from './paths';
+export * from './glob';
 export * from './fs';
 export * from './process';
 export * from './appdata';

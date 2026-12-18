@@ -12,6 +12,7 @@ discussed with the owners of the packages that consume them.
 | `src/events.ts` | `Disposable`, `Emitter`, `Observable` (`get()` + `subscribe()`, plugs into `useSyncExternalStore`), `ValueStore`, `mapObservable`, `DisposableStore` |
 | `src/tasks.ts` | `Task<T>` (`result`, `progress`, `state`, `cancel()`), `runTask()`, `completedTask()` |
 | `src/paths.ts` | `RelPath` (repo-relative, POSIX, NFC), `toRelPath`, `dirname`/`basename`/`extname` (knows `.drawio.svg`/`.drawio.png`), `relativeLink`, `resolveRelative`, `comparePathKey`, `validateFileName`, `WINDOWS_MAX_PATH` |
+| `src/glob.ts` | `slowGlobReason`: which picomatch globs of a repository's own settings (`.gitedit/checks.json`, `.gitedit/config.yml`) are compiled. A glob whose regular expression could take minutes for one path (three `*` in one name, more than two `**`, round brackets, a `+` after `]` or `}`, over 32 `{}` alternatives, over 1,024 characters) is not; it then counts as a plain path (review R3-8) |
 | `src/fs.ts` | `FileSystem`, `FsCaps` (case sensitivity, symlinks, trash, local volume), `FileStat`, `Watcher`, `WatchEvent` |
 | `src/process.ts` | `ProcessRunner`, `ProcessHandle`, `SpawnOptions` (desktop only; the git CLI driver runs on it) |
 | `src/appdata.ts` | `AppDataStore` (per-user JSON), `DraftStore`/`Draft` (crash-recovery drafts, NFR-05) |
