@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { PAGES_REPO_PATH } from './git-host.setup';
 import { watchProblems } from './problems';
 
 /**
@@ -10,9 +11,14 @@ import { watchProblems } from './problems';
  * origin's own storage: a repository downloaded first with Open repository, which is the same kind of
  * `FileSystemDirectoryHandle` (kept in IndexedDB, permission asked, watched with `FileSystemObserver`) as a folder of
  * the computer.
+ *
+ * That repository holds pages and assets only (`acme/pages.git`), so the download checks out every file, as git does in
+ * a folder of the computer. A download of a repository with code leaves the code on the git host and marks it
+ * skip-worktree in the index, and a folder with such a file keeps git read-only (`localGitWriteBlocker`; the review
+ * of the round 3 fixes): it would not stand in for a folder git made.
  */
 
-const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/acme/platform.git`;
+const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/${PAGES_REPO_PATH}`;
 
 /** The stand-in picker, then a repository downloaded into the browser, then Open local folder… on the start page. */
 async function openLocalFolder(page: Page) {
