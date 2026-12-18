@@ -19,6 +19,7 @@ import * as iso from 'isomorphic-git';
 import { GitEditError } from '@gitedit/platform';
 import type { StatusEntry } from '../types';
 import type { IsoGitFs } from './fs';
+import { gitTrue } from './git-bool';
 import { indexFileInfo, indexV4AsV3 } from './index-file';
 
 export type LocalRepoProblemCode =
@@ -151,7 +152,7 @@ export function parseGitConfig(text: string): Map<string, string> {
   return out;
 }
 
-const truthy = (v: string | undefined) => v !== undefined && /^(true|yes|on|1)$/i.test(v.trim());
+const truthy = gitTrue;
 
 /** Whether the root `.gitattributes` converts line endings of every file (`* text=auto`, `* text`, `* eol=lf|crlf`). */
 export function attributesNormalizeAll(text: string | null): boolean {

@@ -32,6 +32,7 @@
  *
  * A line of 2,048 bytes or more is not such a case: git ignores it too (`ATTR_MAX_LINE_LENGTH`).
  */
+import { gitTrue } from './git-bool';
 import { matchedBeforeGitFix, matchesNothing, matchesPathPattern, parsePathPattern, type PathPattern } from './path-pattern';
 
 /** What git's line-ending rules and LFS read from the attributes of one path. */
@@ -440,7 +441,7 @@ export interface EolSettings {
   readonly native: 'lf' | 'crlf';
 }
 
-const truthy = (v: string | null) => v !== null && /^(true|yes|on|1)$/i.test(v.trim());
+const truthy = gitTrue;
 
 function actionOf(a: PathAttributes, s: EolSettings): Action {
   // `eol` overrides `text=input` too (`convert_attrs`): `text=input eol=crlf` checks out CRLF.
