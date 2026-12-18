@@ -15,17 +15,20 @@
  * - {@link lfsPointerMatches}: whether a file is the one a Git LFS pointer names (desktop git checks out the large file
  *   itself, the index holds the pointer).
  *
- * **The reader never answers "no filter" where it does not know** (the review of the round 3 fixes, P5): a file that
+ * **The reader never answers "no filter" where it does not know** (the review of the round 3 fixes, P1, P5): a file that
  * git encrypts or keeps in Git LFS and the browser takes for an ordinary one is staged as it lies in the folder, the
  * secret in clear. So where it cannot say what git does with a path, the path's attributes carry
  * {@link PathAttributes.unknown}, {@link needsFilter} answers `'unknown'`, and the local folder mode refuses to stage
  * or write the file, as it does for a filtered one. That is the answer
  * - for every path below the folder of an attributes file that is larger than {@link MAX_ATTRIBUTES_FILE_BYTES} or
- *   that could not be read (git uses a file of up to 100 MB).
+ *   that could not be read (git uses a file of up to 100 MB);
+ * - for a path that a line matches in one reading of git and not in the other, where git versions read the line's
+ *   pattern differently (`**` right after a plain start such as `/secrets**`, `path-pattern.ts`: git before its fix
+ *   of late 2025, 2.43 among them, matches more paths), and the line sets or unsets an attribute read here or a macro.
  *
  * A line of 2,048 bytes or more is not such a case: git ignores it too (`ATTR_MAX_LINE_LENGTH`).
  */
-import { matchesNothing, matchesPathPattern, parsePathPattern, type PathPattern } from './path-pattern';
+import { matchedBeforeGitFix, matchesNothing, matchesPathPattern, parsePathPattern, type PathPattern } from './path-pattern';
 
 /** What git's line-ending rules and LFS read from the attributes of one path. */
 export interface PathAttributes {
@@ -44,8 +47,8 @@ export interface PathAttributes {
   readonly ident?: boolean;
   /**
    * What git does with this path could not be read (see the module comment: an attributes file too large or not
-   * readable). The other fields are then one possible reading and not to be relied on: {@link needsFilter} answers
-   * `'unknown'`, and the file is neither staged nor written.
+   * readable, a line git versions read differently). The other fields are then one possible reading and not to be
+   * relied on: {@link needsFilter} answers `'unknown'`, and the file is neither staged nor written.
    */
   readonly unknown?: true;
 }
@@ -146,6 +149,9 @@ export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean
   return { rules, macros };
 }
 
+/** The attributes this reader answers with; a line that sets none of them (and no macro) changes no answer. */
+const READ: ReadonlySet<string> = new Set(['text', 'eol', 'filter', 'crlf', 'working-tree-encoding', 'ident']);
+
 /**
  * Folds the attributes git reads for line endings and filters, the old `crlf` included. A macro set on a path sets its
  * attributes where it stands in the line (later ones win, as in git's `fill_one`); unset or unspecified, it expands
@@ -156,8 +162,7 @@ function apply(into: Map<string, string | boolean | null>, attrs: readonly Attr[
     const macro = macros.get(name);
     if (macro && value === true && depth < 8) apply(into, macro, macros, depth + 1);
     // The attribute git used before `text`, kept apart: it counts only where `text` is unspecified.
-    if (name === 'text' || name === 'eol' || name === 'filter' || name === 'crlf' || name === 'working-tree-encoding' || name === 'ident')
-      into.set(name, value);
+    if (READ.has(name)) into.set(name, value);
   }
 }
 
@@ -202,7 +207,17 @@ export function createAttributeReader(
       if (file.rules.length === 0) continue;
       const rel = utf8.encode(base === '' ? path : path.slice(base.length + 1));
       const nameAt = rel.lastIndexOf(0x2f) + 1;
-      for (const r of file.rules) if (matchesPathPattern(r.pattern, rel, 0, nameAt)) apply(found, r.attrs, macros);
+      for (const r of file.rules) {
+        const now = matchesPathPattern(r.pattern, rel, 0, nameAt);
+        // A line git versions read differently for this path: one of them would answer otherwise.
+        if (
+          r.pattern.dependsOnGitVersion &&
+          matchedBeforeGitFix(r.pattern, rel, 0, nameAt) !== now &&
+          r.attrs.some(([name]) => READ.has(name) || macros.has(name))
+        )
+          unknown = true;
+        if (now) apply(found, r.attrs, macros);
+      }
     }
     const text = textValue(found.get('text')) ?? textValue(found.get('crlf'));
     const eol = found.get('eol');
