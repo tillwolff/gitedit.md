@@ -440,6 +440,10 @@ describe('compileGlobs', () => {
     // Globs without a wildcard cost nothing; `*.md` and `*.txt` use the nine characters up.
     expect(list.overBudget).toEqual([4, 6]);
     expect(budget.left).toBe(0);
+    // After the first glob that does not fit, none is compiled: also not a shorter one that would have fitted.
+    const short = { left: 5 };
+    expect(compileGlobs(['*.md', '*.txt', '?', 'a.md'], short).overBudget).toEqual([1, 2]);
+    expect(short.left).toBe(0);
     expect(['x.md', 'a.md', 'notes (1).md', 'x.txt', 'b.md', '*.png', '?'].filter((path) => !list.matches(path))).toEqual([]);
     expect(['x.png', 'c'].filter((path) => list.matches(path))).toEqual([]);
   });

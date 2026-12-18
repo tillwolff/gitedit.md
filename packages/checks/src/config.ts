@@ -1,4 +1,4 @@
-import { compileGlobs, GitEditError, globWarning, type ErrorCode, type RelPath } from '@gitedit/platform';
+import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type ErrorCode, type GlobList, type RelPath } from '@gitedit/platform';
 import { applyEdits, LineIndex, type TextEdit } from '@gitedit/text';
 import { jsonPointer, parseJsonc, type JsonMember, type JsonNode, type JsonValue } from './jsonc';
 import { RULES } from './rules/catalogue';
@@ -47,6 +47,22 @@ export function checksFileTooLarge(text: string): boolean {
   }
   return bytes > MAX_CHECKS_FILE_BYTES;
 }
+
+/**
+ * How many entries of the lists of `.gitedit/checks.json` are used (P3 of the review of the round 3 fixes). The file
+ * is the repository's own, and every entry is looked at for every page: the megabyte alone allowed 30,000 overrides
+ * and 36,000 spellings, which cost seconds per page. Real files stay far below; what is over a limit is left out, and
+ * Settings → Checks says so. The patterns of the file together have a limit of their own: `MAX_GLOB_CHARACTERS` of
+ * `@gitedit/platform`.
+ */
+export const MAX_IGNORE_ENTRIES = 10_000;
+/** The most `overrides` entries, and the most `files` of one of them. */
+export const MAX_OVERRIDES = 1000;
+export const MAX_OVERRIDE_FILES = 100;
+/** The most `terminology` entries, the most `avoid` spellings of one of them, and the most characters of a spelling. */
+export const MAX_TERMINOLOGY_ENTRIES = 2000;
+export const MAX_AVOID_SPELLINGS = 100;
+export const MAX_AVOID_LENGTH = 100;
 
 /** A rule's setting in `rules` maps: `off` or a severity. */
 export type RuleSetting = Severity | 'off';
@@ -195,12 +211,20 @@ function readBoolean(r: Reader, node: JsonNode | undefined, pointer: string, fal
   return fallback;
 }
 
+/** Where an entry of a list stands in the file: for what is said about it after the list was read. */
+interface Origin {
+  readonly pointer: string;
+  readonly from: number;
+}
+
+const count = (n: number) => n.toLocaleString('en-US');
+
 function readStringList(
   r: Reader,
   node: JsonNode | undefined,
   pointer: string,
   fallback: readonly string[],
-  o: { allowSingle?: boolean; globs?: boolean } = {},
+  o: { allowSingle?: boolean; globs?: boolean; max?: number; origins?: Origin[] } = {},
 ): readonly string[] {
   if (!node) return fallback;
   // A glob that is not read the way its writer may expect (too long, round brackets as a group, a `\` before a
@@ -208,6 +232,7 @@ function readStringList(
   const glob = (value: string, at: string, from: number) => {
     const warning = o.globs ? globWarning(value) : null;
     if (warning) report(r, 'warning', at, warning, from);
+    o.origins?.push({ pointer: at, from });
   };
   if (node.type === 'string' && o.allowSingle) {
     if ((node.value as string).trim() === '') return fallback;
@@ -219,12 +244,25 @@ function readStringList(
     return fallback;
   }
   const out: string[] = [];
-  (node.items ?? []).forEach((item, i) => {
+  const items = node.items ?? [];
+  const max = o.max ?? Infinity;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (out.length >= max) {
+      report(
+        r,
+        'warning',
+        `${pointer}/${i}`,
+        `Only the first ${count(max)} entries of this list are used; this one and those after it are left out.`,
+        item.from,
+      );
+      break;
+    }
     if (item.type === 'string' && (item.value as string).trim() !== '') {
       glob(item.value as string, `${pointer}/${i}`, item.from);
       out.push(item.value as string);
     } else report(r, 'warning', `${pointer}/${i}`, 'Expected a non-empty text; this entry is ignored.', item.from);
-  });
+  }
   return out;
 }
 
@@ -303,52 +341,84 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
   }
 
   const rules = readRules(r, lastMember(root, 'rules')?.value, ['rules']);
-  const ignore = readStringList(r, lastMember(root, 'ignore')?.value, '/ignore', [], { globs: true });
+  /** Where each glob stands, list by list in the order they are compiled: `ignore`, then each override. */
+  const origins: Origin[][] = [[]];
+  const ignore = readStringList(r, lastMember(root, 'ignore')?.value, '/ignore', [], { globs: true, max: MAX_IGNORE_ENTRIES, origins: origins[0]! });
 
   const overrides: ChecksOverride[] = [];
   const ov = lastMember(root, 'overrides')?.value;
   if (ov && ov.type !== 'array') report(r, 'warning', '/overrides', 'Expected a list of overrides; it is ignored.', ov.from);
   else if (ov) {
-    (ov.items ?? []).forEach((item, i) => {
+    const items = ov.items ?? [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      if (overrides.length >= MAX_OVERRIDES) {
+        report(
+          r,
+          'warning',
+          `/overrides/${i}`,
+          `Only the first ${count(MAX_OVERRIDES)} overrides are used; this one and those after it are left out.`,
+          item.from,
+        );
+        break;
+      }
       if (item.type !== 'object') {
         report(r, 'warning', `/overrides/${i}`, 'Expected an object with "files" and "rules"; it is ignored.', item.from);
-        return;
+        continue;
       }
       unknownKeys(r, item, ['files', 'rules'], ['overrides', i]);
-      const files = readStringList(r, lastMember(item, 'files')?.value, `/overrides/${i}/files`, [], { allowSingle: true, globs: true });
+      const from: Origin[] = [];
+      const files = readStringList(r, lastMember(item, 'files')?.value, `/overrides/${i}/files`, [], {
+        allowSingle: true,
+        globs: true,
+        max: MAX_OVERRIDE_FILES,
+        origins: from,
+      });
       if (files.length === 0) {
         report(r, 'warning', `/overrides/${i}/files`, 'An override needs "files" (a list of globs); it is ignored.', item.from);
-        return;
+        continue;
       }
+      origins.push(from);
       overrides.push({ files, rules: readRules(r, lastMember(item, 'rules')?.value, ['overrides', i, 'rules']) });
-    });
+    }
   }
 
   const terminology: TerminologyEntry[] = [];
   const terms = lastMember(root, 'terminology')?.value;
   if (terms && terms.type !== 'array') report(r, 'warning', '/terminology', 'Expected a list of terms; it is ignored.', terms.from);
   else if (terms) {
-    (terms.items ?? []).forEach((item, i) => {
+    const items = terms.items ?? [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
       const pointer = `/terminology/${i}`;
+      if (terminology.length >= MAX_TERMINOLOGY_ENTRIES) {
+        report(r, 'warning', pointer, `Only the first ${count(MAX_TERMINOLOGY_ENTRIES)} terms are used; this one and those after it are left out.`, item.from);
+        break;
+      }
       if (item.type !== 'object') {
         report(r, 'warning', pointer, 'Expected an object with "use" and "avoid"; it is ignored.', item.from);
-        return;
+        continue;
       }
       unknownKeys(r, item, ['use', 'avoid'], ['terminology', i]);
       const use = lastMember(item, 'use')?.value;
       if (!use || use.type !== 'string' || (use.value as string).trim() === '') {
         report(r, 'warning', `${pointer}/use`, 'A term needs "use" (the preferred spelling); it is ignored.', (use ?? item).from);
-        return;
+        continue;
       }
-      const avoid = readStringList(r, lastMember(item, 'avoid')?.value, `${pointer}/avoid`, [], { allowSingle: true })
+      const from: Origin[] = [];
+      const avoid = readStringList(r, lastMember(item, 'avoid')?.value, `${pointer}/avoid`, [], { allowSingle: true, max: MAX_AVOID_SPELLINGS, origins: from })
         .map((a) => a.trim())
-        .filter((a) => a !== '' && a !== (use.value as string).trim());
+        .filter((a, k) => {
+          if (a.length <= MAX_AVOID_LENGTH) return a !== (use.value as string).trim();
+          report(r, 'warning', from[k]!.pointer, `A spelling to avoid has at most ${MAX_AVOID_LENGTH} characters; this one is left out.`, from[k]!.from);
+          return false;
+        });
       if (avoid.length === 0) {
         report(r, 'warning', `${pointer}/avoid`, 'A term needs "avoid" (spellings to replace); it is ignored.', item.from);
-        return;
+        continue;
       }
       terminology.push({ use: (use.value as string).trim(), avoid });
-    });
+    }
   }
 
   let spelling = DEFAULT_CHECKS_CONFIG.spelling;
@@ -407,31 +477,84 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
     commit = { block };
   }
 
-  const config: ChecksConfig = { version: 1, exists: true, language, rules, ignore, overrides, terminology, spelling, frontMatter, externalLinks, commit };
-  return { config: deepFreeze(config), diagnostics };
+  const config: ChecksConfig = deepFreeze({
+    version: 1,
+    exists: true,
+    language,
+    rules,
+    ignore,
+    overrides,
+    terminology,
+    spelling,
+    frontMatter,
+    externalLinks,
+    commit,
+  });
+  // The patterns of the file together: the first one that is over the limit is said, with the ones after it.
+  const { lists } = globsOf(config);
+  const list = lists.findIndex((l) => l.overBudget.length > 0);
+  const over = list < 0 ? undefined : origins[list]?.[lists[list]!.overBudget[0]!];
+  if (over) report(r, 'warning', over.pointer, GLOB_OVER_BUDGET, over.from);
+  return { config, diagnostics };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Severity resolution
 
-const matcherCache = new Map<string, (p: string) => boolean>();
+/**
+ * The globs of a config, compiled once for the config (P3 of the review of the round 3 fixes; they were compiled again
+ * for every page once a file had more than 256 lists). The globs are the repository's text: `@gitedit/platform`'s own
+ * matcher reads them in bounded time, and all lists of one file share one budget of pattern characters, used up in the
+ * order `ignore`, then the `overrides` from first to last.
+ */
+interface CompiledGlobs {
+  /** `ignore`, then the `files` of each override. */
+  readonly lists: readonly GlobList[];
+  /** The page that was asked about last, with its answers: one page is asked about once per rule. */
+  page: string | null;
+  ignored: boolean;
+  /** The overrides that match `page`, the last one first; `null` until they are needed. */
+  matching: readonly number[] | null;
+}
 
-function globMatcher(globs: readonly string[]): (p: string) => boolean {
-  const key = globs.join('\u0000');
-  let m = matcherCache.get(key);
-  if (!m) {
-    // The globs are the repository's text: they are matched in bounded time by `@gitedit/platform`'s own matcher
-    // (R3-8), never by a regular expression made of them. A path written exactly like an entry always matches it.
-    m = compileGlobs(globs.filter((g) => g.trim() !== '')).matches;
-    if (matcherCache.size > 256) matcherCache.clear();
-    matcherCache.set(key, m);
+const compiledGlobs = new WeakMap<ChecksConfig, CompiledGlobs>();
+
+function globsOf(config: ChecksConfig): CompiledGlobs {
+  let compiled = compiledGlobs.get(config);
+  if (!compiled) {
+    const budget = globBudget();
+    const lists = [compileGlobs(config.ignore, budget), ...config.overrides.map((o) => compileGlobs(o.files, budget))];
+    compiled = { lists, page: null, ignored: false, matching: null };
+    compiledGlobs.set(config, compiled);
   }
-  return m;
+  return compiled;
+}
+
+/** The compiled globs of `config`, with the answers for `page` in them. */
+function globsFor(config: ChecksConfig, page: RelPath): CompiledGlobs {
+  const compiled = globsOf(config);
+  if (compiled.page !== page) {
+    compiled.page = page;
+    compiled.ignored = compiled.lists[0]!.matches(page);
+    compiled.matching = null;
+  }
+  return compiled;
+}
+
+/** The overrides of `config` whose `files` match `page`, as indices into `config.overrides`, the last one first. */
+function matchingOverrides(config: ChecksConfig, page: RelPath): readonly number[] {
+  const compiled = globsFor(config, page);
+  if (!compiled.matching) {
+    const matching: number[] = [];
+    for (let i = config.overrides.length - 1; i >= 0; i--) if (compiled.lists[i + 1]!.matches(page)) matching.push(i);
+    compiled.matching = matching;
+  }
+  return compiled.matching;
 }
 
 /** Whether `page` matches the `ignore` globs of the config (such pages are not checked at all). */
 export function isIgnoredPage(config: ChecksConfig, page: RelPath): boolean {
-  return config.ignore.length > 0 && globMatcher(config.ignore)(page);
+  return config.ignore.length > 0 && globsFor(config, page).ignored;
 }
 
 /** Escapes glob characters so a path matches only itself. */
@@ -476,10 +599,8 @@ export function effectiveSeverity(config: ChecksConfig, rule: RuleId, page: RelP
     const prefix = prefixOf(rule);
     if (c[info.category] === false || c[prefix] === false) return 'off';
   }
-  for (let i = config.overrides.length - 1; i >= 0; i--) {
-    const o = config.overrides[i]!;
-    if (!globMatcher(o.files)(page)) continue;
-    const s = lookup(o.rules, rule, info.category);
+  for (const i of matchingOverrides(config, page)) {
+    const s = lookup(config.overrides[i]!.rules, rule, info.category);
     if (s) return s;
   }
   return lookup(config.rules, rule, info.category) ?? info.severity;

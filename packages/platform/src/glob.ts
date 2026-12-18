@@ -660,17 +660,21 @@ export function globBudget(): GlobBudget {
   return { left: MAX_GLOB_CHARACTERS };
 }
 
-/** What the settings say about a glob that did not fit into the budget of its file (`GlobList.overBudget`). */
+/**
+ * What the settings say about the first glob that did not fit into the budget of its file (`GlobList.overBudget`): no
+ * glob after it fits either.
+ */
 export const GLOB_OVER_BUDGET =
-  'Not used as a pattern, only as a path written exactly like this: the patterns of this file are longer than 16,384 characters together.';
+  'The patterns of this file are longer than 16,384 characters together: this one and the patterns after it are used only as paths written exactly like them.';
 
 /** A compiled list of globs. */
 export interface GlobList {
   /** Whether some glob of the list matches `path`. */
   readonly matches: (path: string) => boolean;
   /**
-   * The indices of the globs that did not fit into the budget. Like a glob that is too long, each of them matches only
-   * the path written exactly like it.
+   * The indices of the globs that did not fit into the budget: from the first one that was too long for what was
+   * left, every glob with a wildcard, in this list and in the lists compiled with the same budget after it. Like a
+   * glob that is too long, each of them matches only the path written exactly like it.
    */
   readonly overBudget: readonly number[];
 }
@@ -678,7 +682,7 @@ export interface GlobList {
 /**
  * A matcher for a list of globs: `matches(path)` is `true` when some glob of the list matches. Globs without a
  * wildcard go into one set, so that a list of a thousand plain paths costs one lookup; the others are compiled in the
- * order of the list, each one that `budget` still has characters for. Without a budget every glob is compiled: only
+ * order of the list as long as `budget` has characters left for them. Without a budget every glob is compiled: only
  * for lists the app wrote itself.
  */
 export function compileGlobs(globs: readonly string[], budget?: GlobBudget): GlobList {
@@ -696,6 +700,8 @@ export function compileGlobs(globs: readonly string[], budget?: GlobBudget): Glo
     }
     if (budget) {
       if (budget.left < glob.length) {
+        // Nothing after it is compiled either: "this one and the patterns after it" is what the settings can say.
+        budget.left = 0;
         overBudget.push(index);
         return;
       }
