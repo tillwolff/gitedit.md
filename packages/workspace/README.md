@@ -79,7 +79,10 @@ there is bounded:
   after them: **the tree's title of a very long heading is its first 256 characters**. A cut can end inside markup
   (`**bold` without its end), which then shows as written, and 256 characters without any text are no title (the
   next heading is). The front matter `title` is not cut. `META_SCANNER_VERSION` is `meta-3` since then, so cached
-  titles are read again.
+  titles are read again. And only the first 32 headings of a page that have markup go to the parser
+  (`MAX_PARSED_HEADINGS`): a call costs about 40 µs however short the heading, and 64 KB hold 10,000 headings of markup
+  alone (`# <a>`, each followed by the next because it has no text), half a second for one page. Headings after
+  these lose their markup by the expressions of `stripInlineLocal`, as every heading the parser reads as empty does.
 
 ## Layering
 
@@ -105,7 +108,7 @@ PageMenu.md, QuickOpen.md.
       budget of pattern characters, YAML read in linear time (review round 3)
 - [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
 - [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line, and
-      at most 256 characters of a heading go to the Markdown parser for a title
+      at most 256 characters of a heading, and at most 32 headings of a page, go to the Markdown parser for a title
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

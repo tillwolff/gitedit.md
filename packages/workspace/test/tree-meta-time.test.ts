@@ -97,3 +97,13 @@ describe('a long heading at the start of a page (R3-14)', () => {
     expect(extractPageMeta(`# ${'<!--'.repeat(1000)}\n`, P).title).toBe(`${'<!--'.repeat(64)}…`);
   });
 });
+
+describe('a page of headings without any text (R3-14)', () => {
+  it('finds the title after 40,000 of them at once', () => {
+    // Before: every one of them went to the Markdown parser, about 40 µs each: 0.5 s for the 10,000 that fit into the
+    // first 64 KB of a page, 1.8 s for these (four times the head, so that the old code is far over the limit).
+    // Measured now: 50 ms.
+    expect(metaWithin(500, `${'# <a>\n'.repeat(40_000)}# The *title*\n`).title).toBe('The title');
+    expect(metaWithin(500, `${'<a>\n===\n\n'.repeat(24_000)}The *title*\n===\n`).title).toBe('The title');
+  });
+});

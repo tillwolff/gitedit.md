@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeHead, extractPageMeta, findH1, type MetaProfile } from '../src/index';
-import { MAX_TITLE_SOURCE } from '../src/tree/meta';
+import { MAX_PARSED_HEADINGS, MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 const P: MetaProfile = { titleSource: 'frontmatter-h1-filename', orderKey: 'order' };
 const m = (text: string, p: MetaProfile = P) => extractPageMeta(text, p);
@@ -82,6 +82,20 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1(`# ${'<br>'.repeat(64)}Visible\n\n# Next\n`)).toBe('Next');
     // The front matter title is not cut.
     expect(m(`---\ntitle: ${a(300)}\n---\n`).title).toBe(a(300));
+  });
+
+  it('asks the Markdown parser about the first 32 headings of markup alone, then strips markup itself (R3-14)', () => {
+    expect(MAX_PARSED_HEADINGS).toBe(32);
+    const empty = (n: number) => '# <a>\n'.repeat(n);
+    // The parser knows a comment in a heading; the tree's own expressions leave it as written.
+    expect(findH1(`${empty(31)}# <!-- c --> **Title** \\*\n`)).toBe('Title *');
+    expect(findH1(`${empty(32)}# <!-- c --> **Title** \\*\n`)).toBe('<!-- c --> Title *');
+    expect(findH1(`${'<a>\n===\n\n'.repeat(32)}Setext **title**\n===\n`)).toBe('Setext title');
+    // Headings without markup never go to the parser and do not count.
+    expect(findH1(`${'#\n'.repeat(100)}${empty(31)}# <!-- c --> Title\n`)).toBe('Title');
+    // Every page has its own count.
+    expect(m(`${empty(40)}# After\n`).title).toBe('After');
+    expect(findH1('# <!-- c --> Title\n')).toBe('Title');
   });
 
   it('decodes heads: BOM, CRLF, truncation at a line break, binary', () => {

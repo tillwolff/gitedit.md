@@ -40,6 +40,15 @@ export const META_HEAD_BYTES = 64 * 1024;
 export const MAX_TITLE_SOURCE = 256;
 
 /**
+ * The most headings of one page that go to the Markdown parser while the tree looks for the page's title (R3-14).
+ * A call costs about 40 µs however short the heading is, and only a heading without any text is followed by
+ * another: the first 64 KB of a page hold 10,000 headings of markup alone (`# <a>`), half a second for that page.
+ * Headings after these lose their markup by the expressions of this file, as every heading the parser reads as
+ * empty does.
+ */
+export const MAX_PARSED_HEADINGS = 32;
+
+/**
  * Decodes the head of a file for scanning. Truncated input is cut at the last line break, so no UTF-8 sequence is
  * split. Returns `null` for binary or undecodable content.
  */
@@ -338,9 +347,11 @@ function fullParse(raw: string): Record<string, FmValue> {
 
 /**
  * First level-1 heading (ATX `# x` or setext `x\n===`), skipping fenced code and HTML comments. Inline markup is
- * stripped. Returns `null` when there is none.
+ * stripped (by the Markdown parser for the first {@link MAX_PARSED_HEADINGS} headings that need it). Returns `null`
+ * when there is none.
  */
 export function findH1(text: string, from = 0): string | null {
+  const budget: ParseBudget = { left: MAX_PARSED_HEADINGS };
   let fence: { ch: string; len: number } | null = null;
   let inComment = false;
   let paragraph: string[] = [];
@@ -385,7 +396,7 @@ export function findH1(text: string, from = 0): string | null {
       if (m) {
         if (m.level === 1) {
           const content = stripClosingHashes(m.content).trim();
-          const title = stripInline(content);
+          const title = stripInline(content, budget);
           if (title !== '') return title;
         }
         paragraph = [];
@@ -393,7 +404,7 @@ export function findH1(text: string, from = 0): string | null {
       }
     }
     if (/^=+[ \t]*$/.test(t) && paragraph.length) {
-      const title = stripInline(paragraph.join(' ').trim());
+      const title = stripInline(paragraph.join(' ').trim(), budget);
       if (title !== '') return title;
       paragraph = [];
       continue;
@@ -417,6 +428,11 @@ function leadingIndent(line: string): number {
   return n;
 }
 
+/** How many headings of the page being read may still go to the Markdown parser. */
+interface ParseBudget {
+  left: number;
+}
+
 let mdTitleState: 'unknown' | 'ok' | 'missing' = 'unknown';
 const SENTINEL = '\u0000';
 
@@ -432,17 +448,19 @@ function cutTitleSource(src: string): string {
 /**
  * A heading's source text as a title: its first {@link MAX_TITLE_SOURCE} characters without inline Markdown (via
  * `@gitedit/markdown` when implemented), with `…` after them when the text was longer. A cut can end inside markup
- * (`**bold` without its end), which then shows as written. `''` when those characters hold no text.
+ * (`**bold` without its end), which then shows as written. `''` when those characters hold no text. `budget` counts
+ * the calls of the parser for one page: with none left, the expressions of this file strip the markup.
  */
-export function stripInline(src: string): string {
+export function stripInline(src: string, budget: ParseBudget = { left: 1 }): string {
   const head = cutTitleSource(src);
-  const title = stripInlineOf(head);
+  const title = stripInlineOf(head, budget);
   return head.length < src.length && title !== '' ? `${title}…` : title;
 }
 
-function stripInlineOf(src: string): string {
+function stripInlineOf(src: string, budget: ParseBudget): string {
   if (!/[*_`[\]<>\\&!~]/.test(src)) return collapse(src);
-  if (mdTitleState !== 'missing') {
+  if (mdTitleState !== 'missing' && budget.left > 0) {
+    budget.left--;
     try {
       const t = mdExtractTitle(`# ${src}\n`, `${SENTINEL}.md`, 'h1-filename');
       mdTitleState = 'ok';
