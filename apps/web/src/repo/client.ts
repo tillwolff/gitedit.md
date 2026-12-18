@@ -5,6 +5,7 @@ import type { GitHostId } from '@gitedit/app/services';
 import { createRpc, fromMessagePort, type Rpc } from '@gitedit/rpc';
 import { GitEditError } from '@gitedit/platform';
 import type { WebAccountsApi, WebAccountsEvents } from './accounts';
+import type { BrowserSession } from '../browser-session';
 import { localFolderSender, type SharedLocalFolder } from './local-share';
 import { ACCOUNTS_CONNECT, REPO_CONNECT, REPO_SESSION, type AccountsConnectMessage, type RepoConnectMessage, type RepoSessionMessage } from './protocol';
 import repoWorkerUrl from './repo.worker.ts?worker&url';
@@ -31,11 +32,12 @@ export interface RepoWorker {
 
 /**
  * `name`: the worker's name, `repo` for the app; the demo's carries its settings (`demoWorkerName`, `./demo.ts`).
- * `continuing`: whether this tab continues the browser session (`browser-session.ts`); the worker's first message.
+ * `session`: what this tab's page knows about the browser session (`browser-session.ts`); the worker's first message.
+ * Without it the tab counts as continuing.
  */
-export function startRepoWorker(o: { readonly name?: string; readonly continuing?: boolean } = {}): RepoWorker {
+export function startRepoWorker(o: { readonly name?: string; readonly session?: BrowserSession } = {}): RepoWorker {
   const worker = new Worker(trustedWorkerUrl(repoWorkerUrl), { type: 'module', name: o.name ?? 'repo' });
-  const session: RepoSessionMessage = { type: REPO_SESSION, continuing: o.continuing ?? true };
+  const session: RepoSessionMessage = { type: REPO_SESSION, continuing: o.session?.continuing ?? true, startedAt: o.session?.startedAt ?? null };
   worker.postMessage(session);
   const connections = new Set<Rpc<AppHostApi, AppHostEvents>>();
   const folders = localFolderSender(worker);

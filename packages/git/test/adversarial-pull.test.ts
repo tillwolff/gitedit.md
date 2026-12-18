@@ -379,6 +379,34 @@ describe('a clone of an empty repository (unborn branch with an upstream)', () =
     expect(read(dir, 'first.md')).toBe('# First\n');
     expect((await repo.snapshot()).upstream).toMatchObject({ name: 'origin/main', ahead: 0, behind: 0, gone: false });
   });
+
+  // P10.1 of the review of the follow-up commits: the settings of a branch can name an address in place of a remote
+  // (`git push -u <address> main` writes that). For a branch with commits git names no upstream then; for one without
+  // a commit the engine read the settings itself and handed the address on, with the token in it.
+  it('names no upstream when the configured remote is an address and not one of the remotes', async () => {
+    const address = 'https://maria:SECRET-token@gitlab.example/acme/handbook.git';
+    const dir = tempDir();
+    git(dir, ['init', '-q', '-b', 'main']);
+    git(dir, ['config', 'branch.main.remote', address]);
+    git(dir, ['config', 'branch.main.merge', 'refs/heads/main']);
+    const { repo } = await open(dir);
+    const unborn = await repo.snapshot();
+    expect(unborn.head).toMatchObject({ branch: 'main', oid: null });
+    expect(unborn.upstream).toBeNull();
+    expect(JSON.stringify(unborn)).not.toContain('SECRET');
+    // With a commit, git is asked, and it names none either.
+    writeFiles(dir, { 'first.md': '# First\n' });
+    git(dir, ['add', 'first.md']);
+    git(dir, ['commit', '-qm', 'first page']);
+    expect(gitTry(dir, ['rev-parse', '--abbrev-ref', 'main@{upstream}']).status).not.toBe(0);
+    expect((await repo.snapshot()).upstream).toBeNull();
+    // A branch of this repository as the upstream (`.`) still counts.
+    const local = tempDir();
+    git(local, ['init', '-q', '-b', 'main']);
+    git(local, ['config', 'branch.main.remote', '.']);
+    git(local, ['config', 'branch.main.merge', 'refs/heads/other']);
+    expect((await (await open(local)).repo.snapshot()).upstream).toEqual({ name: 'other', remote: '', ahead: 0, behind: 0, gone: true });
+  });
 });
 
 describe('pull --rebase with uncommitted changes', () => {

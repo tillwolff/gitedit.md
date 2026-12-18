@@ -73,4 +73,33 @@ describe('createIsoGitFs names (F58 review part 2)', () => {
       expect((await failure(p)).code).toBe('EINVAL');
     expect(calls).toEqual([]);
   });
+
+  it('refuses to write, create or delete a path with an empty or "." part: it would be another file (round 3 review, R3-11)', async () => {
+    const calls: string[] = [];
+    const record = (name: string) => (path: string) => {
+      calls.push(`${name} ${path}`);
+      return Promise.resolve();
+    };
+    const fs = createIsoGitFs({
+      writeFile: record('writeFile'),
+      mkdir: record('mkdir'),
+      remove: record('remove'),
+      stat: () => Promise.resolve(null),
+    } as unknown as FileSystem).promises;
+    // `docs//x.md` (a tree entry with an empty name, which git refuses and isomorphic-git reads) is `docs/x.md` here.
+    // One call at a time: a call that goes through must not leave the others rejecting with nobody waiting.
+    const changes = [
+      (p: string) => fs.writeFile(p, 'x'),
+      (p: string) => fs.unlink(p),
+      (p: string) => fs.mkdir(p),
+      (p: string) => fs.rmdir(p),
+      (p: string) => fs.symlink('x', p),
+    ];
+    for (const odd of ['/docs//x.md', '/docs/./x.md', '/docs\\x.md']) for (const change of changes) expect((await failure(change(odd))).code).toBe('EINVAL');
+    expect(calls).toEqual([]);
+    // Slashes at the start and the end are how isomorphic-git writes paths.
+    await fs.writeFile('//docs/x.md', 'x');
+    await fs.mkdir('/docs/');
+    expect(calls).toEqual(['writeFile docs/x.md', 'mkdir docs']);
+  });
 });

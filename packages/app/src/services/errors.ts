@@ -124,12 +124,18 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-git-lock': { title: 'Another program is using git in this folder', severity: 'warning', actions: [A.retry, A.dismiss] },
   },
   // The web app's local folder mode (D-61): git in the browser reads this repository but does not change it yet (the
-  // message says why: an index of version 4, a sparse checkout); the folder's files can still be edited.
+  // message says why: an index of version 4, a sparse checkout, files marked skip-worktree or assume-unchanged, each
+  // named in the thrower's sentence and in `details.problem`); the folder's files can still be edited.
   READ_ONLY: { 'local-git-read-only': { title: 'Commit this folder with your git tool', severity: 'warning', actions: [A.dismiss] } },
   // A merge, rebase or cherry-pick another git program left unfinished in a local folder: the web app has no Merge
   // screen to finish it, so the message says to finish it there.
   OPERATION_IN_PROGRESS: { 'local-operation': { title: 'Another git program has not finished', severity: 'warning', actions: [A.dismiss] } },
-  GIT_FAILED: { 'staging-not-recorded': STAGING_NOT_RECORDED },
+  GIT_FAILED: {
+    'staging-not-recorded': STAGING_NOT_RECORDED,
+    // The web app's git: a tree entry with an empty name, which git refuses too (the thrower's sentence says so).
+    // Trying again does not help.
+    'empty-tree-name': { title: 'This version has a file with an empty name', severity: 'error', actions: [A.dismiss] },
+  },
   // The web app's relay limits connections and data per network (apps/relay): the thrower's sentence says to wait.
   // Without this, the guide of the code is the AI provider's.
   RATE_LIMITED: { relay: { title: 'The connection is limited for now', severity: 'warning', actions: [A.retry, A.dismiss] } },

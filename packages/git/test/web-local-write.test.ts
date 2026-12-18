@@ -428,6 +428,56 @@ describe('what keeps git in the browser read-only in a local folder', () => {
     expect(await blockerOf(sparse)).toMatchObject({ code: 'READ_ONLY', details: { problem: 'sparse-checkout' } });
   });
 
+  it('a file marked skip-worktree, in an index of version 3 or 4 (review of the round 3 fixes)', async () => {
+    // git neither shows nor commits such a file's changes and refuses to overwrite them; the browser's git writes every
+    // file, and a switch replaced the changed file without a word.
+    for (const version of ['3', '4']) {
+      const dir = initRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared\n' });
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(false);
+      git(dir, ['update-index', '--skip-worktree', 'docs/settings.md']);
+      git(dir, ['update-index', '--index-version', version]);
+      // An index of version 4 is named first; both keep git read-only.
+      expect(await blockerOf(dir)).toMatchObject({
+        code: 'READ_ONLY',
+        details: { reason: 'local-git-read-only', problem: version === '4' ? 'index-version' : 'skip-worktree' },
+      });
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(true);
+      git(dir, ['update-index', '--no-skip-worktree', 'docs/settings.md']);
+      expect((await inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 })).skipWorktree).toBe(false);
+    }
+  });
+
+  it('a file marked assume-unchanged, in an index of version 2, 3 or 4 (P4 of the review of the follow-up commits)', async () => {
+    // The other mark for a file changed on this computer only: git does not look at the file, so it neither shows nor
+    // commits its changes. The browser's git showed and staged them, and its next write of the index took the mark off.
+    const inspect = async (dir: string) => inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 });
+    for (const version of ['2', '3', '4']) {
+      const dir = initRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared\n' });
+      expect(await inspect(dir)).toMatchObject({ assumeUnchanged: false, skipWorktree: false });
+      git(dir, ['update-index', '--assume-unchanged', 'docs/settings.md']);
+      git(dir, ['update-index', '--index-version', version]);
+      writeFiles(dir, { 'docs/settings.md': 'my own settings\n' });
+      // git takes the file as unchanged.
+      expect(git(dir, ['status', '--porcelain'])).toBe('');
+      expect(git(dir, ['ls-files', '-v', 'docs/settings.md'])).toBe('h docs/settings.md');
+      // An index of version 4 is named first; both keep git read-only.
+      expect(await blockerOf(dir)).toMatchObject({
+        code: 'READ_ONLY',
+        details: { reason: 'local-git-read-only', problem: version === '4' ? 'index-version' : 'assume-unchanged' },
+      });
+      expect(await inspect(dir)).toMatchObject({ assumeUnchanged: true, skipWorktree: false });
+      git(dir, ['update-index', '--no-assume-unchanged', 'docs/settings.md']);
+      expect(await inspect(dir)).toMatchObject({ assumeUnchanged: false, skipWorktree: false });
+    }
+    // The message names the mark that is there; with both, the one that hides more.
+    const dir = initRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared\n' });
+    git(dir, ['update-index', '--assume-unchanged', 'docs/settings.md']);
+    expect((await blockerOf(dir))?.message).toContain('(assume-unchanged)');
+    git(dir, ['update-index', '--skip-worktree', 'docs/a.md']);
+    expect(await inspect(dir)).toMatchObject({ assumeUnchanged: true, skipWorktree: true });
+    expect((await blockerOf(dir))?.message).toContain('(skip-worktree)');
+  });
+
   it('a merge another git program left unfinished', async () => {
     const dir = initRepo({ 'docs/a.md': '# A\n' });
     git(dir, ['checkout', '-q', '-b', 'other']);

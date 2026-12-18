@@ -48,9 +48,11 @@ const SETTINGS_FILES = new Set(['.gitignore', '.gitattributes', '.markdownlint.j
  * diagrams with their history, not the rest of the code", WebOpenRepo board).
  */
 export function inWebCheckout(path: RelPath): boolean {
-  // A name not in NFC is left out (kept in the index only): the browser's files are named in NFC, where it would share
-  // one file with its NFC twin, and every RelPath of the app is NFC (F58 security review, S6).
-  if (path.normalize('NFC') !== path) return false;
+  // A path that is not a canonical RelPath is left out (kept in the index only). One not in NFC would share a file
+  // with its NFC twin, because the browser's files are named in NFC (F58 security review, S6). One with an empty part
+  // (`docs//x.md`, from a tree no git program writes) is `docs/x.md` to the file system (round 3 review, R3-11). The
+  // clone and every later write ask here, so they cannot disagree.
+  if (!isRelPath(path)) return false;
   const name = path.slice(path.lastIndexOf('/') + 1);
   return isMarkdownPath(path) || isAssetPath(path) || path.startsWith('.gitedit/') || SETTINGS_FILES.has(name);
 }
@@ -126,7 +128,7 @@ export function cloneInto(o: CloneIntoOptions): Promise<SparseCloneResult> {
     fs: createIsoGitFs(o.fs),
     http: o.http,
     url: o.url,
-    include: (p) => isRelPath(p) && inWebCheckout(p),
+    include: inWebCheckout,
     maxPackBytes: o.maxPackBytes ?? WEB_MAX_PACK_BYTES,
     ...(o.headers ? { headers: o.headers } : {}),
     ...(o.signal ? { signal: o.signal } : {}),

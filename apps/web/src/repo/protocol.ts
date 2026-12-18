@@ -39,21 +39,24 @@ export const isRepoLocalFolder = (data: unknown): data is RepoLocalFolderMessage
 
 /**
  * The page's first message (F58 review): whether this tab continues the browser session (a reload or a restored tab:
- * its `sessionStorage` knew it, `browser-session.ts`). The first tab of a new browser session signs out of a GitHub
- * sign-in made without "Stay signed in" (`accounts.ts`).
+ * its `sessionStorage` knew it, `browser-session.ts`), and when its page found the session new by the session cookie
+ * (`startedAt`, else `null`). A new browser session signs out of a GitHub sign-in made without "Stay signed in"
+ * (`accounts.ts`).
  */
 export const REPO_SESSION = 'gitedit:session';
 
 export interface RepoSessionMessage {
   readonly type: typeof REPO_SESSION;
   readonly continuing: boolean;
+  readonly startedAt: number | null;
 }
 
 export const isRepoSession = (data: unknown): data is RepoSessionMessage =>
   typeof data === 'object' &&
   data !== null &&
   (data as { type?: unknown }).type === REPO_SESSION &&
-  typeof (data as { continuing?: unknown }).continuing === 'boolean';
+  typeof (data as { continuing?: unknown }).continuing === 'boolean' &&
+  ((data as { startedAt?: unknown }).startedAt === null || Number.isFinite((data as { startedAt?: unknown }).startedAt));
 
 /**
  * A connection for the sign-in (`./accounts.ts`, D-60): the page asks for account states and starts sign-ins over it,

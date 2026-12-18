@@ -597,11 +597,17 @@ export class CliRepo implements Repo {
     return { oid, upstream };
   }
 
-  /** The configured upstream of an unborn branch (`branch.<name>.remote` / `.merge`): every commit there is to pull. */
+  /**
+   * The configured upstream of an unborn branch (`branch.<name>.remote` / `.merge`): every commit there is to pull.
+   * `null` when the remote is not one of the repository's (or `.`): an address in its place has no remote-tracking
+   * branch, git names no upstream for it on a branch with commits, and it would reach the renderer with whatever user
+   * name and password it holds (as the web engine's `upstreamOf`; P10.1 of the review of the follow-up commits).
+   */
   async #unbornUpstream(branch: string): Promise<RepoSnapshot['upstream']> {
     if (branchNameProblem(branch)) return null;
     const [remote, merge] = await Promise.all([this.config(`branch.${branch}.remote`), this.config(`branch.${branch}.merge`)]);
     if (!remote || !merge?.startsWith('refs/heads/')) return null;
+    if (remote !== '.' && !(await this.#remoteNames()).includes(remote)) return null;
     const tracking = remote === '.' ? merge : `refs/remotes/${remote}/${merge.slice(11)}`;
     if (!(await this.#refExists(tracking))) return { name: shortRefName(tracking), remote: remote === '.' ? '' : remote, ahead: 0, behind: 0, gone: true };
     const behind = Number((await this.#text(['rev-list', '--count', '--end-of-options', tracking])).trim()) || 0;

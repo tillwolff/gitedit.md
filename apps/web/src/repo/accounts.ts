@@ -29,8 +29,8 @@ import type { LockManagerLike, SecretStore, TabChannel } from '@gitedit/platform
  *   never see a token. Its access token lasts 8 hours. With "Stay signed in on this browser" the refresh token is kept
  *   and the access token renewed 5 minutes before it ends (one tab at a time: a Web Lock, and the tab reads what
  *   another one renewed first, since GitHub's refresh tokens work once); without it the refresh token is dropped at
- *   once and the sign-in ends after 8 hours, or when the browser closes (the first tab of a new browser session
- *   removes it, `browser-session.ts`). With GitHub's public client id a refresh token works for anyone who has it,
+ *   once and the sign-in ends after 8 hours, or when the browser closes (a tab that finds the browser session new
+ *   removes what was saved before it, `browser-session.ts`). With GitHub's public client id a refresh token works for anyone who has it,
  *   which is why keeping it is the user's choice. Personal access tokens stay until the user signs out.
  * - **Personal access tokens** for GitHub, GitLab.com, Bitbucket, Azure DevOps and Codeberg. GitHub's, GitLab's and
  *   Codeberg's are checked with the host (and name the account) before they are kept; Bitbucket's and Azure DevOps'
@@ -83,11 +83,17 @@ export interface WebAccountsOptions {
    */
   readonly testGitHubOrigin?: string;
   /**
-   * Whether this tab is the first of a new browser session (`browser-session.ts`), asked once before the sign-ins are
-   * first read: then a GitHub sign-in by code made without "Stay signed in" has ended with the last session (F58 review,
-   * T1) and is removed. Absent: never.
+   * Whether this tab starts a new browser session (`browser-session.ts` `endsSessionSignIns`), asked once before the
+   * sign-ins are first read: then a GitHub sign-in by code made without "Stay signed in" that was saved before `before`
+   * has ended with the last session (F58 review, T1) and is removed. One saved later was made in this session by
+   * another tab and stays (round 3 review, R3-5). `false` or absent: nothing is removed.
+   *
+   * The answer is about the moment the tab started, so with this rule the sign-ins are read at once when the accounts
+   * are made, not when first asked: a first tab asked late took a sign-in another tab had made meanwhile for one of
+   * the last session. `triedAt` is `null` for that read, and for a read tried again after one that failed (storage
+   * trouble) the time the first try began (`now()`): other tabs may have signed in since.
    */
-  readonly newBrowserSession?: () => Promise<boolean>;
+  readonly newBrowserSession?: (triedAt: number | null) => Promise<false | { readonly before: number }>;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly setTimer?: (fn: () => void, ms: number) => () => void;
@@ -116,6 +122,11 @@ interface GitHubAccount {
   readonly profile: GitHubProfile;
   /** Device flow only: the refresh token is kept and used. */
   readonly stay: boolean;
+}
+
+/** A stored GitHub sign-in and when it was saved (`0` for a record without the time: older than any session). */
+interface StoredGitHubAccount extends GitHubAccount {
+  readonly savedAt: number;
 }
 
 interface HostAccount {
@@ -149,11 +160,12 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
 
   // ---- reading and writing the encrypted records ------------------------------------------------------------------
 
-  async function readGitHub(): Promise<GitHubAccount | null> {
+  async function readGitHub(): Promise<StoredGitHubAccount | null> {
     const raw = await o.secrets.get(secretName('github'));
     if (!raw) return null;
     try {
       const v = JSON.parse(raw) as {
+        at?: unknown;
         method?: unknown;
         tokens?: Partial<Record<keyof GitHubTokens, unknown>>;
         profile?: Partial<Record<keyof GitHubProfile, unknown>>;
@@ -165,6 +177,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       const method: Method = v.method === 'device' ? 'device' : 'pat';
       const stay = method === 'device' && v.stay === true;
       return {
+        savedAt: typeof v.at === 'number' && Number.isFinite(v.at) ? v.at : 0,
         method,
         stay,
         tokens: {
@@ -196,9 +209,13 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     }
   }
 
-  /** The refresh token is written only when the user chose to stay signed in. */
+  /**
+   * The refresh token is written only when the user chose to stay signed in. `at` is when the record is written: a new
+   * browser session ends a sign-in without "Stay signed in" that was saved before it started (`endSessionSignIn`).
+   */
   const githubRecord = (a: GitHubAccount) =>
     JSON.stringify({
+      at: now(),
       method: a.method,
       stay: a.stay,
       profile: a.profile,
@@ -312,15 +329,23 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   };
   /** Asked once: a sign-in the user chose not to keep ends with the browser session. */
   let sessionChecked = false;
+  /** When that was first tried: a try that failed is made again later, and is then no longer the tab's start. */
+  let sessionTriedAt: number | null = null;
   /** Whether endSessionSignIn removed a sign-in, so that the start checks for an empty database afterwards. */
   let ended = false;
   async function endSessionSignIn(): Promise<void> {
     if (sessionChecked || !o.newBrowserSession) return;
-    if (await o.newBrowserSession()) {
+    const triedAt = sessionTriedAt;
+    sessionTriedAt ??= now();
+    const ends = await o.newBrowserSession(triedAt);
+    if (ends) {
       // Read and delete under the lock: a sign-in another tab writes meanwhile is never the one that goes.
       const removed = await withSecretsLock(async () => {
         const stored = await readGitHub();
         if (stored?.method !== 'device' || stored.stay) return false;
+        // Saved in this browser session (by another tab, before this one first looked): not the last session's. A
+        // time that has not come yet is no such sign-in: the clock was set back since it was saved.
+        if (stored.savedAt >= ends.before && stored.savedAt <= now()) return false;
         await o.secrets.delete(secretName('github'));
         return true;
       });
@@ -573,6 +598,9 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       }
     },
   };
+
+  // With the browser session's rule, the first read is the tab's start, not the first question (see the option).
+  if (o.newBrowserSession) void load();
 
   return {
     api,
