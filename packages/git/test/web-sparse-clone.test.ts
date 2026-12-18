@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { RelPath } from '@gitedit/platform';
 import { createIsoGitFs } from '../src/web/fs';
 import { readIndexEntries } from '../src/web/index-file';
+import { inspectLocalRepository, localGitWriteBlocker } from '../src/web/local';
 import { receivePackAdvertisement } from '../src/web/push';
 import { discoverV2, fetchPack, isPackTooLarge, lsRefs, pkt, readPkts } from '../src/web/remote';
 import { webFetch } from '../src/web/fetch';
@@ -184,6 +185,22 @@ describe('sparseClone', () => {
       .split('\n')
       .filter((l) => l !== '' && !l.startsWith('dangling '));
     expect(fsck).toEqual([]);
+  });
+
+  it('makes a folder the browser may write git in as a local folder only when every file is checked out', async () => {
+    // The web app's local folder test (apps/e2e/tests/webapp/local-folder.spec.ts) stands in a clone for a folder of
+    // the computer. One that left code on the git host marks it skip-worktree, which keeps a local folder's git
+    // read-only (review of the round 3 fixes), so that test clones a repository of pages only.
+    const s = serve();
+    const blocker = async (include: (p: RelPath) => boolean) => {
+      const fs = createIsoGitFs(await createTestFileSystem(tempDir('gesparse-local-')));
+      const r = await sparseClone({ fs, http: s.http, url: s.url, include });
+      return { outside: r.outside, blocker: localGitWriteBlocker(await inspectLocalRepository(fs, { maxPackBytes: 1e9 })) };
+    };
+    const sparse = await blocker(docs);
+    expect(sparse.outside).toBe(2);
+    expect(sparse.blocker).toMatchObject({ code: 'READ_ONLY', details: { reason: 'local-git-read-only', problem: 'skip-worktree' } });
+    expect(await blocker(() => true)).toEqual({ outside: 0, blocker: null });
   });
 
   it('leaves out a file that alone is over the pack limit, and keeps the rest', async () => {
