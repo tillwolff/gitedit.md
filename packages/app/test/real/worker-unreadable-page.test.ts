@@ -53,14 +53,14 @@ afterEach(() => {
   counts.unreadable = 0;
 });
 
-async function setup(files: Readonly<Record<RelPath, string>> = FILES) {
+async function setup(files: Readonly<Record<RelPath, string>> = FILES, watch: { stormThreshold?: number } = {}) {
   const host = await createMemoryHost(files);
   const errors: unknown[] = [];
   const events: { event: keyof WorkspaceWorkerEvents; payload: unknown }[] = [];
   const api = createWorkspaceWorkerApi({
     emit: (event, payload) => void events.push({ event, payload }),
     host: host.connect(),
-    watch: { debounceMs: 10, maxWaitMs: 40 },
+    watch: { debounceMs: 10, maxWaitMs: 40, ...watch },
     onError: (err) => void errors.push(err),
   });
   disposers.push(() => api.dispose());
@@ -80,7 +80,7 @@ async function setup(files: Readonly<Record<RelPath, string>> = FILES) {
     await api.idle();
   };
   const found = async (word: string) => (await api.fullTextSearch(word, {})).hits.map((h) => h.path);
-  return { host, api, errors, events, addPage, found };
+  return { host, api, errors, events, relisted, addPage, found };
 }
 
 describe('a page the Markdown parser throws on (R3-14)', () => {
@@ -125,6 +125,49 @@ describe('a page the Markdown parser throws on (R3-14)', () => {
     await api.idle();
     expect(await found('Zorblaxine')).toEqual([]);
     expect(await found('Marmotwhistle')).toEqual([AFTER]);
+  }, 20_000);
+
+  it('leaves search when a repair of it is discarded and only a rescan tells the worker (review of pull request 160)', async () => {
+    // Two changed files are a storm for this watcher, as `git checkout -- .` over many files or a branch switch is
+    // for the app's: the worker is told to look again, and no page is named.
+    const { host, api, relisted, found } = await setup(FILES, { stormThreshold: 1 });
+    expect(await found('Zorblaxine')).toEqual([]);
+    const broken = await api.readPage(BROKEN);
+    // The page is repaired and saved, not committed: it is in search.
+    await api.savePage(BROKEN, '# Broken\n\nReadablenow Zorblaxine.\n', { encoding: DEFAULT_ENCODING, expectOid: broken.oid });
+    await api.idle();
+    expect(await found('Readablenow')).toEqual([BROKEN]);
+    // The repair is discarded together with a change of another file: the page's bytes are the blob the parser
+    // threw on again. Before, the pass skipped the page for that blob and the index kept the repaired text.
+    const listed = relisted();
+    host.fs.writeText(BROKEN, FILES[BROKEN]!);
+    host.fs.writeText('docs/z-other.md', '# Other\n\nSomethingelse.\n');
+    await listed;
+    await api.idle();
+    await eventually(async () => expect(await found('Somethingelse')).toEqual(['docs/z-other.md']));
+    await api.idle();
+    expect(await found('Readablenow')).toEqual([]);
+    expect(await found('Zorblaxine')).toEqual([]);
+    expect(await found('Marmotwhistle')).toEqual([AFTER]);
+  }, 20_000);
+
+  it('is parsed once more, not on every pass, after a repair of it was saved and undone in the editor', async () => {
+    const { api, addPage, found } = await setup();
+    const broken = await api.readPage(BROKEN);
+    const saved = await api.savePage(BROKEN, '# Broken\n\nReadablenow.\n', { encoding: DEFAULT_ENCODING, expectOid: broken.oid });
+    await api.idle();
+    // The repair made the worker forget the blob the parser threw on. Saved with the failing text again: out of
+    // search; the next pass parses it once and remembers it, the passes after that do not parse it.
+    await api.savePage(BROKEN, FILES[BROKEN]!, { encoding: DEFAULT_ENCODING, expectOid: saved.oid });
+    await api.idle();
+    expect(await found('Readablenow')).toEqual([]);
+    await addPage('docs/e-new.md', '# New\n\nLanternmoss.\n');
+    const parsed = counts.unreadable;
+    await addPage('docs/f-new.md', '# Newer\n\nThimbleweed.\n');
+    await addPage('docs/g-new.md', '# Newest\n\nFoxgloveden.\n');
+    expect(await found('Foxgloveden')).toEqual(['docs/g-new.md']);
+    expect(counts.unreadable).toBe(parsed);
+    expect(await found('Readablenow')).toEqual([]);
   }, 20_000);
 
   it('is parsed once, not on every pass, when it is changed and not committed', async () => {

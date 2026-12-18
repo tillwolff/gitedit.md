@@ -75,7 +75,7 @@ export interface WorkspaceWorkerOptions {
    */
   readonly createPorts?: (host: AppHostClient, repo: RegisteredRepository) => WorkspacePorts;
   /** Watch pipeline options (tests). */
-  readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number };
+  readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number; readonly stormThreshold?: number };
   readonly onError?: (err: unknown) => void;
 }
 
@@ -244,6 +244,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       w.links.update(path, buildSourceMap(parsed));
       updateQuickHeadings(w, path, before);
       indexFullText(w, path, t, parsed, null);
+      // Readable now: the blob the parser threw on is no longer what is known of the page.
+      w.fullTextFailed.delete(path);
     } catch (err) {
       // A text the Markdown parser cannot read (R3-15): the page keeps nothing of its text before in the indexes,
       // which would answer with links, headings and words it no longer has. The caller reports the error.
@@ -432,8 +434,12 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     for (const [p, oid] of wanted) {
       const indexed = w.fullText.has(p);
       const known = w.fullTextOids.get(p);
-      // The very blob the parser threw on: not read again.
-      if (oid !== null && w.fullTextFailed.get(p) === oid) continue;
+      // The very blob the parser threw on: not read again. What the index has of the page is of other bytes (a
+      // repair that was saved and then discarded, which a rescan reports without naming the page): it goes.
+      if (oid !== null && w.fullTextFailed.get(p) === oid) {
+        removeFullText(w, p);
+        continue;
+      }
       // A dirty page indexed from a blob, or loaded from the snapshot, may have changed in the working tree: read it.
       if (oid === null ? !indexed || force || typeof known === 'string' : !indexed || known !== oid) stale.push(p);
     }
@@ -457,8 +463,8 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
           return removeFullText(w, p);
         }
         // A page without an oid in the listing (changed, not committed) is read on every pass: the bytes the parser
-        // threw on are not parsed again.
-        if (w.fullTextFailed.get(p) === blobOid) return;
+        // threw on are not parsed again, and the index has nothing of them.
+        if (w.fullTextFailed.get(p) === blobOid) return removeFullText(w, p);
         // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps
         // none, so the snapshot never pairs newer text with an older oid (F36).
         const oid = wanted.get(p) ?? null;
