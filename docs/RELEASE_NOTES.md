@@ -129,6 +129,9 @@ How to keep it (CLAUDE.md "Release notes"):
   is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
+- A password or access token written into a repository's remote address no longer appears in the repository's name,
+  the window title or the list of recent repositories. It did for an address with one name after the host, such as
+  `https://user:token@git.example.com/handbook.git`.
 
 ## 0.15.2 (2026-12-09)
 
