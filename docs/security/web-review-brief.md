@@ -374,6 +374,13 @@ Open, as follow-ups (low or hardening; none blocks the beta):
 
 - Round 3, hardening: the relay has no handler for unexpected errors (Railway stops restarting after 5 failures);
   `#/gallery` ships in the production web app (mock data only).
+- Round 3, low (found while fixing the settings files above, not fixed with them): a page's front matter is read by
+  the YAML library with its check for a key written twice, which holds every key against all keys before it. The page
+  tree reads the first 64 KB of every page, in the desktop app as well: 13,000 short keys there take 1.9 s for that
+  one page (measured). Opening such a page reads its whole front matter, and the checks read a `yaml` example in a
+  page the same way. It needs somebody who can push pages to the repository, the work ends, and no data leaves.
+  `.gitedit/config.yml` is read in time that grows with the file since this round
+  (`packages/workspace/src/config/yaml.ts`); front matter follows in a pull request of its own.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
