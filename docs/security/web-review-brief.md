@@ -282,12 +282,46 @@ Fixed in the git engine and the sign-in (round 3):
   addresses are normalised), and the web engine's own requests use `new URL`. A token now goes only to an address
   that names its host as written, without `\`, spaces or control characters.
 
+Fixed in what a repository's own files can cost, and in the build (round 3):
+
+- **A pattern that freezes a worker (low; the repository's own files, so whoever can push to it; no data leaves).** A
+  repository holds patterns in four files, and each was compiled into a regular expression that can take minutes or
+  longer for one file name: `ignore` and `overrides[].files` in `.gitedit/checks.json` (the checks worker),
+  `include` and `exclude` in `.gitedit/config.yml` (the workspace worker, in the desktop app as well: the page tree
+  does not appear), `.gitattributes` in a folder of the computer and `.gitignore` in every web repository (the repo
+  worker, which every tab of the repository shares: twelve `*?` and a new file with a 40-character name took 24 s,
+  three characters more over a minute). Three different fixes:
+  - `.gitattributes` and `.gitignore` are read by a matcher of our own that follows git's `wildmatch` and `dir.c` and
+    takes time in proportion to pattern length times name length (`packages/git/src/web/wildmatch.ts`, `ignore.ts`),
+    compared with `git check-attr` and `git check-ignore` over generated patterns and paths, with and without
+    `core.ignorecase`. This also closed a difference from git that mattered: the regular expression read `(`, `)`, `+`
+    and `{}` as operators, so `secret(s)/* filter=git-crypt` did not match the files git encrypts and the web app saw
+    no filter and stayed writable there. Two changes follow git too: a file that is committed and ignored is staged
+    like any other, and `core.ignorecase` is honoured.
+  - The globs of `checks.json` and `config.yml` stay picomatch's (GitHub-like globs, braces included), but a glob that
+    could take long is not compiled: more than two `*` in one name or two names with two each, more than two `**`
+    before the last part, round brackets, a `+` after `]` or `}`, more than 32 alternatives, more than 1,024
+    characters (`slowGlobReason` in `@gitedit/platform`). Such an entry still matches a path written exactly like it,
+    and the file's problems say which entry and why. Measured over generated globs that pass: 17 ms at worst on a
+    path of 2,000 folders.
+  - One corner where two git versions differ is left as the newer one does it: in `a**/b` the `**` is two ordinary
+    stars (git before the end of 2025 read it as "any folders" after stripping the literal start).
+- **The checks files had no size limit (low).** `.gitedit/checks.json` and `.gitedit/dictionary.txt` were read and
+  parsed in full before every check, the checks while typing included. Each is now used up to a megabyte (a larger
+  one is not used, and the app says so after a run and in Settings > Checks), and both are parsed again only when
+  their bytes changed.
+- **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
+  cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
+  `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
+  two files as well before it reads them, as the desktop build always did.
+- **`action` and `usemap` (hardening).** The sanitizer's default list lets both through on every element without a
+  look at the URL. Neither did anything (no `<form>`, no `<map>`, and the second pass removed a `javascript:` value),
+  but `action="javascript:…"` no longer stays in the HTML.
+
 Open, as follow-ups (low or hardening; none blocks the beta):
 
-- Round 3, fixes to follow in their own pull request: a pattern in
-  `.gitedit/checks.json` can hang the checks worker; `.gitedit/dictionary.txt` has no size limit; the web build does
-  not verify the built-in English dictionary against its pinned hash. Hardening: the relay has no handler for
-  unexpected errors (Railway stops restarting after 5 failures); `#/gallery` ships in the production web app.
+- Round 3, hardening: the relay has no handler for unexpected errors (Railway stops restarting after 5 failures);
+  `#/gallery` ships in the production web app (mock data only).
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack

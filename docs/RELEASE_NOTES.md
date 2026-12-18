@@ -129,6 +129,10 @@ How to keep it (CLAUDE.md "Release notes"):
   is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
+- A repository's own settings can no longer make GitEdit.md hang. A file pattern in `.gitedit/config.yml` or
+  `.gitedit/checks.json` that could take minutes to match now only matches a path written exactly like it, and
+  `.gitedit/checks.json` or the project dictionary is not used when it is larger than 1 MB. For the checks,
+  **Settings › Checks** says which pattern or file it is.
 
 ## 0.15.2 (2026-12-09)
 
