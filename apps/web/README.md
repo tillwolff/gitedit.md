@@ -51,7 +51,8 @@ the shared app's real services.
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
   under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
-  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first).
+  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first;
+  each worker reads the sign-ins when it starts, so a sign-in another tab makes later in the session stays).
   Signing out of the last account deletes the sign-in database,
   key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
