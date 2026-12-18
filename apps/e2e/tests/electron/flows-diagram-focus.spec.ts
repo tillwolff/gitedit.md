@@ -1,6 +1,6 @@
 import { expect, test, type FrameLocator, type Locator } from '@playwright/test';
 import { paste, withClipboard } from '../clipboard';
-import { NOT_BUILT, built, focusedFrame, go, launch, openFolder, pageRoute, unexpectedErrors, type Launched } from './support';
+import { NOT_BUILT, built, clickCanvas, focusedFrame, go, launch, openFolder, pageRoute, unexpectedErrors, type Launched } from './support';
 
 /**
  * Keyboard focus in the diagram editor while its changes are written (D-36), in the built app (`--state clean`). The
@@ -71,7 +71,10 @@ test('copy and paste on the canvas still work after a change was written', async
   // The system clipboard is shared with every other test running now (clipboard.ts).
   await withClipboard(async () => {
     await l.app.evaluate(({ clipboard }) => clipboard.clear());
-    await l.win.mouse.click(label.x, label.y);
+    // Selects the shape once the hidden render instance runs and the editor has the keyboard (clickCanvas): run on its
+    // own, this test opened the first editor of the app, and the render instance starting after a plain click moved
+    // the keyboard to the app page, so the copy, the paste or the focus check after the write failed.
+    await clickCanvas(l.win, canvas(), label);
     await l.win.keyboard.press('Control+C');
     // draw.io copies the selected shape as its XML: the paste below reads that, not whatever was there before.
     await expect.poll(clipboardText, { message: 'the copied shape is on the clipboard' }).toContain('mxGraphModel');
