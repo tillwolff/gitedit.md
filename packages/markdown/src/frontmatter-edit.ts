@@ -3,7 +3,7 @@ import type { TextEdit } from '@gitedit/text';
 import { locateFrontMatter } from './fence';
 import { resolvePlain } from './frontmatter';
 import type { Range } from './types';
-import { FRONT_MATTER_YAML, checkYamlDocument, firstYamlError } from './yaml';
+import { FRONT_MATTER_YAML, REPOSITORY_YAML, checkYamlDocument, firstYamlError, yamlDocumentValue } from './yaml';
 
 /**
  * Front matter with source positions and byte-exact edits (FR-EDIT-13 properties panel, FR-TREE-03 title
@@ -58,12 +58,12 @@ export interface FrontMatterDocument {
 
 /**
  * The first YAML document of `raw` with its source tokens. Read like every YAML text of a repository (`./yaml`,
- * R3-14): the parser's own check for a key written twice is off (it takes the square of the number of keys) and
- * {@link checkYamlDocument} makes it, and the check for too many aliases, in one walk.
+ * R3-14): as plain YAML 1.2, the parser's own check for a key written twice off (it takes the square of the number
+ * of keys), and {@link checkYamlDocument} makes it, and the check for too many aliases, in one walk.
  */
 function composeDocument(raw: string): Document.Parsed | undefined {
   const tokens = [...new Parser().parse(raw)];
-  const doc = [...new Composer({ keepSourceTokens: true, prettyErrors: false, uniqueKeys: false }).compose(tokens)][0] as Document.Parsed | undefined;
+  const doc = [...new Composer({ keepSourceTokens: true, prettyErrors: false, ...REPOSITORY_YAML }).compose(tokens)][0] as Document.Parsed | undefined;
   return doc && checkYamlDocument(doc, FRONT_MATTER_YAML);
 }
 
@@ -112,8 +112,10 @@ export function parseFrontMatter(text: string): FrontMatterDocument | null {
     if (first) {
       error = { message: first.message, line: lineOf(raw, first.pos[0]) };
     } else {
-      const js: unknown = doc.toJS();
-      if (js !== null && typeof js === 'object' && !Array.isArray(js)) data = js as Record<string, unknown>;
+      // Not `doc.toJS()`: its guard against aliases that multiply walks the document for every alias (R3-14).
+      const made = yamlDocumentValue(doc, {}, FRONT_MATTER_YAML);
+      if (!made.ok) error = { message: made.problem.message, line: made.problem.pos ? lineOf(raw, made.problem.pos[0]) : 1 };
+      else if (made.value !== null && typeof made.value === 'object' && !Array.isArray(made.value)) data = made.value as Record<string, unknown>;
     }
     const contents = doc.contents;
     if (isMap(contents) && !contents.flow) {

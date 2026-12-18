@@ -4,6 +4,7 @@ import {
   DEFAULT_REPO_CONFIG,
   MAX_CONFIG_FILE_BYTES,
   MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_YAML_ERRORS,
   REPO_CONFIG_PATH,
   buildTree,
   createFileFilter,
@@ -304,6 +305,65 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     // Measured: 0.2 s.
     expect(time(() => (config = resolveConfigText(text(12_000))))).toBeLessThan(1500);
     expect(what(config)).toEqual(refused);
+  });
+
+  it('counts aliases inside anchored values in one walk: 50 nested ones in 128 KB (review of pull request 160)', () => {
+    // 50 anchored sequences, each inside the one before, and an alias of each at the end: 100 aliases, inside the
+    // limit above. The library's guard against aliases that multiply walked the whole file for every alias inside an
+    // anchored value: 10.8 s for these 128 KB, over a minute for a megabyte.
+    const nested = (depth: number): string => {
+      let open = '';
+      for (let i = 0; i < depth; i++) open += `${'  '.repeat(i)}- &n${i}\n`;
+      let inner = `${'  '.repeat(depth)}- &leaf 0\n`;
+      for (let i = 0; i < depth - 1; i++) inner += `${'  '.repeat(depth)}- *leaf\n`;
+      return `${open}${inner}`;
+    };
+    const uses = Array.from({ length: 50 }, (_, i) => `  - *n${i}`).join('\n');
+    const filler = fill('', (i) => `f${i}: [${i}, ${i}]`, 128 * 1024 - 8192).text;
+    const text = `version: 1\nspaces:\n  - docs\nnest:\n${nested(50)}${filler}uses:\n${uses}\n`;
+    let config = resolveConfigText(null);
+    // Measured: 0.3 s (most of it the diagnostics of the filler keys).
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    expect(config.space.root).toBe('docs');
+    expect(config.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
+  });
+
+  it('says aliases that multiply, and an alias inside the value it stands for, with the line; the defaults are used', () => {
+    const multiply =
+      'version: 1\nspaces:\n  - docs\na: &a [x, x]\nb: &b [*a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: [*c, *c, *c, *c, *c, *c]\n';
+    const config = resolveConfigText(multiply);
+    expect(config.space.root).toBe('');
+    expect(config.diagnostics).toHaveLength(1);
+    expect(config.diagnostics[0]).toMatchObject({
+      severity: 'error',
+      message: 'The config file could not be read: Excessive alias count indicates a resource exhaustion attack. The defaults are used.',
+    });
+    expect(typeof config.diagnostics[0]?.line).toBe('number');
+    // The library hands out a value that contains itself for this one.
+    expect(what(resolveConfigText('version: 1\nspaces:\n  - docs\nloop: &loop\n  - *loop\n'))).toEqual([
+      ['', 'error', 'The config file could not be read: The file has an alias (*name) inside the value it stands for. The defaults are used.', 5],
+    ]);
+    // An alias without its anchor: the library's words, with the line, which the library does not name.
+    expect(what(resolveConfigText('version: 1\nspaces:\n  - *nowhere\n'))).toEqual([
+      ['', 'error', 'The config file could not be read: Unresolved alias (the anchor must be set before the alias): nowhere. The defaults are used.', 3],
+    ]);
+  });
+
+  it('lists the first hundred YAML errors of a file with a mistake in every line, and counts the rest', () => {
+    expect(MAX_CONFIG_YAML_ERRORS).toBe(100);
+    const mistakes = (lines: number) => `version: 1\n${']\n'.repeat(lines)}`;
+    const few = resolveConfigText(mistakes(100));
+    expect([few.diagnostics.length, few.diagnostics.every((d) => d.severity === 'error' && d.message.startsWith('YAML error: ')), few.space.root]).toEqual([
+      100,
+      true,
+      '',
+    ]);
+    // 64 KB of them (a megabyte holds half a million, and takes the parser 4 s).
+    const many = resolveConfigText(mistakes(32_000));
+    expect(many.diagnostics).toHaveLength(101);
+    expect(what(many)[100]).toEqual(['', 'error', '31,900 more YAML errors of this file are not listed.', undefined]);
+    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', '1 more YAML error of this file is not listed.', undefined]);
+    expect(many.repo).toEqual(DEFAULT_REPO_CONFIG);
   });
 
   it('changes a config of 20,000 keys without holding every key against every other', () => {

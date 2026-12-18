@@ -8,9 +8,16 @@
  * The largest `.gitedit/config.yml` that is used: a megabyte, as for the two checks files. A larger one is neither
  * read past this size nor parsed: the defaults apply, with a diagnostic of severity `error`. (A real config has a few
  * hundred bytes. A megabyte takes the YAML parser between half a second and four seconds, depending on what it is made
- * of; the time grows with the size and not faster.)
+ * of, and up to ten seconds when every line of it is a mistake, because the parser makes an error for each; the time
+ * grows with the size and not faster.)
  */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
+
+/**
+ * The most YAML errors of the file that become a diagnostic each: the first ones, then one diagnostic that says how
+ * many are not listed. A megabyte holds a million mistakes, and the diagnostics go to the window with the config.
+ */
+export const MAX_CONFIG_YAML_ERRORS = 100;
 
 /**
  * The most entries of a list of the file that are used (`include`, `exclude`, `spaces`, `pages.folderPageFiles`,

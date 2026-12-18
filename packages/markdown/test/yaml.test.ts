@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { YAMLParseError, isMap, parse as libraryParse, parseDocument, type YAMLError, type YAMLMap } from 'yaml';
 import {
   FRONT_MATTER_YAML,
+  MAX_DUPLICATE_KEY_ERRORS,
   MAX_YAML_ALIASES,
   checkYamlDocument,
   firstYamlError,
@@ -11,9 +12,12 @@ import {
   parseFrontMatter,
   parseYamlDocument,
   parseYamlDocuments,
-  parseYamlValue,
   readFrontMatter,
+  readYamlValue,
+  yamlDocumentValue,
 } from '../src/index';
+// For this package's own readers; other packages read with `readYamlValue`.
+import { parseYamlValue } from '../src/yaml';
 
 /**
  * The YAML reader for a repository's own texts (R3-14): the library's parser with its check for a key written twice
@@ -22,6 +26,8 @@ import {
  */
 
 const QUIET = { prettyErrors: false, logLevel: 'error' } as const;
+/** The library as the reader asks it to read (plain YAML 1.2), with its own check for a key written twice on. */
+const PLAIN = { ...QUIET, resolveKnownTags: false, schema: 'core' } as const;
 const plain = (e: YAMLError): string => `${e.code}@${e.pos.join(',')}: ${e.message}`;
 const errorsOf = (text: string): string[] => parseYamlDocument(text, QUIET).errors.map(plain);
 const libraryErrorsOf = (text: string): string[] => parseDocument(text, QUIET).errors.map(plain);
@@ -171,15 +177,18 @@ describe('the reader and the library', () => {
   it('give the same value, or both refuse the text', () => {
     fc.assert(
       fc.property(TEXT, (text) => {
-        // A value, an error of the parser, or what the library throws for an alias without its anchor.
+        // A value, an error of the parser, or what the library throws for an alias without its anchor: the reader
+        // says the same of that alias, as an error with a place.
         const outcome = (read: () => unknown): unknown => {
           try {
             return { value: read() };
           } catch (e) {
-            return e instanceof YAMLParseError ? 'refused' : String(e);
+            if (e instanceof YAMLParseError)
+              return e.code === 'BAD_ALIAS' && e.message.startsWith('Unresolved alias') ? `ReferenceError: ${e.message}` : 'refused';
+            return String(e);
           }
         };
-        expect(outcome(() => parseYamlValue(text))).toEqual(outcome(() => libraryParse(text, QUIET)));
+        expect(outcome(() => parseYamlValue(text))).toEqual(outcome(() => libraryParse(text, PLAIN)));
       }),
       { numRuns: 3000 },
     );
@@ -256,6 +265,138 @@ describe('aliases', () => {
     const laughs = `a0: &a0 [x, x]\n${Array.from({ length: 8 }, (_, i) => `a${i + 1}: &a${i + 1} [${`*a${i}, `.repeat(8)}*a${i}]`).join('\n')}\n`;
     expect(() => parseYamlValue(laughs, { maxAliasCount: 50 })).toThrow(/Excessive alias count/);
     expect(readFrontMatter(`---\n${laughs}---\n`)).toMatchObject({ data: null, error: expect.stringMatching(/Excessive alias count/) });
+    // The place is the alias that is one too many, where the library named none.
+    expect(parseFrontMatter(`---\n${laughs}---\n`)).toMatchObject({ data: null, error: { message: expect.stringMatching(/Excessive alias count/), line: 4 } });
+    expect(readYamlValue(laughs)).toMatchObject({ ok: false, problem: { message: expect.stringMatching(/Excessive alias count/), pos: [132, 133] } });
+  });
+
+  // Values and aliases of them, nested, with few names so that a name is set again and used before it is set. `e` is
+  // rare and not set at the start: an alias of it is often one without its anchor.
+  const NAME = fc.oneof({ weight: 12, arbitrary: fc.constantFrom('a', 'b', 'c', 'd') }, { weight: 1, arbitrary: fc.constant('e') });
+  const NODE: fc.Arbitrary<string> = fc.letrec<{ node: string }>((tie) => ({
+    node: fc.oneof(
+      { depthSize: 'small', maxDepth: 4 },
+      { weight: 2, arbitrary: fc.constantFrom('1', 'x', '~') },
+      { weight: 5, arbitrary: NAME.map((name) => `*${name}`) },
+      { weight: 3, arbitrary: NAME.map((name) => `&${name} 1`) },
+      {
+        weight: 4,
+        arbitrary: fc
+          .tuple(fc.option(NAME, { nil: null }), fc.array(tie('node'), { maxLength: 4 }))
+          .map(([name, items]) => `${name ? `&${name} ` : ''}[${items.join(', ')}]`),
+      },
+      {
+        weight: 2,
+        arbitrary: fc
+          .tuple(fc.option(NAME, { nil: null }), fc.array(fc.tuple(fc.constantFrom('k', 'k', '? [1]', '*a', '&b q'), tie('node')), { maxLength: 3 }))
+          .map(([name, pairs]) => `${name ? `&${name} ` : ''}{${pairs.map(([key, value], i) => `${key === 'k' ? `k${i}` : key}: ${value}`).join(', ')}}`),
+      },
+    ),
+  })).node;
+  // Every other name is set at the start, so that most aliases have their anchor.
+  const ALIASED = fc
+    .array(NODE, { minLength: 1, maxLength: 12 })
+    .map((nodes) => ['s: [&a 1, &b [1], &c {k: 1}, &d []]', ...nodes.map((node, i) => `n${i}: ${node}`)].join('\n'));
+
+  /** Whether a value contains itself. */
+  const containsItself = (value: unknown, above: Set<unknown> = new Set()): boolean => {
+    if (typeof value !== 'object' || value === null) return false;
+    if (above.has(value)) return true;
+    above.add(value);
+    const inside = Object.values(value).some((v) => containsItself(v, above));
+    above.delete(value);
+    return inside;
+  };
+
+  it('are counted as the library counts them, for every limit, without its walk of the text for each of them', () => {
+    fc.assert(
+      fc.property(ALIASED, fc.constantFrom(1, 2, 3, 4, 6, 10, 20, 100), (text, maxAliasCount) => {
+        const outcome = (read: () => unknown): { value: unknown } | string => {
+          try {
+            return { value: read() };
+          } catch (e) {
+            return (e as Error).message;
+          }
+        };
+        const mine = outcome(() => parseYamlValue(text, { maxAliasCount }));
+        const theirs = outcome(() => libraryParse(text, { ...PLAIN, maxAliasCount }));
+        // The one difference: an alias inside the value it stands for, which the library makes a value that contains
+        // itself of (unless a later key of the same mapping takes its place, or it refuses the text for something
+        // behind that alias). Every value the reader does hand out is the library's, and none contains itself.
+        if (mine === 'The YAML text has an alias (*name) inside the value it stands for') return;
+        expect(mine).toEqual(theirs);
+        expect(typeof mine !== 'string' && containsItself(mine.value)).toBe(false);
+      }),
+      { numRuns: 5000 },
+    );
+  });
+
+  it('are refused inside the value they stand for, which the library makes a value that contains itself of', () => {
+    const message = 'The front matter has an alias (*name) inside the value it stands for';
+    for (const yaml of ['a: &a [*a]', 'a: &a {b: *a}', 'a: &a [1, {b: [*a]}]', 'a: &a\n  b: 1\n  c: *a'])
+      expect([yaml, readFrontMatter(`---\n${yaml}\n---\n`)]).toEqual([yaml, expect.objectContaining({ data: null, error: message })]);
+    expect(containsItself(libraryParse('a: &a [*a]', QUIET))).toBe(true);
+    expect(parseFrontMatter('---\nt: 1\na: &a [*a]\n---\n')).toMatchObject({ data: null, error: { message, line: 2 } });
+    expect(parse('---\nt: 1\na: &a [*a]\n---\n').frontMatter).toMatchObject({ data: null, error: { message, line: 2 } });
+    // A name set again inside is another value: nothing contains itself.
+    expect(readFrontMatter('---\na: &a [&a 1, *a]\n---\n')).toMatchObject({ data: { a: [1, 1] } });
+    expect(readYamlValue('a: &a [*a]')).toEqual({
+      ok: false,
+      problem: { message: 'The YAML text has an alias (*name) inside the value it stands for', pos: [7, 8] },
+    });
+  });
+
+  it('are refused past the limit also when a text checked for more is turned into values', () => {
+    const doc = parseYamlDocument(withAliases(101), QUIET, { maxAliases: Infinity });
+    expect(doc.errors).toEqual([]);
+    expect(yamlDocumentValue(doc)).toMatchObject({ ok: false, problem: { message: 'The YAML text has more than 100 aliases (*name)' } });
+    expect(yamlDocumentValue(parseYamlDocument(withAliases(100), QUIET))).toMatchObject({ ok: true, value: { k99: 1 } });
+    // What the library says of an alias without its anchor, as a problem with its place and not as an error thrown.
+    expect(() => libraryParse('a: *nope', QUIET)).toThrow('Unresolved alias (the anchor must be set before the alias): nope');
+    expect(readYamlValue('a: *nope')).toEqual({
+      ok: false,
+      problem: { message: 'Unresolved alias (the anchor must be set before the alias): nope', pos: [3, 4] },
+    });
+    expect(parseFrontMatter('---\nt: 1\na: [*nope, *t]\n---\n')).toMatchObject({
+      data: null,
+      error: { message: expect.stringMatching(/^Unresolved alias .*: nope$/), line: 2 },
+    });
+    expect(readYamlValue('a: [')).toMatchObject({ ok: false, problem: { pos: [4, 5] } });
+  });
+});
+
+describe('plain YAML 1.2', () => {
+  // The library resolves `!!omap`, `!!set`, `!!pairs`, `!!binary` and `!!timestamp` in every schema, and a `%YAML 1.1`
+  // line selects the schema with merge keys: `!!omap` holds every key against all keys before it, `<<` copies.
+  it('reads the tags of YAML 1.1 as the sequence, mapping or text they are written as', () => {
+    expect(parseYamlValue('x: !!omap\n  - a: 1\n  - b: 2\n  - a: 3')).toEqual({ x: [{ a: 1 }, { b: 2 }, { a: 3 }] });
+    expect(parseYamlValue('x: !!set {a, b}')).toEqual({ x: { a: null, b: null } });
+    expect(parseYamlValue('x: !!pairs [a: 1, a: 2]')).toEqual({ x: [{ a: 1 }, { a: 2 }] });
+    expect(parseYamlValue('x: !!binary aGk=\ny: !!timestamp 2026-12-18')).toEqual({ x: 'aGk=', y: '2026-12-18' });
+    expect(parseYamlDocument('x: !!omap\n  - a: 1', QUIET)).toMatchObject({ errors: [], warnings: [{ code: 'TAG_RESOLVE_FAILED' }] });
+    // The tags of YAML 1.2 are read as before.
+    expect(parseYamlValue('x: !!str 1\ny: !!int "2"\nz: !!float "3.5"')).toEqual({ x: '1', y: 2, z: 3.5 });
+    expect(readFrontMatter('---\ntags: !!set {a, b}\ntitle: T\n---\n')).toMatchObject({ data: { tags: { a: null, b: null }, title: 'T' } });
+  });
+
+  it('reads a text that names YAML 1.1 in the same way', () => {
+    const text = '%YAML 1.1\n---\nbase: &b {a: 1}\nx: {<<: *b, c: 2}\ny: yes\nz: 0o14';
+    expect(parseYamlValue(text)).toEqual({ base: { a: 1 }, x: { '<<': { a: 1 }, c: 2 }, y: 'yes', z: 12 });
+    expect(libraryParse(text, QUIET)).toEqual({ base: { a: 1 }, x: { a: 1, c: 2 }, true: true, z: '0o14' });
+    expect(parseYamlDocuments(text, QUIET).map((doc) => doc.schema.name)).toEqual(['core']);
+  });
+
+  it('reads 512 KB of !!omap entries at once', () => {
+    // Before: 2 s for 256 KB, 4.8 s for 384 KB. Measured now: 0.65 s for the values, 1.1 s for the page.
+    const lines: string[] = [];
+    for (let i = 0, size = 0; size < 512_000; i++) size += lines.push(`  - k${i.toString(36)}:`) && lines[i]!.length + 1;
+    const text = `x: !!omap\n${lines.join('\n')}`;
+    let value: unknown;
+    expect(time(() => (value = parseYamlValue(text)))).toBeLessThan(4000);
+    expect((value as { x: unknown[] }).x).toHaveLength(lines.length);
+    let page = parse('');
+    expect(time(() => (page = parse(`---\n${text}\n---\n# T\n`)))).toBeLessThan(5000);
+    expect(page.frontMatter?.error).toBeUndefined();
   });
 });
 
@@ -335,6 +476,46 @@ describe('the time for a text of many keys (R3-14)', () => {
     expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(2500);
     expect(read).toMatchObject({ data: null, error: TWICE });
     expect(parseFrontMatter(text)?.error).toEqual({ message: TWICE, line: 4 });
+  });
+
+  it(`makes an error for the first ${MAX_DUPLICATE_KEY_ERRORS} keys written twice, and still names the one the parser raises first`, () => {
+    const many = parseYamlDocument('k: 1\n'.repeat(30_000), QUIET);
+    expect(many.errors).toHaveLength(MAX_DUPLICATE_KEY_ERRORS);
+    expect(many.errors.map((e) => e.pos[0])).toEqual(Array.from({ length: MAX_DUPLICATE_KEY_ERRORS }, (_, i) => 5 * (i + 1)));
+    expect(plain(firstYamlError(many)!)).toBe(`DUPLICATE_KEY@5,6: ${TWICE}`);
+    // 150 mappings in { }, each with its key twice and the next mapping as the value: the parser raises the innermost
+    // key first, which is past the keys that got an error object.
+    const nested = `${'{a: 1, a: '.repeat(150)}1${'}'.repeat(150)}`;
+    const doc = parseYamlDocument(nested, QUIET);
+    expect(doc.errors).toHaveLength(MAX_DUPLICATE_KEY_ERRORS);
+    expect(plain(firstYamlError(doc)!)).toBe(`DUPLICATE_KEY@${10 * 149 + 7},${10 * 149 + 8}: ${TWICE}`);
+    expect(plain(firstYamlError(doc)!)).toBe(libraryErrorsOf(nested)[0]);
+    expect(() => parseYamlValue(nested)).toThrow(TWICE);
+  });
+
+  it('reads 100 aliases at once when half of them stand inside 50 anchored values, one in the other', () => {
+    // The text of the review of pull request 160: 50 aliases in a sequence that is anchored 50 times over, and an
+    // alias of each of those. The library's guard walked the text for every alias inside every anchored value:
+    // 6 s for these 64 KB in each reader. Measured now: about 0.1 s in each.
+    const inner = Array.from({ length: 50 }, (_, i) => `*x${i}`).join(', ');
+    let nest = `[${inner}]`;
+    for (let i = 0; i < 50; i++) nest = `&n${i} [${nest}]`;
+    const lines = [
+      `x: [${Array.from({ length: 50 }, (_, i) => `&x${i} 1`).join(', ')}]`,
+      `n: ${nest}`,
+      `o: [${Array.from({ length: 50 }, (_, i) => `*n${i}`).join(', ')}]`,
+    ];
+    for (let i = 0, size = 0; size < 62_000; i++) size += lines.push(`k${i.toString(36)}: 1`) && 8;
+    const text = `---\n${lines.join('\n')}\ntitle: The title\n---\n# Heading\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(1500);
+    expect([read.error, read.data?.['title'], (read.data?.['o'] as unknown[] | undefined)?.length]).toEqual([undefined, 'The title', 50]);
+    let edited = parseFrontMatter('');
+    expect(time(() => (edited = parseFrontMatter(text)))).toBeLessThan(1500);
+    expect([edited?.error, edited?.data?.['title']]).toEqual([undefined, 'The title']);
+    let page = parse('');
+    expect(time(() => (page = parse(text)))).toBeLessThan(2500);
+    expect([page.frontMatter?.error, page.frontMatter?.data?.['title']]).toEqual([undefined, 'The title']);
   });
 
   it('refuses 20,000 aliases of 20,000 anchors at once', () => {

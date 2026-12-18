@@ -22,8 +22,8 @@ import {
  * YAML of a repository's own files (a page's front matter, a `yaml` example in a page, `.gitedit/config.yml`), read
  * in time that grows with the size of the text and not with its square (R3-14; first written for the config file,
  * P4 of the review of the round 3 fixes). Such a text is somebody else's and is read without being asked: the page
- * tree reads the front matter of every page of a repository when it opens. Two things in the `yaml` library took
- * the square of what a text can hold:
+ * tree reads the front matter of every page of a repository when it opens. Four things in the `yaml` library took
+ * the square of what a text can hold, or more:
  *
  * - The parser's check for a key written twice holds every key against all keys before it (`uniqueKeys`): the
  *   12,000 short keys that fit into 64 KB took a second, 30,000 keys 7 s, a megabyte of keys minutes. It is off
@@ -31,12 +31,38 @@ import {
  *   (`DUPLICATE_KEY`, 'Map keys must be unique', at the key).
  * - Turning a document into values walks the list of anchors and aliases for every alias (`*name`): 35 s for a
  *   megabyte of them. A document with more than {@link MAX_YAML_ALIASES} aliases is an error (`RESOURCE_EXHAUSTION`).
+ * - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
+ *   anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. The values are
+ *   made with that guard off; {@link yamlDocumentValue} makes the same count in one walk before, and refuses an
+ *   alias inside the value it stands for (a value that contains itself), which the library hands out.
+ * - The tags `!!omap`, `!!set` and `!!pairs` are resolved in every schema, `!!omap` by holding every key against
+ *   all keys before it again (256 KB: 2.6 s), and a `%YAML 1.1` line selects the schema in which `<<` copies a
+ *   mapping for every alias. Every text is read as plain YAML 1.2 ({@link REPOSITORY_YAML}): such a tag is a warning
+ *   and its value the sequence or mapping as written.
+ *
+ * What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
+ * a text with a mistake in every line, because the library makes an error object for each. A reader that is not
+ * asked for (the page tree) therefore bounds the text it hands over.
  *
  * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
 
 /** The most aliases (`*name`) one YAML document may have. Front matter and a config have no use for them; a few do no harm. */
 export const MAX_YAML_ALIASES = 100;
+
+/**
+ * The most errors about a key written twice that {@link checkYamlDocument} adds to a document: the first ones in the
+ * text. An error object costs more than the check, and a reader needs the first ({@link firstYamlError}, which is
+ * right whatever the number).
+ */
+export const MAX_DUPLICATE_KEY_ERRORS = 100;
+
+/**
+ * How the library reads every YAML text of a repository, whatever else the caller asks for: without its own check
+ * for a key written twice, and as plain YAML 1.2 (the `core` schema, also after a `%YAML 1.1` line, and without the
+ * tags of YAML 1.1 it otherwise knows in every schema).
+ */
+export const REPOSITORY_YAML = { uniqueKeys: false, resolveKnownTags: false, schema: 'core' } as const;
 
 /** The options of the `yaml` library's `parseDocument`. `uniqueKeys` is always off: the check is made here. */
 export type YamlParseOptions = ParseOptions & DocumentOptions & SchemaOptions;
@@ -58,19 +84,29 @@ export const FRONT_MATTER_YAML: YamlCheckOptions = { subject: 'The front matter'
 type KeyIndex = Map<unknown, Pair>;
 
 const keyIndexes = new WeakMap<YAMLMap, KeyIndex>();
-/** The errors {@link checkYamlDocument} added to a document, in the order of the text. */
-const addedErrors = new WeakMap<object, readonly YAMLError[]>();
+
 /**
- * For an added error about a key written twice: how far the parser has read when it raises that error, and whether
- * the key is one of a flow mapping (`{a: 1, a: 2}`). The parser raises it after the key in a block mapping and after
- * the key's value in a flow mapping.
+ * A key written twice: where it starts, how far the parser has read when it raises the error about it, and whether
+ * the key is one of a flow mapping (`{a: 1, a: 2}`). The parser raises the error after the key in a block mapping
+ * and after the key's value in a flow mapping.
  */
-interface Raised {
+interface Twice {
+  readonly at: number;
   /** The parser's own errors that start behind this offset are raised later. */
   readonly read: number;
   readonly flow: boolean;
+  /** The error added to the document for it, for the first {@link MAX_DUPLICATE_KEY_ERRORS}. */
+  error?: YAMLError;
 }
-const raised = new WeakMap<YAMLError, Raised>();
+
+/** What {@link checkYamlDocument} found in a document: every key written twice and the errors it added, both in the order of the text. */
+interface Checked {
+  readonly twice: readonly Twice[];
+  readonly added: readonly YAMLError[];
+}
+const checkedDocuments = new WeakMap<object, Checked>();
+
+const duplicateKeyError = (key: Twice): YAMLError => new YAMLParseError([key.at, key.at + 1], 'DUPLICATE_KEY', 'Map keys must be unique');
 
 /** The pairs of `map` by the value of their scalar key, the first pair for each value; the keys written twice. */
 function indexKeys(map: YAMLMap): { readonly index: KeyIndex; readonly twice: readonly Pair[] } {
@@ -112,7 +148,7 @@ const startOf = (node: unknown): number => rangeOf(node)?.[0] ?? 0;
  */
 export function checkYamlDocument<T extends Document.Parsed>(doc: T, options: YamlCheckOptions = {}): T {
   const maxAliases = options.maxAliases ?? MAX_YAML_ALIASES;
-  const twice: ({ readonly at: number } & Raised)[] = [];
+  const twice: Twice[] = [];
   let aliases = 0;
   let firstAlias = Infinity;
   // Not recursive: the parser limits how deep a document goes, this walk does not depend on it.
@@ -140,23 +176,26 @@ export function checkYamlDocument<T extends Document.Parsed>(doc: T, options: Ya
       for (const item of node.items) todo.push(item);
     }
   }
+  twice.sort((a, b) => a.at - b.at);
   const added: YAMLError[] = [];
-  for (const { at, read, flow } of twice.sort((a, b) => a.at - b.at)) {
-    const error = new YAMLParseError([at, at + 1], 'DUPLICATE_KEY', 'Map keys must be unique');
-    raised.set(error, { read, flow });
-    added.push(error);
+  // An error object for the first ones only: a text of 64 KB holds 32,000 keys written twice, and making an error
+  // for each took longer than reading the text.
+  for (let i = 0; i < twice.length && i < MAX_DUPLICATE_KEY_ERRORS; i++) {
+    const key = twice[i]!;
+    key.error = duplicateKeyError(key);
+    added.push(key.error);
   }
-  if (aliases > maxAliases) {
-    const subject = options.subject ?? 'The YAML text';
-    added.push(new YAMLParseError([firstAlias, firstAlias + 1], 'RESOURCE_EXHAUSTION', `${subject} has more than ${maxAliases} aliases (*name)`));
-  }
-  if (added.length > 0) {
-    // One by one: a text can have more keys written twice than a call takes arguments.
-    for (const error of added) doc.errors.push(error);
-    addedErrors.set(doc, added);
-  }
+  if (aliases > maxAliases) added.push(tooManyAliases(firstAlias, maxAliases, options));
+  // One by one: a text can have more errors than a call takes arguments.
+  for (const error of added) doc.errors.push(error);
+  if (twice.length > 0 || added.length > 0) checkedDocuments.set(doc, { twice, added });
   return doc;
 }
+
+const subjectOf = (options: YamlCheckOptions): string => options.subject ?? 'The YAML text';
+
+const tooManyAliases = (at: number, maxAliases: number, options: YamlCheckOptions): YAMLError =>
+  new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', `${subjectOf(options)} has more than ${maxAliases} aliases (*name)`);
 
 /** The parser's errors about a whole key or value, raised once it has read all of it: after an error about a key inside. */
 const RAISED_AFTER_ITS_RANGE: ReadonlySet<string> = new Set(['MISSING_CHAR', 'KEY_OVER_1024_CHARS', 'BLOCK_IN_FLOW']);
@@ -174,55 +213,212 @@ const RAISED_AFTER_ITS_RANGE: ReadonlySet<string> = new Set(['MISSING_CHAR', 'KE
  * refused.
  */
 export function firstYamlError(doc: Document.Parsed): YAMLError | undefined {
-  const added = addedErrors.get(doc) ?? [];
+  const checked = checkedDocuments.get(doc);
+  const added = checked?.added ?? [];
   const own = doc.errors.length > added.length ? doc.errors[0] : undefined;
   const late = own !== undefined && RAISED_AFTER_ITS_RANGE.has(own.code);
-  let first: YAMLError | undefined;
-  let firstRead = Infinity;
-  for (const e of added) {
-    const key = raised.get(e);
-    if (!key) continue;
-    const at = e.pos[0];
+  let first: Twice | undefined;
+  // Every key written twice is looked at, also those past the ones that got an error object.
+  for (const key of checked?.twice ?? []) {
     // Of two doubled keys, the parser raises the one first that it has read first: `{a: 1, a: {b: 1, b: 2}}` names `b`.
-    if (key.read >= firstRead) continue;
+    if (first !== undefined && key.read >= first.read) continue;
     if (own !== undefined) {
       const [from, to] = own.pos;
       // The same place for both: a missing comma before the key of a flow mapping comes first, a key of a block
       // mapping without its value comes after.
-      const before = key.read < from || (late && ((from < at && at < to) || (from === at && !key.flow)));
+      const before = key.read < from || (late && ((from < key.at && key.at < to) || (from === key.at && !key.flow)));
       if (!before) continue;
     }
-    first = e;
-    firstRead = key.read;
+    first = key;
   }
-  return first ?? own ?? added[0];
+  if (first !== undefined) return first.error ?? duplicateKeyError(first);
+  return own ?? added[0];
 }
 
 /**
- * The library's `parseDocument` for a text of a repository, in time that grows with the text: `uniqueKeys` is off and
- * {@link checkYamlDocument} has run, so `errors` holds a key written twice and too many aliases as well. Pass
- * `prettyErrors: false` (the added errors are never rewritten with line and column).
+ * The library's `parseDocument` for a text of a repository, in time that grows with the text: read as
+ * {@link REPOSITORY_YAML} says, and {@link checkYamlDocument} has run, so `errors` holds a key written twice and too
+ * many aliases as well. Pass `prettyErrors: false` (the added errors are never rewritten with line and column).
  */
 export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
-  return checkYamlDocument(parseDocument(text, { ...options, uniqueKeys: false }), check);
+  return checkYamlDocument(parseDocument(text, { ...options, ...REPOSITORY_YAML }), check);
 }
 
 /** The library's `parseAllDocuments` in the same way: every document of a stream, each checked. */
 export function parseYamlDocuments(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed[] {
-  const docs = parseAllDocuments(text, { ...options, uniqueKeys: false });
+  const docs = parseAllDocuments(text, { ...options, ...REPOSITORY_YAML });
   const out: Document.Parsed[] = [];
   for (const doc of docs) out.push(checkYamlDocument(doc, check));
   return out;
 }
 
+// --- values ----------------------------------------------------------------------------------------------------
+
+/** The library's message for aliases that multiply, kept: it is what a reader of such front matter was told before. */
+const EXCESSIVE_ALIAS_COUNT = 'Excessive alias count indicates a resource exhaustion attack';
+
+/**
+ * An anchored value (`&name`) while {@link aliasProblem} walks a document: the two numbers the library keeps for it
+ * when it makes values, and what they are made from.
+ */
+class AnchorUse {
+  /** The library's `count`: 1 for the value itself and 1 for every alias of it so far. */
+  count = 1;
+  /** The library's `aliasCount`, made when the first alias of the value is read; -1 before. */
+  weight = -1;
+  /** A scalar, or a key or value left empty, stands inside the value: each counts 1 for the library. */
+  ones = false;
+  /** The walk is inside the value: an alias of it here is the value inside itself. */
+  open = false;
+  /** How many such scalars the walk had seen when it entered the value. */
+  seenAtOpen = 0;
+  /** The anchored values that the aliases inside this value stand for. */
+  readonly inside: AnchorUse[] = [];
+}
+
+/** The library's `getAliasCount` of an anchored value, from what the walk has noted about it. */
+function weightOf(use: AnchorUse): number {
+  let weight = use.ones ? 1 : 0;
+  for (const inner of use.inside) weight = Math.max(weight, inner.count * inner.weight);
+  return weight;
+}
+
+/**
+ * What stops a document from being turned into values because of its aliases, or `undefined`. One walk in the order
+ * of the text, which is the order the library makes values in, up to the first of:
+ *
+ * - An alias without an anchor before it. The library's message, and the place, which the library does not name.
+ * - The library's own guard (`maxAliasCount`, 100 unless set): for every alias, the number of uses of its anchored
+ *   value times the largest such product of an alias inside that value must not pass the limit. The library finds
+ *   the aliases inside a value by walking the whole document for each of them; here every alias is noted once at
+ *   each anchored value it stands in. The answer is the library's (`test/yaml.test.ts` holds them together).
+ * - An alias inside the value it stands for (`a: &a [*a]`). The library makes a value that contains itself of it,
+ *   which no reader of front matter or a config can use and some cannot survive.
+ * - More than {@link MAX_YAML_ALIASES} aliases, for a document that was checked with a larger limit: making values
+ *   looks through every anchor for every alias.
+ */
+function aliasProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCheckOptions): YAMLError | undefined {
+  const latest = new Map<string, AnchorUse>();
+  const open: AnchorUse[] = [];
+  let seen = 0;
+  let aliases = 0;
+  // Not recursive, and in the order of the text: what is pushed last is read first. An `AnchorUse` on the list
+  // marks the end of its value.
+  const todo: unknown[] = [doc.contents];
+  while (todo.length > 0) {
+    const node = todo.pop();
+    if (node instanceof AnchorUse) {
+      node.ones = seen > node.seenAtOpen;
+      node.open = false;
+      open.pop();
+    } else if (isAlias(node)) {
+      const at = startOf(node);
+      if (++aliases > MAX_YAML_ALIASES) return tooManyAliases(at, MAX_YAML_ALIASES, check);
+      const target = latest.get(node.source);
+      // Without its anchor: what the library says when it makes the values (it reads no alias behind this one), with the place.
+      if (target === undefined)
+        return new YAMLParseError([at, at + 1], 'BAD_ALIAS', `Unresolved alias (the anchor must be set before the alias): ${node.source}`);
+      for (const outer of open) outer.inside.push(target);
+      if (target.open)
+        return new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', `${subjectOf(check)} has an alias (*name) inside the value it stands for`);
+      target.count++;
+      if (target.weight < 0) target.weight = weightOf(target);
+      if (maxAliasCount >= 0 && target.count * target.weight > maxAliasCount)
+        return new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', EXCESSIVE_ALIAS_COUNT);
+    } else if (isPair(node)) {
+      if (node.value === null || node.value === undefined) seen++;
+      else todo.push(node.value);
+      if (node.key === null || node.key === undefined) seen++;
+      else todo.push(node.key);
+    } else if (isMap(node) || isSeq(node)) {
+      if (node.anchor) {
+        const use = new AnchorUse();
+        use.open = true;
+        use.seenAtOpen = seen;
+        latest.set(node.anchor, use);
+        open.push(use);
+        todo.push(use);
+      }
+      for (let i = node.items.length - 1; i >= 0; i--) {
+        const item: unknown = node.items[i];
+        if (item === null || item === undefined) seen++;
+        else todo.push(item);
+      }
+    } else if (node !== null && node !== undefined) {
+      seen++;
+      if (isScalar(node) && node.anchor) {
+        const use = new AnchorUse();
+        use.ones = true;
+        latest.set(node.anchor, use);
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The values of a checked document without errors, as the library's `doc.toJS(options)` gives them, or throws: an
+ * error of {@link aliasProblem} (a `YAMLParseError` at the alias).
+ */
+function valuesOf(doc: Document.Parsed, options: ToJSOptions, check: YamlCheckOptions): unknown {
+  const maxAliasCount = typeof options.maxAliasCount === 'number' ? options.maxAliasCount : 100;
+  const problem = aliasProblem(doc, maxAliasCount, check);
+  if (problem) throw problem;
+  // 0 turns aliases off in the library; every other limit was held above, so its own count is off (-1).
+  return doc.toJS({ ...options, maxAliasCount: maxAliasCount === 0 ? 0 : -1 });
+}
+
 /**
  * The library's `parse` for a text of a repository: the value of the one document, or throws its first error
- * ({@link firstYamlError}; a `YAMLParseError` without line and column in its message) or what `toJS` throws (an alias
- * used too often for `maxAliasCount`). Warnings are not logged.
+ * ({@link firstYamlError}; a `YAMLParseError` without line and column in its message) or an error about its aliases
+ * (without an anchor, used too often for `maxAliasCount`, or inside the value they stand for). Warnings are not
+ * logged. For this package only: another package reads with {@link readYamlValue}, which does not throw.
  */
 export function parseYamlValue(text: string, options: YamlParseOptions & ToJSOptions = {}, check: YamlCheckOptions = {}): unknown {
   const doc = parseYamlDocument(text, { prettyErrors: false, logLevel: 'error', ...options }, check);
   const error = firstYamlError(doc);
   if (error) throw error;
-  return doc.toJS(options);
+  return valuesOf(doc, options, check);
+}
+
+/** Why a YAML text has no values: the message, and the place in the text where one is known. */
+export interface YamlProblem {
+  readonly message: string;
+  /** Offsets into the text (start, end), or `null` for a problem without a place. */
+  readonly pos: readonly [number, number] | null;
+}
+
+/** The values of a YAML text, or why it has none. */
+export type YamlValue = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly problem: YamlProblem };
+
+function problemOf(thrown: unknown): YamlProblem {
+  const e = thrown as { readonly message?: unknown; readonly pos?: unknown } | null;
+  const pos = Array.isArray(e?.pos) && typeof e.pos[0] === 'number' && typeof e.pos[1] === 'number' ? ([e.pos[0], e.pos[1]] as const) : null;
+  return { message: typeof e?.message === 'string' && e.message !== '' ? e.message : 'Invalid YAML', pos };
+}
+
+/**
+ * The values of a document that {@link parseYamlDocument} read and that has no errors: what the library's
+ * `doc.toJS(options)` gives, in time that grows with the text. Never throws: aliases used too often for
+ * `maxAliasCount` (100 unless set), an alias inside the value it stands for, an alias without its anchor and a
+ * document too deep to turn into values are a {@link YamlProblem}.
+ */
+export function yamlDocumentValue(doc: Document.Parsed, options: ToJSOptions = {}, check: YamlCheckOptions = {}): YamlValue {
+  try {
+    return { ok: true, value: valuesOf(doc, options, check) };
+  } catch (thrown) {
+    return { ok: false, problem: problemOf(thrown) };
+  }
+}
+
+/**
+ * The value of a YAML text of a repository (one document), or why it has none: its first error
+ * ({@link firstYamlError}) or a problem of {@link yamlDocumentValue}. Never throws. Warnings are not logged.
+ */
+export function readYamlValue(text: string, options: YamlParseOptions & ToJSOptions = {}, check: YamlCheckOptions = {}): YamlValue {
+  try {
+    return { ok: true, value: parseYamlValue(text, options, check) };
+  } catch (thrown) {
+    return { ok: false, problem: problemOf(thrown) };
+  }
 }

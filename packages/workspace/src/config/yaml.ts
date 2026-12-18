@@ -1,4 +1,4 @@
-import { MAX_YAML_ALIASES, parseYamlDocument, type YamlParseOptions } from '@gitedit/markdown';
+import { MAX_YAML_ALIASES, parseYamlDocument, yamlDocumentValue, type YamlCheckOptions, type YamlParseOptions, type YamlValue } from '@gitedit/markdown';
 import type { Document } from 'yaml';
 
 /**
@@ -12,7 +12,8 @@ import type { Document } from 'yaml';
  * - Looking a key up (`doc.getIn`, for the line of a diagnostic) walks the keys of its mapping: with a diagnostic for
  *   each of 80,000 unknown keys, 7 minutes. {@link pairWithKey} reads the index.
  * - Turning the document into values looks through every anchor for every alias (`*name`): 35 s for a megabyte of
- *   them. A document with more than {@link MAX_CONFIG_ALIASES} aliases is an error.
+ *   them. A document with more than {@link MAX_CONFIG_ALIASES} aliases is an error, and {@link configYamlValue}
+ *   makes the values without the library's own count of aliases, which walks the document for every alias.
  *
  * The reader itself is `@gitedit/markdown`'s (`src/yaml.ts`), which a page's front matter is read with as well
  * (R3-14): one reader for every YAML text of a repository.
@@ -29,5 +30,17 @@ export { pairWithKey } from '@gitedit/markdown';
  * both are in `errors` of the result, after the parser's own.
  */
 export function parseConfigYaml(text: string, options: YamlParseOptions = {}): Document.Parsed {
-  return parseYamlDocument(text, options, { subject: 'The file', maxAliases: MAX_CONFIG_ALIASES });
+  return parseYamlDocument(text, options, CONFIG_YAML);
+}
+
+const CONFIG_YAML: YamlCheckOptions = { subject: 'The file', maxAliases: MAX_CONFIG_ALIASES };
+
+/**
+ * The values of a config that {@link parseConfigYaml} read without errors, or why it has none (aliases that
+ * multiply, an alias inside the value it stands for, an alias without its anchor). Not the library's `doc.toJS()`,
+ * whose guard against aliases that multiply walks the document for every alias: a megabyte with 100 aliases took
+ * over a minute (review of pull request 160).
+ */
+export function configYamlValue(doc: Document.Parsed): YamlValue {
+  return yamlDocumentValue(doc, { maxAliasCount: 100 }, CONFIG_YAML);
 }

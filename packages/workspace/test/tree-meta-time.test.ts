@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractPageMeta, type MetaProfile } from '../src/index';
-import { MAX_TITLE_SOURCE } from '../src/tree/meta';
+import { MAX_FULL_PARSED_FRONT_MATTER, MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 /**
  * What the start of one page can cost the page tree (R3-14). The tree reads the first 64 KB of every page of a
@@ -111,8 +111,9 @@ describe('a page of headings without any text (R3-14)', () => {
 describe('front matter of many keys at the start of a page (R3-14)', () => {
   // 12,000 keys of three letters fit into the 64 KB the tree reads of a page. A mapping inside the front matter sends
   // the tree past its own scanner of `key: value` lines to the YAML parser, whose check for a key written twice held
-  // every key against all keys before it: about a second for one such page. Eight of them here, so that the old code
-  // is far over the limit (7 to 9 s). Measured now: 0.6 s for the eight.
+  // every key against all keys before it: about a second for one such page (7 to 9 s for the eight here). The YAML
+  // reader makes that check in one walk now (`packages/markdown/test/yaml.test.ts` holds its time), and the tree does
+  // not hand it more than 8 KB: such a page is listed by its heading. Measured now: 20 ms for the eight.
   const letters = (i: number): string => String.fromCharCode(97 + (i % 26), 97 + (Math.floor(i / 26) % 26), 97 + (Math.floor(i / 676) % 26));
   const keys = (n: number, write: (key: string) => string): string => Array.from({ length: n }, (_, i) => write(letters(i))).join('');
   const page = (yaml: string): string => `---\nnested:\n  inside: 1\n${yaml}order: 7\n---\n# Heading\n`;
@@ -121,14 +122,24 @@ describe('front matter of many keys at the start of a page (R3-14)', () => {
     ['one key a line', page(keys(12_000, (key) => `${key}:\n`))],
     ['in { }', page(`flow: {${keys(10_000, (key) => `${key}: ,`)}}\n`)],
     ['written with ?', page(keys(9000, (key) => `? ${key}\n`))],
-  ])('reads eight pages of some 10,000 keys at once: %s', (_name, text) => {
+  ])('reads eight pages of some 10,000 keys at once, without the YAML reader: %s', (_name, text) => {
     expect(text.length).toBeLessThan(64_000);
-    let order: number | null | undefined;
+    let meta = extractPageMeta('', P);
     const spent = time(() => {
-      for (let i = 0; i < 8; i++) order = extractPageMeta(text, P).order;
+      for (let i = 0; i < 8; i++) meta = extractPageMeta(text, P);
     });
-    expect(spent).toBeLessThan(3000);
-    expect(order).toBe(7);
+    expect(spent).toBeLessThan(1000);
+    expect(meta).toMatchObject({ title: 'Heading', titleSource: 'h1', order: null });
+  });
+
+  it.each([
+    ['one key a line', page(keys(1500, (key) => `${key}:\n`))],
+    ['in { }', page(`flow: {${keys(1200, (key) => `${key}: ,`)}}\n`)],
+    ['written with ?', page(keys(1100, (key) => `? ${key}\n`))],
+  ])('reads the keys that fit into the 8 KB with the YAML reader: %s', (_name, text) => {
+    expect(text.length).toBeLessThan(MAX_FULL_PARSED_FRONT_MATTER);
+    expect(text.length).toBeGreaterThan(MAX_FULL_PARSED_FRONT_MATTER - 2048);
+    expect(metaWithin(400, text)).toMatchObject({ title: 'Heading', titleSource: 'h1', order: 7 });
   });
 
   it('gives a page with a key written twice, or with more than 100 aliases, no values from the YAML parser', () => {
@@ -139,5 +150,58 @@ describe('front matter of many keys at the start of a page (R3-14)', () => {
     // `other` is an alias too: 100 of them, then 101.
     expect(extractPageMeta(withAliases(99), P)).toMatchObject({ title: 'From the front matter', titleSource: 'frontmatter' });
     expect(extractPageMeta(withAliases(100), P)).toMatchObject({ title: 'Heading', titleSource: 'h1' });
+  });
+});
+
+describe('front matter that costs the YAML reader more than its length (R3-14, review of pull request 160)', () => {
+  it('reads 100 aliases at once when half of them stand inside 50 anchored values, one in the other', () => {
+    // Inside the limit of 100 aliases, and 5.7 s for this one page before: the YAML library's guard against aliases
+    // that multiply walked the front matter for every alias inside every anchored value. Under the 8 KB the tree
+    // hands to the YAML reader, so it is read: 1.4 s for these 8 KB before. Measured now: 10 ms.
+    const inner = Array.from({ length: 50 }, (_, i) => `*x${i}`).join(', ');
+    let nest = `[${inner}]`;
+    for (let i = 0; i < 50; i++) nest = `&n${i} [${nest}]`;
+    const lines = [
+      `x: [${Array.from({ length: 50 }, (_, i) => `&x${i} 1`).join(', ')}]`,
+      `n: ${nest}`,
+      `o: [${Array.from({ length: 50 }, (_, i) => `*n${i}`).join(', ')}]`,
+    ];
+    for (let i = 0, size = lines.join('\n').length; size < MAX_FULL_PARSED_FRONT_MATTER - 64; i++)
+      size += lines.push(`_${i.toString(36)}: 1`) && lines.at(-1)!.length + 1;
+    const text = `---\n${lines.join('\n')}\norder: &o 7\n---\n# Heading\n`;
+    expect(text.length).toBeLessThan(MAX_FULL_PARSED_FRONT_MATTER);
+    let order: number | null | undefined;
+    const spent = time(() => {
+      for (let i = 0; i < 4; i++) order = extractPageMeta(text, P).order;
+    });
+    expect(spent).toBeLessThan(1500);
+    expect(order).toBe(7);
+  });
+
+  // A mistake in every line: the library makes an error object for each, 0.4 to 1.1 s for one page of 64 KB. The tree
+  // does not hand the YAML reader more than 8 KB. Four pages each, so that the old code is far over the limit
+  // (1.6 to 4.4 s). Measured now: 3 ms for the four.
+  const lines = (line: string): string => `---\n? x\n${`${line}\n`.repeat(Math.floor(63_000 / (line.length + 1)))}---\n# Heading\n`;
+  it.each([
+    ['a comma', lines(',')],
+    ['a percent sign', lines('%')],
+    ['a quote', lines('"')],
+    ['closing brackets', lines(']]]]')],
+    ['an empty key', lines(':')],
+  ])('reads four pages of 64 KB at once whose front matter is a mistake in every line: %s', (_name, text) => {
+    let title: string | null | undefined;
+    const spent = time(() => {
+      for (let i = 0; i < 4; i++) title = extractPageMeta(text, P).title;
+    });
+    expect(spent).toBeLessThan(1000);
+    expect(title).toBe('Heading');
+  });
+
+  it('reads a mistake in every line of front matter that the YAML reader does get within a tenth of a second', () => {
+    // The worst of them at the 8 KB, where the library makes an error object for each of 4,000 lines. Measured: 50 ms
+    // for the page (a comma or a star in every line; the other shapes take 25 ms or less).
+    const text = `---\n? x\n${',\n'.repeat((MAX_FULL_PARSED_FRONT_MATTER - 16) / 2)}---\n# Heading\n`;
+    extractPageMeta(text, P);
+    expect(metaWithin(400, text).title).toBe('Heading');
   });
 });

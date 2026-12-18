@@ -1,6 +1,6 @@
 import { isGitEditError } from '@gitedit/platform';
 import { tryDecode } from '@gitedit/text';
-import { extractTitle as mdExtractTitle, FRONT_MATTER_YAML, PARSER_VERSION, parseYamlValue, scanFrontMatter as mdScanFrontMatter } from '@gitedit/markdown';
+import { extractTitle as mdExtractTitle, FRONT_MATTER_YAML, PARSER_VERSION, readYamlValue, scanFrontMatter as mdScanFrontMatter } from '@gitedit/markdown';
 import type { TitleSource } from '../config';
 import type { PageMeta } from '../tree';
 
@@ -37,6 +37,16 @@ export const META_HEAD_BYTES = 64 * 1024;
  * a longer title in a tree: a heading that is longer shows its first characters and `…`.
  */
 export const MAX_TITLE_SOURCE = 256;
+
+/**
+ * The most characters (UTF-16 units) of front matter that the tree hands to the YAML reader (R3-14). Lines of
+ * `key: value` are read by the scanner at any length; only front matter with more than that (a nested mapping, a
+ * block scalar, an alias) goes to the YAML library, and only when the title, description, status, draft or order
+ * key is not among the scanned lines. The library's time grows with the text but is up to 17 ms per KB for a text
+ * with a mistake in every line (64 KB: a second, for one page), under 100 ms at this length. Longer front matter of
+ * that kind gives the tree the values of its scanned lines alone.
+ */
+export const MAX_FULL_PARSED_FRONT_MATTER = 8 * 1024;
 
 /**
  * The most headings of one page that go to the Markdown parser while the tree looks for the page's title (R3-14).
@@ -333,13 +343,15 @@ function closingDoubleQuote(v: string): number {
   return -1;
 }
 
+/**
+ * The values of front matter that is more than lines of `key: value`, by the YAML reader; none when it is not valid
+ * YAML or longer than {@link MAX_FULL_PARSED_FRONT_MATTER}.
+ */
 function fullParse(raw: string): Record<string, FmValue> {
-  try {
-    const v = parseYamlValue(raw, { maxAliasCount: 50 }, FRONT_MATTER_YAML);
-    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, FmValue>) : {};
-  } catch {
-    return {};
-  }
+  if (raw.length > MAX_FULL_PARSED_FRONT_MATTER) return {};
+  const read = readYamlValue(raw, { maxAliasCount: 50 }, FRONT_MATTER_YAML);
+  const v = read.ok ? read.value : null;
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, FmValue>) : {};
 }
 
 // --- first H1 -------------------------------------------------------------------------------------------------

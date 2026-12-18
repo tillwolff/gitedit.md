@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeHead, extractPageMeta, findH1, type MetaProfile } from '../src/index';
-import { MAX_PARSED_HEADINGS, MAX_TITLE_SOURCE } from '../src/tree/meta';
+import { MAX_FULL_PARSED_FRONT_MATTER, MAX_PARSED_HEADINGS, MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 const P: MetaProfile = { titleSource: 'frontmatter-h1-filename', orderKey: 'order' };
 const m = (text: string, p: MetaProfile = P) => extractPageMeta(text, p);
@@ -31,6 +31,27 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(m('---\ntitle: >\n  Folded\n  title\ntags:\n  - a\n---\n').title).toBe('Folded title');
     expect(m('---\ntags:\n  - a\n  - b\ntitle: Flat\n---\n').title).toBe('Flat');
     expect(m('---\ntitle: [broken\n---\n# H\n').title).toBe('H');
+  });
+
+  it('hands front matter to the YAML reader up to 8 KB, and reads the first lines of key: value of a longer one (R3-14)', () => {
+    // Front matter that needs the YAML reader: the title is a block scalar, and a mapping follows.
+    const fm = (padding: number, first = ''): string => `${first}title: >\n  Folded\n  title\nnested:\n  x: ${'y'.repeat(padding)}\n`;
+    const page = (yaml: string): string => `---\n${yaml}---\n# Heading\n`;
+    // The text between the fences, without the line break before the closing one.
+    const padded = (length: number): string => fm(length - (fm(0).length - 1));
+    expect(padded(MAX_FULL_PARSED_FRONT_MATTER).length - 1).toBe(MAX_FULL_PARSED_FRONT_MATTER);
+    expect(m(page(padded(MAX_FULL_PARSED_FRONT_MATTER)))).toMatchObject({ title: 'Folded title', titleSource: 'frontmatter' });
+    // One character more: the YAML reader is not asked, the page is listed by its heading.
+    expect(m(page(padded(MAX_FULL_PARSED_FRONT_MATTER + 1)))).toMatchObject({ title: 'Heading', titleSource: 'h1' });
+    // The lines of key: value before the first line that is more than that are read at any length; what stands
+    // behind it is not.
+    expect(m(page(fm(20_000, 'order: 3\nstatus: draft\n')))).toMatchObject({ title: 'Heading', titleSource: 'h1', order: 3, draft: true });
+    expect(m(page(`title: Flat title\nnested:\n  x: ${'y'.repeat(20_000)}\norder: 3\n`))).toMatchObject({
+      title: 'Flat title',
+      titleSource: 'frontmatter',
+      order: null,
+    });
+    expect(m(page(`title: Flat title\nnested:\n  x: y\norder: 3\n`))).toMatchObject({ title: 'Flat title', titleSource: 'frontmatter', order: 3 });
   });
 
   it('ignores a front matter block that is not closed or not at the start', () => {
