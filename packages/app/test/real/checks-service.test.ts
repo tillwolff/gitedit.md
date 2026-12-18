@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import { WORKTREE_REV } from '@gitedit/git';
 import { applyEdits, type TextEdit } from '@gitedit/text';
-import { parseWordList } from '@gitedit/checks';
+import { MAX_CHECKS_FILE_BYTES, parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
 import { runProblemAction } from '../../src/screens/page/problems';
 import { LIVE_DELAY_MS } from '../../src/services/checksLive';
@@ -1084,6 +1084,15 @@ describe('ignore, rules and words (FR-CHECK-08, FR-CHECK-15, FR-CHECK-19)', () =
     const toasts = notes(h);
     await runAll(h);
     expect(toasts.map((t) => t.message)).toEqual(['.gitedit/checks.json is not UTF-8 text, so its settings were not used.']);
+  });
+
+  it('a project dictionary of more than a megabyte is reported as that file, and its words are not used (R3-9)', async () => {
+    const h = await open({ ...FILES, '.gitedit/dictionary.txt': `teh\n# ${'x'.repeat(MAX_CHECKS_FILE_BYTES)}\n` });
+    const toasts = notes(h);
+    await runAll(h);
+    expect(toasts.map((t) => t.message)).toEqual(['.gitedit/dictionary.txt is larger than 1 MB, so its words were not used.']);
+    expect(toasts[0]!.kind).toBe('warning');
+    expect(listed(h, DEPLOY, 'spelling/misspelled').map((p) => p.quote.exact)).toContain('teh');
   });
 
   it('two quick "Add to my dictionary" both stay, also while the first one is still being saved', async () => {

@@ -1230,6 +1230,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     // Each checks file in its own words: one that is not text was not used at all.
     for (const path of result.unreadableFiles)
       notify(`${path} is not UTF-8 text, so its ${path === PROJECT_DICTIONARY_PATH ? 'words were' : 'settings were'} not used.`);
+    for (const path of result.tooLargeFiles)
+      notify(`${path} is larger than 1 MB, so its ${path === PROJECT_DICTIONARY_PATH ? 'words were' : 'settings were'} not used.`);
     const errors = result.configDiagnostics.filter((d) => d.severity === 'error');
     if (errors.length > 0)
       notify(

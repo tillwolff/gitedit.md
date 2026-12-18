@@ -43,7 +43,7 @@ describe('globs the limit lets through (R3-8)', () => {
     ].flat();
     const part = fc.constantFrom(...parts);
     const sampled = fc.sample(
-      fc.array(part, { minLength: 1, maxLength: 12 }).map((parts) => parts.join('')),
+      fc.array(part, { minLength: 1, maxLength: 12 }).map((chosen) => chosen.join('')),
       1500,
     );
     const compiled = [...new Set([...made, ...sampled])].filter((glob) => slowGlobReason(glob) === null);

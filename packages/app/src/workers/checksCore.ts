@@ -5,6 +5,7 @@ import { buildSourceMap, parse, type ParsedDocument, type SourceMap } from '@git
 import { createFileFilter, hrefOfRaw, isExternalHref, isMarkdownPath, resolveHref, type ExistsAnswer, type ResolvedConfig } from '@gitedit/workspace';
 import {
   CHECKS_CONFIG_PATH,
+  MAX_CHECKS_FILE_BYTES,
   PROJECT_DICTIONARY_PATH,
   alternatePageLanguages,
   checkPage,
@@ -114,7 +115,16 @@ interface RepoSettings {
   readonly projectWords: ReadonlyMap<string, readonly string[]>;
   /** Checks files that are not text (ignored): `ChecksRunResult.unreadableFiles`. */
   readonly unreadable: readonly RelPath[];
+  /** Checks files over {@link MAX_CHECKS_FILE_BYTES} (ignored): `ChecksRunResult.tooLargeFiles`. */
+  readonly tooLarge: readonly RelPath[];
 }
+
+const sameBytes = (a: Uint8Array | null, b: Uint8Array | null): boolean => {
+  if (a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 /** Text of a page for a run: `false` = missing, `{ unreadable }` = not text or too large. */
 type PageText = string | false | { readonly unreadable: string };
@@ -242,13 +252,34 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
     }
   };
 
+  /**
+   * The settings read last and the bytes they were made of. Every check reads the two files (they may have changed),
+   * but files that did not change are not parsed again (R3-9): a large word list cost every check while typing its
+   * whole parse, and the spelling engine a comparison of every word.
+   */
+  let lastSettings: { readonly repoId: RepoId; readonly config: Uint8Array | null; readonly words: Uint8Array | null; readonly settings: RepoSettings } | null =
+    null;
   const readSettings = async (r: RepoState, signal?: AbortSignal): Promise<RepoSettings> => {
-    const got = new Map(await requireHost().remote.fsReadMany(r.repoId, [CHECKS_CONFIG_PATH, PROJECT_DICTIONARY_PATH], signal ? { signal } : {}));
-    // A file that is not text is left out (and reported as that file, not as a settings error of checks.json).
+    // One byte over the limit tells a larger file from one of exactly that size (the host cuts at `maxBytes`).
+    const got = new Map(
+      await requireHost().remote.fsReadMany(r.repoId, [CHECKS_CONFIG_PATH, PROJECT_DICTIONARY_PATH], {
+        maxBytes: MAX_CHECKS_FILE_BYTES + 1,
+        ...(signal ? { signal } : {}),
+      }),
+    );
+    const config = got.get(CHECKS_CONFIG_PATH) ?? null;
+    const words = got.get(PROJECT_DICTIONARY_PATH) ?? null;
+    if (lastSettings && lastSettings.repoId === r.repoId && sameBytes(lastSettings.config, config) && sameBytes(lastSettings.words, words))
+      return lastSettings.settings;
+    // A file that is not text or too large is left out (and reported as that file, not as a settings error of checks.json).
     const unreadable: RelPath[] = [];
-    const textOf = (p: RelPath): string | null => {
-      const b = got.get(p);
+    const tooLarge: RelPath[] = [];
+    const textOf = (p: RelPath, b: Uint8Array | null): string | null => {
       if (!b) return null;
+      if (b.length > MAX_CHECKS_FILE_BYTES) {
+        tooLarge.push(p);
+        return null;
+      }
       const t = tryDecode(b)?.text;
       if (t === undefined) {
         unreadable.push(p);
@@ -256,9 +287,16 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       }
       return t;
     };
-    const parsed = parseChecksConfig(textOf(CHECKS_CONFIG_PATH));
-    const words = parseWordList(textOf(PROJECT_DICTIONARY_PATH));
-    return { config: parsed.config, diagnostics: parsed.diagnostics, projectWords: words, unreadable };
+    const parsed = parseChecksConfig(textOf(CHECKS_CONFIG_PATH, config));
+    const settings: RepoSettings = {
+      config: parsed.config,
+      diagnostics: parsed.diagnostics,
+      projectWords: parseWordList(textOf(PROJECT_DICTIONARY_PATH, words)),
+      unreadable,
+      tooLarge,
+    };
+    lastSettings = { repoId: r.repoId, config, words, settings };
+    return settings;
   };
 
   // --- dictionaries (FR-CHECK-12..15) ------------------------------------------------------------------------------
@@ -735,6 +773,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       failed,
       configDiagnostics: settings.diagnostics,
       unreadableFiles: settings.unreadable,
+      tooLargeFiles: settings.tooLarge,
       external: externalInfo,
       grammar: grammar.result(),
       commitBlock: config.commit.block,

@@ -24,6 +24,31 @@ export const CHECKS_CONFIG_PATH = '.gitedit/checks.json';
 /** The project dictionary (a literal type, like {@link CHECKS_CONFIG_PATH}). */
 export const PROJECT_DICTIONARY_PATH = '.gitedit/dictionary.txt';
 
+/**
+ * Neither checks file is used beyond this size (review R3-9): they are the repository's own files and are read before
+ * every check, the checks while typing included. A megabyte holds some hundred thousand words.
+ */
+export const MAX_CHECKS_FILE_BYTES = 1024 * 1024;
+
+/**
+ * `true` when a checks file with this text is over {@link MAX_CHECKS_FILE_BYTES} as UTF-8: what Settings → Checks
+ * says about a file the checks did not use. (The checks measure the file itself, so a byte order mark or Windows
+ * line ends can make a file of almost exactly that size count differently here.)
+ */
+export function checksFileTooLarge(text: string): boolean {
+  // A UTF-16 unit is one to three bytes of UTF-8.
+  if (text.length > MAX_CHECKS_FILE_BYTES) return true;
+  if (text.length * 3 <= MAX_CHECKS_FILE_BYTES) return false;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : 3;
+    // (the two halves of a pair are four bytes together: counted as 3 + 3, corrected here)
+    if (c >= 0xdc00 && c <= 0xdfff && i > 0 && (text.charCodeAt(i - 1) & 0xfc00) === 0xd800) bytes -= 2;
+  }
+  return bytes > MAX_CHECKS_FILE_BYTES;
+}
+
 /** A rule's setting in `rules` maps: `off` or a severity. */
 export type RuleSetting = Severity | 'off';
 

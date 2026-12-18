@@ -349,7 +349,8 @@ Screen-level ownership (IDs from each board):
 - [x] Settings > Checks, the repository's shared files (FR-CHECK-15, FR-CHECK-19): `checks.files` (read through the
       workspace while Settings watches, again after watcher events and the service's own writes) shows
       `.gitedit/dictionary.txt` with its word count and the problems of `.gitedit/checks.json` (errors and warnings,
-      the first three as the hint, in the warning colour); "Open file" opens a file in the app the OS uses for it
+      the first three as the hint, in the warning colour; a file of more than 1 MB is one problem, as the checks do
+      not use it: the worker's `tooLargeFiles`, review R3-9); "Open file" opens a file in the app the OS uses for it
       (`checks.openFile`: desktop `MainApi.openRepositoryFile`, the path built by main from the window's trusted
       repository root), "Create file" first saves a starter file (listed in Changes); "Show in folder" for files that
       exist; dev:web `?checks-files=1|broken` and gallery states
