@@ -138,6 +138,12 @@ How to keep it (CLAUDE.md "Release notes"):
 - A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
   used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
   out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
+- The first lines of a page can no longer hold up the page tree, however they are written. Before, a page in a
+  repository somebody else set up could make the tree take seconds for that one page. A heading of more than 256
+  characters is shown in the tree by its first 256 characters and `…`, and front matter with more than 100 aliases
+  (`*name`) is treated as not valid.
+- Search finds every page again when a repository holds a page that cannot be read, such as one with a web address
+  of many thousand characters. Before, one such page could keep every page after it out of search.
 
 ## 0.15.2 (2026-12-09)
 
