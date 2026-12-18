@@ -101,6 +101,17 @@ describe('repositories', () => {
     expect(await ui.remote.inspectFolder(join(root, 'ud'))).toMatchObject({ exists: true, isDirectory: true, repository: null, displayName: 'ud' });
   });
 
+  it('finds the docs root of .gitedit/config.yml, but does not read a config of more than a megabyte (P4)', async () => {
+    const repo = join(root, 'with-config');
+    await mkdir(join(repo, '.gitedit'), { recursive: true });
+    git(repo, ['init', '-q']);
+    await writeFile(join(repo, '.gitedit', 'config.yml'), '\ufeffversion: 1\nspaces:\n  - docs\n');
+    expect((await ui.remote.inspectFolder(repo)).hasRepoConfig).toBe(true);
+    // Such a config is not used (`MAX_CONFIG_FILE_BYTES`): Setup asks for the docs root.
+    await writeFile(join(repo, '.gitedit', 'config.yml'), `version: 1\nspaces:\n  - docs\n${'# comment\n'.repeat(110_000)}`);
+    expect((await ui.remote.inspectFolder(repo)).hasRepoConfig).toBe(false);
+  });
+
   it('opens a repository once for every connection and reports capabilities', async () => {
     await expect(ui.remote.openRepository(repoDir)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     // Main grants the folder (a dialog result); grants are host-wide, so the worker may open it too.

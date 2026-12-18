@@ -1,4 +1,4 @@
-import { basename, compileGlobs, validateFileName, WINDOWS_MAX_PATH, type NameProblem, type RelPath } from '@gitedit/platform';
+import { basename, compileGlobs, globBudget, validateFileName, WINDOWS_MAX_PATH, type NameProblem, type RelPath } from '@gitedit/platform';
 import type { GitStatusLetter } from '@gitedit/git';
 import type { OrderMode, ResolvedConfig } from '../config';
 import type { EditRequest } from '../edits';
@@ -33,7 +33,13 @@ export function buildTreeImpl(
 ): TreeSnapshot {
   const docsRoot = config.space.root;
   const filter = createFileFilter(config);
-  const pageFiles = config.repo.pages.folderPageFiles.map((f) => f.toLowerCase());
+  // The place of each folder-page name in the configured order, the first place when a name is listed twice. The list
+  // is the repository's text: a folder is looked at once, however long the list is.
+  const pageRank = new Map<string, number>();
+  config.repo.pages.folderPageFiles.forEach((f, i) => {
+    const name = f.toLowerCase();
+    if (!pageRank.has(name)) pageRank.set(name, i);
+  });
   const orderByFolder = normalizeOrderFiles(orderFiles, config.repo.pages.orderFile);
 
   // 1. Folders and their direct entries.
@@ -176,11 +182,11 @@ export function buildTreeImpl(
 
     // Folder page resolution: case-insensitive, configured order, first match wins (REQUIREMENTS §3).
     const md = inAssetFolder ? [] : d.files.filter((f) => isMarkdownPath(f.path));
-    const candidates: TreeInputFile[] = [];
-    for (const want of pageFiles) {
-      const matches = md.filter((f) => basename(f.path).toLowerCase() === want).sort((a, b) => compareCodeUnits(a.path, b.path));
-      candidates.push(...matches);
-    }
+    const candidates = md
+      .map((file) => ({ file, rank: pageRank.get(basename(file.path).toLowerCase()) ?? -1 }))
+      .filter((c) => c.rank >= 0)
+      .sort((a, b) => a.rank - b.rank || compareCodeUnits(a.file.path, b.file.path))
+      .map((c) => c.file);
     const page = candidates[0] ?? null;
     if (candidates.length > 1) {
       const losers = candidates.slice(1);
@@ -243,7 +249,7 @@ export function buildTreeImpl(
         else if (page && !isRoot && pageName === name) owner = page.path;
         else {
           const folderSibling = d.dirs.get(pageName);
-          const fp = folderSibling ? folderPageFileOf(folderSibling.files, pageFiles) : null;
+          const fp = folderSibling ? folderPageFileOf(folderSibling.files, pageRank) : null;
           if (fp) owner = fp.path;
         }
       }
@@ -435,9 +441,11 @@ export function diffTreesImpl(prev: TreeSnapshot, next: TreeSnapshot): TreePatch
 export function createFileFilter(config: ResolvedConfig): (path: RelPath) => boolean {
   const root = config.space.root;
   // `include` and `exclude` are the repository's text: they are matched in bounded time by `@gitedit/platform`'s own
-  // matcher (R3-8), never by a regular expression made of them.
-  const include = compileGlobs(config.repo.include).matches;
-  const exclude = compileGlobs(config.repo.exclude).matches;
+  // matcher (R3-8), never by a regular expression made of them, and the patterns of both lists together have a limit
+  // (`globBudget`; the config's diagnostics say which pattern is the first one over it).
+  const budget = globBudget();
+  const include = compileGlobs(config.repo.include, budget).matches;
+  const exclude = compileGlobs(config.repo.exclude, budget).matches;
   const orderFile = config.repo.pages.orderFile;
   return (path) => {
     if (!isUnder(path, root) || path === root) return false;
@@ -548,12 +556,18 @@ function assetDirOwnerMatcher(template: string): (dirName: string) => string | n
   };
 }
 
-function folderPageFileOf(files: readonly TreeInputFile[], pageFiles: readonly string[]): TreeInputFile | null {
-  for (const want of pageFiles) {
-    const f = files.find((x) => basename(x.path).toLowerCase() === want);
-    if (f) return f;
+/** The file of `files` whose name comes first in the configured order of folder-page names (`pageRank`). */
+function folderPageFileOf(files: readonly TreeInputFile[], pageRank: ReadonlyMap<string, number>): TreeInputFile | null {
+  let found: TreeInputFile | null = null;
+  let foundRank = Infinity;
+  for (const file of files) {
+    const rank = pageRank.get(basename(file.path).toLowerCase());
+    if (rank !== undefined && rank < foundRank) {
+      found = file;
+      foundRank = rank;
+    }
   }
-  return null;
+  return found;
 }
 
 const NAME_PROBLEM_TEXT: Readonly<Record<NameProblem, string>> = {

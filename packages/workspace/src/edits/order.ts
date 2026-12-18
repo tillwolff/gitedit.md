@@ -1,5 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
-import { isMap, isScalar, parseDocument, stringify } from 'yaml';
+import { isMap, isScalar, stringify } from 'yaml';
+import { configFileTooLarge, configTooLargeToChange } from '../config';
+import { pairWithKey, parseConfigYaml } from '../config/yaml';
 
 /**
  * Order files and small config writes (FR-TREE-04/05, Q-15).
@@ -49,25 +51,26 @@ const lineEndAt = (text: string, offset: number): number => {
 
 /**
  * Sets a nested scalar (`['pages', 'order']`) in YAML config text with a minimal splice; creates the text when
- * `null`. Throws `CONFIG_INVALID` when the existing text is not a YAML mapping.
+ * `null`. Throws `CONFIG_INVALID` when the existing text is not a YAML mapping or is too large to be used.
  */
 export function setConfigScalarInText(text: string | null, path: readonly [string, string], value: string | number | boolean): string {
   const scalar = stringify(value).trimEnd();
   const [section, key] = path;
   if (text === null || text.trim() === '') return `${text ?? ''}version: 1\n\n${section}:\n  ${key}: ${scalar}\n`;
-  const doc = parseDocument(text, { keepSourceTokens: true });
+  if (configFileTooLarge(text)) throw configTooLargeToChange();
+  const doc = parseConfigYaml(text, { keepSourceTokens: true });
   if (doc.errors.length || (doc.contents !== null && !isMap(doc.contents))) {
     throw new GitEditError('CONFIG_INVALID', '.gitedit/config.yml is not valid YAML; fix it before changing this setting.', {
       details: { path: '.gitedit/config.yml' },
     });
   }
   const map = doc.contents;
-  const sectionPair = map?.items.find((p) => isScalar(p.key) && p.key.value === section);
+  const sectionPair = map ? pairWithKey(map, section) : undefined;
   const nl = text.endsWith('\n') ? '' : '\n';
   if (!sectionPair) return `${text}${nl}\n${section}:\n  ${key}: ${scalar}\n`;
   const sec = sectionPair.value;
   if (isMap(sec) && !sec.flow) {
-    const pair = sec.items.find((p) => isScalar(p.key) && p.key.value === key);
+    const pair = pairWithKey(sec, key);
     if (pair && isScalar(pair.value) && pair.value.range) {
       const [from, to] = pair.value.range;
       return text.slice(0, from) + scalar + text.slice(to);
