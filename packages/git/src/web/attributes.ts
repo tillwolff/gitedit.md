@@ -6,7 +6,8 @@
  *
  * - {@link createAttributeReader}: the attributes of a path from `.gitattributes` in its folder and every folder above
  *   it, and `.git/info/attributes` (git's order: the deeper file wins, the later line wins, `info/attributes` above
- *   all). Patterns as in `.gitignore`, without negation; `[attr]` macros are not read (`binary` is built in).
+ *   all). Patterns as in `.gitignore`, without negation, matched as git matches them and in a time a pattern cannot
+ *   stretch (`wildmatch.ts`, review R3-8); `[attr]` macros are not read (`binary` is built in).
  * - {@link toWorktreeEol} and {@link fromWorktreeEol}: git's `convert.c` rules for `text`, `eol`, `core.autocrlf` and
  *   `core.eol` on checkout and on add.
  * - {@link needsFilter}: what the browser cannot convert at all (`filter` drivers such as Git LFS or git-crypt,
@@ -14,7 +15,7 @@
  * - {@link lfsPointerMatches}: whether a file is the one a Git LFS pointer names (desktop git checks out the large file
  *   itself, the index holds the pointer).
  */
-import picomatch from 'picomatch';
+import { compileWildmatch } from './wildmatch';
 
 /** What git's line-ending rules and LFS read from the attributes of one path. */
 export interface PathAttributes {
@@ -40,9 +41,15 @@ const textValue = (v: string | boolean | null | undefined): PathAttributes['text
 type Attr = readonly [string, string | boolean | null];
 
 interface Rule {
-  readonly matches: (relPath: string) => boolean;
+  /** Whether the pattern matches a path relative to the folder of its file: UTF-8 bytes, and where its file name starts. */
+  readonly matches: (relPath: Uint8Array, nameAt: number) => boolean;
   readonly attrs: readonly Attr[];
 }
+
+const utf8 = new TextEncoder();
+
+/** git ignores a line of an attributes file from this many bytes on (`ATTR_MAX_LINE_LENGTH`, since git 2.39). */
+const MAX_LINE_BYTES = 2048;
 
 /** The rules of one attributes file and the macros (`[attr]name …`) it defines. */
 export interface AttributesFile {
@@ -84,6 +91,8 @@ export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
     if (line === '' || line.startsWith('#') || line.startsWith('"')) continue;
+    // A UTF-16 unit is at most three bytes of UTF-8, so a short line is not measured.
+    if (raw.length * 3 >= MAX_LINE_BYTES && utf8.encode(raw).length >= MAX_LINE_BYTES) continue;
     if (line.startsWith('[attr]')) {
       const [name, ...tokens] = line
         .slice('[attr]'.length)
@@ -96,15 +105,14 @@ export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean
     // Negative patterns are forbidden; a trailing slash matches folders, never files (git warns and skips both).
     if (!pattern || pattern.startsWith('!') || pattern.endsWith('/') || tokens.length === 0) continue;
     const attrs = tokensToAttrs(tokens);
+    // A pattern with a slash is for the path from the file's folder (git drops one leading slash); another one is
+    // for the file name alone.
     const anchored = pattern.includes('/');
-    const glob = anchored ? pattern.replace(/^\/+/, '') : pattern;
-    let isMatch: (s: string) => boolean;
-    try {
-      isMatch = picomatch(glob, { dot: true, windows: false, nobrace: true, noextglob: true, nocase: o.ignoreCase === true });
-    } catch {
-      continue;
-    }
-    rules.push({ matches: anchored ? isMatch : (rel) => isMatch(rel.slice(rel.lastIndexOf('/') + 1)), attrs });
+    const isMatch = compileWildmatch(utf8.encode(anchored && pattern.startsWith('/') ? pattern.slice(1) : pattern), {
+      pathname: anchored,
+      ignoreCase: o.ignoreCase === true,
+    });
+    rules.push({ matches: anchored ? isMatch : (rel, nameAt) => isMatch(rel.subarray(nameAt)), attrs });
   }
   return { rules, macros };
 }
@@ -159,8 +167,10 @@ export function createAttributeReader(
     const macros = new Map([...BUILTIN_MACROS, ...sources[0]!.file.macros, ...info.macros]);
     const found = new Map<string, string | boolean | null>();
     for (const { base, file } of sources) {
-      const rel = base === '' ? path : path.slice(base.length + 1);
-      for (const r of file.rules) if (r.matches(rel)) apply(found, r.attrs, macros);
+      if (file.rules.length === 0) continue;
+      const rel = utf8.encode(base === '' ? path : path.slice(base.length + 1));
+      const nameAt = rel.lastIndexOf(0x2f) + 1;
+      for (const r of file.rules) if (r.matches(rel, nameAt)) apply(found, r.attrs, macros);
     }
     const text = textValue(found.get('text')) ?? textValue(found.get('crlf'));
     const eol = found.get('eol');
