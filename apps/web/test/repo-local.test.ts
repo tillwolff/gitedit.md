@@ -271,6 +271,31 @@ describe('opening a folder of the computer', () => {
     expect(JSON.stringify(read)).toContain('https://gitlab.com/acme/handbook.git');
   });
 
+  it('lists the branches of a folder with remote.pushDefault set (P7 of the review of the follow-up commits)', async () => {
+    // Regression: git keeps `remote.pushDefault` (the setting for working with a fork) in a `[remote]` section without
+    // a name. It was listed as a remote without a name, the branch list asked for `refs/remotes/undefined/main` and
+    // failed as a whole, and the list of remotes had an empty entry.
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', 'https://gitlab.com/acme/handbook.git']);
+    git(dir, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    git(dir, ['config', 'branch.main.remote', 'origin']);
+    git(dir, ['config', 'branch.main.merge', 'refs/heads/main']);
+    git(dir, ['config', 'remote.pushDefault', 'origin']);
+    expect(readFileSync(join(dir, '.git', 'config'), 'utf8')).toMatch(/^\[remote\]\n\tpushDefault = origin$/m);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    const branches = await remote.gitBranches(repoId, { includeRemote: true });
+    // As git lists them.
+    expect(branches.map((b) => b.name)).toEqual(git(dir, ['branch', '-a', '--format=%(refname:short)']).split('\n'));
+    expect(branches.map((b) => b.name)).toEqual(['main', 'origin/main']);
+    expect(branches[0]?.upstream).toMatchObject({ name: 'origin/main', remote: 'origin', ahead: 0, behind: 0 });
+    expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ name: 'origin/main', remote: 'origin' });
+    expect(git(dir, ['remote'])).toBe('origin');
+    expect(await remote.gitRemotes(repoId)).toEqual([
+      { name: 'origin', fetchUrl: 'https://gitlab.com/acme/handbook.git', pushUrl: 'https://gitlab.com/acme/handbook.git' },
+    ]);
+  });
+
   it('what the browser cannot read does not open, and says why', async () => {
     const sha256 = await handleOf(gitRepo({}, { init: ['--object-format=sha256'] }));
     const split = gitRepo({ 'docs/a.md': '# A\n' });

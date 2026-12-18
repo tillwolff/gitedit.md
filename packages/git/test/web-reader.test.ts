@@ -116,6 +116,20 @@ describe('createWebRepoReader against the CLI engine', () => {
     expect(await web.config('remote.origin.url')).toBe(await cli.config('remote.origin.url'));
   });
 
+  it('lists them with remote.pushDefault set, which git keeps in a [remote] section without a name (P7 of the review of the follow-up commits)', async () => {
+    // Regression: that section was taken for a remote without a name, and the branch list failed on its branches.
+    const { web, cli, dir } = await both();
+    git(dir, ['config', 'remote.pushDefault', 'origin']);
+    try {
+      const names = (bs: readonly { name: string }[]) => bs.map((b) => b.name);
+      expect(names(await web.branches({ includeRemote: true }))).toEqual(names(await cli.branches({ includeRemote: true })));
+      expect(await web.remotes()).toEqual(await cli.remotes());
+      expect((await web.snapshot()).upstream).toEqual((await cli.snapshot()).upstream);
+    } finally {
+      git(dir, ['config', '--unset', 'remote.pushDefault']);
+    }
+  });
+
   it('reads the same history: all of it, a page at a time, for one path, a range, with changes', async () => {
     const { web, cli } = await both();
     const all = (await collect(cli.log({ rev: 'HEAD' }))).map(commitView);

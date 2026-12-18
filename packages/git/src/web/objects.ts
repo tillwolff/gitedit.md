@@ -345,6 +345,18 @@ export async function isAncestor(s: ObjectStore, ancestor: string, oid: string):
   return (await commitsBetween(s, [ancestor], [oid])).length === 0;
 }
 
+/**
+ * The repository's remotes (name and fetch address), for the reader and the writer alike. isomorphic-git lists every
+ * `[remote …]` section of the settings, also the one without a name, where git keeps `remote.pushDefault`
+ * (`git config remote.pushDefault origin`, the setting for working with a fork). That one is no remote: it has no
+ * name and no branches, and asking for them failed the whole branch list of such a folder (P7 of the review of the
+ * round 3 follow-up commits).
+ */
+export async function listRemotes(fs: IsoGitFs): Promise<{ remote: string; url: string }[]> {
+  const all: { remote?: string; url: string }[] = await iso.listRemotes({ fs, dir: DIR, gitdir: GITDIR });
+  return all.flatMap((r) => (typeof r.remote === 'string' && r.remote !== '' ? [{ remote: r.remote, url: r.url }] : []));
+}
+
 /** A ref's commit, or `null` when it does not exist. */
 export async function refOid(s: ObjectStore, ref: string): Promise<string | null> {
   try {

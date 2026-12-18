@@ -8,7 +8,7 @@ import type { RelPath } from '@gitedit/platform';
 import { labelFromMergeMsg, shortRefName } from '../cli/parsers';
 import type { ConflictEntry, ConflictStage, OperationKind, OperationState } from '../types';
 import { conflictKindOfStages, type IndexEntry } from './index-file';
-import { DIR, GITDIR, refOid, type ObjectStore } from './objects';
+import { DIR, GITDIR, listRemotes, refOid, type ObjectStore } from './objects';
 
 const isOid = (s: string) => /^[0-9a-f]{40}$/.test(s);
 
@@ -40,7 +40,7 @@ export async function labelFor(store: ObjectStore, oid: string): Promise<string>
   if (!isOid(oid)) return oid;
   const base = { fs: store.fs, dir: DIR, gitdir: GITDIR };
   for (const name of (await iso.listBranches(base).catch(() => [] as string[])).sort()) if ((await refOid(store, `refs/heads/${name}`)) === oid) return name;
-  for (const remote of (await iso.listRemotes(base).catch(() => [] as { remote: string }[])).map((r) => r.remote).sort())
+  for (const remote of (await listRemotes(store.fs).catch(() => [] as { remote: string }[])).map((r) => r.remote).sort())
     for (const name of (await iso.listBranches({ ...base, remote }).catch(() => [] as string[])).sort())
       if (name !== 'HEAD' && (await refOid(store, `refs/remotes/${remote}/${name}`)) === oid) return `${remote}/${name}`;
   return oid.slice(0, 7);

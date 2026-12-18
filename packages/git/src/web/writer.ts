@@ -67,6 +67,7 @@ import {
   hasObject,
   isAncestor,
   isNotFound,
+  listRemotes,
   readCommit,
   readTreeEntries,
   refOid,
@@ -692,7 +693,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   // --- the remote ------------------------------------------------------------------------------------------------
 
   async function remoteNames(): Promise<string[]> {
-    return (await iso.listRemotes({ fs, dir: DIR, gitdir: GITDIR })).map((r) => r.remote);
+    return (await listRemotes(fs)).map((r) => r.remote);
   }
 
   async function defaultRemote(explicit?: string, upstreamRemote?: string | null): Promise<string> {

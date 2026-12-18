@@ -41,7 +41,7 @@ import type { IsoGitFs } from './fs';
 import { readIndexEntries, type IndexEntry } from './index-file';
 import { isoDate } from './dates';
 import { looksBinary, mergeTreesFull } from './merge';
-import { checkedTreeEntries } from './objects';
+import { checkedTreeEntries, listRemotes } from './objects';
 import { conflictsOf, operationFingerprint, readOperation } from './operation';
 import { readStashes } from './stash';
 import { lineStat } from './linestat';
@@ -599,7 +599,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     // An address in place of a remote's name (`git push -u https://user:token@host/… main` writes it there): no
     // remote-tracking branch belongs to it, and git names no upstream for such a branch either. The address would
     // reach the page with whatever user name and password it holds (review of the round 3 fixes).
-    if (!(await iso.listRemotes({ ...base })).some((r) => r.remote === remote)) return null;
+    if (!(await listRemotes(fs)).some((r) => r.remote === remote)) return null;
     const short = merge.replace(/^refs\/heads\//, '');
     const name = `${remote}/${short}`;
     let theirs: string;
@@ -781,7 +781,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
         });
       }
       if (opts.includeRemote) {
-        for (const remote of await iso.listRemotes({ ...base })) {
+        for (const remote of await listRemotes(fs)) {
           for (const name of await iso.listBranches({ ...base, remote: remote.remote })) {
             if (name === 'HEAD') continue;
             const oid = await iso.resolveRef({ ...base, ref: `refs/remotes/${remote.remote}/${name}` });
@@ -819,8 +819,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     },
     async remotes() {
       const out: { name: string; fetchUrl: string; pushUrl: string }[] = [];
-      for (const r of await iso.listRemotes({ ...base }))
-        out.push({ name: r.remote, fetchUrl: r.url, pushUrl: (await config(`remote.${r.remote}.pushurl`)) ?? r.url });
+      for (const r of await listRemotes(fs)) out.push({ name: r.remote, fetchUrl: r.url, pushUrl: (await config(`remote.${r.remote}.pushurl`)) ?? r.url });
       return out;
     },
     remoteUrl: async (remote = 'origin') => config(`remote.${remote}.url`),
