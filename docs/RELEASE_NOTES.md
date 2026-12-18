@@ -122,6 +122,9 @@ How to keep it (CLAUDE.md "Release notes"):
   themselves: what you type is still saved and changes to your files show up, without reloading the window.
 - Changes that were set aside during a merge or a branch switch no longer come back as staged when another app was
   looking at the repository at that moment.
+- An email or web address written with a character reference, such as `me&#64;example.org`, stays as it is written
+  when you type next to it. Before, two such addresses in one paragraph were saved with `@` in place of `&#64;`
+  after an edit of the text around them.
 
 ### Security
 
@@ -139,9 +142,12 @@ How to keep it (CLAUDE.md "Release notes"):
   used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
   out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
 - The first lines of a page can no longer hold up the page tree, however they are written. Before, a page in a
-  repository somebody else set up could make the tree take seconds for that one page. A heading of more than 256
-  characters is shown in the tree by its first 256 characters and `…`, and front matter with more than 100 aliases
-  (`*name`) is treated as not valid.
+  repository somebody else set up could make the tree take seconds for that one page. A heading with more than 256
+  characters of text is shown in the tree by its first 256 characters and `…`; the addresses of links, badges and
+  images in a heading do not count. Front matter with more than 100 aliases (`*name`), or with an alias inside the
+  value it stands for, is treated as not valid. Front matter is read as YAML 1.2: a `%YAML 1.1` line and tags such
+  as `!!set` or `!!binary` no longer change how a value is read. In front matter of more than about 8,000
+  characters, the tree takes the title, the order and the status only from simple `key: value` lines at its start.
 - Search finds every page again when a repository holds a page that cannot be read, such as one with a web address
   of many thousand characters. Before, one such page could keep every page after it out of search.
 

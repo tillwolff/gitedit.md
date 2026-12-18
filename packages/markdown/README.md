@@ -22,7 +22,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
-| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `parseYamlValue`, `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `MAX_YAML_ALIASES` |
+| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 
@@ -83,8 +83,25 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   (`*name`, `MAX_YAML_ALIASES`) is refused, because turning a text into values walks its anchors and aliases for
   every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
   `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
-  `@gitedit/checks` (YAML examples) read through this file. What is left is the library's own time, which grows
-  with the text: about 1 ms per KB.
+  `@gitedit/checks` (YAML examples) read through this file, and `doc.toJS()` is called in it alone.
+  Three more things in the library cost more than the length of a text (review of pull request 160):
+  - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
+    anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. Values are
+    made with the guard off, after the same count in one walk (`aliasProblem`; `test/yaml.test.ts` holds its answer
+    against the library's for eight limits). The walk also refuses an alias inside the value it stands for
+    (`a: &a [*a]`), of which the library makes a value that contains itself, and gives an alias without its anchor
+    the library's message with its place.
+  - The tags `!!omap`, `!!set` and `!!pairs` are resolved in every schema (`!!omap` by holding every key against
+    all before it: 2.6 s for 256 KB), and a `%YAML 1.1` line selects the schema in which `<<` copies a mapping.
+    **Every text is read as plain YAML 1.2** (`REPOSITORY_YAML`: the `core` schema also after such a line, known
+    tags off): a tag of YAML 1.1 is a warning and its value the sequence, mapping or text as written.
+  - An error object for every key written twice cost more than the check: the first 100 get one
+    (`MAX_DUPLICATE_KEY_ERRORS`); `firstYamlError` still looks at every such key.
+  What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
+  a text with a mistake in every line, because the library makes an error object for each. A reader that is not
+  asked for therefore bounds what it hands over: the page tree 8 KB of front matter, the config file a megabyte.
+  Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
+  (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end
   of the line before it when the key before has no value, so the line of such an error is now the key's line. And
   for a text with a doubled key next to another mistake, the first error named can be the other one of the two in a

@@ -368,19 +368,33 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   one page can hold. (1) Regular expressions over one line: a front matter value or a heading with 64,000 spaces
   between two letters took 0.8 to 3.4 s (`/[ \t]+$/`, a lazy `(.*?)` before `[ \t]*$`). They are loops now that give
   what the expressions gave for every line. (2) A heading went to the Markdown parser whole to lose its markup:
-  32,000 characters of `*_` in a heading took 8 s. The tree hands the parser the first 256 characters of a heading
-  (and shows `…` after a longer one) and asks it about at most 32 headings of a page. (3) Front matter that is more
+  32,000 characters of `*_` in a heading took 8 s. The tree hands the parser at most 256 characters of a heading
+  (and shows `…` when text was left out) and asks it about at most 32 headings of a page; the addresses of links
+  and images and HTML tags are taken out of a longer heading first, so a README whose first heading holds badges
+  keeps its title. (3) Front matter that is more
   than flat `key: value` lines went to the YAML library with its check for a key written twice, which holds every
   key against all keys before it: the 12,000 short keys that fit into 64 KB took a second per page, 30,000 keys 7 s
   in the full parse and the editor, and a `yaml` example of that size 9 s on every check of its page. Every YAML text
   of a repository is read by one reader now (`packages/markdown/src/yaml.ts`, the one written for `config.yml` above)
-  that makes the check with an index per mapping and refuses a text of more than 100 aliases; what is left is the
-  library's own time, about 1 ms per KB. (4) Two ways one page stopped more than itself: a literal web address of
+  that makes the check with an index per mapping and refuses a text of more than 100 aliases. The separate review of
+  these fixes found three more squares in the library, which the reader now avoids: its guard against aliases that
+  multiply walks the document for every alias inside an anchored value (100 aliases, inside the limit: 5 to 7 s for
+  one page), so the reader makes that count itself in one walk, and refuses an alias inside the value it stands for;
+  `!!omap` holds every key against all before it and `%YAML 1.1` turns merge keys on, so every text is read as plain
+  YAML 1.2; and an error object for each of 32,000 doubled keys cost more than the check, so 100 are made. What is
+  left is the library's own time, about 1 ms per KB and up to 17 ms per KB for a text with a mistake in every line.
+  The page tree therefore hands the reader at most 8 KB of front matter (50 ms for the worst such page; lines of
+  `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded by its megabyte
+  (up to 10 s for a megabyte of mistakes, once per read of the file; its first 100 errors are listed). (4) Two ways one page stopped more than itself: a literal web address of
   some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses
   to compile), and a page the parser throws on ended the search index's pass and the link index's pass, so search
   never found a page after it and the worker waited 30 s for the link index. The address is found by a search of
-  our own now, and the indexes hold a throwing page apart, report it and do not parse the same bytes again. What
-  the parser itself takes for a whole page is the open point below (R3-15).
+  our own now, and the indexes hold a throwing page apart, report it and do not parse the same bytes again. That
+  search reads the source as the parser does, character references included: the review found that an address
+  written `me&#64;example.org` had no place in the source, and that typing next to such addresses in the editor
+  rewrote them with `@` (two in one paragraph were enough, on the released app as well; more than about 87 took the
+  links behind them along after the first fix). What the parser itself takes for a whole page is the open point
+  below (R3-15).
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
@@ -402,14 +416,19 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   markers did not end within two minutes; `>` 20,000 times throws (out of stack). R3-14 bounds what the page tree
   hands the parser (256 characters of a heading, 32 headings of a page) and holds a throwing page apart in the
   indexes, but every reader of a whole page still calls the parser on it: the search index parses every page of a
-  repository in the workspace worker (which also answers the page tree, quick open and file reads), the editor
-  parses the open page on the main thread, and so do the titles of deleted pages in the changes list. So one page
+  repository in the workspace worker (which also answers the page tree, quick open and file reads), and so does the
+  list of page templates for their titles (`edits/templates.ts`); the editor parses the open page on the main
+  thread, and so do the titles of pages that are not in the tree (deleted pages and other revisions in the changes
+  list, the comparison and the merge: `markdownTitle` in `services/real/gitHost.ts`) and the front matter the checks
+  service reads there (`readFrontMatter` in `services/real/checks.ts`). So one page
   somebody pushed can hold the workspace worker for as long as the parser takes, when the repository opens and
   after every change of that page, in the released desktop app as well. It needs write access to the repository;
   the work ends (or the page throws) and no data leaves. The fix that fits is to parse for the indexes in a worker
   of its own that is ended when one page takes longer than a time limit, with that page left out and named; a limit
   on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
-  we do not control (the lesson of the glob matcher above).
+  we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
+  with the text, but a megabyte of `.gitedit/config.yml` with a mistake in every line takes it up to 10 s in the
+  workspace worker each time the file is read, and the same time limit would cover it.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
