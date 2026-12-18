@@ -11,6 +11,11 @@ export const TEST_REPO_PATH = 'acme/platform.git';
 export const EDIT_REPO_PATH = 'acme/handbook.git';
 /** Pages for the feature parity test (`parity.spec.ts`, F57): a guide renamed in its history, a page to search for. */
 export const PARITY_REPO_PATH = 'acme/guides.git';
+/**
+ * The same pages without the code (`local-folder.spec.ts`): the web app checks out every file of it, so its clone is
+ * what git makes in a folder of the computer, with no file left on the git host (marked skip-worktree in the index).
+ */
+export const PAGES_REPO_PATH = 'acme/pages.git';
 /** A private copy: git answers only with the fake GitHub's token (`https://valid.test:<port>/acme/private.git`). */
 export const PRIVATE_REPO_PATH = 'acme/private.git';
 /** The code the fake GitHub hands out (`signIn.spec.ts`). */
@@ -132,6 +137,12 @@ function makeRepository(root: string): void {
   const privateBare = join(root, PRIVATE_REPO_PATH);
   git(root, ['clone', '-q', '--bare', work, privateBare]);
   git(privateBare, ['config', 'uploadpack.allowFilter', 'true']);
+  // One more commit, for `acme/pages.git` only: the code moves out, so every file left is one the web app checks out.
+  git(work, ['rm', '-q', 'src/app.ts']);
+  git(work, ['commit', '-q', '-m', 'Move the code to its own repository'], '2026-12-04T09:00:00Z');
+  const pages = join(root, PAGES_REPO_PATH);
+  git(root, ['clone', '-q', '--bare', work, pages]);
+  git(pages, ['config', 'uploadpack.allowFilter', 'true']);
   rmSync(work, { recursive: true, force: true });
   const edit = join(root, EDIT_REPO_PATH);
   git(root, ['clone', '-q', '--bare', bare, edit]);
