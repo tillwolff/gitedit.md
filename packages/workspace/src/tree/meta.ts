@@ -34,7 +34,8 @@ export const META_HEAD_BYTES = 64 * 1024;
  * The most characters (UTF-16 units) of a heading's source text that become a title in the tree (R3-14). The text
  * goes to the Markdown parser to lose its inline markup, and the parser's time for one run of inline text grows with
  * the square of its length for some texts (32,000 characters of `*_`: 8 s; under 10 ms at this length). Nobody reads
- * a longer title in a tree: a heading that is longer shows its first characters and `…`.
+ * a longer title in a tree: a heading with more text shows its first characters and `…`. The addresses of links and
+ * images and HTML tags do not count: they are what makes a real heading long, and no title shows them.
  */
 export const MAX_TITLE_SOURCE = 256;
 
@@ -447,25 +448,166 @@ interface ParseBudget {
 let mdTitleState: 'unknown' | 'ok' | 'missing' = 'unknown';
 const SENTINEL = '\u0000';
 
-/** The first `MAX_TITLE_SOURCE` characters of a heading's source text; a surrogate pair is not cut in two. */
-function cutTitleSource(src: string): string {
-  if (src.length <= MAX_TITLE_SOURCE) return src;
-  const last = src.charCodeAt(MAX_TITLE_SOURCE - 1);
-  const next = src.charCodeAt(MAX_TITLE_SOURCE);
-  const splitsPair = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
-  return src.slice(0, splitsPair ? MAX_TITLE_SOURCE - 1 : MAX_TITLE_SOURCE);
+/** The most `(` inside one another in the address of a link: more are no link for the Markdown parser either. */
+const MAX_ADDRESS_DEPTH = 32;
+
+/** Where the code span that opens with the backticks at `open` ends (behind its closing backticks), or -1 without them. */
+function codeSpanEnd(src: string, open: number): number {
+  let length = 1;
+  while (src.charCodeAt(open + length) === 96) length++;
+  // A run of another length does not close the span. Each length is looked for in vain at most once in a heading:
+  // after that, no run of it is left.
+  for (let j = src.indexOf('`', open + length); j >= 0;) {
+    let end = j + 1;
+    while (src.charCodeAt(end) === 96) end++;
+    if (end - j === length) return end;
+    j = src.indexOf('`', end);
+  }
+  return -1;
+}
+
+/** Where the address of a link ends whose `(` is at `open` (behind its `)`), or -1 when it has no end in `src`. */
+function addressEnd(src: string, open: number): number {
+  let depth = 0;
+  for (let j = open; j < src.length; j++) {
+    const c = src.charCodeAt(j);
+    if (c === 92) j++;
+    else if (c === 40) {
+      if (++depth > MAX_ADDRESS_DEPTH) return -1;
+    } else if (c === 41 && --depth === 0) return j + 1;
+  }
+  return -1;
 }
 
 /**
- * A heading's source text as a title: its first {@link MAX_TITLE_SOURCE} characters without inline Markdown (via
- * `@gitedit/markdown` when implemented), with `…` after them when the text was longer. A cut can end inside markup
- * (`**bold` without its end), which then shows as written. `''` when those characters hold no text. `budget` counts
- * the calls of the parser for one page: with none left, the expressions of this file strip the markup.
+ * Where the HTML tag (or `<https://…>`) that opens at `open` ends (behind its `>`), or -1 when `src` has no `>`
+ * behind `open`. A `>` inside a quoted attribute value does not end the tag.
+ */
+function tagEnd(src: string, open: number): number {
+  for (let j = open + 1; j < src.length; j++) {
+    const c = src.charCodeAt(j);
+    if (c === 62) return j + 1;
+    if (c === 34 || c === 39) {
+      const close = src.indexOf(src[j]!, j + 1);
+      // A quote without its end: the tag ends at its first `>`.
+      if (close < 0) break;
+      j = close;
+    }
+  }
+  const first = src.indexOf('>', open + 1);
+  return first < 0 ? -1 : first + 1;
+}
+
+/** `<https://example.org>` and `<name@example.org>`: shown as their text, unlike an HTML tag. */
+const AUTOLINK = /^<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>$/;
+
+/** What stands for the address of a link or image in a shortened heading: `[text](#)`. */
+const SHORT_ADDRESS = '](#)';
+
+/**
+ * How far past {@link MAX_TITLE_SOURCE} a shortened heading may go with the ends of links (two of them: a linked
+ * image at the cut is closed, `[![alt](#)](#)`, and shows no brackets).
+ */
+const ADDRESS_ROOM = 2 * SHORT_ADDRESS.length;
+
+/**
+ * The start of a heading's source text of more than {@link MAX_TITLE_SOURCE} characters, for the Markdown parser:
+ * up to that many characters that can be text of the title. What makes a real heading long is mostly what a title
+ * never shows (the addresses of badges, of a logo, of a link), so before the cut the address of a link or image
+ * becomes `#` and an HTML tag or comment is left out; a code span, `<https://…>` and a character after a backslash
+ * are kept as written. `cut` says whether something that was kept so far is left out behind the result.
+ *
+ * One pass over the text: each search for the end of an address, a tag or a code span either finds it and goes on
+ * behind it, or fails at most a few times in a heading (an address at 32 `(` inside one another, a tag and a comment
+ * once, a code span once per length). A surrogate pair and a backslash with its character are not cut in two, and
+ * the end of a link is added past the limit: the result is at most {@link ADDRESS_ROOM} characters longer.
+ */
+function shortenTitleSource(src: string): { head: string; cut: boolean } {
+  let head = '';
+  /** How many `[` are waiting for their `]`. */
+  let brackets = 0;
+  let noTagEnd = false;
+  let noCommentEnd = false;
+  let i = 0;
+  while (i < src.length) {
+    const c = src.charCodeAt(i);
+    // What this step keeps, where the next one starts, and whether a part of what is kept may stand without the rest.
+    let kept = src[i]!;
+    let next = i + 1;
+    let parts = false;
+    if (c === 92 && i + 1 < src.length) {
+      kept = src.slice(i, i + 2);
+      next = i + 2;
+    } else if (c === 96) {
+      const end = codeSpanEnd(src, i);
+      if (end >= 0) {
+        kept = src.slice(i, end);
+        next = end;
+        parts = true;
+      }
+    } else if (c === 91) {
+      brackets++;
+    } else if (c === 93 && brackets > 0) {
+      // The `]` of a `[` before it; behind any other one, `(…)` is text.
+      brackets--;
+      const end = src.charCodeAt(i + 1) === 40 ? addressEnd(src, i + 1) : -1;
+      if (end >= 0) {
+        kept = SHORT_ADDRESS;
+        next = end;
+      }
+    } else if (c === 60 && src.startsWith('<!--', i)) {
+      const end = noCommentEnd ? -1 : src.indexOf('-->', i + 4);
+      if (end < 0) noCommentEnd = true;
+      else {
+        kept = '';
+        next = end + 3;
+      }
+    } else if (c === 60 && !noTagEnd && /[A-Za-z/!?]/.test(src[i + 1] ?? '')) {
+      const end = tagEnd(src, i);
+      if (end < 0) noTagEnd = true;
+      else {
+        const tag = src.slice(i, end);
+        kept = AUTOLINK.test(tag) ? tag : '';
+        next = end;
+        parts = true;
+      }
+    }
+    i = next;
+    if (kept === '') continue;
+    const room = MAX_TITLE_SOURCE - head.length;
+    if (kept === SHORT_ADDRESS) {
+      if (room + ADDRESS_ROOM < kept.length) return { head, cut: true };
+      head += kept;
+    } else if (room <= 0) {
+      return { head: wholePairs(head), cut: true };
+    } else if (kept.length <= room || !parts) {
+      head += kept;
+    } else {
+      return { head: wholePairs(head + kept.slice(0, room)), cut: true };
+    }
+  }
+  return { head, cut: false };
+}
+
+/** `s` without the first half of a surrogate pair at its end. */
+function wholePairs(s: string): string {
+  const last = s.charCodeAt(s.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? s.slice(0, -1) : s;
+}
+
+/**
+ * A heading's source text as a title: without inline Markdown (via `@gitedit/markdown` when implemented). The
+ * parser reads at most {@link MAX_TITLE_SOURCE} characters of a heading: a longer one is shortened first
+ * ({@link shortenTitleSource}: addresses of links and images and HTML tags do not count), and its title ends in `…`
+ * when text was left out. A cut can end inside markup (`**bold` without its end), which then shows as written. `''`
+ * when those characters hold no text. `budget` counts the calls of the parser for one page: with none left, the
+ * expressions of this file strip the markup.
  */
 export function stripInline(src: string, budget: ParseBudget = { left: 1 }): string {
-  const head = cutTitleSource(src);
+  if (src.length <= MAX_TITLE_SOURCE) return stripInlineOf(src, budget);
+  const { head, cut } = shortenTitleSource(src);
   const title = stripInlineOf(head, budget);
-  return head.length < src.length && title !== '' ? `${title}…` : title;
+  return cut && title !== '' ? `${title}…` : title;
 }
 
 function stripInlineOf(src: string, budget: ParseBudget): string {

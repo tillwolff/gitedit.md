@@ -92,6 +92,28 @@ describe('a long heading at the start of a page (R3-14)', () => {
     }
   });
 
+  // A heading of more than 256 characters is shortened before the cut (addresses and tags do not count), which
+  // looks for the end of every address, tag and code span. Each search that fails could run to the end of the line:
+  // these are the shapes with the most of them, four times the size of what the tree reads of a page. Measured: 110 ms
+  // for the backticks, 25 ms or less for the others.
+  it.each([
+    ['[ and ]( without any )', (n: number) => `${'['.repeat(n / 3)}${']('.repeat(n / 3)}`],
+    ['31 [ and ](, then text without a )', (n: number) => `${'['.repeat(31)}${']('.repeat(31)}${'a'.repeat(n)}`],
+    ['[](( that a ) at the end closes', (n: number) => `${'[]('.repeat(n / 3)})`],
+    [
+      'runs of backticks, each of another length',
+      (n: number) => Array.from({ length: Math.floor(Math.sqrt(2 * n)) }, (_, i) => `${'`'.repeat(i + 1)}a`).join(''),
+    ],
+    ['tags that open a quote', (n: number) => `<a ' <b " `.repeat(n / 10)],
+    ['tags without their >', (n: number) => '<a '.repeat(n / 3)],
+    ['comments without their end', (n: number) => '<!-- '.repeat(n / 5)],
+    ['tags alone', (n: number) => '<a>'.repeat(n / 3)],
+  ])('shortens a heading of %s in time that grows with it', (_name, make) => {
+    const heading = make(256_000);
+    expect(heading.length).toBeGreaterThan(200_000);
+    expect(metaWithin(1000, `# ${heading}\n\n# Next\n`).titleSource).toBe('h1');
+  });
+
   it('shows the text of the parser for the start of two of them', () => {
     expect(extractPageMeta(`# ${']'.repeat(4000)}\n`, P).title).toBe(`${']'.repeat(256)}…`);
     expect(extractPageMeta(`# ${'<!--'.repeat(1000)}\n`, P).title).toBe(`${'<!--'.repeat(64)}…`);

@@ -89,7 +89,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(m(`# ${a(64_000)}\n`)).toMatchObject({ title: `${a(256)}…`, titleSource: 'h1' });
     // A cut inside markup leaves the markup as written.
     expect(findH1(`# **${a(253)}**\n`)).toBe(`*${a(253)}…`);
-    expect(findH1(`# [${a(250)}](target.md)\n`)).toBe(`[${a(250)}](tar…`);
+    expect(findH1(`# [${a(256)}](target.md)\n`)).toBe(`[${a(255)}…`);
     // A surrogate pair is not cut in two: 😀 at 255 and 256 goes whole, at 254 and 255 it stays whole.
     expect(findH1(`# ${a(255)}😀b\n`)).toBe(`${a(255)}…`);
     expect(findH1(`# ${a(254)}😀b\n`)).toBe(`${a(254)}😀…`);
@@ -99,10 +99,62 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1(`# ${a(256)} ##\n`)).toBe(a(256));
     // A setext heading: its lines joined by a space, then cut.
     expect(findH1(`${'abcdefghi\n'.repeat(40)}===\n`)).toBe(`${'abcdefghi '.repeat(25)}abcdef…`);
-    // 256 characters without any text are no title: the next heading is.
-    expect(findH1(`# ${'<br>'.repeat(64)}Visible\n\n# Next\n`)).toBe('Next');
+    // A long heading without any text is no title: the next heading is.
+    expect(findH1(`# ${'<br>'.repeat(100)}\n\n# Next\n`)).toBe('Next');
+    expect(findH1(`# ${'![](logo.png)'.repeat(60)}\n\n# Next\n`)).toBe('Next');
     // The front matter title is not cut.
     expect(m(`---\ntitle: ${a(300)}\n---\n`).title).toBe(a(300));
+  });
+
+  it('does not count what a title never shows: a long heading with badges, a logo or a long link keeps its title (R3-14)', () => {
+    // The first headings of ordinary READMEs (review of pull request 160): what makes them long are addresses. Each
+    // was shown as Markdown source cut at 256 characters.
+    const badges =
+      'MyProject [![Build Status](https://github.com/org/repo/actions/workflows/ci.yml/badge.svg)](https://github.com/org/repo/actions/workflows/ci.yml) ' +
+      '[![npm version](https://img.shields.io/npm/v/my-project.svg?style=flat-square)](https://www.npmjs.com/package/my-project) ' +
+      '[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)';
+    const logo =
+      '<img src="https://raw.githubusercontent.com/some-organisation/some-repository/refs/heads/main/docs/assets/images/logo-horizontal-dark-background-transparent.svg?sanitize=true&cache=20260101" ' +
+      'alt="MyProject logo" width="320" height="80" align="left"> MyProject handbook';
+    const linkedLogo =
+      '[![MyProject](https://raw.githubusercontent.com/some-organisation/some-repository/refs/heads/main/docs/assets/images/logo-horizontal-dark-background-transparent.svg?sanitize=true)]' +
+      '(https://www.example.org/products/my-project/documentation/getting-started/index.html?utm_source=github) handbook';
+    const longLink = `Release notes for [version 2.0](https://example.org/${'releases/'.repeat(30)}v2) of the product`;
+    for (const heading of [badges, logo, linkedLogo, longLink]) expect(heading.length).toBeGreaterThan(MAX_TITLE_SOURCE);
+    expect(findH1(`# ${badges}\n`)).toBe('MyProject');
+    expect(findH1(`# ${logo}\n`)).toBe('MyProject handbook');
+    expect(findH1(`# ${linkedLogo}\n`)).toBe('handbook');
+    expect(findH1(`# ${longLink}\n`)).toBe('Release notes for version 2.0 of the product');
+    expect(m(`${longLink}\n===\n`)).toMatchObject({ title: 'Release notes for version 2.0 of the product', titleSource: 'h1' });
+    expect(findH1(`# ${'<a>'.repeat(100)}Text\n`)).toBe('Text');
+    // The same title as for the heading with short addresses, which goes to the parser whole.
+    const short = (heading: string) => heading.replace(/\]\([^)]*\)/g, '](#)');
+    for (const heading of [badges, linkedLogo, longLink])
+      expect([short(heading).length < MAX_TITLE_SOURCE, findH1(`# ${heading}\n`)]).toEqual([true, findH1(`# ${short(heading)}\n`)]);
+
+    const a = (n: number) => 'a'.repeat(n);
+    const address = `https://example.org/${'x'.repeat(300)}`;
+    // An address with ( ) inside, with a title, and one in < >.
+    expect(findH1(`# [Wiki](${address}_(disambiguation) "A (long) title") ${a(10)}\n`)).toBe(`Wiki ${a(10)}`);
+    expect(findH1(`# [Docs](<${address} with spaces>) ${a(10)}\n`)).toBe(`Docs ${a(10)}`);
+    // What is shown as it is written is kept: a code span, an address in < >, a character after a backslash.
+    expect(findH1(`# Use \`<b>\` and \`\`[a](b)\`\` ${a(260)}\n`)).toBe(`Use <b> and [a](b) ${a(231)}…`);
+    expect(findH1(`# Use \`[a](${address})\` ${a(10)}\n`)).toBe(`${`Use \`[a](${address}`.slice(0, 256)}…`);
+    expect(findH1(`# See <https://example.org/docs> \\<b> \\[a](x) ${a(260)}\n`)).toBe(`See https://example.org/docs <b> [a](x) ${a(212)}…`);
+    expect(findH1(`# Mail <docs@example.org> ${'<br>'.repeat(80)}\n`)).toBe('Mail docs@example.org');
+    // A comment, and a tag with > inside a quoted value.
+    expect(findH1(`# A <!-- ${a(300)} > --> B <img alt="1 > 0" src="${address}"> C\n`)).toBe('A B C');
+    // The cut and … come after 256 characters that are kept, however long the addresses and tags between them are:
+    // a link counts as its text and `[](#)`, so 32 of these 80 links are shown.
+    const words = Array.from({ length: 80 }, (_, i) => `[w${i % 10}](${address})<br>`).join(' ');
+    expect(findH1(`# ${words}\n`)).toBe(`${Array.from({ length: 32 }, (_, i) => `w${i % 10}`).join(' ')}…`);
+    // The end of a link at the cut is added: no bracket is left open for it.
+    expect(findH1(`# [${a(255)}](${address})\n`)).toBe(a(255));
+    expect(findH1(`# ${a(248)} [![${a(4)}](${address})](${address})\n`)).toBe(a(248));
+    expect(findH1(`# [${a(255)}](${address}) and more\n`)).toBe(`${a(255)}…`);
+    // What has no end is text: an address without its ), a tag without its >, backticks without their pair.
+    expect(findH1(`# ${a(250)} [b](c <d \`e\n`)).toBe(`${a(250)} [b](c…`);
+    expect(findH1(`# ${a(100)} [b](c <d \`e ${a(160)}\n`)).toBe(`${a(100)} [b](c <d \`e ${a(143)}…`);
   });
 
   it('asks the Markdown parser about the first 32 headings of markup alone, then strips markup itself (R3-14)', () => {
