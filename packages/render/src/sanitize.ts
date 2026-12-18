@@ -4,7 +4,10 @@ import type { Nodes as HastNodes, Root as HastRoot } from 'hast';
 /**
  * The GitHub-like sanitize schema (FR-MD-09, IMPLEMENTATION 3.5 "Sanitizing"): `hast-util-sanitize`'s default
  * (itself modelled on GitHub) plus `picture`/`source`, `img[width,height,align]`, `[align]`, `details`/`summary`,
- * `kbd`, `sub`, `sup`, `br`; minus `style`. `id`s and `name`s get the `user-content-` prefix exactly once (the
+ * `kbd`, `sub`, `sup`, `br`; minus `style`, and minus `action` and `usemap`, which the default list lets through on
+ * every element without a check of their URL: they only do something on `<form>` and with `<map>`, which are not
+ * allowed, so nothing is lost and no `action="javascript:…"` stays in the HTML (review round 3). `id`s and `name`s
+ * get the `user-content-` prefix exactly once (the
  * pipeline converts mdast with an empty clobber prefix, so only this pass adds it). Tag-filtered tags (`<script>`,
  * `<iframe>`, `<style>`, ...) are shown as escaped text, as GitHub does (the GFM tagfilter runs before sanitize).
  * DOMPurify 3 is a second pass over raw HTML blocks and Mermaid SVG (`render/dom`).
@@ -12,12 +15,15 @@ import type { Nodes as HastNodes, Root as HastRoot } from 'hast';
  * Everything the pipeline adds after this pass (heading anchors, alerts, code chrome, KaTeX, Shiki, link and offset
  * attributes) is produced by our own trusted transforms, never from document content.
  */
+/** Left out of the default list of attributes every element may have (hast property names). */
+const NEVER: ReadonlySet<string> = new Set(['style', 'action', 'useMap']);
+
 export const GITHUB_SANITIZE_SCHEMA: Schema = {
   ...defaultSchema,
   tagNames: [...new Set([...(defaultSchema.tagNames ?? []), 'picture', 'source', 'details', 'summary', 'kbd', 'sub', 'sup', 'br'])],
   attributes: {
     ...defaultSchema.attributes,
-    '*': [...(defaultSchema.attributes?.['*'] ?? []).filter((a) => a !== 'style'), 'align'],
+    '*': [...(defaultSchema.attributes?.['*'] ?? []).filter((a) => !NEVER.has(typeof a === 'string' ? a : a[0])), 'align'],
     img: [...(defaultSchema.attributes?.['img'] ?? []), 'width', 'height', 'align', 'loading'],
     source: ['srcSet', 'media', 'type', 'width', 'height'],
     picture: [],
