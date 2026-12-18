@@ -131,6 +131,112 @@ function frontMatterBlock(text: string): { valueStart: number; valueEnd: number;
   return null;
 }
 
+// --- one line, without regular expressions that take the square of its length (R3-14) ---------------------------
+//
+// The tree reads the start of every page of a repository, which is text somebody else may have written. Five
+// expressions here took the square of a line's length (a heading of `a`, 64,000 spaces and `b`: 3.4 s), two of them
+// the cube for a line that ends in a line separator (U+2028): a lazy `(.*?)` before `[ \t]*$` tries the rest of the
+// line at every length, an expression without `^` starts again inside every run of spaces, and `(.*)$` after a
+// repeat gives the repeat back character by character when `.` stops at a character it does not match. The
+// functions below read the same lines in one pass and give what the expressions gave for every input
+// (`test/tree-meta-lines.test.ts` holds each against its expression).
+//
+// The expressions that are left in this file are tried at one start only (they begin with `^`) or look for a fixed
+// number of characters, and none has two neighbouring repeats over the same characters: each takes time that grows
+// with the line. The exception is `stripInlineLocal`: its expressions take the square of a heading's length.
+
+const isBlank = (ch: string | undefined): boolean => ch === ' ' || ch === '\t';
+
+/** The characters that `.` of a regular expression does not match (a line of a page holds no `\n`). */
+const LINE_BREAK_CHARS = ['\n', '\r', '\u2028', '\u2029'] as const;
+const LINE_BREAK_CHAR = /[\n\r\u2028\u2029]/;
+
+/** `s` from `from` on, without the spaces and tabs at both ends. */
+function trimBlank(s: string, from: number): string {
+  let start = from;
+  let end = s.length;
+  while (start < end && isBlank(s[start])) start++;
+  while (end > start && isBlank(s[end - 1])) end--;
+  return s.slice(start, end);
+}
+
+/**
+ * The key and the value of a flat front matter line, or `null`: what
+ * `/^([A-Za-z0-9_][\w.-]*)[ \t]*:(?:[ \t]+(.*?))?[ \t]*$/` matched, with `''` for a value that is not there.
+ */
+export function matchFlatLine(line: string): { readonly key: string; readonly value: string } | null {
+  const key = /^[A-Za-z0-9_][\w.-]*/.exec(line)?.[0];
+  if (key === undefined) return null;
+  let i = key.length;
+  while (isBlank(line[i])) i++;
+  if (line[i] !== ':') return null;
+  i++;
+  if (i === line.length) return { key, value: '' };
+  if (!isBlank(line[i])) return null;
+  const value = trimBlank(line, i);
+  return LINE_BREAK_CHAR.test(value) ? null : { key, value };
+}
+
+/**
+ * A plain value without its comment (spaces or tabs, `#`, and the rest): what `v.replace(/[ \t]+#.*$/, '')` gave.
+ * The comment starts at the first run of spaces before a `#` that no line separator follows (`.*$` ends there).
+ */
+export function stripFlatComment(v: string): string {
+  let from = 0;
+  for (const ch of LINE_BREAK_CHARS) from = Math.max(from, v.lastIndexOf(ch) + 1);
+  let run = -1;
+  for (let i = from; i < v.length; i++) {
+    const ch = v[i];
+    if (isBlank(ch)) {
+      if (run < 0) run = i;
+    } else if (ch === '#' && run >= 0) return v.slice(0, run);
+    else run = -1;
+  }
+  return v;
+}
+
+/**
+ * An ATX heading line (`t` has no white space at its start): its level and its text without the spaces and tabs
+ * around it, or `null`. What `/^(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/` matched, with `''` for a text that is not there.
+ */
+export function matchAtxHeading(t: string): { readonly level: number; readonly content: string } | null {
+  let level = 0;
+  while (level < t.length && t[level] === '#') level++;
+  if (level === 0 || level > 6) return null;
+  if (level === t.length) return { level, content: '' };
+  if (!isBlank(t[level])) return null;
+  const content = trimBlank(t, level);
+  return LINE_BREAK_CHAR.test(content) ? null : { level, content };
+}
+
+/**
+ * A heading's text without its closing sequence (`# Title ##`): what `content.replace(/(?:^|[ \t]+)#+$/, '')` gave.
+ * The `#` at the end go, with the spaces and tabs before them, when such a space or the start of the text is before
+ * them.
+ */
+export function stripClosingHashes(content: string): string {
+  let hashes = content.length;
+  while (hashes > 0 && content[hashes - 1] === '#') hashes--;
+  if (hashes === content.length) return content;
+  let end = hashes;
+  while (end > 0 && isBlank(content[end - 1])) end--;
+  return end === hashes && hashes > 0 ? content : content.slice(0, end);
+}
+
+/**
+ * The line that opens a code fence (`t` has no white space at its start): the fence's character, its length and
+ * the text after it, or `null`. What `/^(`{3,}|~{3,})(.*)$/` matched.
+ */
+export function matchFenceOpen(t: string): { readonly ch: string; readonly len: number; readonly info: string } | null {
+  const ch = t[0];
+  if (ch !== '`' && ch !== '~') return null;
+  let len = 1;
+  while (len < t.length && t[len] === ch) len++;
+  if (len < 3) return null;
+  const info = t.slice(len);
+  return LINE_BREAK_CHAR.test(info) ? null : { ch, len, info };
+}
+
 /** Flat `key: scalar` lines. `complex` when a wanted key needs a YAML parser (block scalar, nested value, anchor). */
 function scanFlat(raw: string, wanted: readonly string[]): { values: Record<string, FmValue>; complex: boolean } {
   const values: Record<string, FmValue> = {};
@@ -138,11 +244,11 @@ function scanFlat(raw: string, wanted: readonly string[]): { values: Record<stri
   const lines = raw.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    const m = /^([A-Za-z0-9_][\w.-]*)[ \t]*:(?:[ \t]+(.*?))?[ \t]*$/.exec(line);
+    const m = matchFlatLine(line);
     if (!m) continue;
-    const key = m[1]!;
+    const key = m.key;
     if (!wanted.includes(key)) continue;
-    const v = m[2] ?? '';
+    const v = m.value;
     if (v === '' || v.startsWith('#')) {
       const next = lines[i + 1];
       if (next !== undefined && /^[ \t]+\S|^-[ \t]/.test(next)) complex = true;
@@ -194,7 +300,7 @@ function parseFlatScalar(v: string): FmValue | typeof COMPLEX {
     if (/["'[\]{}]/.test(inner)) return COMPLEX;
     return inner.split(',').map((s) => s.trim());
   }
-  const plain = v.replace(/[ \t]+#.*$/, '').trim();
+  const plain = stripFlatComment(v).trim();
   if (/^(true|True|TRUE)$/.test(plain)) return true;
   if (/^(false|False|FALSE)$/.test(plain)) return false;
   if (/^(null|Null|NULL|~)$/.test(plain)) return null;
@@ -254,9 +360,9 @@ export function findH1(text: string, from = 0): string | null {
       if (paragraph.length) paragraph.push(t); // lazy continuation
       continue;
     }
-    const f = /^(`{3,}|~{3,})(.*)$/.exec(t);
-    if (f && !(f[1]![0] === '`' && f[2]!.includes('`'))) {
-      fence = { ch: f[1]![0]!, len: f[1]!.length };
+    const f = matchFenceOpen(t);
+    if (f && !(f.ch === '`' && f.info.includes('`'))) {
+      fence = { ch: f.ch, len: f.len };
       paragraph = [];
       continue;
     }
@@ -266,10 +372,10 @@ export function findH1(text: string, from = 0): string | null {
       continue;
     }
     if (t[0] === '#') {
-      const m = /^(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/.exec(t);
+      const m = matchAtxHeading(t);
       if (m) {
-        if (m[1]!.length === 1) {
-          const content = (m[2] ?? '').replace(/(?:^|[ \t]+)#+$/, '').trim();
+        if (m.level === 1) {
+          const content = stripClosingHashes(m.content).trim();
           const title = stripInline(content);
           if (title !== '') return title;
         }

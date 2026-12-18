@@ -1,6 +1,7 @@
 import type { Root } from 'mdast';
 import { parse as parseYaml } from 'yaml';
 import { locateFrontMatter } from './fence';
+import { closesFence, trimEndBlank } from './linescan';
 import { parseTree } from './parse';
 import { headingText } from './text';
 import type { ParsedDocument, Range } from './types';
@@ -43,6 +44,11 @@ const NO_FRONT_MATTER: FrontMatterScan = Object.freeze({
   needsFullParse: false,
 });
 
+// Every regular expression of this file is tried at one start only (it begins with `^`) or matches a fixed number
+// of characters, and none has two neighbouring repeats that take the same characters, so each takes time that grows
+// with the line, not with its square (R3-14). The trims at the end of a text are loops (`./linescan`).
+// Here: a word, then groups of spaces and a word. A word never takes a space and a group needs both, so a line
+// splits in one way only; without the colon the groups are given back one by one.
 const KEY_RE = /^([A-Za-z_$][\w$.-]*(?: +[\w$.-]+)*)[ \t]*:(?:[ \t]+|$)/;
 
 /**
@@ -83,7 +89,7 @@ export function scanFrontMatter(text: string): FrontMatterScan {
 const UNSUPPORTED = Symbol('unsupported');
 
 function scanValue(rest: string): FrontMatterScalar | readonly string[] | typeof UNSUPPORTED {
-  const s = rest.replace(/[ \t]+$/, '');
+  const s = trimEndBlank(rest); // a loop: `/[ \t]+$/` takes the square of a run of spaces inside the value
   if (s === '' || s.startsWith('#')) return null; // `key:` (a following indented line would have triggered full parse)
   const c = s[0]!;
   if (c === '"' || c === "'") {
@@ -107,7 +113,7 @@ function afterScalarOk(rest: string): boolean {
 function plainScalar(s: string): FrontMatterScalar | typeof UNSUPPORTED {
   // A comment starts at ` #`.
   const hash = s.search(/[ \t]#/);
-  const value = (hash < 0 ? s : s.slice(0, hash)).replace(/[ \t]+$/, '');
+  const value = trimEndBlank(hash < 0 ? s : s.slice(0, hash)); // a loop, see `trimEndBlank`
   if (value === '') return null;
   // `a: b` inside a plain value is a nested mapping (an error in YAML); `key: x:` too.
   if (/:[ \t]/.test(value) || value.endsWith(':')) return UNSUPPORTED;
@@ -214,7 +220,7 @@ function scanFlowSeq(s: string): readonly string[] | typeof UNSUPPORTED {
       i = q.end;
     } else {
       const m = /^[^,[\]{}#\n]*/.exec(s.slice(i))!;
-      const plain = m[0].replace(/[ \t]+$/, '');
+      const plain = trimEndBlank(m[0]); // a loop, see `trimEndBlank`
       if (plain === '' || '&*!|>%@`?:-'.includes(plain[0]!) || /:[ \t]|:$/.test(plain)) {
         if (!(plain[0] === '-' && plain.length > 1 && plain[1] !== ' ')) return UNSUPPORTED;
       }
@@ -326,8 +332,8 @@ function scanFirstH1(text: string, from: number): string | null {
     const end = nl < 0 ? text.length : nl;
     const line = text.slice(pos, end);
     if (fence) {
-      const close = new RegExp(`^ {0,3}${fence.char === '`' ? '`' : '~'}{${fence.size},}[ \\t]*$`);
-      if (close.test(line)) fence = null;
+      // A loop: an expression with the fence's length in it was built for every line inside the fence.
+      if (closesFence(line, fence.char, fence.size)) fence = null;
       else if (ATX_H1.test(line) || SETEXT_H1.test(line)) skippedInFence = true;
     } else {
       const f = FENCE_OPEN.exec(line);

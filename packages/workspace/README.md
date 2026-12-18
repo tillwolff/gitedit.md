@@ -62,6 +62,17 @@ could not be checked or rewritten.
 The diagnostics of `config.yml` (`ResolvedConfig.diagnostics`) reach the app's `WorkspaceService` config, but no
 screen shows them yet: a config that is not used, or a list that was cut, changes the page tree without a message.
 
+**The start of every page is somebody else's text too** (R3-14). The tree reads the first 64 KB of every page of a
+repository when it opens (`META_HEAD_BYTES`, `extractPageMeta` in `src/tree/meta.ts`), so what one page can cost
+there is bounded:
+
+- **Lines.** No line is read by a regular expression that takes the square of its length. A heading or a front
+  matter value with 64,000 spaces between two letters took 1.6 to 3.4 s (a lazy `(.*?)` before `[ \t]*$`, expressions
+  without `^` that start again inside every run of spaces, `(.*)$` after a repeat on a line that ends in U+2028); the
+  key and value of a flat line, a value's comment, an ATX heading, its closing `#` and the start of a code fence are
+  read by loops now (`matchFlatLine`, `stripFlatComment`, `matchAtxHeading`, `stripClosingHashes`, `matchFenceOpen`),
+  which give what the expressions gave for every line (`test/tree-meta-lines.test.ts`, `test/tree-meta-time.test.ts`).
+
 ## Layering
 
 Depends on `@gitedit/platform`, `@gitedit/text`, `@gitedit/markdown`, `@gitedit/git` (types and `GitPort` only),
@@ -85,6 +96,7 @@ PageMenu.md, QuickOpen.md.
 - [x] `config.yml` bounded: a megabyte, 1,000 entries per list, globs by `@gitedit/platform`'s matcher with a shared
       budget of pattern characters, YAML read in linear time (review round 3)
 - [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
+- [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

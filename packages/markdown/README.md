@@ -59,6 +59,19 @@ copied the whole event list on every container close and lazy line (patched: `pa
 `pnpm-workspace.yaml`; drop the patch once a release fixes it), and `mdast-util-from-markdown` before 2.1 spliced
 every list item into the document's events (hence `^2.1.0`).
 
+### What the start of a page can cost (R3-14)
+
+`scanFrontMatter`, `readFrontMatter` and `extractTitle` read the start of every page of a repository (the page tree,
+quick open, the folder listings), and a page is text somebody else may have written:
+
+- **Lines.** The front matter scanner trims a value with a loop (`trimEndBlank` in `src/linescan.ts`), not with
+  `/[ \t]+$/`: from every space of a run that does not reach the end of the value, that expression walked to the end
+  of the run, so one value of 64,000 spaces between two letters took 0.8 to 3.4 s, plain, quoted or in `[ ]`. The
+  title scanner tests the end of a code fence with a loop as well (`closesFence`) instead of building an expression
+  with the fence's length for every line inside it. The expressions left in `src/frontmatter.ts` and `src/fence.ts`
+  start with `^` or have a fixed length, and none has two neighbouring repeats over the same characters
+  (`test/linescan.test.ts` holds the loops against the old expressions, `test/frontmatter-time.test.ts` the times).
+
 ## Layering
 
 Depends on `@gitedit/platform`, `@gitedit/text`, micromark/mdast packages, `github-slugger`,
@@ -80,6 +93,7 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 - [x] `buildSourceMap` / `extractHeadings` (links, images, definitions, autolinks, HTML attributes, headings, footnotes)
 - [x] `detectRawSyntax` for MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX; profiles (Q-10)
 - [x] `scanFrontMatter`, `readFrontMatter`, `parseFrontMatter`, `editFrontMatter`, `extractTitle`
+- [x] The front matter and title scanners read a line in time that grows with its length (R3-14)
 - [x] `reparse` (incremental, block granularity) with a property test against full `parse()`
 - [x] `reparseRegions` (separate windows for changes far apart, e.g. a moved section; NFR-04) with a property test
       against full `parse()` and counted parse work (`test/regions.test.ts`)
@@ -93,5 +107,6 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 `pnpm vitest run --project markdown`: math rule table, totality over all 652 CommonMark spec examples (plus a
 math-injected variant and fuzzing) with position sanity checks, source-map exactness (angle brackets, `%20`, titles,
 nested brackets, HTML attributes, CRLF through the codec), front matter scanner vs `yaml.parse` (property),
-byte-exact CST edits (property), titles (fast path vs full parse, property), raw detectors, incremental reparse (one window and
+byte-exact CST edits (property), titles (fast path vs full parse, property), what the start of a page can cost
+(`test/linescan.test.ts`, `test/frontmatter-time.test.ts`), raw detectors, incremental reparse (one window and
 separate windows) vs full parse (property) and a performance report (`test/perf-bench.test.ts`).
