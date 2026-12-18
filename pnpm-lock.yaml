@@ -465,9 +465,6 @@ importers:
       harper.js:
         specifier: 3.2.0
         version: 3.2.0
-      picomatch:
-        specifier: ^4.0.7
-        version: 4.0.7
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
@@ -475,6 +472,9 @@ importers:
       '@types/picomatch':
         specifier: ^4.0.3
         version: 4.0.3
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
 
   packages/diff:
     dependencies:
