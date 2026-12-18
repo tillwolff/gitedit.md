@@ -81,6 +81,22 @@ describe('repositories', () => {
     expect(withToken.originUrl).toBe('https://github.com/acme/docs.git');
     expect(withToken.displayName).toBe('acme/docs');
 
+    // Nor does it get into the folder's name, which is made from the address: with one path part the host stands for
+    // the owner, and the user info stood before it (P6 of the review of the follow-up commits). A `\` in the user name
+    // is part of it (P1).
+    for (const [address, originUrl, displayName] of [
+      ['https://maria:SECRET-one@git.example.com/handbook.git', 'https://git.example.com/handbook.git', 'git.example.com/handbook'],
+      ['https://SECRET-user@git.example.com/handbook.git', 'https://git.example.com/handbook.git', 'git.example.com/handbook'],
+      ['ssh://maria:SECRET-ssh@git.example.com/handbook.git', 'ssh://maria@git.example.com/handbook.git', 'git.example.com/handbook'],
+      ['https://CORP\\maria:SECRET-domain@tfs.example/handbook.git', 'https://tfs.example/handbook.git', 'tfs.example/handbook'],
+      ['https://maria:SECRET-two@git.example.com/acme/handbook.git', 'https://git.example.com/acme/handbook.git', 'acme/handbook'],
+    ] as const) {
+      git(tokenRepo, ['remote', 'set-url', 'origin', address]);
+      const info = await ui.remote.inspectFolder(tokenRepo);
+      expect({ address, originUrl: info.originUrl, displayName: info.displayName }).toEqual({ address, originUrl, displayName });
+      expect(JSON.stringify(info)).not.toContain('SECRET');
+    }
+
     expect(await ui.remote.inspectFolder(join(root, 'nope'))).toMatchObject({ exists: false, repository: null });
     expect(await ui.remote.inspectFolder(join(root, 'ud'))).toMatchObject({ exists: true, isDirectory: true, repository: null, displayName: 'ud' });
   });

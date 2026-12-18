@@ -1096,11 +1096,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     } catch {
       hasRepoConfig = false;
     }
+    // Neither the address nor the name made from it leaves the host with a password or token in it (NFR-07).
+    const shownUrl = originUrl === null ? null : withoutUrlCredentials(originUrl);
     return {
       ...base,
       repository,
-      displayName: displayNameFor(originUrl, repository.root),
-      originUrl: originUrl === null ? null : withoutUrlCredentials(originUrl),
+      displayName: displayNameFor(shownUrl, repository.root),
+      originUrl: shownUrl,
       hasRepoConfig,
     };
   };
@@ -1632,12 +1634,19 @@ function requireWindow(conn: { readonly purpose: string }): void {
  * `owner/name` from the origin URL (GitHub, GitLab, any `host/owner/name` URL), else the folder name. A Windows root
  * (a drive letter or a `\\server` share) splits at `\` and `/` whatever system the host runs on; any other root only at
  * `/`, since `\` is a character of a folder name on Linux and macOS.
+ *
+ * The name is made of host and path only. With one path part the host stands for the owner
+ * (`https://git.example.com/handbook.git` is `git.example.com/handbook`), so whatever stands before the host's `@` is
+ * taken out first: a password or token must not get into a name that goes to the window, its title and the recent
+ * list (NFR-07; the address is read with `withoutUrlCredentials` here as well, whoever calls), and a user name says
+ * nothing about the repository (`ssh://maria@git.example.com/handbook.git`).
  */
 export function displayNameFor(originUrl: string | null, root: string): string {
   if (originUrl) {
-    const gh = parseGitHubRemote(originUrl);
+    const address = withoutUrlCredentials(originUrl).replace(/^([^/?#]*?:\/\/)[^/?#]*@/, '$1');
+    const gh = parseGitHubRemote(address);
     if (gh) return `${gh.owner}/${gh.name}`;
-    const m = /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(originUrl.replace(/\\/g, '/'));
+    const m = /[/:]([^/:]+)\/([^/]+?)(?:\.git)?\/?$/.exec(address.replace(/\\/g, '/'));
     if (m && !/^[a-zA-Z]$/.test(m[1]!)) return `${m[1]}/${m[2]}`;
   }
   const trimmed = root.replace(/[\\/]+$/, '');

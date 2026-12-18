@@ -170,6 +170,16 @@ describe('host helpers', () => {
     expect(displayNameFor('git@github.com:acme/platform.git', '/x/y')).toBe('acme/platform');
     expect(displayNameFor('https://gitlab.example.com/group/docs.git', '/x/y')).toBe('group/docs');
     expect(displayNameFor('C:/fx/remotes/acme/platform.git', '/x/y')).toBe('acme/platform');
+    // Host and path only: no user name, and never a password or token, whoever calls (NFR-07).
+    expect(displayNameFor('https://git.example.com/handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('ssh://maria@git.example.com/handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('ssh://git@github.com/acme/platform.git', '/x/y')).toBe('acme/platform');
+    expect(displayNameFor('maria@git.example.com:docs/handbook.git', '/x/y')).toBe('docs/handbook');
+    expect(displayNameFor('https://maria:SECRET@git.example.com/handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('https://SECRET@git.example.com/handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('ssh://maria:SECRET@git.example.com/handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('https:\\\\maria:SECRET@git.example.com\\handbook.git', '/x/y')).toBe('git.example.com/handbook');
+    expect(displayNameFor('https://git.example.com/a@b/handbook.git', '/x/y')).toBe('a@b/handbook');
     expect(displayNameFor(null, 'C:\\src\\handbook\\')).toBe('handbook');
     expect(displayNameFor(null, '\\\\server\\share\\handbook')).toBe('handbook');
     // On Linux and macOS a backslash belongs to the folder's name.
