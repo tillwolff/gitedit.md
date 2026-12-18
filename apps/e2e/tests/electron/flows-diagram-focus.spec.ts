@@ -32,6 +32,9 @@ async function openEditor(label: string): Promise<void> {
   await img.click();
   await expect(editor().locator('.ge-diagram__frame:not(.is-hidden) iframe')).toBeVisible({ timeout: 45_000 });
   await expect(labels(label)).toHaveCount(1, { timeout: 20_000 });
+  // The hidden render instance starts once the editor has booted (an effect after it shows): there before any click, so
+  // that clickCanvas waits for it (flows-diagram-disk.spec.ts does the same).
+  await expect(l.win.locator('iframe[title="Diagram renderer"]')).toBeAttached({ timeout: 20_000 });
 }
 
 test.beforeAll(async () => {

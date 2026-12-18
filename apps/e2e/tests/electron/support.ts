@@ -173,8 +173,8 @@ export const toasts = (win: Page) => win.locator('[role=status], [role=alert]').
 export const focusedFrame = (win: Page) => win.evaluate(() => document.activeElement?.getAttribute('title') ?? null);
 
 /**
- * Clicks the draw.io canvas (an empty spot near its top left corner, or the shape at `at`) and makes sure the editor has the keyboard: what a
- * keyboard shortcut on the canvas needs first. The test windows never have the OS focus, and such a click into the
+ * Clicks the draw.io canvas (an empty spot near its top left corner, or the shape at `at`) and makes sure the editor
+ * has the keyboard: what a keyboard shortcut on the canvas needs first. The test windows never have the OS focus, and such a click into the
  * editor's frame (its own process) leaves the app page's body focused in most runs: draw.io's `graph.container.focus()`
  * on mouse down does not take the keyboard back while the container already is its frame's focused element, so the
  * shortcuts that follow went nowhere. Then the frame gets the keyboard the way the app gives it when the editor opens
