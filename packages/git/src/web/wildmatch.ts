@@ -1,6 +1,6 @@
 /**
- * git's pattern matching for `.gitattributes` (`wildmatch.c`), in a time that only grows with the length of the pattern
- * times the length of the path (review round 3, R3-8).
+ * git's pattern matching for `.gitattributes` and `.gitignore` (`wildmatch.c`), in a time that only grows with the
+ * length of the pattern times the length of the path (review round 3, R3-8).
  *
  * The patterns of a repository's `.gitattributes` are somebody else's text. A regular expression made from one (what
  * picomatch does) can take minutes for a single file name where the pattern has several `*` in one name, and without
@@ -11,7 +11,15 @@
  *
  * Here a pattern becomes a list of steps (a byte, a set of bytes, or a run of bytes for `*`), and a path is matched by
  * walking it once while keeping the set of steps it may be at. No step is tried twice for the same byte, so a match
- * takes at most `steps × bytes` operations whatever the pattern is.
+ * takes at most `steps × bytes` operations whatever the pattern is, and a step can be reached only by the bytes read so
+ * far, so also at most about `bytes × bytes`.
+ *
+ * What a pattern costs to keep (the review of the round 3 fixes, P5): five bytes for each step, and 32 bytes for each
+ * different set (`[...]`, one bit for each byte value; equal sets of a pattern share one). A run of `**` parts
+ * (`**` and a slash, again and again) is one such part: it matches the same paths, and the steps no longer grow with
+ * the run. A match allocates nothing: the two lists of steps a path may be at are shared by every matcher (a pattern
+ * of more than {@link SHARED_STEPS} steps, which the readers of `.gitignore` and `.gitattributes` never compile, keeps a
+ * pair of its own).
  *
  * What git does and this follows (checked against `git check-attr` in `test/web-wildmatch.test.ts`):
  * - Bytes of the UTF-8 text, not characters: `?` is one byte, a set holds bytes.
@@ -24,9 +32,9 @@
  *   but not an escaped letter or a single letter in a set, so `\A` and `[A]` then match nothing; ranges also take the
  *   upper-case form of the byte.
  *
- * One difference to older git: there a pattern such as `a**` followed by `/b` read its `**` as folders, because git cut
- * the plain start `a` off the pattern first. This follows git's fix of late 2025 (`match_pathname(): give fnmatch one
- * char of prefix context`).
+ * One difference to older git is not here but one level up, where git compares the plain start of a pattern before it
+ * calls this (`path-pattern.ts`): there a pattern such as `a**` followed by `/b` read its `**` as folders, because git
+ * cut the plain start `a` off the pattern first. This function reads the pattern it is given as a whole.
  */
 
 const SLASH = 0x2f;
@@ -65,19 +73,32 @@ const POSIX_CLASSES: ReadonlyMap<string, (c: number, ignoreCase: boolean) => boo
   ['xdigit', (c) => isDigit(c) || (c >= 0x41 && c <= 0x46) || (c >= 0x61 && c <= 0x66)],
 ]);
 
-const ALL = new Uint8Array(256).fill(1);
-const NOT_SLASH = new Uint8Array(256).fill(1);
-NOT_SLASH[SLASH] = 0;
-const NONE = new Uint8Array(256);
+/** What a step takes: a byte value below 256, one of these, or `SET` plus the number of the pattern's set. */
+const ANY = 256;
+const NOT_SLASH = 257;
+/** No byte at all: the step before a `**` part, which goes on without one in two places. */
+const NOTHING = 258;
+const SET = 512;
+
+/** The step takes any number of the bytes it takes (a `*`). */
+const STAR_STEP = 1;
+/** The step goes on, without a byte, at the next step and three steps on (past a `**` part). */
+const FORK_STEP = 2;
+
+/** One bit for each byte value, in eight words: the set read last by {@link readSet}. */
+const bits = new Uint32Array(8);
+const setBit = (c: number) => {
+  bits[c >>> 5]! |= 1 << (c & 31);
+};
 
 /**
- * The bytes the set that opens at `p[at]` takes, and where the pattern goes on; `null` where git gives up on the whole
- * pattern (the set does not end, or names a class git does not know). A line-by-line reading of the `[` case of
- * `dowild`, for every byte at once.
+ * Reads the set that opens at `p[at]` into {@link bits} and returns where the pattern goes on; -1 where git gives up
+ * on the whole pattern (the set does not end, or names a class git does not know). A line-by-line reading of the `[`
+ * case of `dowild`, for every byte at once.
  */
-function readSet(p: Uint8Array, at: number, o: { readonly pathname: boolean; readonly ignoreCase: boolean }): { set: Uint8Array; next: number } | null {
+function readSet(p: Uint8Array, at: number, o: { readonly pathname: boolean; readonly ignoreCase: boolean }): number {
   const byte = (i: number) => p[i] ?? 0;
-  const matched = new Uint8Array(256);
+  bits.fill(0);
   let k = at + 1;
   let ch = byte(k);
   if (ch === CARET) ch = BANG;
@@ -85,78 +106,83 @@ function readSet(p: Uint8Array, at: number, o: { readonly pathname: boolean; rea
   if (negated) ch = byte(++k);
   let prev = 0;
   do {
-    if (ch === 0) return null;
+    if (ch === 0) return -1;
     if (ch === BACKSLASH) {
       ch = byte(++k);
-      if (ch === 0) return null;
-      matched[ch] = 1;
+      if (ch === 0) return -1;
+      setBit(ch);
     } else if (ch === DASH && prev !== 0 && byte(k + 1) !== 0 && byte(k + 1) !== CLOSE) {
       ch = byte(++k);
       if (ch === BACKSLASH) {
         ch = byte(++k);
-        if (ch === 0) return null;
+        if (ch === 0) return -1;
       }
-      for (let t = prev; t <= ch; t++) matched[t] = 1;
+      for (let t = prev; t <= ch; t++) setBit(t);
       // git also asks for the upper-case form of a lower-case byte.
-      if (o.ignoreCase) for (let t = 0x61; t <= 0x7a; t++) if (t - 0x20 >= prev && t - 0x20 <= ch) matched[t] = 1;
+      if (o.ignoreCase) for (let t = 0x61; t <= 0x7a; t++) if (t - 0x20 >= prev && t - 0x20 <= ch) setBit(t);
       ch = 0;
     } else if (ch === OPEN && byte(k + 1) === COLON) {
       const start = k + 2;
       k = start;
       while (byte(k) !== 0 && byte(k) !== CLOSE) k++;
-      if (byte(k) === 0) return null;
+      if (byte(k) === 0) return -1;
       const length = k - start - 1;
       if (length < 0 || byte(k - 1) !== COLON) {
         // No `:]`: an ordinary `[` in the set, and the set goes on after it.
         k = start - 2;
         ch = OPEN;
-        matched[OPEN] = 1;
+        setBit(OPEN);
       } else {
         const test = length <= 6 ? POSIX_CLASSES.get(String.fromCharCode(...p.subarray(start, start + length))) : undefined;
-        if (!test) return null;
-        for (let t = 0; t < 256; t++) if (test(t, o.ignoreCase)) matched[t] = 1;
+        if (!test) return -1;
+        for (let t = 0; t < 256; t++) if (test(t, o.ignoreCase)) setBit(t);
         ch = 0;
       }
-    } else matched[ch] = 1;
+    } else setBit(ch);
     prev = ch;
     ch = byte(++k);
   } while (ch !== CLOSE);
-  const set = new Uint8Array(256);
-  for (let t = 0; t < 256; t++) set[t] = (matched[t] === 1) !== negated && !(o.pathname && t === SLASH) ? 1 : 0;
-  return { set, next: k + 1 };
+  if (negated) for (let w = 0; w < 8; w++) bits[w] = ~bits[w]!;
+  if (o.pathname) bits[SLASH >>> 5]! &= ~(1 << (SLASH & 31));
+  return k + 1;
 }
 
-const NEVER = (): boolean => false;
+/** A compiled pattern: its steps, and the sets some of them take a byte from. */
+interface Steps {
+  readonly count: number;
+  /** For each step what it takes: a byte, {@link ANY}, {@link NOT_SLASH}, {@link NOTHING} or {@link SET} plus a set's number. */
+  readonly takes: Int32Array;
+  /** For each step {@link STAR_STEP}, {@link FORK_STEP} or 0. */
+  readonly kinds: Uint8Array;
+  /** Eight words for each set: one bit for each byte value. */
+  readonly sets: Uint32Array;
+  readonly ignoreCase: boolean;
+}
 
 /**
- * A matcher for one pattern, both as UTF-8 bytes. `pathname`: the pattern is for a path (`/` is special, git's
- * `WM_PATHNAME`); without it the pattern is for a file name. `ignoreCase`: git's `core.ignorecase`.
+ * The longest pattern, in steps, that is matched with the two lists every matcher shares: no line the readers of
+ * `.gitignore` (4,096 bytes) and `.gitattributes` (2,047) compile has more, since no step is shorter than a byte.
  */
-export function compileWildmatch(pattern: Uint8Array, o: { readonly pathname: boolean; readonly ignoreCase: boolean }): (text: Uint8Array) => boolean {
-  // A NUL ends a pattern in git (a C string).
-  const nul = pattern.indexOf(0);
-  const p = nul === -1 ? pattern : pattern.subarray(0, nul);
-  /** For each step the byte it takes, or -1 where `sets` has the bytes. */
-  const bytes: number[] = [];
-  const sets: (Uint8Array | null)[] = [];
-  /** 1 where the step takes any number of bytes of its set (a `*`). */
-  const stars: number[] = [];
-  // A step that takes no byte and goes on in two places, the next step and this one; 0: an ordinary step.
-  const forks: number[] = [];
-  const push = (byte: number, set: Uint8Array | null, star: boolean) => {
-    bytes.push(byte);
-    sets.push(set);
-    stars.push(star ? 1 : 0);
-    forks.push(0);
-  };
+export const SHARED_STEPS = 4096;
+const sharedNow = new Uint8Array(SHARED_STEPS + 1);
+const sharedThen = new Uint8Array(SHARED_STEPS + 1);
+
+function compile(p: Uint8Array, o: { readonly pathname: boolean; readonly ignoreCase: boolean }): Steps | null {
+  // No step takes less than one byte of the pattern (a `**` part: three steps of three bytes).
+  const takes = new Int32Array(p.length);
+  const kinds = new Uint8Array(p.length);
+  const words: number[] = [];
+  /** The sets read so far by their bits: equal ones share their eight words. */
+  let known: Map<string, number> | null = null;
+  let n = 0;
   for (let i = 0; i < p.length;) {
     const c = p[i]!;
     if (c === BACKSLASH) {
-      if (i + 1 >= p.length) return NEVER;
-      push(p[i + 1]!, null, false);
+      if (i + 1 >= p.length) return null;
+      takes[n++] = p[i + 1]!;
       i += 2;
     } else if (c === QUESTION) {
-      push(-1, o.pathname ? NOT_SLASH : ALL, false);
+      takes[n++] = o.pathname ? NOT_SLASH : ANY;
       i++;
     } else if (c === STAR) {
       let end = i + 1;
@@ -170,73 +196,122 @@ export function compileWildmatch(pattern: Uint8Array, o: { readonly pathname: bo
       ) {
         if (p[end] === SLASH) {
           // `**/`: either no folder at all (on to what follows the slash), or anything and then a slash.
-          push(-1, NONE, false);
-          forks[forks.length - 1] = bytes.length + 2;
-          push(-1, ALL, true);
-          push(SLASH, null, false);
+          takes[n] = NOTHING;
+          kinds[n++] = FORK_STEP;
+          takes[n] = ANY;
+          kinds[n++] = STAR_STEP;
+          takes[n++] = SLASH;
           i = end + 1;
+          // The same part again matches nothing more ("any folders" twice is "any folders"): a run of them is one.
+          for (;;) {
+            let stars = i;
+            while (p[stars] === STAR) stars++;
+            if (stars - i < 2 || p[stars] !== SLASH) break;
+            i = stars + 1;
+          }
           continue;
         }
         slashes = true;
       }
-      push(-1, slashes ? ALL : NOT_SLASH, true);
+      takes[n] = slashes ? ANY : NOT_SLASH;
+      kinds[n++] = STAR_STEP;
       i = end;
     } else if (c === OPEN) {
-      const set = readSet(p, i, o);
-      if (!set) return NEVER;
-      push(-1, set.set, false);
-      i = set.next;
+      const next = readSet(p, i, o);
+      if (next === -1) return null;
+      const key = bits.join(',');
+      let set = (known ??= new Map()).get(key);
+      if (set === undefined) {
+        set = words.length >>> 3;
+        known.set(key, set);
+        for (let w = 0; w < 8; w++) words.push(bits[w]!);
+      }
+      takes[n++] = SET + set;
+      i = next;
     } else {
-      push(o.ignoreCase && isUpper(c) ? c + 0x20 : c, null, false);
+      takes[n++] = o.ignoreCase && isUpper(c) ? c + 0x20 : c;
       i++;
     }
   }
+  return { count: n, takes: takes.slice(0, n), kinds: kinds.slice(0, n), sets: Uint32Array.from(words), ignoreCase: o.ignoreCase };
+}
 
-  const n = bytes.length;
-  /** Adds the steps reachable without a byte from the ones set in `at[from..to]`; returns the last one set. */
-  const close = (at: Uint8Array, from: number, to: number): number => {
-    for (let i = from; i <= to && i < n; i++) {
-      if (at[i] !== 1) continue;
-      const fork = forks[i]!;
-      if (stars[i] === 1 || fork !== 0) {
-        at[i + 1] = 1;
-        if (i + 1 > to) to = i + 1;
-      }
-      if (fork !== 0) {
-        at[fork] = 1;
-        if (fork > to) to = fork;
-      }
+/** Adds the steps reachable without a byte from the ones set in `at[from..to]`; returns the last one set. */
+function close(s: Steps, at: Uint8Array, from: number, to: number): number {
+  const { kinds, count } = s;
+  for (let i = from; i <= to && i < count; i++) {
+    if (at[i] !== 1) continue;
+    const kind = kinds[i]!;
+    if (kind === 0) continue;
+    at[i + 1] = 1;
+    if (i + 1 > to) to = i + 1;
+    if (kind === FORK_STEP) {
+      at[i + 3] = 1;
+      if (i + 3 > to) to = i + 3;
     }
-    return to;
-  };
-  return (text) => {
-    // `now[i]`: the pattern up to step `i` matches the text read so far; step `n` is the end of the pattern.
-    let now = new Uint8Array(n + 1);
-    let then = new Uint8Array(n + 1);
-    now[0] = 1;
-    let first = 0;
-    let last = close(now, 0, 0);
-    for (let x = 0; x < text.length; x++) {
-      let t = text[x]!;
-      if (o.ignoreCase && isUpper(t)) t += 0x20;
-      let nextFirst = -1;
-      let nextLast = -1;
-      for (let i = first; i <= last; i++) {
-        if (now[i] !== 1) continue;
-        now[i] = 0;
-        if (i === n) break;
-        const byte = bytes[i]!;
-        if (byte >= 0 ? byte !== t : sets[i]![t] !== 1) continue;
-        const to = stars[i] === 1 ? i : i + 1;
-        then[to] = 1;
-        if (nextFirst === -1) nextFirst = to;
-        nextLast = to;
+  }
+  return to;
+}
+
+/** Whether the steps match `text` from `from` to its end. The two lists are empty before and after. */
+function run(s: Steps, now: Uint8Array, then: Uint8Array, text: Uint8Array, from: number): boolean {
+  const { count, takes, kinds, sets, ignoreCase } = s;
+  // `now[i]`: the pattern up to step `i` matches the text read so far; step `count` is the end of the pattern.
+  now[0] = 1;
+  let first = 0;
+  let last = close(s, now, 0, 0);
+  for (let x = from; x < text.length; x++) {
+    let t = text[x]!;
+    if (ignoreCase && isUpper(t)) t += 0x20;
+    let nextFirst = -1;
+    let nextLast = -1;
+    for (let i = first; i <= last; i++) {
+      if (now[i] !== 1) continue;
+      now[i] = 0;
+      if (i === count) break;
+      const take = takes[i]!;
+      if (take < 256) {
+        if (take !== t) continue;
+      } else if (take === NOT_SLASH) {
+        if (t === SLASH) continue;
+      } else if (take !== ANY) {
+        if (take < SET || ((sets[((take - SET) << 3) + (t >>> 5)]! >>> (t & 31)) & 1) === 0) continue;
       }
-      if (nextFirst === -1) return false;
-      first = nextFirst;
-      last = close(then, nextFirst, nextLast);
-      [now, then] = [then, now];
+      const to = kinds[i] === STAR_STEP ? i : i + 1;
+      then[to] = 1;
+      if (nextFirst === -1) nextFirst = to;
+      nextLast = to;
     }
-    return now[n] === 1;
+    if (nextFirst === -1) return false;
+    first = nextFirst;
+    last = close(s, then, nextFirst, nextLast);
+    const swap = now;
+    now = then;
+    then = swap;
+  }
+  const matched = now[count] === 1;
+  for (let i = first; i <= last; i++) now[i] = 0;
+  return matched;
+}
+
+/** Whether a compiled pattern matches `text` from the byte at `from` (default: the start) to its end. */
+export type Wildmatch = (text: Uint8Array, from?: number) => boolean;
+
+const NEVER: Wildmatch = () => false;
+
+/**
+ * A matcher for one pattern, both as UTF-8 bytes. `pathname`: the pattern is for a path (`/` is special, git's
+ * `WM_PATHNAME`); without it the pattern is for a file name. `ignoreCase`: git's `core.ignorecase`.
+ */
+export function compileWildmatch(pattern: Uint8Array, o: { readonly pathname: boolean; readonly ignoreCase: boolean }): Wildmatch {
+  // A NUL ends a pattern in git (a C string).
+  const nul = pattern.indexOf(0);
+  const steps = compile(nul === -1 ? pattern : pattern.subarray(0, nul), o);
+  if (!steps) return NEVER;
+  if (steps.count <= SHARED_STEPS) return (text, from = 0) => run(steps, sharedNow, sharedThen, text, from);
+  let own: [Uint8Array, Uint8Array] | null = null;
+  return (text, from = 0) => {
+    own ??= [new Uint8Array(steps.count + 1), new Uint8Array(steps.count + 1)];
+    return run(steps, own[0], own[1], text, from);
   };
 }

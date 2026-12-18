@@ -20,7 +20,12 @@ import { GitEditError, toRelPath, type FileStat, type FileSystem, type RelPath }
 /** The subset of Node's `fs.promises` that isomorphic-git calls (its `PromiseFsClient`). */
 export interface IsoGitFs {
   promises: {
-    readFile(path: string, o?: { encoding?: string } | string): Promise<Uint8Array | string>;
+    /**
+     * `maxBytes` is this package's own (isomorphic-git never passes it): the caller needs no more than the first
+     * `maxBytes` bytes of the file, and a client that can stop reading there does. A client that cannot returns the
+     * whole file, so the caller still has to look at the length it got.
+     */
+    readFile(path: string, o?: { encoding?: string; maxBytes?: number } | string): Promise<Uint8Array | string>;
     writeFile(path: string, data: Uint8Array | string, o?: { encoding?: string; mode?: number } | string): Promise<void>;
     unlink(path: string): Promise<void>;
     readdir(path: string): Promise<string[]>;
@@ -122,7 +127,7 @@ function toStat(s: FileStat): IsoGitStat {
 const utf8 = new TextEncoder();
 const fromUtf8 = new TextDecoder();
 
-function wantsText(o?: { encoding?: string } | string): boolean {
+function wantsText(o?: { encoding?: string; maxBytes?: number } | string): boolean {
   return o === 'utf8' || (typeof o === 'object' && o?.encoding === 'utf8');
 }
 
@@ -145,7 +150,15 @@ export function createIsoGitFs(fs: FileSystem): IsoGitFs {
     promises: {
       async readFile(path, o) {
         try {
-          const bytes = await fs.readFile(rel(path));
+          const maxBytes = typeof o === 'object' ? o.maxBytes : undefined;
+          let bytes: Uint8Array;
+          if (maxBytes === undefined) bytes = await fs.readFile(rel(path));
+          else {
+            // The port's batch read is its read with a limit; a file it leaves out is missing or not readable.
+            const head = (await fs.readMany([rel(path)], { maxBytes })).get(rel(path));
+            if (!head) throw nodeError('ENOENT', path);
+            bytes = head;
+          }
           return wantsText(o) ? fromUtf8.decode(bytes) : bytes;
         } catch (e) {
           // isomorphic-git probes refs that may be folders (`refs/heads/docs` next to `docs/x`) and expects EISDIR.

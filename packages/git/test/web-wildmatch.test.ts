@@ -6,6 +6,7 @@
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAttributeReader, needsFilter, parseAttributes } from '../src/web/attributes';
+import { matchesPathPattern } from '../src/web/path-pattern';
 import { compileWildmatch } from '../src/web/wildmatch';
 import { cleanupTempDirs, git, isolatedGitEnv, tempDir, writeFiles } from './helpers/node';
 import { anyPath, anyPattern, dependsOnGitVersion } from './helpers/patterns';
@@ -31,7 +32,7 @@ function ours(attributes: string, paths: readonly string[], ignoreCase: boolean)
     out.set(
       path,
       rules
-        .filter((r) => r.matches(bytes, nameAt))
+        .filter((r) => matchesPathPattern(r.pattern, bytes, 0, nameAt))
         .map((r) => r.attrs[0]![0])
         .sort(),
     );
@@ -123,6 +124,27 @@ describe('attribute patterns as git matches them', () => {
     expect(dependsOnGitVersion('a**/b')).toBe(true);
     expect(dependsOnGitVersion('a/**/b')).toBe(false);
     expect(dependsOnGitVersion('*a**/b')).toBe(false);
+  });
+
+  it('takes a run of `**` parts for one, which matches what git matches with the run (P5)', () => {
+    const patterns = [
+      '**/**/x',
+      '**/**/**/x',
+      'a/**/**/b',
+      'a/**/***/**/b',
+      '**/**/a/**/**/b/**/**',
+      'a/**/**',
+      '**/**',
+      '**/**/*',
+      'a/**/**/*/b',
+      '/**/**/x',
+      '**/**x',
+      '**/**/\\x',
+    ];
+    const paths = ['x', 'a/x', 'a/b/x', 'a/b', 'a/c/b', 'a/c/d/b', 'a/b/c', 'a/b/c/d', 'a', 'xa/b', 'a/xb', 'q/a/c/b/d/e', 'ax', 'q/ax'];
+    expect(differences(patterns, paths, false)).toEqual([]);
+    const matching = [...ours(numbered(patterns), paths, false).values()].reduce((sum, names) => sum + names.length, 0);
+    expect(matching).toBeGreaterThan(50);
   });
 
   it('ignores a line of 2,048 bytes or more, as git does', () => {

@@ -7,15 +7,25 @@
  * - {@link createAttributeReader}: the attributes of a path from `.gitattributes` in its folder and every folder above
  *   it, and `.git/info/attributes` (git's order: the deeper file wins, the later line wins, `info/attributes` above
  *   all). Patterns as in `.gitignore`, without negation, matched as git matches them and in a time a pattern cannot
- *   stretch (`wildmatch.ts`, review R3-8); `[attr]` macros are not read (`binary` is built in).
+ *   stretch (`path-pattern.ts`, `wildmatch.ts`, review R3-8).
  * - {@link toWorktreeEol} and {@link fromWorktreeEol}: git's `convert.c` rules for `text`, `eol`, `core.autocrlf` and
  *   `core.eol` on checkout and on add.
  * - {@link needsFilter}: what the browser cannot convert at all (`filter` drivers such as Git LFS or git-crypt,
  *   `working-tree-encoding`, `ident`), so it neither stages nor writes such files.
  * - {@link lfsPointerMatches}: whether a file is the one a Git LFS pointer names (desktop git checks out the large file
  *   itself, the index holds the pointer).
+ *
+ * **The reader never answers "no filter" where it does not know** (the review of the round 3 fixes, P5): a file that
+ * git encrypts or keeps in Git LFS and the browser takes for an ordinary one is staged as it lies in the folder, the
+ * secret in clear. So where it cannot say what git does with a path, the path's attributes carry
+ * {@link PathAttributes.unknown}, {@link needsFilter} answers `'unknown'`, and the local folder mode refuses to stage
+ * or write the file, as it does for a filtered one. That is the answer
+ * - for every path below the folder of an attributes file that is larger than {@link MAX_ATTRIBUTES_FILE_BYTES} or
+ *   that could not be read (git uses a file of up to 100 MB).
+ *
+ * A line of 2,048 bytes or more is not such a case: git ignores it too (`ATTR_MAX_LINE_LENGTH`).
  */
-import { compileWildmatch } from './wildmatch';
+import { matchesNothing, matchesPathPattern, parsePathPattern, type PathPattern } from './path-pattern';
 
 /** What git's line-ending rules and LFS read from the attributes of one path. */
 export interface PathAttributes {
@@ -32,6 +42,12 @@ export interface PathAttributes {
   readonly encoding?: string;
   /** `ident`: git expands `$Id$` in the working tree. */
   readonly ident?: boolean;
+  /**
+   * What git does with this path could not be read (see the module comment: an attributes file too large or not
+   * readable). The other fields are then one possible reading and not to be relied on: {@link needsFilter} answers
+   * `'unknown'`, and the file is neither staged nor written.
+   */
+  readonly unknown?: true;
 }
 
 /** The text values git's `text` and `crlf` attributes may have (`git_path_check_crlf`). */
@@ -40,9 +56,11 @@ const textValue = (v: string | boolean | null | undefined): PathAttributes['text
 
 type Attr = readonly [string, string | boolean | null];
 
-interface Rule {
-  /** Whether the pattern matches a path relative to the folder of its file: UTF-8 bytes, and where its file name starts. */
-  readonly matches: (relPath: Uint8Array, nameAt: number) => boolean;
+/** One line of an attributes file with a pattern. */
+export interface AttributeRule {
+  /** The pattern, for a path relative to the folder of the file. Its matcher is made when a path first gets that far. */
+  readonly pattern: PathPattern;
+  /** The attributes of the line, in its order. */
   readonly attrs: readonly Attr[];
 }
 
@@ -51,11 +69,22 @@ const utf8 = new TextEncoder();
 /** git ignores a line of an attributes file from this many bytes on (`ATTR_MAX_LINE_LENGTH`, since git 2.39). */
 const MAX_LINE_BYTES = 2048;
 
+/**
+ * The largest attributes file the reader uses: a megabyte, as for `.gitignore` (`ignore.ts`). git uses one of up to
+ * 100 MB (`ATTR_MAX_FILE_SIZE`), so a larger file here is not "no rules" but {@link AttributesFile.unusable}.
+ */
+export const MAX_ATTRIBUTES_FILE_BYTES = 1024 * 1024;
+
 /** The rules of one attributes file and the macros (`[attr]name …`) it defines. */
 export interface AttributesFile {
-  readonly rules: readonly Rule[];
+  readonly rules: readonly AttributeRule[];
   readonly macros: ReadonlyMap<string, readonly Attr[]>;
+  /** The file is too large or could not be read: what git reads from it is not known. */
+  readonly unusable?: true;
 }
+
+const EMPTY: AttributesFile = { rules: [], macros: new Map() };
+const UNUSABLE: AttributesFile = { ...EMPTY, unusable: true };
 
 const tokensToAttrs = (tokens: readonly string[]): Attr[] => {
   const attrs: Attr[] = [];
@@ -82,11 +111,14 @@ const BUILTIN_MACROS: ReadonlyMap<string, readonly Attr[]> = new Map([
 ]);
 
 /**
- * The rules of one attributes file (its folder's paths are relative to it). Lines git would ignore are skipped.
+ * The rules of one attributes file (its folder's paths are relative to it). Lines git would ignore are skipped. A
+ * file over {@link MAX_ATTRIBUTES_FILE_BYTES} comes back {@link AttributesFile.unusable}.
  * `ignoreCase`: patterns match whatever the case (`core.ignorecase`, Windows and macOS).
  */
 export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean } = {}): AttributesFile {
-  const rules: Rule[] = [];
+  // A UTF-16 unit is at least one byte of UTF-8, so a text this long is not measured.
+  if (text.length > MAX_ATTRIBUTES_FILE_BYTES || utf8.encode(text).length > MAX_ATTRIBUTES_FILE_BYTES) return UNUSABLE;
+  const rules: AttributeRule[] = [];
   const macros = new Map<string, readonly Attr[]>();
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -106,13 +138,10 @@ export function parseAttributes(text: string, o: { readonly ignoreCase?: boolean
     if (!pattern || pattern.startsWith('!') || pattern.endsWith('/') || tokens.length === 0) continue;
     const attrs = tokensToAttrs(tokens);
     // A pattern with a slash is for the path from the file's folder (git drops one leading slash); another one is
-    // for the file name alone.
-    const anchored = pattern.includes('/');
-    const isMatch = compileWildmatch(utf8.encode(anchored && pattern.startsWith('/') ? pattern.slice(1) : pattern), {
-      pathname: anchored,
-      ignoreCase: o.ignoreCase === true,
-    });
-    rules.push({ matches: anchored ? isMatch : (rel, nameAt) => isMatch(rel.subarray(nameAt)), attrs });
+    // for the file name alone (`path-pattern.ts`).
+    const bytes = utf8.encode(pattern);
+    const parsed = parsePathPattern(bytes, 0, bytes.length, { ignoreCase: o.ignoreCase === true });
+    if (!matchesNothing(parsed)) rules.push({ pattern: parsed, attrs });
   }
   return { rules, macros };
 }
@@ -134,20 +163,21 @@ function apply(into: Map<string, string | boolean | null>, attrs: readonly Attr[
 
 /**
  * The attributes of repository paths, read through `read` (a file's text or `null`), each attributes file once per
- * reader. Make one for each write: the files may change between writes.
+ * reader. Make one for each write: the files may change between writes. Where git's answer is not known the attributes
+ * carry {@link PathAttributes.unknown} (see the module comment); a `read` that fails counts as a file that is there
+ * and could not be read.
  */
 export function createAttributeReader(
   read: (path: string) => Promise<string | null>,
   o: { readonly ignoreCase?: boolean } = {},
 ): (path: string) => Promise<PathAttributes> {
-  const empty: AttributesFile = { rules: [], macros: new Map() };
   const files = new Map<string, Promise<AttributesFile>>();
   const rulesOf = (file: string) => {
     let p = files.get(file);
     if (!p) {
       p = read(file).then(
-        (t) => (t ? parseAttributes(t, o) : empty),
-        () => empty,
+        (t) => (t ? parseAttributes(t, o) : EMPTY),
+        () => UNUSABLE,
       );
       files.set(file, p);
     }
@@ -166,11 +196,13 @@ export function createAttributeReader(
     // Macros count only from the root's file and info/attributes (git ignores them in nested files).
     const macros = new Map([...BUILTIN_MACROS, ...sources[0]!.file.macros, ...info.macros]);
     const found = new Map<string, string | boolean | null>();
+    let unknown = false;
     for (const { base, file } of sources) {
+      if (file.unusable) unknown = true;
       if (file.rules.length === 0) continue;
       const rel = utf8.encode(base === '' ? path : path.slice(base.length + 1));
       const nameAt = rel.lastIndexOf(0x2f) + 1;
-      for (const r of file.rules) if (r.matches(rel, nameAt)) apply(found, r.attrs, macros);
+      for (const r of file.rules) if (matchesPathPattern(r.pattern, rel, 0, nameAt)) apply(found, r.attrs, macros);
     }
     const text = textValue(found.get('text')) ?? textValue(found.get('crlf'));
     const eol = found.get('eol');
@@ -182,6 +214,7 @@ export function createAttributeReader(
       ...(typeof filter === 'string' ? { filter } : filter === false ? { filter: false as const } : {}),
       ...(typeof encoding === 'string' ? { encoding } : {}),
       ...(found.get('ident') === true ? { ident: true } : {}),
+      ...(unknown ? { unknown: true as const } : {}),
     };
   };
 }
@@ -332,9 +365,11 @@ export async function lfsPointerMatches(pointer: Uint8Array, file: Uint8Array): 
 /**
  * Why git would run something on this path the browser cannot (a `filter` driver such as Git LFS or git-crypt, a
  * `working-tree-encoding`, `ident`), or `null`: the browser neither stages nor writes such a file, since its bytes in
- * the working tree are not the blob's.
+ * the working tree are not the blob's. `'unknown'`: the reader could not say what git does with the path
+ * ({@link PathAttributes.unknown}), which counts the same.
  */
-export function needsFilter(a: PathAttributes): 'lfs' | 'filter' | 'encoding' | 'ident' | null {
+export function needsFilter(a: PathAttributes): 'lfs' | 'filter' | 'encoding' | 'ident' | 'unknown' | null {
+  if (a.unknown) return 'unknown';
   if (a.filter === 'lfs') return 'lfs';
   if (typeof a.filter === 'string') return 'filter';
   if (a.encoding !== undefined && !/^utf-?8$/i.test(a.encoding)) return 'encoding';

@@ -6,8 +6,7 @@
  * line is somebody else's text: `*?*?*?*?*?*?*?*?*?*?*?*?zz` took it half a second for a new file with a name of 27
  * characters, 15 seconds for 35 and over a minute for 43, on every status, which froze the worker that holds the
  * repository as soon as there was one new file. It also read the files again for every path. Here the lines are
- * matched by {@link compileWildmatch}, in a time that only grows with the length of the line times the length of
- * the path, and each file is read once for a reader.
+ * matched as git matches them (`path-pattern.ts`, {@link compileWildmatch}), and each file is read once for a reader.
  *
  * What git does and this follows (checked against `git check-ignore` in `test/web-ignore.test.ts`):
  * - The `.gitignore` of the path's folder counts before the ones above it, those before `.git/info/exclude`; in a
@@ -15,126 +14,201 @@
  * - A path below an ignored folder is ignored whatever else matches it (git does not look into such a folder).
  * - A line with a slash (other than at its end) is for the path from the file's folder, another one for the name
  *   alone; with a slash at its end, for folders only. Spaces at the end count only after a backslash.
+ * - The file as bytes: a byte order mark at its start is skipped, a carriage return before a line feed is not part of
+ *   the line, a NUL ends a line.
+ *
+ * **What one status can cost is this module's choice, not the repository's** (the review of the round 3 fixes, P5).
+ * git itself has no bound here, and pays for it: 60 times `**` and a slash in one line of a `.gitignore` keep
+ * `git status` of git 2.43 busy for seconds where 50 new files lie four folders deep, and a megabyte of them ends it
+ * with a crash.
+ * - A file is read up to {@link MAX_IGNORE_FILE_BYTES} (a megabyte; the engine's file system is asked for no more
+ *   than that and one byte). git reads a file of any size. A larger file is not used at all.
+ * - A line longer than {@link MAX_IGNORE_LINE_BYTES} is not used. git has no such bound either.
+ * - Lines without a wildcard and lines such as `*.log` are compared without the matcher, as git does, so 50,000
+ *   ordinary lines cost a comparison of a few bytes each for every new file. A line's matcher is made when a path
+ *   first reaches it, in at most five bytes for each of its bytes and 32 for each different set.
+ * - For one path, the lines of one file take at most the file's bytes times the path's bytes in steps.
+ *
+ * **Where a line or a file is not used, nothing is ignored because of it** (the reader fails open): a file listed as
+ * new that git would ignore is a nuisance, a file left out of status and of a commit that git would take is not seen.
+ * So a line too long is read as matching nothing, or, with `!` in front, as taking every path back in; a file too
+ * large as one line that takes every path back in (so nothing below its folder is ignored by a file above it).
+ *
+ * The pattern shape git versions read differently (`**` right after a plain start, `path-pattern.ts`) is read as git
+ * since its fix reads it. git before the fix (2.43 among them) ignores more paths with such a line, never fewer, so
+ * this too errs towards listing a file.
  *
  * Not read: `core.excludesFile` and the user's own ignore file outside the repository, which the browser cannot see
  * (isomorphic-git did not read them either).
  */
 import * as iso from 'isomorphic-git';
 import type { IsoGitFs } from './fs';
-import { compileWildmatch } from './wildmatch';
+import { everyPath, lastMatchingPattern, matchesNothing, parsePathPattern, type PathPattern } from './path-pattern';
 
-interface IgnoreRule {
-  /** Whether the line matches a path relative to the folder of its file: UTF-8 bytes, and where its last name starts. */
-  readonly matches: (relPath: Uint8Array, nameAt: number) => boolean;
-  /** A line with `!`: the path is not ignored. */
-  readonly negative: boolean;
-  /** A line with a slash at its end: folders only. */
-  readonly folderOnly: boolean;
-}
+/**
+ * The largest ignore file the reader uses: a megabyte, the bound the app has for the settings files it reads from a
+ * repository without being asked (`.gitedit/checks.json`). The largest `.gitignore` templates in use are a few
+ * kilobytes.
+ */
+export const MAX_IGNORE_FILE_BYTES = 1024 * 1024;
+
+/**
+ * The longest line of an ignore file the reader uses, in bytes: 4,096, the longest path Linux takes (`PATH_MAX`; 1,024
+ * on macOS, and 260 characters on Windows without long paths). A line that names a path, however deep, is no longer
+ * than the path; a longer one could only be a path spelled out in sets or escapes, which nobody writes. It bounds what
+ * the matcher of one line keeps (five bytes for each of its bytes, so 20 KB) and the two lists every matcher shares.
+ */
+export const MAX_IGNORE_LINE_BYTES = 4096;
 
 const utf8 = new TextEncoder();
 
-/** git's `trim_trailing_spaces`: spaces at the end go, unless a backslash stands before them. */
-function trimTrailingSpaces(line: string): string {
+const LF = 0x0a;
+const CR = 0x0d;
+const SPACE = 0x20;
+const HASH = 0x23;
+const BANG = 0x21;
+const BACKSLASH = 0x5c;
+const SLASH = 0x2f;
+
+/** git's `trim_trailing_spaces`: where the line `b[start..end]` ends without the spaces at its end, unless a backslash stands before them. */
+function trimTrailingSpaces(b: Uint8Array, start: number, end: number): number {
   let lastSpace = -1;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (c === ' ') {
+  for (let i = start; i < end; i++) {
+    const c = b[i];
+    if (c === SPACE) {
       if (lastSpace === -1) lastSpace = i;
     } else {
-      if (c === '\\') {
+      if (c === BACKSLASH) {
         i++;
-        if (i >= line.length) return line;
+        if (i >= end) return end;
       }
       lastSpace = -1;
     }
   }
-  return lastSpace === -1 ? line : line.slice(0, lastSpace);
+  return lastSpace === -1 ? end : lastSpace;
 }
 
-/** The rules of one ignore file, in the file's order. Lines git skips are left out. */
-export function parseIgnore(text: string, o: { readonly ignoreCase?: boolean } = {}): readonly IgnoreRule[] {
-  const rules: IgnoreRule[] = [];
-  for (const raw of text.replace(/^\uFEFF/, '').split('\n')) {
-    let line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-    if (line === '' || line.startsWith('#')) continue;
-    line = trimTrailingSpaces(line);
-    const negative = line.startsWith('!');
-    if (negative) line = line.slice(1);
-    const folderOnly = line.endsWith('/');
-    if (folderOnly) line = line.slice(0, -1);
-    if (line === '') continue;
-    const anchored = line.includes('/');
-    const isMatch = compileWildmatch(utf8.encode(anchored && line.startsWith('/') ? line.slice(1) : line), {
-      pathname: anchored,
-      ignoreCase: o.ignoreCase === true,
-    });
-    rules.push({ matches: anchored ? isMatch : (rel, nameAt) => isMatch(rel.subarray(nameAt)), negative, folderOnly });
+/** What a file too large to be used is read as: every path is taken back in. */
+const TOO_LARGE: readonly PathPattern[] = [everyPath({ negative: true })];
+
+/**
+ * The lines of one ignore file, in the file's order (`add_patterns_from_buffer` of `dir.c`). Lines git skips are left
+ * out; a line or a file over the module's bounds is read as the module comment says. The patterns point into the
+ * bytes given, which have to stay as they are.
+ */
+export function parseIgnore(text: string | Uint8Array, o: { readonly ignoreCase?: boolean } = {}): readonly PathPattern[] {
+  if (text.length > MAX_IGNORE_FILE_BYTES) return TOO_LARGE;
+  const b = typeof text === 'string' ? utf8.encode(text) : text;
+  if (b.length > MAX_IGNORE_FILE_BYTES) return TOO_LARGE;
+  const ignoreCase = o.ignoreCase === true;
+  const rules: PathPattern[] = [];
+  let nul = b.indexOf(0);
+  let at = b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0;
+  while (at < b.length) {
+    let lf = b.indexOf(LF, at);
+    if (lf === -1) lf = b.length;
+    const start = at;
+    at = lf + 1;
+    if (lf === start || b[start] === HASH) continue;
+    let end = b[lf - 1] === CR ? lf - 1 : lf;
+    // A NUL ends a line in git (a C string).
+    if (nul !== -1 && nul < start) nul = b.indexOf(0, start);
+    if (nul !== -1 && nul < end) end = nul;
+    if (end - start > MAX_IGNORE_LINE_BYTES) {
+      if (b[start] === BANG) rules.push(everyPath({ negative: true }));
+      continue;
+    }
+    const pattern = parsePathPattern(b, start, trimTrailingSpaces(b, start, end), { ignoreCase });
+    if (!matchesNothing(pattern)) rules.push(pattern);
   }
   return rules;
 }
 
+/** The ignore files that hold for the paths of one folder. */
+interface Folder {
+  /** The folder is ignored, by itself or through a folder above it: so is everything in it. */
+  readonly ignored: boolean;
+  /** The files, the nearest first (the folder's own, each folder's above it, `info/exclude`), without the empty ones. */
+  readonly files: readonly IgnoreFile[];
+}
+
+interface IgnoreFile {
+  readonly rules: readonly PathPattern[];
+  /** Where the part of a path that is relative to the file's folder starts, in the path's bytes. */
+  readonly from: number;
+}
+
+const IGNORED: Folder = { ignored: true, files: [] };
+
+/** The last line that matches a path, as git looks for it: `true` ignored, `false` taken back in, `null` none. */
+function verdict(files: readonly IgnoreFile[], path: Uint8Array, isDir: boolean): boolean | null {
+  const nameAt = path.lastIndexOf(SLASH) + 1;
+  for (const file of files) {
+    const rule = lastMatchingPattern(file.rules, path, file.from, nameAt, isDir);
+    if (rule) return !rule.negative;
+  }
+  return null;
+}
+
 /**
- * Whether git ignores a path of the repository, read through `read` (the text of a file of the worktree, or of
- * `.git/info/exclude`; `null` where there is none), each file once per reader. Make one for each status or add: the
- * files may change in between. `kind`: whether the path is a folder (a line such as `build/` is for folders only).
+ * Whether git ignores a path of the repository, read through `read` (the text or the bytes of a file of the worktree,
+ * or of `.git/info/exclude`; `null` where there is none), each file once per reader. Make one for each status or add:
+ * the files may change in between. `kind`: whether the path is a folder (a line such as `build/` is for folders only).
  */
 export function createIgnoreReader(
-  read: (path: string) => Promise<string | null>,
+  read: (path: string) => Promise<string | Uint8Array | null>,
   o: { readonly ignoreCase?: boolean } = {},
 ): (path: string, kind: 'file' | 'dir') => Promise<boolean> {
-  const files = new Map<string, Promise<readonly IgnoreRule[]>>();
-  const rulesOf = (file: string) => {
-    let p = files.get(file);
-    if (!p) {
-      p = read(file).then(
-        (t) => (t ? parseIgnore(t, o) : []),
-        () => [],
-      );
-      files.set(file, p);
-    }
-    return p;
+  const rulesOf = (file: string): Promise<readonly PathPattern[]> =>
+    read(file).then(
+      (t) => (t === null ? [] : parseIgnore(t, o)),
+      () => [],
+    );
+  /** For each folder asked about, by its path (`''`: the repository's). */
+  const folders = new Map<string, Promise<Folder>>();
+  const top = async (): Promise<Folder> => {
+    const [own, exclude] = await Promise.all([rulesOf('.gitignore'), rulesOf('.git/info/exclude')]);
+    return { ignored: false, files: [own, exclude].filter((rules) => rules.length > 0).map((rules) => ({ rules, from: 0 })) };
   };
-  /** The last line that matches `parts[0..count]`, as git looks for it: `true` ignored, `false` taken back in, `null` none. */
-  const verdict = async (parts: readonly string[], count: number, isDir: boolean): Promise<boolean | null> => {
-    // The file in the path's own folder first, then each folder above it, then `info/exclude`.
-    for (let depth = count - 1; depth >= -1; depth--) {
-      const base = depth <= 0 ? '' : parts.slice(0, depth).join('/');
-      const rules = await rulesOf(depth === -1 ? '.git/info/exclude' : base === '' ? '.gitignore' : `${base}/.gitignore`);
-      if (rules.length === 0) continue;
-      const rel = utf8.encode(parts.slice(Math.max(depth, 0), count).join('/'));
-      const nameAt = rel.lastIndexOf(0x2f) + 1;
-      for (let i = rules.length - 1; i >= 0; i--) {
-        const rule = rules[i]!;
-        if (rule.folderOnly && !isDir) continue;
-        if (rule.matches(rel, nameAt)) return !rule.negative;
-      }
-    }
-    return null;
+  const below = async (above: Folder, dir: string): Promise<Folder> => {
+    if (above.ignored) return above;
+    const path = utf8.encode(dir);
+    if (verdict(above.files, path, true) === true) return IGNORED;
+    // git does not read the ignore file of an ignored folder; of any other one, before the ones above it.
+    const own = await rulesOf(`${dir}/.gitignore`);
+    return own.length === 0 ? above : { ignored: false, files: [{ rules: own, from: path.length + 1 }, ...above.files] };
   };
-  /** Whether a folder is ignored, by itself or through a folder above it; asked once for each folder. */
-  const folders = new Map<string, Promise<boolean>>();
-  const folderIgnored = (parts: readonly string[], count: number): Promise<boolean> => {
-    if (count === 0) return Promise.resolve(false);
-    const key = parts.slice(0, count).join('/');
-    let p = folders.get(key);
-    if (!p) {
-      p = folderIgnored(parts, count - 1).then(async (above) => above || (await verdict(parts, count, true)) === true);
-      folders.set(key, p);
-    }
-    return p;
+  const folderOf = async (dir: string): Promise<Folder> => {
+    const known = folders.get(dir);
+    if (known) return known;
+    let root = folders.get('');
+    if (!root) folders.set('', (root = top()));
+    let folder = await root;
+    if (dir === '') return folder;
+    // From the top down, in a loop and not with a call for each folder above: a path may be thousands of folders deep.
+    let end = -1;
+    do {
+      end = dir.indexOf('/', end + 1);
+      const key = end === -1 ? dir : dir.slice(0, end);
+      let next = folders.get(key);
+      if (!next) folders.set(key, (next = below(folder, key)));
+      folder = await next;
+    } while (end !== -1 && !folder.ignored);
+    return folder;
   };
   return async (path, kind) => {
-    const parts = path.split('/');
-    if (kind === 'dir') return folderIgnored(parts, parts.length);
-    if (await folderIgnored(parts, parts.length - 1)) return true;
-    return (await verdict(parts, parts.length, false)) === true;
+    if (kind === 'dir') return (await folderOf(path)).ignored;
+    const slash = path.lastIndexOf('/');
+    const folder = await folderOf(slash === -1 ? '' : path.slice(0, slash));
+    if (folder.ignored) return true;
+    return folder.files.length > 0 && verdict(folder.files, utf8.encode(path), false) === true;
   };
 }
 
 /**
  * The ignore reader of a repository on the engine's file system: the worktree's `.gitignore` files and
- * `info/exclude` of the git folder, with the repository's `core.ignorecase`.
+ * `info/exclude` of the git folder, with the repository's `core.ignorecase`. Each file is asked for with `maxBytes`
+ * of one byte more than {@link MAX_IGNORE_FILE_BYTES}, which tells a file of exactly that size from a larger one.
  */
 export async function ignoreReaderOf(o: {
   readonly fs: IsoGitFs;
@@ -144,10 +218,9 @@ export async function ignoreReaderOf(o: {
   const base = o.dir.replace(/\/$/, '');
   const ignoreCase = (await iso.getConfig({ fs: o.fs, dir: o.dir, gitdir: o.gitdir, path: 'core.ignorecase' }).catch(() => undefined)) === true;
   return createIgnoreReader(
-    async (path) => {
+    (path) => {
       const file = path.startsWith('.git/') ? `${o.gitdir}/${path.slice('.git/'.length)}` : `${base}/${path}`;
-      const bytes = await o.fs.promises.readFile(file).catch(() => null);
-      return bytes === null ? null : typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes);
+      return o.fs.promises.readFile(file, { maxBytes: MAX_IGNORE_FILE_BYTES + 1 }).catch(() => null);
     },
     { ignoreCase },
   );
