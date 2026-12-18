@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalPath, isSandboxCache, keepable, pageCacheKey, planSandboxFetch, sandboxCacheName, staleSandboxCaches } from '../src/sw-plan';
+import { canonicalPath, isSandboxCache, keepable, pageCacheKey, planSandboxFetch, precacheGently, sandboxCacheName, staleSandboxCaches } from '../src/sw-plan';
 
 const ORIGIN = 'https://sandbox.example';
 const get = (path: string, method = 'GET', mode = 'cors') => ({ method, mode, url: `${ORIGIN}${path}` });
@@ -76,5 +76,42 @@ describe("the sandbox origin's service worker (D-60, offline)", () => {
       { status: 200, type: 'basic', redirected: true },
     ])
       expect({ answer, keep: keepable(answer) }).toEqual({ answer, keep: false });
+  });
+
+  it('precaches a few files at a time, not all at once, so frames opened meanwhile get their files (Firefox, beta checks)', async () => {
+    const paths = Array.from({ length: 9 }, (_, i) => `/mermaid/assets/f${i}.js`);
+    let inFlight = 0;
+    let most = 0;
+    const kept: string[] = [];
+    await precacheGently(
+      paths,
+      async () => {
+        most = Math.max(most, ++inFlight);
+        await new Promise((r) => setTimeout(r, 1));
+        inFlight--;
+        return { status: 200, type: 'basic', redirected: false } as Response;
+      },
+      async (path) => void kept.push(path),
+    );
+    expect(most).toBe(2);
+    expect(kept.sort()).toEqual([...paths].sort());
+  });
+
+  it('fails the install like addAll when a file cannot be kept', async () => {
+    const answer = (status: number) => ({ status, type: 'basic', redirected: false }) as Response;
+    await expect(
+      precacheGently(
+        ['/a', '/b'],
+        async (p) => answer(p === '/b' ? 404 : 200),
+        async () => {},
+      ),
+    ).rejects.toThrow('/b: 404');
+    await expect(
+      precacheGently(
+        [],
+        async () => answer(200),
+        async () => {},
+      ),
+    ).resolves.toBeUndefined();
   });
 });
