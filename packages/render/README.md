@@ -38,7 +38,8 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   key: cached HTML holds `data-src-from="@12"` markers made absolute on assembly, so moved blocks stay cached.
 - **Keys** of `RenderedBlock`s are content keys (`~n` for repeated identical blocks) and stay stable across edits
   elsewhere; `commitBlocks` reuses the DOM of unchanged blocks and only shifts their offsets.
-- **Sanitizing**: everything goes through `hast-util-sanitize` (GitHub schema); `id`/`name` get `user-content-` exactly
+- **Sanitizing**: everything goes through `hast-util-sanitize` (GitHub schema, without `style`, `action` and
+  `usemap`, which no element the schema keeps can use: `sanitize.ts`); `id`/`name` get `user-content-` exactly
   once; tag-filtered tags render as text; placeholders carry a per-render nonce, so content cannot forge trusted
   output. Blocks with raw HTML get `rawHtml: true` and a DOMPurify pass in the DOM commit.
 - **Code**: Shiki 4, JavaScript regex engine, grammars loaded on first use (`shiki/langs` dynamic imports), both themes

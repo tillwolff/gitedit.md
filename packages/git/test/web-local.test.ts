@@ -3,7 +3,7 @@
  * engine on a repository desktop git made, compared with the CLI engine on the same folder. Findings:
  * docs/specs/web-git-parity.md, "Local folder mode".
  */
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CliRepo, StatusEntry } from '../src/index';
@@ -17,6 +17,7 @@ import {
   looksLikeCrlfCheckout,
   parseGitConfig,
 } from '../src/web/local';
+import { gitTrue } from '../src/web/git-bool';
 import { webStatus } from '../src/web/status';
 import { cleanupTempDirs, createTestFileSystem, git, gitTry, initRepo, isolatedGitEnv, openRepo, tempDir, writeFiles } from './helpers/node';
 
@@ -279,6 +280,45 @@ describe('writes', () => {
     const fs = createLocalIsoGitFs(await isoFs(dir), { autocrlf: () => 'true' });
     expect(await fs.promises.readFile('/.git/config', 'utf8')).toMatch(/^\[core\]\n\tautocrlf = true\n/);
     expect(git(dir, ['config', '--local', '--list'])).toBe(before);
+  });
+});
+
+describe('a setting that is true or false', () => {
+  // P11 of the review of the round 3 fixes: `core.ignorecase = 2` is true for git and for the ignore reader, and was
+  // false here, where the attributes reader of a folder gets it from.
+  const VALUES = ['true', 'TRUE', 'yes', 'On', '1', '2', '-1', '+3', '007', '0x10', '1k', '2M', 'false', 'no', 'off', '0', '00', '0x0', '0k', '-0', ''];
+
+  it('is read as `git config --type=bool` reads it', () => {
+    const dir = tempDir('gebool-');
+    git(dir, ['init', '-q']);
+    for (const value of VALUES) {
+      writeFileSync(nodePath.join(dir, '.git/config'), `[core]\n\tignorecase = ${value}\n`);
+      const read = gitTry(dir, ['config', '--type=bool', '--get', 'core.ignorecase']);
+      expect({ value, status: read.status, on: gitTrue(value) }).toEqual({ value, status: 0, on: read.stdout.trim() === 'true' });
+    }
+    // What git refuses is false here, and so are a key that is not set and a value read as `null`.
+    for (const value of ['maybe', '1x', 'k', '0x', '1.5', '--1', 'true false']) {
+      writeFileSync(nodePath.join(dir, '.git/config'), `[core]\n\tignorecase = ${value}\n`);
+      const refused = gitTry(dir, ['config', '--type=bool', '--get', 'core.ignorecase']).status !== 0;
+      expect({ value, refused, on: gitTrue(value) }).toEqual({ value, refused: true, on: false });
+    }
+    expect([gitTrue(undefined), gitTrue(null), gitTrue(' yes ')]).toEqual([false, false, true]);
+  });
+
+  it('reaches what a folder says about itself: core.ignorecase = 2, and a key without a value', async () => {
+    const dir = initRepo({ 'a.md': 'a\n' });
+    const config = nodePath.join(dir, '.git/config');
+    const base = readFileSync(config, 'utf8').replace(/^\s*ignorecase.*\n/gm, '');
+    for (const [line, on] of [
+      ['ignorecase = 2', true],
+      ['ignorecase', true],
+      ['ignorecase = 0', false],
+      ['ignorecase = no', false],
+    ] as const) {
+      writeFileSync(config, `${base}[core]\n\t${line}\n`);
+      const inspection = await inspectLocalRepository(await isoFs(dir), { maxPackBytes: 512 * 1024 * 1024 });
+      expect({ line, ignoreCase: inspection.ignoreCase }).toEqual({ line, ignoreCase: on });
+    }
   });
 });
 

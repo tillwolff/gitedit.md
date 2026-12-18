@@ -11,7 +11,7 @@ paste) and FR-ASSET-11 (strategy migration).**
 
 | File | What it holds |
 | --- | --- |
-| `src/config.ts` | `RepoConfig` (REQUIREMENTS section 12), `DEFAULT_REPO_CONFIG`, `REPO_CONFIG_PATH` (`.gitedit/config.yml`), `UserRepoOverrides`, `mergeWithDefaults`, `resolveConfig`, `parseRepoConfig`, `setSpacesInConfigText` (keeps comments) |
+| `src/config.ts` | `RepoConfig` (REQUIREMENTS section 12), `DEFAULT_REPO_CONFIG`, `REPO_CONFIG_PATH` (`.gitedit/config.yml`), `UserRepoOverrides`, `mergeWithDefaults`, `resolveConfig`, `parseRepoConfig`, `resolveConfigText`, `setSpacesInConfigText` (keeps comments). The limits of the file (below): `MAX_CONFIG_FILE_BYTES`, `MAX_CONFIG_LIST_ENTRIES`, `configFileTooLarge`, `resolveOversizedConfig`. `src/config/io.ts` reads the file (`readConfigText`, `loadResolvedConfig`), `src/config/yaml.ts` parses it as YAML in time that grows with its size, `src/config/limits.ts` holds the two numbers without any import, for the hosts |
 | `src/tree.ts` | `TreeNode` (`page`, `folderPage`, `plainFolder`, `assetFolder`, `asset`), `TreeSnapshot`, `TreePatch`, `applyTreePatch`, `labelCollator`, `parseOrderFile`, `buildTree`/`diffTrees`, `TreeRow`, `flattenTree` (rows exactly as design-specs/PageTree.md), `isShownInTree` (diagram files show while assets are hidden, FR-DIO-01) |
 | `src/edits.ts` | `FileOp`, `EditCause`, `EditRequest` (create, createChild, rename, move, reorder, duplicate, delete, convert, asset insert, `createFile` for "New diagram" FR-DIO-03, `convertDiagram` for FR-DIO-06, config, restore, `textEdits` for the fixes of the checks in several files, FR-CHECK-08/09), `WorkspaceEdit` (all file ops + link rewrites as one change set), `PlannerContext`, `planEdit`/`invertEdit`, `PreflightResult`, `AppliedEdit`, `EditApplier`; `diffTextEdits` (edits between two texts, one per changed region: a Myers line diff narrowed to the characters, so text between two changes keeps its offsets; used for `write` ops' `openDocumentEdits` and by the app wherever a change is known only as texts, FR-CHECK-03) |
 | `src/links.ts` | `LinkTarget`, `Backlink`, `BrokenLink`, `resolveHref`, `LinkIndex`, `createLinkIndex`, `rewriteDestination` |
@@ -34,6 +34,34 @@ they go to the OS trash: smallest files first, the rest is reported in `AppliedE
 trash"); without a trash every byte is kept. Plans warn with `unreadable-pages` when pages that are not UTF-8 text
 could not be checked or rewritten.
 
+**`.gitedit/config.yml` is the repository's own text**, read without being asked, so what it can cost is bounded
+(review round 3: R3-8, and P2, P4 and P8 of the review of its fixes):
+
+- **Size.** A file of more than a megabyte (`MAX_CONFIG_FILE_BYTES`) is not used. `loadResolvedConfig` reads it with
+  `readMany` and `maxBytes` of the limit and one byte, so no host hands over more; `resolveConfigText` applies the same
+  limit to a text it is given. The result is the defaults with the user's overrides and one diagnostic of severity
+  `error`. A change to such a file (`setSpacesInConfigText`, `setConfigScalarInText`, `readConfigText`) throws
+  `CONFIG_INVALID` and overwrites nothing.
+- **Lists.** `spaces`, `include`, `exclude`, `pages.folderPageFiles` and `git.protectedBranches` are used up to
+  1,000 entries each (`MAX_CONFIG_LIST_ENTRIES`; an entry counts by its place). The first entry over the limit gets a
+  `warning`, the rest is left out.
+- **Globs.** `include` and `exclude` are matched by `compileGlobs` of `@gitedit/platform`, never by a regular
+  expression made of them (`createFileFilter` in `src/tree/build.ts`, which the page tree and the checks worker use).
+  A glob that is not read the way its writer may expect (round brackets as a group, a `\` before a letter, more than
+  1,024 characters) gets a `warning` (`globWarning`). The patterns of both lists together have 16,384 characters,
+  `include` first: the first pattern that does not fit gets a `warning`, and it and the patterns after it only stand
+  for the path written exactly like them. picomatch is still used for the globs the app writes itself (the watch
+  pipeline's ignores, the default `exclude` in `src/tree/docsRoot.ts`), which no repository can change.
+- **YAML.** `parseConfigYaml` (`src/config/yaml.ts`) turns the parser's own check for a key written twice off (it
+  compares every key with all keys before it) and makes the same check with one index per mapping; the lines of
+  diagnostics are found through that index (`pairWithKey`); a file with more than 100 aliases is an error, because
+  turning an alias into a value looks through every anchor. A megabyte takes between 0.6 s and 4 s.
+- **Folder pages.** The tree build looks a file's name up in the order of `pages.folderPageFiles` once per file,
+  instead of trying every name on every folder; a name listed twice counts once.
+
+The diagnostics of `config.yml` (`ResolvedConfig.diagnostics`) reach the app's `WorkspaceService` config, but no
+screen shows them yet: a config that is not used, or a list that was cut, changes the page tree without a message.
+
 ## Layering
 
 Depends on `@gitedit/platform`, `@gitedit/text`, `@gitedit/markdown`, `@gitedit/git` (types and `GitPort` only),
@@ -54,6 +82,9 @@ PageMenu.md, QuickOpen.md.
 - [x] A repository opens when it cannot be watched (missing native watcher): reported through `onError`, changes
       made outside show on refresh (FR-REPO-09)
 - [x] `parseRepoConfig` (YAML + diagnostics), `setSpacesInConfigText` (comment-preserving)
+- [x] `config.yml` bounded: a megabyte, 1,000 entries per list, globs by `@gitedit/platform`'s matcher with a shared
+      budget of pattern characters, YAML read in linear time (review round 3)
+- [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

@@ -1,0 +1,352 @@
+import { describe, expect, it } from 'vitest';
+import { GitEditError, type FileSystem, type RelPath } from '@gitedit/platform';
+import {
+  DEFAULT_REPO_CONFIG,
+  MAX_CONFIG_FILE_BYTES,
+  MAX_CONFIG_LIST_ENTRIES,
+  REPO_CONFIG_PATH,
+  buildTree,
+  createFileFilter,
+  createMemoryFileSystem,
+  loadResolvedConfig,
+  readConfigText,
+  resolveConfigText,
+  setConfigScalarInText,
+  setSpacesInConfigText,
+  type ResolvedConfig,
+  type TreeInputFile,
+} from '../src/index';
+
+/**
+ * What `.gitedit/config.yml` can cost (P4 of the review of the round 3 fixes; the files and sizes are the review's
+ * where it had some). The file is the repository's own and is read without being asked: by the workspace worker for
+ * the page tree, and its lists by the checks worker. It had no limit on its size or on its lists, and the way it was
+ * read as YAML took the square of the number of keys.
+ *
+ * The time limits here are far above what was measured (in the comments) and far below what the old code took, which
+ * still ended: these tests fail without the fix, they do not hang.
+ */
+
+/** The size limit, written out: the sizes of the files made here do not depend on the code under test. */
+const MEGABYTE = 1024 * 1024;
+
+const TOO_LARGE = { severity: 'error', pointer: '', message: 'The config file is larger than 1 MB, so it is not used; the defaults are used.' };
+const LIST_TOO_LONG = 'Only the first 1,000 entries of this list are used; this one and those after it are left out.';
+const OVER_BUDGET =
+  'The patterns of this file are longer than 16,384 characters together: this one and the patterns after it are used only as paths written exactly like them.';
+
+/** Milliseconds `run` takes. */
+function time(run: () => void): number {
+  const started = performance.now();
+  run();
+  return performance.now() - started;
+}
+
+/** `make(i)` on a line each, as many as fit into `bytes` with `head` before them. */
+function fill(head: string, make: (i: number) => string, bytes: number): { text: string; count: number } {
+  const lines: string[] = [];
+  let size = head.length;
+  for (let i = 0; ; i++) {
+    const line = make(i);
+    if (size + line.length + 1 > bytes) return { text: `${head}${lines.join('\n')}\n`, count: lines.length };
+    lines.push(line);
+    size += line.length + 1;
+  }
+}
+
+const what = (config: ResolvedConfig) => config.diagnostics.map((d) => [d.pointer, d.severity, d.message, d.line]);
+
+describe('a .gitedit/config.yml of more than a megabyte (P4)', () => {
+  it("is not parsed: the defaults and one diagnostic, for the review's file of 8 MB", () => {
+    // `exclude` globs up to 8 MB: 3.2 s to read as YAML, then the worker ran out of memory.
+    const { text, count } = fill('version: 1\nspaces:\n  - docs\nexclude:\n', (i) => `  - "d${i}/*.md"`, 8 * MEGABYTE);
+    expect(count).toBeGreaterThan(400_000);
+    let config = resolveConfigText(null);
+    // Measured: under 1 ms.
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(500);
+    expect(config.diagnostics).toEqual([TOO_LARGE]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+    expect([config.fileExists, config.space.root, config.docsRootSource]).toEqual([true, '', 'default']);
+    // The user's own docs root still applies.
+    expect(resolveConfigText(text, { docsRoot: 'handbook' as RelPath }).space.root).toBe('handbook');
+  });
+
+  it('is used up to exactly a megabyte, counted in bytes of UTF-8', () => {
+    expect([MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES]).toEqual([MEGABYTE, 1000]);
+    const head = 'version: 1\nspaces:\n  - docs\n# ';
+    const exactly = `${head}${'x'.repeat(MEGABYTE - head.length - 1)}\n`;
+    expect(new TextEncoder().encode(exactly)).toHaveLength(MEGABYTE);
+    expect([resolveConfigText(exactly).space.root, resolveConfigText(exactly).diagnostics]).toEqual(['docs', []]);
+    expect(resolveConfigText(`${exactly}\n`).diagnostics).toEqual([TOO_LARGE]);
+    // Fewer characters than the limit, more bytes.
+    const wide = `${head}${'é'.repeat(MEGABYTE / 2)}\n`;
+    expect(wide.length).toBeLessThan(MEGABYTE);
+    expect(resolveConfigText(wide).diagnostics).toEqual([TOO_LARGE]);
+    expect(resolveConfigText(`${head}${'é'.repeat(MEGABYTE / 2 - head.length)}\n`).diagnostics).toEqual([]);
+  });
+
+  /** A file system that notes how the config was read. */
+  function noting(fs: FileSystem): { fs: FileSystem; reads: (string | number)[] } {
+    const reads: (string | number)[] = [];
+    return {
+      reads,
+      fs: {
+        ...fs,
+        readFile: (p, o) => {
+          reads.push('readFile');
+          return fs.readFile(p, o);
+        },
+        readMany: (ps, o) => {
+          reads.push(o?.maxBytes ?? 'readMany without a limit');
+          return fs.readMany(ps, o);
+        },
+      },
+    };
+  }
+
+  it('is read up to the limit and one byte, never whole', async () => {
+    const head = 'version: 1\nspaces:\n  - docs\n';
+    const large = noting(createMemoryFileSystem({ [REPO_CONFIG_PATH]: `${head}${'# comment\n'.repeat(800_000)}` }));
+    const config = await loadResolvedConfig(large.fs, { docsRoot: 'handbook' as RelPath });
+    expect(large.reads).toEqual([MEGABYTE + 1]);
+    expect(config.diagnostics).toEqual([TOO_LARGE]);
+    expect([config.fileExists, config.space.root, config.repo]).toEqual([true, 'handbook', DEFAULT_REPO_CONFIG]);
+
+    const exactly = noting(createMemoryFileSystem({ [REPO_CONFIG_PATH]: `${head}${'#'.repeat(MEGABYTE - head.length)}` }));
+    expect([(await loadResolvedConfig(exactly.fs)).space.root, exactly.reads]).toEqual(['docs', [MEGABYTE + 1]]);
+    const over = noting(createMemoryFileSystem({ [REPO_CONFIG_PATH]: `${head}${'#'.repeat(MEGABYTE - head.length + 1)}` }));
+    expect((await loadResolvedConfig(over.fs)).diagnostics).toEqual([TOO_LARGE]);
+  });
+
+  it('tells a missing file from one that could not be read with one more read', async () => {
+    const none = noting(createMemoryFileSystem());
+    expect((await loadResolvedConfig(none.fs)).fileExists).toBe(false);
+    expect(none.reads).toEqual([MEGABYTE + 1, 'readFile']);
+    expect(await readConfigText(none.fs)).toBeNull();
+    // A file the batch read leaves out (as the hosts do for a file they cannot read): the read's own error is thrown.
+    const locked: FileSystem = {
+      ...createMemoryFileSystem(),
+      readFile: () => Promise.reject(new GitEditError('PERMISSION_DENIED', 'No access to .gitedit/config.yml.')),
+    };
+    await expect(loadResolvedConfig(locked)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    // A file that is no text is an invalid config, not a missing one.
+    const binary = createMemoryFileSystem({ [REPO_CONFIG_PATH]: new Uint8Array([0xff, 0xfe, 0x00, 0xd8, 0x00]) });
+    expect([(await loadResolvedConfig(binary)).fileExists, (await loadResolvedConfig(binary)).diagnostics.map((d) => d.severity)]).toEqual([true, ['error']]);
+  });
+
+  it('is not changed by Setup or by the switch of the page order: nothing is overwritten', async () => {
+    const large = `version: 1\n${'# comment\n'.repeat(110_000)}`;
+    const refused = {
+      code: 'CONFIG_INVALID',
+      message: '.gitedit/config.yml is larger than 1 MB, so it is not used; make it smaller before changing this setting.',
+    };
+    await expect(readConfigText(createMemoryFileSystem({ [REPO_CONFIG_PATH]: large }))).rejects.toMatchObject(refused);
+    expect(() => setSpacesInConfigText(large, [{ name: 'Docs', root: 'docs' as RelPath }])).toThrow(expect.objectContaining(refused));
+    expect(() => setConfigScalarInText(large, ['pages', 'order'], 'orderFile')).toThrow(expect.objectContaining(refused));
+  });
+});
+
+describe('the lists of .gitedit/config.yml (P4)', () => {
+  it("uses the first 1,000 globs of the review's `exclude` of a megabyte, says so, and filters files at once", () => {
+    // 41 ms for every file of the repository with picomatch: 3.5 minutes of the workspace worker for 5,000 files.
+    const { text, count } = fill('version: 1\nexclude:\n', (i) => `  - "d${i}/*.md"`, MEGABYTE);
+    expect(count).toBeGreaterThan(50_000);
+    let config = resolveConfigText(null);
+    // Measured: 0.3 s, nearly all of it the YAML parser.
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(5000);
+    expect(config.repo.exclude).toHaveLength(1000);
+    expect(what(config)).toEqual([['/exclude/1000', 'warning', LIST_TOO_LONG, 1003]]);
+    let isTreeFile = createFileFilter(resolveConfigText(null));
+    // Measured: 2 ms to make the filter, 60 ms for the 5,000 files.
+    expect(time(() => (isTreeFile = createFileFilter(config)))).toBeLessThan(500);
+    expect(
+      time(() => {
+        for (let i = 0; i < 5000; i++) isTreeFile(`docs/guides/part-${i}/page-${i}.md` as RelPath);
+      }),
+    ).toBeLessThan(1000);
+    expect(['d5/a.md', 'd999/a.md', 'd1000/a.md', 'docs/a.md'].map((p) => isTreeFile(p as RelPath))).toEqual([false, false, true, true]);
+  });
+
+  it('has the limit for every list of the file', () => {
+    const names = (n: number, make: (i: number) => string) => Array.from({ length: n }, (_, i) => `  - ${make(i)}`).join('\n');
+    const text = [
+      'version: 1',
+      'spaces:',
+      names(1001, (i) => `{ name: s${i}, root: docs/s${i} }`),
+      'include:',
+      names(1002, (i) => `"docs/s${i}/*.md"`),
+      'pages:',
+      `  folderPageFiles: [${Array.from({ length: 1001 }, (_, i) => `n${i}.md`).join(', ')}]`,
+      'git:',
+      '  protectedBranches:',
+      names(1001, (i) => `release/${i}`).replace(/^/gm, '  '),
+      '',
+    ].join('\n');
+    const config = resolveConfigText(text);
+    expect(what(config)).toEqual([
+      ['/spaces/1000', 'warning', LIST_TOO_LONG, 1003],
+      ['/include/1000', 'warning', LIST_TOO_LONG, 2005],
+      ['/pages/folderPageFiles/1000', 'warning', LIST_TOO_LONG, 2008],
+      ['/git/protectedBranches/1000', 'warning', LIST_TOO_LONG, 3011],
+    ]);
+    expect([config.repo.spaces, config.repo.include, config.repo.pages.folderPageFiles, config.repo.git.protectedBranches].map((l) => l.length)).toEqual([
+      1000, 1000, 1000, 1000,
+    ]);
+    expect([config.repo.spaces.at(-1), config.repo.include.at(-1), config.repo.pages.folderPageFiles.at(-1), config.repo.git.protectedBranches.at(-1)]).toEqual(
+      [{ name: 's999', root: 'docs/s999' }, 'docs/s999/*.md', 'n999.md', 'release/999'],
+    );
+    // A thousand entries are no problem.
+    expect(resolveConfigText(`version: 1\nexclude:\n${names(1000, (i) => `"d${i}/**"`)}\n`).diagnostics).toEqual([]);
+  });
+
+  it('counts an entry by its place in the list, whether it is used or not', () => {
+    // A megabyte of entries that are no texts was half a million diagnostics.
+    const config = resolveConfigText(`version: 1\nexclude: [${'0, '.repeat(1000)}"drafts/**"]\nspaces: [${'0, '.repeat(1000)}docs]\n`);
+    expect([config.repo.exclude, config.space.root]).toEqual([[], '']);
+    expect(config.diagnostics).toHaveLength(2003);
+    expect(what(config).filter((d) => d[2] === LIST_TOO_LONG || d[0] === '/spaces')).toEqual([
+      ['/exclude/1000', 'warning', LIST_TOO_LONG, 2],
+      ['/spaces/1000', 'warning', LIST_TOO_LONG, 3],
+      ['/spaces', 'warning', 'No valid space is defined; using the repository root.', 3],
+    ]);
+  });
+
+  it('counts the patterns of `include` and `exclude` together, in that order, and says where they are over the limit', () => {
+    const long = (i: number) => `${`part-${i}-`.padEnd(1023, 'x')}*`;
+    const named = (i: number) => `${`part-${i}-`.padEnd(1023, 'x')}.md` as RelPath;
+    const list = (entries: readonly (string | number)[]) => entries.map((e) => `  - ${JSON.stringify(e)}`).join('\n');
+    // `exclude` stands first in the file, and is counted second. Ten patterns of 1,024 characters and `**/*.md` in
+    // `include` leave room for five more: the sixth pattern of `exclude` is its eighth entry.
+    const exclude = [5, 'docs/exact.md', long(10), long(11), long(12), long(13), long(14), long(15), 'drafts/**', 'docs/other.md'];
+    const include = [...Array.from({ length: 10 }, (_, i) => long(i)), '**/*.md'];
+    const config = resolveConfigText(`version: 1\nexclude:\n${list(exclude)}\ninclude:\n${list(include)}\n`);
+    expect(what(config)).toEqual([
+      ['/exclude/0', 'warning', 'Expected a text entry; it is ignored.', 3],
+      ['/exclude/7', 'warning', OVER_BUDGET, 10],
+    ]);
+    const isTreeFile = createFileFilter(config);
+    expect(isTreeFile(named(9))).toBe(true);
+    expect(isTreeFile('docs/a.md' as RelPath)).toBe(true);
+    // The fifth pattern of `exclude` is one; the sixth and `drafts/**` after it only stand for their own text.
+    expect(isTreeFile(named(14))).toBe(false);
+    expect(isTreeFile(named(15))).toBe(true);
+    expect(isTreeFile('drafts/a.md' as RelPath)).toBe(true);
+    // Entries without a wildcard are not patterns: they go on working.
+    expect(isTreeFile('docs/exact.md' as RelPath)).toBe(false);
+    expect(isTreeFile('docs/other.md' as RelPath)).toBe(false);
+  });
+});
+
+describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)', () => {
+  const keys = (n: number) => Array.from({ length: n }, (_, i) => `k${i}: 0`).join('\n');
+
+  it('says an unknown key with its line, for 8,000 of them', () => {
+    // Before: 0.5 s for the parser's check that no key is written twice (every key against all before it) and 4 s to
+    // find the line of each diagnostic (every key again for each); 7 minutes for 80,000 keys under the megabyte.
+    const text = `version: 1\n${keys(8000)}\nspaces:\n  - docs\n`;
+    let config = resolveConfigText(null);
+    // Measured: 0.1 s.
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
+    expect(config.space.root).toBe('docs');
+    expect(config.diagnostics).toHaveLength(8000);
+    expect([what(config)[0], what(config)[7999]]).toEqual([
+      ['/k0', 'info', 'Unknown key (kept).', 2],
+      ['/k7999', 'info', 'Unknown key (kept).', 8001],
+    ]);
+  });
+
+  it('says a value that is not used with the line of its key, in mappings and lists', () => {
+    const text = [
+      'version: 1',
+      'pages:',
+      '  # a comment',
+      '  order: sideways',
+      '  folderPageFiles:',
+      '    - README.md',
+      '    - 5',
+      'assets: { warnSizeKB: -1 }',
+      '',
+    ];
+    expect(what(resolveConfigText(text.join('\n')))).toEqual([
+      ['/pages/order', 'warning', 'Expected one of "alphabetical", "frontmatter", "orderFile"; using the default.', 4],
+      ['/pages/folderPageFiles/1', 'warning', 'Expected a text entry; it is ignored.', 7],
+      ['/assets/warnSizeKB', 'warning', 'Expected a whole number of 0 or more; using the default.', 8],
+    ]);
+  });
+
+  it('still refuses a key that is written twice in one mapping, with its line', () => {
+    const twice = (line: number) => ['', 'error', 'YAML error: Map keys must be unique. The defaults are used.', line];
+    expect(what(resolveConfigText('version: 1\nspaces:\n  - docs\nversion: 1\n'))).toEqual([twice(4)]);
+    expect(resolveConfigText('version: 1\nspaces:\n  - docs\nversion: 1\n').space.root).toBe('');
+    expect(what(resolveConfigText('version: 1\npages:\n  order: orderFile\n  treeLabel: title\n  order: alphabetical\n'))).toEqual([twice(5)]);
+    expect(what(resolveConfigText('version: 1\ngit: { branchPrefix: a/, pullStrategy: merge, branchPrefix: b/ }\n'))).toEqual([twice(2)]);
+    expect(what(resolveConfigText('spaces:\n  - { name: a, root: docs, name: b }\nassets:\n  fileName: a\n  fileName: b\nspaces: []\n'))).toEqual([
+      twice(2),
+      twice(5),
+      twice(6),
+    ]);
+    // The same key in two mappings, and a number next to the text of the same digits, are not written twice.
+    expect(what(resolveConfigText('version: 1\npages:\n  order: orderFile\nassets:\n  order: 1\n1: a\n"1": b\n')).map((d) => [d[0], d[1]])).toEqual([
+      ['/1', 'info'],
+      ['/assets/order', 'info'],
+    ]);
+  });
+
+  it('reads a hundred aliases and refuses more, at once', () => {
+    const pairs = (n: number) => Array.from({ length: n }, (_, i) => `  - &a${i} 0\n  - *a${i}`).join('\n');
+    // The docs root is an alias too: one and 99, then one and 100.
+    const text = (aliases: number) => `version: 1\nname: &name docs\nspaces:\n  - *name\nother:\n${pairs(aliases - 1)}\n`;
+    const refused = [['', 'error', 'YAML error: The file has more than 100 aliases (*name). The defaults are used.', 4]];
+    expect([resolveConfigText(text(100)).space.root, what(resolveConfigText(text(100))).map((d) => d[1])]).toEqual(['docs', ['info', 'info']]);
+    expect([resolveConfigText(text(101)).space.root, what(resolveConfigText(text(101)))]).toEqual(['', refused]);
+    // Before: every anchor of the file was looked at for every alias, 3.8 s for these 12,000 (35 s for a megabyte).
+    let config = resolveConfigText(null);
+    // Measured: 0.2 s.
+    expect(time(() => (config = resolveConfigText(text(12_000))))).toBeLessThan(1500);
+    expect(what(config)).toEqual(refused);
+  });
+
+  it('changes a config of 20,000 keys without holding every key against every other', () => {
+    // Before: 3.3 s in the parser for each of the two.
+    const text = `version: 1\n${keys(20_000)}\npages:\n  order: alphabetical\n`;
+    let spaces = '';
+    let order = '';
+    // Measured: 0.2 s each.
+    expect(time(() => (spaces = setSpacesInConfigText(text, [{ name: 'Docs', root: 'docs' as RelPath }])))).toBeLessThan(1500);
+    expect(time(() => (order = setConfigScalarInText(text, ['pages', 'order'], 'orderFile')))).toBeLessThan(1500);
+    expect(spaces).toBe(text.replace('version: 1\n', 'version: 1\n\nspaces:\n  - name: Docs\n    root: docs\n\n'));
+    expect(order).toBe(text.replace('order: alphabetical', 'order: orderFile'));
+    // A key written twice is still no valid config to change.
+    expect(() => setSpacesInConfigText('version: 1\nversion: 1\n', [{ name: 'Docs', root: 'docs' as RelPath }])).toThrow(
+      expect.objectContaining({ code: 'CONFIG_INVALID' }),
+    );
+    expect(() => setConfigScalarInText('pages: {}\npages: {}\n', ['pages', 'order'], 'orderFile')).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+});
+
+describe('pages.folderPageFiles in the page tree (P4)', () => {
+  const file = (path: string): TreeInputFile => ({ path: path as RelPath, oid: null, status: null });
+  const withNames = (folderPageFiles: readonly string[]): ResolvedConfig => {
+    const base = resolveConfigText(null);
+    return { ...base, repo: { ...base.repo, pages: { ...base.repo.pages, folderPageFiles } } };
+  };
+  const files = Array.from({ length: 2000 }, (_, i) => file(`part-${i % 200}/${i < 200 ? 'index' : i < 300 ? 'README' : `page-${i}`}.md`));
+
+  it('builds the tree as fast with 50,000 names in a config that no limit cut as with two', () => {
+    // Before: every name was held against every file of every folder, 5 s for this tree.
+    const many = withNames(['README.md', ...Array.from({ length: 50_000 }, (_, i) => `n${i}.md`), 'index.md']);
+    let tree = buildTree(files, new Map(), withNames(['README.md', 'index.md']), new Map());
+    const two = [...tree.nodes.values()].map((n) => [n.id, n.kind, n.pagePath, n.warnings]);
+    // Measured: 20 ms.
+    expect(time(() => (tree = buildTree(files, new Map(), many, new Map())))).toBeLessThan(1500);
+    expect([...tree.nodes.values()].map((n) => [n.id, n.kind, n.pagePath, n.warnings])).toEqual(two);
+    // README.md comes before index.md: the hundred folders that have both show README.md and say so.
+    expect(tree.nodes.get('part-0/')).toMatchObject({ kind: 'folderPage', pagePath: 'part-0/README.md', warnings: [{ code: 'multiple-folder-page-files' }] });
+    expect(tree.nodes.get('part-150/')).toMatchObject({ kind: 'folderPage', pagePath: 'part-150/index.md', warnings: [] });
+  });
+
+  it('takes a name that is listed twice once: a folder page is not said to clash with itself', () => {
+    const tree = buildTree([file('guide/README.md'), file('guide/a.md')], new Map(), withNames(['README.md', 'readme.md', 'index.md']), new Map());
+    expect(tree.nodes.get('guide/')).toMatchObject({ kind: 'folderPage', pagePath: 'guide/README.md', warnings: [] });
+  });
+});

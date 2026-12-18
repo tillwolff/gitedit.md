@@ -205,11 +205,12 @@ export async function createTestFileSystem(root: string): Promise<FileSystem> {
         return nfError(e, p);
       }
     },
-    async readMany(ps) {
+    async readMany(ps, o) {
       const m = new Map<RelPath, Uint8Array>();
       for (const p of ps) {
         try {
-          m.set(p, new Uint8Array(await fsp.readFile(abs(p))));
+          const bytes = new Uint8Array(await fsp.readFile(abs(p)));
+          m.set(p, o?.maxBytes !== undefined && bytes.length > o.maxBytes ? bytes.subarray(0, o.maxBytes) : bytes);
         } catch {
           // omitted
         }

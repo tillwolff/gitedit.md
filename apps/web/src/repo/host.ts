@@ -55,6 +55,7 @@ import {
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { decode } from '@gitedit/text';
+import { MAX_CONFIG_FILE_BYTES } from '@gitedit/workspace';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { Cursors } from './cursors';
 import {
@@ -671,7 +672,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   /** Whether the repository has GitEdit's own settings with a docs root (`.gitedit/config.yml` with `spaces:`). */
   async function readHasRepoConfig(fs: FileSystem): Promise<boolean> {
     try {
-      return /^spaces\s*:/m.test(decode(await fs.readFile('.gitedit/config.yml' as RelPath)).text);
+      // A config of more than a megabyte is not used (`MAX_CONFIG_FILE_BYTES`), so no more of it is read here either:
+      // one byte over the limit tells a larger file from one of exactly that size.
+      const path = '.gitedit/config.yml' as RelPath;
+      const bytes = (await fs.readMany([path], { maxBytes: MAX_CONFIG_FILE_BYTES + 1 })).get(path);
+      return bytes !== undefined && bytes.length <= MAX_CONFIG_FILE_BYTES && /^spaces\s*:/m.test(decode(bytes).text);
     } catch {
       return false;
     }

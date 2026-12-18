@@ -19,12 +19,14 @@ binary in the tests); the worker, host calls and UI live in other packages.**
 | `checkPage(page, ctx, signal?)` (`run.ts`) | All problems of one page, sorted by (from, rule), ids = hash(rule, page, quote, occurrence). `ctx`: config, repository file list, `isPage`, heading slugs of other pages, spelling engine, project words, the "ignore once" store, pre-fetched external link results, inbound link counts (orphans). Honours `ignore` globs, front matter `checks: false` / `checks: { spelling: false, rules }`, `lang`, and `<!-- gitedit-ignore [rules] -->` … `<!-- gitedit-ignore-end -->` regions. `page.doc` may pass an existing parse, `page.markerSize` the page's `conflict-marker-size` (from git). `ctx.rules` limits the check to a set of rules (the others count as off and cost nothing): the result is the full check's problems of those rules, ids included, as long as `terms/glossary` comes with `spelling/misspelled`. Throws `CANCELLED`. |
 | `externalUrlsOf(page, config)` | The http(s) URLs the opt-in external link check fetches (no fragments, deduplicated, ignored domains and regions removed); `CheckContext.external` is keyed by exactly these strings. |
 | `extractProse(doc, o?)` (`prose.ts`) | Prose blocks and runs with `map` (source offset per character, `map.length = text.length + 1`) and `ends`. Excludes code, math, HTML, URLs, link destinations, front matter keys, definitions, raw syntax, emoji shortcodes, alert markers and spelling ignore regions; joins text across emphasis; soft breaks become spaces. `runSourceRange`, `isVerbatim`, `alignValue` map back to the source. |
-| `parseChecksConfig(text)` (`config.ts`) | `.gitedit/checks.json` → `ChecksConfig` + diagnostics (`CONFIG_INVALID` with JSON pointers and lines, unknown keys as info). Accepts comments and trailing commas. Never throws. |
+| `parseChecksConfig(text)` (`config.ts`) | `.gitedit/checks.json` → `ChecksConfig` + diagnostics (`CONFIG_INVALID` with JSON pointers and lines, unknown keys as info). Accepts comments and trailing commas. Never throws. The lists have limits (below), and a glob that is not read the way its writer may expect gets a warning (`globWarning` of `@gitedit/platform`). |
+| `MAX_IGNORE_ENTRIES` (10,000), `MAX_OVERRIDES` (1,000), `MAX_OVERRIDE_FILES` (100), `MAX_TERMINOLOGY_ENTRIES` (2,000), `MAX_AVOID_SPELLINGS` (100), `MAX_AVOID_LENGTH` (100 characters) | How much of the lists of `checks.json` is used (P3 of the review of the round 3 fixes: every entry is looked at for every page). An entry counts by its place in the list; the first one over a limit gets a warning ("Only the first 1,000 overrides are used; this one and those after it are left out.") and the rest is left out. The patterns of `ignore` and of all `files` together have 16,384 characters (`MAX_GLOB_CHARACTERS` of `@gitedit/platform`; entries without a wildcard do not count): the first pattern that does not fit gets a warning, and it and the patterns after it only stand for the path written exactly like them. |
 | `ruleMatchesKey(rule, key)`, `blocksCommit(config, rule)` | Whether a `rules`-style key (id, id prefix, category) covers a rule; whether a problem of the rule stops a commit (`commit.block`, the summary before a commit: FR-CHECK-21, D-55). |
 | `setCommitBlock(text, keys)` | Settings → Checks "Stop commits with a possible secret": sets `commit.block` to `keys` in place (`["safety"]` or `[]`), adding `commit` or `block` when missing; clearing a list the file does not have changes nothing (a missing file stays `null`). `INVALID_ARGUMENT` for unknown rule keys, `CONFIG_INVALID` for files it cannot edit. |
-| `effectiveSeverity(config, rule, page, frontMatter?)` | `'off'` or a severity: `ignore` globs, front matter, the last matching `overrides` entry, `rules` (exact id > id prefix > category), the default. |
+| `effectiveSeverity(config, rule, page, frontMatter?)`, `isIgnoredPage(config, page)` | `'off'` or a severity: `ignore` globs, front matter, the last matching `overrides` entry, `rules` (exact id > id prefix > category), the default. The globs of a config are compiled once for the config object, and the answers for the page asked about last are kept (one page is asked about once per rule). |
 | `disableRule(text, rule)`, `addRuleOverride(text, page, rule)` | "Turn rule off for the repository" / "Ignore rule on this page": byte-minimal splices of `checks.json` (comments, order and indentation kept, also comments inside an empty `{}` / `[]`; new JSON like `JSON.stringify(v, null, 2)`; new files end with `\n`). The rule ends up off (only front matter can turn it on again), although `overrides` win over `rules`: `disableRule` also adds a last `{ "files": ["**"], "rules": { rule: "off" } }` entry when an override sets the rule, its prefix or its category; `addRuleOverride` extends the last entry for exactly the page, or adds a new last entry when a later entry would still turn the rule on there. Throw `CONFIG_INVALID` for files they cannot edit. |
 | `CHECKS_CONFIG_STARTER`, `PROJECT_DICTIONARY_STARTER` | What Settings > Checks "Create file" writes: `checks.json` with only `"version": 1` (formatted like the writers' new files), `dictionary.txt` with one comment line. `CHECKS_CONFIG_PATH` / `PROJECT_DICTIONARY_PATH` have literal types, so shells can allow exactly these files. |
+| `MAX_CHECKS_FILE_BYTES`, `checksFileTooLarge` | Neither checks file is used beyond a megabyte (review R3-9: they are the repository's own files and are read before every check). The worker measures the file as it is stored; `checksFileTooLarge(text)` is the same question for a text (Settings > Checks hands the stored size on instead, where it knows it: a file saved with CRLF or as UTF-16 is larger than its text). `MAX_CONFIG_DIAGNOSTICS`: `parseChecksConfig` says at most 100 problems and 100 notes about one file, and in one more line each how many it left out. |
 | `wordListSize` | The words of a parsed project dictionary (every section, a word once per section): Settings > Checks "128 words". |
 | `parseWordList`, `addToWordList`, `removeFromWordList` | `.gitedit/dictionary.txt`: one word per line, `#` comments, `[de-DE]` sections (words before the first header apply to every language). Adding inserts one line at its sorted place (case-insensitive, then code point); removing deletes lines; nothing else changes. |
 | `quoteAt`, `quoteHolds`, `reanchor(p, edits, nextText)` (`anchor.ts`) | Text-quote anchors (32 units of context). A quote holds at a range when the exact text is there and so is its context up to the nearest whitespace on each side (through a line break to the next line's first character): what decides whether a word is whole, a URL ends there or spaces trail a line. `reanchor` maps through a `TextEdit` batch, then searches the quote within ±2,000 units, only where it holds; `null` = outdated. Typing right next to a problem makes it outdated (undoing the typing brings it back). Fix edits and same-page related ranges move with the problem. |
@@ -120,14 +122,21 @@ with a few English loanwords stays German, so the loanwords are still reported.
 - Messages contain no rule, requirement or decision ids; secrets never appear in messages, and secret problems offer
   no "Ignore once" (whose key stores the quote).
 - Nothing here executes repository content: `checks.json` is parsed by an own JSON(C) parser, YAML with `yaml`,
-  globs with picomatch (`windows: false`, POSIX paths everywhere).
+  globs by the matcher of `@gitedit/platform` (`compileGlobs`; POSIX paths everywhere).
+- A glob of `checks.json` cannot hold the checks up (review R3-8, and P2 and P8 of the review of its fixes): no
+  regular expression is made of it, and one path costs at most the length of the glob times the length of the path.
+  picomatch is only imported by `test/glob-picomatch.test.ts`, which holds the matcher against it.
+- Nor can the number of entries (P3): the lists and the patterns of a file have limits (the `MAX_…` constants above),
+  a config's globs are compiled once, and the spellings of `terminology` are found in one walk over the text
+  (`findTerms` in `rules/spelling.ts`: the spellings sorted once per config, narrowed down character by character at
+  each place one may begin), not with a regular expression for each.
 
 ## Layering
 
 Depends on `@gitedit/markdown` (parse, source maps, front matter, raw-syntax ranges), `@gitedit/workspace` (link
 resolver `resolveHref`, `brokenLinkFix`, `rewriteDestText`, `anchorMatches`), `@gitedit/text` (edits, offsets),
 `@gitedit/platform` (errors, paths), `@gitedit/spell` (the tokenizer, catalogue fallbacks and speller sets of the
-engine), `yaml` and `picomatch`; the `./harper` entry also on `harper.js` (Apache-2.0, WebAssembly; only the checks
+engine) and `yaml`; the `./harper` entry also on `harper.js` (Apache-2.0, WebAssembly; only the checks
 worker imports it, on first use). Rules use only the `SpellingEngine` and `GrammarResults` interfaces, so tests and the
 mock can pass any implementation. DOM-free, Node-free; runs in the checks worker and in-thread in the mock services
 (without Harper: the mock has a small stand-in).
@@ -157,6 +166,8 @@ repository's 500,000 characters of documentation in about 40 s), plus about a se
 ## TODO
 
 - [x] Problem model, rule catalogue, all 36 rules (IMPLEMENTATION 3.13)
+- [x] `checks.json` bounded: globs by `@gitedit/platform`'s matcher, limits on the lists and on the patterns,
+      a config's globs compiled once, terminology found in one walk (review round 3)
 - [x] Grammar with Harper (FR-CHECK-22, D-56): grammar texts, mapping, four rules, the Harper entry; rules reviewed
       over the repository's documentation (`HARPER_RULES_OFF`)
 - [ ] Grammar: turn single Harper rules off in `checks.json`; teach Harper the project and personal words

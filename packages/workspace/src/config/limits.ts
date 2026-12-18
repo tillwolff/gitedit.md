@@ -1,0 +1,35 @@
+/**
+ * The limits of `.gitedit/config.yml` (P4 of the review of the round 3 fixes). The file is the repository's own and is
+ * read without being asked, so what it can cost is bounded. This module imports nothing: the hosts read the size limit
+ * from it without the rest of the config code.
+ */
+
+/**
+ * The largest `.gitedit/config.yml` that is used: a megabyte, as for the two checks files. A larger one is neither
+ * read past this size nor parsed: the defaults apply, with a diagnostic of severity `error`. (A real config has a few
+ * hundred bytes. A megabyte takes the YAML parser between half a second and four seconds, depending on what it is made
+ * of; the time grows with the size and not faster.)
+ */
+export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
+
+/**
+ * The most entries of a list of the file that are used (`include`, `exclude`, `spaces`, `pages.folderPageFiles`,
+ * `git.protectedBranches`): every file of the repository is held against every entry of `include` and `exclude`, and
+ * every folder against every entry of `folderPageFiles`. What is over the limit is left out, with a `warning`. An
+ * entry counts by its place in the list, whether it is used or not.
+ */
+export const MAX_CONFIG_LIST_ENTRIES = 1000;
+
+/** Whether `text` is longer than {@link MAX_CONFIG_FILE_BYTES} as UTF-8: such a config is not used. */
+export function configFileTooLarge(text: string): boolean {
+  // A UTF-16 unit is one to three bytes of UTF-8.
+  if (text.length > MAX_CONFIG_FILE_BYTES) return true;
+  if (text.length * 3 <= MAX_CONFIG_FILE_BYTES) return false;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    // (the two halves of a pair are four bytes together: two each)
+    bytes += c < 0x80 ? 1 : c < 0x800 || (c & 0xf800) === 0xd800 ? 2 : 3;
+  }
+  return bytes > MAX_CONFIG_FILE_BYTES;
+}

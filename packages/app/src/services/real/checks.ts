@@ -1,9 +1,10 @@
 import { GitEditError, ValueStore, isGitEditError, runTask, throwIfAborted, type Observable, type RelPath, type Task } from '@gitedit/platform';
-import { DEFAULT_ENCODING, LineIndex, applyEdits, diffToEdit, mapEncoding, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
+import { DEFAULT_ENCODING, LineIndex, applyEdits, diffToEdit, encode, mapEncoding, mapRange, normalizeEdits, type TextEdit } from '@gitedit/text';
 import { INDEX_REV, WORKTREE_REV } from '@gitedit/git';
 import { diffTextEdits, isMarkdownPath } from '@gitedit/workspace';
 import {
   CHECKS_CONFIG_PATH,
+  MAX_CHECKS_FILE_BYTES,
   PROJECT_DICTIONARY_PATH,
   addRuleOverride,
   addToWordList,
@@ -788,7 +789,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   const readChecksFile = async (path: RelPath): Promise<ChecksFileRead> => {
     try {
       const f = await ws.readPage(path);
-      return f.undecodable ? { kind: 'unreadable' } : { kind: 'text', text: f.text };
+      // The size as the file is stored: what the checks worker counts when it leaves a file over a megabyte out.
+      return f.undecodable ? { kind: 'unreadable' } : { kind: 'text', text: f.text, bytes: encode(f.text, f.encoding).length };
     } catch (err) {
       if (isGitEditError(err, 'NOT_FOUND')) return { kind: 'missing' };
       const closing = ['NO_REPOSITORY', 'CANCELLED', 'RPC_CLOSED'];
@@ -1230,6 +1232,8 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     // Each checks file in its own words: one that is not text was not used at all.
     for (const path of result.unreadableFiles)
       notify(`${path} is not UTF-8 text, so its ${path === PROJECT_DICTIONARY_PATH ? 'words were' : 'settings were'} not used.`);
+    for (const path of result.tooLargeFiles)
+      notify(`${path} is larger than 1 MB, so its ${path === PROJECT_DICTIONARY_PATH ? 'words were' : 'settings were'} not used.`);
     const errors = result.configDiagnostics.filter((d) => d.severity === 'error');
     if (errors.length > 0)
       notify(
@@ -1859,13 +1863,33 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         cur = null;
       }
       if (cur?.undecodable) throw new GitEditError('CONFIG_INVALID', `${path} is not UTF-8 text, so it cannot be changed safely.`, { details: { path } });
+      // The checks do not use a checks file of more than a megabyte (R3-9). A change to one that is over the limit
+      // would do nothing the user can see, and a change that takes a file over it would switch all of the file off
+      // (the word just added still marked, and every other project word with it). Both are refused with the reason,
+      // the first before the change is worked out, which parses the file (P11 of the review of the round 3 fixes).
+      const checksFile = isChecksFile(path);
+      if (checksFile && cur && encode(cur.text, cur.encoding).length > MAX_CHECKS_FILE_BYTES)
+        throw new GitEditError(
+          'TOO_LARGE',
+          `${path} is larger than 1 MB, so the checks do not use it and it is not changed here. Make the file smaller first.`,
+          {
+            details: { path, reason: 'checks-file-too-large' },
+          },
+        );
       const before = cur?.text ?? null;
       const next = change(before);
       // `null`: the file stays missing.
       if (next === before || next === null) return before;
+      const encoding = cur ? mapEncoding(cur.encoding, diffToEdit(cur.text, next)) : DEFAULT_ENCODING;
+      if (checksFile && encode(next, encoding).length > MAX_CHECKS_FILE_BYTES)
+        throw new GitEditError(
+          'TOO_LARGE',
+          `This would make ${path} larger than 1 MB, and the checks do not use a file of that size. Take out entries that are no longer needed first.`,
+          { details: { path, reason: 'checks-file-too-large' } },
+        );
       try {
         await ws.savePage(path, next, {
-          encoding: cur ? mapEncoding(cur.encoding, diffToEdit(cur.text, next)) : DEFAULT_ENCODING,
+          encoding,
           expectOid: cur?.oid ?? null,
         });
         // The watcher does not report own saves: Changes and Settings → Checks learn about it here.

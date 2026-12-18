@@ -13,6 +13,7 @@ import {
   type TaskProgress,
 } from '@gitedit/platform';
 import { createRpc, createPingHandler, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
+import { MAX_CONFIG_FILE_BYTES } from '@gitedit/workspace';
 import {
   bundledGitLayout,
   checkChosenGit,
@@ -1090,9 +1091,13 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     }
     let hasRepoConfig = false;
     try {
-      // A byte order mark before the first key is no reason to miss it.
-      const text = (await readFile(join(repository.root, '.gitedit', 'config.yml'), 'utf8')).replace(/^﻿/, '');
-      hasRepoConfig = /^spaces\s*:/m.test(text);
+      // A config of more than a megabyte is not used (`MAX_CONFIG_FILE_BYTES`), so it is not read here either.
+      const file = join(repository.root, '.gitedit', 'config.yml');
+      if ((await stat(file)).size <= MAX_CONFIG_FILE_BYTES) {
+        // A byte order mark before the first key is no reason to miss it.
+        const text = (await readFile(file, 'utf8')).replace(/^﻿/, '');
+        hasRepoConfig = /^spaces\s*:/m.test(text);
+      }
     } catch {
       hasRepoConfig = false;
     }

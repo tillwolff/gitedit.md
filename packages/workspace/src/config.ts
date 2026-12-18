@@ -1,8 +1,10 @@
-import { GitEditError, type RelPath } from '@gitedit/platform';
-import { LineCounter, parseDocument, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
+import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type RelPath } from '@gitedit/platform';
+import { LineCounter, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
+import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES } from './config/limits';
 import { docsRootLabel, normalizeRoot } from './config/roots';
+import { pairWithKey, parseConfigYaml } from './config/yaml';
 
-export { docsRootLabel, normalizeRoot };
+export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, normalizeRoot };
 
 /**
  * Repository configuration `.gitedit/config.yml` (REQUIREMENTS §12) and the user override layer.
@@ -16,6 +18,10 @@ export { docsRootLabel, normalizeRoot };
  *   stays. A file that is not valid YAML gives an `error` diagnostic and the defaults.
  * - Writes splice the source text (yaml node ranges) so unrelated lines stay byte-identical (IMPLEMENTATION 3.8).
  * - Validation is hand-written (no Ajv/`new Function`, CSP); it covers every key of REQUIREMENTS §12.
+ * - The file is the repository's own and is read without being asked, so what it can cost has limits (P4 of the review
+ *   of the round 3 fixes): a file of more than a megabyte is not used at all ({@link MAX_CONFIG_FILE_BYTES}), a list
+ *   has at most {@link MAX_CONFIG_LIST_ENTRIES} entries, and the patterns of `include` and `exclude` together have
+ *   the `MAX_GLOB_CHARACTERS` of `@gitedit/platform`. Each of them is a diagnostic.
  */
 
 export type TreeLabelMode = 'title' | 'filename';
@@ -123,6 +129,9 @@ export const DEFAULT_REPO_CONFIG: RepoConfig = deepFreeze({
 
 export const REPO_CONFIG_PATH: RelPath = '.gitedit/config.yml';
 
+/** What the diagnostics say about a file of more than {@link MAX_CONFIG_FILE_BYTES}. */
+export const CONFIG_FILE_TOO_LARGE = 'The config file is larger than 1 MB, so it is not used; the defaults are used.';
+
 /** Per-user overrides stored in app data (never in the repo). */
 export interface UserRepoOverrides {
   /** Docs root chosen with "Only for me" on Setup (FR-REPO-06). */
@@ -203,18 +212,43 @@ const relPathValue: Check = (value, pointer, diagnostics) => {
   return { ok: true, value: p };
 };
 
-const stringList: Check = (value, pointer, diagnostics) => {
-  if (!Array.isArray(value)) {
-    diagnostics.push({ severity: 'warning', pointer, message: 'Expected a list; using the default.' });
-    return { ok: false };
-  }
-  const out: string[] = [];
-  value.forEach((v, i) => {
-    if (typeof v === 'string' && v !== '') out.push(v);
-    else diagnostics.push({ severity: 'warning', pointer: `${pointer}/${i}`, message: 'Expected a text entry; it is ignored.' });
-  });
-  return { ok: true, value: out };
-};
+/** What is said at the first entry of a list that is over {@link MAX_CONFIG_LIST_ENTRIES}. */
+const LIST_TOO_LONG = `Only the first ${MAX_CONFIG_LIST_ENTRIES.toLocaleString('en-US')} entries of this list are used; this one and those after it are left out.`;
+
+/** A list of texts, the first {@link MAX_CONFIG_LIST_ENTRIES} of them; `entry` is called for each one that is used. */
+const stringListOf =
+  (entry?: (value: string, pointer: string, diagnostics: ConfigDiagnostic[]) => void): Check =>
+  (value, pointer, diagnostics) => {
+    if (!Array.isArray(value)) {
+      diagnostics.push({ severity: 'warning', pointer, message: 'Expected a list; using the default.' });
+      return { ok: false };
+    }
+    const out: string[] = [];
+    for (let i = 0; i < value.length; i++) {
+      const v: unknown = value[i];
+      if (i >= MAX_CONFIG_LIST_ENTRIES) {
+        diagnostics.push({ severity: 'warning', pointer: `${pointer}/${i}`, message: LIST_TOO_LONG });
+        break;
+      }
+      if (typeof v === 'string' && v !== '') {
+        out.push(v);
+        entry?.(v, `${pointer}/${i}`, diagnostics);
+      } else diagnostics.push({ severity: 'warning', pointer: `${pointer}/${i}`, message: 'Expected a text entry; it is ignored.' });
+    }
+    return { ok: true, value: out };
+  };
+
+const stringList = stringListOf();
+
+/**
+ * A list of globs (`include`, `exclude`; `compileGlob` of `@gitedit/platform` has the rules). One that is not read the
+ * way its writer may expect (too long, round brackets as a group, a `\` before a letter) stays in the list and is said
+ * to be one.
+ */
+const globList = stringListOf((glob, pointer, diagnostics) => {
+  const warning = globWarning(glob);
+  if (warning) diagnostics.push({ severity: 'warning', pointer, message: warning });
+});
 
 const lineWrap: Check = (value, pointer, diagnostics) => {
   if (value === 'preserve' || value === 'none') return { ok: true, value };
@@ -231,13 +265,18 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
   }
   const out: SpaceConfig[] = [];
   const names = new Set<string>();
-  value.forEach((entry, i) => {
+  for (let i = 0; i < value.length; i++) {
+    const entry: unknown = value[i];
     const p = `${pointer}/${i}`;
+    if (i >= MAX_CONFIG_LIST_ENTRIES) {
+      diagnostics.push({ severity: 'warning', pointer: p, message: LIST_TOO_LONG });
+      break;
+    }
     // `- docs` is accepted as a shorthand for `{ name: docs, root: docs }`.
     const raw = typeof entry === 'string' ? { root: entry } : entry;
     if (!isPlainObject(raw)) {
       diagnostics.push({ severity: 'warning', pointer: p, message: 'Expected a space with "name" and "root"; it is ignored.' });
-      return;
+      continue;
     }
     const rootIn = raw['root'] ?? '';
     const root = typeof rootIn === 'string' ? normalizeRoot(rootIn) : null;
@@ -247,7 +286,7 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
         pointer: `${p}/root`,
         message: `The docs root ${JSON.stringify(rootIn)} is not a folder inside the repository; the space is ignored.`,
       });
-      return;
+      continue;
     }
     let name = raw['name'];
     if (typeof name !== 'string' || name.trim() === '') {
@@ -257,14 +296,14 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
     const n = (name as string).trim();
     if (names.has(n)) {
       diagnostics.push({ severity: 'warning', pointer: `${p}/name`, message: `Space "${n}" is defined twice; the second one is ignored.` });
-      return;
+      continue;
     }
     names.add(n);
     for (const k of Object.keys(raw)) {
       if (k !== 'name' && k !== 'root') diagnostics.push({ severity: 'info', pointer: `${p}/${k}`, message: 'Unknown key (ignored).' });
     }
     out.push({ name: n, root });
-  });
+  }
   if (out.length === 0) {
     diagnostics.push({ severity: 'warning', pointer, message: 'No valid space is defined; using the repository root.' });
     return { ok: false };
@@ -282,8 +321,8 @@ const versionCheck: Check = (value, pointer, diagnostics) => {
 const CHECKS: Readonly<Record<string, Check>> = {
   '/version': versionCheck,
   '/spaces': spacesCheck,
-  '/include': stringList,
-  '/exclude': stringList,
+  '/include': globList,
+  '/exclude': globList,
   '/pages/folderPageFiles': stringList,
   '/pages/titleSource': oneOf('frontmatter-h1-filename', 'h1-filename', 'filename'),
   '/pages/treeLabel': oneOf('title', 'filename'),
@@ -360,7 +399,27 @@ export function mergeWithDefaults(input: RepoConfigInput | null | undefined): { 
     return over;
   };
   const config = merge(DEFAULT_REPO_CONFIG, input ?? {}, '') as RepoConfig;
+  // The patterns of `include` and `exclude` together, in the order the file filter compiles them: the first one that
+  // is over the limit is said, with the ones after it.
+  const budget = globBudget();
+  for (const key of ['include', 'exclude'] as const) {
+    const over = compileGlobs(config[key], budget).overBudget[0];
+    if (over === undefined) continue;
+    diagnostics.push({ severity: 'warning', pointer: `/${key}/${writtenIndex(input?.[key], over)}`, message: GLOB_OVER_BUDGET });
+    break;
+  }
   return { config, diagnostics };
+}
+
+/** Where the entry `used` of a list of texts stands in the list as written: the entries that are no texts are not used. */
+function writtenIndex(written: unknown, used: number): number {
+  if (!Array.isArray(written)) return used;
+  let seen = 0;
+  for (let i = 0; i < written.length; i++) {
+    const v: unknown = written[i];
+    if (typeof v === 'string' && v !== '' && seen++ === used) return i;
+  }
+  return used;
 }
 
 /** Resolves repo config + user overrides into the effective config (REQUIREMENTS §12 layering). */
@@ -394,13 +453,15 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
 
 /**
  * Parses `.gitedit/config.yml` text (yaml, never evaluated) and validates it. Syntax errors give an `error`
- * diagnostic and `input: null` (the defaults apply); invalid values give `warning`s with line numbers.
+ * diagnostic and `input: null` (the defaults apply); invalid values give `warning`s with line numbers. A text of more
+ * than {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
+  if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };
   const lineCounter = new LineCounter();
   let doc: Document.Parsed;
   try {
-    doc = parseDocument(text, { lineCounter, prettyErrors: false, uniqueKeys: true });
+    doc = parseConfigYaml(text, { lineCounter, prettyErrors: false });
   } catch (cause) {
     return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: `The config file could not be read: ${String(cause)}` }] };
   }
@@ -446,9 +507,25 @@ export function resolveConfigText(text: string | null, overrides: UserRepoOverri
 }
 
 /**
+ * The effective config for a `.gitedit/config.yml` of more than {@link MAX_CONFIG_FILE_BYTES}, which was not read:
+ * the defaults and the user overrides, with the diagnostic that says so.
+ */
+export function resolveOversizedConfig(overrides: UserRepoOverrides = {}): ResolvedConfig {
+  return layer(DEFAULT_REPO_CONFIG, overrides, true, [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }], false);
+}
+
+/** `CONFIG_INVALID` for a change to a config of more than {@link MAX_CONFIG_FILE_BYTES}: nothing is overwritten. */
+export function configTooLargeToChange(): GitEditError {
+  return new GitEditError('CONFIG_INVALID', `${REPO_CONFIG_PATH} is larger than 1 MB, so it is not used; make it smaller before changing this setting.`, {
+    details: { path: REPO_CONFIG_PATH },
+  });
+}
+
+/**
  * Minimal edit that sets `spaces` in an existing config text (or creates the file content when `text` is
  * `null`), keeping every other byte. Used by Setup "For everyone" (FR-REPO-06). Throws `CONFIG_INVALID` when the
- * existing text is not a valid YAML mapping (the user has to fix it first; nothing is overwritten).
+ * existing text is not a valid YAML mapping or is too large to be used (the user has to fix it first; nothing is
+ * overwritten).
  */
 export function setSpacesInConfigText(text: string | null, spaces: readonly SpaceConfig[]): string {
   const clean = spaces.map((s) => {
@@ -469,7 +546,8 @@ export function setSpacesInConfigText(text: string | null, spaces: readonly Spac
     const prefix = text ?? '';
     return `${prefix}version: 1\n\nspaces:\n  ${blockLines('  ').join('\n')}\n`;
   }
-  const doc = parseDocument(text, { keepSourceTokens: true });
+  if (configFileTooLarge(text)) throw configTooLargeToChange();
+  const doc = parseConfigYaml(text, { keepSourceTokens: true });
   if (doc.errors.length || (doc.contents !== null && !isMap(doc.contents))) {
     throw new GitEditError('CONFIG_INVALID', `${REPO_CONFIG_PATH} is not valid YAML; fix it before changing the docs root.`, {
       details: { path: REPO_CONFIG_PATH },
@@ -477,7 +555,7 @@ export function setSpacesInConfigText(text: string | null, spaces: readonly Spac
   }
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const map = doc.contents;
-  const pair = map?.items.find((p) => isScalar(p.key) && p.key.value === 'spaces');
+  const pair = map ? pairWithKey(map, 'spaces') : undefined;
   if (pair && pair.value && (isSeq(pair.value) || isScalar(pair.value) || isMap(pair.value)) && pair.value.range) {
     const [start, end] = pair.value.range;
     const isBlockSeq = isSeq(pair.value) && !pair.value.flow;
@@ -498,7 +576,7 @@ export function setSpacesInConfigText(text: string | null, spaces: readonly Spac
     return `${text.slice(0, lineEnd)}${eol}  ${blockLines('  ').join(eol)}${text.slice(lineEnd)}`;
   }
   const block = `spaces:${eol}  ${blockLines('  ').join(eol)}${eol}`;
-  const version = map?.items.find((p) => isScalar(p.key) && p.key.value === 'version');
+  const version = map ? pairWithKey(map, 'version') : undefined;
   const versionEnd = version?.value && isScalar(version.value) && version.value.range ? version.value.range[1] : null;
   if (versionEnd !== null) {
     const lineEnd = lineEndAt(text, versionEnd);
@@ -526,13 +604,14 @@ function lineEndAt(text: string, offset: number): number {
   return i > 0 && text[i - 1] === '\r' ? i - 1 : i;
 }
 
+/** `d` with the line of the node it is about: its key, or the nearest node above it that the file has. */
 function withLine(d: ConfigDiagnostic, doc: Document.Parsed, lc: LineCounter): ConfigDiagnostic {
   const path = d.pointer
     .split('/')
     .slice(1)
     .map((s) => (/^\d+$/.test(s) ? Number(s) : s));
   for (let n = path.length; n > 0; n--) {
-    const node = doc.getIn(path.slice(0, n), true) as { range?: [number, number, number] } | undefined;
+    const node = nodeAt(doc, path, n) as { range?: readonly number[] | null } | undefined;
     const pair = n === path.length ? findPairKey(doc, path) : null;
     const offset = pair ?? node?.range?.[0];
     if (offset !== undefined) return { ...d, line: lc.linePos(offset).line };
@@ -540,11 +619,25 @@ function withLine(d: ConfigDiagnostic, doc: Document.Parsed, lc: LineCounter): C
   return d;
 }
 
+/**
+ * The node at the first `length` steps of `path`, as `doc.getIn` finds it, but with the index of each mapping's keys
+ * (`pairWithKey`): one step costs the same in a mapping of a hundred thousand keys as in one of ten.
+ */
+function nodeAt(doc: Document.Parsed, path: readonly (string | number)[], length: number): unknown {
+  let node: unknown = doc.contents;
+  for (let i = 0; i < length; i++) {
+    const step = path[i]!;
+    if (isMap(node)) node = pairWithKey(node, step)?.value;
+    else if (isSeq(node)) node = typeof step === 'number' ? node.items[step] : undefined;
+    else return undefined;
+  }
+  return node ?? undefined;
+}
+
 function findPairKey(doc: Document.Parsed, path: readonly (string | number)[]): number | null {
-  const parent = path.length > 1 ? doc.getIn(path.slice(0, -1), true) : doc.contents;
+  const parent = nodeAt(doc, path, path.length - 1);
   if (!isMap(parent)) return null;
-  const last = path[path.length - 1];
-  const pair = parent.items.find((p) => isScalar(p.key) && p.key.value === last);
+  const pair = pairWithKey(parent, path[path.length - 1]);
   return pair && isScalar(pair.key) && pair.key.range ? pair.key.range[0] : null;
 }
 

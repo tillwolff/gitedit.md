@@ -92,6 +92,7 @@ export {
   parseAttributes,
   toWorktreeEol,
   type EolSettings,
+  type AttributeRule,
   type AttributesFile,
   type PathAttributes,
 } from './attributes';

@@ -153,6 +153,13 @@ describe('createRepoHost (the repo worker, files)', () => {
     });
   });
 
+  it('does not read a config of more than a megabyte to look for its docs root (P4)', async () => {
+    // Such a config is not used (`MAX_CONFIG_FILE_BYTES`): Setup asks for the docs root.
+    const o = await origin({ '.gitedit/config.yml': `version: 1\nspaces:\n  - docs\n${'# comment\n'.repeat(110_000)}` });
+    const { remote } = (await tab(o)).connect();
+    expect(await remote.inspectFolder('/repos/handbook')).toMatchObject({ exists: true, hasRepoConfig: false });
+  });
+
   it('opens a repository, reads and writes its files, and refuses the git folder and other places', async () => {
     const o = await origin({ 'docs/a.md': '# A\n', 'README.md': 'hi' });
     const { remote } = (await tab(o)).connect();

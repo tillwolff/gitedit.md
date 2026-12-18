@@ -379,10 +379,12 @@ export function createSpellingEngine(o: SpellingEngineOptions): ManagedSpellingE
     update(u) {
       if (disposed) return;
       if (u.defaultLanguages) defaults = Object.freeze([...u.defaultLanguages]);
-      if (!u.projectWords && !u.personalWords) return;
+      // The very same lists as before (the worker keeps them while the files did not change, review R3-9): nothing
+      // to compare, however long they are.
+      if ((!u.projectWords || u.projectWords === projectWords) && (!u.personalWords || u.personalWords === personalWords)) return;
       if (u.projectWords) projectWords = u.projectWords;
       if (u.personalWords) personalWords = u.personalWords;
-      // The worker passes the lists it re-reads at every run: unchanged words keep the caches.
+      // Other lists with the same words (a file that was read again) keep the caches.
       let changed = false;
       for (const l of loaded.values()) if (l && syncWords(l)) changed = true;
       if (changed) clearCaches();

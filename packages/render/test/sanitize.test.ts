@@ -165,6 +165,32 @@ describe('sanitizing (FR-MD-09, NFR-07)', () => {
     expect(details.properties['open']).toBe(true);
   });
 
+  it('drops action and usemap from every element: they belong to form and map, which are not allowed (review round 3)', async () => {
+    const names = (GITHUB_SANITIZE_SCHEMA.attributes?.['*'] ?? []).map((a) => (typeof a === 'string' ? a : a[0]));
+    expect(names).not.toContain('action');
+    expect(names).not.toContain('useMap');
+    // The default list let both through without looking at the URL.
+    const html = await renderHtml(
+      [
+        '<a href="https://ok.example" action="javascript:alert(1)" title="kept">a</a>',
+        '',
+        '<div action="https://evil.example/collect">d</div>',
+        '',
+        '<img src="a.png" alt="A" usemap="#m" ismap>',
+        '',
+        '<input type="checkbox" disabled action="javascript:alert(1)" formaction="javascript:alert(1)">',
+      ].join('\n'),
+    );
+    for (const e of allElements(html)) {
+      expect(Object.keys(e.properties)).not.toContain('action');
+      expect(Object.keys(e.properties)).not.toContain('useMap');
+      expect(Object.keys(e.properties)).not.toContain('formAction');
+    }
+    expect(html).not.toMatch(/action|usemap|javascript:/i);
+    const a = allElements(html).find((e) => e.tagName === 'a' && e.properties['title'] === 'kept')!;
+    expect(a.properties['href']).toBe('https://ok.example');
+  });
+
   it('prefixes ids once (footnotes, raw HTML) and never twice', async () => {
     const html = await renderHtml('Note[^a]\n\n[^a]: Text\n\n<a name="user-content-x">x</a> <span id="y">y</span>');
     const ids = allElements(html).flatMap((e) => [e.properties['id'], e.properties['name']].filter((v) => v !== undefined).map(String));
