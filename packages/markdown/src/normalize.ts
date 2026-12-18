@@ -1,3 +1,4 @@
+import { decodeNamedCharacterReference } from 'decode-named-character-reference';
 import type { Nodes, Parent, Root } from 'mdast';
 import type { Point, Position } from 'unist';
 import { LineIndex } from '@gitedit/text';
@@ -11,9 +12,10 @@ import { LineIndex } from '@gitedit/text';
  *   definition). The node is moved to start at its first child (or right after the previous sibling).
  * - **Position-less nodes.** `mdast-util-gfm-autolink-literal`'s find-and-replace transform creates literal
  *   autolinks (and split text) without positions (`_foo@bar.com_`, `<foo\+@bar.example.com>`). They are recovered
- *   by scanning the source between the positioned siblings (backslash escapes allowed); anything that cannot be
- *   located gets an empty range at the scan cursor. The scan is one pass per link ({@link findEscaped}), a run of
- *   such nodes is read once when its links are all in it, and at most 64 times however many are not (R3-14).
+ *   by scanning the source between the positioned siblings, read as the parser reads text: a backslash escape and
+ *   a character reference (`me&#64;example.org`) are the character they stand for. Anything that cannot be located
+ *   gets an empty range at the scan cursor. The scan is one pass per link ({@link findEscaped}), a run of such
+ *   nodes is read once when its links are all in it, and at most 64 times however many are not (R3-14).
  *
  * Returns the number of nodes changed. Mutates the tree (called by `parse()` on its own fresh tree).
  */
@@ -75,10 +77,54 @@ function isAsciiPunctuation(code: number): boolean {
   return (code >= 0x21 && code <= 0x2f) || (code >= 0x3a && code <= 0x40) || (code >= 0x5b && code <= 0x60) || (code >= 0x7b && code <= 0x7e);
 }
 
+const isDigit = (code: number): boolean => code >= 0x30 && code <= 0x39;
+const isLetter = (code: number): boolean => (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
+const isHexDigit = (code: number): boolean => isDigit(code) || (code >= 0x41 && code <= 0x46) || (code >= 0x61 && code <= 0x66);
+
+/** What `&#…;` with this number stands for: the parser's own rule (a control character, a surrogate, a noncharacter and a number out of range are U+FFFD). */
+function numericReference(code: number): string {
+  const not =
+    code < 9 ||
+    code === 11 ||
+    (code > 13 && code < 32) ||
+    (code > 126 && code < 160) ||
+    (code > 0xd7ff && code < 0xe000) ||
+    (code > 0xfdcf && code < 0xfdf0) ||
+    (code & 0xffff) === 0xffff ||
+    (code & 0xffff) === 0xfffe ||
+    code > 0x10ffff;
+  return not ? '\uFFFD' : String.fromCodePoint(code);
+}
+
+/**
+ * The character reference that starts with the `&` at `at` and ends before `to` (`&#64;`, `&#x40;`, `&commat;`),
+ * as the Markdown parser reads one in text: up to 7 digits, 6 hexadecimal digits, or a name of up to 31 letters and
+ * digits that HTML knows. What it stands for (one character, for a few names two) and where it ends, or `null`.
+ */
+function characterReference(text: string, at: number, to: number): { readonly value: string; readonly end: number } | null {
+  let p = at + 1;
+  if (text.charCodeAt(p) === 0x23) {
+    p++;
+    const hex = (text.charCodeAt(p) | 0x20) === 0x78;
+    if (hex) p++;
+    const digits = p;
+    const most = hex ? 6 : 7;
+    while (p < to && p - digits < most && (hex ? isHexDigit(text.charCodeAt(p)) : isDigit(text.charCodeAt(p)))) p++;
+    if (p === digits || p >= to || text.charCodeAt(p) !== 0x3b) return null;
+    return { value: numericReference(Number.parseInt(text.slice(digits, p), hex ? 16 : 10)), end: p + 1 };
+  }
+  const name = p;
+  while (p < to && p - name < 31 && (isLetter(text.charCodeAt(p)) || isDigit(text.charCodeAt(p)))) p++;
+  if (p === name || p >= to || text.charCodeAt(p) !== 0x3b) return null;
+  const value = decodeNamedCharacterReference(text.slice(name, p));
+  return value === false ? null : { value, end: p + 1 };
+}
+
 /**
  * How much source {@link findEscaped} may read for one run of position-less nodes: this many times its length. A run
- * whose keys are all in it is read once. One that uses the budget up has more than 64 different literal autolinks
- * that cannot be located, far from its end; the autolinks after that point get the place of an unlocated one.
+ * whose keys are all in it is read once, and the keys of the parser's own links are (the source is read as the
+ * parser reads it). A run that uses the budget up has more than 64 different keys that cannot be located, far from
+ * its end; the nodes after that point get the place of an unlocated one.
  */
 export const SEARCH_BUDGET_FACTOR = 64;
 /** And this much on top, so that short runs are never cut off. */
@@ -91,14 +137,16 @@ export interface SearchBudget {
 
 /**
  * Finds `key`, the text a literal autolink shows, in the source `text` between `from` and `to`: the first place where
- * the source reads as `key` once its backslash escapes are taken away (a backslash before ASCII punctuation, as
- * `foo\+@bar.example.com` for `foo+@bar.example.com`). Returns the source range, with the backslash of a first
- * escaped character inside it, or `null`.
+ * the source reads as `key` the way the Markdown parser reads text. A backslash before ASCII punctuation is that
+ * character (`foo\+@bar.example.com` for `foo+@bar.example.com`), a character reference is what it stands for
+ * (`me&#64;example.org`, `a&amp;b`), and a NUL is U+FFFD. Returns the source range, with all of a first escaped or
+ * referenced character inside it and all of a last one, or `null`.
  *
  * One pass over the source (Knuth-Morris-Pratt), whatever the key and the source repeat. It replaces a regular
  * expression that was built from the key: for a key of some 16,000 characters the engine refused to compile it
  * (`SyntaxError`, "Stack overflow" or "Regular expression too large"), which `parse()` threw on; and it was run over
- * the text to its end, not to `to`, for every key that is not in the run (R3-14).
+ * the text to its end, not to `to`, for every key that is not in the run (R3-14). `budget` counts the source
+ * characters read.
  */
 export function findEscaped(text: string, key: string, from: number, to: number, budget: SearchBudget): [number, number] | null {
   const m = key.length;
@@ -111,21 +159,36 @@ export function findEscaped(text: string, key: string, from: number, to: number,
     if (code === key.charCodeAt(k)) k++;
     fail[i] = k;
   }
-  // Where each of the last `m` characters read begins in the source (at its backslash, when it has one).
+  // Where each of the last `m` characters read begins in the source (at its backslash or `&`, when it has one).
   const starts = new Int32Array(m);
   let read = 0;
   let k = 0;
   let p = from;
   while (p < to) {
-    if (budget.left-- <= 0) return null;
+    if (budget.left <= 0) return null;
     const start = p;
     let code = text.charCodeAt(p++);
-    if (code === 0x5c && p < to && isAsciiPunctuation(text.charCodeAt(p))) code = text.charCodeAt(p++);
-    starts[read % m] = start;
-    read++;
-    while (k > 0 && code !== key.charCodeAt(k)) k = fail[k - 1]!;
-    if (code === key.charCodeAt(k)) k++;
-    if (k === m) return [starts[(read - m) % m]!, p];
+    // The further characters of a character reference that stands for more than one.
+    let more = '';
+    if (code === 0x5c) {
+      if (p < to && isAsciiPunctuation(text.charCodeAt(p))) code = text.charCodeAt(p++);
+    } else if (code === 0x26) {
+      const reference = characterReference(text, start, to);
+      if (reference) {
+        code = reference.value.charCodeAt(0);
+        more = reference.value;
+        p = reference.end;
+      }
+    } else if (code === 0) code = 0xfffd;
+    budget.left -= p - start;
+    for (let unit = 0; ; code = more.charCodeAt(unit)) {
+      starts[read % m] = start;
+      read++;
+      while (k > 0 && code !== key.charCodeAt(k)) k = fail[k - 1]!;
+      if (code === key.charCodeAt(k)) k++;
+      if (k === m) return [starts[(read - m) % m]!, p];
+      if (++unit >= more.length) break;
+    }
   }
   return null;
 }
@@ -158,8 +221,9 @@ function recover(children: Nodes[], pFrom: number, pTo: number, ctx: Ctx): void 
     const hi = j < children.length ? startOf(children[j]!)! : pTo;
     const located: ([number, number] | null)[] = [];
     let cursor = lo;
-    // Every key that is found moves the cursor on, so a run is read once. A key that is not there (its source has a
-    // character reference, `&amp;`) costs the rest of the run; many of those are held to a multiple of the run.
+    // Every key that is found moves the cursor on, so a run is read once. A key that is not there costs the rest of
+    // the run; many of those are held to a multiple of the run. (The parser's own links are there: these are links
+    // of a tree made or changed by other code.)
     const budget: SearchBudget = { left: SEARCH_BUDGET_BASE + SEARCH_BUDGET_FACTOR * (hi - lo) };
     // A key that is not behind the cursor is not behind a later cursor either: it is looked for once.
     const absent = new Set<string>();

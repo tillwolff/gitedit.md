@@ -95,11 +95,15 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   expression too large"): **`parse()` threw on a page with one long address**, for every reader of that page. The
   expression was also run to the end of the page for every link that is not in the source as it is shown (`&amp;` in
   the source), and the next located link was looked for from each one in turn: 3 s for 16,000 of them in one
-  paragraph. `findEscaped` reads the stretch between the neighbours once (Knuth-Morris-Pratt, backslash escapes
-  taken away as it goes), a link that is not there is looked for once, and one run of such links may cost 64 times
-  its length (`SEARCH_BUDGET_FACTOR`): 0.1 s for those 16,000. Where the results differ from the expression's, they
-  are the right ones now (after an escaped backslash, `\\_a@b.c`). In a run with more than about 64 different links
-  that are not found, the links behind them get the empty place of an unlocated one (`test/normalize.test.ts`).
+  paragraph. `findEscaped` reads the stretch between the neighbours once (Knuth-Morris-Pratt), and reads it as the
+  parser reads text: a backslash escape and a character reference (`&amp;`, `me&#64;example.org`, `&commat;`) are
+  the character they stand for. So a link that is written with a character reference **is found at its place**
+  (before, it got an empty place, and typing next to two such addresses in one paragraph printed them anew, with
+  `@` for `&#64;`). A text that is not in the stretch at all, which only a tree that other code made can hold, is
+  looked for once, and one run of such links may cost 64 times its length (`SEARCH_BUDGET_FACTOR`); past that, the
+  links behind them get the empty place of an unlocated one. 16,000 `&amp;` addresses in one paragraph: 25 ms. Where
+  the results differ from the expression's, they are the right ones now (after an escaped backslash, `\\_a@b.c`;
+  `test/normalize.test.ts`, and `test/reference-addresses.test.ts` of `@gitedit/md-bridge` for the editor).
 
 ## Layering
 
