@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { extractPageMeta, type MetaProfile } from '../src/index';
+import { MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 /**
  * What the start of one page can cost the page tree (R3-14). The tree reads the first 64 KB of every page of a
@@ -32,10 +33,11 @@ describe('a line with a long run of spaces at the start of a page (R3-14)', () =
   // Before: 1.7 to 3.4 s for each heading (two expressions that tried the rest of the line from every space of the
   // run), 0.8 to 3.4 s for each front matter value. Measured now: 1 ms or less.
   it.each([
-    ['a heading, the run inside its text', `# a${SPACES}b\n`, 'a b'],
-    ['a heading, tabs', `#\ta${'\t'.repeat(64_000)}b\n`, 'a b'],
+    // A heading of more than 256 characters shows its start and `…` (below).
+    ['a heading, the run inside its text', `# a${SPACES}b\n`, 'a…'],
+    ['a heading, tabs', `#\ta${'\t'.repeat(64_000)}b\n`, 'a…'],
     ['a heading, the run before its closing #', `# a${SPACES}#\n`, 'a'],
-    ['a heading, runs around a # inside its text', `# a${SPACES.slice(32_000)}#${SPACES.slice(32_000)}b\n`, 'a # b'],
+    ['a heading, runs around a # inside its text', `# a${SPACES.slice(32_000)}#${SPACES.slice(32_000)}b\n`, 'a…'],
     ['a heading of level 2 before the title', `## a${SPACES}b\n# Title\n`, 'Title'],
     ['a heading that ends in a line separator, which makes it none', `# a${SPACES}\u2028\n# Title\n`, 'Title'],
     ['a front matter title, plain', `---\ntitle: a${SPACES}b\n---\n# H\n`, 'a b'],
@@ -55,5 +57,43 @@ describe('a line with a long run of spaces at the start of a page (R3-14)', () =
     // Before: `(.*)$` gave the fence back character by character, 1.2 to 1.6 s for each of these.
     expect(metaWithin(500, `${'`'.repeat(32_000)}${'a'.repeat(32_000)}\u2028\n# Title\n`).title).toBe('Title');
     expect(metaWithin(500, `${'~'.repeat(64_000)}\u2028\n# Title\n`).title).toBe('Title');
+  });
+});
+
+describe('a long heading at the start of a page (R3-14)', () => {
+  // The heading's text went to the Markdown parser whole, to lose its inline markup, and the parser takes the square
+  // of the length of one run of inline text for these shapes: half a minute for some at 64,000 characters. Now the
+  // tree hands it the first 256 characters. Each shape is read first at the length at which the old code took 1 to
+  // 3 s (so that the test fails without the cut instead of running for minutes), then at 257 and at 64,000.
+  // Measured now: 5 ms or less for each.
+  it.each([
+    ['*_', 16_000, (n: number) => '*_'.repeat(n / 2)],
+    ['<!--', 16_000, (n: number) => '<!--'.repeat(n / 4)],
+    ['](', 32_000, (n: number) => `[a${']('.repeat(n / 2)}`],
+    ['a*', 24_000, (n: number) => 'a*'.repeat(n / 2)],
+    ['[a][b]', 64_000, (n: number) => '[a][b]'.repeat(n / 6)],
+    [']', 16_000, (n: number) => ']'.repeat(n)],
+    ['http://a.b/&a;&a;…&a', 10_000, (n: number) => `http://a.b/${'&a;'.repeat(n / 3)}&a`],
+    ['www._', 8000, (n: number) => 'www._'.repeat(n / 5)],
+    ['[a](b (', 24_000, (n: number) => '[a](b ('.repeat(n / 7)],
+    // One comment for the parser, so the tree's own expressions strip it: they took the square of its length.
+    ['<!--[[[…-->', 64_000, (n: number) => `<!--${'['.repeat(n)}-->`],
+  ])('reads a heading of %s at once, and shows its first 256 characters', (_name, slow, make) => {
+    metaWithin(500, `# ${make(slow)}\n\nText.\n`);
+    for (const length of [257, 1000, 64_000]) {
+      const source = make(length + 8).slice(0, length);
+      const start = extractPageMeta(`# ${source.slice(0, MAX_TITLE_SOURCE)}\n`, P).title;
+      expect(start).not.toBeNull();
+      expect(metaWithin(500, `# ${source}\n\nText.\n`)).toMatchObject({ title: `${start}…`, titleSource: 'h1' });
+      // The same for a setext heading (after a word: a line that starts with `<!--` is a comment for the scanner).
+      const setext = `Title ${source}`;
+      const setextStart = extractPageMeta(`# ${setext.slice(0, MAX_TITLE_SOURCE)}\n`, P).title;
+      expect(metaWithin(500, `${setext}\n===\n\nText.\n`).title).toBe(`${setextStart}…`);
+    }
+  });
+
+  it('shows the text of the parser for the start of two of them', () => {
+    expect(extractPageMeta(`# ${']'.repeat(4000)}\n`, P).title).toBe(`${']'.repeat(256)}…`);
+    expect(extractPageMeta(`# ${'<!--'.repeat(1000)}\n`, P).title).toBe(`${'<!--'.repeat(64)}…`);
   });
 });

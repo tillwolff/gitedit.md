@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeHead, extractPageMeta, findH1, type MetaProfile } from '../src/index';
+import { MAX_TITLE_SOURCE } from '../src/tree/meta';
 
 const P: MetaProfile = { titleSource: 'frontmatter-h1-filename', orderKey: 'order' };
 const m = (text: string, p: MetaProfile = P) => extractPageMeta(text, p);
@@ -55,6 +56,32 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1('# Logo ![alt](l.png) here\n')).toMatch(/^Logo (alt )?here$/); // image alt text: @gitedit/markdown decides
     expect(findH1('# Caf&eacute; &amp; Bar \\*not em\\*\n')).toBe('Café & Bar *not em*');
     expect(findH1('# A <span>b</span> c\n')).toBe('A b c');
+  });
+
+  it('shows the first 256 characters of a longer heading and … (R3-14)', () => {
+    expect(MAX_TITLE_SOURCE).toBe(256);
+    const a = (n: number) => 'a'.repeat(n);
+    // 256 characters are not cut, with and without markup.
+    expect(findH1(`# ${a(256)}\n`)).toBe(a(256));
+    expect(findH1(`# **${a(252)}**\n`)).toBe(a(252));
+    expect(findH1(`# ${a(257)}\n`)).toBe(`${a(256)}…`);
+    expect(m(`# ${a(64_000)}\n`)).toMatchObject({ title: `${a(256)}…`, titleSource: 'h1' });
+    // A cut inside markup leaves the markup as written.
+    expect(findH1(`# **${a(253)}**\n`)).toBe(`*${a(253)}…`);
+    expect(findH1(`# [${a(250)}](target.md)\n`)).toBe(`[${a(250)}](tar…`);
+    // A surrogate pair is not cut in two: 😀 at 255 and 256 goes whole, at 254 and 255 it stays whole.
+    expect(findH1(`# ${a(255)}😀b\n`)).toBe(`${a(255)}…`);
+    expect(findH1(`# ${a(254)}😀b\n`)).toBe(`${a(254)}😀…`);
+    expect(findH1(`# ${a(254)}😀\n`)).toBe(`${a(254)}😀`);
+    // White space at the cut goes; the closing # of the heading are not part of its text.
+    expect(findH1(`# ${a(255)} b\n`)).toBe(`${a(255)}…`);
+    expect(findH1(`# ${a(256)} ##\n`)).toBe(a(256));
+    // A setext heading: its lines joined by a space, then cut.
+    expect(findH1(`${'abcdefghi\n'.repeat(40)}===\n`)).toBe(`${'abcdefghi '.repeat(25)}abcdef…`);
+    // 256 characters without any text are no title: the next heading is.
+    expect(findH1(`# ${'<br>'.repeat(64)}Visible\n\n# Next\n`)).toBe('Next');
+    // The front matter title is not cut.
+    expect(m(`---\ntitle: ${a(300)}\n---\n`).title).toBe(a(300));
   });
 
   it('decodes heads: BOM, CRLF, truncation at a line break, binary', () => {

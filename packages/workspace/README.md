@@ -72,6 +72,14 @@ there is bounded:
   key and value of a flat line, a value's comment, an ATX heading, its closing `#` and the start of a code fence are
   read by loops now (`matchFlatLine`, `stripFlatComment`, `matchAtxHeading`, `stripClosingHashes`, `matchFenceOpen`),
   which give what the expressions gave for every line (`test/tree-meta-lines.test.ts`, `test/tree-meta-time.test.ts`).
+- **Titles.** A heading becomes a title by going through the Markdown parser, which strips its inline markup, and the
+  parser's time for one run of inline text grows with the square of its length for some texts (32,000 characters of
+  `*_` in a heading: 8 s). The tree hands it the first 256 characters of a heading's source text
+  (`MAX_TITLE_SOURCE`; a surrogate pair is not cut in two), which costs a few milliseconds at most, and shows `…`
+  after them: **the tree's title of a very long heading is its first 256 characters**. A cut can end inside markup
+  (`**bold` without its end), which then shows as written, and 256 characters without any text are no title (the
+  next heading is). The front matter `title` is not cut. `META_SCANNER_VERSION` is `meta-3` since then, so cached
+  titles are read again.
 
 ## Layering
 
@@ -96,7 +104,8 @@ PageMenu.md, QuickOpen.md.
 - [x] `config.yml` bounded: a megabyte, 1,000 entries per list, globs by `@gitedit/platform`'s matcher with a shared
       budget of pattern characters, YAML read in linear time (review round 3)
 - [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
-- [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line
+- [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line, and
+      at most 256 characters of a heading go to the Markdown parser for a title
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

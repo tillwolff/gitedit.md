@@ -16,7 +16,7 @@ import type { PageMeta } from '../tree';
  */
 
 /** Part of every metadata cache key; bump when extraction results change. */
-export const META_SCANNER_VERSION = 'meta-2';
+export const META_SCANNER_VERSION = 'meta-3';
 
 export interface MetaProfile {
   readonly titleSource: TitleSource;
@@ -30,6 +30,14 @@ export function metaProfileKey(p: MetaProfile): string {
 
 /** Bytes read from disk per page for metadata (front matter + first H1 live at the top). */
 export const META_HEAD_BYTES = 64 * 1024;
+
+/**
+ * The most characters (UTF-16 units) of a heading's source text that become a title in the tree (R3-14). The text
+ * goes to the Markdown parser to lose its inline markup, and the parser's time for one run of inline text grows with
+ * the square of its length for some texts (32,000 characters of `*_`: 8 s; under 10 ms at this length). Nobody reads
+ * a longer title in a tree: a heading that is longer shows its first characters and `…`.
+ */
+export const MAX_TITLE_SOURCE = 256;
 
 /**
  * Decodes the head of a file for scanning. Truncated input is cut at the last line break, so no UTF-8 sequence is
@@ -143,7 +151,8 @@ function frontMatterBlock(text: string): { valueStart: number; valueEnd: number;
 //
 // The expressions that are left in this file are tried at one start only (they begin with `^`) or look for a fixed
 // number of characters, and none has two neighbouring repeats over the same characters: each takes time that grows
-// with the line. The exception is `stripInlineLocal`: its expressions take the square of a heading's length.
+// with the line. The exception is `stripInlineLocal`: its expressions take the square of a heading's length, which
+// is `MAX_TITLE_SOURCE` characters at most.
 
 const isBlank = (ch: string | undefined): boolean => ch === ' ' || ch === '\t';
 
@@ -411,8 +420,27 @@ function leadingIndent(line: string): number {
 let mdTitleState: 'unknown' | 'ok' | 'missing' = 'unknown';
 const SENTINEL = '\u0000';
 
-/** Strips inline Markdown from a heading's source text (via `@gitedit/markdown` when implemented). */
+/** The first `MAX_TITLE_SOURCE` characters of a heading's source text; a surrogate pair is not cut in two. */
+function cutTitleSource(src: string): string {
+  if (src.length <= MAX_TITLE_SOURCE) return src;
+  const last = src.charCodeAt(MAX_TITLE_SOURCE - 1);
+  const next = src.charCodeAt(MAX_TITLE_SOURCE);
+  const splitsPair = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff;
+  return src.slice(0, splitsPair ? MAX_TITLE_SOURCE - 1 : MAX_TITLE_SOURCE);
+}
+
+/**
+ * A heading's source text as a title: its first {@link MAX_TITLE_SOURCE} characters without inline Markdown (via
+ * `@gitedit/markdown` when implemented), with `…` after them when the text was longer. A cut can end inside markup
+ * (`**bold` without its end), which then shows as written. `''` when those characters hold no text.
+ */
 export function stripInline(src: string): string {
+  const head = cutTitleSource(src);
+  const title = stripInlineOf(head);
+  return head.length < src.length && title !== '' ? `${title}…` : title;
+}
+
+function stripInlineOf(src: string): string {
   if (!/[*_`[\]<>\\&!~]/.test(src)) return collapse(src);
   if (mdTitleState !== 'missing') {
     try {
