@@ -132,10 +132,12 @@ How to keep it (CLAUDE.md "Release notes"):
 - A password or access token written into a repository's remote address no longer appears in the repository's name,
   the window title or the list of recent repositories. It did for an address with one name after the host, such as
   `https://user:token@git.example.com/handbook.git`.
-- A repository's own settings can no longer make GitEdit.md hang. A file pattern in `.gitedit/config.yml` or
-  `.gitedit/checks.json` that could take minutes to match now only matches a path written exactly like it, and
-  `.gitedit/checks.json` or the project dictionary is not used when it is larger than 1 MB. For the checks,
-  **Settings › Checks** says which pattern or file it is.
+- File patterns in `.gitedit/config.yml` and `.gitedit/checks.json` are now matched in a way that cannot take long,
+  however they are written. Before, a pattern in a repository somebody else set up could make the page tree or the
+  checks hang. Round brackets in a pattern now stand for themselves: write `{a,b}` for alternatives.
+- A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
+  used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
+  out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
 
 ## 0.15.2 (2026-12-09)
 

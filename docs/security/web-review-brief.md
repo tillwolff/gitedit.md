@@ -315,26 +315,53 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   `include` and `exclude` in `.gitedit/config.yml` (the workspace worker, in the desktop app as well: the page tree
   does not appear), `.gitattributes` in a folder of the computer and `.gitignore` in every web repository (the repo
   worker, which every tab of the repository shares: twelve `*?` and a new file with a 40-character name took 24 s,
-  three characters more over a minute). Three different fixes:
-  - `.gitattributes` and `.gitignore` are read by a matcher of our own that follows git's `wildmatch` and `dir.c` and
-    takes time in proportion to pattern length times name length (`packages/git/src/web/wildmatch.ts`, `ignore.ts`),
-    compared with `git check-attr` and `git check-ignore` over generated patterns and paths, with and without
-    `core.ignorecase`. This also closed a difference from git that mattered: the regular expression read `(`, `)`, `+`
+  three characters more over a minute). No pattern of a repository's file is made into a regular expression any
+  more; each is read into steps that are walked over the path, in time bounded by pattern length times path length:
+  - `.gitattributes` and `.gitignore` are read by a matcher that follows git's `wildmatch.c` and `dir.c`
+    (`packages/git/src/web/wildmatch.ts`, `path-pattern.ts`, `ignore.ts`), compared with `git check-attr` and
+    `git check-ignore` over generated patterns and paths, with and without `core.ignorecase`, saved with CRLF and a
+    byte order mark. This also closed differences from git that mattered: the regular expression read `(`, `)`, `+`
     and `{}` as operators, so `secret(s)/* filter=git-crypt` did not match the files git encrypts and the web app saw
-    no filter and stayed writable there. Two changes follow git too: a file that is committed and ignored is staged
-    like any other, and `core.ignorecase` is honoured.
-  - The globs of `checks.json` and `config.yml` stay picomatch's (GitHub-like globs, braces included), but a glob that
-    could take long is not compiled: more than two `*` in one name or two names with two each, more than two `**`
-    before the last part, round brackets, a `+` after `]` or `}`, more than 32 alternatives, more than 1,024
-    characters (`slowGlobReason` in `@gitedit/platform`). Such an entry still matches a path written exactly like it,
-    and the file's problems say which entry and why. Measured over generated globs that pass: 17 ms at worst on a
-    path of 2,000 folders.
-  - One corner where two git versions differ is left as the newer one does it: in `a**/b` the `**` is two ordinary
-    stars (git before the end of 2025 read it as "any folders" after stripping the literal start).
-- **The checks files had no size limit (low).** `.gitedit/checks.json` and `.gitedit/dictionary.txt` were read and
-  parsed in full before every check, the checks while typing included. Each is now used up to a megabyte (a larger
-  one is not used, and the app says so after a run and in Settings > Checks), and both are parsed again only when
-  their bytes changed.
+    no filter and stayed writable there; a pattern in double quotes was skipped, and a line with an attribute name
+    git does not take was used where git drops it whole (the lines are read as `attr.c` reads them now).
+    isomorphic-git's own ignore reader is no longer run (`force` on its `add`; the engine asks its own reader, and
+    refuses a path in a git folder itself).
+  - Where git versions give different answers, the attributes reader says "not known" and the file is neither staged
+    nor written: a pattern with `**` right after a plain start (`/secrets** filter=git-crypt`: git before late 2025,
+    2.43 among them, reads "any folders" and encrypts `secrets/api.key`; git since reads a `*`), and a line that
+    names a `builtin_` attribute. The first version of this fix took the newer reading alone, which hid the filter
+    from the web app for every older git (second review). `.gitignore` keeps the newer reading: it lists a file
+    more, never one fewer.
+  - Bounds git does not have: an ignore or attributes file is read up to a megabyte, a line of `.gitignore` up to
+    4,096 bytes, a run of `**/` counts once, a set is a table of bits, and a line without a wildcard is compared as
+    bytes. A megabyte of `**/` in one line cost a second for every new file, 50,000 lines 43 ms each. The ignore
+    reader fails open (what it does not use ignores nothing); below an attributes file over the limit every path is
+    "not known".
+  - The globs of `checks.json` and `config.yml` are matched by a matcher of our own too (`compileGlobs` in
+    `@gitedit/platform`). The first version of this fix kept picomatch behind a list of slow shapes; two shapes the
+    list let through still froze it (a glob ending in four backslashes never finished compiling; `++?` repeated
+    took seconds to minutes for a file named with plus signs), and the list refused globs people write (`v*.*.*/**`):
+    no list can be complete for a parser we do not control (second review's blocker). For `*`, `?`, `**`, `[]`, `{}`,
+    `!` and `\` the matcher answers as picomatch did (a generated comparison over 6,000 globs holds that, and a table
+    holds each deliberate difference); other punctuation stands for itself, and the file's problems say so for round
+    brackets written as a group. A glob of more than 1,024 characters, and the patterns after the first 16,384
+    characters of patterns in one file, only match a path written exactly like them, with a warning. picomatch only
+    sees globs the app wrote itself.
+- **The settings files had no size limit, and their lists none (low).** `.gitedit/checks.json` and
+  `.gitedit/dictionary.txt` were read and parsed in full before every check, the checks while typing included, and
+  `.gitedit/config.yml` whenever a repository opens. Each is now used up to a megabyte (a larger one is not used; for
+  the checks files the app says so after a run and in Settings > Checks, measured as the file is stored, and its own
+  writers refuse a change that would take a file over the limit), and the checks files are parsed again only when
+  their bytes changed. Under the megabyte the lists have limits: in `checks.json` 10,000 `ignore` entries, 1,000
+  `overrides` with 100 `files`, 2,000 `terminology` entries with 100 spellings of 100 characters, and at most 100
+  problems and 100 notes said about the file; in `config.yml` 1,000 entries per list. The globs of a file are
+  compiled once per parsed file (31,814 overrides cost 3.7 s per page before), terminology is found in one walk
+  over the text without a regular expression per spelling (36,201 entries stopped the checks worker for 43 s), and
+  `config.yml` is read as YAML in time that grows with the file (the library's check for a key written twice and
+  the lookup of each diagnostic's line took the square of the number of keys: 7 minutes for 80,000 keys under the
+  megabyte; more than 100 aliases is an error). Left open: no screen shows the diagnostics of `config.yml`, so a
+  config that is not used or a list that was cut changes the page tree without a message
+  (`packages/workspace/README.md`, TODO).
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
