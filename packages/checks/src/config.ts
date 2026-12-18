@@ -1,5 +1,4 @@
-import picomatch from 'picomatch';
-import { GitEditError, slowGlobReason, type ErrorCode, type RelPath } from '@gitedit/platform';
+import { compileGlobs, GitEditError, globWarning, type ErrorCode, type RelPath } from '@gitedit/platform';
 import { applyEdits, LineIndex, type TextEdit } from '@gitedit/text';
 import { jsonPointer, parseJsonc, type JsonMember, type JsonNode, type JsonValue } from './jsonc';
 import { RULES } from './rules/catalogue';
@@ -60,7 +59,7 @@ export interface TerminologyEntry {
 }
 
 export interface ChecksOverride {
-  /** picomatch globs, repository-relative. */
+  /** Globs, repository-relative (`compileGlob` of `@gitedit/platform` has the rules). */
   readonly files: readonly string[];
   readonly rules: Readonly<Record<string, RuleSetting>>;
 }
@@ -74,7 +73,7 @@ export interface ChecksConfig {
   readonly language: string | null;
   /** Keys: rule ids, rule-id prefixes (`link`) or categories (`spelling`). */
   readonly rules: Readonly<Record<string, RuleSetting>>;
-  /** Pages never checked (picomatch globs, repository-relative). */
+  /** Pages never checked (globs, repository-relative; `compileGlob` of `@gitedit/platform` has the rules). */
   readonly ignore: readonly string[];
   /** Applied in order; a later matching entry wins. */
   readonly overrides: readonly ChecksOverride[];
@@ -204,11 +203,11 @@ function readStringList(
   o: { allowSingle?: boolean; globs?: boolean } = {},
 ): readonly string[] {
   if (!node) return fallback;
-  // A glob that could take very long to match (R3-8) stays in the list and is said to be one: `globMatcher` then
-  // reads it as a plain path.
+  // A glob that is not read the way its writer may expect (too long, round brackets as a group, a `\` before a
+  // letter) stays in the list and is said to be one.
   const glob = (value: string, at: string, from: number) => {
-    const reason = o.globs ? slowGlobReason(value) : null;
-    if (reason) report(r, 'warning', at, `Not used as a pattern, only as a path written exactly like this: ${reason}.`, from);
+    const warning = o.globs ? globWarning(value) : null;
+    if (warning) report(r, 'warning', at, warning, from);
   };
   if (node.type === 'string' && o.allowSingle) {
     if ((node.value as string).trim() === '') return fallback;
@@ -421,14 +420,9 @@ function globMatcher(globs: readonly string[]): (p: string) => boolean {
   const key = globs.join('\u0000');
   let m = matcherCache.get(key);
   if (!m) {
-    const valid = globs.filter((g) => g.trim() !== '');
-    // The globs are the repository's text, and picomatch makes a regular expression of each: one that could take
-    // very long to match is not compiled (R3-8, `slowGlobReason`) and counts as a plain path only.
-    const fast = valid.filter((g) => slowGlobReason(g) === null);
-    // `windows: false`: repository paths are POSIX everywhere, and `\` escapes glob characters.
-    const isMatch = fast.length > 0 ? picomatch(fast as string[], { dot: true, windows: false }) : () => false;
-    const exact = new Set(valid);
-    m = (p) => exact.has(p) || isMatch(p);
+    // The globs are the repository's text: they are matched in bounded time by `@gitedit/platform`'s own matcher
+    // (R3-8), never by a regular expression made of them. A path written exactly like an entry always matches it.
+    m = compileGlobs(globs.filter((g) => g.trim() !== '')).matches;
     if (matcherCache.size > 256) matcherCache.clear();
     matcherCache.set(key, m);
   }

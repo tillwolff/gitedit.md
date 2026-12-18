@@ -1,6 +1,5 @@
-import { basename, slowGlobReason, validateFileName, WINDOWS_MAX_PATH, type NameProblem, type RelPath } from '@gitedit/platform';
+import { basename, compileGlobs, validateFileName, WINDOWS_MAX_PATH, type NameProblem, type RelPath } from '@gitedit/platform';
 import type { GitStatusLetter } from '@gitedit/git';
-import picomatch from 'picomatch';
 import type { OrderMode, ResolvedConfig } from '../config';
 import type { EditRequest } from '../edits';
 import type {
@@ -429,28 +428,16 @@ export function diffTreesImpl(prev: TreeSnapshot, next: TreeSnapshot): TreePatch
 }
 
 /**
- * The matcher for a list of globs from the repository's config. The globs are the repository's text, and picomatch
- * makes a regular expression of each: one that could take very long to match is not compiled (review R3-8,
- * `slowGlobReason`; the config says so in a diagnostic) and matches only the path written exactly like it, which is
- * what picomatch gave such a path too.
- */
-function globMatcher(globs: readonly string[]): (path: string) => boolean {
-  const fast = globs.filter((g) => slowGlobReason(g) === null);
-  const isMatch = fast.length ? picomatch(fast, { dot: true }) : () => false;
-  if (fast.length === globs.length) return isMatch;
-  const plain = new Set(globs.filter((g) => slowGlobReason(g) !== null));
-  return (path) => plain.has(path) || isMatch(path);
-}
-
-/**
  * Include/exclude/docs-root filter for tree files (FR-REPO-05, FR-REPO-08). Agent instruction files (`AGENTS.md`,
  * `CLAUDE.md`, ...) are not documentation pages: they are kept out of the page tree (`isHiddenAgentFile`) and listed in
  * `TreeSnapshot.agentFiles` instead (FR-AI-03).
  */
 export function createFileFilter(config: ResolvedConfig): (path: RelPath) => boolean {
   const root = config.space.root;
-  const include = globMatcher(config.repo.include);
-  const exclude = globMatcher(config.repo.exclude);
+  // `include` and `exclude` are the repository's text: they are matched in bounded time by `@gitedit/platform`'s own
+  // matcher (R3-8), never by a regular expression made of them.
+  const include = compileGlobs(config.repo.include).matches;
+  const exclude = compileGlobs(config.repo.exclude).matches;
   const orderFile = config.repo.pages.orderFile;
   return (path) => {
     if (!isUnder(path, root) || path === root) return false;

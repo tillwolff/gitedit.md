@@ -1,4 +1,4 @@
-import { GitEditError, slowGlobReason, type RelPath } from '@gitedit/platform';
+import { GitEditError, globWarning, type RelPath } from '@gitedit/platform';
 import { LineCounter, parseDocument, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
 import { docsRootLabel, normalizeRoot } from './config/roots';
 
@@ -217,20 +217,16 @@ const stringList: Check = (value, pointer, diagnostics) => {
 };
 
 /**
- * A list of globs (`include`, `exclude`). One that could take very long to match (R3-8) stays in the list and is said
- * to be one: the tree's file filter then reads it as a plain path.
+ * A list of globs (`include`, `exclude`; `compileGlob` of `@gitedit/platform` has the rules). One that is not read the
+ * way its writer may expect (too long, round brackets as a group, a `\` before a letter) stays in the list and is said
+ * to be one.
  */
 const globList: Check = (value, pointer, diagnostics) => {
   const list = stringList(value, pointer, diagnostics);
   if (!list.ok) return list;
   (value as unknown[]).forEach((v, i) => {
-    const reason = typeof v === 'string' && v !== '' ? slowGlobReason(v) : null;
-    if (reason)
-      diagnostics.push({
-        severity: 'warning',
-        pointer: `${pointer}/${i}`,
-        message: `Not used as a pattern, only as a path written exactly like this: ${reason}.`,
-      });
+    const warning = typeof v === 'string' && v !== '' ? globWarning(v) : null;
+    if (warning) diagnostics.push({ severity: 'warning', pointer: `${pointer}/${i}`, message: warning });
   });
   return list;
 };
