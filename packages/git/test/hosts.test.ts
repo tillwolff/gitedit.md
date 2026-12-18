@@ -13,6 +13,7 @@ import {
   runDeviceFlow,
   TOKEN_HOSTS,
   tokenHostOfUrl,
+  MAX_SHOWN_ADDRESS,
   withoutUrlCredentials,
   type GitHubFetch,
 } from '../src/hosts';
@@ -326,6 +327,36 @@ describe('a remote address for the window or page that shows it (NFR-07)', () =>
       'https:\\host.example?a@b',
     ])
       expect(withoutUrlCredentials(plain)).toBe(plain);
+  });
+
+  // The pattern tries every split of a run of `\` between the slashes and the user info, and each user info taken out
+  // is one more round: the time grows with the square of the length. A megabyte as a remote's address in a folder's
+  // git settings held the process that reads them for minutes (32,000 characters: half a second).
+  it('hands on nothing of an address longer than 4,096 characters, and reads one of that length at once', () => {
+    const shapes = (n: number): string[] =>
+      [
+        `https:${'\\'.repeat(n)}`,
+        `https:${'\\'.repeat(n)}/x@`,
+        `https://${'a@/'.repeat(Math.ceil(n / 3))}`,
+        `ssh://${'a:b@/'.repeat(Math.ceil(n / 5))}`,
+        'a::'.repeat(Math.ceil(n / 3)),
+        `https://${'@'.repeat(n)}`,
+        `https://maria:SECRET@host.example/${'a'.repeat(n)}`,
+      ].map((s) => s.slice(0, n));
+    // First an address that is read at once with or without the bound, so that this test fails and does not hang
+    // when the bound is gone.
+    expect(withoutUrlCredentials(`https://host.example/${'a'.repeat(MAX_SHOWN_ADDRESS)}`)).toBe('');
+    const started = performance.now();
+    for (const address of shapes(MAX_SHOWN_ADDRESS)) {
+      expect(address).toHaveLength(MAX_SHOWN_ADDRESS);
+      const shown = withoutUrlCredentials(address);
+      expect(shown).not.toContain('SECRET');
+      expect(withoutUrlCredentials(shown)).toBe(shown);
+    }
+    for (const n of [MAX_SHOWN_ADDRESS + 1, 1024 * 1024]) for (const address of shapes(n)) expect(withoutUrlCredentials(address)).toBe('');
+    expect(withoutUrlCredentials(`https://maria:SECRET@host.example/${'a'.repeat(MAX_SHOWN_ADDRESS - 34)}`)).toHaveLength(MAX_SHOWN_ADDRESS - 13);
+    // Each address of the longest length takes a few milliseconds; a megabyte of any of the first five took minutes.
+    expect(performance.now() - started).toBeLessThan(5000);
   });
 
   it("hands back an address without user info by git's, curl's and a browser's reading, whatever the address (property)", () => {

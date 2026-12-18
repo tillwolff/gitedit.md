@@ -26,14 +26,25 @@
  * address never worked), a token in the path or query, a scheme with a tab or line break in it (a browser drops those),
  * and text before `://` that is no scheme (`git credential fill` asked by hand takes any text; git itself reads such an
  * address as a path or an SSH host).
+ *
+ * An address longer than {@link MAX_SHOWN_ADDRESS} is not handed on at all (`''`): nobody typed it, it cannot be
+ * shown, and reading it takes time that grows with the square of its length (the pattern below, and one round for
+ * each user info), which for a megabyte in a folder's git settings is minutes in the process that reads them.
  */
 export function withoutUrlCredentials(url: string): string {
+  if (url.length > MAX_SHOWN_ADDRESS) return '';
   for (let shown = url; ;) {
     const next = withoutUserInfo(shown);
     if (next === shown) return shown;
     shown = next;
   }
 }
+
+/**
+ * The longest address {@link withoutUrlCredentials} reads, in UTF-16 units: the longest path Linux takes, and several
+ * times what a browser or a git host takes for an address. Reading one of this length takes a few milliseconds.
+ */
+export const MAX_SHOWN_ADDRESS = 4096;
 
 /** Git's `is_urlschemechar`: the first character may be a digit (kept for old remote helpers). */
 const SCHEME = '[a-z0-9][a-z0-9+.-]*';

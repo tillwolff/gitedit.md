@@ -298,6 +298,8 @@ Fixed in the git engine and the sign-in (round 3):
   the window's title), and a pull's merge message names the stripped address. Not covered: a password written with a
   bare `?` or `#` (git reads no credentials there either, and the address never worked), a token in the query
   (`?private_token=…`), and a remote whose name is itself an address (written by hand; `git remote add` refuses it).
+  An address longer than 4,096 characters is not handed on at all: reading one took time that grows with the square
+  of its length, minutes for a megabyte in a folder's git settings.
   This keeps the token out of what the page is handed and shows; the page itself holds the folder's handle, so script
   running in the page could still read the folder's files.
 - **Two readings of one address (hardening).** `https://github.com\@gitlab.com/…` is github.com to `new URL` and
