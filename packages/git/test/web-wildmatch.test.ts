@@ -58,21 +58,28 @@ function gits(attributes: string, paths: readonly string[], ignoreCase: boolean)
 
 const numbered = (patterns: readonly string[]) => patterns.map((p, i) => `${p} p${i}\n`).join('');
 
+/**
+ * The same as a file may be written (P6): every seventh pattern in double quotes with C escapes, and after every
+ * eleventh a line for the same pattern that git drops, because one of its attribute names is not one.
+ */
+const numberedAsWritten = (patterns: readonly string[]) =>
+  patterns.map((p, i) => `${i % 7 === 3 ? `"${p.replace(/[\\"]/g, '\\$&')}"` : p} p${i}\n${i % 11 === 5 ? `${p} dropped${i} bad$name\n` : ''}`).join('');
+
 /** The reading of the git that runs the tests: before its fix `a**` and then `/b` matches `a/c/b`. */
 let localGit: Reading | undefined;
 const readingOfLocalGit = (): Reading => (localGit ??= gits('a**/b p0\n', ['a/c/b'], false).get('a/c/b')!.length === 1 ? 'before' : 'since');
 
 /** The pairs of pattern and path where this engine, in the reading of the git that runs the tests, and that git differ, as text a failure can show. */
-function differences(patterns: readonly string[], paths: readonly string[], ignoreCase: boolean): string[] {
-  const attributes = numbered(patterns);
+function differences(patterns: readonly string[], paths: readonly string[], ignoreCase: boolean, attributes = numbered(patterns)): string[] {
   const a = ours(attributes, paths, ignoreCase, readingOfLocalGit());
   const b = gits(attributes, paths, ignoreCase);
   const out: string[] = [];
   for (const path of paths) {
     const mine = new Set(a.get(path));
     const theirs = new Set(b.get(path));
-    for (const [i, pattern] of patterns.entries()) {
-      if (mine.has(`p${i}`) !== theirs.has(`p${i}`)) out.push(`${JSON.stringify(pattern)} on ${JSON.stringify(path)}: git says ${theirs.has(`p${i}`)}`);
+    for (const name of new Set([...mine, ...theirs])) {
+      if (mine.has(name) === theirs.has(name)) continue;
+      out.push(`${JSON.stringify(patterns[Number(name.replace(/\D/g, ''))])} (${name}) on ${JSON.stringify(path)}: git says ${theirs.has(name)}`);
     }
   }
   return out;
@@ -183,15 +190,22 @@ describe('attribute patterns as git matches them', () => {
     const paths = [...new Set(fc.sample(anyPath, 500))];
     expect(patterns.length).toBeGreaterThan(800);
     expect(paths.length).toBeGreaterThan(300);
-    expect(differences(patterns, paths, ignoreCase)).toEqual([]);
+    // Some of the patterns in double quotes, and some lines git drops among them (P6).
+    const attributes = numberedAsWritten(patterns);
+    expect(attributes).toContain('" p3\n');
+    expect(attributes).toContain(' dropped5 bad$name\n');
+    expect(differences(patterns, paths, ignoreCase, attributes)).toEqual([]);
     // The comparison is of little worth where hardly anything matches.
-    const since = ours(numbered(patterns), paths, ignoreCase, 'since');
+    const since = ours(attributes, paths, ignoreCase, 'since');
     const matching = [...since.values()].reduce((sum, names) => sum + names.length, 0);
     expect(matching).toBeGreaterThan(5000);
+    expect([...since.values()].flat().filter((name) => !name.startsWith('p'))).toEqual([]);
+    const quoted = [...since.values()].flat().filter((name) => Number(name.slice(1)) % 7 === 3).length;
+    expect(quoted).toBeGreaterThan(500);
 
     // The two readings: they differ for patterns of the one shape only, and there git before its fix matches more
     // paths, never fewer.
-    const before = ours(numbered(patterns), paths, ignoreCase, 'before');
+    const before = ours(attributes, paths, ignoreCase, 'before');
     const differing = new Set<string>();
     for (const path of paths) {
       const newer = new Set(since.get(path));
