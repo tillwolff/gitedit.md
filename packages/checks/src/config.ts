@@ -176,12 +176,23 @@ export function normalizeLangTag(tag: string): string | null {
 // ---------------------------------------------------------------------------------------------------------------
 // Parsing
 
+/**
+ * The most problems (errors and warnings) and the most notes that are said about one `.gitedit/checks.json`; one more
+ * line then says how many were left out. The file is the repository's own: under its megabyte it can hold a hundred
+ * thousand unknown keys or wrong entries, and each thing said about them is handed from the checks worker to the
+ * window, compared there and listed in Settings → Checks.
+ */
+export const MAX_CONFIG_DIAGNOSTICS = 100;
+
 interface Reader {
   readonly lines: LineIndex | null;
   readonly diagnostics: ConfigDiagnostic[];
+  /** How many problems and notes there were, said or not. */
+  readonly counts: { problems: number; notes: number };
 }
 
 function report(r: Reader, severity: ConfigDiagnostic['severity'], pointer: string, message: string, at?: number): void {
+  if (++r.counts[severity === 'info' ? 'notes' : 'problems'] > MAX_CONFIG_DIAGNOSTICS) return;
   const line = at !== undefined && r.lines ? r.lines.positionAt(at).line : undefined;
   const d: ConfigDiagnostic = {
     severity,
@@ -191,6 +202,15 @@ function report(r: Reader, severity: ConfigDiagnostic['severity'], pointer: stri
     ...(line !== undefined ? { line } : {}),
   };
   r.diagnostics.push(d);
+}
+
+/** What was left out of the list for {@link MAX_CONFIG_DIAGNOSTICS}, said in one line each. */
+function reportLeftOut(r: Reader): void {
+  const more = (n: number, what: string) => `${count(n)} more ${what}${n === 1 ? '' : 's'} of this file ${n === 1 ? 'is' : 'are'} not listed.`;
+  const problems = r.counts.problems - MAX_CONFIG_DIAGNOSTICS;
+  const notes = r.counts.notes - MAX_CONFIG_DIAGNOSTICS;
+  if (problems > 0) r.diagnostics.push({ severity: 'warning', pointer: '', message: more(problems, 'problem'), code: 'CONFIG_INVALID' });
+  if (notes > 0) r.diagnostics.push({ severity: 'info', pointer: '', message: more(notes, 'note') });
 }
 
 const lastMember = (node: JsonNode, key: string): JsonMember | undefined => {
@@ -309,7 +329,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
   }
   if (text.trim() === '') return { config: deepFreeze(base), diagnostics };
   const lines = new LineIndex(text);
-  const r: Reader = { lines, diagnostics };
+  const r: Reader = { lines, diagnostics, counts: { problems: 0, notes: 0 } };
   const parsed = parseJsonc(text);
   if (!parsed.root) {
     const e = parsed.error!;
@@ -320,6 +340,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
   const root = parsed.root;
   if (root.type !== 'object') {
     report(r, 'error', '', 'Expected an object ({ … }) at the top level; using the defaults.', root.from);
+    reportLeftOut(r);
     return { config: deepFreeze(base), diagnostics };
   }
   unknownKeys(
@@ -496,6 +517,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
   const list = lists.findIndex((l) => l.overBudget.length > 0);
   const over = list < 0 ? undefined : origins[list]?.[lists[list]!.overBudget[0]!];
   if (over) report(r, 'warning', over.pointer, GLOB_OVER_BUDGET, over.from);
+  reportLeftOut(r);
   return { config, diagnostics };
 }
 

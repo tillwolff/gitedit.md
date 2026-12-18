@@ -116,6 +116,9 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'pack-too-large': WEB_TOO_LARGE,
     'push-too-large': WEB_TOO_LARGE,
     'answer-too-large': WEB_TOO_LARGE,
+    // `.gitedit/checks.json` or the project dictionary over a megabyte: the checks do not use such a file, so a change
+    // to it from the app is refused (the thrower's sentence says which file and what to do).
+    'checks-file-too-large': { title: 'Too large for the checks', severity: 'warning', actions: [A.dismiss] },
   },
   // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
   LOCKED: {

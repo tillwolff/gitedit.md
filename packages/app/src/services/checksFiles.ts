@@ -3,6 +3,7 @@ import {
   CHECKS_CONFIG_STARTER,
   PROJECT_DICTIONARY_PATH,
   PROJECT_DICTIONARY_STARTER,
+  MAX_CHECKS_FILE_BYTES,
   checksFileTooLarge,
   parseChecksConfig,
   parseWordList,
@@ -34,7 +35,12 @@ export const CHECKS_FILE_STARTERS: Readonly<Record<ChecksFileKind, string>> = Ob
 /** What reading one checks file gave. */
 export type ChecksFileRead =
   | { readonly kind: 'missing' }
-  | { readonly kind: 'text'; readonly text: string }
+  /**
+   * `bytes`: the file's size as it is stored (its encoding, byte order mark and line endings), which is what the checks
+   * worker measures. Without it the text is measured as UTF-8, which is smaller for a file saved as UTF-16 or with
+   * CRLF: Settings then showed the words of a file the checks did not use (P11 of the review of the round 3 fixes).
+   */
+  | { readonly kind: 'text'; readonly text: string; readonly bytes?: number }
   /** It exists but is not text (`message` absent), or reading it failed (`message`: the reason). */
   | { readonly kind: 'unreadable'; readonly message?: string };
 
@@ -70,7 +76,9 @@ function unreadableProblems(kind: ChecksFileKind, read: ChecksFileRead): readonl
  */
 export function checksFilesView(config: ChecksFileRead, dictionary: ChecksFileRead): ChecksFilesView {
   // A file the checks do not use for its size is not parsed here either: one problem, no settings, no words.
-  const used = (read: ChecksFileRead): string | null => (read.kind === 'text' && !checksFileTooLarge(read.text) ? read.text : null);
+  const tooLarge = (read: { readonly text: string; readonly bytes?: number }) =>
+    read.bytes !== undefined ? read.bytes > MAX_CHECKS_FILE_BYTES : checksFileTooLarge(read.text);
+  const used = (read: ChecksFileRead): string | null => (read.kind === 'text' && !tooLarge(read) ? read.text : null);
   const otherProblems = (kind: ChecksFileKind, read: ChecksFileRead) => (read.kind === 'text' ? [problem(TOO_LARGE[kind])] : unreadableProblems(kind, read));
   const configText = used(config);
   const parsed = configText !== null ? parseChecksConfig(configText) : null;

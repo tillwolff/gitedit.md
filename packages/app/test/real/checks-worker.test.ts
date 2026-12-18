@@ -232,8 +232,17 @@ describe('checks worker: a run over several pages (FR-CHECK-01, 10, 12..15)', ()
     const words1Mb = `Acmeflow\n${filler(MAX_CHECKS_FILE_BYTES - 'Acmeflow\n'.length)}`;
     expect(new TextEncoder().encode(words1Mb).length).toBe(MAX_CHECKS_FILE_BYTES);
     const s = await setup({ ...DOCS, '.gitedit/dictionary.txt': words1Mb });
+    // What the host is asked for: both files in one read, and no more of either than a megabyte and one byte (P9 of the
+    // review of the round 3 fixes: without the limit the whole of a file of any size crossed to the worker).
+    const asked: { paths: readonly string[]; maxBytes: number | undefined }[] = [];
+    const readMany = s.host.api.fsReadMany;
+    s.host.api.fsReadMany = async (repoId, paths, ro) => {
+      if (paths.includes('.gitedit/checks.json' as RelPath)) asked.push({ paths: [...paths], maxBytes: ro?.maxBytes });
+      return readMany(repoId, paths, ro);
+    };
     // Exactly a megabyte is read.
     const atLimit = await s.run(pages('docs/guide.md'));
+    expect(asked).toEqual([{ paths: ['.gitedit/checks.json', '.gitedit/dictionary.txt'], maxBytes: MAX_CHECKS_FILE_BYTES + 1 }]);
     expect(atLimit.tooLargeFiles).toEqual([]);
     expect(words(of(atLimit, 'docs/guide.md', 'spelling/misspelled'))).toEqual(['recieve']);
 

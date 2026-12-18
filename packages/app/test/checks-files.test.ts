@@ -116,6 +116,26 @@ describe('checksFilesView', () => {
     });
   });
 
+  // P11 of the review of the round 3 fixes: the checks worker counts the file as it is stored. A word list saved with
+  // CRLF or as UTF-16 is larger there than its text is as UTF-8, and Settings showed the words of a file the checks
+  // did not use.
+  it('goes by the size the file has as it is stored, when that is known', () => {
+    const words = 'Acmeflow\nkubectl\n';
+    const stored = (bytes: number) => checksFilesView(missing, { kind: 'text', text: words, bytes }).dictionary;
+    expect(stored(MAX_CHECKS_FILE_BYTES)).toMatchObject({ problems: [], words: 2 });
+    expect(stored(MAX_CHECKS_FILE_BYTES + 1)).toMatchObject({
+      problems: [{ message: 'The file is larger than 1 MB, so the checks do not use its words.', line: null }],
+      words: 0,
+    });
+    // Stored in an encoding with one byte for a letter that takes two as UTF-8: used, as the checks use it.
+    const umlauts = 'ä'.repeat(MAX_CHECKS_FILE_BYTES / 2 + 10);
+    expect(checksFileTooLarge(umlauts)).toBe(true);
+    expect(checksFilesView(missing, { kind: 'text', text: umlauts, bytes: umlauts.length }).dictionary).toMatchObject({ problems: [], words: 1 });
+    expect(checksFilesView({ kind: 'text', text: '{ "version": 1 }', bytes: MAX_CHECKS_FILE_BYTES + 1 }, missing).config.problems).toEqual([
+      { message: 'The file is larger than 1 MB, so the checks use the defaults.', line: null },
+    ]);
+  });
+
   it('gives the rules whose problems stop a commit (commit.block; F32, D-55)', () => {
     expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
     expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);

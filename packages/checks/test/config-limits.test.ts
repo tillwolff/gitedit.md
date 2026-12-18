@@ -3,6 +3,7 @@ import {
   MAX_AVOID_LENGTH,
   MAX_AVOID_SPELLINGS,
   MAX_CHECKS_FILE_BYTES,
+  MAX_CONFIG_DIAGNOSTICS,
   MAX_IGNORE_ENTRIES,
   MAX_OVERRIDE_FILES,
   MAX_OVERRIDES,
@@ -206,12 +207,44 @@ describe('a checks.json of a megabyte with very many entries (P3)', () => {
       `{"version":1,"ignore":[${'0,'.repeat(MAX_IGNORE_ENTRIES)}"drafts/**"],"overrides":[${'0,'.repeat(MAX_OVERRIDES)}{"files":"docs/**","rules":{"spelling":"off"}}],"terminology":[${'0,'.repeat(MAX_TERMINOLOGY_ENTRIES)}{"use":"u","avoid":"a"}]}`,
     );
     expect([config.ignore, config.overrides, config.terminology]).toEqual([[], [], []]);
-    expect(diagnostics).toHaveLength(MAX_IGNORE_ENTRIES + MAX_OVERRIDES + MAX_TERMINOLOGY_ENTRIES + 3);
-    expect(diagnostics.filter((d) => d.message.startsWith('Only the first')).map((d) => d.pointer)).toEqual([
-      '/ignore/10000',
-      '/overrides/1000',
-      '/terminology/2000',
-    ]);
+    // One thing to say for each entry up to the limit of its list and one for the cut: 13,003. The first hundred are
+    // said, and one line more for the rest.
+    const all = MAX_IGNORE_ENTRIES + MAX_OVERRIDES + MAX_TERMINOLOGY_ENTRIES + 3;
+    expect(diagnostics).toHaveLength(MAX_CONFIG_DIAGNOSTICS + 1);
+    expect(diagnostics.at(-1)).toEqual({
+      severity: 'warning',
+      code: 'CONFIG_INVALID',
+      pointer: '',
+      message: `${(all - MAX_CONFIG_DIAGNOSTICS).toLocaleString('en-US')} more problems of this file are not listed.`,
+    });
+    // With few enough problems each cut list has its line.
+    const cut = parseChecksConfig(
+      `{"version":1,"ignore":[${'"a",'.repeat(MAX_IGNORE_ENTRIES)}"drafts/**"],"overrides":[${'{"files":"docs/**","rules":{}},'.repeat(MAX_OVERRIDES)}{"files":"x/**","rules":{}}],"terminology":[${'{"use":"u","avoid":"a"},'.repeat(MAX_TERMINOLOGY_ENTRIES)}{"use":"u","avoid":"a"}]}`,
+    );
+    expect(cut.diagnostics.map((d) => d.pointer)).toEqual(['/ignore/10000', '/overrides/1000', '/terminology/2000']);
+    expect(cut.diagnostics.every((d) => d.message.startsWith('Only the first'))).toBe(true);
+  });
+
+  // Each thing said about the file goes from the checks worker to the window and into Settings → Checks: a megabyte of
+  // unknown keys was 150,000 notes, a megabyte of wrong entries as many warnings.
+  it('says at most a hundred problems and a hundred notes about one file, and how many more there are', () => {
+    const keys = Array.from({ length: 150_000 }, (_, i) => `"k${i}":1`).join(',');
+    const text = `{"version":1,${keys},"language":7,"rules":{${Array.from({ length: 120 }, (_, i) => `"no-such-rule-${i}":"off"`).join(',')}}}`;
+    expect(text.length).toBeLessThan(MAX_CHECKS_FILE_BYTES * 2);
+    const started = performance.now();
+    const { diagnostics } = parseChecksConfig(text);
+    expect(performance.now() - started).toBeLessThan(5000);
+    const notes = diagnostics.filter((d) => d.severity === 'info');
+    const problems = diagnostics.filter((d) => d.severity !== 'info');
+    expect(notes).toHaveLength(MAX_CONFIG_DIAGNOSTICS + 1);
+    expect(notes.at(-1)!.message).toMatch(/^[\d,]+ more notes of this file are not listed\.$/);
+    expect(problems.length).toBeLessThanOrEqual(MAX_CONFIG_DIAGNOSTICS + 1);
+    expect(diagnostics.length).toBeLessThanOrEqual(2 * MAX_CONFIG_DIAGNOSTICS + 2);
+    // One more than the limit says "1 more problem … is".
+    const one = parseChecksConfig(`{"version":1,"ignore":[${'0,'.repeat(MAX_CONFIG_DIAGNOSTICS + 1)}"a"]}`);
+    expect(one.diagnostics.at(-1)!.message).toBe('1 more problem of this file is not listed.');
+    expect(one.diagnostics).toHaveLength(MAX_CONFIG_DIAGNOSTICS + 1);
+    expect(parseChecksConfig(`{"version":1,"ignore":[${'0,'.repeat(MAX_CONFIG_DIAGNOSTICS)}"a"]}`).diagnostics).toHaveLength(MAX_CONFIG_DIAGNOSTICS);
   });
 
   it('uses the first 100 "files" of an override and says so', () => {
