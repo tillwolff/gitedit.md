@@ -12,7 +12,8 @@ import { LineIndex } from '@gitedit/text';
  * - **Position-less nodes.** `mdast-util-gfm-autolink-literal`'s find-and-replace transform creates literal
  *   autolinks (and split text) without positions (`_foo@bar.com_`, `<foo\+@bar.example.com>`). They are recovered
  *   by scanning the source between the positioned siblings (backslash escapes allowed); anything that cannot be
- *   located gets an empty range at the scan cursor.
+ *   located gets an empty range at the scan cursor. The scan is one pass per link ({@link findEscaped}), a run of
+ *   such nodes is read once when its links are all in it, and at most 64 times however many are not (R3-14).
  *
  * Returns the number of nodes changed. Mutates the tree (called by `parse()` on its own fresh tree).
  */
@@ -69,15 +70,64 @@ function walk(parent: Parent, ctx: Ctx): void {
   }
 }
 
-const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
+/** ASCII punctuation: the characters a backslash escapes in Markdown text. */
+function isAsciiPunctuation(code: number): boolean {
+  return (code >= 0x21 && code <= 0x2f) || (code >= 0x3a && code <= 0x40) || (code >= 0x5b && code <= 0x60) || (code >= 0x7b && code <= 0x7e);
+}
 
-function escapePattern(value: string): RegExp {
-  let src = '';
-  for (const ch of value) {
-    const esc = ch.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
-    src += ASCII_PUNCT.test(ch) ? `\\\\?${esc}` : esc;
+/**
+ * How much source {@link findEscaped} may read for one run of position-less nodes: this many times its length. A run
+ * whose keys are all in it is read once. One that uses the budget up has more than 64 different literal autolinks
+ * that cannot be located, far from its end; the autolinks after that point get the place of an unlocated one.
+ */
+export const SEARCH_BUDGET_FACTOR = 64;
+/** And this much on top, so that short runs are never cut off. */
+export const SEARCH_BUDGET_BASE = 65_536;
+
+/** The source characters still to be read for one run of position-less nodes. */
+export interface SearchBudget {
+  left: number;
+}
+
+/**
+ * Finds `key`, the text a literal autolink shows, in the source `text` between `from` and `to`: the first place where
+ * the source reads as `key` once its backslash escapes are taken away (a backslash before ASCII punctuation, as
+ * `foo\+@bar.example.com` for `foo+@bar.example.com`). Returns the source range, with the backslash of a first
+ * escaped character inside it, or `null`.
+ *
+ * One pass over the source (Knuth-Morris-Pratt), whatever the key and the source repeat. It replaces a regular
+ * expression that was built from the key: for a key of some 16,000 characters the engine refused to compile it
+ * (`SyntaxError`, "Stack overflow" or "Regular expression too large"), which `parse()` threw on; and it was run over
+ * the text to its end, not to `to`, for every key that is not in the run (R3-14).
+ */
+export function findEscaped(text: string, key: string, from: number, to: number, budget: SearchBudget): [number, number] | null {
+  const m = key.length;
+  if (m === 0 || to - from < m) return null;
+  // fail[i]: the length of the longest proper prefix of key[0..i] that is also its end.
+  const fail = new Int32Array(m);
+  for (let i = 1, k = 0; i < m; i++) {
+    const code = key.charCodeAt(i);
+    while (k > 0 && code !== key.charCodeAt(k)) k = fail[k - 1]!;
+    if (code === key.charCodeAt(k)) k++;
+    fail[i] = k;
   }
-  return new RegExp(src, 'g');
+  // Where each of the last `m` characters read begins in the source (at its backslash, when it has one).
+  const starts = new Int32Array(m);
+  let read = 0;
+  let k = 0;
+  let p = from;
+  while (p < to) {
+    if (budget.left-- <= 0) return null;
+    const start = p;
+    let code = text.charCodeAt(p++);
+    if (code === 0x5c && p < to && isAsciiPunctuation(text.charCodeAt(p))) code = text.charCodeAt(p++);
+    starts[read % m] = start;
+    read++;
+    while (k > 0 && code !== key.charCodeAt(k)) k = fail[k - 1]!;
+    if (code === key.charCodeAt(k)) k++;
+    if (k === m) return [starts[(read - m) % m]!, p];
+  }
+  return null;
 }
 
 /** Text a literal autolink shows (its source, modulo escapes). */
@@ -108,19 +158,24 @@ function recover(children: Nodes[], pFrom: number, pTo: number, ctx: Ctx): void 
     const hi = j < children.length ? startOf(children[j]!)! : pTo;
     const located: ([number, number] | null)[] = [];
     let cursor = lo;
+    // Every key that is found moves the cursor on, so a run is read once. A key that is not there (its source has a
+    // character reference, `&amp;`) costs the rest of the run; many of those are held to a multiple of the run.
+    const budget: SearchBudget = { left: SEARCH_BUDGET_BASE + SEARCH_BUDGET_FACTOR * (hi - lo) };
+    // A key that is not behind the cursor is not behind a later cursor either: it is looked for once.
+    const absent = new Set<string>();
     for (let k = i; k < j; k++) {
       const key = searchKey(children[k]!);
-      if (key === null || key === '') {
-        located.push(null);
-        continue;
-      }
-      const re = escapePattern(key);
-      re.lastIndex = cursor;
-      const m = re.exec(text);
-      if (m && m.index + m[0].length <= hi) {
-        located.push([m.index, m.index + m[0].length]);
-        cursor = m.index + m[0].length;
-      } else located.push(null);
+      const found = key === null || absent.has(key) ? null : findEscaped(text, key, cursor, hi, budget);
+      located.push(found);
+      if (found) cursor = found[1];
+      else if (key !== null && budget.left > 0) absent.add(key);
+    }
+    // Where the next located node after each one starts (`hi` after the last), found from the end in one pass:
+    // looking ahead from every node took the square of a run in which none is located.
+    const nextStarts: number[] = [];
+    for (let q = located.length - 1, next = hi; q >= 0; q--) {
+      nextStarts[q] = next;
+      next = located[q]?.[0] ?? next;
     }
     // Text nodes (and unlocated nodes) fill the gaps between located ones.
     let prevEnd = lo;
@@ -132,14 +187,7 @@ function recover(children: Nodes[], pFrom: number, pTo: number, ctx: Ctx): void 
         prevEnd = loc[1];
         continue;
       }
-      let nextStart = hi;
-      for (let q = k + 1 - i; q < located.length; q++) {
-        const l = located[q];
-        if (l) {
-          nextStart = l[0];
-          break;
-        }
-      }
+      const nextStart = nextStarts[k - i]!;
       if (node.type === 'text') {
         const len = node.value.length;
         if (text.slice(prevEnd, prevEnd + len) === node.value && prevEnd + len <= nextStart) {

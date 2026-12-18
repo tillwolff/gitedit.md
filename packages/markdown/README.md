@@ -13,7 +13,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/math/` | `micromark-extension-github-math`: `githubMath()` (micromark), `githubMathFromMarkdown()` / `githubMathToMarkdown()` (mdast-util-math compatible nodes, delimiter form in `data.math`), `mathOf(node)` |
 | `src/syntax.ts` | records exact link/image/reference/definition sub-ranges (`data.syntax`, offsets relative to the node start) |
 | `src/parse.ts` | `parse(text, { rawSyntax })` → `ParsedDocument` (mdast + block index + front matter + raw ranges), `parseTree`, `classify`, `rangeOf` |
-| `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals) |
+| `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals, located by `findEscaped`: one pass, no regular expression) |
 | `src/alerts.ts` | `detectAlert` / `alertTypeOf` (GitHub semantics: the marker alone on its line) |
 | `src/tasklist.ts` | guard for task checks outside a list item's first paragraph (`-⏎[ ] x` stays the paragraph `[ ] x`; never asserts in development builds) |
 | `src/text.ts` | `plainText`, `headingText`, `headingSlugText`, `slugify`, `createSlugger` (github-slugger, `-1`/`-2` dedupe) |
@@ -60,10 +60,12 @@ copied the whole event list on every container close and lazy line (patched: `pa
 `pnpm-workspace.yaml`; drop the patch once a release fixes it), and `mdast-util-from-markdown` before 2.1 spliced
 every list item into the document's events (hence `^2.1.0`).
 
-### What the start of a page can cost (R3-14)
+### What somebody else's page can cost (R3-14)
 
 `scanFrontMatter`, `readFrontMatter` and `extractTitle` read the start of every page of a repository (the page tree,
-quick open, the folder listings), and a page is text somebody else may have written:
+quick open, the folder listings), and a page is text somebody else may have written. The first two points are about
+that start, the last two about every reader of a page (`parse()` as well). What the Markdown parser itself takes for
+a whole page of certain characters is not bounded here (R3-15, open: `docs/security/web-review-brief.md`).
 
 - **Lines.** The front matter scanner trims a value with a loop (`trimEndBlank` in `src/linescan.ts`), not with
   `/[ \t]+$/`: from every space of a run that does not reach the end of the value, that expression walked to the end
@@ -87,6 +89,17 @@ quick open, the folder listings), and a page is text somebody else may have writ
   of the line before it when the key before has no value, so the line of such an error is now the key's line. And
   for a text with a doubled key next to another mistake, the first error named can be the other one of the two in a
   few shapes (`firstYamlError` says which).
+- **A long address.** The literal autolinks the GFM transform makes (`<www.a…`, `_a@b.c_`) have no position;
+  `normalizePositions` finds each one's text in the source again. It built a regular expression from that text, and
+  for a text of some 16,000 characters the engine refuses to compile one (`SyntaxError`: "Stack overflow", "Regular
+  expression too large"): **`parse()` threw on a page with one long address**, for every reader of that page. The
+  expression was also run to the end of the page for every link that is not in the source as it is shown (`&amp;` in
+  the source), and the next located link was looked for from each one in turn: 3 s for 16,000 of them in one
+  paragraph. `findEscaped` reads the stretch between the neighbours once (Knuth-Morris-Pratt, backslash escapes
+  taken away as it goes), a link that is not there is looked for once, and one run of such links may cost 64 times
+  its length (`SEARCH_BUDGET_FACTOR`): 0.1 s for those 16,000. Where the results differ from the expression's, they
+  are the right ones now (after an escaped backslash, `\\_a@b.c`). In a run with more than about 64 different links
+  that are not found, the links behind them get the empty place of an unlocated one (`test/normalize.test.ts`).
 
 ## Layering
 
@@ -111,13 +124,14 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 - [x] `scanFrontMatter`, `readFrontMatter`, `parseFrontMatter`, `editFrontMatter`, `extractTitle`
 - [x] The front matter and title scanners read a line in time that grows with its length (R3-14)
 - [x] One YAML reader whose time grows with the text, for front matter and every other YAML of a repository (R3-14)
+- [x] `parse()` does not throw on a long literal autolink, and places such links in one pass (R3-14)
 - [x] `reparse` (incremental, block granularity) with a property test against full `parse()`
 - [x] `reparseRegions` (separate windows for changes far apart, e.g. a moved section; NFR-04) with a property test
       against full `parse()` and counted parse work (`test/regions.test.ts`)
 - [ ] Lint rule "GitHub renders this math differently" (Q-29) — belongs to the lint package/rules; `data.math` has
       what it needs
 - [ ] Incremental raw-syntax detection (today `reparse` re-runs the detectors over the whole document, ~0.5 ms)
-- [ ] Bump `PARSER_VERSION` whenever output changes (cache invalidation)
+- [ ] Bump `PARSER_VERSION` whenever output changes (cache invalidation; `md-4` since R3-14)
 
 ## Tests
 
@@ -126,5 +140,6 @@ math-injected variant and fuzzing) with position sanity checks, source-map exact
 nested brackets, HTML attributes, CRLF through the codec), front matter scanner vs `yaml.parse` (property),
 byte-exact CST edits (property), titles (fast path vs full parse, property), what the start of a page can cost
 (`test/linescan.test.ts`, `test/frontmatter-time.test.ts`), the YAML reader vs the `yaml` library (property) and its
-times (`test/yaml.test.ts`), raw detectors, incremental reparse (one window and
+times (`test/yaml.test.ts`), the place of literal autolinks vs the old expression (property) and long addresses
+(`test/normalize.test.ts`), raw detectors, incremental reparse (one window and
 separate windows) vs full parse (property) and a performance report (`test/perf-bench.test.ts`).
