@@ -17,7 +17,7 @@ export {
 } from './github-device-flow';
 export { GITHUB_APP_CLIENT_ID, GITHUB_APP_SLUG, gitHubAppConfig } from './github-app';
 export { checkGitHubToken, type GitHubProfile } from './github-user';
-export { withoutUrlCredentials } from './remote-url';
+export { MAX_SHOWN_ADDRESS, withoutUrlCredentials } from './remote-url';
 export {
   basicAuthHeaders,
   checkHostToken,

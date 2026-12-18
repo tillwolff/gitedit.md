@@ -87,8 +87,13 @@ export interface WebAccountsOptions {
    * sign-ins are first read: then a GitHub sign-in by code made without "Stay signed in" that was saved before `before`
    * has ended with the last session (F58 review, T1) and is removed. One saved later was made in this session by
    * another tab and stays (round 3 review, R3-5). `false` or absent: nothing is removed.
+   *
+   * The answer is about the moment the tab started, so with this rule the sign-ins are read at once when the accounts
+   * are made, not when first asked: a first tab asked late took a sign-in another tab had made meanwhile for one of
+   * the last session. `triedAt` is `null` for that read, and for a read tried again after one that failed (storage
+   * trouble) the time the first try began (`now()`): other tabs may have signed in since.
    */
-  readonly newBrowserSession?: () => Promise<false | { readonly before: number }>;
+  readonly newBrowserSession?: (triedAt: number | null) => Promise<false | { readonly before: number }>;
   readonly now?: () => number;
   readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   readonly setTimer?: (fn: () => void, ms: number) => () => void;
@@ -324,11 +329,15 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
   };
   /** Asked once: a sign-in the user chose not to keep ends with the browser session. */
   let sessionChecked = false;
+  /** When that was first tried: a try that failed is made again later, and is then no longer the tab's start. */
+  let sessionTriedAt: number | null = null;
   /** Whether endSessionSignIn removed a sign-in, so that the start checks for an empty database afterwards. */
   let ended = false;
   async function endSessionSignIn(): Promise<void> {
     if (sessionChecked || !o.newBrowserSession) return;
-    const ends = await o.newBrowserSession();
+    const triedAt = sessionTriedAt;
+    sessionTriedAt ??= now();
+    const ends = await o.newBrowserSession(triedAt);
     if (ends) {
       // Read and delete under the lock: a sign-in another tab writes meanwhile is never the one that goes.
       const removed = await withSecretsLock(async () => {
@@ -589,6 +598,9 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       }
     },
   };
+
+  // With the browser session's rule, the first read is the tab's start, not the first question (see the option).
+  if (o.newBrowserSession) void load();
 
   return {
     api,

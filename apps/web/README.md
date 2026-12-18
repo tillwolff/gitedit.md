@@ -51,7 +51,8 @@ the shared app's real services.
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
   under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
-  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first).
+  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first;
+  each worker reads the sign-ins when it starts, so a sign-in another tab makes later in the session stays).
   Signing out of the last account deletes the sign-in database,
   key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
@@ -67,8 +68,8 @@ the shared app's real services.
   `src/repo/local.ts`). Pages are edited in place; staging, commits, branches and discarding (D-61's write phase) run
   one at a time, each holding desktop git's own `.git/index.lock` (`LOCKED` while another program holds it), checking
   before every write in `.git` that the lock is still theirs and the index unchanged, and writing files back with the
-  line endings git would give them. An index of version 4, a sparse checkout, a file marked skip-worktree or a merge
-  another program left unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
+  line endings git would give them. An index of version 4, a sparse checkout, a file marked skip-worktree or
+  assume-unchanged or a merge another program left unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
   (git-crypt) changes, never staged or written; symlinks and executable files are not written where git keeps their
   mode (macOS, Linux); locks a closed tab left are removed by the next git write; hooks and signing do not run
   (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.
@@ -261,13 +262,20 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       the check needs
 - [x] Internal security review, round 3: a version whose tree has an entry with an empty name is refused (it stood
       for another file), one checkout rule for the clone and later writes, and a switch looks at a file where the
-      index says none is checked out (a file marked skip-worktree keeps a local folder's git read-only); "Stay signed
-      in" off also ends when two tabs open together after a restart or the clock was set back; remote addresses and
-      upstreams reach the page without user name and password; a token goes only to an address every reader takes for
-      the same host
-- [ ] When the checkout rule (`inWebCheckout`) takes in more kinds of files: check those files out in existing
-      clones. Until then a file the user made at such a path is refused by a switch (`DIRTY_WORKTREE`) but not shown
-      as a change
+      index says none is checked out (a file marked skip-worktree or assume-unchanged keeps a local folder's git
+      read-only); "Stay signed in" off also ends when two tabs open together after a restart or the clock was set back;
+      remote addresses reach the page without a password, and for http(s) without the user name, and a branch whose
+      remote is an address that is not one of the remotes has no upstream; a token goes only to an address every
+      reader takes for the same host
+- [ ] A file of the user's where the index says none is checked out although the checkout rule takes the path.
+      Reachable today: a page or picture the clone leaves out because it alone is over the pack limit (the "left out"
+      list) keeps a marked index entry, and the user can put a file of their own there (a smaller version under the
+      same name). A switch, merge or pull that would change or remove it refuses (`DIRTY_WORKTREE`; a folder there is
+      "in the way"), but the changes list does not show the file, so "commit them or undo them first" has nothing to
+      act on: deleting or renaming the file is the only way out. To do: show such a file as a change in a web clone
+      (the mark is the app's own there), or let an upload pick another name when the index has the path. The same
+      once the checkout rule (`inWebCheckout`) takes in more kinds of files; then also check those files out in
+      existing clones
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)

@@ -1,7 +1,8 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, describe, expect, it } from 'vitest';
 import { gitHubAppConfig, type GitHubFetch } from '@gitedit/git/hosts';
-import { openSecretStore, openTabChannel } from '@gitedit/platform-web';
+import { GitEditError } from '@gitedit/platform';
+import { openSecretStore, openTabChannel, type SecretStore } from '@gitedit/platform-web';
 import { memoryBroadcast, memoryLocks } from '@gitedit/platform-web/testing';
 import {
   BROWSER_SESSION_COOKIE,
@@ -74,6 +75,13 @@ describe('browser session', () => {
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, true)).toEqual({ before: Number.POSITIVE_INFINITY });
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, false)).toBe(false);
     expect(endsSessionSignIns({ continuing: true, startedAt: null }, true)).toBe(false);
+    // A read tried again after one that failed (begun at 6000) is no longer the tab's start: "everything" becomes what
+    // was saved before the session began, or before the first try where the cookie cannot tell (P8).
+    expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, true, 6_000)).toEqual({ before: 5_000 });
+    expect(endsSessionSignIns({ continuing: false, startedAt: null }, true, 6_000)).toEqual({ before: 6_000 });
+    expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, false, 6_000)).toEqual({ before: 5_000 });
+    expect(endsSessionSignIns({ continuing: false, startedAt: null }, false, 6_000)).toBe(false);
+    expect(endsSessionSignIns({ continuing: true, startedAt: null }, true, 6_000)).toBe(false);
   });
 
   it('cookies blocked in the settings (read as none, writes dropped) tell nothing, as a throwing jar does', () => {
@@ -148,7 +156,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
   };
   /** The browser's cookies for the app: session cookies, gone when the browser closes. */
-  const jar = () => {
+  const cookieJar = () => {
     const cookies = new Map<string, string>();
     return {
       get cookie() {
@@ -167,10 +175,19 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     for (const a of opened.splice(0)) a.dispose();
   });
 
+  /** Cookies blocked in the browser's settings: read as none, writes dropped. */
+  const noCookies = () => ({
+    get cookie() {
+      return '';
+    },
+    set cookie(_v: string) {},
+  });
+
   /** One browser profile: its IndexedDB survives a restart; cookies, locks and tabs do not. */
-  function browser() {
+  function browser(kind: { readonly cookiesBlocked?: boolean } = {}) {
     const idb = new IDBFactory();
     const clock = { t: Date.UTC(2026, 11, 17, 9, 0) };
+    const jar = kind.cookiesBlocked ? noCookies : cookieJar;
     let doc = jar();
     let locks = memoryLocks();
     let broadcast = memoryBroadcast();
@@ -185,12 +202,23 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
       },
       /** A tab's page starts (`main.tsx`): it reads and sets the cookie and the tab's mark. */
       page: (): BrowserSession => readBrowserSession({ storage: tabStorage(), doc, secure: true }, () => clock.t),
-      /** That tab's repo worker starts (`repo.worker.ts`): the session lock at once, the sign-ins when first asked. */
-      async worker(session: BrowserSession) {
+      /**
+       * That tab's repo worker starts (`repo.worker.ts`): the session lock at once, then the sign-ins, without being
+       * asked. `trouble.reads`: while `true`, this worker's reads of the stored sign-ins fail (storage trouble).
+       */
+      async worker(session: BrowserSession, trouble: { reads: boolean } = { reads: false }) {
         const firstTab = firstTabOfBrowserSession(locks);
+        const store = await openSecretStore({ indexedDB: idb });
+        const secrets: SecretStore = {
+          ...store,
+          get: async (name) => {
+            if (trouble.reads) throw new GitEditError('IO_ERROR', 'The store could not be read.');
+            return store.get(name);
+          },
+        };
         const accounts = createWebAccounts({
-          secrets: await openSecretStore({ indexedDB: idb }),
-          newBrowserSession: async () => endsSessionSignIns(session, await firstTab),
+          secrets,
+          newBrowserSession: async (triedAt) => endsSessionSignIns(session, await firstTab, triedAt),
           tabs: openTabChannel(broadcast),
           locks,
           relayFetch: async () => fetch,
@@ -256,12 +284,28 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
   // Regression of the first R3-5 fix: it compared the time the sign-in was saved with the time the new session began,
   // also for a lone first tab. With the clock set back in between (a computer that starts two operating systems, a
   // change by hand) the old sign-in looked younger than the session and stayed.
+  // What this test pins is the outcome, which two rules give, each alone: the first tab ends every sign-in without
+  // comparing times (`endsSessionSignIns`), and a sign-in whose time has not come yet is not one of this session
+  // (`accounts.ts`). It fails only without both; the next test is the one that needs the first rule.
   it('ends it in one tab after a restart although the clock was set back (review of the round 3 fixes)', async () => {
     const b = browser();
     await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
     b.restart({ clock: -10 * 60_000 });
-    // The first tab of a new session asks no clock.
     const only = await b.worker(b.page());
+    expect(await only.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await b.stored()).toBeNull();
+  });
+
+  // The first tab of a new session asks no clock (P9 of the review of the follow-up commits: this is the case that
+  // tells the two rules apart). The clock was set back a little, and it passes the time the sign-in was saved while
+  // the app loads: the sign-in is then neither older than the session nor from a time that has not come.
+  it('ends it in one tab although the clock was set back and passed the time of the sign-in before the worker started', async () => {
+    const b = browser();
+    await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+    b.restart({ clock: -2_000 });
+    const page = b.page();
+    b.clock.t += 5_000;
+    const only = await b.worker(page);
     expect(await only.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
     expect(await b.stored()).toBeNull();
   });
@@ -296,5 +340,82 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     const workerA = await b.worker(pageA);
     expect(await workerA.api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
     expect(await b.stored()).toContain('ghu_access1');
+  });
+
+  /** Waits until `ok()` holds (another tab heard of a change), for at most a second. */
+  async function until(ok: () => Promise<boolean>): Promise<void> {
+    for (let i = 0; i < 500 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 2));
+    expect(await ok()).toBe(true);
+  }
+
+  // Regression (P8 of the review of the follow-up commits): the first tab of a new session ends every sign-in made
+  // without "Stay signed in", and it read the sign-ins only when first asked. Asked late (here by the other tab's
+  // message about its sign-in, the first thing that made it read), "every" took in what that tab had just saved.
+  it.each(['no sign-in before', 'a sign-in of the session before'] as const)(
+    'a sign-in another tab makes in the new session stays although nobody asked the first tab for the sign-ins: %s',
+    async (before) => {
+      const b = browser();
+      if (before === 'a sign-in of the session before') await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+      b.restart();
+      const pageA = b.page();
+      const pageB = b.page();
+      expect([pageA.continuing, pageB.continuing]).toEqual([false, true]);
+      // A's worker is the first by the lock, and nobody asks it for the sign-ins: it reads them itself when it starts,
+      // which ends the one of the session before.
+      const workerA = await b.worker(pageA);
+      const workerB = await b.worker(pageB);
+      await until(async () => (await b.stored()) === null);
+      b.clock.t += 30_000;
+      expect(await workerB.api.signIn('github', { method: 'device' })).toMatchObject({ state: 'signed-in' });
+      // A hears of it and is signed in too.
+      await until(async () => (await workerA.api.status('github')).state === 'signed-in');
+      expect(await b.stored()).toContain('ghu_access1');
+      expect(await workerB.api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
+    },
+  );
+
+  // The same end by another way (P8): the first tab's read failed when it started, and the read that was tried again
+  // later answered "every sign-in" once more.
+  it.each([
+    ['the page found the session new by its cookie', {}],
+    ['cookies are blocked', { cookiesBlocked: true }],
+  ] as const)('a first read that failed is tried again without ending a sign-in another tab made meanwhile: %s', async (_name, how) => {
+    const b = browser(how);
+    await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+    b.restart();
+    // The first tab of the new session cannot read the sign-ins (storage trouble), so the one of the session before
+    // is still there for the next tab, which starts second and ends nothing.
+    const trouble = { reads: true };
+    const workerA = await b.worker(b.page(), trouble);
+    expect(await workerA.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    const workerB = await b.worker(b.page());
+    expect(await workerB.api.status('github')).toMatchObject({ state: 'signed-in' });
+    await workerB.api.signOut('github');
+    b.clock.t += 30_000;
+    expect(await workerB.api.signIn('github', { method: 'device' })).toMatchObject({ state: 'signed-in' });
+    // The first tab heard of both and tried in vain (asking it waits for a try that is on its way). Then its storage
+    // works again: what it finds was saved after its page found the session new (after its own first try, where the
+    // cookie cannot tell).
+    expect(await workerA.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    trouble.reads = false;
+    expect(await workerA.api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
+    expect(await b.stored()).toContain('ghu_access1');
+  });
+
+  it.each([
+    ['the page found the session new by its cookie', {}],
+    ['cookies are blocked', { cookiesBlocked: true }],
+  ] as const)('a first read that failed is tried again and still ends the sign-in of the session before: %s', async (_name, how) => {
+    const b = browser(how);
+    await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
+    b.restart();
+    const trouble = { reads: true };
+    const only = await b.worker(b.page(), trouble);
+    expect(await only.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await b.stored()).toContain('ghu_access1');
+    b.clock.t += 30_000;
+    trouble.reads = false;
+    expect(await only.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await b.stored()).toBeNull();
   });
 });

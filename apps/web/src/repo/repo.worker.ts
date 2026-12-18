@@ -115,8 +115,10 @@ const accounts: Promise<WebAccounts> = (async () => {
   if (demo) throw new GitEditError('UNSUPPORTED', 'The demo does not sign in.');
   return createWebAccounts({
     secrets: await openSecretStore(),
-    // Asked once, when the sign-ins are first read: a new browser session ends a sign-in made without "Stay signed in".
-    newBrowserSession: async () => endsSessionSignIns(await pageSession, await firstTab),
+    // A new browser session ends a sign-in made without "Stay signed in". Asked at once: with this rule the accounts
+    // read the sign-ins when they are made (here: as soon as the page's session message is in), not when the page
+    // first asks, so the answer is about this tab's start. `triedAt`: a read tried again after one that failed.
+    newBrowserSession: async (triedAt) => endsSessionSignIns(await pageSession, await firstTab, triedAt),
     tabs,
     relayFetch: async () => (await relayHttp()).fetch,
     apiFetch,

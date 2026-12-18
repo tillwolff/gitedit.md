@@ -129,6 +129,9 @@ How to keep it (CLAUDE.md "Release notes"):
   is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
+- A password or access token written into a repository's remote address no longer appears in the repository's name,
+  the window title or the list of recent repositories. It did for an address with one name after the host, such as
+  `https://user:token@git.example.com/handbook.git`.
 - A repository's own settings can no longer make GitEdit.md hang. A file pattern in `.gitedit/config.yml` or
   `.gitedit/checks.json` that could take minutes to match now only matches a path written exactly like it, and
   `.gitedit/checks.json` or the project dictionary is not used when it is larger than 1 MB. For the checks,

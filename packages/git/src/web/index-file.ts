@@ -265,18 +265,31 @@ export async function indexV4AsV3(data: Uint8Array): Promise<Uint8Array | null> 
   return out;
 }
 
+/** What {@link indexFileInfo} reads of an index file without reading its entries' paths. */
+export interface IndexFileInfo {
+  readonly version: number;
+  /** The extensions the file carries (`link`: split index, `sdir`: sparse index). */
+  readonly extensions: readonly string[];
+  /** An entry is marked skip-worktree (`git update-index --skip-worktree`, or outside a sparse checkout). */
+  readonly skipWorktree: boolean;
+  /** An entry is marked assume-unchanged (`git update-index --assume-unchanged`: git's "assume valid" bit). */
+  readonly assumeUnchanged: boolean;
+}
+
 /**
- * The version of an index file, the extensions it carries (`link`: split index, `sdir`: sparse index) and whether an
- * entry is marked skip-worktree, or `null`.
+ * The version of an index file, the extensions it carries and whether an entry is marked skip-worktree or
+ * assume-unchanged, or `null` for what is no index file.
  */
-export function indexFileInfo(data: Uint8Array): { readonly version: number; readonly extensions: readonly string[]; readonly skipWorktree: boolean } | null {
+export function indexFileInfo(data: Uint8Array): IndexFileInfo | null {
   if (data.length < 32) return null;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   if (view.getUint32(0) !== 0x44495243) return null;
   const version = view.getUint32(4);
   const extensions: string[] = [];
   let skipWorktree = false;
-  if (version < 2 || version > 4) return { version, extensions, skipWorktree };
+  let assumeUnchanged = false;
+  const info = (): IndexFileInfo => ({ version, extensions, skipWorktree, assumeUnchanged });
+  if (version < 2 || version > 4) return info();
   // Skip the entries (as readIndexEntries reads them), then read the extension headers up to the checksum.
   const count = view.getUint32(8);
   const end = data.length - 20;
@@ -284,20 +297,22 @@ export function indexFileInfo(data: Uint8Array): { readonly version: number; rea
   // A truncated or broken file: the version, without extensions (reading it fails later with its own error).
   for (let i = 0; i < count; i++) {
     const start = off;
-    if (off + 62 > end) return { version, extensions, skipWorktree };
+    if (off + 62 > end) return info();
     const flags = view.getUint16(off + 60);
+    // The first flags word, in every version: "assume valid" is 0x8000 (P4 of the review of the follow-up commits).
+    if (flags & 0x8000) assumeUnchanged = true;
     // The extended flags (version 3 and later): skip-worktree is 0x4000 of the second word.
     if (flags & 0x4000 && off + 64 <= end && view.getUint16(off + 62) & 0x4000) skipWorktree = true;
     off += flags & 0x4000 ? 64 : 62;
-    if (off >= end) return { version, extensions, skipWorktree };
+    if (off >= end) return info();
     if (version === 4) {
       while (off < end && data[off++]! & 128);
       const nul = data.indexOf(0, off);
-      if (nul < 0 || nul >= end) return { version, extensions, skipWorktree };
+      if (nul < 0 || nul >= end) return info();
       off = nul + 1;
     } else {
       const nul = data.indexOf(0, off);
-      if (nul < 0 || nul >= end) return { version, extensions, skipWorktree };
+      if (nul < 0 || nul >= end) return info();
       off = start + ((nul - start + 8) & ~7);
     }
   }
@@ -308,5 +323,5 @@ export function indexFileInfo(data: Uint8Array): { readonly version: number; rea
     extensions.push(sig);
     off += 8 + size;
   }
-  return { version, extensions, skipWorktree };
+  return info();
 }

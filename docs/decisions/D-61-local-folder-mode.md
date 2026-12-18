@@ -50,7 +50,9 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   `UNSUPPORTED`), an index of version 4 (read as version 3, never written: `READ_ONLY`, reason
   `local-git-read-only`), a sparse checkout (`core.sparseCheckout`, also in `config.worktree`), a file marked
   skip-worktree (`git update-index --skip-worktree`: git hides its changes and refuses to overwrite them, the
-  browser's git writes every file), and a merge, rebase,
+  browser's git writes every file), a file marked assume-unchanged (`git update-index --assume-unchanged`: git does
+  not look at it, the browser's git would stage and commit its changes with the others and take the mark off every
+  file when it writes the index; the message names the mark, `details.problem` too), and a merge, rebase,
   cherry-pick or revert (also a sequence of them) another git program left unfinished (`OPERATION_IN_PROGRESS`: a commit would lose its second
   parent). Editing the files is not affected. Fetch, pull and push do not run in local folders (`UNSUPPORTED`, reason
   `local-folder-remote`): the user's usual git tools do that.
@@ -118,5 +120,7 @@ The recheck (`packages/git/test/web-local.test.ts`, docs/specs/web-git-parity.md
   as nothing.
 - Still not in the browser for local folders: merging branches, resolving conflicts and stashes (F57's web merges,
   not checked against desktop git there yet: `UNSUPPORTED`, reason `local-folder-merge`), fetch, pull and push, staging files a filter changes (Git LFS,
-  git-crypt), writing an index of version 4 or a sparse checkout. Staging writes index entries without the
-  assume-unchanged and skip-worktree flags of the entries it replaces (git keeps them).
+  git-crypt), writing an index of version 4 or a sparse checkout, and any git write while a file is marked
+  skip-worktree or assume-unchanged (the browser's index writer does not carry the assume-unchanged mark, so the
+  folder stays read-only for git instead). The changes list still shows an edit to a file marked assume-unchanged,
+  which git hides; it cannot be staged or committed here.
