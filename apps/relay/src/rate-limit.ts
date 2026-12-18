@@ -1,12 +1,17 @@
 /**
- * Per-client connection limits for the relay (D-60): new connections per minute and per hour (fixed windows) and open
- * connections at once. Keys are client addresses (IPv6 by /64, `clientKey()`); nothing is written anywhere, and keys
- * are forgotten when their windows pass.
+ * Per-client limits for the relay (D-60): new connections per minute and per hour (fixed windows), open connections at
+ * once, and bytes forwarded per hour (the same hour window). Keys are client addresses (IPv6 by /64, `clientKey()`);
+ * nothing is written anywhere, and keys are forgotten when their windows pass.
  */
 export interface RateLimiterOptions {
   readonly perMinute: number;
   readonly perHour: number;
   readonly maxConcurrent: number;
+  /**
+   * Bytes a key may have forwarded in an hour, both directions and all its connections together (round 3 review,
+   * R3-4: the per-connection cap alone lets one address move terabytes a day). Unset: no budget.
+   */
+  readonly bytesPerHour?: number;
   readonly now: () => number;
 }
 
@@ -15,6 +20,8 @@ interface Entry {
   minute: number;
   hourStart: number;
   hour: number;
+  /** Bytes forwarded in the hour that began at `hourStart`. */
+  bytes: number;
   open: number;
 }
 
@@ -37,7 +44,9 @@ export class RateLimiter {
   /** Whether a new connection for `key` is within every limit; counts nothing (check several levels, then {@link open}). */
   allows(key: string): boolean {
     const e = this.current(key);
-    return e === undefined || (e.minute < this.options.perMinute && e.hour < this.options.perHour && e.open < this.options.maxConcurrent);
+    return (
+      e === undefined || (e.minute < this.options.perMinute && e.hour < this.options.perHour && e.open < this.options.maxConcurrent && this.withinBytes(e))
+    );
   }
 
   /** Counts a new connection for `key`, without checking the limits ({@link allows} does). */
@@ -45,7 +54,7 @@ export class RateLimiter {
     let e = this.current(key);
     if (e === undefined) {
       const t = this.options.now();
-      e = { minuteStart: t, minute: 0, hourStart: t, hour: 0, open: 0 };
+      e = { minuteStart: t, minute: 0, hourStart: t, hour: 0, bytes: 0, open: 0 };
       this.entries.set(key, e);
     }
     e.minute += 1;
@@ -57,6 +66,21 @@ export class RateLimiter {
   release(key: string): void {
     const e = this.entries.get(key);
     if (e !== undefined && e.open > 0) e.open -= 1;
+  }
+
+  /**
+   * Counts `n` forwarded bytes for `key`; `false` once the key is over its hourly budget (the caller ends the
+   * connection). A key without an entry (its connection was never counted) is not tracked.
+   */
+  addBytes(key: string, n: number): boolean {
+    const e = this.current(key);
+    if (e === undefined) return true;
+    e.bytes += n;
+    return this.withinBytes(e);
+  }
+
+  private withinBytes(e: Entry): boolean {
+    return this.options.bytesPerHour === undefined || e.bytes <= this.options.bytesPerHour;
   }
 
   /** Keys currently tracked (tests). */
@@ -77,6 +101,7 @@ export class RateLimiter {
     if (t - e.hourStart >= HOUR) {
       e.hourStart = t;
       e.hour = 0;
+      e.bytes = 0;
     }
     return e;
   }

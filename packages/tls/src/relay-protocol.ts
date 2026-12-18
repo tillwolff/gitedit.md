@@ -12,8 +12,10 @@
  * 3. Binary frames carry TCP bytes both ways. Browsers other than Chromium cannot pause reading a WebSocket, so the
  *    relay keeps at most `window` bytes in flight towards the client and the client confirms what it has consumed with
  *    {@link AckMessage} text frames. Towards the relay the client watches `WebSocket.bufferedAmount`.
- * 4. When the git host closes the TCP connection, the relay sends {@link EndMessage} and closes the WebSocket with 1000.
- *    When the client closes the WebSocket, the relay closes the TCP connection.
+ * 4. When the git host closes the TCP connection, the relay sends {@link EndMessage} behind the last bytes and waits
+ *    for the client to close the WebSocket or to confirm every byte (then the relay closes it with 1000); a client
+ *    that does neither within the relay's idle timeout is ended with `limit-exceeded`. When the client closes the
+ *    WebSocket, the relay closes the TCP connection.
  */
 
 /** The path of protocol version 1. */

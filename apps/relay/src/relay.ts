@@ -57,10 +57,18 @@ export interface RelayOptions {
   /** Client builds (prefixes of `build_id()`) the relay refuses because of known TLS bugs. */
   readonly deniedClients?: readonly string[];
   /**
-   * Take the client address from the last `X-Forwarded-For` entry (behind Railway's proxy); a connection without a
-   * readable entry is refused.
+   * Take the client address from the last `X-Forwarded-For` entry: behind a proxy that appends the address it saw
+   * (nginx's `$proxy_add_x_forwarded_for`). A connection without a readable entry is refused. Not together with
+   * {@link clientAddressHeader}.
    */
   readonly trustProxy?: boolean;
+  /**
+   * Take the client address from this request header (such as `x-real-ip`): behind a proxy that sets the address it
+   * saw in a header of its own (Railway: `X-Real-IP`; round 3 review, R3-1). Only safe when the proxy overwrites what
+   * the client sent under that name; otherwise clients choose their address. The header must be there once and hold
+   * one IP address; any other connection is refused, so connections never share one limit (the proxy's address).
+   */
+  readonly clientAddressHeader?: string;
   /** Bytes in flight towards the client before the relay waits for an ack. */
   readonly window?: number;
   /** Bytes per connection, both directions together. */
@@ -75,10 +83,16 @@ export interface RelayOptions {
   /** Open connections per client key. */
   readonly maxConcurrent?: number;
   /**
+   * Bytes per client key per hour, both directions and all its connections together (default 10 GiB; round 3 review,
+   * R3-4). Over it, each of the key's connections ends with `rate-limited` at its next byte and new ones are refused
+   * until the hour has passed.
+   */
+  readonly bytesPerHour?: number;
+  /**
    * The second, coarser level: limits per IPv4 /24 and IPv6 /48 (`subnetKey()`). Defaults to eight times the per-client
    * limits, so a client with a block of addresses (or a whole /48) cannot multiply them.
    */
-  readonly subnet?: { readonly perMinute?: number; readonly perHour?: number; readonly maxConcurrent?: number };
+  readonly subnet?: { readonly perMinute?: number; readonly perHour?: number; readonly maxConcurrent?: number; readonly bytesPerHour?: number };
   /** Open connections in total; more are refused with `rate-limited` (protects the process). */
   readonly maxConnections?: number;
   /**
@@ -93,6 +107,11 @@ export interface RelayOptions {
    * default 16, about 1 s in a browser; 0: off), so a flood of connections costs its sender while others still get in.
    */
   readonly busyProofOfWorkBits?: number;
+  /**
+   * After a close frame, how long the client may take to answer before its socket is cut (default 5 s; tests set
+   * less).
+   */
+  readonly closeTimeoutMs?: number;
   /** Resolver (tests); `isPrivate` when the host is one of {@link privateHosts}. */
   readonly lookup?: (host: string, isPrivate: boolean) => Promise<readonly string[]>;
   readonly now?: () => number;
@@ -107,6 +126,8 @@ const DEFAULTS = {
   perMinute: 120,
   perHour: 2_000,
   maxConcurrent: 12,
+  /** Per client key per hour: far above a working day of clones and fetches, far below what a loop can move. */
+  bytesPerHour: 10 * 1024 * 1024 * 1024,
   maxConnections: 2_000,
   /** The /48 level's limits, as multiples of the per-client ones. */
   subnetFactor: 8,
@@ -193,13 +214,21 @@ export function createRelay(options: RelayOptions): Relay {
   const perMinute = options.perMinute ?? DEFAULTS.perMinute;
   const perHour = options.perHour ?? DEFAULTS.perHour;
   const maxConcurrent = options.maxConcurrent ?? DEFAULTS.maxConcurrent;
-  const limiter = new RateLimiter({ perMinute, perHour, maxConcurrent, now });
+  const bytesPerHour = options.bytesPerHour ?? DEFAULTS.bytesPerHour;
+  const limiter = new RateLimiter({ perMinute, perHour, maxConcurrent, bytesPerHour, now });
   const subnetLimiter = new RateLimiter({
     perMinute: options.subnet?.perMinute ?? perMinute * DEFAULTS.subnetFactor,
     perHour: options.subnet?.perHour ?? perHour * DEFAULTS.subnetFactor,
     maxConcurrent: options.subnet?.maxConcurrent ?? maxConcurrent * DEFAULTS.subnetFactor,
+    bytesPerHour: options.subnet?.bytesPerHour ?? bytesPerHour * DEFAULTS.subnetFactor,
     now,
   });
+  const closeTimeoutMs = options.closeTimeoutMs ?? DEFAULTS.closeTimeoutMs;
+  const addressHeader = options.clientAddressHeader?.trim().toLowerCase();
+  if (addressHeader !== undefined && !/^[a-z0-9-]+$/.test(addressHeader)) throw new RangeError('clientAddressHeader must be a header name');
+  if (addressHeader !== undefined && options.trustProxy === true) {
+    throw new RangeError('Set either trustProxy (the last X-Forwarded-For entry) or clientAddressHeader, not both');
+  }
   const maxConnections = options.maxConnections ?? DEFAULTS.maxConnections;
   const maxRefusing = options.maxRefusing ?? DEFAULTS.maxRefusing;
   const proofBits = options.proofOfWorkBits ?? 0;
@@ -218,20 +247,29 @@ export function createRelay(options: RelayOptions): Relay {
 
   /**
    * Takes a slot for a client address at every level (its key, and its /24 or /48); `undefined` when one is over a
-   * limit, and then nothing is counted. The returned function gives the slots back (once).
+   * limit, and then nothing is counted. `release` gives the slots back (once); `addBytes` counts forwarded bytes
+   * towards the hourly budget of both levels and is `false` once either is over it.
    */
-  function takeSlot(address: string): (() => void) | undefined {
+  function takeSlot(address: string): Slot | undefined {
     const key = clientKey(address);
     const subnet = subnetKey(address);
     if (!limiter.allows(key) || (subnet !== undefined && !subnetLimiter.allows(subnet))) return undefined;
     limiter.open(key);
     if (subnet !== undefined) subnetLimiter.open(subnet);
     let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      limiter.release(key);
-      if (subnet !== undefined) subnetLimiter.release(subnet);
+    return {
+      release() {
+        if (released) return;
+        released = true;
+        limiter.release(key);
+        if (subnet !== undefined) subnetLimiter.release(subnet);
+      },
+      addBytes(n) {
+        // Both are counted, whichever is over.
+        const own = limiter.addBytes(key, n);
+        const wider = subnet === undefined || subnetLimiter.addBytes(subnet, n);
+        return own && wider;
+      },
     };
   }
 
@@ -258,10 +296,17 @@ export function createRelay(options: RelayOptions): Relay {
   server.maxConnections = maxConnections * DEFAULTS.socketFactor + maxRefusing;
 
   /**
-   * The client's address. Behind a proxy (`trustProxy`) the last `X-Forwarded-For` entry, which the proxy appended;
-   * `undefined` when it is missing or unreadable, so such connections cannot share one limit (the proxy's address).
+   * The client's address. Behind a proxy that sets it in a header of its own (`clientAddressHeader`), that header's
+   * one value; behind a proxy that appends it (`trustProxy`), the last `X-Forwarded-For` entry. `undefined` when it is
+   * missing or unreadable, so such connections cannot share one limit (the proxy's address).
    */
   function clientAddress(req: IncomingMessage): string | undefined {
+    if (addressHeader !== undefined) {
+      // Every line of that name: `headers` keeps only the first of some names (`from`, `referer`) and joins others.
+      const values = req.headersDistinct[addressHeader];
+      const value = values?.length === 1 ? values[0] : undefined;
+      return value === undefined ? undefined : forwardedAddress(value);
+    }
     if (options.trustProxy === true) {
       const forwarded = req.headers['x-forwarded-for'];
       const list = (Array.isArray(forwarded) ? forwarded.join(',') : (forwarded ?? '')).split(',');
@@ -293,7 +338,7 @@ export function createRelay(options: RelayOptions): Relay {
       // take the process down. Whatever it sends is ignored.
       ws.on('error', () => ws.terminate());
       ws.send(JSON.stringify({ type: 'error', code } satisfies RelayToClient));
-      closeGently(ws, 4000, DEFAULTS.refuseCloseMs);
+      closeGently(ws, 4000, Math.min(closeTimeoutMs, DEFAULTS.refuseCloseMs));
     });
   }
 
@@ -316,12 +361,12 @@ export function createRelay(options: RelayOptions): Relay {
     if (live.size >= maxConnections) return refuse(req, socket, head, 'rate-limited');
     const address = clientAddress(req);
     if (address === undefined) return refuse(req, socket, head, 'bad-request');
-    const release = takeSlot(address);
-    if (release === undefined) return refuse(req, socket, head, 'rate-limited');
+    const slot = takeSlot(address);
+    if (slot === undefined) return refuse(req, socket, head, 'rate-limited');
     // If the handshake fails after all (a bad Sec-WebSocket-Protocol, say), the callback never runs: give the slot
     // back when the socket closes. Once handled, `finish` gives it back; `release` runs only once either way.
-    socket.once('close', release);
-    wss.handleUpgrade(req, socket, head, (ws) => handle(ws, socket, release));
+    socket.once('close', slot.release);
+    wss.handleUpgrade(req, socket, head, (ws) => handle(ws, socket, slot));
   });
 
   /** The proof of work a new connection must bring now: the configured one, or more while the relay is busy. */
@@ -331,9 +376,13 @@ export function createRelay(options: RelayOptions): Relay {
     return busy ? Math.max(proofBits, busyProofBits) : proofBits;
   }
 
-  function handle(ws: WebSocket, socket: Duplex, release: () => void): void {
+  function handle(ws: WebSocket, socket: Duplex, slot: Slot): void {
     let tcp: Socket | undefined;
-    let state: 'hello' | 'connecting' | 'open' | 'done' = 'hello';
+    /**
+     * `draining`: the git host sent everything and closed, and the client has not confirmed every byte yet (see
+     * `drain`).
+     */
+    let state: 'hello' | 'connecting' | 'open' | 'draining' | 'done' = 'hello';
     let bytes = 0;
     let unacked = 0;
     let lastActivity = now();
@@ -346,6 +395,8 @@ export function createRelay(options: RelayOptions): Relay {
     let gate: HandshakeGate | undefined;
     /** Whether the client's WebSocket is paused until the git host's socket drains. */
     let paused = false;
+    /** While draining: whether the `end` message has left the WebSocket's buffer. */
+    let endSent = false;
 
     const send = (message: RelayToClient): void => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -354,11 +405,11 @@ export function createRelay(options: RelayOptions): Relay {
       if (state === 'done') return;
       state = 'done';
       live.delete(finish);
-      release();
+      slot.release();
       clearInterval(timer);
       if (code !== undefined) send({ type: 'error', code });
       tcp?.destroy();
-      closeGently(ws, code === undefined ? 1000 : 4000);
+      closeGently(ws, code === undefined ? 1000 : 4000, closeTimeoutMs);
     };
     live.add(finish);
 
@@ -381,12 +432,46 @@ export function createRelay(options: RelayOptions): Relay {
 
     const count = (n: number): boolean => {
       bytes += n;
-      lastActivity = now();
+      // While draining nothing the client sends is activity: it has the idle timeout from the host's end (see `drain`).
+      if (state !== 'draining') lastActivity = now();
       if (bytes > maxBytes) {
         finish('limit-exceeded');
         return false;
       }
+      // The address's budget for the hour, over all its connections (R3-4).
+      if (!slot.addBytes(n)) {
+        finish('rate-limited');
+        return false;
+      }
       return true;
+    };
+
+    /**
+     * The git host sent everything and closed (round 3 review, R3-2). Up to a window of its answer may still be on
+     * its way to the client, and cutting the socket after the close timeout lost the end of it on a slow connection.
+     * So the relay says `end` behind those bytes and keeps the connection, counted, until the client closes it (the
+     * app does when it reads `end`) or has acknowledged every byte. It has the idle timeout for that, from this moment
+     * and whatever it sends meanwhile (at the defaults 1 MiB in 2 minutes, 70 kbit/s): frames or small
+     * acknowledgements must not hold the slot and the queued bytes for the whole duration limit.
+     */
+    const drain = (): void => {
+      if (state !== 'open') return;
+      state = 'draining';
+      lastActivity = now();
+      tcp?.destroy();
+      // Paused for a git host that is gone now: the client's acknowledgements and its close must be read.
+      if (paused) {
+        paused = false;
+        ws.resume();
+      }
+      if (ws.readyState !== ws.OPEN) return finish();
+      ws.send(JSON.stringify({ type: 'end' } satisfies RelayToClient), () => {
+        endSent = true;
+        finishIfDelivered();
+      });
+    };
+    const finishIfDelivered = (): void => {
+      if (state === 'draining' && endSent && unacked === 0) finish();
     };
 
     ws.on('error', () => finish());
@@ -433,11 +518,14 @@ export function createRelay(options: RelayOptions): Relay {
           return;
         }
         // ack: never more than the relay sent and the client has not confirmed yet.
-        if (state !== 'open' || message.bytes > unacked) return finish('bad-request');
+        if ((state !== 'open' && state !== 'draining') || message.bytes > unacked) return finish('bad-request');
         unacked -= message.bytes;
-        resumeIfReady();
+        if (state === 'draining') finishIfDelivered();
+        else resumeIfReady();
         return;
       }
+      // The git host is gone: what the client still sends (its TLS close, say) has nowhere to go.
+      if (state === 'draining') return;
       if (state !== 'open' || tcp === undefined || gate === undefined) return finish('bad-request');
       if (gate.open) return forward(chunk);
       const out = gate.fromClient(chunk);
@@ -491,12 +579,14 @@ export function createRelay(options: RelayOptions): Relay {
         ws.send(chunk, { binary: true }, () => resumeIfReady());
         if (!canRead()) socket.pause();
       });
-      socket.on('end', () => {
-        send({ type: 'end' });
-        finish();
+      socket.on('end', drain);
+      // After the host's end, its socket closing is no news: `drain` keeps the client's side until it has everything.
+      socket.on('error', () => {
+        if (state !== 'draining') finish('connect-failed');
       });
-      socket.on('error', () => finish('connect-failed'));
-      socket.on('close', () => finish());
+      socket.on('close', () => {
+        if (state !== 'draining') finish();
+      });
       send({ type: 'open', ok: true, window });
     }
   }
@@ -535,8 +625,14 @@ export function validProof(challenge: string, proof: string, bits: number): bool
   return hasLeadingZeroBits(createHash('sha256').update(proofInput(challenge, proof), 'utf8').digest(), bits);
 }
 
+/** What {@link createRelay}'s `takeSlot` hands a connection: its place in the limits, and its bytes counted in them. */
+interface Slot {
+  release(): void;
+  addBytes(n: number): boolean;
+}
+
 /** Sends a close frame and cuts the socket if the peer does not answer in time (a drain must end). */
-function closeGently(ws: WebSocket, code: number, timeoutMs = DEFAULTS.closeTimeoutMs): void {
+function closeGently(ws: WebSocket, code: number, timeoutMs: number): void {
   if (ws.readyState !== ws.OPEN) {
     ws.terminate();
     return;
