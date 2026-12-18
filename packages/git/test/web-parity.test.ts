@@ -233,6 +233,31 @@ describe('status', () => {
     expect(actual).toEqual(expected);
   });
 
+  it('lists a file taken out of the index that an ignore rule matches as a staged deletion only, as git does (P7)', async () => {
+    const dir = tempDir('gestatus-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    writeFiles(dir, { 'a.log': 'one\n', 'b.md': 'b\n', 'sub/c.log': 'c\n', 'kept.txt': 'k\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    // How one stops tracking a file: an ignore rule, and the file out of the index. `kept.txt` has no rule.
+    writeFiles(dir, { '.gitignore': '*.log\n', 'new.log': 'n\n' });
+    git(dir, ['rm', '-q', '--cached', 'a.log', 'sub/c.log', 'kept.txt']);
+    const { expected, actual } = await bothStatuses(dir);
+    expect(actual).toEqual(expected);
+    expect(actual.map((e) => [e.path, e.kind, e.index, e.worktree])).toEqual([
+      ['a.log', 'tracked', 'deleted', 'unmodified'],
+      ['kept.txt', 'tracked', 'deleted', 'unmodified'],
+      ['sub/c.log', 'tracked', 'deleted', 'unmodified'],
+      ['.gitignore', 'untracked', 'unmodified', 'added'],
+      ['kept.txt', 'untracked', 'unmodified', 'added'],
+    ]);
+
+    // With the ignored files asked for, git lists such a file twice: as the deletion and as ignored.
+    const withIgnored = norm(parseStatusV2(git(dir, ['status', '--porcelain=v2', '-z', '-uall', '--ignored=matching'])).entries);
+    expect(norm(await webStatus({ fs: await isoFs(dir), dir: '/', ignored: true }))).toEqual(withIgnored);
+    expect(withIgnored.filter((e) => e.kind === 'ignored').map((e) => e.path)).toEqual(['a.log', 'new.log', 'sub/c.log']);
+  });
+
   it('never rewrites the index, so an executable file stays executable (core.fileMode=false)', async () => {
     const dir = tempDir('geexec-');
     git(dir, ['init', '-q', '-b', 'main']);

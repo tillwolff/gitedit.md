@@ -132,8 +132,10 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
         row.stageMode = await stage!.mode();
       }
       if (wt === 'blob') {
-        if (!row.headOid && !row.stageOid && (await isIgnored(filepath, 'file'))) {
-          if (!o.ignored) return null;
+        // git asks the ignore rules for every file that is not in the index, also for one of the last commit that
+        // was taken out of the index (`git rm --cached`): that one is a staged deletion and no new file (P7).
+        if (!row.stageOid && (await isIgnored(filepath, 'file'))) {
+          if (!o.ignored && !row.headOid) return null;
           row.ignored = true;
         } else if (!flags.get(filepath)?.skipWorktree) {
           row.workdirOid = await workdir!.oid();
@@ -161,8 +163,9 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   for (const r of flatten(rows)) {
     if (stages.has(r.path)) continue;
     if (r.ignored) {
-      ignored.push({ path: r.path, kind: 'ignored', index: 'unmodified', worktree: 'unmodified' });
-      continue;
+      if (o.ignored) ignored.push({ path: r.path, kind: 'ignored', index: 'unmodified', worktree: 'unmodified' });
+      // An ignored file the last commit holds: its deletion from the index is listed below, the file itself is not.
+      if (!r.headOid) continue;
     }
     if (!r.headOid && !r.stageOid) {
       if (r.workdirOid) untracked.push({ path: r.path, kind: 'untracked', index: 'unmodified', worktree: 'added' });
