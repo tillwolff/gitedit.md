@@ -1,10 +1,10 @@
 import type { Root } from 'mdast';
-import { parse as parseYaml } from 'yaml';
 import { locateFrontMatter } from './fence';
 import { closesFence, trimEndBlank } from './linescan';
 import { parseTree } from './parse';
 import { headingText } from './text';
 import type { ParsedDocument, Range } from './types';
+import { FRONT_MATTER_YAML, parseYamlValue } from './yaml';
 
 /**
  * YAML front matter (FR-MD-03, FR-EDIT-13, FR-TREE-03; IMPLEMENTATION 3.8).
@@ -248,7 +248,7 @@ export function readFrontMatter(text: string): { present: boolean; range: Range 
   if (!scan.present) return { present: false, range: null, data: null };
   if (!scan.needsFullParse) return { present: true, range: scan.range, data: scan.values };
   try {
-    const parsed: unknown = scan.raw.trim() === '' ? null : parseYaml(scan.raw, { prettyErrors: false, logLevel: 'error' });
+    const parsed: unknown = scan.raw.trim() === '' ? null : parseYamlValue(scan.raw, {}, FRONT_MATTER_YAML);
     const data = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
     return { present: true, range: scan.range, data };
   } catch (e) {

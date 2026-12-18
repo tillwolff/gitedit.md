@@ -1,7 +1,6 @@
 import { isGitEditError } from '@gitedit/platform';
 import { tryDecode } from '@gitedit/text';
-import { extractTitle as mdExtractTitle, PARSER_VERSION, scanFrontMatter as mdScanFrontMatter } from '@gitedit/markdown';
-import { parse as parseYaml } from 'yaml';
+import { extractTitle as mdExtractTitle, FRONT_MATTER_YAML, PARSER_VERSION, parseYamlValue, scanFrontMatter as mdScanFrontMatter } from '@gitedit/markdown';
 import type { TitleSource } from '../config';
 import type { PageMeta } from '../tree';
 
@@ -336,7 +335,7 @@ function closingDoubleQuote(v: string): number {
 
 function fullParse(raw: string): Record<string, FmValue> {
   try {
-    const v = parseYaml(raw, { maxAliasCount: 50 }) as unknown;
+    const v = parseYamlValue(raw, { maxAliasCount: 50 }, FRONT_MATTER_YAML);
     return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, FmValue>) : {};
   } catch {
     return {};

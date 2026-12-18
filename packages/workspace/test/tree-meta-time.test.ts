@@ -107,3 +107,37 @@ describe('a page of headings without any text (R3-14)', () => {
     expect(metaWithin(500, `${'<a>\n===\n\n'.repeat(24_000)}The *title*\n===\n`).title).toBe('The title');
   });
 });
+
+describe('front matter of many keys at the start of a page (R3-14)', () => {
+  // 12,000 keys of three letters fit into the 64 KB the tree reads of a page. A mapping inside the front matter sends
+  // the tree past its own scanner of `key: value` lines to the YAML parser, whose check for a key written twice held
+  // every key against all keys before it: about a second for one such page. Eight of them here, so that the old code
+  // is far over the limit (7 to 9 s). Measured now: 0.6 s for the eight.
+  const letters = (i: number): string => String.fromCharCode(97 + (i % 26), 97 + (Math.floor(i / 26) % 26), 97 + (Math.floor(i / 676) % 26));
+  const keys = (n: number, write: (key: string) => string): string => Array.from({ length: n }, (_, i) => write(letters(i))).join('');
+  const page = (yaml: string): string => `---\nnested:\n  inside: 1\n${yaml}order: 7\n---\n# Heading\n`;
+
+  it.each([
+    ['one key a line', page(keys(12_000, (key) => `${key}:\n`))],
+    ['in { }', page(`flow: {${keys(10_000, (key) => `${key}: ,`)}}\n`)],
+    ['written with ?', page(keys(9000, (key) => `? ${key}\n`))],
+  ])('reads eight pages of some 10,000 keys at once: %s', (_name, text) => {
+    expect(text.length).toBeLessThan(64_000);
+    let order: number | null | undefined;
+    const spent = time(() => {
+      for (let i = 0; i < 8; i++) order = extractPageMeta(text, P).order;
+    });
+    expect(spent).toBeLessThan(3000);
+    expect(order).toBe(7);
+  });
+
+  it('gives a page with a key written twice, or with more than 100 aliases, no values from the YAML parser', () => {
+    // As before for the doubled key: the parser refuses the front matter, and the page is listed by its heading.
+    expect(extractPageMeta('---\nnested:\n  inside: 1\ntitle: A\ntitle: B\n---\n# Heading\n', P)).toMatchObject({ title: 'Heading', titleSource: 'h1' });
+    const aliases = (n: number): string => Array.from({ length: n }, (_, i) => `a${i}: &a${i} 1\nk${i}: *a${i}\n`).join('');
+    const withAliases = (n: number): string => `---\n${aliases(n)}nested:\n  title: no\ntitle: &t From the front matter\nother: *t\n---\n# Heading\n`;
+    // `other` is an alias too: 100 of them, then 101.
+    expect(extractPageMeta(withAliases(99), P)).toMatchObject({ title: 'From the front matter', titleSource: 'frontmatter' });
+    expect(extractPageMeta(withAliases(100), P)).toMatchObject({ title: 'Heading', titleSource: 'h1' });
+  });
+});

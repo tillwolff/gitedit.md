@@ -118,6 +118,25 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     ].join('\n\n');
     expect(check(text, 'structure/invalid-data-block')).toEqual([]);
   });
+
+  it('reads a YAML example of 30,000 keys at once (R3-14)', () => {
+    // The YAML library's check for a key written twice held every key against all keys before it: 9 s for this
+    // example, on every check of its page. Measured now: 0.5 s, half of it the Markdown parser for the page.
+    const text = `# T\n\n\`\`\`yaml\n${Array.from({ length: 30_000 }, (_, i) => `k${i}: 1`).join('\n')}\n\`\`\`\n`;
+    const started = performance.now();
+    expect(check(text, 'structure/invalid-data-block')).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('reports a key written twice in a YAML example on its line, and accepts any number of aliases', () => {
+    const twice = '```yaml\nservices:\n  web:\n    image: a\n    ports: [80]\n    image: b\n```\n';
+    expect(check(twice, 'structure/invalid-data-block').map((p) => [covered(twice, p), p.message])).toEqual([
+      ['    image: b', 'This YAML example is not valid YAML (line 5 of the block).'],
+    ]);
+    // An example is never turned into values, so the limit for a page's front matter does not apply to it.
+    const aliases = `\`\`\`yaml\nbase: &base {a: 1}\n${Array.from({ length: 300 }, (_, i) => `k${i}: *base`).join('\n')}\n\`\`\`\n`;
+    expect(check(aliases, 'structure/invalid-data-block')).toEqual([]);
+  });
 });
 
 describe('structure/front-matter', () => {

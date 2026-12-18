@@ -20,5 +20,6 @@ export * from './rawsyntax';
 export { locateFrontMatter } from './fence';
 export * from './frontmatter';
 export * from './frontmatter-edit';
+export * from './yaml';
 export * from './incremental';
 export { reparseRegions } from './regions';

@@ -3,6 +3,7 @@ import type { TextEdit } from '@gitedit/text';
 import { locateFrontMatter } from './fence';
 import { resolvePlain } from './frontmatter';
 import type { Range } from './types';
+import { FRONT_MATTER_YAML, checkYamlDocument, firstYamlError } from './yaml';
 
 /**
  * Front matter with source positions and byte-exact edits (FR-EDIT-13 properties panel, FR-TREE-03 title
@@ -55,9 +56,15 @@ export interface FrontMatterDocument {
   readonly error?: { readonly message: string; readonly line: number };
 }
 
-function composeDocument(raw: string): Document.Parsed {
+/**
+ * The first YAML document of `raw` with its source tokens. Read like every YAML text of a repository (`./yaml`,
+ * R3-14): the parser's own check for a key written twice is off (it takes the square of the number of keys) and
+ * {@link checkYamlDocument} makes it, and the check for too many aliases, in one walk.
+ */
+function composeDocument(raw: string): Document.Parsed | undefined {
   const tokens = [...new Parser().parse(raw)];
-  return [...new Composer({ keepSourceTokens: true, prettyErrors: false }).compose(tokens)][0] as Document.Parsed;
+  const doc = [...new Composer({ keepSourceTokens: true, prettyErrors: false, uniqueKeys: false }).compose(tokens)][0] as Document.Parsed | undefined;
+  return doc && checkYamlDocument(doc, FRONT_MATTER_YAML);
 }
 
 function styleOf(node: YamlNode | null | undefined): FrontMatterValueStyle {
@@ -97,13 +104,13 @@ export function parseFrontMatter(text: string): FrontMatterDocument | null {
   let rootKind: FrontMatterDocument['rootKind'] = raw.trim() === '' ? 'empty' : 'other';
   if (rootKind === 'empty') return { range: loc.range, valueRange: loc.valueRange, raw, rootKind, entries, data };
   try {
-    const doc = composeDocument(raw) as Document.Parsed | undefined;
+    const doc = composeDocument(raw);
     // Only comments: an empty mapping for editing purposes.
     if (!doc || (doc.contents === null && doc.errors.length === 0))
       return { range: loc.range, valueRange: loc.valueRange, raw, rootKind: 'empty', entries, data };
-    if (doc.errors.length > 0) {
-      const e = doc.errors[0]!;
-      error = { message: e.message, line: lineOf(raw, e.pos[0]) };
+    const first = firstYamlError(doc);
+    if (first) {
+      error = { message: first.message, line: lineOf(raw, first.pos[0]) };
     } else {
       const js: unknown = doc.toJS();
       if (js !== null && typeof js === 'object' && !Array.isArray(js)) data = js as Record<string, unknown>;

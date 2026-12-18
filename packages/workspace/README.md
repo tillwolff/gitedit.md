@@ -55,7 +55,8 @@ could not be checked or rewritten.
 - **YAML.** `parseConfigYaml` (`src/config/yaml.ts`) turns the parser's own check for a key written twice off (it
   compares every key with all keys before it) and makes the same check with one index per mapping; the lines of
   diagnostics are found through that index (`pairWithKey`); a file with more than 100 aliases is an error, because
-  turning an alias into a value looks through every anchor. A megabyte takes between 0.6 s and 4 s.
+  turning an alias into a value looks through every anchor. A megabyte takes between 0.6 s and 4 s. The reader
+  itself is `@gitedit/markdown`'s (`src/yaml.ts` there), which reads a page's front matter in the same way (R3-14).
 - **Folder pages.** The tree build looks a file's name up in the order of `pages.folderPageFiles` once per file,
   instead of trying every name on every folder; a name listed twice counts once.
 
@@ -83,6 +84,12 @@ there is bounded:
   (`MAX_PARSED_HEADINGS`): a call costs about 40 µs however short the heading, and 64 KB hold 10,000 headings of markup
   alone (`# <a>`, each followed by the next because it has no text), half a second for one page. Headings after
   these lose their markup by the expressions of `stripInlineLocal`, as every heading the parser reads as empty does.
+- **Front matter.** Front matter that is more than flat `key: value` lines goes to the YAML parser, whose own check
+  for a key written twice compares every key with all keys before it: the 12,000 short keys that fit into 64 KB took
+  about a second. The tree reads it with `@gitedit/markdown`'s reader (`parseYamlValue`), which makes that check with
+  one index per mapping and refuses a front matter of more than 100 aliases: about 80 ms for such a page now, the
+  library's own time for 64 KB. A refused front matter gives the tree no values, as an invalid one always did, so the
+  page is listed by its heading or file name.
 
 ## Layering
 
@@ -108,7 +115,8 @@ PageMenu.md, QuickOpen.md.
       budget of pattern characters, YAML read in linear time (review round 3)
 - [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
 - [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line, and
-      at most 256 characters of a heading, and at most 32 headings of a page, go to the Markdown parser for a title
+      at most 256 characters of a heading, and at most 32 headings of a page, go to the Markdown parser for a title;
+      front matter is read by a YAML reader whose time grows with the text
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

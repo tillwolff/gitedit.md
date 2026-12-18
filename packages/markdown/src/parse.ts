@@ -1,12 +1,12 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import type { Root, RootContent } from 'mdast';
-import { parse as parseYaml } from 'yaml';
 import { detectAlert } from './alerts';
 import { PARSER_VERSION, fragmentExtensions, markdownExtensions } from './extensions';
 import { locateFrontMatter } from './fence';
 import { normalizePositions } from './normalize';
 import { detectRawSyntax, resolveRawSyntaxDetectors } from './rawsyntax';
 import type { BlockEntry, BlockKind, FrontMatter, ParseDiagnostic, ParseOptions, ParsedDocument, Range, RawRange } from './types';
+import { FRONT_MATTER_YAML, parseYamlValue } from './yaml';
 
 /**
  * Parses canonical text (LF, no BOM) into mdast plus a top-level block index and the front matter.
@@ -137,7 +137,7 @@ export function buildFrontMatter(text: string, value: string, range: Range, diag
   let data: Record<string, unknown> | null = null;
   let error: FrontMatter['error'];
   try {
-    const parsed: unknown = value.trim() === '' ? null : parseYaml(value, { prettyErrors: false, logLevel: 'error' });
+    const parsed: unknown = value.trim() === '' ? null : parseYamlValue(value, {}, FRONT_MATTER_YAML);
     if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed as Record<string, unknown>;
   } catch (e) {
     const err = e as { message?: string; linePos?: { line: number }[]; pos?: [number, number] };

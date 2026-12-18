@@ -121,8 +121,10 @@ with a few English loanwords stays German, so the loanwords are still reported.
 - Ids depend on rule, page, quoted text and occurrence index only: edits elsewhere on the page keep them.
 - Messages contain no rule, requirement or decision ids; secrets never appear in messages, and secret problems offer
   no "Ignore once" (whose key stores the quote).
-- Nothing here executes repository content: `checks.json` is parsed by an own JSON(C) parser, YAML with `yaml`,
-  globs by the matcher of `@gitedit/platform` (`compileGlobs`; POSIX paths everywhere).
+- Nothing here executes repository content: `checks.json` is parsed by an own JSON(C) parser, YAML by the reader of
+  `@gitedit/markdown` (`parseYamlDocuments`: the `yaml` library with its check for a key written twice made in one
+  walk, R3-14; a YAML example of 30,000 keys took 9 s on every check of its page), globs by the matcher of
+  `@gitedit/platform` (`compileGlobs`; POSIX paths everywhere).
 - A glob of `checks.json` cannot hold the checks up (review R3-8, and P2 and P8 of the review of its fixes): no
   regular expression is made of it, and one path costs at most the length of the glob times the length of the path.
   picomatch is only imported by `test/glob-picomatch.test.ts`, which holds the matcher against it.
@@ -136,7 +138,7 @@ with a few English loanwords stays German, so the loanwords are still reported.
 Depends on `@gitedit/markdown` (parse, source maps, front matter, raw-syntax ranges), `@gitedit/workspace` (link
 resolver `resolveHref`, `brokenLinkFix`, `rewriteDestText`, `anchorMatches`), `@gitedit/text` (edits, offsets),
 `@gitedit/platform` (errors, paths), `@gitedit/spell` (the tokenizer, catalogue fallbacks and speller sets of the
-engine) and `yaml`; the `./harper` entry also on `harper.js` (Apache-2.0, WebAssembly; only the checks
+engine); the `./harper` entry also on `harper.js` (Apache-2.0, WebAssembly; only the checks
 worker imports it, on first use). Rules use only the `SpellingEngine` and `GrammarResults` interfaces, so tests and the
 mock can pass any implementation. DOM-free, Node-free; runs in the checks worker and in-thread in the mock services
 (without Harper: the mock has a small stand-in).

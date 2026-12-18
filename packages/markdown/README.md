@@ -22,6 +22,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
+| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `parseYamlValue`, `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `MAX_YAML_ALIASES` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 
@@ -71,6 +72,21 @@ quick open, the folder listings), and a page is text somebody else may have writ
   with the fence's length for every line inside it. The expressions left in `src/frontmatter.ts` and `src/fence.ts`
   start with `^` or have a fixed length, and none has two neighbouring repeats over the same characters
   (`test/linescan.test.ts` holds the loops against the old expressions, `test/frontmatter-time.test.ts` the times).
+- **YAML.** Front matter that is more than flat `key: value` lines goes to the `yaml` library, and so does every
+  front matter in `parse()` and `parseFrontMatter`. The library's check for a key written twice (`uniqueKeys`) holds
+  every key against all keys before it: 30,000 keys took 7 s, in each reader. `src/yaml.ts` reads with that check off
+  and makes it in one walk with an index per mapping (`checkYamlDocument`): the same error (`DUPLICATE_KEY`, "Map
+  keys must be unique"), the same values, every other error of the parser unchanged and in its order
+  (`test/yaml.test.ts` holds the reader against the library with generated texts). A text with more than 100 aliases
+  (`*name`, `MAX_YAML_ALIASES`) is refused, because turning a text into values walks its anchors and aliases for
+  every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
+  `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
+  `@gitedit/checks` (YAML examples) read through this file. What is left is the library's own time, which grows
+  with the text: about 1 ms per KB.
+  Two things differ from the library. The place of a key written twice is the key itself; the library names the end
+  of the line before it when the key before has no value, so the line of such an error is now the key's line. And
+  for a text with a doubled key next to another mistake, the first error named can be the other one of the two in a
+  few shapes (`firstYamlError` says which).
 
 ## Layering
 
@@ -94,6 +110,7 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 - [x] `detectRawSyntax` for MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX; profiles (Q-10)
 - [x] `scanFrontMatter`, `readFrontMatter`, `parseFrontMatter`, `editFrontMatter`, `extractTitle`
 - [x] The front matter and title scanners read a line in time that grows with its length (R3-14)
+- [x] One YAML reader whose time grows with the text, for front matter and every other YAML of a repository (R3-14)
 - [x] `reparse` (incremental, block granularity) with a property test against full `parse()`
 - [x] `reparseRegions` (separate windows for changes far apart, e.g. a moved section; NFR-04) with a property test
       against full `parse()` and counted parse work (`test/regions.test.ts`)
@@ -108,5 +125,6 @@ FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 
 math-injected variant and fuzzing) with position sanity checks, source-map exactness (angle brackets, `%20`, titles,
 nested brackets, HTML attributes, CRLF through the codec), front matter scanner vs `yaml.parse` (property),
 byte-exact CST edits (property), titles (fast path vs full parse, property), what the start of a page can cost
-(`test/linescan.test.ts`, `test/frontmatter-time.test.ts`), raw detectors, incremental reparse (one window and
+(`test/linescan.test.ts`, `test/frontmatter-time.test.ts`), the YAML reader vs the `yaml` library (property) and its
+times (`test/yaml.test.ts`), raw detectors, incremental reparse (one window and
 separate windows) vs full parse (property) and a performance report (`test/perf-bench.test.ts`).
