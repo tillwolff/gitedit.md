@@ -312,6 +312,12 @@ describe('Open repository (WebOpenRepo board)', () => {
     expect(onOpened.mock.calls[0]![0].kind).toBe('opened');
   });
 
+  it('says public repositories can be edited and committed without signing in (no longer read-only)', () => {
+    mount(<WebOpenRepoDialog onClose={() => {}} onOpened={() => {}} />);
+    expect(screen.getByText('Public repositories open without signing in. You can edit and commit right away; sign in when you want to push.')).toBeTruthy();
+    expect(screen.queryByText(/read-only/)).toBeNull();
+  });
+
   it('opens a repository already in this browser instead of downloading it again', async () => {
     const onOpened = vi.fn<(r: OpenResult) => void>();
     const { services } = mount(<WebOpenRepoDialog onClose={() => {}} onOpened={onOpened} initialUrl="https://github.com/acme/platform" />);

@@ -11,6 +11,7 @@ import { firstLoadReport, formatFirstLoad, gzipSize } from './first-load';
 import { ensureDemoRepoZip } from './demo-repo';
 import { precacheList } from './precache';
 import { thirdPartyNoticesPlugin, workerModulesPlugin } from './third-party';
+import { hostedDictionariesPlugin } from './hosted-dictionaries-build';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
 export const WEBAPP_PORT = Number(process.env['GITEDIT_WEBAPP_PORT'] ?? 5320);
@@ -301,6 +302,7 @@ export default defineConfig(({ command, mode }) => {
       buildInfoPlugin(info),
       thirdPartyNoticesPlugin(),
       serviceWorkerPlugin(),
+      hostedDictionariesPlugin(),
     ],
     // `/demo` and every other path get index.html (src/route.ts), as in nginx.conf and the service worker.
     appType: 'spa',

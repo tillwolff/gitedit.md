@@ -5,7 +5,17 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildDrawioSandboxCsp, buildOfficeViewerCsp, buildRenderSandboxCsp } from '@gitedit/platform-electron';
 import { SANDBOX_PAGES } from '../../web/src/sandbox';
-import { appOriginsFrom, hasBuiltInOrigins, LOCAL_APP_ORIGINS, SANDBOX_PATHS, WEB_TARGET } from '../build.mjs';
+import { SANDBOX_OFFLINE_PAGE } from '../../web/src/sandbox-offline';
+import {
+  appOriginsFrom,
+  hasBuiltInOrigins,
+  LOCAL_APP_ORIGINS,
+  OFFLINE_PAGE,
+  SANDBOX_PATHS,
+  serviceWorkerManifest,
+  WEB_TARGET,
+  WORKER_SOURCES,
+} from '../build.mjs';
 import { locationFor, locationHeaders, NGINX_CONF_PATH, serveSandbox } from '../serve.mjs';
 
 const conf = await readFile(NGINX_CONF_PATH, 'utf8');
@@ -25,6 +35,19 @@ describe('nginx.conf (the sandbox origin, D-60)', () => {
     expect(await readFile(new URL('../../web/vite.config.ts', import.meta.url), 'utf8')).toContain(`target: '${WEB_TARGET}'`);
   });
 
+  it('the offline page may only register the service worker, framed only by the web app', () => {
+    expect(SANDBOX_OFFLINE_PAGE).toBe(OFFLINE_PAGE);
+    expect(headersAt(`/${OFFLINE_PAGE}`).get('Content-Security-Policy')).toBe(
+      `default-src 'none'; script-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${APPS.join(' ')}`,
+    );
+    // The worker fetches only this origin's files, and is revalidated on every update check.
+    const sw = headersAt('/sw.js');
+    expect(locationFor(locations, '/sw.js')?.exact).toBe(true);
+    expect(sw.get('Content-Security-Policy')).toBe("default-src 'none'; connect-src 'self'");
+    expect(sw.get('Cache-Control')).toBe('no-cache');
+    expect(locationFor(locations, '/sw.js.map')?.prefix).toBe('/');
+  });
+
   it('serves nothing else, and nothing of it may be framed', () => {
     expect(locationFor(locations, '/')?.prefix).toBe('/');
     expect(locationFor(locations, '/assets/x.js')?.prefix).toBe('/');
@@ -33,7 +56,7 @@ describe('nginx.conf (the sandbox origin, D-60)', () => {
   });
 
   it('every page location sends nosniff and HSTS, and none sends X-Frame-Options (frame-ancestors decides)', () => {
-    for (const path of ['/mermaid/', '/office/', '/drawio/']) {
+    for (const path of ['/mermaid/', '/office/', '/drawio/', '/offline/']) {
       const headers = headersAt(path);
       expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
       expect(headers.get('Strict-Transport-Security')).toBe('max-age=31536000');
@@ -110,6 +133,51 @@ describe('serve.mjs (the e2e server, as nginx serves the image)', () => {
     }
     const health = await fetch(`${base}/healthz`);
     expect(await health.text()).toBe('ok');
+  });
+
+  it('serves the service worker and the offline page', async () => {
+    await mkdir(join(dir, 'offline'), { recursive: true });
+    await writeFile(join(dir, 'offline/index.html'), '<!doctype html>');
+    await writeFile(join(dir, 'sw.js'), 'self;');
+    const sw = await fetch(`${base}/sw.js`);
+    expect(sw.status).toBe(200);
+    expect(sw.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+    expect(sw.headers.get('content-security-policy')).toBe("default-src 'none'; connect-src 'self'");
+    expect(sw.headers.get('cache-control')).toBe('no-cache');
+    const page = await fetch(`${base}/${OFFLINE_PAGE}`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain(`frame-ancestors ${APPS.join(' ')}`);
+  });
+
+  it('caches every file of Mermaid and the viewer at install, and changes the version with any file of the build', async () => {
+    const out = await mkdtemp(join(tmpdir(), 'gitedit-sandbox-sw-'));
+    try {
+      for (const [path, text] of [
+        ['mermaid/index.html', 'm'],
+        ['mermaid/assets/a-1.js', 'a'],
+        ['office/index.html', 'o'],
+        ['office/assets/b-2.css', 'b'],
+        ['offline/index.html', 'r'],
+        ['drawio/gitedit.html', 'd'],
+      ] as const) {
+        await mkdir(join(out, path, '..'), { recursive: true });
+        await writeFile(join(out, path), text);
+      }
+      const first = await serviceWorkerManifest(out, '1.0.0');
+      expect(first.precache).toEqual(['/mermaid/assets/a-1.js', '/mermaid/index.html', '/office/assets/b-2.css', '/office/index.html']);
+      expect(first.version).toMatch(/^[0-9a-f]{16}$/);
+      expect((await serviceWorkerManifest(out, '1.0.0')).version).toBe(first.version);
+      expect((await serviceWorkerManifest(out, '1.0.1')).version).not.toBe(first.version);
+      await writeFile(join(out, 'office/index.html'), 'o2');
+      const changed = await serviceWorkerManifest(out, '1.0.0');
+      expect(changed.version).not.toBe(first.version);
+      await writeFile(join(out, 'offline/index.html'), 'r2');
+      expect((await serviceWorkerManifest(out, '1.0.0')).version).not.toBe(changed.version);
+      // The worker's own sources are part of it too, so a worker with other rules never reuses a cache kept by these.
+      expect(WORKER_SOURCES).toEqual(['src/sw.ts', 'src/sw-plan.ts']);
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
   });
 
   it('knows whether a page has the app origins built in (__GITEDIT_APP_ORIGINS__)', async () => {

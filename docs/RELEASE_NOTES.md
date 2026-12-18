@@ -99,6 +99,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ### Fixed
 
+- Inline code and code blocks, such as a file name like `deploy/production.yaml`, are no longer underlined as
+  misspelled while you edit.
 - Links in Mermaid diagrams open in your browser. Before, clicking one did nothing.
 - GitEdit.md installs on Windows on ARM computers: the installer finished but left out the app itself, so it could
   not start.

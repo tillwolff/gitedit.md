@@ -6,7 +6,8 @@
  * `frame-src` has `${SANDBOX_ORIGIN}`, which the image fills in at start (Dockerfile). The sandbox in turn accepts only
  * the app's origin (it is built in, and its own `frame-ancestors`).
  *
- * Without one (a build that names none, `pnpm dev:webapp`), Word and PowerPoint files show their simple views, diagrams
+ * `pnpm dev:webapp` builds and serves one on `http://localhost:5321` (scripts/dev.mjs). Without one (a build that
+ * names none, `GITEDIT_DEV_SANDBOX=off`), Word and PowerPoint files show their simple views, diagrams
  * cannot be edited and Mermaid diagrams say that they cannot be shown.
  */
 export const SANDBOX_ORIGIN: string | null = sandboxOrigin(import.meta.env.VITE_SANDBOX_ORIGIN);

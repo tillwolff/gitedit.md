@@ -111,11 +111,69 @@ describe('HandshakeGate', () => {
     expect(data.fromServer(Uint8Array.from([0x17, 3, 3, 0, 40, ...new Uint8Array(40)]))).toBe('refused');
   });
 
-  it('opens on an alert: the handshake is over', () => {
+  // Round 3 review, R3-3: any alert used to open the gate, so after a warning (the handshake goes on) a second
+  // ClientHello for another site passed unchecked.
+  const warning = Uint8Array.from([0x15, 3, 3, 0, 2, 1, 112]); // unrecognized_name
+  const fatal = Uint8Array.from([0x15, 3, 3, 0, 2, 2, 40]); // handshake_failure
+
+  it('skips a warning alert and still checks the second ClientHello after a HelloRetryRequest', () => {
     const gate = new HandshakeGate('gitlab.com');
     gate.fromClient(clientHello({ names: ['gitlab.com'] }));
-    expect(gate.fromServer(Uint8Array.from([0x15, 3, 3, 0, 2, 2, 40]))).toEqual([]);
-    expect(gate.open).toBe(true);
+    expect(gate.fromServer(warning)).toEqual([]);
+    expect(gate.open).toBe(false);
+    expect(gate.fromServer(serverHello(true))).toEqual([]);
+    expect(gate.fromClient(clientHello({ names: ['example.com'] }))).toBe('refused');
+
+    // In one chunk with the HelloRetryRequest, and for the opened host: the second hello goes on.
+    const same = new HandshakeGate('gitlab.com');
+    same.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(same.fromServer(Uint8Array.from([...warning, ...serverHello(true)]))).toEqual([]);
+    const second = clientHello({ names: ['gitlab.com'] });
+    expect(bytes(same.fromClient(second))).toBe(second.length);
+    expect(same.open).toBe(true);
+  });
+
+  it('opens on the ServerHello after a warning alert, however the bytes are split', () => {
+    const stream = Uint8Array.from([...warning, ...serverHello(false)]);
+    // Up to one byte before the ServerHello's random is complete (7 bytes of alert, 43 of hello).
+    for (const cut of [1, 5, 6, 7, 12, 49]) {
+      const gate = new HandshakeGate('gitlab.com');
+      const hello = clientHello({ names: ['gitlab.com'] });
+      gate.fromClient(Uint8Array.from([...hello, 0x17, 3, 3]));
+      expect(bytes(gate.fromServer(stream.subarray(0, cut)))).toBe(0);
+      expect(gate.open).toBe(false);
+      // The three bytes the client sent early are released with the ServerHello.
+      expect(bytes(gate.fromServer(stream.subarray(cut)))).toBe(3);
+      expect(gate.open).toBe(true);
+    }
+  });
+
+  it('forwards nothing more to the server after a fatal alert', () => {
+    const gate = new HandshakeGate('gitlab.com');
+    const hello = clientHello({ names: ['gitlab.com'] });
+    gate.fromClient(Uint8Array.from([...hello, 0x17, 3, 3]));
+    expect(gate.fromServer(fatal)).toEqual([]);
+    expect(gate.open).toBe(false);
+    // Neither what was held nor a ClientHello for another site, whatever the server sends next.
+    expect(gate.fromServer(serverHello(true))).toEqual([]);
+    expect(gate.fromClient(clientHello({ names: ['example.com'] }))).toEqual([]);
+    expect(gate.fromClient(new Uint8Array(MAX_FIRST_RECORD + 2048))).toEqual([]);
+    expect(gate.open).toBe(false);
+  });
+
+  it('refuses an alert record that is not two bytes, and more warnings than a handshake has', () => {
+    const long = new HandshakeGate('gitlab.com');
+    long.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(long.fromServer(Uint8Array.from([0x15, 3, 3, 0, 3, 1, 112, 0]))).toBe('refused');
+
+    const short = new HandshakeGate('gitlab.com');
+    short.fromClient(clientHello({ names: ['gitlab.com'] }));
+    expect(short.fromServer(Uint8Array.from([0x15, 3, 3, 0, 1, 1]))).toBe('refused');
+
+    const many = new HandshakeGate('gitlab.com');
+    many.fromClient(clientHello({ names: ['gitlab.com'] }));
+    for (let i = 0; i < 4; i++) expect(many.fromServer(warning)).toEqual([]);
+    expect(many.fromServer(warning)).toBe('refused');
   });
 
   it('refuses more held bytes than one record and some slack', () => {

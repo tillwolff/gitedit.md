@@ -56,7 +56,9 @@ function relayError(code: RelayErrorCode | 'closed' | 'unreachable'): GitEditErr
     'host-not-allowed': 'GitEdit.md on the web cannot connect to this git host.',
     'address-not-allowed': 'This git host resolves to an address the relay does not connect to.',
     'client-outdated': 'This version of GitEdit.md is outdated. Reload the page to update.',
-    'rate-limited': 'Too many connections from this network. Try again in a minute.',
+    // New connections per minute or hour, open connections, the hourly amount of data, or a relay that is full.
+    'rate-limited':
+      'Too many connections or too much data from this network for now. Try again in a few minutes; after a very large download it can take up to an hour.',
     'connect-failed': 'The git host could not be reached.',
     'limit-exceeded': 'The connection reached the relay’s size or time limit.',
     'shutting-down': 'The relay is restarting. Try again.',

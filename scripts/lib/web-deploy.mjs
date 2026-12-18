@@ -77,6 +77,14 @@ export async function checkRelay(WebSocket, relayUrl, webOrigin, options = {}) {
         "service again in Railway (the value in .railway/railway.ts, which references the web service's domain) and run pnpm ship:web again.",
     );
   }
+  if (allowed === 'bad-request') {
+    // The request is well-formed, so what the relay could not read is the connection's address (round 3 review, R3-1).
+    throw new Error(
+      'The relay answered bad-request: most likely it does not get the client address. It reads it from the header named by its ' +
+        'RELAY_CLIENT_ADDRESS_HEADER (x-real-ip in .railway/railway.ts), which must reach it once with one IP address. Check which header ' +
+        'the platform sets for the client address before changing that variable: with the wrong one, clients share one limit or choose their address.',
+    );
+  }
   if (allowed !== 'open') throw new Error(`The relay did not connect to ${options.host ?? SMOKE_HOST}: ${allowed}.`);
   const other = await relayHandshake(WebSocket, relayUrl, 'https://smoke-test.invalid', options);
   if (other !== 'origin-not-allowed') throw new Error(`The relay accepts pages from any origin (answered ${other}); it must refuse them.`);
@@ -112,8 +120,8 @@ export function webHeaderProblems(headers, relayOrigin, sandboxOrigin) {
   return problems;
 }
 
-/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder). */
-export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html'];
+/** The pages of the sandbox origin (apps/web-sandbox `SANDBOX_PATHS`; draw.io's entry page under its folder; the offline page). */
+export const SANDBOX_PAGES = ['/mermaid/index.html', '/office/index.html', '/drawio/gitedit.html', '/offline/index.html'];
 
 /**
  * The sandbox origin's smoke test (apps/web-sandbox): `/healthz` answers, each page is served with frame-ancestors

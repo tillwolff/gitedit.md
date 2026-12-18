@@ -6,5 +6,5 @@
     "allowJs": true,
     "checkJs": false
   },
-  "include": ["test", "*.ts", "*.mjs"]
+  "include": ["src", "test", "*.ts", "*.mjs"]
 }

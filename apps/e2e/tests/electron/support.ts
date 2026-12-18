@@ -173,8 +173,8 @@ export const toasts = (win: Page) => win.locator('[role=status], [role=alert]').
 export const focusedFrame = (win: Page) => win.evaluate(() => document.activeElement?.getAttribute('title') ?? null);
 
 /**
- * Clicks the draw.io canvas (an empty spot near its top left corner) and makes sure the editor has the keyboard: what a
- * keyboard shortcut on the canvas needs first. The test windows never have the OS focus, and such a click into the
+ * Clicks the draw.io canvas (an empty spot near its top left corner, or the shape at `at`) and makes sure the editor
+ * has the keyboard: what a keyboard shortcut on the canvas needs first. The test windows never have the OS focus, and such a click into the
  * editor's frame (its own process) leaves the app page's body focused in most runs: draw.io's `graph.container.focus()`
  * on mouse down does not take the keyboard back while the container already is its frame's focused element, so the
  * shortcuts that follow went nowhere. Then the frame gets the keyboard the way the app gives it when the editor opens
@@ -189,7 +189,7 @@ export const focusedFrame = (win: Page) => win.evaluate(() => document.activeEle
  * the click. So the click waits for that frame first, and the editor gets the keyboard by a focus change, which Chromium
  * tells every renderer process (keys typed on a real keyboard do not hand out page focus again).
  */
-export async function clickCanvas(win: Page, canvas: FrameLocator): Promise<void> {
+export async function clickCanvas(win: Page, canvas: FrameLocator, at?: { readonly x: number; readonly y: number }): Promise<void> {
   const hasKeyboard = () => canvas.locator('body').evaluate(() => document.hasFocus());
   const renderer = win.locator('iframe[title="Diagram renderer"]');
   if (await renderer.count()) {
@@ -198,7 +198,9 @@ export async function clickCanvas(win: Page, canvas: FrameLocator): Promise<void
     // The keyboard goes to the app page first, so that the editor gets it below by a focus change.
     await win.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   }
-  await canvas.locator('.geDiagramContainer').click({ position: { x: 20, y: 20 } });
+  // `at` (page coordinates) clicks a shape there, which selects it; else an empty spot near the top left corner.
+  if (at) await win.mouse.click(at.x, at.y);
+  else await canvas.locator('.geDiagramContainer').click({ position: { x: 20, y: 20 } });
   const clicked = await expect
     .poll(hasKeyboard, { timeout: 500 })
     .toBe(true)

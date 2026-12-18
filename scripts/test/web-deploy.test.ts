@@ -86,6 +86,14 @@ describe('the relay smoke test of pnpm ship:web', () => {
     });
   });
 
+  it('fails, naming the setting, when the relay does not get the client address (round 3 review, R3-1)', async () => {
+    // Deployed, the relay takes the address from the proxy's header; here no proxy sets it.
+    await withRelay({ clientAddressHeader: 'x-real-ip' }, async (url) => {
+      expect(await relayHandshake(WebSocket, url, WEB_ORIGIN, target())).toBe('bad-request');
+      await expect(checkRelay(WebSocket, url, WEB_ORIGIN, target())).rejects.toThrow(/RELAY_CLIENT_ADDRESS_HEADER/);
+    });
+  });
+
   it('fails when the relay accepts any origin', async () => {
     await withRelay({ allowedOrigins: [WEB_ORIGIN, 'https://smoke-test.invalid'] }, async (url) => {
       await expect(checkRelay(WebSocket, url, WEB_ORIGIN, target())).rejects.toThrow(/any origin/);
@@ -164,7 +172,7 @@ describe('the sandbox smoke test', () => {
 
   it('reports a page framed by another site, by any site or by more, a missing page, and a root that answers', async () => {
     for (const ancestors of ['https://other.example', `${WEB} *`, `${WEB} https://*.example.app`, "'none'"])
-      expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(ancestors)))).toHaveLength(3);
+      expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(ancestors)))).toHaveLength(SANDBOX_PAGES.length);
     const { '/drawio/gitedit.html': _drawio, ...withoutDrawio } = all(WEB);
     expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(withoutDrawio))).toEqual(['/drawio/gitedit.html answered 404']);
     expect(await sandboxProblems(SANDBOX, [WEB], fakeFetch(all(WEB), { root: 200, health: 'no' }))).toEqual([

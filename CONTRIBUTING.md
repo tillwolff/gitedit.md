@@ -27,7 +27,7 @@ no build step between packages.
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Desktop app: renderer Vite dev server on **http://127.0.0.1:5318** + Electron. Renderer hot-reloads; restart for main/preload/host changes. |
-| `pnpm dev:webapp` | The web app (`apps/web`) on **http://127.0.0.1:5320**, for now on the mock services: `/demo` opens the sample repository. No CSP and no service worker in dev; `pnpm --filter @gitedit/web preview` serves the build with them. |
+| `pnpm dev:webapp` | The web app (`apps/web`) on **http://127.0.0.1:5320**, `/demo` opens the sample repository. It first builds the sandbox origin (Mermaid, Office viewer, draw.io) for it and serves it on **http://localhost:5321** (`GITEDIT_DEV_SANDBOX=reuse` skips the build when the last one fits, `=off` runs without). No CSP and no service worker in dev; `pnpm --filter @gitedit/web preview` serves the build with them. |
 | `pnpm dev:website` | The landing page (`apps/website`) on **http://127.0.0.1:5319**. Docker image: see `apps/website/README.md`. |
 | `node tools/website-screenshots.mjs` | Regenerates the landing page's screenshots (`apps/website/public/screenshots/`) from the running `pnpm dev:web`, light and dark. See `apps/website/README.md` "Screenshots". |
 | `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |

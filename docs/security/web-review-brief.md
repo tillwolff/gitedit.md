@@ -88,8 +88,8 @@ Each reviewer gets this brief, its area's files and the decisions it names, and 
    and memory, ref names and paths, `.gitmodules`, `.gitattributes` and filters, LFS pointers, what a malicious
    repository can make a push send (can it push other repositories' data or a token?).
 8. **Build, deploy and supply chain.** Reproducibility (`pnpm check:web-reproducible`, `pnpm verify:web`), the
-   committed WebAssembly (`check:wasm`), dependencies on the web origin (lockfile, install scripts, CDN use such as the
-   dictionaries from jsDelivr), the Docker images and nginx config, `pnpm ship:web` (never a test-only TLS root,
+   committed WebAssembly (`check:wasm`), dependencies on the web origin (lockfile, install scripts, the spelling
+   dictionaries, fetched from npm's CDN at build time and served from the web origin), the Docker images and nginx config, `pnpm ship:web` (never a test-only TLS root,
    secrets only where needed), the workflows that deploy (D-47), and the privacy policy's description of the relay.
 
 ## Questions for the outside review
@@ -207,7 +207,46 @@ reviewers. Nothing critical or high. Fixed (F58):
 - **Since part 1.** Removing a repository did not count set-aside changes (stash entries), which exist only in the
   browser; the warning names them now. Drafts need no count: nothing writes them since D-36.
 
+**Round 3 (2026-12-17, on `develop` at 2bb299a): a fresh pass over every area, the relay first**, one reviewer (two
+runs of parallel reviewers were cut short). Nothing critical; no way found to take a token, run script in the app's
+origin or reach a site off the relay's allow-list. Fixed in the relay:
+
+- **Whose address the limits count (high, from what Railway publishes; to confirm on the first beta deployment).** The
+  relay took the client's address from the last `X-Forwarded-For` entry. Railway's documentation names `X-Real-IP` as
+  the header with the client's address and does not mention `X-Forwarded-For`; its staff say in their help forum that
+  `X-Forwarded-For` may get a hop of Railway's own, whose address every client would then share: 12 open connections
+  and 120 new ones a minute for everybody. The relay now reads a named header (`RELAY_CLIENT_ADDRESS_HEADER`,
+  `x-real-ip` on Railway) that must be there once and hold exactly one address; the last `X-Forwarded-For` entry stays
+  for proxies that append (`RELAY_TRUST_PROXY`), and the two cannot be set together. That Railway overwrites an
+  `X-Real-IP` the client sends is also only said in that forum, and nothing here could test it. Check on beta, with
+  a script: 13 connections from one machine (the 13th refused), also when each sends its own `X-Real-IP`,
+  `CF-Connecting-IP` and `X-Forwarded-For`, while a second network still gets in. If the header held a proxy's
+  address, everybody would share one limit and the hourly byte budget below would lock all of them out together. A
+  missing header refuses every connection, and `pnpm ship:web`'s smoke test says so.
+- **The end of an answer on a slow connection (medium).** When the git host had sent everything and closed, the relay
+  sent its close frame and cut the socket 5 s later; what the client had not received by then (up to the 1 MiB window)
+  was lost, so below about 1.7 Mbit/s a clone failed on every retry. The relay now says `end` behind those bytes and
+  keeps the connection, counted, until the client closes it or has acknowledged every byte, for at most the idle
+  timeout from the end of the answer and whatever the client sends meanwhile (2 minutes for at most 1 MiB, so from
+  about 70 kbit/s). Measured before and after on a 100 kB/s link: 521,265 of 921,649 bytes, then all of them.
+- **No byte budget per client (medium).** Only the connection limits bounded what one address moves through the
+  relay: 12 connections at a time of up to 2 GiB each and 2,000 new ones an hour, which is about 13 TB a day at
+  150 MB/s (the limits alone allow several times that). Now 10 GiB an hour per address and 80 GiB per IPv4 /24 or
+  IPv6 /48 (`RELAY_BYTES_PER_HOUR`, `RELAY_SUBNET_BYTES_PER_HOUR`); over it, each connection ends with `rate-limited`
+  at its next byte and new ones are refused until the hour has passed. People behind one address share the budget.
+- **A warning alert opened the ClientHello check (low).** After a warning-level alert the handshake goes on, and a
+  second ClientHello after a HelloRetryRequest then passed unchecked. Warning alerts are skipped now, and after a
+  fatal alert nothing more of the client's goes to the server.
+
 Open, as follow-ups (low or hardening; none blocks the beta):
+
+- Round 3, fixes to follow in their own pull requests: a tree entry with an empty name (`docs//x.md`) is written to and
+  deleted as `docs/x.md` by a pull or a switch, past the check for uncommitted changes (a git host that serves such a
+  tree; github.com and gitlab.com refuse it); with "Stay signed in" off, a token can outlive the browser session when
+  two tabs are open; a local folder's remote address with a token in it reaches the page; a pattern in
+  `.gitedit/checks.json` can hang the checks worker; `.gitedit/dictionary.txt` has no size limit; the web build does
+  not verify the built-in English dictionary against its pinned hash. Hardening: the relay has no handler for
+  unexpected errors (Railway stops restarting after 5 failures); `#/gallery` ships in the production web app.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
@@ -220,6 +259,11 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
 - Storage: removing a repository does not clear the sandbox origin's storage (what draw.io keeps there is not checked
   yet); nothing checks that the sandbox origin differs from the app's own.
+- Since the review: the sandbox origin has a service worker of its own (`apps/web-sandbox/src/sw.ts`), so Mermaid, the
+  Office viewer and draw.io work offline. It caches only that origin's built files and draw.io's (documents reach the
+  frames as messages, never as requests), keeps no request with a query except a framed page under its path, nor a path spelled with `//` or percent-encoding, its
+  script may fetch only its own origin (`connect-src 'self'`), and it is registered by a page only the web app may frame
+  (`/offline/`). It has not had a review of its own yet; area 4's questions apply to it too.
 - The beta's deploy token can reach the production services (one Railway project). Accepted by the owner for the
   beta (2026-12-15): only the `beta` branch, which only the owner merges, can use it; separating the beta into its own
   Railway environment follows after the beta.

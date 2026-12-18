@@ -85,8 +85,9 @@ the shared app's real services.
 - **What the desktop app does, in the browser too (F57).** Search, page history (following a page across its renames,
   as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), print and export (Mermaid,
   draw.io and the Word and PowerPoint viewer run on the sandbox origin, below). **Spelling dictionaries**: English (US) ships with
-  the app; the other languages of the catalogue are downloaded on demand from their pinned jsDelivr URLs (`connect-src`
-  allows `https://cdn.jsdelivr.net`), checked against the catalogue's size and SHA-256 (again on every read) and kept in
+  the app; the other 29 languages of the catalogue are served by the web app's own origin (`/dictionaries/<package>@<version>/`,
+  with their licences; `hosted-dictionaries-build.ts` fetches and checks them at build time, so the CSP names no CDN)
+  and downloaded on demand, checked against the catalogue's size and SHA-256 (again on every read) and kept in
   OPFS under `dictionaries/<lang>/`, one tab installing a language at a time (`src/repo/dictionaries.ts`). **Print and
   export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
   dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
@@ -102,7 +103,8 @@ the shared app's real services.
   Word and PowerPoint viewer and draw.io, which the app frames from another site, as the desktop app frames them from
   `gitedit-render://` and `gitedit-drawio://`. The image's CSP allows only that origin in `frame-src` through
   `SANDBOX_ORIGIN` ('none' by default); the sandbox lets only the app frame its pages and accepts connections only from
-  the app's origins, which are built into it. Without a sandbox origin (`pnpm dev:webapp`), Word and PowerPoint files
+  the app's origins, which are built into it. `pnpm dev:webapp` builds one for the dev server and serves it on
+  `http://localhost:5321` (`scripts/dev.mjs`). Without a sandbox origin (`GITEDIT_DEV_SANDBOX=off`), Word and PowerPoint files
   show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
   build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
   Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
@@ -151,7 +153,8 @@ the shared app's real services.
 ## Commands
 
 ```sh
-pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker)
+pnpm dev:webapp                         # dev server on http://127.0.0.1:5320 (no CSP, no service worker) and its sandbox origin on http://localhost:5321
+GITEDIT_DEV_SANDBOX=reuse pnpm dev:webapp  # the same, reusing the last sandbox build (=off: no sandbox, no diagrams)
 pnpm --filter @gitedit/web build        # production build into apps/web/dist
 pnpm --filter @gitedit/web preview      # serves dist/ with nginx.conf's security headers on 5320
 pnpm e2e:webapp                         # builds and previews it with a local git host and relay, then the Playwright suite in Chromium, Firefox and WebKit (apps/e2e/webapp.config.ts; GITEDIT_WEBAPP_BROWSERS=chromium for fewer)
@@ -184,6 +187,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/register-sw.ts` | Registers the worker and watches for a new version (on load, `updatefound`, and every hour): one waiting next to the running one shows "Reload to update", which posts `skip-waiting` to it; the tab that asked reloads when the new one takes over, other tabs are never reloaded behind the user's back (they show the prompt, whose button reloads them). In the demo the prompt says that reloading starts it over: every load of the demo starts from a fresh copy. |
 | `src/route.ts` | `/demo`, `/demo/<name>` and everything else (Welcome). The app routes with the hash, so paths stay free for the shell. |
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
+| `src/sandbox-offline.ts` | Frames the sandbox origin's `offline/index.html`, hidden, once per tab when a repository or the demo opens (online, production builds), so that origin registers its own service worker: Mermaid, the Office viewer and draw.io offline (apps/web-sandbox). `data-sandbox-offline` says how it went. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
 | `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
 | `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
@@ -192,10 +196,11 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
 | `src/documents.ts` | Print and export (`system.documents`, F57): Export as HTML as a download, Print in a hidden frame without scripts with the browser's print dialog, Export as PDF through that dialog (`pdf: 'print'`). |
-| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from their pinned jsDelivr URLs, checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
+| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from the app's own `/dictionaries/` (`hosted-dictionaries.ts`), checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
+| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. |
 | `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, caps, errors, git's lock files taken before a git write, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the `readwrite` permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
@@ -226,8 +231,8 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Editing, committing, pulling and pushing in the browser, branches, the name and email for commits (phase 3; the
       Playwright gate: edit, commit offline, publish online)
 - [x] Stashes, merging branches and resolving conflicts in the browser, line counts in Changes and Compare (F57)
-- [x] Search, page history across renames, grammar checks, spelling dictionaries for every language, print and export
-      (F57; the Playwright test `parity.spec.ts`)
+- [x] Search, page history across renames, grammar checks, spelling dictionaries for every language (served by the web
+      app itself, no CDN), print and export (F57; the Playwright test `parity.spec.ts`)
 - [x] Start the diagram editor when the pointer reaches a diagram in a page (T26; never on idle in the browser, F58;
       the Playwright test `diagrams.spec.ts` edits a diagram in the browser)
 - [x] The "only in this browser" banner for commits no remote has, and "Download a copy" (the repository with its
@@ -242,8 +247,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] `Range` requests for repository video and audio in the service worker
 - [x] The demo on a real git repository in the browser (in memory per load, F56b; the mock only where the app cannot run)
 - [x] Sandbox origin for Mermaid, draw.io and the Office viewer (`frame-src`, apps/web-sandbox)
-- [ ] Mermaid, draw.io and the Office viewer offline and in `pnpm dev:webapp` (the sandbox origin has no service worker, and
-      the dev server names no sandbox)
+- [x] Mermaid, draw.io and the Office viewer in `pnpm dev:webapp` (`scripts/dev.mjs` builds and serves a sandbox origin)
+- [x] Mermaid, draw.io and the Office viewer offline (the sandbox origin's service worker, registered through its
+      `offline/` page once a repository or the demo opens: `src/sandbox-offline.ts`)
 - [x] "Reload to update", the demo banner, the desktop app's invitations, Settings > AI, the unsupported-browser and
       phone pages
 - [x] First-load budget, Firefox and WebKit in the Playwright suite (F58)
@@ -263,9 +269,9 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
       browser deleted (NFR-05)
 - [x] Load KaTeX on first use: it was on the start page through the demo's mock services (F58)
 - [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
-- [ ] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
-      origins, the relay), then the outside review of the release candidate (`docs/security/web-review-brief.md`), before
-      the public relay opens
+- [x] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
+      origins, the relay; parts 1 and 2, `docs/security/web-review-brief.md`)
+- [ ] The outside review of the release candidate (`docs/security/web-review-brief.md`), before the public relay opens
 - [x] Review part 1, repository data: git calls and drafts checked for paths into the git folder like the file calls
       (and the git settings the app may read), the git folder's Windows and macOS spellings refused, a failed clone that
       could not be removed stays marked unfinished, branch names that would break the git config refused, pages named

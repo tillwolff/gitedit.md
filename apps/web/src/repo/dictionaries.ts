@@ -1,13 +1,14 @@
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { requestWriterLock, type LockManagerLike, type OpfsDirectoryHandle } from '@gitedit/platform-web';
 import { DICTIONARY_CATALOGUE, type DictionaryFile, type DictionaryInfo } from '@gitedit/spell/catalogue';
+import { hostedDictionaryPath } from './hosted-dictionaries';
 
 /**
  * Spelling dictionaries in the browser (FR-CHECK-13, D-33; the web plan's phase 4, F57): the repo worker's side of
  * Settings > Checks > Languages, as `apps/desktop/src/host/checks-host.ts` is the desktop's. English (US) ships with the
- * app (the checks worker loads it itself); every other language of the pinned catalogue is downloaded on demand from
- * its pinned jsDelivr URL (`connect-src` allows `https://cdn.jsdelivr.net`), checked against the catalogue's size and
- * SHA-256, and kept in OPFS under `dictionaries/<lang>/` next to `repos/`.
+ * app (the checks worker loads it itself); every other language of the pinned catalogue is downloaded on demand from the
+ * app's own origin (`hosted-dictionaries.ts`: no third party sees who adds which language), checked against the
+ * catalogue's size and SHA-256, and kept in OPFS under `dictionaries/<lang>/` next to `repos/`.
  *
  * - `meta.json` is removed first and written last, so a language whose files are half written reads as not installed.
  * - `read` checks size and hash again, so a damaged copy is never used ("Install it again in Settings").
@@ -37,6 +38,8 @@ export interface WebDictionariesOptions {
   readonly root: OpfsDirectoryHandle;
   /** Default `fetch`. */
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The origin that serves the dictionaries (`hosted-dictionaries.ts`); default this worker's own. */
+  readonly origin?: string;
   /** Default `navigator.locks`. */
   readonly locks?: LockManagerLike;
   /** Default the pinned catalogue (tests pass a small one). */
@@ -70,6 +73,9 @@ const isNotFound = (e: unknown) => (e as { name?: string } | null)?.name === 'No
 export function createWebDictionaries(o: WebDictionariesOptions): WebDictionaries {
   const catalogue = o.catalogue ?? DICTIONARY_CATALOGUE;
   const doFetch = o.fetch ?? ((url, init) => fetch(url, init));
+  /** Where the app serves `info`'s file (`hosted-dictionaries.ts`), not the CDN the catalogue names. */
+  const urlOf = (info: DictionaryInfo, kind: 'aff' | 'dic') =>
+    new URL(hostedDictionaryPath(info.package, info.version, kind), o.origin ?? globalThis.location.origin).href;
   const now = o.now ?? Date.now;
 
   const entry = (lang: string): DictionaryInfo => {
@@ -133,13 +139,15 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
     return (await size('index.aff')) === info.aff.bytes && (await size('index.dic')) === info.dic.bytes;
   }
 
-  async function download(info: DictionaryInfo, file: DictionaryFile, signal: AbortSignal, onBytes: (n: number) => void): Promise<Uint8Array> {
+  async function download(info: DictionaryInfo, kind: 'aff' | 'dic', signal: AbortSignal, onBytes: (n: number) => void): Promise<Uint8Array> {
+    const file: DictionaryFile = info[kind];
+    const url = urlOf(info, kind);
     const timeout = AbortSignal.timeout(o.downloadTimeoutMs ?? 5 * 60_000);
     const both = AbortSignal.any([signal, timeout]);
     const fail = (reason: string, cause?: unknown) =>
       new GitEditError('NETWORK', `The ${info.name} dictionary could not be downloaded (${reason}). Check the connection and try again.`, {
         retryable: true,
-        details: { lang: info.lang, url: file.url },
+        details: { lang: info.lang, url },
         ...(cause !== undefined ? { cause } : {}),
       });
     const stopped = (err: unknown) => {
@@ -149,8 +157,8 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
     };
     let res: Response;
     try {
-      // No cookies or referrer go to the CDN; the pinned hash decides, not the server.
-      res = await doFetch(file.url, { method: 'GET', redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer', signal: both });
+      // No cookies or referrer; the pinned hash decides, not the server.
+      res = await doFetch(url, { method: 'GET', redirect: 'follow', credentials: 'omit', referrerPolicy: 'no-referrer', signal: both });
     } catch (err) {
       throw stopped(err);
     }
@@ -186,7 +194,7 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
     }
     const mismatch = (what: string) =>
       new GitEditError('CONFLICT', `The downloaded ${info.name} dictionary did not match its pinned ${what}, so it was not installed.`, {
-        details: { lang: info.lang, url: file.url },
+        details: { lang: info.lang, url },
       });
     if (size !== file.bytes) throw mismatch('size');
     if ((await sha256Hex(out)) !== file.sha256) throw mismatch('checksum');
@@ -204,8 +212,8 @@ export function createWebDictionaries(o: WebDictionariesOptions): WebDictionarie
       progress({ phase: 'download', message: `Downloading ${info.name}`, fraction: total ? Math.min(1, done / total) : 1 });
     };
     report(true);
-    const aff = await download(info, info.aff, signal, (n) => ((done += n), report()));
-    const dic = await download(info, info.dic, signal, (n) => ((done += n), report()));
+    const aff = await download(info, 'aff', signal, (n) => ((done += n), report()));
+    const dic = await download(info, 'dic', signal, (n) => ((done += n), report()));
     if (signal.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
     const meta: Meta = {
       lang: info.lang,
