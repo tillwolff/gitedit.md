@@ -12,7 +12,7 @@ discussed with the owners of the packages that consume them.
 | `src/events.ts` | `Disposable`, `Emitter`, `Observable` (`get()` + `subscribe()`, plugs into `useSyncExternalStore`), `ValueStore`, `mapObservable`, `DisposableStore` |
 | `src/tasks.ts` | `Task<T>` (`result`, `progress`, `state`, `cancel()`), `runTask()`, `completedTask()` |
 | `src/paths.ts` | `RelPath` (repo-relative, POSIX, NFC), `toRelPath`, `dirname`/`basename`/`extname` (knows `.drawio.svg`/`.drawio.png`), `relativeLink`, `resolveRelative`, `comparePathKey`, `validateFileName`, `WINDOWS_MAX_PATH` |
-| `src/glob.ts` | `slowGlobReason`: which picomatch globs of a repository's own settings (`.gitedit/checks.json`, `.gitedit/config.yml`) are compiled. A glob whose regular expression could take minutes for one path (three `*` in one name, more than two `**`, round brackets, a `+` after `]` or `}`, over 32 `{}` alternatives, over 1,024 characters) is not; it then counts as a plain path (review R3-8) |
+| `src/glob.ts` | The matcher for the globs of a repository's own settings (`.gitedit/checks.json`, `.gitedit/config.yml`; review R3-8 and P2, P3, P8 of the review of its fixes). `compileGlob(glob)` and `compileGlobs(globs, budget?)` read a glob into steps and walk them over a path, in a time bounded by the length of the glob times the length of the path whatever the glob looks like; no regular expression is made and `{}` is never expanded. Grammar: `*`, `?`, `**`, `[]`, `{}`, a leading `!`, `\` before a character meant as itself; every other character stands for itself. For that grammar it answers as picomatch 4 with `dot: true` did (`packages/checks/test/glob-picomatch.test.ts` compares the two over generated globs and lists the differences that are on purpose). `globWarning(glob)` is the sentence the settings show for a glob that is not read the way its writer may expect (round brackets as a group, a `\` before a letter or digit, too long). Limits: `MAX_GLOB_LENGTH` (1,024 characters for one glob) and `MAX_GLOB_CHARACTERS` (16,384 characters for the patterns of one file, `globBudget()`; entries without a wildcard do not count). A glob over either only matches the path written exactly like it; `GlobList.overBudget` and `GLOB_OVER_BUDGET` are for the warning. |
 | `src/fs.ts` | `FileSystem`, `FsCaps` (case sensitivity, symlinks, trash, local volume), `FileStat`, `Watcher`, `WatchEvent` |
 | `src/process.ts` | `ProcessRunner`, `ProcessHandle`, `SpawnOptions` (desktop only; the git CLI driver runs on it) |
 | `src/appdata.ts` | `AppDataStore` (per-user JSON), `DraftStore`/`Draft` (crash-recovery drafts, NFR-05) |
@@ -34,6 +34,8 @@ NFR-12 (capabilities instead of platform checks), FR-GIT-12 / FR-GIT-14 (error c
 
 - [x] Error model, events, tasks, paths, PAL interfaces
 - [x] Tests (`test/platform.test.ts`)
+- [x] The matcher for a repository's globs (`src/glob.ts`, `test/glob.test.ts`; the comparison with picomatch is in
+      `packages/checks/test/glob-picomatch.test.ts`, where picomatch resolves)
 - [x] New error codes come with a guide in `packages/app/src/services/errors.ts`: its `GUIDES` is a full
       `Record<ErrorCode, …>`, so a code without one does not compile (T23)
 - [x] `FsCaps` probing: `probeFsCaps` in `platform-node` (`src/caps.ts`: case sensitivity, Unicode normalization,
