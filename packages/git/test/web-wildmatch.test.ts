@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createAttributeReader, needsFilter, parseAttributes } from '../src/web/attributes';
 import { compileWildmatch } from '../src/web/wildmatch';
 import { cleanupTempDirs, git, isolatedGitEnv, tempDir, writeFiles } from './helpers/node';
+import { anyPath, anyPattern, dependsOnGitVersion } from './helpers/patterns';
 
 beforeAll(() => {
   isolatedGitEnv();
@@ -66,17 +67,6 @@ function differences(patterns: readonly string[], paths: readonly string[], igno
     }
   }
   return out;
-}
-
-/**
- * Before late 2025 git cut the plain start off a pattern before matching, so `**` right after a plain start that does
- * not end with a slash (`a**` and then `/b`) counted as folders. git fixed that; patterns of that shape are left out
- * of the comparison, which has to hold for every git version.
- */
-function dependsOnGitVersion(pattern: string): boolean {
-  const p = pattern.startsWith('/') ? pattern.slice(1) : pattern;
-  const plain = p.search(/[*?[\\]/);
-  return plain > 0 && p[plain - 1] !== '/' && p.startsWith('**', plain);
 }
 
 describe('attribute patterns as git matches them', () => {
@@ -156,37 +146,9 @@ describe('attribute patterns as git matches them', () => {
     }
   });
 
-  const plain = ['a', 'b', 'c', 'A', 'B', '.', '-', '+', '(', ')', '{', '}', ',', '!', '^', ':', 'ä', ']', '1'];
-  const sets = ['[ab]', '[a-c]', '[!a]', '[^b-c]', '[]a]', '[a-]', '[A]', '[A-B]', '[[:digit:]]', '[[:upper:]]', '[[:alpha:]-]', '[\\]]', '[.-a]'];
-  const odd = ['[/]', '[!/]', '[a', '[[:nope:]]', '[[:a]', '[a\\', '\\a', '\\A', '\\+', '\\[', '\\\\', '\\/', '\\'];
-  // Any order of the parts, and patterns made of whole parts of a path, where `**` and `*` often stand alone.
-  const anyOrder = fc
-    .array(fc.constantFrom(...plain, ...sets, ...odd, '*', '*', '**', '**', '***', '?', '?', '/', '/', '/'), { minLength: 1, maxLength: 7 })
-    .map((parts) => parts.join(''));
-  const inName = fc.constantFrom('a', 'a', 'b', 'b', 'A', '.', '1', '(', '*', '*', '?', '**', ...sets, ...odd);
-  const folder = fc.oneof(
-    { weight: 3, arbitrary: fc.array(inName, { minLength: 1, maxLength: 3 }).map((parts) => parts.join('')) },
-    { weight: 2, arbitrary: fc.constant('**') },
-    { weight: 1, arbitrary: fc.constant('*') },
-  );
-  const byFolders = fc.tuple(fc.constantFrom('', '', '/'), fc.array(folder, { minLength: 1, maxLength: 4 })).map(([lead, folders]) => lead + folders.join('/'));
-  const pattern = fc.oneof(anyOrder, byFolders, byFolders).filter((p) => !p.startsWith('#') && !p.startsWith('[attr]') && !dependsOnGitVersion(p));
-  const nameOf = (chars: readonly string[], maxLength: number) =>
-    fc
-      .array(fc.constantFrom(...chars), { minLength: 1, maxLength })
-      .map((picked) => picked.join(''))
-      .filter((n) => n !== '.' && n !== '..');
-  // Few characters and short names, which the patterns above often match, and names with every plain character.
-  const path = fc
-    .oneof(
-      fc.array(nameOf(['a', 'b', 'A', '.', '1', '('], 3), { minLength: 1, maxLength: 4 }),
-      fc.array(nameOf(['a', 'b', 'c', 'A', 'B', '.', '-', '+', '(', ')', '{', '}', ',', '!', '^', 'ä', ']', '[', '1'], 4), { minLength: 1, maxLength: 4 }),
-    )
-    .map((names) => names.join('/'));
-
   it.each([false, true])('answers as `git check-attr` does for some 900 patterns on some 400 paths (ignore case: %s)', (ignoreCase) => {
-    const patterns = [...new Set(fc.sample(pattern, 1200))];
-    const paths = [...new Set(fc.sample(path, 500))];
+    const patterns = [...new Set(fc.sample(anyPattern, 1200))];
+    const paths = [...new Set(fc.sample(anyPath, 500))];
     expect(patterns.length).toBeGreaterThan(700);
     expect(paths.length).toBeGreaterThan(300);
     expect(differences(patterns, paths, ignoreCase)).toEqual([]);
@@ -223,10 +185,11 @@ describe('attribute patterns as git matches them', () => {
 });
 
 describe('the time a pattern can take (R3-8)', () => {
-  // Each of these took a regular expression from minutes to longer than anyone waits; they take well under a second.
+  // Each of these took a regular expression a minute or far longer. They take milliseconds here; the sizes are such
+  // that a matcher which tries every way again would end after minutes, as a failed test, and not never.
   it('stays short for many `*` in one name', { timeout: 20_000 }, () => {
     const name = 'a'.repeat(255);
-    const stars = `${'*a'.repeat(12)}*b`;
+    const stars = `${'*a'.repeat(5)}*b`;
     expect(matches(stars, name)).toBe(false);
     expect(matches(stars, `${name.slice(1)}b`)).toBe(true);
     expect(matches(`docs/${stars}`, `docs/${name}`)).toBe(false);
@@ -234,27 +197,31 @@ describe('the time a pattern can take (R3-8)', () => {
   });
 
   it('stays short for many `**` over many folders', { timeout: 20_000 }, () => {
-    const folders = 'a/'.repeat(1500);
-    const pattern = `${'**/a/'.repeat(12)}b`;
+    const folders = 'a/'.repeat(400);
+    const pattern = `${'**/a/'.repeat(4)}b`;
     expect(matches(pattern, `${folders}a`)).toBe(false);
     expect(matches(pattern, `${folders}b`)).toBe(true);
   });
 
-  it('takes a group with a repeat as the plain characters git takes it for', { timeout: 20_000 }, () => {
+  it('takes a group with a repeat as the plain characters git takes it for', () => {
     expect(matches('(a|aa)+b', 'a'.repeat(60))).toBe(false);
     expect(matches('(a*)*b', 'a'.repeat(60))).toBe(false);
     expect(matches('(a|aa)+b', '(a|aa)+b')).toBe(true);
+    expect(matches('(a*)*b', '(aaa)b')).toBe(true);
   });
 
   it('stays short for the longest line git reads on a long path', { timeout: 20_000 }, () => {
-    const pattern = `${'*a'.repeat(1010)}*/x`;
+    const pattern = `${'?a'.repeat(1010)}*/x`;
     expect(utf8.encode(`${pattern} p0`).length).toBeLessThan(2048);
     const path = `${'a'.repeat(4000)}/x`;
-    expect(ours(`${pattern} p0\n`, [path, `${path}y`], false)).toEqual(
+    expect(ours(`${pattern} p0\n`, [path, `${path}y`, `${'a'.repeat(2019)}/x`], false)).toEqual(
       new Map([
         [path, ['p0']],
         [`${path}y`, []],
+        [`${'a'.repeat(2019)}/x`, []],
       ]),
     );
+    // Every step of this pattern stays open for every byte: the most work this matcher has, some eight million steps.
+    expect(matches(`${'*a'.repeat(1010)}*/x`, path)).toBe(true);
   });
 });

@@ -16,6 +16,7 @@ import * as iso from 'isomorphic-git';
 import type { RelPath } from '@gitedit/platform';
 import type { FileState, StatusEntry } from '../types';
 import type { IsoGitFs } from './fs';
+import { ignoreReaderOf } from './ignore';
 import { conflictKindOfStages, readIndexEntries } from './index-file';
 import { comparePathBytes, detectRenames, type RenameCandidate } from './renames';
 import type { SpanHash } from './similarity';
@@ -89,6 +90,8 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
   const limit = o.paths ? (p: string) => o.paths!.some((q) => q === '' || p === q || p.startsWith(`${q}/`) || q.startsWith(`${p}/`)) : null;
   const nested: RelPath[] = [];
   const ignoredFolders: RelPath[] = [];
+  // Not isomorphic-git's `isIgnored`: a line of `.gitignore` could hold that one up for minutes (R3-13, `ignore.ts`).
+  const isIgnored = await ignoreReaderOf({ fs, dir, gitdir });
   const trees = headRef ? [iso.TREE({ ref: 'HEAD' }), iso.WORKDIR({ refresh: false }), iso.STAGE()] : [iso.WORKDIR({ refresh: false }), iso.STAGE()];
   const rows = (await iso.walk({
     fs,
@@ -108,8 +111,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
         if (wt === 'tree' && !ht && !st) {
           // A folder nothing in HEAD or the index lives in. Ignored: skipped, or one ignored entry as git lists it
           // (`! build/`); a repository of its own: one untracked entry.
-          const ignoredFolder = (await iso.isIgnored({ fs, dir, gitdir, filepath })) || (await iso.isIgnored({ fs, dir, gitdir, filepath: `${filepath}/` }));
-          if (ignoredFolder) {
+          if (await isIgnored(filepath, 'dir')) {
             if (o.ignored) ignoredFolders.push(filepath as RelPath);
             return null;
           }
@@ -130,7 +132,7 @@ export async function webStatus(o: WebStatusOptions): Promise<StatusEntry[]> {
         row.stageMode = await stage!.mode();
       }
       if (wt === 'blob') {
-        if (!row.headOid && !row.stageOid && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) {
+        if (!row.headOid && !row.stageOid && (await isIgnored(filepath, 'file'))) {
           if (!o.ignored) return null;
           row.ignored = true;
         } else if (!flags.get(filepath)?.skipWorktree) {

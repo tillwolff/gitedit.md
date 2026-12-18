@@ -8,6 +8,7 @@
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import type { IsoGitFs } from './fs';
+import { ignoreReaderOf } from './ignore';
 import { readIndexEntries, type IndexEntry } from './index-file';
 
 export interface WebStageOptions {
@@ -90,6 +91,9 @@ export async function webStage(o: WebStageOptions): Promise<void> {
   const wanted = new Map<string, { mode: string }>();
   const staged = new Map<string, string>();
   if (o.clean) for (const e of await readIndex(fs, gitdir)) if (e.stage === 0) staged.set(e.path, e.oid);
+  // As `add` does: a new file the ignore rules match is not added. The rules are read here and not by isomorphic-git,
+  // which a line of `.gitignore` could hold up for minutes (R3-13, `ignore.ts`).
+  const isIgnored = await ignoreReaderOf({ fs, dir, gitdir });
   for (const [i, filepath] of o.paths.entries()) {
     if (kinds[i] === 'missing') {
       await iso.remove({ fs, dir, gitdir, filepath, cache });
@@ -97,8 +101,7 @@ export async function webStage(o: WebStageOptions): Promise<void> {
     }
     if (o.clean && !(await fs.promises.lstat(`${base}/${filepath}`)).isSymbolicLink()) {
       const indexOid = staged.get(filepath) ?? null;
-      // As `add` does: a new file the ignore rules match is not added.
-      if (indexOid === null && !byStage.has(filepath) && (await iso.isIgnored({ fs, dir, gitdir, filepath }))) continue;
+      if (indexOid === null && !byStage.has(filepath) && (await isIgnored(filepath, 'file'))) continue;
       const raw = await fs.promises.readFile(`${base}/${filepath}`);
       const blob = await o.clean(filepath, typeof raw === 'string' ? new TextEncoder().encode(raw) : raw, indexOid);
       const oid = await iso.writeBlob({ fs, dir, gitdir, blob });
@@ -107,7 +110,9 @@ export async function webStage(o: WebStageOptions): Promise<void> {
       await iso.updateIndex({ fs, dir, gitdir, cache, filepath, oid, add: true, mode: parseInt(mode ?? '100644', 8) });
       continue;
     }
-    await iso.add({ fs, dir, gitdir, filepath, cache });
+    if (!byStage.has(filepath) && (await isIgnored(filepath, 'file'))) continue;
+    // `force`: the ignore rules were read above, and git stages a file it already tracks whatever they say.
+    await iso.add({ fs, dir, gitdir, filepath, cache, force: true });
     const mode = keptMode(filepath);
     if (mode) wanted.set(filepath, { mode });
   }
