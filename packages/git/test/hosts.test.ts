@@ -295,7 +295,7 @@ describe('a remote address for the window or page that shows it (NFR-07)', () =>
       const real = gitFinds(address);
       const model = gitReads(address);
       expect({ address, found: JSON.stringify(real).includes('SECRET') }).toEqual({ address, found: true });
-      expect({ address, ...model, username: model.username?.replace('%40', '@') }).toEqual({ address, ...real });
+      expect({ address, ...model, username: model.username?.replace(/%40/g, '@') }).toEqual({ address, ...real });
       // What is shown has no password for git, and no user name either where that may be a token.
       expect({ address, shown: withoutUrlCredentials(address) }).toEqual({ address, shown });
       expect({ shown, ...gitFinds(shown) }).toEqual(/^(hg::)?https?:/.test(shown) ? { shown } : { shown, username: real.username });
