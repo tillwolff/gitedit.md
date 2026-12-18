@@ -52,7 +52,8 @@ export function checksFileTooLarge(text: string): boolean {
  * How many entries of the lists of `.gitedit/checks.json` are used (P3 of the review of the round 3 fixes). The file
  * is the repository's own, and every entry is looked at for every page: the megabyte alone allowed 30,000 overrides
  * and 36,000 spellings, which cost seconds per page. Real files stay far below; what is over a limit is left out, and
- * Settings → Checks says so. The patterns of the file together have a limit of their own: `MAX_GLOB_CHARACTERS` of
+ * Settings → Checks says so. An entry counts by its place in the list, whether it is used or not: a list cannot have
+ * more entries that are said to be wrong than its limit either. The patterns of the file together have a limit of their own: `MAX_GLOB_CHARACTERS` of
  * `@gitedit/platform`.
  */
 export const MAX_IGNORE_ENTRIES = 10_000;
@@ -248,7 +249,7 @@ function readStringList(
   const max = o.max ?? Infinity;
   for (let i = 0; i < items.length; i++) {
     const item = items[i]!;
-    if (out.length >= max) {
+    if (i >= max) {
       report(
         r,
         'warning',
@@ -352,7 +353,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
     const items = ov.items ?? [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
-      if (overrides.length >= MAX_OVERRIDES) {
+      if (i >= MAX_OVERRIDES) {
         report(
           r,
           'warning',
@@ -391,7 +392,7 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
     for (let i = 0; i < items.length; i++) {
       const item = items[i]!;
       const pointer = `/terminology/${i}`;
-      if (terminology.length >= MAX_TERMINOLOGY_ENTRIES) {
+      if (i >= MAX_TERMINOLOGY_ENTRIES) {
         report(r, 'warning', pointer, `Only the first ${count(MAX_TERMINOLOGY_ENTRIES)} terms are used; this one and those after it are left out.`, item.from);
         break;
       }

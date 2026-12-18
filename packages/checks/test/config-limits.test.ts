@@ -200,6 +200,20 @@ describe('a checks.json of a megabyte with very many entries (P3)', () => {
     expect(effectiveSeverity(config, 'spelling/misspelled', 'docs/other.md')).toBe('off');
   });
 
+  it('counts an entry by its place in the list, whether it is used or not', () => {
+    // A megabyte of entries that are no texts was half a million diagnostics.
+    const { config, diagnostics } = parseChecksConfig(
+      `{"version":1,"ignore":[${'0,'.repeat(MAX_IGNORE_ENTRIES)}"drafts/**"],"overrides":[${'0,'.repeat(MAX_OVERRIDES)}{"files":"docs/**","rules":{"spelling":"off"}}],"terminology":[${'0,'.repeat(MAX_TERMINOLOGY_ENTRIES)}{"use":"u","avoid":"a"}]}`,
+    );
+    expect([config.ignore, config.overrides, config.terminology]).toEqual([[], [], []]);
+    expect(diagnostics).toHaveLength(MAX_IGNORE_ENTRIES + MAX_OVERRIDES + MAX_TERMINOLOGY_ENTRIES + 3);
+    expect(diagnostics.filter((d) => d.message.startsWith('Only the first')).map((d) => d.pointer)).toEqual([
+      '/ignore/10000',
+      '/overrides/1000',
+      '/terminology/2000',
+    ]);
+  });
+
   it('uses the first 100 "files" of an override and says so', () => {
     const files = Array.from({ length: 101 }, (_, i) => `d${i}/**`);
     const { config, diagnostics } = parseChecksConfig(JSON.stringify({ version: 1, overrides: [{ files, rules: { spelling: 'off' } }] }));
