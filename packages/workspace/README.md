@@ -90,6 +90,10 @@ there is bounded:
   one index per mapping and refuses a front matter of more than 100 aliases: about 80 ms for such a page now, the
   library's own time for 64 KB. A refused front matter gives the tree no values, as an invalid one always did, so the
   page is listed by its heading or file name.
+- **The link index** (`indexLinks` in `src/core/workspaceImpl.ts`) reads whole pages. A page the Markdown parser
+  throws on (it runs out of stack on thousands of nested quotes, R3-15) is in the index without links and headings,
+  and the pages after it are indexed all the same: one such page ended the pass before, and the app's worker waited
+  30 s for the pages the pass had not reached.
 
 ## Layering
 
