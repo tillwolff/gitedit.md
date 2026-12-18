@@ -6,7 +6,7 @@
  * and `core.symlinks=false`.
  */
 import * as iso from 'isomorphic-git';
-import { GitEditError, type RelPath } from '@gitedit/platform';
+import { GitEditError, hasGitSegment, type RelPath } from '@gitedit/platform';
 import type { IsoGitFs } from './fs';
 import { ignoreReaderOf } from './ignore';
 import { readIndexEntries, type IndexEntry } from './index-file';
@@ -56,12 +56,30 @@ async function setModes(o: RepoOptions, gitdir: string, wanted: ReadonlyMap<stri
 /**
  * Stages `paths` like `git add -A -- <paths>`: new and changed files are added, missing ones removed. A file the
  * index records as executable or as a symlink keeps that mode (the file system cannot say).
+ *
+ * **The ignore rules** are asked here, with the engine's own reader (`ignore.ts`), for a path the index does not hold:
+ * a new file they match is left out without an error, as `git add -A` leaves it out. A path the index holds is staged
+ * whatever the rules say, as in git. isomorphic-git's `add` is therefore called with `force: true`, which there does
+ * one thing: for a path that is not in its index it no longer asks its own ignore reader. (For a path in the index it
+ * never asked; that is not new with `force`.) Its own reader is the one this engine must not run: one regular
+ * expression for each line of `.gitignore` (review R3-13), and letters matched whatever their case and whatever
+ * `core.ignorecase` says. It is also what kept isomorphic-git from adding a path whose last part is `.git`.
+ *
+ * **A path in a git folder** (`.git` as any part of it, in the spellings that reach it on Windows and macOS:
+ * `hasGitSegment`) is therefore refused here, with `INVALID_PATH` and before anything is staged, and not left to the
+ * caller: git refuses such a path too.
  */
 export async function webStage(o: WebStageOptions): Promise<void> {
   const { fs, dir } = o;
   const base = dir.replace(/\/$/, '');
   const gitdir = o.gitdir ?? `${base}/.git`;
   const cache = o.cache ?? {};
+  const inGitFolder = o.paths.find((p) => hasGitSegment(p));
+  if (inGitFolder !== undefined) {
+    throw new GitEditError('INVALID_PATH', `${inGitFolder} is in a git folder, which only git changes; it cannot be staged.`, {
+      details: { path: inGitFolder },
+    });
+  }
   // The mode to keep: the staged entry's, or for a conflict the one git keeps when it is resolved (ours, stage 2).
   const byStage = new Map<string, Map<number, string>>();
   for (const e of await readIndex(fs, gitdir)) {
@@ -111,7 +129,8 @@ export async function webStage(o: WebStageOptions): Promise<void> {
       continue;
     }
     if (!byStage.has(filepath) && (await isIgnored(filepath, 'file'))) continue;
-    // `force`: the ignore rules were read above, and git stages a file it already tracks whatever they say.
+    // `force`: isomorphic-git does not ask its own ignore reader for a path that is new to the index; the rules were
+    // asked above (see the function's comment).
     await iso.add({ fs, dir, gitdir, filepath, cache, force: true });
     const mode = keptMode(filepath);
     if (mode) wanted.set(filepath, { mode });

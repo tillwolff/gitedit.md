@@ -7,7 +7,7 @@ import * as nodePath from 'node:path';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createIsoGitFs } from '../src/web/fs';
-import { createIgnoreReader } from '../src/web/ignore';
+import { createIgnoreReader, ignoreReaderOf } from '../src/web/ignore';
 import { webStage } from '../src/web/stage';
 import { webStatus } from '../src/web/status';
 import { cleanupTempDirs, createTestFileSystem, git, isolatedGitEnv, tempDir, writeFiles } from './helpers/node';
@@ -146,13 +146,27 @@ describe('ignore rules as git reads them', () => {
 
   const line = fc.tuple(fc.constantFrom('', '', '', '!'), anyPattern, fc.constantFrom('', '', '', '/')).map(([not, p, slash]) => `${not}${p}${slash}`);
   const lines = (max: number) => fc.array(line, { minLength: 0, maxLength: max }).map((all) => all.map((l) => `${l}\n`).join(''));
-  const round = fc.record({ root: lines(6), nested: lines(4), exclude: lines(3), paths: fc.array(anyPath, { minLength: 40, maxLength: 40 }) });
+  // `crlf` and `bom`: the files as an editor on Windows saves them (P9). git skips a byte order mark at the start of a
+  // file and takes a carriage return before the line feed for part of the line end.
+  const round = fc.record({
+    root: lines(6),
+    nested: lines(4),
+    exclude: lines(3),
+    paths: fc.array(anyPath, { minLength: 40, maxLength: 40 }),
+    crlf: fc.boolean(),
+    bom: fc.boolean(),
+  });
 
   it.each([false, true])('answers as `git check-ignore` does for 60 sets of ignore files on 80 paths each (ignore case: %s)', async (ignoreCase) => {
     const differing: unknown[] = [];
     let ignored = 0;
+    const saved = { crlf: 0, bom: 0, plain: 0 };
     for (const r of fc.sample(round, 60)) {
-      const files = { '.gitignore': r.root, 'n1/.gitignore': r.nested, '.git/info/exclude': r.exclude };
+      const asSaved = (text: string) => `${r.bom ? '\ufeff' : ''}${r.crlf ? text.replaceAll('\n', '\r\n') : text}`;
+      const files = { '.gitignore': asSaved(r.root), 'n1/.gitignore': asSaved(r.nested), '.git/info/exclude': asSaved(r.exclude) };
+      if (r.crlf) saved.crlf++;
+      if (r.bom) saved.bom++;
+      if (!r.crlf && !r.bom) saved.plain++;
       const paths = [...new Set([...r.paths, ...r.paths.map((p) => `n1/${p}`)])];
       const mine = await oursIgnored(files, paths, { ignoreCase });
       const gits = gitIgnored(files, paths, { ignoreCase });
@@ -165,6 +179,91 @@ describe('ignore rules as git reads them', () => {
     // The comparison is of little worth where hardly anything is ignored, or nearly everything.
     expect(ignored).toBeGreaterThan(500);
     expect(ignored).toBeLessThan(60 * 80 - 500);
+    for (const count of Object.values(saved)) expect(count).toBeGreaterThan(5);
+  });
+
+  it('skips a byte order mark and takes a carriage return for part of the line end, as git does (P9)', async () => {
+    const files = { '.gitignore': '\ufeff*.log\r\n!keep.log\r\nbuild/\r\n', 'n1/.gitignore': '\ufeff/only-here.md\r\n\ufeff*.tmp\r\nlone\rcr\n' };
+    const paths = ['a.log', 'keep.log', 'build/a.md', 'n1/only-here.md', 'n1/a.tmp', 'n1/\ufeffa.tmp', 'n1/lone', 'n1/lone\rcr', 'new.md'];
+    const expected = ['a.log', 'build/a.md', 'n1/only-here.md', 'n1/\ufeffa.tmp', 'n1/lone\rcr'].sort();
+    expect(await oursIgnored(files, paths)).toEqual(expected);
+    expect(gitIgnored(files, paths)).toEqual(expected);
+  });
+});
+
+describe('status and stage with the ignore rules of a real repository (P9)', () => {
+  /** A repository with one commit, these ignore rules and new files, and `core.ignorecase` set as given. */
+  function repository(ignoreCase: boolean): string {
+    const dir = tempDir('geignore-');
+    git(dir, ['init', '-q', '-b', 'main']);
+    git(dir, ['config', 'core.ignorecase', String(ignoreCase)]);
+    writeFiles(dir, { '.gitignore': '*.LOG\nOut/\n', 'a.md': 'a\n' });
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-q', '-m', 'init']);
+    writeFiles(dir, {
+      'a.log': 'x\n',
+      'b.LOG': 'x\n',
+      'out/page.md': 'x\n',
+      'new.md': 'x\n',
+      'c.bak': 'x\n',
+      'sub/d.bak': 'x\n',
+      '.git/info/exclude': '*.bak\n',
+    });
+    return dir;
+  }
+  const NEW_FILES = ['a.log', 'b.LOG', 'out/page.md', 'new.md', 'c.bak', 'sub/d.bak'];
+
+  // With `false`, a rule matches in its own case only: `a.log` and `out/` are new files. With `true` (what git writes
+  // on Windows and macOS, and isomorphic-git into every repository it makes) the case does not count.
+  it.each([
+    [false, ['a.log', 'new.md', 'out/page.md']],
+    [true, ['new.md']],
+  ] as const)('reads core.ignorecase = %s and .git/info/exclude as git does', async (ignoreCase, expected) => {
+    const dir = repository(ignoreCase);
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    const untracked = (await webStatus({ fs, dir: '/' })).filter((e) => e.kind === 'untracked').map((e) => e.path);
+    expect(untracked).toEqual(expected);
+    const gitUntracked = git(dir, ['status', '--porcelain', '-uall'])
+      .split('\n')
+      .map((line) => line.slice(3));
+    expect(gitUntracked).toEqual(expected);
+
+    // Staging every new file takes the ones git's `add -A` takes: an ignored one is left out without an error.
+    await webStage({ fs, dir: '/', paths: NEW_FILES as never });
+    expect(git(dir, ['ls-files']).split('\n')).toEqual(['.gitignore', 'a.md', ...expected].sort());
+    const other = repository(ignoreCase);
+    git(other, ['add', '-A']);
+    expect(git(other, ['ls-files'])).toBe(git(dir, ['ls-files']));
+  });
+
+  it('reads info/exclude from the git folder it is given', async () => {
+    const dir = repository(false);
+    // The same repository with its git folder elsewhere, and an `info/exclude` of its own there.
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    await fs.promises.mkdir('/elsewhere');
+    for (const name of ['HEAD', 'config', 'index']) await fs.promises.writeFile(`/elsewhere/${name}`, await fs.promises.readFile(`/.git/${name}`));
+    await fs.promises.mkdir('/elsewhere/info');
+    await fs.promises.writeFile('/elsewhere/info/exclude', 'new.md\n');
+    const isIgnored = await ignoreReaderOf({ fs, dir: '/', gitdir: '/elsewhere' });
+    expect(await isIgnored('new.md', 'file')).toBe(true);
+    expect(await isIgnored('c.bak', 'file')).toBe(false);
+    const inPlace = await ignoreReaderOf({ fs, dir: '/', gitdir: '/.git' });
+    expect(await inPlace('new.md', 'file')).toBe(false);
+    expect(await inPlace('c.bak', 'file')).toBe(true);
+  });
+
+  // isomorphic-git's own reader left a path out whose last part is `.git`, and `.git/config` it staged all along.
+  it('refuses a path in a git folder itself, and stages nothing then', async () => {
+    const dir = repository(false);
+    writeFiles(dir, { 'sub/.git': 'gitdir: ../elsewhere\n', 'docs/.git/config': '[core]\n', 'docs/.GIT /x': 'x\n' });
+    const fs = createIsoGitFs(await createTestFileSystem(dir));
+    const before = git(dir, ['ls-files', '--stage']);
+    for (const path of ['.git/config', 'sub/.git', 'docs/.git/config', 'docs/.GIT /x', '.git/info/exclude']) {
+      await expect(webStage({ fs, dir: '/', paths: ['new.md', path] as never })).rejects.toMatchObject({ code: 'INVALID_PATH', details: { path } });
+    }
+    expect(git(dir, ['ls-files', '--stage'])).toBe(before);
+    await webStage({ fs, dir: '/', paths: ['new.md'] as never });
+    expect(git(dir, ['ls-files'])).toBe(['.gitignore', 'a.md', 'new.md'].join('\n'));
   });
 });
 
@@ -188,6 +287,7 @@ describe('a line of .gitignore cannot hold git in the browser up (R3-13)', () =>
     expect(git(dir, ['ls-files'])).toBe(['.gitignore', 'a.md', NEW_PAGE].join('\n'));
   });
 
+  // True of isomorphic-git's `add` by itself too, with or without `force`: it never asked the rules for such a file.
   it('stages a file git already tracks whatever the ignore rules say, as git does', async () => {
     const dir = tempDir('geignore-');
     git(dir, ['init', '-q', '-b', 'main']);
