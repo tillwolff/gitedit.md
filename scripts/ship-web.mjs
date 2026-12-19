@@ -15,8 +15,8 @@
 //   3. Railway project: the bucket and .railway/railway.ts (`applyRailwayConfig`, shared with `pnpm ship`); then the
 //      generated domains of the channel's web, relay and sandbox services (IaC does not declare them, D-24), so the
 //      references between them (the relay's RELAY_ALLOWED_ORIGINS, the sandbox's APP_ORIGINS, the web app's
-//      RELAY_ORIGIN and SANDBOX_ORIGIN) and the builds have a domain to name. A reference to a domain that is new is
-//      saved again, so it resolves to it.
+//      RELAY_ORIGIN and SANDBOX_ORIGIN) and the builds have a domain to name. The references are saved again on every
+//      deploy, so they resolve to the domains, also to one made by hand before the first deploy.
 //   4. Relay: bundles apps/relay (dist/relay.mjs), stages it with its Dockerfile and deploys it with `railway up`. Railway
 //      gives the old deployment 75 s after SIGTERM (drainingSeconds), and the relay lets open connections finish for
 //      60 s, so a push in progress is not cut off. Smoke test: /healthz, a connection to github.com with the web app's
@@ -165,16 +165,20 @@ async function main() {
   const sandboxOrigin = `https://${sandbox.domain}`;
   // The services reference each other's domains (the relay's RELAY_ALLOWED_ORIGINS, the sandbox's APP_ORIGINS, the web
   // app's RELAY_ORIGIN and SANDBOX_ORIGIN); saved before that domain existed, a reference resolved to an empty host.
-  // Saved again with the same value (no change for IaC), it resolves now. No deploy: they all deploy next.
+  // Saved again with the same value (no change for IaC), it resolves now. Every deploy saves them again, not only one
+  // that created a domain: a domain made by hand first (so the website can link the web app before its first deploy)
+  // leaves them as empty as a new one. No deploy: they all deploy next.
   const iac = await import('../.railway/railway.ts');
   const resave = async (service, name, value) => {
     await railway(['variable', 'set', `${name}=${value}`, '--service', service, '--skip-deploys'], { capture: true });
-    console.log(`[ship:web] ${service}: ${name} saved again for the new domain`);
+    console.log(`[ship:web] ${service}: ${name} saved again, so it names the current domain`);
   };
-  if (web.created) await resave(services.relay, 'RELAY_ALLOWED_ORIGINS', iac.relayAllowedOrigins(services.relay));
-  if (web.created) await resave(services.sandbox, 'APP_ORIGINS', iac.sandboxAppOrigins(services.sandbox));
-  if (relay.created) await resave(services.web, 'RELAY_ORIGIN', iac.webRelayOrigin(services.relay));
-  if (sandbox.created) await resave(services.web, 'SANDBOX_ORIGIN', iac.webSandboxOrigin(services.sandbox));
+  if (!dryRun) {
+    await resave(services.relay, 'RELAY_ALLOWED_ORIGINS', iac.relayAllowedOrigins(services.relay));
+    await resave(services.sandbox, 'APP_ORIGINS', iac.sandboxAppOrigins(services.sandbox));
+    await resave(services.web, 'RELAY_ORIGIN', iac.webRelayOrigin(services.relay));
+    await resave(services.web, 'SANDBOX_ORIGIN', iac.webSandboxOrigin(services.sandbox));
+  }
   // The pages accept a connection only from the origins built into them: the web app's, and its custom domains.
   const sandboxAppOrigins = [webOrigin, ...(iac.SANDBOXES[services.sandbox]?.origins ?? [])];
   console.log(`[ship:web] web app ${webOrigin}, relay ${relayUrl}, sandbox ${sandboxOrigin}`);

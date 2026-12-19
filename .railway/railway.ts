@@ -36,8 +36,8 @@ function webApp(name: string, relayName: string, sandboxName: string) {
 }
 
 /**
- * A web service's SANDBOX_ORIGIN: its channel's sandbox origin. `pnpm ship:web` saves it again right after it created
- * the sandbox's domain, as {@link webRelayOrigin}.
+ * A web service's SANDBOX_ORIGIN: its channel's sandbox origin. `pnpm ship:web` saves it again on every deploy, as
+ * {@link webRelayOrigin}.
  */
 export function webSandboxOrigin(sandboxName: string): string {
   return `https://\${{${sandboxName}.RAILWAY_PUBLIC_DOMAIN}}`;
@@ -54,8 +54,8 @@ export const SANDBOXES: Readonly<Record<string, { readonly web: string; readonly
 };
 
 /**
- * A sandbox's APP_ORIGINS (nginx's frame-ancestors, space-separated). `pnpm ship:web` saves it again right after it
- * created the web service's domain, as {@link relayAllowedOrigins}.
+ * A sandbox's APP_ORIGINS (nginx's frame-ancestors, space-separated). `pnpm ship:web` saves it again on every deploy,
+ * as {@link relayAllowedOrigins}.
  */
 export function sandboxAppOrigins(name: string): string {
   const entry = SANDBOXES[name];
@@ -73,8 +73,8 @@ function webSandbox(name: string) {
 }
 
 /**
- * A web service's RELAY_ORIGIN: its channel's relay. `pnpm ship:web` saves it again right after it created the
- * relay's domain, for the same reason as {@link relayAllowedOrigins}.
+ * A web service's RELAY_ORIGIN: its channel's relay. `pnpm ship:web` saves it again on every deploy, for the same
+ * reason as {@link relayAllowedOrigins}.
  */
 export function webRelayOrigin(relayName: string): string {
   return `wss://\${{${relayName}.RAILWAY_PUBLIC_DOMAIN}}`;
@@ -93,8 +93,8 @@ export const RELAYS: Readonly<Record<string, { readonly web: string; readonly or
 };
 
 /**
- * A relay's RELAY_ALLOWED_ORIGINS. `pnpm ship:web` saves it again right after it created the web service's domain:
- * Railway resolves the reference when the variable is saved, so one saved before the domain existed stays `https://`.
+ * A relay's RELAY_ALLOWED_ORIGINS. `pnpm ship:web` saves it again on every deploy: Railway resolves the reference when
+ * the variable is saved, so one saved before the domain existed stays `https://`, also when the domain was made by hand.
  */
 export function relayAllowedOrigins(name: string): string {
   const entry = RELAYS[name];
