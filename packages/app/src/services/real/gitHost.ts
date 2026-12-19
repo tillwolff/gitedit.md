@@ -33,6 +33,18 @@ import type { RealContext } from './context';
  */
 export interface AppGitHostApi extends AppHostApi {
   gitIdentity(repoId: RepoId): Promise<GitIdentity>;
+  /** The web app's repo worker only: saves the name and email for commits where the git config has none (`GitService.saveIdentity`). */
+  gitSaveIdentity?(identity: { readonly name: string; readonly email: string }): Promise<void>;
+  /** The web app's repo worker only: commits of the current branch no remote has (`GitStateView.unpushed`). */
+  gitUnpushed?(repoId: RepoId): Promise<number>;
+  /** The web app's repo worker only: the repository with its `.git` as a zip ("Download a copy"). */
+  repoExportZip?(repoId: RepoId, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  /** The web app's repo worker only: {@link repoExportZip} of a repository by its path, open or not (the start page). */
+  repoExportZipAt?(absPath: string, signal?: AbortSignal): Promise<{ readonly fileName: string; readonly bytes: Uint8Array }>;
+  /** The web app's repo worker only: what exists only in this browser of the repository at `absPath` (S2). */
+  repoLocalOnly?(absPath: string): Promise<{ readonly commits: number; readonly branches: number; readonly files: number; readonly stashes: number }>;
+  /** The web app's repo worker only: removes the repository at `absPath` from this browser (S1). `LOCKED` while open. */
+  repoRemove?(absPath: string): Promise<void>;
   gitOperation(repoId: RepoId): Promise<OperationState | null>;
   gitStage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;
   gitUnstage(repoId: RepoId, paths: readonly RelPath[]): Promise<void>;

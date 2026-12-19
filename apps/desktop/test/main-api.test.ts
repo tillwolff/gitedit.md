@@ -124,3 +124,27 @@ describe('MainApi.revealInFileManager', () => {
     },
   );
 });
+
+describe('MainApi remote images (B7, Q-28, NFR-08)', () => {
+  it('hands the setting and the loaded images to the network-level backstop, checking what the renderer sends', async () => {
+    const calls: string[] = [];
+    const remoteImages = {
+      setMode: (id: number, m: string) => void calls.push(`mode ${id} ${m}`),
+      allow: (urls: readonly string[]) => void calls.push(`allow ${urls.join(' ')}`),
+    } as unknown as MainApiDeps['remoteImages'];
+    const api = createMainApi({ webContents: { id: 7 } } as unknown as BrowserWindow, { remoteImages } as unknown as MainApiDeps);
+    await api.setRemoteImageMode('click-to-load');
+    await api.allowRemoteImages(['https://cdn.example/a.png', 'http://img.example/b.svg']);
+    expect(calls).toEqual(['mode 7 click-to-load', 'allow https://cdn.example/a.png http://img.example/b.svg']);
+    await expect(api.setRemoteImageMode('all' as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    for (const bad of [
+      ['javascript:alert(1)'],
+      [42],
+      'https://cdn.example/a.png',
+      [`https://cdn.example/${'a'.repeat(9000)}`],
+      Array(1001).fill('https://a.example/'),
+    ])
+      await expect(api.allowRemoteImages(bad as never)).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(calls).toHaveLength(2);
+  });
+});

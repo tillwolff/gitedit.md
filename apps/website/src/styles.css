@@ -4,8 +4,13 @@
  * the illustrations of git status and diffs (the changed-page badges, the diff lines) and in the purple of AI changes
  * (--ge-ai: the dots and bars the app shows on what the agent changed). Light and dark follow
  * the OS through `light-dark()`; the screenshots switch with them (<picture>).
- * Fonts: Geist when installed locally, else the system UI font (no network fonts; bundling Geist is a TODO).
+ * Fonts: Geist and Geist Mono are bundled (T19): Vite copies the woff2 files of @fontsource-variable/geist into
+ * dist/assets, so the site loads them from itself (font-src 'self' in nginx.conf; no network fonts). Each subset has a
+ * unicode-range, so a page in Latin script loads only the Latin files.
  */
+@import '@fontsource-variable/geist/index.css';
+@import '@fontsource-variable/geist-mono/index.css';
+
 :root {
   color-scheme: light dark;
 
@@ -235,7 +240,10 @@ pre {
 
 .site-nav a {
   display: inline-block;
+  /* WCAG 2.2 target size (24px): "AI" alone is narrower. */
+  min-width: 24px;
   padding: 6px 5px;
+  text-align: center;
   border-radius: var(--ge-radius-8);
   color: var(--ge-text-secondary);
   font-size: 13px;

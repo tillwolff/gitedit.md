@@ -3,7 +3,7 @@ import { ServicesProvider, useObservable, useServices } from './services/context
 import type { AppServices } from './services/types';
 import { navigate, REPOSITORY_SCREENS, useLocation } from './router';
 import { WelcomeScreen } from './screens/welcome/WelcomeScreen';
-import { OverlayHost } from './overlays/Overlays';
+import { OverlayHost } from './overlays/OverlayHost';
 import { RecoveryPrompt } from './overlays/recovery/RecoveryPrompt';
 import { StructureHost } from './dialogs/structure/StructureHost';
 import { BranchDialogHost } from './dialogs/branch/BranchDialogHost';
@@ -13,6 +13,8 @@ import { DiagramEditorPreload } from './diagrams/DiagramEditorPreload';
 import { WindowControls } from './shell/WindowControls';
 import { rememberRouteBeforeSettings } from './screens/settings/backTarget';
 import { McpApprovalHost } from './ai/mcp';
+import { WebUpdatePrompt } from './web/UpdatePrompt';
+import { WebStart } from './web/WebStart';
 
 /**
  * Screens other than Welcome are split into their own chunks: the editor (ProseMirror, md-bridge), CodeMirror and the
@@ -61,6 +63,7 @@ export function App({ services }: { readonly services: AppServices }) {
       <StructureHost />
       <BranchDialogHost />
       <McpApprovalHost />
+      <WebUpdatePrompt />
     </ServicesProvider>
   );
 }
@@ -97,7 +100,8 @@ function Screens() {
   if (REPOSITORY_SCREENS.has(route.screen) && !repo) return null;
   switch (route.screen) {
     case 'welcome':
-      return <WelcomeScreen />;
+      // The web app's start page (WebStart board, D-60) instead of Welcome.
+      return services.app.info.shell === 'web' ? <WebStart /> : <WelcomeScreen />;
     case 'setup':
       return <SetupScreen absPath={route.absPath} />;
     case 'page':

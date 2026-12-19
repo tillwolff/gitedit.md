@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkPage } from '../src/index';
+import { createSpeller, decodeDictionary } from '@gitedit/spell';
+import { dictionaryPaths, ensureDictionaries } from '@gitedit/spell/dictionaries';
+import { LIVE_RULES, checkPage, createSpellingEngine } from '../src/index';
 import { ctxOf, fakeEngine } from './helpers';
 
 /**
@@ -72,4 +75,58 @@ describe('checkPage performance', () => {
     // About 3 ms per 8 KB is parsing alone; all rules together stay well under 10x that.
     expect(m).toBeLessThan((STRICT ? 25 : 80) * (kb / 8));
   });
+});
+
+/**
+ * The checks while typing (F31, FR-CHECK-23, D-57): the open page is checked again with `LIVE_RULES` after each pause in typing,
+ * in the checks worker. Real English (US) dictionary, the repository's own documentation as the page. The first check
+ * of a page fills the engine's verdict cache; after that each check sees one changed word.
+ */
+describe('checks while typing performance (F31, D-57)', () => {
+  const source = readFileSync(new URL('../../../docs/specs/IMPLEMENTATION.md', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+  const pageOf = (kb: number) => {
+    const end = source.indexOf('\n\n', kb * 1024);
+    return source.slice(0, end < 0 ? source.length : end + 1);
+  };
+
+  it.each([
+    ['8 KB', 8],
+    ['80 KB', 80],
+  ])(
+    'checks a %s page with the live rules after each edit',
+    async (_label, kb) => {
+      await ensureDictionaries({ langs: ['en-US'], log: () => {} });
+      const p = dictionaryPaths('en-US');
+      const speller = createSpeller(decodeDictionary(new Uint8Array(readFileSync(p.aff)), new Uint8Array(readFileSync(p.dic))), { lang: 'en-US' });
+      const engine = createSpellingEngine({ load: () => speller, defaultLanguages: ['en-US'] });
+      const ctx = ctxOf({ spelling: engine, rules: new Set(LIVE_RULES) });
+      const full = ctxOf({ spelling: engine });
+      let text = pageOf(kb);
+      const t0 = performance.now();
+      checkPage({ path: 'docs/page.md', text }, ctx);
+      const first = performance.now() - t0;
+      const times: number[] = [];
+      const fullTimes: number[] = [];
+      let count = 0;
+      for (let i = 0; i < 9; i++) {
+        // One more word typed in the middle of the page, as between two pauses in typing.
+        const at = text.indexOf(' ', Math.floor(text.length / 2) + i * 13);
+        text = `${text.slice(0, at)} wrod${i}x${text.slice(at)}`;
+        const t1 = performance.now();
+        count = checkPage({ path: 'docs/page.md', text }, ctx).length;
+        times.push(performance.now() - t1);
+        const t2 = performance.now();
+        checkPage({ path: 'docs/page.md', text }, full);
+        fullTimes.push(performance.now() - t2);
+      }
+      const m = median(times.slice(2));
+      console.log(
+        `live checks ${(text.length / 1024).toFixed(0)} KB: first ${first.toFixed(1)} ms, then median ${m.toFixed(1)} ms (every rule: ${median(fullTimes.slice(2)).toFixed(1)} ms), ${count} problems`,
+      );
+      expect(count).toBeGreaterThan(0);
+      // Parsing is most of it (about 3 ms per 8 KB); the worker does it off the typing path.
+      expect(m).toBeLessThan((STRICT ? 15 : 60) * (kb / 8));
+    },
+    60_000,
+  );
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTreeSnapshotFromSpec } from '@gitedit/workspace';
-import type { ChangeEntry } from '../../services/types';
-import { changesTree, changesTreeRows, listLabel, type ChangesTreeNode } from './model';
+import type { ChangeEntry, ChangesView } from '../../services/types';
+import { changesTree, changesTreeRows, commitCheckRequest, commitChecksSummary, listLabel, type ChangesTreeNode } from './model';
 
 /** Changes board "Show as" / "Names" (FR-GIT-01): the tree view and the label modes of the Changes panel. */
 
@@ -157,5 +157,41 @@ describe('listLabel', () => {
     expect(listLabel(a, 'filename')).toEqual({ label: 'pipeline.png', path: 'guides/deploy.assets/', tooltip: 'pipeline.png' });
     const r = page('docs/guides/deploy-prod.md', 'Deploy', { status: 'R', oldPath: 'docs/guides/deploy.md' });
     expect(listLabel(r, 'filename')).toEqual({ label: 'deploy-prod.md', path: 'guides/deploy.md → guides/deploy-prod.md', tooltip: 'Deploy' });
+  });
+});
+
+describe('the summary before a commit (F32, D-55)', () => {
+  const MERGE = { kind: 'merge', id: 'm', oursLabel: 'main', theirsLabel: 'feature', startedByGitEdit: true } as const;
+  const view = (staged: readonly ChangeEntry[], unstaged: readonly ChangeEntry[] = [], conflicted: readonly ChangeEntry[] = []): ChangesView => ({
+    groups: { staged, unstaged, conflicted },
+    summary: { changeCount: 0, pageCount: 0 },
+  });
+
+  it('checks the staged files as staged, or with nothing staged every change as it is, without deletions and assets', () => {
+    const changes = view(
+      [page('docs/b.md', 'B'), page('docs/gone.md', 'Gone', { status: 'D' }), asset('docs/b.assets/x.png', 'docs/b.md'), page('docs/a.md', 'A')],
+      [page('docs/c.md', 'C')],
+    );
+    expect(commitCheckRequest(changes, null)).toEqual({ paths: ['docs/a.md', 'docs/b.md'], staged: true });
+    expect(commitCheckRequest(view([], [page('docs/c.md', 'C')], [page('docs/d.md', 'D')]), null)).toEqual({
+      paths: ['docs/c.md', 'docs/d.md'],
+      staged: false,
+    });
+    // During a merge the conflicted files are the merge's, not the commit's.
+    expect(commitCheckRequest(view([], [page('docs/c.md', 'C')], [page('docs/d.md', 'D')]), MERGE)).toEqual({ paths: ['docs/c.md'], staged: false });
+    expect(commitCheckRequest(view([page('docs/gone.md', 'Gone', { status: 'D' })]), null)).toBeNull();
+    expect(commitCheckRequest(view([]), null)).toBeNull();
+    expect(commitCheckRequest(null, null)).toBeNull();
+  });
+
+  it('names secrets, conflicts, links and spelling, and counts the rest', () => {
+    const p = (...rules: string[]) => rules.map((rule) => ({ rule }) as never);
+    expect(commitChecksSummary(p('link/broken-internal', 'link/missing-image', 'safety/secret'))).toBe('1 possible secret and 2 broken links');
+    expect(commitChecksSummary(p('safety/conflict-marker', 'spelling/misspelled', 'terms/glossary', 'a11y/image-alt'))).toBe(
+      '1 unresolved conflict, 2 spelling problems and 1 other problem',
+    );
+    expect(commitChecksSummary(p('structure/heading-skip', 'leftovers/placeholder'))).toBe('2 problems');
+    expect(commitChecksSummary(p('safety/secret', 'safety/secret'))).toBe('2 possible secrets');
+    expect(commitChecksSummary([])).toBe('no problems');
   });
 });

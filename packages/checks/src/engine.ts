@@ -55,6 +55,8 @@ export interface EngineDictionary extends SpellingDictionary {
 
 export interface ManagedSpellingEngine extends SpellingEngine {
   forLanguage(lang: string): EngineDictionary | null;
+  /** {@link forLanguage} without adding to {@link missing} (language detection, F33). */
+  installed(lang: string): EngineDictionary | null;
   /** The catalogue tag a page language resolves to (`de` → `'de-DE'`), `null` for an empty or invalid tag. */
   resolve(lang: string): string | null;
   /** Catalogue tags requested since the last `forget` whose dictionary is not installed (`ChecksRunResult.languagesMissing`). */
@@ -304,7 +306,12 @@ export function createSpellingEngine(o: SpellingEngineOptions): ManagedSpellingE
   };
 
   const loadTag = (tag: string): Loaded | null => {
-    if (loaded.has(tag)) return loaded.get(tag)!;
+    if (loaded.has(tag)) {
+      const l = loaded.get(tag)!;
+      // (a lookup by `installed` may have cached it without listing it)
+      if (l === null) missing.add(tag);
+      return l;
+    }
     let speller: Speller | null = null;
     try {
       speller = o.load(tag);
@@ -361,14 +368,23 @@ export function createSpellingEngine(o: SpellingEngineOptions): ManagedSpellingE
       return [...missing].sort();
     },
     forLanguage,
+    installed(lang) {
+      // a lookup for language detection (F33): a language that is not installed is not reported missing
+      const before = new Set(missing);
+      const d = forLanguage(lang);
+      for (const t of missing) if (!before.has(t)) missing.delete(t);
+      return d;
+    },
     resolve,
     update(u) {
       if (disposed) return;
       if (u.defaultLanguages) defaults = Object.freeze([...u.defaultLanguages]);
-      if (!u.projectWords && !u.personalWords) return;
+      // The very same lists as before (the worker keeps them while the files did not change, review R3-9): nothing
+      // to compare, however long they are.
+      if ((!u.projectWords || u.projectWords === projectWords) && (!u.personalWords || u.personalWords === personalWords)) return;
       if (u.projectWords) projectWords = u.projectWords;
       if (u.personalWords) personalWords = u.personalWords;
-      // The worker passes the lists it re-reads at every run: unchanged words keep the caches.
+      // Other lists with the same words (a file that was read again) keep the caches.
       let changed = false;
       for (const l of loaded.values()) if (l && syncWords(l)) changed = true;
       if (changed) clearCaches();

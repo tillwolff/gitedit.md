@@ -231,6 +231,24 @@ describe('PageDiffPanel (Changes.md §2.2, Compare.md §2.2; FR-DIFF-04..11)', (
     expect((screen.getByRole('button', { name: 'Rendered' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('tints a replaced inline code span as a whole box, red on the old side and green on the new side (F50)', async () => {
+    const services = createMockServices({ startWithRepository: true });
+    await setView(services, 'rendered', 'split');
+    setup(engineDiff('Then `OldCalculator` uses the `angle` in degrees.\n', 'Then `NewCalculator` uses the `angle` in radians.\n'), 'compare', services);
+    const r = screen.getByTestId('rendered-diff');
+    const boxes = [...r.querySelectorAll('.ge-dv-seg--box')];
+    expect(boxes.map((e) => [e.classList.contains('ge-dv-seg--del') ? 'del' : 'add', e.querySelector('code')?.textContent])).toEqual([
+      ['del', 'OldCalculator'],
+      ['add', 'NewCalculator'],
+    ]);
+    // Changed words stay plain tinted segments; the unchanged code span is neither tinted nor boxed.
+    const words = [...r.querySelectorAll('.ge-dv-seg--del, .ge-dv-seg--add')].filter((e) => !e.classList.contains('ge-dv-seg--box'));
+    expect(words.map((e) => e.textContent)).toEqual(['deleted degrees', 'inserted radians']); // with the screen reader prefix
+    const angle = [...r.querySelectorAll('.ge-dv-seg')].filter((e) => e.querySelector('code')?.textContent === 'angle');
+    expect(angle).toHaveLength(2);
+    for (const e of angle) expect(e.className).toBe('ge-dv-seg');
+  });
+
   it('says "No differences" for identical sides', async () => {
     const services = createMockServices({ startWithRepository: true });
     await setView(services, 'rendered', 'inline');

@@ -7,6 +7,7 @@ import { useObservable, useServices } from '../../services/context';
 import { AccountsSection } from './AccountsSection';
 import { AddLanguageDialog } from './AddLanguageDialog';
 import { AiActivityDialog, AiSection } from './AiSection';
+import { WebAiSection } from '../../web/WebAiSection';
 import { repositoryHome, settingsBackTarget } from './backTarget';
 import { ChecksSection } from './ChecksSection';
 import { GitSection } from './GitSection';
@@ -122,7 +123,7 @@ export function SettingsScreen({
               </div>
             ) : null}
             <SettingsErrorContext.Provider value={report}>
-              {current === 'ai' ? <AiSection tab={tab ?? 'chat'} /> : <Section key={current} />}
+              {current === 'ai' ? services.app.info.shell === 'web' ? <WebAiSection /> : <AiSection tab={tab ?? 'chat'} /> : <Section key={current} />}
             </SettingsErrorContext.Provider>
           </div>
         </div>

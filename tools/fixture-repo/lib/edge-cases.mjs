@@ -244,6 +244,8 @@ const diagramsAndMath = md`
   \sigma = \sqrt{\frac{1}{N}\sum_{i=1}^{N}(x_i - \mu)^2}
   ${F}
 
+  A boxed formula, as on GitHub: $\bbox[2px]{x + 1}$.
+
   ## draw.io
 
   ![Architecture overview](../../architecture/diagrams/overview.drawio.svg)

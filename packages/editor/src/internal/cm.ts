@@ -1,7 +1,7 @@
-import { HighlightStyle, LanguageDescription, syntaxHighlighting, type LanguageSupport } from '@codemirror/language';
+import { HighlightStyle, LanguageDescription, syntaxHighlighting, syntaxTree, type LanguageSupport } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { EditorView } from '@codemirror/view';
-import type { Extension } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state';
 import { Tag, styleTags, tags as t } from '@lezer/highlight';
 
 /** Text inside fenced and indented code: plain in Source mode (Source.md §2.4: code inside fences uses `p`). */
@@ -30,6 +30,47 @@ export const sourceHighlight = HighlightStyle.define([
   { tag: t.meta, color: 'var(--ge-text-tertiary, #6b6b6b)' },
   { tag: t.comment, color: 'var(--ge-text-tertiary, #6b6b6b)' },
 ]);
+
+/** Markdown syntax nodes whose text is code: inline code spans and fenced or indented code blocks. */
+const CODE_NODES = new Set(['InlineCode', 'FencedCode', 'CodeBlock']);
+const noSpellcheck = Decoration.mark({ attributes: { spellcheck: 'false' } });
+
+function codeRanges(state: EditorState, ranges: readonly { from: number; to: number }[]): DecorationSet {
+  const b = new RangeSetBuilder<Decoration>();
+  let last = -1;
+  for (const { from, to } of ranges) {
+    syntaxTree(state).iterate({
+      from,
+      to,
+      enter: (n) => {
+        if (!CODE_NODES.has(n.name)) return;
+        // A block spanning two visible ranges is added once; the builder needs ranges in order.
+        if (n.from >= last && n.to > n.from) b.add(n.from, n.to, noSpellcheck);
+        last = Math.max(last, n.to);
+        return false;
+      },
+    });
+  }
+  return b.finish();
+}
+
+/**
+ * Source mode: the browser's own spellchecker (the `spellcheck` attribute, on until our checks have run; FR-EDIT-17)
+ * leaves inline code and code blocks alone, as our checks do (FR-CHECK-12). Marks the visible code with
+ * `spellcheck="false"`.
+ */
+export const codeSpellcheckOff: Extension = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = codeRanges(view.state, view.visibleRanges);
+    }
+    update(u: ViewUpdate) {
+      if (u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = codeRanges(u.state, u.view.visibleRanges);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
 
 /**
  * Code block highlighting while editing (FR-EDIT-09): the `--ge-syntax-*` colours of `@gitedit/ui/tokens.css`, the

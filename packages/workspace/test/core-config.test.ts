@@ -74,11 +74,20 @@ describe('.gitedit/config.yml (REQUIREMENTS §12)', () => {
     expect(r.repo.ai.llmsTxt).toEqual({ enabled: true, path: 'llms.txt', full: false });
   });
 
+  it('reads the diagram export options and drops invalid ones (FR-DIO-09)', () => {
+    const r = resolveConfigText('diagrams:\n  transparent: true\n  svgTheme: auto\n  border: 8\n');
+    expect(r.diagnostics).toEqual([]);
+    expect(r.repo.diagrams).toEqual({ defaultFormat: 'drawio.png', exportPage: 0, transparent: true, svgTheme: 'auto', border: 8 });
+    const bad = resolveConfigText('diagrams:\n  svgTheme: system\n  border: -2\n');
+    expect(bad.repo.diagrams).toEqual(DEFAULT_REPO_CONFIG.diagrams);
+    expect(bad.diagnostics.map((d) => d.pointer)).toEqual(['/diagrams/svgTheme', '/diagrams/border']);
+  });
+
   it('has a default for every key and works without a file', () => {
     const r = resolveConfigText(null);
     expect(r.repo).toEqual(DEFAULT_REPO_CONFIG);
     // FR-DIO-03: new diagrams are .drawio.png unless the repo says otherwise; images show the first page (FR-DIO-07).
-    expect(r.repo.diagrams).toEqual({ defaultFormat: 'drawio.png', exportPage: 0 });
+    expect(r.repo.diagrams).toEqual({ defaultFormat: 'drawio.png', exportPage: 0, transparent: false, svgTheme: 'light', border: 0 });
     expect(r.fileExists).toBe(false);
     expect(r.space).toEqual({ name: 'Docs', root: '' });
     expect(r.docsRootSource).toBe('default');

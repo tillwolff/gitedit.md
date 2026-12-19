@@ -8,7 +8,9 @@ import type { ChatMessage, Effort, ImageData, ModelInfo, ModelTool, ToolResultCo
  * on first use. Nothing here depends on a vendor package.
  */
 
-export type RuntimeKind = 'copilot' | 'codex';
+export type RuntimeKind = 'copilot' | 'codex' | 'claude';
+/** The runtimes GitEdit.md downloads on first sign-in; Claude Code is the user's own install (D-58). */
+export type DownloadedRuntimeKind = Exclude<RuntimeKind, 'claude'>;
 
 /** An account as the host reports it (a structural copy of the app's `AiAccountView`, plain JSON over RPC). */
 export interface RuntimeAccount {
@@ -117,7 +119,7 @@ export interface RuntimeAdapter {
 /** Downloads and finds the pinned runtimes (`ai-runtime-install.ts`). */
 export interface RuntimeInstaller {
   /** The runtime's installed folder and main executable, or `null` when this version is not installed. */
-  installed(kind: RuntimeKind): Promise<{ readonly dir: string; readonly executable: string } | null>;
+  installed(kind: DownloadedRuntimeKind): Promise<{ readonly dir: string; readonly executable: string } | null>;
   /**
    * An older install of the runtime while the pinned version is not installed (a GitEdit.md update moved the pin, or
    * the build is for another architecture), else `null`. The pinned build's own folder is never one, also when its
@@ -126,14 +128,14 @@ export interface RuntimeInstaller {
    * reporting `signed-out`. The old version is removed once the new one is installed. Optional: fakes in tests may
    * leave it out.
    */
-  previous?(kind: RuntimeKind): Promise<{ readonly version: string } | null>;
+  previous?(kind: DownloadedRuntimeKind): Promise<{ readonly version: string } | null>;
   /**
    * Installs the pinned version when it is missing (download, integrity check, extraction, older versions removed) and
    * returns where it is. `onProgress` gets the bytes received of the download. `UNSUPPORTED` on a platform the
    * runtime has no build for, `NETWORK`, `IO_ERROR` (the download does not match the pinned hash, or the disk is full), `CANCELLED`.
    */
   ensure(
-    kind: RuntimeKind,
+    kind: DownloadedRuntimeKind,
     o: { readonly signal: AbortSignal; readonly onProgress?: (received: number, total: number) => void },
   ): Promise<{ readonly dir: string; readonly executable: string }>;
 }

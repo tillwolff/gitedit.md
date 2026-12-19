@@ -55,6 +55,14 @@
   display: flex;
   flex-direction: column;
 }
+/* The scroller and what floats over it (the find bar, F49). */
+.ge-read__pane {
+  position: relative;
+  flex-grow: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .ge-read__scroller {
   flex-grow: 1;
   min-height: 0;
@@ -412,4 +420,54 @@
   height: 120px;
   border: 1px dashed var(--ge-border-strong);
   border-radius: var(--ge-radius-4);
+}
+
+/* ---------------------------------------------------------------- find on this page (F49, FR-EDIT-17) */
+/* Floats at the top right of the page like the editor's find bar (Edit and Source). */
+.ge-read-find {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  z-index: var(--ge-z-popover, 50);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 10px;
+  background: var(--ge-paper);
+  box-shadow: var(--ge-shadow-tooltip);
+}
+.ge-read-find__input {
+  width: 220px;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--ge-border-strong);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 13px;
+  background: var(--ge-paper);
+  color: var(--ge-ink);
+  outline: none;
+}
+.ge-read-find__input:focus {
+  border-color: var(--ge-ink);
+}
+.ge-read-find__count {
+  min-width: 64px;
+  font-size: 12px;
+  color: var(--ge-text-secondary);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* Black and white like find in Edit (D-39): every match grey, the current one darker and underlined. */
+::highlight(ge-read-find-match) {
+  background-color: color-mix(in srgb, var(--ge-ink) 14%, transparent);
+}
+::highlight(ge-read-find-current) {
+  background-color: color-mix(in srgb, var(--ge-ink) 30%, transparent);
+  text-decoration: underline 2px var(--ge-ink);
+  text-underline-offset: 3px;
 }

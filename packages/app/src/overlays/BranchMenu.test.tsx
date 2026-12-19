@@ -6,7 +6,7 @@ import { createMockServices } from '../services/mock/index';
 import type { AppServices, GitStateView } from '../services/types';
 import { parseLocation } from '../router';
 import { branchToasts, useBranchDialogStore, useGitOpsStore } from '../dialogs/branch';
-import { OverlayHost } from './Overlays';
+import { OverlayHost } from './OverlayHost';
 import { menuModel } from './BranchMenu';
 
 const NOW = new Date('2026-09-28T10:00:00Z');

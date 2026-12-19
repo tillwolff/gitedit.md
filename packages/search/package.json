@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@gitedit/platform": "workspace:*",
+    "@gitedit/text": "workspace:*",
     "fuzzysort": "^4.0.2"
   }
 }

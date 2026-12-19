@@ -11,16 +11,17 @@ import type { Effort } from './messages';
  * - `openai`: an OpenAI-compatible endpoint (OpenAI itself, Ollama, LM Studio, vLLM), API key optional.
  * - `copilot`: GitHub Copilot with the user's GitHub account and Copilot plan (GitHub Copilot SDK).
  * - `codex`: OpenAI Codex with the user's ChatGPT account and plan (Codex runtime).
+ * - `claude`: Claude with the user's Claude plan, through the Claude Code the user installed and signed in to (F45, D-58).
  */
-export type ProviderKind = 'anthropic' | 'openai' | 'copilot' | 'codex';
+export type ProviderKind = 'anthropic' | 'openai' | 'copilot' | 'codex' | 'claude';
 
 /** Every provider, in the order Settings lists them and the model picker groups their models. */
-export const PROVIDER_KINDS: readonly ProviderKind[] = ['anthropic', 'copilot', 'codex', 'openai'];
+export const PROVIDER_KINDS: readonly ProviderKind[] = ['anthropic', 'claude', 'copilot', 'codex', 'openai'];
 
 /** Providers that send requests with an API key the user stores in GitEdit. */
 export type KeyProviderKind = 'anthropic' | 'openai';
 /** Providers the user signs in to with their own account (and subscription) instead of an API key. */
-export type AccountProviderKind = 'copilot' | 'codex';
+export type AccountProviderKind = 'copilot' | 'codex' | 'claude';
 
 export function isKeyProvider(kind: ProviderKind): kind is KeyProviderKind {
   return kind === 'anthropic' || kind === 'openai';
@@ -48,6 +49,14 @@ export function githubTokenProblem(token: string): string | null {
   return null;
 }
 
+/** Where Anthropic says how to install Claude Code (F45, D-58: the Claude plan provider uses the user's own install). */
+export const CLAUDE_CODE_SETUP_PAGE = 'https://code.claude.com/docs/en/setup';
+/** The Claude plan provider's account messages (D-58), shared by the desktop host and the mock services. */
+export const CLAUDE_CODE_NOT_INSTALLED =
+  'Claude Code isn’t installed on this computer. Install it, sign in there with your Claude account, then press Check again.';
+export const CLAUDE_CODE_NOT_SIGNED_IN =
+  'Claude Code isn’t signed in. Open a terminal, run claude and sign in with your Claude account, then press Check again.';
+
 /** The provider's name in the app's words (`GitHub Copilot`). The OpenAI-compatible endpoint's host is shown where it matters. */
 export function providerLabel(kind: ProviderKind): string {
   switch (kind) {
@@ -59,6 +68,8 @@ export function providerLabel(kind: ProviderKind): string {
       return 'GitHub Copilot';
     case 'codex':
       return 'Codex';
+    case 'claude':
+      return 'Claude plan';
   }
 }
 
@@ -69,7 +80,7 @@ export interface ModelRef {
 }
 
 export function isProviderKind(v: unknown): v is ProviderKind {
-  return v === 'anthropic' || v === 'openai' || v === 'copilot' || v === 'codex';
+  return v === 'anthropic' || v === 'openai' || v === 'copilot' || v === 'codex' || v === 'claude';
 }
 
 /** A model with its provider as one key (`copilot:gpt-6`); model ids may hold `:` and `/`, provider kinds never. */

@@ -229,6 +229,19 @@ describe('refs', () => {
     ]);
   });
 
+  it("splits a push line's summary from its reason without a regex (CodeQL: polynomial regex)", () => {
+    const line = (summary: string) => parsePushPorcelain(enc(`!\trefs/heads/x:refs/heads/x\t${summary}\n`)).refs[0];
+    expect(line('[rejected] (fetch first)')).toMatchObject({ summary: '[rejected]', reason: 'fetch first' });
+    // From the first " (" to the ")" that ends the line.
+    expect(line('[remote rejected] (hook (pre-receive) declined)')).toMatchObject({ summary: '[remote rejected]', reason: 'hook (pre-receive) declined' });
+    expect(line('[up to date]')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[up to date]' });
+    expect(line('[rejected] (unclosed')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[rejected] (unclosed' });
+    expect(line('[rejected] ()')).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: '[rejected]' });
+    // The input the old regex took polynomial time on.
+    const long = ` (${' (a'.repeat(20_000)}`;
+    expect(line(long)).toEqual({ flag: '!', from: 'refs/heads/x', to: 'refs/heads/x', summary: long });
+  });
+
   it('parses remotes, push and fetch porcelain, and ref snapshot diffs', () => {
     expect(parseRemoteVerbose(enc('origin\tC:/a b/remote.git (fetch)\norigin\tC:/a b/remote.git (push)\nup\thttps://x (fetch)\n'))).toEqual([
       { name: 'origin', fetchUrl: 'C:/a b/remote.git', pushUrl: 'C:/a b/remote.git' },
@@ -438,6 +451,32 @@ describe('classifyGitFailure', () => {
     const e = gitFailure(['switch', '--no-guess', '--end-of-options', 'docs/x'], 128, "fatal: 'docs/x' is already used by worktree at 'C:/src/my platform'\n");
     expect(e.code).toBe('BRANCH_IN_WORKTREE');
     expect(e.details).toMatchObject({ branch: 'docs/x', worktreePath: 'C:/src/my platform' });
+  });
+
+  it("marks git's own long-path limit, which core.longpaths lifts (T23)", () => {
+    expect(gitFailure(['checkout', 'main'], 1, 'error: unable to create file docs/a/b.md: Filename too long').details).toMatchObject({
+      reason: 'git-long-paths',
+    });
+  });
+
+  it('names the folder git does not trust as git spells it for safe.directory (T23)', () => {
+    const suggest = (folder: string) =>
+      `fatal: detected dubious ownership in repository at '/srv/docs'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory ${folder}\n`;
+    expect(gitFailure(['status'], 128, suggest('/srv/docs')).details).toMatchObject({ safeDirectory: '/srv/docs' });
+    // Quoted when the path needs it; a network share in git's `%(prefix)/` form.
+    expect(gitFailure(['status'], 128, suggest("'/srv/my docs'")).details).toMatchObject({ safeDirectory: '/srv/my docs' });
+    expect(gitFailure(['status'], 128, suggest("'%(prefix)///server/share/docs'")).details).toMatchObject({ safeDirectory: '%(prefix)///server/share/docs' });
+    // Without git's suggestion: the folder of the first line.
+    expect(gitFailure(['status'], 128, "fatal: detected dubious ownership in repository at 'C:/docs/my repo'\n").details).toMatchObject({
+      safeDirectory: 'C:/docs/my repo',
+    });
+    // git's quoting of `'` and `!` (sq_quote_buf_pretty) is undone, also for a `'` in the first line's folder.
+    expect(gitFailure(['status'], 128, suggest("'/home/bob/it'\\''s'")).details).toMatchObject({ safeDirectory: "/home/bob/it's" });
+    expect(gitFailure(['status'], 128, suggest("'/srv/a'\\!'b'")).details).toMatchObject({ safeDirectory: '/srv/a!b' });
+    expect(gitFailure(['status'], 128, "fatal: detected dubious ownership in repository at '/home/bob/it's'\n").details).toMatchObject({
+      safeDirectory: "/home/bob/it's",
+    });
+    expect(gitFailure(['status'], 128, 'fatal: not a git repository').details?.['safeDirectory']).toBeUndefined();
   });
 });
 

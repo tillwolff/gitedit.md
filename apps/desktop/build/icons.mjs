@@ -8,11 +8,12 @@
  *
  * Outputs (electron-builder `buildResources: build`):
  * - icon.svg              the source of truth. GitEdit.md: the bare page in black on transparent, with ".md" and the fold
- *                         line in white (D-51); the page's 24-unit box fills the icon, so the page covers 87.5 % of it
+ *                         line in white (D-51); the page fills the icon edge to edge (`PAGE_BOX`), as other apps' icons
+ *                         fill their taskbar tile
  * - icon.png              1024 × 1024 (also the fallback electron-builder converts from)
  * - icons/<N>x<N>.png     16 … 1024 (Linux icon set; 1024, 512 and 256 are the sizes the desktop build needs)
  * - icon.ico              Windows: 16, 24, 32, 48, 64, 128 (BMP) and 256 (PNG)
- * - icon.icns             macOS: the icon on Apple's icon grid (824 of 1024, centred) at 16 … 1024
+ * - icon.icns             macOS: the page on Apple's icon grid (824 of 1024, centred) at 16 … 1024
  * - favicon.svg           the bare mark (favicon rule: below 32 px no tile), ink on light, white on dark; ".md" is cut
  *                         out, so it shows the page behind
  * - dark/                 icon.svg, icon.png and icon.ico of GitEdit.md's page inverted (white page, black ".md" and fold):
@@ -66,6 +67,13 @@ export const ICON_STYLES = {
   beta: { title: 'GitEdit.md Beta', page: '#0A0A0A', cut: '#FFFFFF', banner: '#E8590C', bannerText: '#FFFFFF' },
   betaDark: { title: 'GitEdit.md Beta', page: '#FFFFFF', cut: '#0A0A0A', banner: '#E8590C', bannerText: '#FFFFFF' },
 };
+
+/**
+ * The page's square in the mark's 24-unit box (its outline runs from 1.5 to 22.5 on both axes). The app icons draw this
+ * square, not the 24-unit box, at the size they are given, so the page fills them edge to edge like other apps' icons on
+ * the Windows taskbar; in the 24-unit box it covered only 87.5 % of the icon and looked smaller than its neighbours.
+ */
+export const PAGE_BOX = { x: 1.5, y: 1.5, size: 21 };
 
 const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
 
@@ -274,16 +282,17 @@ export function clipBelow(poly, y0) {
 const BANNER = [clipBelow(flattenPath(PAGE_OUTLINE_PATH)[0], BANNER_TOP)];
 
 /**
- * The app icon at `canvas` px in `style` (ICON_STYLES), the page's 24-unit box drawn at `box` px centred on the canvas
- * (`box === canvas`, or 824/1024 of it on Apple's grid): the cut-out fill, the page, then the beta's banner and text.
+ * The app icon at `canvas` px in `style` (ICON_STYLES), the page ({@link PAGE_BOX}) drawn at `box` px centred on the
+ * canvas (`box === canvas`, or 824/1024 of it on Apple's grid): the cut-out fill, the page, then the beta's banner and text.
  */
 export function renderAppIcon(canvas, box = canvas, style = ICON_STYLES.production) {
   return renderAppIconOn(canvas, canvas, box, style);
 }
 
-/** The app icon on a `width` × `height` px canvas, the page's 24-unit box drawn at `box` px centred on it. */
+/** The app icon on a `width` × `height` px canvas, the page ({@link PAGE_BOX}) drawn at `box` px centred on it. */
 export function renderAppIconOn(width, height, box, style = ICON_STYLES.production) {
-  const at = (polys) => transform(polys, box / 24, (width - box) / 2, (height - box) / 2);
+  const scale = box / PAGE_BOX.size;
+  const at = (polys) => transform(polys, scale, (width - box) / 2 - PAGE_BOX.x * scale, (height - box) / 2 - PAGE_BOX.y * scale);
   const layers = [
     { polys: at(CUT_FILL), color: rgb(style.cut) },
     { polys: at(MARK), color: rgb(style.page) },
@@ -417,7 +426,7 @@ export function appIconSvg(side = 1024, style = ICON_STYLES.production) {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}" viewBox="0 0 ${side} ${side}">`,
     `  <title>${style.title}</title>`,
-    `  <g transform="scale(${+(side / 24).toFixed(4)})">`,
+    `  <g transform="scale(${+(side / PAGE_BOX.size).toFixed(4)}) translate(${-PAGE_BOX.x} ${-PAGE_BOX.y})">`,
     `    <path fill="${style.cut}" d="${CUT_FILL_PATH}"/>`,
     `    <path fill="${style.page}" d="${MARK_PATH}"/>`,
     ...banner,
@@ -445,7 +454,7 @@ const STORE_TARGET_SIZES = [16, 24, 32, 48, 256];
 
 /**
  * The image assets of the Microsoft Store package (D-53), for `appx/` (electron-builder's AppX target reads
- * `build/appx/`): `{ name, width, height, box, style }`, the page's 24-unit box drawn at `box` px centred on the canvas.
+ * `build/appx/`): `{ name, width, height, box, style }`, the page ({@link PAGE_BOX}) drawn at `box` px centred on the canvas.
  * The Store logo and the small app icon fill their canvas like the other icons; the Start tiles (150 × 150, 310 × 150)
  * keep the page to 60 % of their height, as Windows' tile guidelines ask. Windows picks the small icon (taskbar, Start's
  * app list) by target size and theme by itself: the `altform-unplated` files (a dark taskbar) are the inverted page,

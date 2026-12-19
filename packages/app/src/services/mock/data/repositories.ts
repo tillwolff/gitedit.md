@@ -56,6 +56,15 @@ export const MOCK_RECENT: readonly RecentRepository[] = [
   },
 ];
 
+/**
+ * The web app's "Repositories in this browser" (WebStart board): the same repositories, shown with their git host
+ * (`displayPath`) as the web app shows them.
+ */
+export const MOCK_WEB_RECENT: readonly RecentRepository[] = MOCK_RECENT.slice(0, 3).map((r, i) => ({
+  ...r,
+  displayPath: i === 2 ? 'gitlab.com' : 'github.com',
+}));
+
 /** A folder that exists but has no docs root configured yet: opening it goes to Setup. */
 export const MOCK_UNCONFIGURED_FOLDER = '/home/maria/src/platform-fresh';
 /** A folder that is not a git repository: opening it offers `git init`. */

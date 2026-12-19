@@ -110,7 +110,7 @@ export const DESIGNED_STATES: readonly {
   // `?repo=1&files=1` (the Q3 review page and its sample files); the merge state also `merge-assets=1`.
   ...(
     [
-      ['FilePdf', 'File · PDF (pdf.js pages, zoom)', 'q3-report.pdf'],
+      ['FilePdf', 'File · PDF (pdf.js pages, selectable text, find, zoom)', 'q3-report.pdf'],
       ['FileWord', 'File · Word document (viewer frame, docx-preview)', 'summary.docx'],
       ['FileExcel', 'File · Excel workbook (sheet tabs)', 'budget.xlsx'],
       ['FileSlides', 'File · PowerPoint slides (viewer frame, pptx-renderer)', 'kickoff.pptx'],
@@ -141,6 +141,20 @@ export const DESIGNED_STATES: readonly {
     title: 'Merge · a workbook changed on both branches (start the merge from the status bar)',
     location: { route: { screen: 'merge', path: 'docs/reports/q3-review.assets/budget.xlsx' }, overlay: null },
     search: 'latency=0&repo=1&files=1&merge-assets=1',
+  },
+  // Not on a board (FR-ASSET-09): the files no page links to, from the repository menu or a folder's context menu.
+  // dev:web `?unused=1` adds five of them to the deploy page's unused `pipeline.png`.
+  {
+    board: 'UnusedFiles',
+    title: 'Unused files · report with bulk delete (repository menu)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files' },
+    search: 'latency=0&repo=1&unused=1',
+  },
+  {
+    board: 'UnusedFilesNone',
+    title: 'Unused files · a folder whose files are all used',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: 'unused-files', overlayParams: { folder: 'docs/architecture' } },
+    search: 'latency=0&repo=1',
   },
   // Not on a board (D-28, D-36: drafts that earlier versions kept). They need dev:web with `?repo=1&drafts=1`; without
   // them the empty state shows.
@@ -308,6 +322,24 @@ export const DESIGNED_STATES: readonly {
     search: 'latency=0&repo=1&ai=edit&ai-accounts=copilot&ai-demo=signin-codex',
   },
   {
+    board: 'SettingsAIClaude',
+    title: 'Settings · AI, Claude plan: Claude Code on this computer is not signed in',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-out',
+  },
+  {
+    board: 'SettingsAIClaudeMissing',
+    title: 'Settings · AI, Claude plan: Claude Code is not installed',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=missing',
+  },
+  {
+    board: 'SettingsAIClaudeSignedIn',
+    title: 'Settings · AI, Claude plan signed in through Claude Code (Max)',
+    location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
+    search: 'latency=0&repo=1&ai=edit&ai-claude=signed-in',
+  },
+  {
     board: 'SettingsAICopilotToken',
     title: 'Settings · AI, GitHub Copilot with a GitHub token instead of the sign-in',
     location: { route: { screen: 'settings', section: 'ai', tab: 'chat' }, overlay: null },
@@ -442,6 +474,102 @@ export const DESIGNED_STATES: readonly {
       overlayParams: { path: 'docs/architecture/diagrams/overview.drawio.svg' },
     },
     search: 'latency=0&repo=1&ai=edit&ai-demo=open',
+  },
+  {
+    board: 'WebStart',
+    title: 'Web · start page in Chrome or Edge, with Open local folder… (dev:web &web-first=1: a first visit, with the demo)',
+    location: { route: { screen: 'welcome' }, overlay: null },
+    search: 'latency=0&web=1&web-local=1',
+  },
+  {
+    board: 'WebLocalNotRun',
+    title: 'Web · Local folder · commits skip git hooks and signing',
+    location: { route: { screen: 'changes' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-not-run=both',
+  },
+  {
+    board: 'WebRemoveRepo',
+    title: 'Web · Remove a repository from this browser, with work only here (a row’s trash button on the start page)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoNoWork',
+    title: 'Web · Remove a repository from this browser, everything pushed',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-design-system' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebRemoveRepoStash',
+    title: 'Web · Remove a repository from this browser, with set-aside changes among the work only here (work="stash")',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-stash=1',
+  },
+  {
+    board: 'WebRemoveRepoError',
+    title: 'Web · Remove a repository from this browser, when the storage fails (press Remove)',
+    location: { route: { screen: 'welcome', dialog: 'remove-repository', repo: 'repo-acme-platform' }, overlay: null },
+    search: 'latency=0&web=1&web-remove-fails=1',
+  },
+  {
+    board: 'WebOpenRepo',
+    title: 'Web · Open repository (a public repository by its HTTPS address)',
+    location: { route: { screen: 'welcome', dialog: 'open-repository' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebSignIn',
+    title: 'Web · Sign in to your git host (GitHub by code; the mock confirms the code after a few seconds)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebSignInToken',
+    title: 'Web · Sign in with a token (GitLab.com; `bad-token` is refused)',
+    location: { route: { screen: 'welcome', dialog: 'sign-in', host: 'gitlab' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebHowItWorks',
+    title: 'Web · How this works',
+    location: { route: { screen: 'welcome', dialog: 'how-it-works' }, overlay: null },
+    search: 'latency=0&web=1',
+  },
+  {
+    board: 'WebEditorDemo',
+    title: 'Web · the demo repository',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-demo=1',
+  },
+  {
+    board: 'WebEditorUpdate',
+    title: 'Web · Reload to update',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-update=1',
+  },
+  {
+    board: 'WebDesktopInvite',
+    title: 'Web · the agent is in the desktop app (also: Suggest in Changes, "Why not here?" in Settings > Checks)',
+    location: { route: { screen: 'page', path: D, mode: 'edit' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-invite=ai',
+  },
+  {
+    board: 'WebReadOnly',
+    title: 'Web · a repository read-only in the browser (no write actions in the tree, page menu and folder page)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1',
+  },
+  {
+    board: 'WebLeftOut',
+    title: 'Web · files too large for the browser (the tree card; press it for the list)',
+    location: { route: { screen: 'page', path: D, mode: 'read' }, overlay: null },
+    search: 'latency=0&repo=1&web=1&web-read-only=1&web-left-out=1',
+  },
+  {
+    board: 'WebSettingsAI',
+    title: 'Web · Settings > AI',
+    location: { route: { screen: 'settings', section: 'ai' }, overlay: null },
+    search: 'latency=0&repo=1&web=1',
   },
 ];
 

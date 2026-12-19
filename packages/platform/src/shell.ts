@@ -37,10 +37,39 @@ export interface ShellIntegration {
   revealInFileManager(absPath: string): Promise<void>;
 }
 
+/**
+ * A git host account as the UI sees it (never a token). `provider` is `github` on the desktop; the web app also has
+ * `gitlab`, `bitbucket`, `azure` and `codeberg` (personal access tokens, D-60).
+ */
 export type AccountStatus =
   | { readonly provider: string; readonly state: 'signed-out' }
-  | { readonly provider: string; readonly state: 'signing-in'; readonly userCode?: string; readonly verificationUri?: string }
-  | { readonly provider: string; readonly state: 'signed-in'; readonly login: string; readonly avatarUrl?: string; readonly method: 'oauth' | 'device' | 'pat' }
+  | {
+      readonly provider: string;
+      readonly state: 'signing-in';
+      readonly userCode?: string;
+      readonly verificationUri?: string;
+      /** Web: whether the sign-in running now keeps its refresh token ("Stay signed in on this browser"). */
+      readonly staySignedIn?: boolean;
+    }
+  | {
+      readonly provider: string;
+      readonly state: 'signed-in';
+      /** The account's name; `''` where the host's token was kept without a check (Bitbucket, Azure DevOps on the web). */
+      readonly login: string;
+      readonly avatarUrl?: string;
+      readonly method: 'oauth' | 'device' | 'pat';
+      /**
+       * Browser sign-in through a GitHub App (F3, D-14): the page where the user chooses the repositories the app may
+       * reach (its token works only there). Absent for personal access tokens.
+       */
+      readonly accessUrl?: string;
+      /**
+       * Web, browser sign-in: whether it renews itself ("Stay signed in on this browser"); otherwise it ends at
+       * `expiresAt` (ms since the epoch, 8 hours after the sign-in).
+       */
+      readonly staySignedIn?: boolean;
+      readonly expiresAt?: number;
+    }
   | { readonly provider: string; readonly state: 'error'; readonly message: string };
 
 /** The renderer never sees tokens; it sees account state only (IMPLEMENTATION 3.11). */

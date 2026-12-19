@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { GitEditError, ValueStore } from '@gitedit/platform';
-import { createMockServices, type MockAppServices } from '../src/services/mock';
+import { createMockServices, type MockAiModel, type MockAppServices } from '../src/services/mock';
 import type { McpResponse } from '../src/services/ai/env';
 import { cleanRewrite } from '../src/services/ai/service';
 import type { AiChatView, PageEditSession } from '../src/services/types';
@@ -83,7 +83,7 @@ describe('AI service (FR-AI-08 to FR-AI-34)', () => {
     expect(await s.pages.markdown(DEPLOY)).toContain('make smoke ENV=staging');
     // On disk already, with no editor open: nothing is held back until a save.
     expect(s.mock.pageText(DEPLOY)).toContain('make smoke ENV=staging');
-    expect(s.pages.changeMarks.get().get(DEPLOY)).toEqual({ ai: 'Chat', external: false });
+    expect(s.pages.changeMarks.get().get(DEPLOY)).toEqual({ ai: 'Chat', ais: ['Chat'], external: false });
     // The marks stay with the file: the page opened later shows them.
     const editor = await s.pages.openEditor(DEPLOY);
     expect(editor.changeMarks?.get().map((m) => [m.kind, m.by])).toEqual([['ai', 'Chat']]);
@@ -403,7 +403,7 @@ describe('AI service (FR-AI-08 to FR-AI-34)', () => {
     expect(textOf(done)).toMatch(/^Created docs\/guides\/rollback\.md, marked as yours/);
     expect(s.mock.pageText('docs/guides/rollback.md')).toBe('# Rollback\n');
     // Regression: the new page had the text already, so nothing marked it.
-    expect(s.pages.changeMarks.get().get('docs/guides/rollback.md')).toEqual({ ai: 'Claude Code', external: false });
+    expect(s.pages.changeMarks.get().get('docs/guides/rollback.md')).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
   });
 
   it('closes every page it opened for an edit, also when the edit is refused (FR-AI-22, D-36)', async () => {
@@ -1155,5 +1155,41 @@ describe('AI providers in parallel (FR-AI-29, D-42)', () => {
       { provider: 'openai', endpoint: 'https://api.openai.com/v1' },
       { provider: 'anthropic', endpoint: undefined },
     ]);
+  });
+});
+
+describe('a real provider in place of the scripted model (the live AI checks, T13)', () => {
+  it('sends the chat’s requests, model lists and connection tests to it', async () => {
+    const seen: string[] = [];
+    const model: MockAiModel = {
+      async *stream(config, request) {
+        seen.push(`stream ${config.kind}:${config.model} ${request.tools.length > 0}`);
+        yield { type: 'text', text: 'From the real model.' };
+        yield {
+          type: 'done',
+          message: { role: 'assistant', content: [{ type: 'text', text: 'From the real model.' }] },
+          stopReason: 'end',
+          usage: { inputTokens: 10, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0 },
+        };
+      },
+      async models(config) {
+        seen.push(`models ${config.kind}`);
+        return [{ id: 'live-model', name: 'Live model', efforts: [], images: false, contextWindow: 100_000, maxOutput: null }];
+      },
+      async test(config) {
+        seen.push(`test ${config.kind}`);
+        return { ok: true, tools: true, images: false, message: 'Connected' };
+      },
+    };
+    const s = open({ ai: { key: true, chat: 'edit', model } });
+    await s.settings.update({ ai: { ...s.settings.value.get().ai, model: { provider: 'anthropic', id: 'live-model' } } });
+    await ready(s);
+    s.ai.send('Hello');
+    const v = await settle(s);
+    expect(v.entries.find((e) => e.kind === 'assistant')).toMatchObject({ text: 'From the real model.' });
+    expect(seen).toContain('stream anthropic:live-model true');
+    expect(seen).toContain('models anthropic');
+    expect(await s.ai.testConnection('anthropic')).toMatchObject({ ok: true, message: 'Connected' });
+    expect(seen).toContain('test anthropic');
   });
 });

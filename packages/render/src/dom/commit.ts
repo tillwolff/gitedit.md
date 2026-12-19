@@ -4,7 +4,7 @@ import { anchorId, anchorIdForms, findAnchorTarget } from './anchors';
 import { mountMermaidFigure, type MermaidFigure } from './figure';
 import { icon } from './icons';
 import { htmlPolicy } from './policy';
-import { purifyToFragment } from './purify';
+import { purifyToFragment, SVG_LINK_ATTR } from './purify';
 import { REMOTE_SRC_ATTR, REMOTE_SRCSET_ATTR } from '../links';
 import {
   applyRemoteImages,
@@ -141,11 +141,21 @@ function createState(container: HTMLElement, o: CommitOptions): State {
   } as unknown as State;
 
   const onClick = (e: MouseEvent) => onActivate(state, e);
+  // Enter on a diagram's link (focusable, `parkSvgLink`) opens it as a click would.
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.defaultPrevented) return;
+    const parked = diagramLink(e);
+    if (parked === null) return;
+    e.preventDefault();
+    state.opts.onNavigate?.(parked, 'external', null);
+  };
   container.addEventListener('click', onClick);
   container.addEventListener('auxclick', onClick);
+  container.addEventListener('keydown', onKey);
   state.cleanup.push(() => {
     container.removeEventListener('click', onClick);
     container.removeEventListener('auxclick', onClick);
+    container.removeEventListener('keydown', onKey);
   });
 
   // Follow the OS / app theme unless the caller fixed one.
@@ -323,7 +333,8 @@ function setGate(state: State, gate: RemoteImageGate | null): boolean {
 /** Whether the image with key `key` (`remoteImageKey`, the same key as the editor's) may load. */
 function remoteAllowed(state: State): (key: string) => boolean {
   const gate = state.gate;
-  return (key) => !gate || state.loadedAll || state.loaded.has(key) || gate.isLoaded(key) || (gate.mode === 'load' && !gate.held?.(key));
+  // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there, B7).
+  return (key) => !gate || gate.isLoaded(key) || state.loadedAll || state.loaded.has(key) || (gate.mode === 'load' && !gate.held?.(key));
 }
 
 /** Who added the image with key `key` when an AI edit did (FR-AI-13: its placeholder says so). */
@@ -472,6 +483,17 @@ function scrollToAnchor(state: State, hrefOrId: string, behavior: ScrollBehavior
   return true;
 }
 
+/** The address of the diagram link (`data-ge-href`, `purify.ts` `parkSvgLink`) the event happened in, if any. */
+function diagramLink(e: Event): string | null {
+  for (const node of e.composedPath()) {
+    if (!(node instanceof Element)) continue;
+    const href = node.getAttribute(SVG_LINK_ATTR);
+    if (href !== null) return href;
+    if (node.classList.contains('ge-mermaid__canvas')) return null;
+  }
+  return null;
+}
+
 function onActivate(state: State, e: MouseEvent): void {
   if (e.defaultPrevented || e.button > 1) return;
   const t = e.target as Element | null;
@@ -492,6 +514,13 @@ function onActivate(state: State, e: MouseEvent): void {
   }
   // Toolbar buttons inside figures handle themselves.
   if (t.closest('.ge-mermaid__toolbar')) return;
+  // A diagram's link, inside the figure's shadow root (the event is retargeted to its host): an external link.
+  const parked = diagramLink(e);
+  if (parked !== null && state.container.contains(t)) {
+    e.preventDefault();
+    state.opts.onNavigate?.(parked, 'external', null, e);
+    return;
+  }
   const a = t.closest<HTMLAnchorElement>('a[href]');
   if (!a || !state.container.contains(a)) return;
   const href = a.getAttribute('href') ?? '';

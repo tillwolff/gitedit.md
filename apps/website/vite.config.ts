@@ -1,7 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import { DOWNLOAD_IDS, isDownloadId, type DownloadId } from './src/platform';
+import { checkUrl, resolveWebLinks } from './src/site-urls';
 import { compareVersions, parseReleaseNotes, renderReleaseNotesHtml, type ReleaseDownload } from './src/release-notes';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer). */
@@ -11,6 +13,9 @@ const WEBSITE_PORT = 5319;
 export const RELEASE_NOTES_PATH = fileURLToPath(new URL('../../docs/RELEASE_NOTES.md', import.meta.url));
 
 const RELEASE_NOTES_MARK = '<!-- release-notes -->';
+
+/** The image's nginx config: `vite preview` sends its security headers too ({@link previewLikeNginxPlugin}). */
+export const NGINX_CONF_PATH = fileURLToPath(new URL('./nginx.conf', import.meta.url));
 
 /** A desktop build in the installers bucket: what the page shows next to its link (D-26). */
 export interface PublishedDownload {
@@ -37,6 +42,13 @@ export interface SiteConfig {
   /** The web app; `''` means "not available yet" and the page says so instead of linking (`VITE_WEB_APP_URL`). */
   readonly webAppUrl: string;
   /**
+   * The demo of the web app (F48): it opens GitEdit.md in the browser with a demo repository it brings along, kept in
+   * the browser's storage, with no sign-in and nothing to install (`VITE_WEB_DEMO_URL`, such as
+   * `https://app.gitedit.md/demo`). `''` leaves the demo off the page. Set separately from {@link webAppUrl}, so either
+   * can go live first.
+   */
+  readonly webDemoUrl: string;
+  /**
    * The newest build in the installers bucket per download id, from `releases`. A build that is not listed shows
    * "Coming soon" instead of a link. `null` (not set) links every download and shows no versions, as under
    * `pnpm dev:website`.
@@ -59,23 +71,11 @@ export interface SiteConfig {
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
   downloadBaseUrl: '/download/',
   webAppUrl: '',
+  webDemoUrl: '',
   downloads: null,
   releases: null,
   betaDownloads: null,
 };
-
-/** Accepts absolute http(s) URLs and root-relative paths; anything else (e.g. `javascript:`) fails the build. */
-function checkUrl(name: string, value: string): string {
-  if (value.startsWith('/') && !value.startsWith('//')) return value;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${name} must be an absolute http(s) URL or a path starting with "/", got "${value}".`);
-  }
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error(`${name} must use https: or http:, got "${value}".`);
-  return value;
-}
 
 /** {@link checkUrl} for a base that paths are appended to: it must end with `/` and carry no query or fragment. */
 function checkBaseUrl(name: string, value: string): string {
@@ -139,11 +139,10 @@ export function latestDownloads(releases: PublishedReleases): PublishedDownloads
 /** Resolves the site configuration from `VITE_*` variables, falling back to {@link DEFAULT_SITE_CONFIG}. */
 export function resolveSiteConfig(env: Record<string, string | undefined>): SiteConfig {
   const pick = (name: string, fallback: string) => env[name]?.trim() || fallback;
-  const webAppUrl = env['VITE_WEB_APP_URL']?.trim() ?? DEFAULT_SITE_CONFIG.webAppUrl;
   const betas = parseReleases(env['VITE_BETA_DOWNLOADS'], MANIFESTS.beta);
   return {
     downloadBaseUrl: checkBaseUrl('VITE_DOWNLOAD_BASE_URL', pick('VITE_DOWNLOAD_BASE_URL', DEFAULT_SITE_CONFIG.downloadBaseUrl)),
-    webAppUrl: webAppUrl === '' ? '' : checkUrl('VITE_WEB_APP_URL', webAppUrl),
+    ...resolveWebLinks(env),
     ...withLatest(parseReleases(env['VITE_DOWNLOADS'])),
     betaDownloads: betas && latestDownloads(betas),
   };
@@ -205,19 +204,31 @@ export function publishedDownloadIds(downloads: PublishedDownloads | null): Down
 }
 
 /**
- * Fills the `%GITEDIT_*%` placeholders in index.html, keeps exactly one of the
- * `<!-- web-app:available -->` / `<!-- web-app:unavailable -->` blocks, marks the published downloads and fills the Beta
- * box (D-41), so the page needs no script for its links. `%GITEDIT_PUBLISHED_DOWNLOADS%` lists the published ids for `src/main.ts`, which points
+ * Keeps the `<!-- <name>:available -->` blocks when `available`, else the `<!-- <name>:unavailable -->` ones, and drops
+ * the other kind with its content. Blocks of another name may sit inside (the hero's web-app blocks are inside its
+ * web-demo:unavailable block), so the outer name is resolved first.
+ */
+function keepBlocks(html: string, name: string, available: boolean): string {
+  const keep = available ? 'available' : 'unavailable';
+  const drop = available ? 'unavailable' : 'available';
+  return html
+    .replace(new RegExp(`[ \\t]*<!-- ${name}:${drop} -->[\\s\\S]*?<!-- /${name}:${drop} -->\\n?`, 'g'), '')
+    .replace(new RegExp(`[ \\t]*<!-- /?${name}:${keep} -->\\n?`, 'g'), '');
+}
+
+/**
+ * Fills the `%GITEDIT_*%` placeholders in index.html, keeps exactly one of the `<!-- web-demo:available -->` /
+ * `<!-- web-demo:unavailable -->` blocks (F48) and then of the `<!-- web-app:available -->` /
+ * `<!-- web-app:unavailable -->` blocks (T22), marks the published downloads and fills the Beta box (D-41), so the page
+ * needs no script for its links. `%GITEDIT_PUBLISHED_DOWNLOADS%` lists the published ids for `src/main.ts`, which points
  * the download buttons of every page at the visitor's build.
  */
 export function renderIndexHtml(html: string, config: SiteConfig): string {
-  const keep = config.webAppUrl === '' ? 'unavailable' : 'available';
-  const drop = keep === 'available' ? 'unavailable' : 'available';
-  return renderBeta(renderDownloads(html, config.downloads), config.betaDownloads)
-    .replace(new RegExp(`[ \\t]*<!-- web-app:${drop} -->[\\s\\S]*?<!-- /web-app:${drop} -->\\n?`, 'g'), '')
-    .replace(new RegExp(`[ \\t]*<!-- /?web-app:${keep} -->\\n?`, 'g'), '')
+  const withBlocks = keepBlocks(keepBlocks(html, 'web-demo', config.webDemoUrl !== ''), 'web-app', config.webAppUrl !== '');
+  return renderBeta(renderDownloads(withBlocks, config.downloads), config.betaDownloads)
     .replaceAll('%GITEDIT_DOWNLOAD_BASE_URL%', escapeAttribute(config.downloadBaseUrl))
     .replaceAll('%GITEDIT_WEB_APP_URL%', escapeAttribute(config.webAppUrl))
+    .replaceAll('%GITEDIT_WEB_DEMO_URL%', escapeAttribute(config.webDemoUrl))
     .replaceAll('%GITEDIT_AVAILABILITY%', escapeAttribute(describeAvailability(config.downloads)))
     .replaceAll('%GITEDIT_PUBLISHED_DOWNLOADS%', publishedDownloadIds(config.downloads).join(' '));
 }
@@ -291,10 +302,58 @@ function siteConfigPlugin(config: SiteConfig): Plugin {
   };
 }
 
+/**
+ * The headers nginx.conf adds to every response with a fixed value (`add_header <Name> "<value>" always;` at server
+ * level): the CSP, HSTS and the other security headers. Headers with an nginx variable (Cache-Control) are left out.
+ */
+export function nginxSecurityHeaders(conf: string): [name: string, value: string][] {
+  const firstLocation = conf.search(/^\s*location\b/m);
+  const server = firstLocation < 0 ? conf : conf.slice(0, firstLocation);
+  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"([^"$]*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
+}
+
+/**
+ * `vite preview` serves `dist/` as the image's nginx does: with the production security headers of nginx.conf, so what
+ * runs there (the website's Playwright smoke test, T20) runs under the CSP and Trusted Types the image enforces, and
+ * with the 404 page and status for unknown paths (`error_page 404`). The dev server sends no CSP: Vite's client injects
+ * styles, which `style-src 'self'` refuses.
+ */
+function previewLikeNginxPlugin(): Plugin {
+  return {
+    name: 'gitedit-website-preview-like-nginx',
+    configurePreviewServer(server) {
+      const headers = nginxSecurityHeaders(readFileSync(NGINX_CONF_PATH, 'utf8'));
+      server.middlewares.use((_request, response, next) => {
+        for (const [name, value] of headers) response.setHeader(name, value);
+        next();
+      });
+      const distDir = resolve(server.config.root, server.config.build.outDir);
+      // After Vite's static files and its `/ai` -> `ai.html` fallback (appType 'mpa'), before its own bare 404.
+      return () => {
+        server.middlewares.use((request, response, next) => {
+          let path: string;
+          try {
+            path = resolve(distDir, `.${decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)}`);
+          } catch {
+            path = '';
+          }
+          const inside = relative(distDir, path);
+          if (path !== '' && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(path)) return next();
+          response.statusCode = 404;
+          response.setHeader('Content-Type', 'text/html; charset=utf-8');
+          response.end(readFileSync(resolve(distDir, '404.html')));
+        });
+      };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const config = resolveSiteConfig(loadEnv(mode, process.cwd(), 'VITE_'));
   return {
-    plugins: [siteConfigPlugin(config)],
+    plugins: [siteConfigPlugin(config), previewLikeNginxPlugin()],
+    // No single-page fallback: an unknown path is a 404, as in nginx.conf.
+    appType: 'mpa',
     server: { port: WEBSITE_PORT, strictPort: true, host: '127.0.0.1' },
     preview: { port: WEBSITE_PORT, strictPort: true, host: '127.0.0.1' },
     build: {

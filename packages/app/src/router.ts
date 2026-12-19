@@ -23,10 +23,20 @@ export type Overlay =
   | 'tree-menu'
   | 'diagram'
   | 'diagram-view'
-  | 'recovery';
+  | 'recovery'
+  /** "Unused files" (FR-ASSET-09); `o.folder` limits it to a folder (default: the docs root). */
+  | 'unused-files';
 
 export type Route =
-  | { readonly screen: 'welcome' }
+  /** The start page; on the web app `dialog` is a dialog of its own open over it (WebStart, D-60). */
+  | {
+      readonly screen: 'welcome';
+      readonly dialog?: WelcomeDialog;
+      /** Sign in (WebSignIn board): the git host picked when it opens (default GitHub). */
+      readonly host?: SignInHost;
+      /** Remove from this browser (WebRemoveRepo board): the recent repository's id. */
+      readonly repo?: string;
+    }
   /** Setup ("Open repository · Step 2 of 2") for a folder without a docs root. */
   | { readonly screen: 'setup'; readonly absPath: string }
   /**
@@ -66,6 +76,17 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 /** Dialogs of the Settings screen that have an address: "Add a spelling language", "My dictionary" (Spelling), "AI activity" (AI). */
 export const SETTINGS_DIALOGS = ['add-language', 'words', 'ai-activity'] as const;
 export type SettingsDialog = (typeof SETTINGS_DIALOGS)[number];
+
+/**
+ * Dialogs of the web app's start page that have an address: Open repository (WebOpenRepo board), How this works
+ * (WebHowItWorks board), Sign in to your git host (WebSignIn board, with the host in `host`).
+ */
+export const WELCOME_DIALOGS = ['open-repository', 'how-it-works', 'sign-in', 'remove-repository'] as const;
+export type WelcomeDialog = (typeof WELCOME_DIALOGS)[number];
+
+/** The git hosts of the web app's Sign in dialog, in its order (WebSignIn board); `other` is a self-hosted server. */
+export const SIGN_IN_HOSTS = ['github', 'gitlab', 'bitbucket', 'azure', 'codeberg', 'other'] as const;
+export type SignInHost = (typeof SIGN_IN_HOSTS)[number];
 
 /** The tabs of Settings > AI. */
 export const SETTINGS_AI_TABS = ['chat', 'mcp'] as const;
@@ -125,6 +146,7 @@ const OVERLAYS = new Set<Overlay>([
   'diagram',
   'diagram-view',
   'recovery',
+  'unused-files',
 ]);
 
 export function parseLocation(hash: string): Location {
@@ -185,7 +207,12 @@ export function parseLocation(hash: string): Location {
       };
       break;
     default:
-      route = { screen: 'welcome' };
+      route = {
+        screen: 'welcome',
+        ...(name === 'welcome' ? oneOf('dialog', get('dialog'), WELCOME_DIALOGS) : {}),
+        ...(name === 'welcome' && get('dialog') === 'sign-in' ? oneOf('host', get('host'), SIGN_IN_HOSTS) : {}),
+        ...(name === 'welcome' && get('dialog') === 'remove-repository' ? opt('repo', get('repo')) : {}),
+      };
   }
   return { route, overlay, overlayParams };
 }

@@ -446,6 +446,27 @@ describe('compound filter', () => {
     expect(accepted.length).toBeGreaterThan(10);
     expect(accepted.filter((w) => !filter.possible(w))).toEqual([]);
   });
+
+  it('suggests compounds with two letters forgotten at a part boundary (F35)', () => {
+    const sp = mini('TRY estrangl\nCOMPOUNDBEGIN B\nCOMPOUNDEND E\nCOMPOUNDMIN 2', ['geburts/B', 'rast/B', 'tag/E', 'stätte/E', 'lager/E']);
+    // the linking s and the shared t (the boundary after the first forgotten letter)
+    expect(sp.suggest('geburtag')).toContain('geburtstag');
+    // a part that starts with what the previous one ends with (the boundary before the letters)
+    expect(sp.suggest('rastätte')).toContain('raststätte');
+    // MAXCPDSUGS 0 turns compound suggestions off, these too
+    const off = mini('TRY estrangl\nCOMPOUNDBEGIN B\nCOMPOUNDEND E\nCOMPOUNDMIN 2\nMAXCPDSUGS 0', ['geburts/B', 'rast/B', 'tag/E', 'stätte/E']);
+    expect(off.suggest('geburtag')).not.toContain('geburtstag');
+    expect(off.suggest('rastätte')).not.toContain('raststätte');
+  });
+
+  it('the length bound accepts a form whose prefix strips the start of the suffix append (B11)', () => {
+    // root c + suffix 𝔞acdefghij = c𝔞acdefghij; the prefix strips c𝔞 and adds bb: bbacdefghij (long enough to be
+    // bounded, and it ends with no suffix append)
+    const sp = mini('SFX u Y 1\nSFX u 0 𝔞acdefghij .\nPFX q Y 1\nPFX q c𝔞 bb/u .', ['c/q']);
+    expect(sp.checker.affixes.prefixCheck('bbacdefghij', 0, undefined)).not.toBeNull();
+    expect(sp.suggestData.partIndex().possible('bbacdefghij')).toBe(true);
+    expect(sp.check('bbacdefghij')).toBe(true);
+  });
 });
 
 describe('several dictionaries', () => {

@@ -17,7 +17,9 @@ import { applyHeldFix, openFixRoute, takeHeldFix, type SharedEditor } from './sh
  *   stay in the panel) whenever it changes and for every new controller (a controller keeps its problems across Edit
  *   and Source, so a mode switch needs nothing). A list is given to the editor only while its problems quote the
  *   editor's text exactly (`anchoredTo`): between a change and the service's re-anchoring the editor maps its problems
- *   itself, and an out-of-step list waits for the next change. Updates run after the change was delivered (a
+ *   itself, and an out-of-step list waits for the next change. The page's ids go along as `known`: an undo shows a
+ *   problem an edit removed at once only while the service still lists it (outdated); a fixed one comes back with the
+ *   service's next list (B8). Updates run after the change was delivered (a
  *   microtask), so unchanged ranges keep their decorations (NFR-03).
  * - **Fixes** (one undo step, exactly once): the card's fix is held back (`sharedEditor.ts`) and applied by
  *   `checks.applyFix`, which removes the problem from the list and comes back as an `incoming` fix. When the service
@@ -57,7 +59,8 @@ export function useEditorProblems(editor: EditorController | null, shared: Share
         return false;
       }
       waiting = false;
-      editor.problems.set(toEditorProblems(page, expanded));
+      // `known`: the editor brings back on undo only problems the service still has (outdated ones too; B8).
+      editor.problems.set(toEditorProblems(page, expanded), { known: page.map((p) => p.id) });
       return true;
     };
     const schedule = () => {
@@ -149,7 +152,7 @@ export function useEditorProblems(editor: EditorController | null, shared: Share
   }, [editor, shared, services, path]);
 
   // Native spellcheck: off once our checks have checked this page (their spelling results win) or when "Check
-  // spelling" is off (one switch for both).
+  // spelling" is off (one switch for both); the caller passes `false` while "Check while typing" is on (F31, D-57).
   useEffect(() => {
     if (!editor) return;
     const checked = checkedPages(services.checks);

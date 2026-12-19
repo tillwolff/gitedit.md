@@ -7,6 +7,7 @@ import { parseLocation, useLocation } from '../router';
 import { StructureHost } from '../dialogs/structure/StructureHost';
 import { useStructureStore } from '../dialogs/structure/store';
 import { structureToasts } from '../dialogs/structure/flow';
+import { commands } from '../shell/commands';
 import { PageMenu } from './PageMenu';
 
 const DEPLOY = 'docs/guides/deploy.md';
@@ -17,8 +18,8 @@ function Host({ path }: { readonly path: string }) {
   return overlay === 'page-menu' ? <PageMenu path={path} /> : null;
 }
 
-function mount(path = DEPLOY) {
-  const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
+function mount(path = DEPLOY, o: { readonly readOnly?: boolean } = {}) {
+  const services = createMockServices({ startWithRepository: true, latencyMs: 0, ...o });
   location.hash = `#/page?path=${encodeURIComponent(path)}&mode=read&overlay=page-menu`;
   render(
     <ServicesProvider services={services}>
@@ -53,13 +54,43 @@ describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01,
       'Copy relative link',
       'Copy page as Markdown',
       'Reveal in file manager',
+      'Print…',
+      'Export as PDF…',
+      'Export as HTML…',
       'Rename…F2',
       'DuplicateCtrl D',
       'Move to…',
       'Delete page…Del',
     ]);
-    expect(within(m).getAllByRole('separator')).toHaveLength(2);
+    expect(within(m).getAllByRole('separator')).toHaveLength(3);
     expect((await item(/Delete page/)).className).toMatch(/destructive/);
+  });
+
+  it('leaves out Rename, Duplicate, Move and Delete in a read-only repository (the web app, D-60), and F2, Del and Ctrl D do nothing', async () => {
+    const user = userEvent.setup();
+    mount(DEPLOY, { readOnly: true });
+    const m = await menu();
+    const names = within(m)
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent);
+    expect(names).toEqual([
+      'Edit Markdown sourceCtrl /',
+      'Page history',
+      'Compare with previous version',
+      'Check this page',
+      'Copy relative link',
+      'Copy page as Markdown',
+      'Reveal in file manager',
+      'Print…',
+      'Export as PDF…',
+      'Export as HTML…',
+    ]);
+    expect(within(m).getAllByRole('separator')).toHaveLength(2);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // The page's shortcuts (F2, Del, Ctrl/⌘ D) are off too.
+    expect(['page.rename', 'page.delete', 'page.duplicate'].map((id) => commands.execute(id))).toEqual([false, false, false]);
+    expect(useStructureStore.getState().dialog).toBeNull();
   });
 
   it('Edit Markdown source opens Source mode, Page history and Compare open their screens', async () => {
@@ -176,5 +207,57 @@ describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01,
     expect(names.some((n) => n.startsWith('Delete'))).toBe(false);
     expect(names.some((n) => n.startsWith('Move'))).toBe(false);
     expect(names.some((n) => n.startsWith('Duplicate'))).toBe(false);
+  });
+
+  it('Export as PDF… asks where to save, writes this page as one self-contained document and says so (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    await user.click(await item('Export as PDF…'));
+    await waitFor(() => expect(services.mock.documents()).toHaveLength(1));
+    const saved = services.mock.documents()[0]!;
+    expect(saved.kind).toBe('saved');
+    if (saved.kind !== 'saved') return;
+    expect(saved.format).toBe('pdf');
+    expect(saved.name).toMatch(/\.pdf$/);
+    expect(saved.document.html.startsWith('<!DOCTYPE html>')).toBe(true);
+    expect(saved.document.html).not.toMatch(/<script/i);
+    expect(saved.document.html).toContain('<section class="ge-export-page ge-markdown"');
+    // One page: no table of contents.
+    expect(saved.document.html).not.toContain('ge-export-toc');
+    await waitFor(() => expect(structureToasts.visibleToasts.map((t) => t.content.title)).toContain(`Exported “${saved.document.title}” as PDF`));
+  });
+
+  it('Export as HTML… writes nothing when the Save dialog is cancelled', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    services.mock.nextExportFile(null);
+    await user.click(await item('Export as HTML…'));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(services.mock.documents()).toEqual([]);
+    expect(structureToasts.visibleToasts).toHaveLength(0);
+  });
+
+  it('Print… hands this page to the print dialog (FR-MD-13)', async () => {
+    const user = userEvent.setup();
+    const services = mount();
+    await user.click(await item('Print…'));
+    await waitFor(() => expect(services.mock.documents().map((d) => d.kind)).toEqual(['printed']));
+  });
+
+  it('leaves Print and Export out where the shell cannot save or print documents', async () => {
+    const base = createMockServices({ startWithRepository: true, latencyMs: 0 });
+    const { documents: _, ...system } = base.system;
+    const services = { ...base, system };
+    location.hash = `#/page?path=${encodeURIComponent(DEPLOY)}&mode=read&overlay=page-menu`;
+    render(
+      <ServicesProvider services={services}>
+        <Host path={DEPLOY} />
+      </ServicesProvider>,
+    );
+    const names = within(await menu())
+      .getAllByRole('menuitem')
+      .map((i) => i.textContent ?? '');
+    expect(names.some((n) => /Print|Export/.test(n))).toBe(false);
   });
 });

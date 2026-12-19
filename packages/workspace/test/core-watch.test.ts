@@ -257,6 +257,67 @@ describe('watch pipeline (FR-REPO-09, IMPLEMENTATION 3.8)', () => {
     ]);
   });
 
+  it('a rescan still drops own writes the disk has moved past: their bytes coming back later are a change', async () => {
+    // Regression (Windows, the merge test "puts the set-aside work back"): a page wrote its edit, then a stash push took
+    // it out again; both landed in one window that became a rescan (a HEAD change, or a storm: Windows reports several
+    // events per write). The rescan skipped echo matching, so the write's entry stayed, and when the stash was put back
+    // within its 5 s, the same bytes were taken for the write's echo: the open page never reloaded.
+    for (const trigger of ['head', 'storm'] as const) {
+      out = [];
+      echoes.expect('docs/a.md', 'edited');
+      hashes.set('docs/a.md', 'original');
+      watcher.emit([
+        { type: 'update', path: 'docs/a.md' },
+        ...(trigger === 'head'
+          ? [{ type: 'update' as const, path: '.git/HEAD' }]
+          : Array.from({ length: 250 }, (_, i) => ({ type: 'create' as const, path: `build/out-${i}.txt` }))),
+      ]);
+      await tick(150);
+      expect(out.at(-1)?.at(-1)).toMatchObject({ kind: 'rescan' });
+      hashes.set('docs/a.md', 'edited');
+      watcher.emit([{ type: 'update', path: 'docs/a.md' }]);
+      await tick(150);
+      expect([trigger, out.at(-1)]).toEqual([trigger, [{ kind: 'content', paths: ['docs/a.md'] }]]);
+    }
+    // An own write the rescan's file still holds stays an echo.
+    out = [];
+    echoes.expect('docs/b.md', 'mine');
+    hashes.set('docs/b.md', 'mine');
+    watcher.emit([
+      { type: 'update', path: 'docs/b.md' },
+      { type: 'update', path: '.git/HEAD' },
+    ]);
+    await tick(150);
+    watcher.emit([{ type: 'update', path: 'docs/b.md' }]);
+    await tick(150);
+    expect(out).toEqual([
+      [
+        { kind: 'git', paths: ['.git/HEAD'] },
+        { kind: 'rescan', reason: 'head-change' },
+      ],
+    ]);
+  });
+
+  it('a rescan keeps the entry of an own write still in flight: its event later is still an echo', async () => {
+    echoes.expect('docs/a.md', 'landing', Infinity);
+    hashes.set('docs/a.md', 'before');
+    watcher.emit([
+      { type: 'update', path: 'docs/a.md' },
+      { type: 'update', path: '.git/HEAD' },
+    ]);
+    await tick(150);
+    echoes.settle('docs/a.md', 'landing');
+    hashes.set('docs/a.md', 'landing');
+    watcher.emit([{ type: 'update', path: 'docs/a.md' }]);
+    await tick(150);
+    expect(out).toEqual([
+      [
+        { kind: 'git', paths: ['.git/HEAD'] },
+        { kind: 'rescan', reason: 'head-change' },
+      ],
+    ]);
+  });
+
   it('overflow → rescan', async () => {
     watcher.emit([{ type: 'overflow' }]);
     await tick(150);

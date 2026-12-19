@@ -27,6 +27,7 @@ no build step between packages.
 | Command | What it does |
 | --- | --- |
 | `pnpm dev` | Desktop app: renderer Vite dev server on **http://127.0.0.1:5318** + Electron. Renderer hot-reloads; restart for main/preload/host changes. |
+| `pnpm dev:webapp` | The web app (`apps/web`) on **http://127.0.0.1:5320**, `/demo` opens the sample repository. It first builds the sandbox origin (Mermaid, Office viewer, draw.io) for it and serves it on **http://localhost:5321** (`GITEDIT_DEV_SANDBOX=reuse` skips the build when the last one fits, `=off` runs without). No CSP and no service worker in dev; `pnpm --filter @gitedit/web preview` serves the build with them. |
 | `pnpm dev:website` | The landing page (`apps/website`) on **http://127.0.0.1:5319**. Docker image: see `apps/website/README.md`. |
 | `node tools/website-screenshots.mjs` | Regenerates the landing page's screenshots (`apps/website/public/screenshots/`) from the running `pnpm dev:web`, light and dark. See `apps/website/README.md` "Screenshots". |
 | `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |
@@ -39,13 +40,17 @@ no build step between packages.
 | `pnpm format` / `pnpm format:check` | oxfmt (Markdown, fixtures and `docs/` are excluded) |
 | `pnpm e2e` | builds the desktop app, then Playwright: `web` (dev:web) and `electron` (the built app; see `apps/e2e/README.md`) |
 | `pnpm e2e:web` / `pnpm e2e:electron` | one Playwright project |
+| `pnpm e2e:website` | the website's smoke test and axe check (WCAG 2.2 AA): builds `apps/website` and serves it with nginx.conf's security headers |
+| `pnpm e2e:webapp` | the web app's smoke test: builds `apps/web` and serves it with nginx.conf's security headers (Welcome, `/demo`, offline after one visit, Trusted Types enforced) |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
-| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test`, `e2e` and the Playwright suites of `@gitedit/ui` and `@gitedit/editor`; lists every failure (`--bail`, `--only lint,test`) |
+| `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor`, the website and the web app; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the web app's browsers alone; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
+| `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
-| `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); run whole from a maintainer's machine, it is the fallback. `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
+| `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); from a maintainer's machine it is the fallback, in the same two halves with the installers signed in between (it refuses to publish unsigned Windows installers). `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
 
-Playwright needs its Chromium once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
+Playwright needs its browsers once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit`
+(Firefox and WebKit only for the web app's suite, `pnpm e2e:webapp`).
 
 Spelling dictionaries: `pnpm install` (root `postinstall`, `scripts/ensure-dictionaries.mjs`) and
 `pnpm --filter @gitedit/spell run fetch` download the pinned dictionaries into `packages/spell/vendor/` (git-ignored)
@@ -70,6 +75,7 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | --- | --- | --- |
 | `packages/platform` | PAL interfaces, errors, events/observables, tasks, `RelPath` helpers (implemented) | NFR-10, NFR-12, NFR-05 (draft contract) |
 | `packages/platform-node` | Node fs (atomic writes, long paths), `@parcel/watcher`, process runner, app data/drafts | FR-REPO-09, FR-GIT-11..13, NFR-05, NFR-10 |
+| `packages/platform-web` | OPFS file system, IndexedDB app data/drafts, Web Locks writer lock, BroadcastChannel tab messages, persistent storage (the web app's PAL) | NFR-05, NFR-10, FR-REPO-09 |
 | `packages/platform-electron` | preload bridge contract (port purposes, including the checks worker's), `HostApi`/`MainApi`, CSP builder, `app://`/`gitedit-asset://`/`gitedit-render://`, hardening, renderer PAL proxies | NFR-07, NFR-08, FR-MD-07, FR-MD-08, FR-REPO-12 |
 | `packages/rpc` | typed birpc over every port type, errors, cancellation, transfer, events (implemented) | NFR-03, NFR-07 |
 | `packages/text` | byte <-> text codec, edits, offsets, hashes (implemented) | FR-EDIT-02, FR-EDIT-16, NFR-10 |
@@ -84,13 +90,17 @@ Each package has a README with its responsibilities, layering rules, owned requi
 | `packages/workspace` | config, page tree, link index, `WorkspaceEdit` planner/applier/undo (also the `textEdits` of Checks fixes), assets, watch pipeline, drafts of earlier versions | FR-REPO-04..09, FR-TREE-01..15, FR-LINK-01..03, FR-ASSET-01..11, FR-GIT-09, FR-CHECK-08/09, NFR-02, NFR-05 |
 | `packages/search` | quick-open matcher; full-text index (D-32) | FR-LINK-01, FR-EDIT-10, FR-SRCH-01, NFR-02 |
 | `packages/spell` | our own Hunspell-compatible spell engine (affixes, compounds, casing, suggestions, diacritic folding for English), tokenizer, pinned dictionary catalogue, fetch of the bundled en-US dictionary and the test set (D-33) | FR-CHECK-12..15, FR-EDIT-17 |
-| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, FR-LINK-03/04 |
+| `packages/checks` | Checks: problem model, Markdown-aware prose extraction, rules, `checks.json` and word lists, anchoring, autofix planning, `createSpellingEngine` (D-33) | FR-CHECK-02, 03, 08..12, 14..19, 21, FR-LINK-03/04 |
 | `packages/ai` | AI core (D-34): the shared tool set and `runTool`, scope policy, agent loop with limits and compaction, provider request/stream formats, prompts | FR-AI-08, 10..12, 14, 15, 17..20, 23..26, 31..33, 38, 42, 43 |
+| `packages/tls` | git over HTTPS from the browser (D-60): the TLS client (rustls with ring in WebAssembly, `rust/`, committed build in `wasm/`), the relay protocol and its WebSocket client with flow control, an HTTP/1.1 client, isomorphic-git's `http` plugin and a `fetch` for sign-in | FR-REPO-03, NFR-07, NFR-08 |
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
+| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services; the repo worker (`src/repo/`: the app's host API over `platform-web`, files only so far) | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
-| `apps/e2e` | Playwright suites (web + Electron) | NFR-13 |
+| `apps/relay` | the encrypted relay for the web app (D-60): WebSocket to TCP for allow-listed git hosts on public addresses, origin check, rate limits, caps, flow control, drain on deploy; logs and stores nothing; the live spike (`spike:live`) | NFR-07, NFR-08 |
+| `apps/web-sandbox` | the web app's sandbox origin (D-60): the Mermaid sandbox, the Word and PowerPoint viewer and draw.io on another site than the app, with the desktop's sandbox CSPs, framed only by the web app; static, served from a Docker image (D-22) | FR-MD-04, FR-DIO-08, NFR-07 |
+| `apps/e2e` | Playwright suites (web + Electron, and the website's smoke test and axe check) | NFR-11, NFR-13 |
 | `tools/fixture-repo` | design-matching sample repository generator (plain Node script, not a workspace package) | NFR-02, NFR-13 |
 
 Inside `packages/app`, screens are owned per folder (`src/screens/<screen>/`); see `packages/app/README.md`.
@@ -109,12 +119,18 @@ preview ──► render, text, platform                         (root entry DOM
 workspace ──► git (types), markdown, text, platform        (DOM-free, Node-free)
 git, search, md-bridge, markdown ──► text, platform        (DOM-free, Node-free)
 spell ──► platform                                         (DOM-free, Node-free)
+tls ──► platform                                           (DOM-free, Node-free; WebSocket and WebAssembly)
+apps/relay ──► tls (protocol), node:*, ws
 text, rpc ──► platform                                     platform ──► nothing
 platform-node ──► platform, text, node:*                   platform-electron ──► platform, rpc, git (types), electron
+platform-web ──► platform                                  (browser APIs only: OPFS, IndexedDB, Web Locks, BroadcastChannel)
+apps/web ─────────────────► everything but node:* and electron (the repo worker in src/repo/ is its host)
+apps/web-sandbox ─────────► render, preview, drawio (their sandbox pages, built by Node scripts; nothing imports it)
 ```
 
 - Only `ui`, `app`, `editor` and the `./dom`/`./codemirror` entries touch the DOM.
-- Only `platform-node`, `platform-electron` and `apps/desktop` touch `node:*` or `electron`.
+- Only `platform-node`, `platform-electron`, `apps/desktop` and `apps/relay` (a server) touch `node:*` at run time
+  (build and serve scripts such as `apps/web-sandbox`'s are Node too); only the first three touch `electron`.
 - Domain packages never import `react`, `@gitedit/app` or `@gitedit/ui`.
 - No import cycles (`import/no-cycle` is an error). `pnpm lint` enforces the import rules above.
 - Workers: domain work runs in the workspace worker (`workspace`, `search`, `git` calls), the markdown worker
@@ -230,14 +246,14 @@ Actions (D-47) and are started by the maintainer; contributors never need access
 
 ## Deferred (not part of the MVP)
 
-- Web shell and backend (`apps/web`, `apps/backend`, `platform-web`; IMPLEMENTATION 3.2, 3.10)
-- draw.io beyond the first version (D-27): picking a page by index in the UI, a cell-level merge of a diagram change
-  not yet written with a newer version on disk (today the disk version wins, D-36), export options and the visual
-  diagram diff (FR-DIO-09, 10)
-- GitHub pull request creation and OAuth device flow (FR-GIT-06, FR-REPO-03 OAuth); MergeStart may open the GitHub
-  compare URL (`githubCompareUrl`)
+- The backend (`apps/backend`; IMPLEMENTATION 3.10). The web app (`apps/web`, `platform-web`; IMPLEMENTATION 3.2) is
+  being built
+- draw.io beyond the first version (D-27): the visual diagram diff (FR-DIO-10)
+- GitHub pull request creation (FR-GIT-06); MergeStart may open the GitHub compare URL (`githubCompareUrl`). The
+  desktop's browser sign-in (FR-REPO-03, GitHub's device flow through the GitEdit.md GitHub App) is built (F3)
 - Third-party plugins (`plugin-api`, NFR-12 beyond the internal extension points)
 - UI localization beyond English (FR-UX-04). Spelling is not deferred: it is multi-language, with English (US)
   built in and other languages downloaded on demand (D-33)
-- Checks beyond the first version (D-33): a grammar layer, live checks while typing, a summary before committing
-  (Q-47 to Q-49), and reading existing markdownlint or cspell configs
+- Checks beyond the first version (D-33): grammar for other languages than English (English is D-56), and reading
+  existing markdownlint or cspell configs (the summary before committing, Q-49, is D-55; checks while typing, Q-48,
+  are D-57)

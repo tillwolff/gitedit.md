@@ -4,7 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GitEdit.md is a git-native documentation editor (open source, AGPL-3.0, D-46): a WYSIWYG editor
 over plain GitHub Flavored Markdown, with git workflows (branches, commits, diffs, merges) simplified for non-technical
-users. The MVP is an Electron desktop app; the web shell and backend are deferred.
+users. The MVP is an Electron desktop app; the web app (`apps/web`) is being built (on mock services so far), the
+backend is deferred.
 
 ## Where things are specified
 
@@ -34,6 +35,7 @@ pnpm install                     # once; also downloads the Electron binary (scr
 pnpm dev                         # desktop: renderer dev server on 127.0.0.1:5318 + Electron (restart for main/preload/host changes)
 pnpm dev:web                     # shared app in a browser with mock services on 127.0.0.1:5317 (#/gallery lists every designed state)
 pnpm dev:website                 # landing page (apps/website) on 127.0.0.1:5319; Docker image: apps/website/README.md
+pnpm dev:webapp                  # the web app (apps/web) on 127.0.0.1:5320 with its sandbox origin on localhost:5321: /demo opens the sample repository; apps/web/README.md
 pnpm build                       # turbo build (desktop output: apps/desktop/dist/{main,preload,host,renderer})
 pnpm typecheck                   # tsc per package
 pnpm lint                        # oxlint, includes the layering rules and import/no-cycle
@@ -41,13 +43,19 @@ pnpm format / pnpm format:check  # oxfmt (Markdown, fixtures, docs/ and tools/fi
 pnpm test                        # every Vitest project once
 pnpm e2e                         # builds desktop, then Playwright web + electron projects (apps/e2e)
 pnpm e2e:web / pnpm e2e:electron
-pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, Playwright (e2e, ui, editor); --bail, --only a,b
+pnpm e2e:website                 # builds the website, serves it with nginx's CSP: smoke test and axe WCAG 2.2 AA check
+pnpm e2e:webapp                  # builds the web app, serves it with nginx's CSP: smoke test (demo, offline, Trusted Types, first load) in Chromium, Firefox and WebKit
+pnpm check:web-reproducible      # the web app's build is the same from a second checkout (clean tree; Linux)
+pnpm verify:web <url>            # rebuilds the commit a deployed web app names in /build.json and compares every file (and its sandbox's)
+pnpm test:all                    # every suite: format:check, typecheck, lint, Vitest, benchmarks, Playwright (e2e, ui, editor, website, webapp), several at once; --bail, --only a,b, --serial
+pnpm test:live-ai                # AI checks against real models (GITEDIT_LIVE_ANTHROPIC_API_KEY; skips without); not in test:all
 pnpm build:installer             # desktop installers for this OS into apps/desktop/release, no deploy; --channel beta for GitEdit.md Beta
 pnpm build:store                 # Microsoft Store packages (AppX x64 + arm64, unsigned; Windows only, D-53); the Release workflow builds them
 pnpm release:commit plan         # what the next production release does and its version (from ## Next); `apply` writes the release commit's changes
 pnpm release:version beta        # the next beta's version (reads the bucket); `production`: the newest published
 pnpm ship:beta / pnpm ship:production  # release a channel from this machine: the fallback, releases run on GitHub Actions (D-47); --dry-run changes nothing
 pnpm railway:check               # whether the Railway login or token reaches everything `pnpm ship` needs, changing nothing
+pnpm sign:release                # Windows, owner only: sign the installers a Beta release or Release run waits for (D-52)
 pnpm --filter @gitedit/drawio run fetch  # fetch + prune the pinned draw.io webapp into packages/drawio/vendor (build/dev do it too)
 ```
 
@@ -71,13 +79,18 @@ next to it, `x.y.z-beta.n`, from `beta`), each with its own update feed. Only th
 released.
 - **Beta:** the owner opens a pull request from `develop` into `beta`. "Beta PR checks" runs every test suite and a
   Windows installer build; "Ready for beta" is the required check. Merging it starts the Beta release workflow: the next
-  beta version (from the bucket), build, publish, tag. No release notes and no version commit.
+  beta version (from the bucket), build, sign, publish, tag. No release notes and no version commit.
 - **Production:** the owner opens a pull request from `beta` into `stable`. "Release PR checks" runs every test
   suite, a Windows installer build and the release check; "Ready to release" is the required check. Merging it starts
   the Release workflow: the release commit on `stable` (`chore(desktop): release <version>`, made by
   `pnpm release:commit`, never by hand), `stable` merged back into `beta` and `develop`, the installer built on
-  Windows, the upload and website deploy, the tag and the GitHub Release, and the Microsoft Store packages, which it
-  submits to Partner Center after the website release.
+  Windows, signed, the upload and website deploy, the tag and the GitHub Release, and the Microsoft Store packages,
+  which it submits to Partner Center after the website release.
+- **Signing (D-52):** after the build, both workflows sign the installer on a Windows runner (`sign.yml`,
+  `scripts/sign-ci.mjs`: Certum certificate in SimplySign, logged in with the secrets of the `code-signing`
+  environment, which only `beta` and `stable` may use), falling back to waiting (up to 4 hours) for
+  `pnpm sign:release` on the owner's PC; a separate job then checks that the signed installer is the built one plus a
+  valid, timestamped signature before publishing. Claude never handles the signing secrets.
 - **"Do a release" from a chat** means: check that the source branch is ready (`pnpm test:all`; for production also
   `pnpm release:commit plan` shows the expected version and `## Next` reads well) and tell the owner to open the pull
   request (`develop` into `beta` for a beta, `beta` into `stable` for production). Claude never opens pull requests
@@ -85,15 +98,17 @@ released.
   workflows do that.
 - **Workflows** (`.github/workflows/`), none of them on pull requests into `develop`: `beta-pr.yml`, `release-pr.yml`
   and `tests.yml` (pull requests into `beta` and `stable`), `release-guard.yml`, `beta.yml` (push to `beta`),
-  `release.yml` (push to `stable`), `railway-check.yml`. Actions are pinned by
+  `release.yml` (push to `stable`), `sign.yml` (called by both), `railway-check.yml`, `live-ai.yml` (real-model AI
+  checks, called by `beta-pr.yml` and `release-pr.yml`; secrets in the `live-ai` environment). Actions are pinned by
   commit SHA with the version in a comment (Dependabot updates them); jobs ask only for the permissions they need;
-  secrets live in the `production`, `beta` and `microsoft-store` (the Store submission, D-53) environments and go only
-  to the steps that need them. Never echo a
-  secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
+  secrets live in the `production`, `beta`, `code-signing` (D-52), `microsoft-store` (the Store submission, D-53) and
+  `live-ai` environments and go only to the steps that need them. Never echo a secret, never pass untrusted event data (branch names, titles) into `run:` except through `env:`, and never check
   out or run a pull request's code in a `pull_request_target` workflow.
 - **Fallback:** `pnpm ship:beta` / `pnpm ship:production` from a Windows PC with a Railway login and a linked project
-  (docs/RELEASING.md "Releasing from a machine"). `pnpm ship` refuses another branch than the channel's or
-  uncommitted changes, and runs `pnpm test:all` unless it already passed on that commit.
+  (docs/RELEASING.md "Releasing from a machine"), in two halves with the installers signed in between: `--build-only`,
+  `pnpm sign:release --try`, then `--from`; it refuses to publish unsigned Windows installers (T34). `pnpm ship`
+  refuses another branch than the channel's or uncommitted changes, and runs `pnpm test:all` unless it already passed
+  on that commit.
 
 **Release notes** (`docs/RELEASE_NOTES.md`, D-29). They are for end users: the website's `/release-notes` page is
 built from that file.
@@ -117,7 +132,8 @@ pnpm vitest run --project app -t "commit form"       # tests whose name matches
 pnpm --filter @gitedit/ui e2e                        # package-level Playwright suites (ui, editor) run via apps/e2e
 ```
 
-Playwright's Chromium is installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium`.
+Playwright's browsers are installed once per machine: `pnpm --filter @gitedit/e2e exec playwright install chromium firefox webkit`
+(Firefox and WebKit only for `pnpm e2e:webapp`; `GITEDIT_WEBAPP_BROWSERS=chromium` runs it without them).
 Sample repositories matching the design boards: `node tools/fixture-repo/create.mjs <dest> [--state changes|clean|merge-ready|merging]`.
 
 Before handing in: `pnpm typecheck`, `pnpm lint`, `pnpm test`, plus `pnpm e2e` when touching the shell, app or services
@@ -130,8 +146,8 @@ the commit message. Install scripts are blocked except for the allow-list in `pn
 
 ## Architecture
 
-Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/website`, `apps/e2e`; later
-`apps/web`, `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
+Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/website`, `apps/e2e`;
+later `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
 `scripts/` dev helpers that are not workspace packages. Backends and websites ship as Docker images run on Railway
 (D-22, D-23): each has `apps/<app>/Dockerfile` (listening on `$PORT`; the website's serves its prebuilt `dist/`) and a
 `service()` in `.railway/railway.ts` (Infrastructure as Code, D-24; its own pnpm root). `scripts/ship.mjs` (`pnpm ship`,
@@ -164,7 +180,8 @@ index and search. `@gitedit/md-bridge` projects the text into ProseMirror for WY
 minimal text splice, so untouched bytes never change (FR-EDIT-02); Source mode is CodeMirror 6 on the same state.
 
 **Platform abstraction (PAL).** `@gitedit/platform` defines interfaces (fs, process, app data, tasks, events, errors);
-`platform-node` and `platform-electron` implement them. Domain packages depend only on the interfaces.
+`platform-node` and `platform-electron` implement them for the desktop, `platform-web` (OPFS, IndexedDB, Web Locks,
+BroadcastChannel; browser APIs only) for the web app's repo worker. Domain packages depend only on the interfaces.
 
 **Layering** (enforced by oxlint `no-restricted-imports` in `.oxlintrc.json`):
 - Domain packages (`platform`, `text`, `markdown`, `md-bridge`, `workspace`, `git`, `search`, `diff`, `render`) are

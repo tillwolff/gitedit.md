@@ -13,7 +13,8 @@ import type { HostMainPortMessage, HostPortMessage, PortPurpose } from '@gitedit
 import { createHostCore } from './host-api';
 import { testFsDelayMs, type HostWritesMessage } from './host-env';
 import { createNetTransport, type NetLike } from './net-transport';
-import { APP_VERSION_ENV, TEST_LINK_ORIGINS_ENV, USER_DATA_ENV } from '../shared/constants';
+import { createNetImageTransport, type ImageNetLike } from './image-download';
+import { APP_VERSION_ENV, BUNDLED_GIT_ENV, TEST_LINK_ORIGINS_ENV, USER_DATA_ENV } from '../shared/constants';
 
 const parentPort = process.parentPort;
 const userDataDir = process.env[USER_DATA_ENV];
@@ -48,6 +49,8 @@ const core = createHostCore({
   appVersion: process.env[APP_VERSION_ENV] ?? '0.0.0',
   // The launcher runs the askpass client with this runtime and ELECTRON_RUN_AS_NODE=1 (see src/host/askpass.ts).
   askpass: { nodePath: process.execPath },
+  // The git that ships with the app (Q-02): the fallback when no installed git >= 2.39 is found.
+  ...(process.env[BUNDLED_GIT_ENV] ? { bundledGitDir: process.env[BUNDLED_GIT_ENV] } : {}),
   log: (message, err) => console.error(`[host] ${message}`, err ?? ''),
   ...(electronNet
     ? {
@@ -56,6 +59,11 @@ const core = createHostCore({
           request: electronNet.request.bind(electronNet) as unknown as NetLike['request'],
           isOnline: () => electronNet.isOnline(),
           // Typed against Electron's own declaration, so a changed shape fails the build instead of the lookup.
+          ...(typeof electronNet.resolveHost === 'function' ? { resolveHost: (host: string) => electronNet.resolveHost(host) } : {}),
+        }),
+        imageTransport: createNetImageTransport({
+          request: electronNet.request.bind(electronNet) as unknown as ImageNetLike['request'],
+          isOnline: () => electronNet.isOnline(),
           ...(typeof electronNet.resolveHost === 'function' ? { resolveHost: (host: string) => electronNet.resolveHost(host) } : {}),
         }),
       }

@@ -27,7 +27,16 @@
     "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/control-has-associated-label": "warn"
   },
-  "ignorePatterns": ["**/dist/**", "**/dist-web/**", "**/release/**", "**/node_modules/**", "tools/fixture-repo/**", "**/test-results/**"],
+  "ignorePatterns": [
+    "**/dist/**",
+    "**/dist-web/**",
+    "**/release/**",
+    "**/node_modules/**",
+    "tools/fixture-repo/**",
+    "**/test-results/**",
+    "packages/tls/wasm/**",
+    "packages/tls/rust/target/**"
+  ],
   "overrides": [
     {
       "files": [
@@ -44,7 +53,8 @@
         "packages/spell/src/**",
         "packages/checks/src/**",
         "packages/ai/src/**",
-        "packages/preview/src/**"
+        "packages/preview/src/**",
+        "packages/tls/src/**"
       ],
       "rules": {
         "no-restricted-imports": [
@@ -104,6 +114,126 @@
               {
                 "group": ["node:*", "react-dom/*", "@gitedit/app/*", "@gitedit/platform-electron/*"],
                 "message": "Domain packages are DOM-free and Node-free and must not depend on shells or UI (CONTRIBUTING.md, Layering rules)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["packages/platform-web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "path",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "os",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "child_process",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "worker_threads",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "electron",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "react",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "react-dom",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/app",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/ui",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/editor",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "react-dom/*", "@gitedit/app/*", "@gitedit/platform-electron/*", "@gitedit/platform-node/*"],
+                "message": "platform-web implements the PAL with browser APIs only: no Node, Electron, React, the app or other shells (CONTRIBUTING.md, Layering rules)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/web/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "path",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "os",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "child_process",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "worker_threads",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "electron",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-node",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              },
+              {
+                "name": "@gitedit/platform-electron",
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
+              }
+            ],
+            "patterns": [
+              {
+                "group": ["node:*", "@gitedit/platform-electron/*", "@gitedit/platform-node/*"],
+                "message": "The web app runs in the browser: no Node or Electron (CONTRIBUTING.md, Layering rules)."
               }
             ]
           }

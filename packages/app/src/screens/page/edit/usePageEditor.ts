@@ -3,8 +3,9 @@ import { createEditor, type EditorController, type EditorMode, type EditorPositi
 import { useObservable, useServices } from '../../../services/context';
 import { takeFocusOnOpen, type PageModeViewProps, type PagePosition } from '../../../shell/pageModes';
 import { followRenderedLink } from '../../../components/Rendered';
-import { createPageEditorHost, whenMathLoaded } from './editorHost';
+import { createPageEditorHost, onMathFallback, whenMathLoaded } from './editorHost';
 import { openDiagramEditor, takeDiagramInserts, useDiagramStore } from '../../../overlays/diagramStore';
+import { warmDiagramEditorOnIntent } from '../../../diagrams/useWarmDiagramEditor';
 import {
   adoptController,
   attachEditor,
@@ -177,12 +178,14 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     });
   }, [editor, services]);
 
-  // Diagrams (FR-DIO-05): open the editor on click. Images reload once their file changed: a diagram saved here, an
-  // image changed on disk or by git (FR-REPO-09).
+  // Diagrams (FR-DIO-05): open the editor on click, start it when the pointer reaches a diagram (T26: where the editor
+  // shares this page's process, as on the web, it boots on that intent instead of on idle). Images reload once their
+  // file changed: a diagram saved here, an image changed on disk or by git (FR-REPO-09).
   useEffect(() => {
     if (!editor) return;
     const off = editor.events.subscribe((e) => {
       if (e.type === 'diagram-edit-request' && services.diagrams.editorBase !== null) openDiagramEditor(e.assetPath);
+      else if (e.type === 'diagram-edit-intent') warmDiagramEditorOnIntent(services);
     });
     // Plain .drawio files show their rendered picture once it is ready (FR-DIO-06); a write renders them again.
     let seenPreviews = services.diagrams.previews.get();
@@ -224,6 +227,25 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     };
   }, [editor]);
 
+  // A formula KaTeX rejects renders with MathJax in the background (F26): show its picture once it is there.
+  useEffect(() => {
+    if (!editor) return;
+    let frame = 0;
+    const off = onMathFallback(() => {
+      // Several formulas often finish together (a page opened): render once per frame.
+      if (!frame) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          editor.refreshMath();
+        });
+      }
+    });
+    return () => {
+      off();
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [editor]);
+
   // Images from other websites (Q-28): the setting changed, or an image of this page was loaded in Read mode or the
   // preview. Only a new gate (a real change for this page) re-renders the images.
   useEffect(() => {
@@ -260,7 +282,8 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     return marks.subscribe((m) => editor.setChangeMarks(m));
   }, [editor, session]);
 
-  useEditorProblems(editor, shared, page.path, settings.spellcheck.enabled);
+  // With "Check while typing" (F31, D-57) our checks check the page as it is edited: the browser's spellchecker stays off.
+  useEditorProblems(editor, shared, page.path, settings.spellcheck.enabled && !settings.checksWhileTyping);
   // "Agent" on a selection (FR-AI-32).
   useEditorAi(editor, page.path);
 

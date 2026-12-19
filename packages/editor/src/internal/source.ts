@@ -7,7 +7,7 @@ import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutt
 import { toChangeSpec } from '@gitedit/md-bridge';
 import type { TextEdit } from '@gitedit/text';
 import type { EditorContext } from './context';
-import { fencedCodeStyle, languages, sourceHighlight } from './cm';
+import { codeSpellcheckOff, fencedCodeStyle, languages, sourceHighlight } from './cm';
 import { cmProblemIds, cmProblems, type CMProblemsField } from './problem-decorations';
 import { cmChangeMarks, cmChangeMarksEffect } from './change-marks';
 
@@ -23,6 +23,10 @@ export interface SourceHooks {
   onUpdate(): void;
   openFind(replace: boolean): void;
   onFocusChange(focused: boolean): void;
+  /** Alt-F10: focus the selection toolbar (its app actions, FR-AI-32); `false` when there is none. */
+  focusToolbar(): boolean;
+  /** Esc: hide the selection toolbar; `false` when it does not show. */
+  escapeToolbar(): boolean;
 }
 
 /** CodeMirror default keys minus Mod-/ (the global "Markdown source" toggle) and Mod-Enter. */
@@ -68,6 +72,9 @@ export class Source {
   /** Inside `#dispatch`: other dispatches (problem effects) wait until the view took its transactions. */
   #busy = false;
   #queued: StateEffect<unknown>[] = [];
+  /** Inside `view.update` (see {@link Source.#holdSelectionChange}). */
+  #updating = false;
+  readonly #win: Window | null;
 
   constructor(
     private readonly ctx: EditorContext,
@@ -91,7 +98,8 @@ export class Source {
       { key: 'F8', run: () => ctx.problemKey('next') },
       { key: 'Shift-F8', run: () => ctx.problemKey('previous') },
       { key: 'Mod-.', run: () => ctx.problemKey('open'), preventDefault: true },
-      { key: 'Escape', run: () => ctx.problemKey('close') },
+      { key: 'Escape', run: () => ctx.problemKey('close') || hooks.escapeToolbar() },
+      { key: 'Alt-F10', run: () => hooks.focusToolbar(), preventDefault: true },
     ];
     const extensions: Extension[] = [
       lineNumbers(),
@@ -102,6 +110,7 @@ export class Source {
       keymap.of([...keys, ...sourceDefaultKeymap]),
       markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true, extensions: [fencedCodeStyle] }),
       syntaxHighlighting(sourceHighlight),
+      codeSpellcheckOff,
       search({ top: true }),
       problems.extension,
       theme,
@@ -127,6 +136,26 @@ export class Source {
       state: EditorState.create({ doc: canonical.text, selection: EditorSelection.single(canonical.selection.anchor, canonical.selection.head), extensions }),
       dispatchTransactions: (trs) => this.#dispatch(trs),
     });
+    this.#win = parent.ownerDocument.defaultView;
+    this.#win?.addEventListener('selectionchange', this.#holdSelectionChange, true);
+  }
+
+  /**
+   * A `selectionchange` fired while the view draws its selection is not delivered. Browsers fire it as a task, after
+   * the update; happy-dom (tests) fires it synchronously between collapsing and extending a range selection, and
+   * CodeMirror would read that half-drawn selection and call `update` inside its own update (which throws).
+   */
+  readonly #holdSelectionChange = (e: Event): void => {
+    if (this.#updating) e.stopImmediatePropagation();
+  };
+
+  #update(view: EditorView, tr: Transaction): void {
+    this.#updating = true;
+    try {
+      view.update([tr]);
+    } finally {
+      this.#updating = false;
+    }
   }
 
   #dispatch(trs: readonly Transaction[]): void {
@@ -148,7 +177,7 @@ export class Source {
   #apply(view: EditorView, trs: readonly Transaction[]): void {
     for (const tr of trs) {
       if (tr.annotation(MIRROR)) {
-        view.update([tr]);
+        this.#update(view, tr);
         continue;
       }
       if (tr.docChanged) {
@@ -166,7 +195,7 @@ export class Source {
         const m = tr.selection.main;
         this.ctx.doc.setSelection(m.anchor, m.head);
       }
-      view.update([tr]);
+      this.#update(view, tr);
     }
   }
 
@@ -341,6 +370,7 @@ export class Source {
   }
 
   destroy(): void {
+    this.#win?.removeEventListener('selectionchange', this.#holdSelectionChange, true);
     this.view.destroy();
   }
 }

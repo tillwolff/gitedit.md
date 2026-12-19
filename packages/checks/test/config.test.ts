@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addRuleOverride,
   addToWordList,
+  blocksCommit,
   CHECKS_CONFIG_STARTER,
   compareWords,
   DEFAULT_CHECKS_CONFIG,
@@ -14,6 +15,8 @@ import {
   parseWordList,
   PROJECT_DICTIONARY_STARTER,
   removeFromWordList,
+  ruleMatchesKey,
+  setCommitBlock,
   wordListSize,
 } from '../src/index';
 
@@ -58,6 +61,7 @@ describe('parseChecksConfig', () => {
       spelling: { ignoreAllCaps: true, ignoreIdentifiers: true, frontMatterKeys: ['title', 'description', 'summary'] },
       frontMatter: { required: ['title'] },
       externalLinks: { ignoreDomains: ['localhost', 'example.com'], cacheHours: 24, timeoutSeconds: 10 },
+      commit: { block: [] },
     });
     expect(Object.isFrozen(config.rules)).toBe(true);
   });
@@ -320,6 +324,62 @@ describe('addRuleOverride (Ignore rule on this page)', () => {
 
   it('escapeGlob escapes every glob character', () => {
     expect(escapeGlob('a*b?c[d]{e}(f)!g+h@i\\j.md')).toBe('a\\*b\\?c\\[d\\]\\{e\\}\\(f\\)\\!g\\+h\\@i\\\\j.md');
+  });
+});
+
+describe('commit.block (the summary before a commit; F32, D-55)', () => {
+  it('reads rule ids, prefixes and categories, a single text too, and reports what it cannot use', () => {
+    expect(parseChecksConfig('{ "commit": { "block": ["safety", "link/broken-internal", "spelling", "safety"] } }').config.commit).toEqual({
+      block: ['safety', 'link/broken-internal', 'spelling'],
+    });
+    expect(parseChecksConfig('{ "commit": { "block": "safety/secret" } }').config.commit).toEqual({ block: ['safety/secret'] });
+    const bad = parseChecksConfig('{\n  "commit": { "block": ["safety", "secrets", 3], "warn": true }\n}');
+    expect(bad.config.commit).toEqual({ block: ['safety'] });
+    expect(bad.diagnostics).toEqual([
+      { severity: 'info', pointer: '/commit/warn', message: 'Unknown key “warn”; it is ignored.', line: 2 },
+      { severity: 'warning', code: 'CONFIG_INVALID', pointer: '/commit/block/1', message: 'Unknown rule “secrets”; it is ignored.', line: 2 },
+      {
+        severity: 'warning',
+        code: 'CONFIG_INVALID',
+        pointer: '/commit/block/2',
+        message: 'Expected a rule, such as "safety"; this entry is ignored.',
+        line: 2,
+      },
+    ]);
+    expect(parseChecksConfig('{ "commit": true }').config.commit).toEqual({ block: [] });
+    expect(parseChecksConfig('{ "commit": { "block": 1 } }').diagnostics.map((d) => d.pointer)).toEqual(['/commit/block']);
+  });
+
+  it('matches problems by rule id, id prefix or category', () => {
+    expect(ruleMatchesKey('safety/secret', 'safety')).toBe(true);
+    expect(ruleMatchesKey('safety/secret', 'safety/secret')).toBe(true);
+    expect(ruleMatchesKey('safety/conflict-marker', 'safety/secret')).toBe(false);
+    expect(ruleMatchesKey('a11y/image-alt', 'accessibility')).toBe(true);
+    expect(ruleMatchesKey('terms/glossary', 'spelling')).toBe(true);
+    expect(ruleMatchesKey('terms/glossary', 'terms')).toBe(true);
+    expect(ruleMatchesKey('link/orphan-page', 'leftovers')).toBe(false);
+    const config = parseChecksConfig('{ "commit": { "block": ["safety"] } }').config;
+    expect(blocksCommit(config, 'safety/secret')).toBe(true);
+    expect(blocksCommit(config, 'safety/conflict-marker')).toBe(true);
+    expect(blocksCommit(config, 'link/broken-internal')).toBe(false);
+    expect(blocksCommit(DEFAULT_CHECKS_CONFIG, 'safety/secret')).toBe(false);
+  });
+
+  it('setCommitBlock writes the list in place and keeps the rest of the file', () => {
+    expect(setCommitBlock(null, ['safety'])).toBe('{\n  "version": 1,\n  "commit": {\n    "block": [\n      "safety"\n    ]\n  }\n}\n');
+    expect(setCommitBlock(null, [])).toBeNull();
+    expect(setCommitBlock(CHECKS_CONFIG_STARTER, ['safety'])).toBe('{\n  "version": 1,\n  "commit": {\n    "block": [\n      "safety"\n    ]\n  }\n}\n');
+    expect(setCommitBlock(CHECKS_CONFIG_STARTER, [])).toBe(CHECKS_CONFIG_STARTER);
+    const text = '{\n  // ours\n  "commit": { "block": ["safety"] }, "rules": {}\n}\n';
+    expect(setCommitBlock(text, [])).toBe('{\n  // ours\n  "commit": { "block": [] }, "rules": {}\n}\n');
+    expect(setCommitBlock(text, ['safety'])).toBe(text);
+    expect(setCommitBlock('{ "commit": {} }', ['safety'])).toBe('{ "commit": {\n  "block": [\n    "safety"\n  ]\n} }');
+    expect(setCommitBlock('{ "commit": 1 }', ['safety'])).toBe('{ "commit": {\n  "block": [\n    "safety"\n  ]\n} }');
+    for (const t of [text, CHECKS_CONFIG_STARTER, '{ "commit": {} }', '{ "commit": 1 }'])
+      for (const keys of [['safety'], [], ['safety/secret', 'link']])
+        expect(parseChecksConfig(setCommitBlock(t, keys)).config.commit.block).toEqual(t === CHECKS_CONFIG_STARTER && keys.length === 0 ? [] : keys);
+    expect(() => setCommitBlock(text, ['secrets'])).toThrow(/Unknown rule/);
+    expect(() => setCommitBlock('{ nope', ['safety'])).toThrow(/not valid JSON/);
   });
 });
 

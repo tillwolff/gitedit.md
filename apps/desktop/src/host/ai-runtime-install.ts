@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import manifestJson from './ai-runtimes.json';
-import type { RuntimeInstaller, RuntimeKind } from './ai-runtime-types';
+import type { DownloadedRuntimeKind as RuntimeKind, RuntimeInstaller } from './ai-runtime-types';
 import { entrySegments, pathMatcher, readTar, TarError } from './tar';
 
 /**

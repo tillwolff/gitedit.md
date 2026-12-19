@@ -12,6 +12,7 @@ import {
   formatZoom,
   applyRemoteImages,
   holdRemoteImages,
+  isOwnOriginImageUrl,
   isRemoteImageUrl,
   LOAD_ALL_IMAGES_LABEL,
   placeholderOf,
@@ -156,6 +157,35 @@ describe('commitBlocks (keyed DOM commit, NFR-03)', () => {
     button.click();
     await vi.waitFor(() => expect(copyText).toHaveBeenCalledWith('git push origin v2.14.0'));
     await vi.waitFor(() => expect(button.textContent).toContain('Copied'));
+  });
+
+  it("opens a diagram's link as an external link, never in the app's own tab (F58 security review, part 2)", async () => {
+    const onNavigate = vi.fn();
+    const mermaid: MermaidRenderer = {
+      async render() {
+        // As the renderer host hands it over: sanitized, its link parked.
+        const svg = purifySvg('<svg viewBox="0 0 10 10"><a href="https://example.com/docs"><text>Docs</text></a><rect width="1" height="1"/></svg>');
+        return { svg, width: 10, height: 10, ariaLabel: 'Flowchart' };
+      },
+    };
+    commitBlocks(container, await render(), { sync: true, mermaid, theme: 'light', onNavigate });
+    const figure = container.querySelector<HTMLElement>('figure.ge-mermaid')!;
+    await vi.waitFor(() => expect(figure.classList.contains('ge-mermaid--ready')).toBe(true));
+    const root = figure.querySelector<HTMLElement>('.ge-mermaid__canvas')!.shadowRoot!;
+    const click = () => new MouseEvent('click', { bubbles: true, composed: true, cancelable: true, button: 0 });
+    const onLink = click();
+    root.querySelector('text')!.dispatchEvent(onLink);
+    expect(onLink.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenLastCalledWith('https://example.com/docs', 'external', null, expect.anything());
+    // Elsewhere in the diagram nothing happens.
+    root.querySelector('rect')!.dispatchEvent(click());
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+    // Enter on the focused link opens it too.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true, cancelable: true });
+    root.querySelector('a')!.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+    expect(onNavigate).toHaveBeenLastCalledWith('https://example.com/docs', 'external', null);
   });
 
   it('mounts Mermaid figures with the zoom toolbar and the SVG in a shadow root; follows the theme', async () => {
@@ -339,6 +369,20 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(other.querySelector(`.${REMOTE_IMAGE_CLASS}`)).toBeNull();
   });
 
+  it('never loads an image written on the app’s own origin, with or without a gate (F58 review, W1)', async () => {
+    const res = await renderMd(
+      `![Own](${location.origin}/assets/big.wasm?1) ![Upper](${location.origin.toUpperCase()}/x.png) ![Remote](https://cdn.example/logo.png)`,
+    );
+    for (const remoteImages of [null, gate('load'), gate('click-to-load', ['*'])]) {
+      const target = document.createElement('div');
+      document.body.append(target);
+      commitBlocks(target, res, { sync: true, remoteImages });
+      expect([...target.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([null, null, 'https://cdn.example/logo.png']);
+      expect(target.querySelector(`.${REMOTE_IMAGE_CLASS}`)).toBeNull();
+      target.remove();
+    }
+  });
+
   it('with "Click to load" shows a placeholder per remote image and never sets its URL until pressed', async () => {
     const res = await renderMd();
     const g = gate('click-to-load');
@@ -454,7 +498,8 @@ describe('images from other websites (Q-28, NFR-08)', () => {
         ['A', null, 'https://evil.example/a.png'],
         ['D', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', null],
         ['S', '/same-origin.png', null],
-        ['O', 'http://localhost:3000/abs.png', null],
+        // An absolute URL on the app's own origin is held and never loaded (F58 review, W1).
+        ['O', null, 'http://localhost:3000/abs.png'],
         ['R', null, 'https://evil.example/raw.png'],
         ['L', 'gitedit-asset://r/worktree/l.png', null],
         ['X', 'x.png', null],
@@ -576,6 +621,12 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(isRemoteImageUrl('data:image/png;base64,AAAA', document)).toBe(false);
     expect(isRemoteImageUrl('blob:http://localhost:3000/1', document)).toBe(false);
     expect(isRemoteImageUrl('', document)).toBe(false);
+    // Written on the app's own origin: never loaded; the app's own root-relative and relative images are.
+    expect(isOwnOriginImageUrl('http://localhost:3000/assets/x.wasm?1', document)).toBe(true);
+    expect(isOwnOriginImageUrl('//localhost:3000/a.png', document)).toBe(true);
+    expect(isOwnOriginImageUrl('/repo-asset/r/worktree/a.png', document)).toBe(false);
+    expect(isOwnOriginImageUrl('a.png', document)).toBe(false);
+    expect(isOwnOriginImageUrl('https://cdn.example/a.png', document)).toBe(false);
     expect(remoteImageHost('https://bücher.example/a.png')).toBe('xn--bcher-kva.example');
     expect(remoteImageTexts('cdn.example', '')).toEqual({
       note: 'Image from cdn.example. Press to load',
@@ -671,15 +722,49 @@ describe('anchors and zoom', () => {
       ].join(''),
     );
     expect(out).not.toMatch(/tracker\.example/);
-    // Local references and ordinary styles stay; links (which load nothing) too.
+    // Local references and ordinary styles stay; links (which load nothing) too, parked (see the next test).
     expect(out).toContain('fill:url(#g)');
     expect(out).toContain('stroke:#000');
     expect(out).toContain('marker-end="url(#arrow)"');
     expect(out).toContain('filter="url(#g)"');
     expect(out).toContain('stroke:red');
     expect(out).toContain('href="#g"');
-    expect(out).toContain('href="https://example.com/docs"');
+    expect(out).toContain('data-ge-href="https://example.com/docs"');
     expect(out).not.toContain('stroke:blue');
+  });
+
+  it("keeps a diagram's links from navigating the app's tab by themselves (F58 security review, part 2)", () => {
+    // Regression: `click A "https://example.com/phish"` in a Mermaid block replaced the GitEdit tab with that page on
+    // one click (the click is retargeted out of the shadow root, so the page's link handling never saw it).
+    const out = purifySvg(
+      [
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">',
+        '<a xlink:href="https://example.com/phish" target="_top"><text>one</text></a>',
+        '<a href="mailto:team@example.com"><text>two</text></a>',
+        '<a href="other.md"><text>three</text></a><a href="#/welcome?dialog=remove-repository"><text>four</text></a>',
+        '<a href="http://example.com/plain"><text>five</text></a>',
+        // An address of its own is never trusted, on a link or elsewhere (review of the fix).
+        '<a href="#x" data-ge-href="javascript:alert(1)"><text>six</text></a><g data-ge-href="https://example.com/g"/></svg>',
+      ].join(''),
+    );
+    const doc = new DOMParser().parseFromString(out, 'image/svg+xml');
+    const links = [...doc.querySelectorAll('a')].map((a) => [a.getAttribute('href') ?? a.getAttribute('xlink:href'), a.getAttribute('data-ge-href')]);
+    expect(links).toEqual([
+      [null, 'https://example.com/phish'],
+      [null, 'mailto:team@example.com'],
+      [null, null],
+      // A `#` link would set the app's own hash: the router opens screens and dialogs from it.
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    expect(out).not.toContain('target=');
+    expect(doc.querySelectorAll('[data-ge-href]')).toHaveLength(2);
+    // Keyboard users reach a parked link as a link.
+    expect([...doc.querySelectorAll('a[data-ge-href]')].map((a) => [a.getAttribute('tabindex'), a.getAttribute('role')])).toEqual([
+      ['0', 'link'],
+      ['0', 'link'],
+    ]);
   });
 
   it('purifies Mermaid SVG like GitHub (no script, no handlers, styles kept)', () => {

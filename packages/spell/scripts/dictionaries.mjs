@@ -40,10 +40,15 @@ export function catalogueEntry(lang) {
   return e;
 }
 
-/** Paths of a language's vendored files. */
-export function dictionaryPaths(lang) {
-  const dir = join(vendorDir, lang);
-  return { dir, aff: join(dir, 'index.aff'), dic: join(dir, 'index.dic') };
+/** Paths of a language's vendored files (`license`: its licence text, fetched with `licenses: true`). */
+export function dictionaryPaths(lang, root = vendorDir) {
+  const dir = join(root, lang);
+  return { dir, aff: join(dir, 'index.aff'), dic: join(dir, 'index.dic'), license: join(dir, 'license') };
+}
+
+/** Every language of the catalogue (the web app's build serves them all, D-60). */
+export function allLangs() {
+  return catalogue().map((e) => e.lang);
 }
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -82,8 +87,9 @@ async function download(url, expected, o) {
 
 /**
  * Makes sure `vendor/<lang>/index.{aff,dic}` exist and match the catalogue for every language in `langs` (default:
- * {@link TEST_LANGS}); downloads what is missing or wrong. Resolves with the paths per language; rejects with a message
- * that names the URL, the problem and {@link FETCH_COMMAND}.
+ * {@link TEST_LANGS}), and `vendor/<lang>/license` too with `licenses: true` (pinned as `licenseFile`); downloads what is
+ * missing or wrong. Resolves with the paths per language; rejects with a message that names the URL, the problem and
+ * {@link FETCH_COMMAND}.
  */
 export async function ensureDictionaries(o = {}) {
   const langs = o.langs ?? TEST_LANGS;
@@ -93,10 +99,11 @@ export async function ensureDictionaries(o = {}) {
   const out = [];
   for (const lang of langs) {
     const entry = catalogueEntry(lang);
-    const paths = dictionaryPaths(lang);
+    // `o.vendorDir`: another folder (tests, so they never touch the real one).
+    const paths = dictionaryPaths(lang, o.vendorDir);
     let fetched = false;
-    for (const kind of ['aff', 'dic']) {
-      const file = entry[kind];
+    for (const kind of o.licenses ? ['aff', 'dic', 'license'] : ['aff', 'dic']) {
+      const file = kind === 'license' ? entry.licenseFile : entry[kind];
       const target = paths[kind];
       if (await verifyFile(target, file)) continue;
       log(`downloading ${lang} ${kind} (${entry.package}@${entry.version}, ${(file.bytes / 1024).toFixed(0)} KB) from ${file.url}`);
@@ -119,7 +126,7 @@ export async function ensureDictionaries(o = {}) {
       }
       fetched = true;
     }
-    out.push({ lang, dir: paths.dir, aff: paths.aff, dic: paths.dic, fetched });
+    out.push({ lang, dir: paths.dir, aff: paths.aff, dic: paths.dic, ...(o.licenses ? { license: paths.license } : {}), fetched });
   }
   return out;
 }

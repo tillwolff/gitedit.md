@@ -359,6 +359,9 @@ describe('raw HTML, unknown syntax, extensions', () => {
     expect(htmlBalance('<details><summary>x</summary>')).toBe(1);
     expect(htmlBalance('</details>')).toBe(-1);
     expect(htmlBalance('<br><img src=x><hr/>')).toBe(0);
+    expect(htmlBalance('<div><!-- </div> --><!-- <p>')).toBe(2);
+    // Comments are skipped in one pass, not with a lazy regex (CodeQL js/polynomial-redos): linear time on unclosed ones.
+    expect(htmlBalance(`<div>${'<!--'.repeat(50_000)}`)).toBe(1);
     const { res } = await render('<details>\n<summary>More</summary>\n\n## Inside\n\nText.\n\n</details>\n\nAfter.\n');
     expect(res.blocks.map((b) => b.kind)).toEqual(['html', 'paragraph']);
     expect(res.blocks[0]!.rawHtml).toBe(true);

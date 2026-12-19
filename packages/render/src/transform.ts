@@ -53,6 +53,8 @@ export interface TransformContext {
   readonly diagnostics: RelDiagnostic[];
   /** Relative line of the first Mermaid fence when the unit is a top-level Mermaid block. */
   mermaid?: { source: string; relLine: number };
+  /** Set when part of the unit fell back for a reason that may pass (a code grammar that did not load): not cached. */
+  incomplete?: boolean;
 }
 
 const OFFSET_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ul', 'ol', 'blockquote', 'pre', 'table', 'tr', 'hr', 'dl', 'details', 'section']);
@@ -281,13 +283,28 @@ function walk(ctx: TransformContext, parent: Parents, emoji: boolean, pending: P
   }
 }
 
+/**
+ * MathJax's rendering of a formula KaTeX rejected (F26, `MathRenderer.renderFallback`), or `null` when there is no
+ * fallback or MathJax rejects it too (the caller then shows KaTeX's error, which names the problem more precisely).
+ */
+async function mathFallback(ctx: TransformContext, tex: string, display: boolean): Promise<string | null> {
+  if (!ctx.math.renderFallback) return null;
+  try {
+    return await ctx.math.renderFallback(tex, display);
+  } catch {
+    return null;
+  }
+}
+
 async function renderPlaceholder(ctx: TransformContext, ph: Placeholder): Promise<Element> {
   switch (ph.kind) {
     case 'math-inline': {
-      const node = (() => {
+      const node = await (async () => {
         try {
           return el('span', { className: ['ge-math', 'ge-math--inline'] }, [raw(ctx.math.renderInline(ph.value))]);
         } catch (err) {
+          const fallback = await mathFallback(ctx, ph.value, false);
+          if (fallback !== null) return el('span', { className: ['ge-math', 'ge-math--inline'] }, [raw(fallback)]);
           const message = mathErrorMessage(err);
           diag(ctx, { severity: 'error', code: 'math-syntax', message }, ph.node.position);
           return el('code', { className: ['ge-math-error'], title: `Math error: ${message}`, dataMathError: message }, [
@@ -305,6 +322,8 @@ async function renderPlaceholder(ctx: TransformContext, ph: Placeholder): Promis
         try {
           return el('div', { className: ['ge-math', 'ge-math--display'] }, [raw(ctx.math.renderDisplay(ph.value))]);
         } catch (err) {
+          const fallback = await mathFallback(ctx, ph.value, true);
+          if (fallback !== null) return el('div', { className: ['ge-math', 'ge-math--display'] }, [raw(fallback)]);
           const message = mathErrorMessage(err);
           diag(ctx, { severity: 'error', code: 'math-syntax', message }, ph.node.position);
           return el('div', { className: ['ge-math', 'ge-math--error'], dataMathError: message }, [
@@ -354,7 +373,9 @@ async function renderCode(ctx: TransformContext, ph: Placeholder): Promise<Eleme
   try {
     html = ctx.code ? await ctx.code.highlight(ph.value, ph.lang) : plainCodeHtml(ph.value);
   } catch {
+    // Its grammar did not load (offline): plain now, highlighted once it loads, so the block is not cached.
     html = plainCodeHtml(ph.value);
+    ctx.incomplete = true;
   }
   const header = el('div', { className: ['ge-code__header'] }, [
     el('span', { className: ['ge-code__lang'] }, label ? [{ type: 'text', value: label }] : []),

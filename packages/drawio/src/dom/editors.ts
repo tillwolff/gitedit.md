@@ -7,8 +7,8 @@ import { DrawioClient, type DrawioClientState } from './client';
  * kept between opens, so opening a diagram again only loads it (tens of ms).
  *
  * - {@link DrawioEditorPool.acquire} hands out the warm instance, with its frame moved into the editor's container.
- *   If there is none, or it booted with the other theme (`dark` is a URL parameter, Q-36), or it crashed, it boots a
- *   new one there instead.
+ *   If there is none, or it shows the other theme (`dark` is a URL parameter, Q-36), or it crashed, it boots a
+ *   new one there instead. An open editor follows a theme change at once ({@link DrawioEditorPool.setDark}).
  * - {@link DrawioEditorPool.release} parks the frame in an offscreen host (`visibility:hidden`, `inert`,
  *   `aria-hidden`, laid out at about the overlay's size so draw.io never measures 0×0). The diagram stays loaded
  *   until the next open's `load`, which also clears draw.io's undo history and closes its dialogs. Nothing is sent
@@ -39,13 +39,18 @@ export interface DrawioEditorPoolOptions<C extends DrawioEditorPoolClient = Draw
 export interface DrawioEditorPoolClient {
   readonly iframe: HTMLIFrameElement;
   readonly state: DrawioClientState;
+  /** Switches light and dark at once ({@link DrawioClient.setDark}); without it a theme change waits for the next open. */
+  setDark?(dark: boolean): Promise<void>;
   dispose(): void;
 }
 
 interface Kept<C> {
   readonly client: C;
-  readonly dark: boolean;
+  /** The theme the instance shows now (booted with, or switched to by {@link DrawioEditorPool.setDark}). */
+  dark: boolean;
   uses: number;
+  /** The theme switches asked for, one after the other. */
+  switching: Promise<void>;
 }
 
 type MovableParent = ParentNode & { moveBefore?: (node: Node, child: Node | null) => void };
@@ -92,7 +97,7 @@ export class DrawioEditorPool<C extends DrawioEditorPoolClient = DrawioClient> {
     const parking = this.#park();
     if (!parking) return;
     try {
-      this.#warm = { client: this.#create(parking, o.dark), dark: o.dark, uses: 0 };
+      this.#warm = { client: this.#create(parking, o.dark), dark: o.dark, uses: 0, switching: Promise.resolve() };
     } catch {
       this.#warm = null;
     }
@@ -115,7 +120,7 @@ export class DrawioEditorPool<C extends DrawioEditorPoolClient = DrawioClient> {
       }
       w.client.dispose();
     }
-    const kept: Kept<C> = { client: this.#create(container, o.dark), dark: o.dark, uses: 1 };
+    const kept: Kept<C> = { client: this.#create(container, o.dark), dark: o.dark, uses: 1, switching: Promise.resolve() };
     this.#leased.set(kept.client, kept);
     return kept.client;
   }
@@ -139,6 +144,27 @@ export class DrawioEditorPool<C extends DrawioEditorPoolClient = DrawioClient> {
       return;
     }
     this.#warm = kept;
+  }
+
+  /**
+   * Switches an open editor's instance between light and dark at once (Q-36, F24): the app's theme changed while the
+   * editor is open. The pool remembers the theme it shows, so a later open with that theme takes it as it is. Rejects
+   * (`UNSUPPORTED`, `TIMEOUT`, …) when the instance cannot switch: it keeps its theme, and the next open with the other
+   * theme boots a new instance as before.
+   */
+  setDark(client: C, dark: boolean): Promise<void> {
+    const kept = this.#leased.get(client);
+    const run = async () => {
+      if (kept && kept.dark === dark) return;
+      if (!client.setDark) throw new GitEditError('UNSUPPORTED', 'The diagram editor cannot switch between light and dark.');
+      await client.setDark(dark);
+      if (kept) kept.dark = dark;
+    };
+    if (!kept) return run();
+    // One switch at a time, in order: quick changes back and forth end with the last theme asked for.
+    const next = kept.switching.then(run, run);
+    kept.switching = next.catch(() => {});
+    return next;
   }
 
   /** Disposes the kept instance if no editor was ever opened through the pool (the preload was turned off). */

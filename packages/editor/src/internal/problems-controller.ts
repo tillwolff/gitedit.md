@@ -15,7 +15,8 @@ import type { Wysiwyg } from './wysiwyg';
  *
  * Mapping happens eagerly on every canonical change ({@link ProblemsImpl.onChange}, so a corrective projection adopted
  * in the middle of a WYSIWYG dispatch is decorated at the right offsets); removals are reported and the WYSIWYG
- * decorations cleaned up once the dispatch is done ({@link ProblemsImpl.flush}).
+ * decorations cleaned up once the dispatch is done ({@link ProblemsImpl.flush}). Problems a change brings back (an
+ * undo restored the text they were removed from, B8) are decorated by rebuilding both views at that point.
  */
 
 type Rect = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
@@ -65,6 +66,8 @@ export class ProblemsImpl implements ProblemsController {
   /** The canonical selection when the active problem was revealed or its card opened. */
   #snap: { readonly anchor: number; readonly head: number } | null = null;
   #pendingRemoved: string[] = [];
+  /** A change being delivered brought removed problems back (an undo): rebuild the views at the next flush. */
+  #restored = false;
   /** The problem a fix is being applied to (not reported as edited). */
   #fixing: string | null = null;
   #hoverTimer: ReturnType<typeof setTimeout> | null = null;
@@ -109,11 +112,11 @@ export class ProblemsImpl implements ProblemsController {
     return this.#state;
   }
 
-  set(problems: readonly EditorProblem[]): void {
+  set(problems: readonly EditorProblem[], o: { readonly known?: Iterable<string> } = {}): void {
     if (this.#destroyed) return;
     const store = this.#h.store;
     const before = store.version;
-    const diff = store.set(problems, this.#h.doc.text);
+    const diff = store.set(problems, this.#h.doc.text, o.known);
     // Offsets of the text as it is now, even when a change of it has not reached this controller yet.
     this.#basis = this.#h.doc.state.doc;
     if (diff.removed.size || diff.added.length) this.#push(diff, before);
@@ -164,6 +167,8 @@ export class ProblemsImpl implements ProblemsController {
     const selTo = Math.max(sel.anchor, sel.head);
     // A caret or selection at the problem goes to the end of the fixed text; elsewhere it just follows the edit.
     const atProblem = selTo >= p.from && selFrom <= p.to;
+    // An undo of the fix brings the problem back (B8): kept with the text before the fix.
+    const kept = { problem: store.snapshot(id)!, before: doc.text };
     this.#fixing = id;
     try {
       doc.apply(edits, { userEvent: 'input.fix', ...(atProblem ? { selection: { anchor: mapOffset(edits, p.to, 1) } } : {}) });
@@ -175,7 +180,7 @@ export class ProblemsImpl implements ProblemsController {
     // A fix that did not touch the problem's own range still resolves it.
     if (store.has(id)) {
       const before = store.version;
-      store.remove(id);
+      store.remove(id, kept);
       this.#push({ removed: new Set([id]), added: [] }, before);
       this.#afterRemoval();
     }
@@ -195,8 +200,10 @@ export class ProblemsImpl implements ProblemsController {
   onChange(edits: readonly TextEdit[]): void {
     const post = this.#h.doc.state.doc;
     if (this.#basis !== post) {
-      const removed = this.#h.store.map(edits);
-      if (removed.length) this.#pendingRemoved.push(...removed);
+      const r = this.#h.store.map(edits, this.#h.doc.text);
+      if (r.removed.length) this.#pendingRemoved.push(...r.removed);
+      // Problems an undo brought back (B8): both views are rebuilt once they took the change.
+      if (r.restored.length) this.#restored = true;
     }
     this.#basis = post;
   }
@@ -207,7 +214,9 @@ export class ProblemsImpl implements ProblemsController {
     this.#seen = this.#h.doc.state.doc;
     const removed = this.#pendingRemoved;
     this.#pendingRemoved = [];
-    if (this.#viewsDirty) this.#resync();
+    const restored = this.#restored;
+    this.#restored = false;
+    if (this.#viewsDirty || restored) this.#resync();
     else if (removed.length) {
       const wys = this.#pm();
       const s = wys ? problemsKey.getState(wys.view.state) : undefined;
@@ -216,7 +225,10 @@ export class ProblemsImpl implements ProblemsController {
           problemsMeta(wys.view.state.tr, s.version < 0 ? { rebuild: true, active: this.#active } : { patch: { remove: new Set(removed), add: [] } }),
         );
     }
-    if (removed.length === 0) return;
+    if (removed.length === 0) {
+      if (restored) this.#publishState();
+      return;
+    }
     this.#afterRemoval();
     const ids = removed.filter((id) => id !== this.#fixing);
     if (ids.length) this.#h.emit({ type: 'problems-changed', ids });

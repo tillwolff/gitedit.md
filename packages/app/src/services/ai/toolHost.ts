@@ -27,6 +27,7 @@ import {
   applyCellOperations,
   checkModelXml,
   diagramModelPages,
+  diagramImagePageId,
   diagramVersion,
   diffModelCells,
   findDiagramPage,
@@ -46,7 +47,7 @@ import {
   type DiagramPageRef,
   type ModelCellIndex,
 } from '@gitedit/drawio';
-import { parseChecksConfig, type Problem } from '@gitedit/checks';
+import { checksFileTooLarge, parseChecksConfig, type Problem } from '@gitedit/checks';
 import { createSlugger, parseTree } from '@gitedit/markdown';
 import type { AiDiagramEditorHandle, AiDiagramPage, AppServices, AppliedEditView, EditPlanView, RepoPath, RevisionSpec, TreeSnapshot } from '../types';
 import type { AiEnvironment } from './env';
@@ -611,7 +612,8 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
         if (text !== null) agentFiles.push({ path: f.path, text });
       }
       const checksJson = await readText(env, '.gitedit/checks.json').catch(() => null);
-      const terminology = checksJson !== null ? parseChecksConfig(checksJson).config.terminology : [];
+      // A file of more than a megabyte is not used by the checks (R3-9), and is not parsed here either.
+      const terminology = checksJson !== null && !checksFileTooLarge(checksJson) ? parseChecksConfig(checksJson).config.terminology : [];
       const schema = await readText(env, '.gitedit/frontmatter.schema.json').catch(() => null);
       return {
         agentFiles,
@@ -815,12 +817,16 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
       const xml = await preparedPage(inputPageFor(input, page), before, null, input);
       const counts = before.diff(xml);
       const next = replaceDiagramPage(file.xml, page.id, xml);
-      const rendered = await env.drawio.render(next, file.format, imagePageOf(svc(), pages.length));
+      // The page chosen for this file's image (F22) when it has one, else the export page.
+      const chosen = diagramImagePageId(file.xml);
+      const chosenIndex = chosen === null ? -1 : pages.findIndex((p) => p.id === chosen);
+      const imagePage = chosenIndex >= 0 ? chosenIndex : imagePageOf(svc(), pages.length);
+      const rendered = await env.drawio.render(next, file.format, imagePage);
       const saved = await svc().diagrams.save({
         path,
         xml: rendered.xml,
         ...(rendered.image !== undefined ? { image: rendered.image } : {}),
-        imagePage: imagePageOf(svc(), pages.length),
+        imagePage,
         expectOid: file.oid,
       });
       // The version of the file as written (saving normalizes it), so the next edit can pass it; when the file changed

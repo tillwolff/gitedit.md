@@ -2,8 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HostCore, HostCoreOptions } from '../src/host/host-api';
-import { HOST_THREADPOOL_SIZE, TEST_FS_DELAY_ENV, hostEnv, isHostWritesMessage, testFsDelayMs } from '../src/host/host-env';
-import { APP_VERSION_ENV, TEST_LINK_ORIGINS_ENV, USER_DATA_ENV } from '../src/shared/constants';
+import { HOST_THREADPOOL_SIZE, TEST_FS_DELAY_ENV, bundledGitDir, hostEnv, isHostWritesMessage, testFsDelayMs } from '../src/host/host-env';
+import { APP_VERSION_ENV, BUNDLED_GIT_ENV, TEST_LINK_ORIGINS_ENV, USER_DATA_ENV } from '../src/shared/constants';
 import { connect, connectMain, enc, git, isolateGit, makeCore, tempDir, waitFor, type Client, type MainClient } from './helpers';
 
 /**
@@ -13,7 +13,7 @@ import { connect, connectMain, enc, git, isolateGit, makeCore, tempDir, waitFor,
  */
 
 describe('the host environment (hostEnv)', () => {
-  const base = { userDataDir: '/ud', appVersion: '1.2.3' };
+  const base = { userDataDir: '/ud', appVersion: '1.2.3', bundledGitDir: '/app/resources/git' };
 
   it('passes the slow-disk hook to an unpackaged build only; a packaged build ignores it', () => {
     const env = { PATH: '/bin', [TEST_FS_DELAY_ENV]: '400', [TEST_LINK_ORIGINS_ENV]: 'http://127.0.0.1:4100' };
@@ -27,6 +27,23 @@ describe('the host environment (hostEnv)', () => {
     expect(packaged).toMatchObject({ PATH: '/bin', [USER_DATA_ENV]: '/ud', [APP_VERSION_ENV]: '1.2.3' });
     // The environment main got is left as it was.
     expect(env[TEST_FS_DELAY_ENV]).toBe('400');
+  });
+
+  it('tells the host where the git that ships with the app is; only a development build keeps a folder the environment names', () => {
+    expect(hostEnv({ env: {}, packaged: true, ...base })[BUNDLED_GIT_ENV]).toBe('/app/resources/git');
+    expect(hostEnv({ env: { [BUNDLED_GIT_ENV]: '/elsewhere' }, packaged: true, ...base })[BUNDLED_GIT_ENV]).toBe('/app/resources/git');
+    expect(hostEnv({ env: { [BUNDLED_GIT_ENV]: '/elsewhere' }, packaged: false, ...base })[BUNDLED_GIT_ENV]).toBe('/elsewhere');
+    expect(hostEnv({ env: {}, packaged: false, ...base })[BUNDLED_GIT_ENV]).toBe('/app/resources/git');
+  });
+
+  it('finds the bundled git in resources/git when installed, else in the build’s dist/git/<os>-<arch>', () => {
+    const win = { resourcesPath: 'C:\\Apps\\GitEdit.md\\resources', distDir: 'C:\\src\\apps\\desktop\\dist', platform: 'win32', arch: 'arm64' };
+    expect(bundledGitDir({ ...win, packaged: true })).toBe('C:\\Apps\\GitEdit.md\\resources\\git');
+    expect(bundledGitDir({ ...win, packaged: false })).toBe('C:\\src\\apps\\desktop\\dist\\git\\win-arm64');
+    const mac = { resourcesPath: '/Applications/GitEdit.md.app/Contents/Resources', distDir: '/src/apps/desktop/dist', platform: 'darwin', arch: 'x64' };
+    expect(bundledGitDir({ ...mac, packaged: true })).toBe('/Applications/GitEdit.md.app/Contents/Resources/git');
+    expect(bundledGitDir({ ...mac, packaged: false })).toBe('/src/apps/desktop/dist/git/mac-x64');
+    expect(bundledGitDir({ ...mac, platform: 'linux', packaged: false })).toBe('/src/apps/desktop/dist/git/linux-x64');
   });
 
   it('gives the host a larger thread pool unless the environment sets one', () => {

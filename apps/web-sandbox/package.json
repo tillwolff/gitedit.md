@@ -1,0 +1,20 @@
+{
+  "name": "@gitedit/web-sandbox",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GitEdit.md web app's sandbox origin: the Mermaid sandbox, the Word and PowerPoint viewer and draw.io, framed by the web app (static, served from a Docker image).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@gitedit/drawio": "workspace:*",
+    "@gitedit/platform-electron": "workspace:*",
+    "@gitedit/preview": "workspace:*",
+    "@gitedit/render": "workspace:*",
+    "vite": "8.3.7"
+  }
+}

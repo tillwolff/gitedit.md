@@ -10,9 +10,9 @@ const PRELOAD_DELAY_MS = 1500;
  * Boots the draw.io editor in the background (IMPLEMENTATION 3.9 "Start-up", D-30), so the first "Edit diagram" does
  * not wait 2–3 s for it. Mounted once next to the overlays; renders nothing.
  *
- * - Only where the editor's frame runs in a process of its own (`diagrams.editorIsolated`: the desktop), with the user
- *   setting `diagramEditorPreload` on, a bundled editor, an open repository whose tree has loaded (titles included)
- *   and has diagram files, and then only once the main thread is idle. A frame on the app's own origin (dev:web) boots
+ * - Only in the desktop app, where the editor's frame runs in a process of its own (`diagrams.editorIsolated`), with the user
+ *   setting `diagramEditorPreload` on, a bundled editor, an open repository that is not read-only and whose tree has
+ *   loaded (titles included) and has diagram files, and then only once the main thread is idle. A frame on the app's own origin (dev:web) boots
  *   on the page's main thread and held typing for 1.2–1.8 s: there the editor warms up on the first hover or focus of
  *   an "Edit diagram" action instead ({@link useWarmDiagramEditor}).
  * - Turning the setting off drops a preloaded instance that was never used. An editor that was opened (or warmed up)
@@ -22,11 +22,15 @@ const PRELOAD_DELAY_MS = 1500;
  */
 export function DiagramEditorPreload() {
   const services = useServices();
-  const isolated = services.diagrams.editorIsolated;
+  // The web app loads draw.io on first use only (F58's first-load budget): a diagram in a page or an "Edit diagram"
+  // action warms it up when the pointer reaches it (T26, {@link warmDiagramEditorOnIntent}), never on idle.
+  const isolated = services.diagrams.editorIsolated && !services.app.web;
   const enabled = useObservable(services.settings.value).diagramEditorPreload;
   const dark = useObservable(services.app.theme) === 'dark';
   const tree = useObservable(services.workspace.tree);
-  const settled = tree !== null && tree.titlesComplete && treeHasDiagrams(tree);
+  // A read-only repository (the web app's read-only clones and local folders) edits no diagram: nothing to warm up.
+  const readOnly = Boolean(useObservable(services.repositories.current)?.readOnlyReason);
+  const settled = tree !== null && tree.titlesComplete && treeHasDiagrams(tree) && !readOnly;
 
   useEffect(() => {
     const pool = diagramEditorPool(services);

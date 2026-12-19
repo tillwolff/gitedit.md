@@ -10,7 +10,8 @@ import { createEditor, type EditorEvent, type EditorHost, type EditorMode, type 
 /**
  * Editor dev harness (Playwright: e2e/editor.spec.ts, e2e/problems.spec.ts). `?page=big` loads a generated
  * ~1,000-line page (NFR-03 benchmark), `?mode=source` starts in Source mode, `?problems=demo` shows Checks problems
- * (the Problems board's examples on the deploy page, 500 problems on the big page). `window.gitEditHarness` exposes
+ * (the Problems board's examples on the deploy page, 500 problems on the big page), `?agent=1` (the app's Agent button on
+ * the selection toolbar). `window.gitEditHarness` exposes
  * the controller, the document, the demo problems and the problem events.
  */
 
@@ -291,7 +292,7 @@ window.addEventListener('keydown', (e) => {
 let problems: EditorProblem[] = demo ? (big ? bigProblems(canonical) : demoProblems(canonical)) : [];
 const problemEvents: EditorEvent[] = [];
 editor.events.subscribe((e) => {
-  if (e.type !== 'problem-action' && e.type !== 'problem-fix' && e.type !== 'problems-changed') return;
+  if (e.type !== 'problem-action' && e.type !== 'problem-fix' && e.type !== 'problems-changed' && e.type !== 'selection-action') return;
   problemEvents.push(e);
   if (e.type === 'problem-action' && e.action.startsWith('ignore')) {
     problems = problems.filter((p) => p.id !== e.id);
@@ -308,10 +309,14 @@ declare global {
       text(): string;
       /** The demo problems (`?problems=demo`), in the offsets of the opened text. */
       problems(): EditorProblem[];
-      /** `problem-action`, `problem-fix` and `problems-changed` events, in order. */
+      /** `problem-action`, `problem-fix`, `problems-changed` and `selection-action` events, in order. */
       events: EditorEvent[];
     };
   }
 }
+// `?agent=1`: the app's "Agent" button at the end of the selection toolbar (FR-AI-32), in WYSIWYG and Source.
+if (params.get('agent') === '1')
+  editor.setSelectionActions([{ id: 'agent', label: 'Agent', hint: 'Press to let the agent rewrite the selection', icon: 'chat', popup: true }]);
+
 window.gitEditHarness = { editor, doc, text: () => doc.text, problems: () => problems, events: problemEvents };
 editor.focus();

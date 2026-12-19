@@ -119,6 +119,29 @@ describe('spell performance (real dictionaries)', () => {
     expect(s.max).toBeLessThan(20 * slack);
   });
 
+  it('suggests for misspelled compounds of 20 and more letters (B11)', () => {
+    const long = [
+      'Lebensversicherungsgesellschfat',
+      'Fußballweltmeisterschft',
+      'Bundesverfasungsgericht',
+      'Kundendienstmitarbieter',
+      'Krankenversicherungskate',
+      'Datenschutzgrundverordung',
+    ];
+    for (const w of long) de.suggest(w, QUICK_SUGGEST_OPTIONS); // warm up
+    const times: number[] = [];
+    for (const w of long) {
+      const t = performance.now();
+      de.suggest(w, QUICK_SUGGEST_OPTIONS);
+      times.push(performance.now() - t);
+    }
+    const s = stats(times);
+    console.log(
+      `[bench] de-DE quick suggestions, ${long.length} misspelled compounds of 23-31 letters: median ${s.median.toFixed(1)} ms, max ${s.max.toFixed(1)} ms (target < 50 ms)`,
+    );
+    expect(s.max).toBeLessThan(50 * slack);
+  }, 60_000);
+
   it('suggests: quick (no n-gram) and full, on the realistic misspellings of the quality corpus', () => {
     const corpus = JSON.parse(readFileSync(new URL('./fixtures/suggestions.json', import.meta.url), 'utf8')) as Record<string, [string, string, string][]>;
     const lines: string[] = [];

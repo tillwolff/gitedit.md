@@ -247,6 +247,34 @@ describe('real dictionaries: planted misspellings are reported exactly', () => {
     expect(words(text, run(text, engine({ projectWords }))).map(([w]) => w)).toEqual(['repository']);
   });
 
+  it('checks a paragraph in another installed language with that language too (F33)', () => {
+    const text = [
+      '---\nlang: de\n---\n',
+      '# Einleitung\n',
+      'Diese Seite beschreibt die Instalation.\n',
+      'The following section is in English because the upstream project wrote it that way, with one mistkae.\n',
+      '## Pull Request\n',
+      'Danach mergen wir den Branch.\n',
+    ].join('\n');
+    const ps = only(run(text, engine()), 'spelling/misspelled');
+    // German paragraphs keep German only (English loanwords are reported as before); the English paragraph and the
+    // English heading are checked with English as well, so only the real typo is left.
+    expect(ps.map((p) => p.data?.word)).toEqual(['Instalation', 'mistkae', 'mergen', 'Branch']);
+    const typo = ps.find((p) => p.data?.word === 'mistkae')!;
+    expect(typo).toMatchObject({ message: 'Possible misspelling: “mistkae” (German, English)', data: { lang: 'de-DE,en-US' } });
+    expect(typo.fixes[0]?.label).toBe('mistake');
+    expect(ps.find((p) => p.data?.word === 'Instalation')).toMatchObject({ data: { lang: 'de-DE' } });
+    // Without another language (or with one that is not installed) every paragraph is checked with the page's
+    // languages, and nothing is reported missing.
+    const germanOnly = engine({ defaultLanguages: ['de-DE'] });
+    expect(only(run(text, germanOnly), 'spelling/misspelled').length).toBeGreaterThan(10);
+    const notInstalled = engine({ defaultLanguages: ['fr-FR'] });
+    const fr = run(text, notInstalled);
+    expect(only(fr, 'spelling/dictionary-missing')).toEqual([]);
+    expect(only(fr, 'spelling/misspelled').length).toBeGreaterThan(10);
+    expect(notInstalled.missing).toEqual([]);
+  });
+
   it('autofixes only mixed-case dictionary spellings (github → GitHub), not plain capitalisation', () => {
     const text = 'Push to github and javascript, in the git dir, in grey.\n';
     const ps = only(run(text, engine()), 'spelling/misspelled');

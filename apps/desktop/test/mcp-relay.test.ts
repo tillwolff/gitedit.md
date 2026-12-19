@@ -9,9 +9,14 @@ import { tempDir, waitFor } from './helpers';
 /**
  * The `--mcp` relay end to end (FR-AI-35, FR-AI-37, FR-AI-38): Electron with the built `dist/mcp` bundle, an MCP client
  * on its stdio, and the host's hub in this process. Runs once the desktop app is built (`pnpm e2e` builds it first).
+ *
+ * `GITEDIT_PACKAGED_APP`: the executable of a packaged or installed app to run as the relay instead (T15, T16: the
+ * installer's per-user and all-users installs on Windows x64 and arm64, the packaged macOS and Linux builds; the live
+ * AI checks workflow). Its fuses and app.asar are the shipped ones, so this checks what AI tools really start.
  */
 const appDir = resolve(import.meta.dirname, '..');
-const built = existsSync(join(appDir, 'dist/mcp/index.mjs')) && existsSync(join(appDir, 'dist/main/index.mjs'));
+const packaged = process.env['GITEDIT_PACKAGED_APP']?.trim() || null;
+const built = packaged !== null || (existsSync(join(appDir, 'dist/mcp/index.mjs')) && existsSync(join(appDir, 'dist/main/index.mjs')));
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -67,8 +72,11 @@ describe.skipIf(!built)('MCP relay (built app)', () => {
       approvals: ['relay-test'],
     });
 
-    const electron = createRequire(join(appDir, 'package.json'))('electron') as string;
-    const child = spawn(electron, [appDir, '--mcp', `--user-data-dir=${t.dir}`], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const [command, args] = packaged
+      ? [packaged, ['--mcp', `--user-data-dir=${t.dir}`]]
+      : [createRequire(join(appDir, 'package.json'))('electron') as string, [appDir, '--mcp', `--user-data-dir=${t.dir}`]];
+    expect(existsSync(command), `${command} exists`).toBe(true);
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
     cleanups.push(() => void child.kill());
     const client = mcpClient(child);
     const init = await client.request<{ instructions: string; serverInfo: { version: string } }>('initialize', {

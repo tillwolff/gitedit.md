@@ -48,7 +48,11 @@ export interface AppHostApi extends PingApi {
   inspectFolder(absPath: string): Promise<HostFolderInspection>;
   initRepository(absPath: string, o?: { initialBranch?: string }): Promise<RepoLocation>;
   cloneRepository(taskId: string, url: string, absDest: string, o?: { signal?: AbortSignal }): Promise<RepoLocation>;
-  openRepository(absRoot: string): Promise<{ repoId: RepoId; location: RepoLocation; caps: GitCapabilities; fsCaps: FsCaps }>;
+  /**
+   * `leftOut` (the web host only): files of the checked-out commit the clone left out because each alone was too large
+   * for the browser (D-60). Absent: none.
+   */
+  openRepository(absRoot: string): Promise<{ repoId: RepoId; location: RepoLocation; caps: GitCapabilities; fsCaps: FsCaps; leftOut?: readonly RelPath[] }>;
   closeRepository(repoId: RepoId): Promise<void>;
 
   // --- file system ------------------------------------------------------------------------------------------------
@@ -123,6 +127,22 @@ export interface AppHostApi extends PingApi {
     taskId: string,
     signal?: AbortSignal,
   ): Promise<ExternalLinkResult[]>;
+
+  // --- assets (host contract v12; F15, FR-ASSET-01) -------------------------------------------------------------------
+  /**
+   * "Download into repo": the image at an `http(s)` address (public websites only, at most 25 MB; `mime` and the
+   * file name's extension come from the bytes). `PERMISSION_DENIED`, `INVALID_ARGUMENT`, `NETWORK`, `TIMEOUT`,
+   * `CANCELLED`.
+   */
+  downloadImage(url: string, signal?: AbortSignal): Promise<HostDownloadedImage>;
+}
+
+/** `DownloadedImageWire` of the host contract. */
+export interface HostDownloadedImage {
+  readonly bytes: Bytes;
+  readonly mime: string;
+  readonly fileName: string;
+  readonly url: string;
 }
 
 /** `DictionaryState` of the host contract. */
@@ -182,4 +202,9 @@ export interface AppHostEvents extends Record<string, unknown> {
 export interface AppHostClient {
   readonly remote: AppHostApi;
   on<K extends keyof AppHostEvents & string>(event: K, listener: (payload: AppHostEvents[K]) => void): Unsubscribe;
+  /**
+   * After the connection reached a restarted host (desktop, B3: `@gitedit/rpc`'s `SwitchableRpc`), which has none of the
+   * watches of the one before. Absent where the host is never restarted.
+   */
+  onReconnect?(listener: () => void): Unsubscribe;
 }

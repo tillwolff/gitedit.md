@@ -65,7 +65,7 @@ export interface GitInstallation {
   readonly supported: boolean;
   /** Settings display string, e.g. `"git 2.52.0 (system)"` (same as `GitCapabilities.version`). */
   readonly display?: string;
-  /** The bundled dugite-native fallback (Q-02): `'deferred'` while it is not shipped with the app. */
+  /** Whether the engine has the git that ships with the app (dugite-native, Q-02) to fall back on: `'deferred'` = none (development builds, tests). */
   readonly bundledFallback?: 'available' | 'deferred';
 }
 
@@ -464,4 +464,9 @@ export interface GitIdentity {
   readonly pullStrategy: 'merge' | 'rebase' | 'ff-only' | null;
   /** Hooks present and executable in the effective hooks dir (`core.hooksPath` honoured). */
   readonly hooks: readonly string[];
+  /**
+   * What the repository asks for that this engine does not do, so commits go ahead without it: git hooks it has, and
+   * signing its config turns on (`commit.gpgsign`). Only the web engine in a local folder sets it (D-61); absent: none.
+   */
+  readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
 }

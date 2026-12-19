@@ -4,11 +4,12 @@ import { app, dialog, nativeTheme, shell, type BrowserWindow } from 'electron';
 import { GitEditError } from '@gitedit/platform';
 import { createPingHandler } from '@gitedit/rpc';
 import type { AiKeyProviderWire, GitProgramState, MainApi, RepositoryFolderPurpose, UpdateState } from '@gitedit/platform-electron';
-import { openExternalSafely } from '@gitedit/platform-electron/main';
+import { openExternalSafely, type RemoteImageBackstop } from '@gitedit/platform-electron/main';
 import type { RepositoryFolderGrants } from './folder-grants';
 import type { RecentRepositoryStore } from './recent';
 import { endpointOrigin } from '@gitedit/ai';
 import { openRepositoryFile } from './repo-files';
+import { createWindowDocuments } from './documents';
 import { windowStateOf } from './window-frame';
 import type { AiKeyStore } from './ai-key';
 import type { GitHubAccountStore } from './github-account';
@@ -52,7 +53,13 @@ export interface MainApiDeps {
   readonly mcpCommand: () => { path: string; args: string[] } | null;
   /** The updater (`updater.ts`, D-35), shared by every window. */
   readonly updates: MainUpdates;
+  /** The network-level backstop of "Images from other websites: Click to load" (B7), shared by every window. */
+  readonly remoteImages?: RemoteImageBackstop;
 }
+
+/** {@link MainApi.allowRemoteImages}: at most this many URLs per call, each at most this long. */
+export const MAX_REMOTE_IMAGE_URLS = 1000;
+export const MAX_REMOTE_IMAGE_URL_LENGTH = 8192;
 
 /** What the windows may ask of the updater (MainApi v7). */
 export interface MainUpdates {
@@ -79,7 +86,8 @@ const CONFIRM_TEXT: Record<RepositoryFolderPurpose, { readonly message: string; 
 
 /**
  * The MainApi for one window (owner: desktop). Dialogs, shell, windows, theme, recent repositories, the git program's
- * file dialog, opening the repository's checks files (`repo-files.ts`), updates (D-35). Accounts are deferred.
+ * file dialog, opening the repository's checks files (`repo-files.ts`), updates (D-35), print and export
+ * (`documents.ts`, FR-MD-13). Accounts are deferred.
  */
 export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
   const { windows, dev, recent, folders } = deps;
@@ -98,6 +106,7 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     });
     return r.response === 0;
   };
+  const documents = createWindowDocuments(win);
   const platform = process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux';
   return {
     ...createPingHandler('main'),
@@ -233,6 +242,18 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     async setThemeSource(theme) {
       nativeTheme.themeSource = theme;
     },
+    async setRemoteImageMode(mode) {
+      if (mode !== 'load' && mode !== 'click-to-load') throw new GitEditError('INVALID_ARGUMENT', 'setRemoteImageMode takes "load" or "click-to-load".');
+      deps.remoteImages?.setMode(win.webContents.id, mode);
+    },
+    async allowRemoteImages(urls) {
+      const valid =
+        Array.isArray(urls) &&
+        urls.length <= MAX_REMOTE_IMAGE_URLS &&
+        urls.every((u: unknown) => typeof u === 'string' && u.length <= MAX_REMOTE_IMAGE_URL_LENGTH && /^https?:/i.test(u));
+      if (!valid) throw new GitEditError('INVALID_ARGUMENT', `allowRemoteImages takes at most ${MAX_REMOTE_IMAGE_URLS} http(s) URLs.`);
+      deps.remoteImages?.allow(urls);
+    },
     async newWindow() {
       windows.create();
     },
@@ -264,13 +285,16 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
       const failure = await shell.openPath(file);
       if (failure) throw new GitEditError('UNSUPPORTED', failure);
     },
-    // FR-REPO-03: GitHub with a personal access token; the token stays in main and the host, the renderer gets the state.
+    // FR-REPO-03: GitHub in the browser (device flow, F3) or with a personal access token; the token stays in main and
+    // the host, the renderer gets the state.
     async accountStatus(provider) {
       return provider === 'github' ? deps.github.status() : { provider: String(provider), state: 'signed-out' };
     },
-    async accountSignIn(provider, o) {
+    async accountSignIn(provider, o, signal) {
       if (provider !== 'github') throw new GitEditError('UNSUPPORTED', 'Only GitHub accounts can be signed in to.');
-      if (o?.method !== 'pat') throw new GitEditError('UNSUPPORTED', 'Signing in to GitHub in the browser is not available yet. Use a personal access token.');
+      if (signal !== undefined && !(signal instanceof AbortSignal)) throw new GitEditError('INVALID_ARGUMENT', 'accountSignIn takes an AbortSignal last.');
+      if (o?.method === 'device') return deps.github.signInWithBrowser(signal);
+      if (o?.method !== 'pat') throw new GitEditError('INVALID_ARGUMENT', 'Sign in with the browser or a personal access token.');
       if (typeof o.token !== 'string') throw new GitEditError('INVALID_ARGUMENT', 'Paste a GitHub personal access token.');
       return deps.github.signIn(o.token);
     },
@@ -288,6 +312,10 @@ export function createMainApi(win: BrowserWindow, deps: MainApiDeps): MainApi {
     },
     removeAiKey: async (provider) => deps.aiKey.remove(keyProvider(provider)),
     mcpCommand: async () => deps.mcpCommand(),
+    // Print and export (FR-MD-13): main's Save dialog and the files it writes; the renderer never names a path.
+    chooseExportFile: (o) => documents.chooseExportFile(o),
+    writeExportFile: (id, doc, signal) => documents.writeExportFile(id, doc, signal),
+    printDocument: (doc, signal) => documents.printDocument(doc, signal),
     async accountSignOut(provider) {
       if (provider === 'github') await deps.github.signOut();
     },

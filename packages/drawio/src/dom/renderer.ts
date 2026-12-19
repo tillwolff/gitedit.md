@@ -1,4 +1,5 @@
 import { GitEditError, isAbortError } from '@gitedit/platform';
+import { MAX_CANVAS_SIDE, pngExportDownscaled } from '../png';
 import { drawioEditorUrl, imageExportPage, type DrawioExportPage, type ImageExportPage } from '../protocol';
 import type { ShapeIndexEntry } from '../shapes';
 import { DrawioClient, drawioRequestTimeoutMs } from './client';
@@ -65,6 +66,7 @@ export interface DrawioRendererClient {
   exportSvg(o: {
     readonly border?: number;
     readonly theme?: 'light' | 'dark' | 'auto';
+    readonly transparent?: boolean;
     readonly page?: DrawioExportPage;
     readonly actualSize?: boolean;
   }): Promise<{ svg: string; xml: string }>;
@@ -73,8 +75,9 @@ export interface DrawioRendererClient {
     readonly scale?: number;
     readonly page?: DrawioExportPage;
     readonly background?: string;
+    readonly transparent?: boolean;
     readonly actualSize?: boolean;
-  }): Promise<{ png: Uint8Array; xml: string }>;
+  }): Promise<{ png: Uint8Array; xml: string; scale?: number }>;
   /** The loaded diagram as uncompressed `mxfile` XML (AI writes of plain `.drawio` files). Optional for fakes. */
   getXml?(): Promise<string>;
   /** A layout pass on the loaded diagram (embed action `layout`). Optional for fakes. */
@@ -85,10 +88,16 @@ export interface DrawioRendererClient {
 }
 
 export interface DrawioRenderOptions {
-  /** Export theme (default `light`; exports never follow the UI theme, Q-36). */
-  readonly theme?: 'light' | 'dark';
+  /**
+   * Export theme of an SVG (default `light`; exports never follow the UI theme, Q-36): `auto` draws draw.io's
+   * adaptive `light-dark()` colours, which follow the reader's colour scheme (GitHub's dark mode; FR-DIO-09). PNGs are
+   * always light.
+   */
+  readonly theme?: 'light' | 'dark' | 'auto';
   /** Border around the drawing in px (default 0). */
   readonly border?: number;
+  /** No background, not even the page's own colour (default `false`; FR-DIO-09). */
+  readonly transparent?: boolean;
   /** Stops waiting (`CANCELLED`). A render that already started still completes and is cached. */
   readonly signal?: AbortSignal;
   /**
@@ -111,11 +120,16 @@ export interface DrawioSvgRender {
 export interface DrawioPngRender {
   readonly png: Uint8Array;
   readonly xml: string;
+  /**
+   * draw.io drew the image smaller than asked: it was over the browser's canvas limit (64 megapixels, or 16,384 px per
+   * side) and draw.io lowered the scale without a word (B6). Only `true` is set.
+   */
+  readonly downscaled?: true;
 }
 
 type Job =
-  | { readonly kind: 'svg'; readonly theme: 'light' | 'dark'; readonly border: number; readonly page: number }
-  | { readonly kind: 'png'; readonly border: number; readonly scale: number; readonly page: number };
+  | { readonly kind: 'svg'; readonly theme: 'light' | 'dark' | 'auto'; readonly border: number; readonly transparent: boolean; readonly page: number }
+  | { readonly kind: 'png'; readonly border: number; readonly transparent: boolean; readonly scale: number; readonly page: number };
 
 export class DrawioRenderer {
   readonly #o: DrawioRendererOptions;
@@ -136,12 +150,20 @@ export class DrawioRenderer {
 
   /** SVG of the diagram's first page (`xmlsvg`: the image embeds the XML, so it can be stored as `.drawio.svg`). */
   renderSvg(xml: string, o: DrawioRenderOptions = {}): Promise<DrawioSvgRender> {
-    return this.#render(xml, { kind: 'svg', theme: o.theme ?? 'light', border: o.border ?? 0, page: o.page ?? 0 }, o) as Promise<DrawioSvgRender>;
+    return this.#render(
+      xml,
+      { kind: 'svg', theme: o.theme ?? 'light', border: o.border ?? 0, transparent: o.transparent === true, page: o.page ?? 0 },
+      o,
+    ) as Promise<DrawioSvgRender>;
   }
 
   /** PNG of the diagram's first page (`xmlpng`: the XML travels in a text chunk, so it can be stored as `.drawio.png`). */
   renderPng(xml: string, o: DrawioRenderOptions & { readonly scale?: number } = {}): Promise<DrawioPngRender> {
-    return this.#render(xml, { kind: 'png', border: o.border ?? 0, scale: o.scale ?? 1, page: o.page ?? 0 }, o) as Promise<DrawioPngRender>;
+    return this.#render(
+      xml,
+      { kind: 'png', border: o.border ?? 0, transparent: o.transparent === true, scale: o.scale ?? 1, page: o.page ?? 0 },
+      o,
+    ) as Promise<DrawioPngRender>;
   }
 
   /**
@@ -272,7 +294,7 @@ export class DrawioRenderer {
     const signal = o.signal;
     if (this.#disposed) return Promise.reject(cancelled());
     if (signal?.aborted) return Promise.reject(cancelled());
-    const key = `${job.kind}|${job.kind === 'svg' ? job.theme : job.scale}|${job.border}|${job.page}|${contentKey(xml)}`;
+    const key = `${job.kind}|${job.kind === 'svg' ? job.theme : job.scale}|${job.border}|${job.transparent ? 't' : ''}|${job.page}|${contentKey(xml)}`;
     const hit = this.#cache.get(key);
     if (hit) {
       // Least recently used goes first.
@@ -329,17 +351,24 @@ export class DrawioRenderer {
       this.#loads++;
       const target = exportPageOf(xml, job.page);
       if (job.kind === 'svg') {
-        const r = await client.exportSvg({ theme: job.theme, border: job.border, page: target.page, actualSize: true });
+        const r = await client.exportSvg({
+          theme: job.theme,
+          border: job.border,
+          ...(job.transparent ? { transparent: true } : {}),
+          page: target.page,
+          actualSize: true,
+        });
         return { svg: r.svg, xml: r.xml };
       }
       const r = await client.exportPng({
         border: job.border,
         scale: job.scale,
         page: target.page,
-        ...(target.background ? { background: target.background } : {}),
+        ...(job.transparent ? { transparent: true } : target.background ? { background: target.background } : {}),
         actualSize: true,
       });
-      return { png: r.png, xml: r.xml };
+      const downscaled = pngExportDownscaled(r.png, { asked: job.scale, ...(r.scale !== undefined ? { used: r.scale } : {}), maxSide: maxCanvasSide() });
+      return { png: r.png, xml: r.xml, ...(downscaled ? { downscaled: true as const } : {}) };
     } catch (err) {
       // Never reuse an instance that failed (timed out, crashed, or got an XML it could not load).
       if (this.#client === client) this.#shutdown();
@@ -449,6 +478,12 @@ function exportPageOf(xml: string, index: number): { readonly page: DrawioExport
     target = null;
   }
   return target && target.page !== 'current' ? target : { page: 'first', background: null };
+}
+
+/** The canvas side limit of the browser the render instance runs in (draw.io: 8,192 in Firefox, else 16,384). */
+function maxCanvasSide(): number {
+  const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent;
+  return /firefox\//i.test(ua) ? 8_192 : MAX_CANVAS_SIDE;
 }
 
 function cancelled(): GitEditError {

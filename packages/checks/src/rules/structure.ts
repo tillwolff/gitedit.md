@@ -1,6 +1,5 @@
 import type { Code, Nodes, Table } from 'mdast';
-import { slugify, type HeadingRef, type Range } from '@gitedit/markdown';
-import { parseAllDocuments } from 'yaml';
+import { firstYamlError, parseYamlDocuments, slugify, type HeadingRef, type Range } from '@gitedit/markdown';
 import type { Fix } from '../types';
 import type { Finding, PageContext } from './page';
 import { conflictRegions } from './safety';
@@ -154,8 +153,9 @@ function dataBlockFindings(pc: PageContext, code: Code, r: Range, out: Finding[]
     }
   } else {
     try {
-      for (const doc of parseAllDocuments(value, { prettyErrors: false })) {
-        const err = doc.errors[0];
+      // Never turned into values, so aliases cost nothing here and any number of them is valid YAML.
+      for (const doc of parseYamlDocuments(value, { prettyErrors: false }, { maxAliases: Infinity })) {
+        const err = firstYamlError(doc);
         if (err) {
           bad = true;
           line = value.slice(0, err.pos[0]).split('\n').length;

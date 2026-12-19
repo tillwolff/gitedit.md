@@ -9,6 +9,7 @@ import { parseLocation } from '../router';
 import { normalizeRenderResult, Rendered } from './Rendered';
 import type { AppServices } from '../services/types';
 import { AssetVersionStore, assetToken, versionedAssetUrl } from '../services/assetVersions';
+import { diagramEditorPool } from '../diagrams/editorPool';
 
 const PATH = 'docs/guides/deploy.md';
 const assetUrl = (p: string) => `gitedit-asset://repo/worktree/${p}`;
@@ -127,6 +128,34 @@ describe('Rendered (commitBlocks through Trusted Types, links FR-MD-07)', () => 
     fireEvent.click(links[1]!);
     await waitFor(() => expect(parseLocation(location.hash).route).toEqual({ screen: 'diagram', path: 'docs/architecture/diagrams/overview.drawio.svg' }));
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it('starts the diagram editor when the pointer reaches a diagram of the working tree where it boots on intent (T26)', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0, drawioBase: '/__drawio/31.5.3/', drawioIsolated: false });
+    const pool = diagramEditorPool(services)!;
+    const warmUp = vi.spyOn(pool, 'warmUp').mockImplementation(() => {});
+    await waitFor(() => expect(services.workspace.tree.get()).toBeTruthy());
+    const markdown = '![Overview](../architecture/overview.drawio.svg) ![Pipeline](deploy.assets/pipeline.png)\n';
+    const view = (rev: string | null) =>
+      render(
+        <ServicesProvider services={services}>
+          <Rendered result={result(markdown)} viewDiagrams rev={rev} />
+        </ServicesProvider>,
+      );
+    const over = (el: Element, pointerType: string) => {
+      const ev = new MouseEvent('pointerover', { bubbles: true });
+      Object.defineProperty(ev, 'pointerType', { value: pointerType });
+      el.dispatchEvent(ev);
+    };
+    const old = view('abc1234');
+    over(old.container.querySelector('img[data-asset-path$=".drawio.svg"]')!, 'mouse');
+    old.unmount();
+    const { container } = view(null);
+    over(container.querySelector('img[data-asset-path$=".png"]')!, 'mouse');
+    over(container.querySelector('img[data-asset-path$=".drawio.svg"]')!, 'touch');
+    expect(warmUp).not.toHaveBeenCalled();
+    over(container.querySelector('img[data-asset-path$=".drawio.svg"]')!, 'mouse');
+    expect(warmUp).toHaveBeenCalledTimes(1);
   });
 
   it('scrolls to a target anchor once per target object', async () => {

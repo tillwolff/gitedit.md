@@ -3,7 +3,7 @@ import { SCHEMES } from './bridge';
 /**
  * Content Security Policy of the renderer (IMPLEMENTATION 3.11). Production (`app://`):
  * - no `unsafe-eval` anywhere (Ajv precompiled, Shiki JS regex engine),
- * - `'wasm-unsafe-eval'` for future sqlite-wasm / jSquash,
+ * - `'wasm-unsafe-eval'` for the grammar checker (Harper, in the checks worker; D-56) and future sqlite-wasm / jSquash,
  * - `style-src 'unsafe-inline'` is a documented concession (KaTeX/Shiki style attributes, Mermaid `<style>`),
  * - images: app, data/blob, repository assets, and `https:` (Q-28: remote images load by default),
  * - video and audio: repository assets only (the File screen's players, D-40); never other websites,

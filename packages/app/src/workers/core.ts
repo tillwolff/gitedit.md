@@ -7,6 +7,7 @@ export { createMarkdownWorkerApi, type MarkdownWorkerOptions } from './markdownC
 export {
   bundledDictionaryLoader,
   createChecksWorkerApi,
+  loadHarperGrammar,
   MAX_CHECKED_PAGE_CHARS,
   pageFilter,
   type ChecksWorkerOptions,

@@ -238,7 +238,9 @@ describe('order keys with gaps, such as weights 10, 20, 30 (FR-TREE-04, FR-TREE-
       }),
       { numRuns: 60 },
     );
-  });
+    // 60 workspaces planned, applied and refreshed: about a second alone, but over Vitest's 5 s default on a busy
+    // Windows machine running the whole suite.
+  }, 60_000);
 
   it('numbers the pages again only when no key fits between the neighbours', async () => {
     const h = await harness({ ...files, 'docs/guides/beta.md': '---\nweight: 11\n---\n# Beta\n' });

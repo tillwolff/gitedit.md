@@ -35,8 +35,8 @@ describe('providers', () => {
   });
 
   it('names every provider and tells key providers from account providers', () => {
-    expect(PROVIDER_KINDS).toEqual(['anthropic', 'copilot', 'codex', 'openai']);
-    expect(PROVIDER_KINDS.map(providerLabel)).toEqual(['Anthropic', 'GitHub Copilot', 'Codex', 'OpenAI-compatible']);
+    expect(PROVIDER_KINDS).toEqual(['anthropic', 'claude', 'copilot', 'codex', 'openai']);
+    expect(PROVIDER_KINDS.map(providerLabel)).toEqual(['Anthropic', 'Claude plan', 'GitHub Copilot', 'Codex', 'OpenAI-compatible']);
     expect(PROVIDER_KINDS.filter(isKeyProvider)).toEqual(['anthropic', 'openai']);
     expect(isProviderKind('copilot')).toBe(true);
     expect(isProviderKind('gemini')).toBe(false);

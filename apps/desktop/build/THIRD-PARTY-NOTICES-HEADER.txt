@@ -10,6 +10,8 @@ Files in this folder that are not repeated below:
   dictionary-en.txt       the built-in English (US) spelling dictionary (dictionary-en 4.0.0, made from SCOWL;
                           MIT AND BSD-style terms)
   THIRD-PARTY-MCP.txt     what the MCP server SDK bundles inside its own files
+  git.txt                 git's licence, the GNU General Public License, version 2 (see "git" below)
+  git-lfs.txt             the licence of Git LFS inside it (MIT)
   <package>.txt           the licences of the AI and file viewer libraries, one file each
 
 draw.io
@@ -43,3 +45,52 @@ libavoid (LGPL-2.1)
   GITEDIT_LIBAVOID to that script's path and run `pnpm build:installer` (on Linux and macOS:
   `GITEDIT_LIBAVOID=/path/to/libavoid.js pnpm build:installer`). The build puts your script in place of JGraph's in
   both files above. CONTRIBUTING.md lists what the build needs.
+
+git (GPL-2.0)
+  GitEdit.md ships git 2.56.1 in the folder `git` next to this one (resources/git), used only when the computer has no
+  git 2.39 or newer installed. It is dugite-native v2.56.1 by GitHub (https://github.com/desktop/dugite-native), shipped
+  unmodified. git is licensed under the GNU General Public License, version 2 (git.txt in this folder). On Windows it is
+  Git for Windows' minimal build, with Git LFS (MIT), Git Credential Manager (MIT) and the tools git runs (MSYS2
+  runtime, sh, OpenSSH, curl, OpenSSL and more, each under its own licence); git/etc/package-versions.txt lists every
+  package and version; git-lfs.txt in this folder, git/LICENSE.txt, git/ucrt64/share/licenses,
+  git/usr/share/licenses and git/ucrt64/doc/git-credential-manager hold their licence texts (git/clangarm64 instead of
+  git/ucrt64 on Arm).
+
+  Where to get the source code:
+    git                               https://github.com/git/git, tag v2.56.1
+    Git for Windows (Windows build)   https://github.com/git-for-windows/git, tag v2.56.1.windows.1, and the package
+                                      sources in https://github.com/git-for-windows/MINGW-packages and
+                                      https://github.com/git-for-windows/MSYS2-packages
+    dugite-native (how it is built)   https://github.com/desktop/dugite-native/releases/tag/v2.56.1
+    Git LFS                           https://github.com/git-lfs/git-lfs
+    Git Credential Manager            https://github.com/git-ecosystem/git-credential-manager
+
+Snowball stemmers (BSD-3-Clause)
+  Search groups word forms (`deploys`, `deployed` → `deploy`) with GitEdit.md's own TypeScript version of the Snowball
+  English ("Porter2") and German stemming algorithms (https://snowballstem.org, packages/search/src/stem.ts), written
+  from the algorithm definitions in https://github.com/snowballstem/snowball (algorithms/english.sbl, german.sbl);
+  its tests use word samples from https://github.com/snowballstem/snowball-data. Both are under this licence:
+
+  Copyright (c) 2001, Dr Martin Porter
+  Copyright (c) 2004,2005, Richard Boulton
+  Copyright (c) 2013, Yoshiki Shibukawa
+  Copyright (c) 2006-2025, Olly Betts
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+  following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this list of conditions and the
+       following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+       following disclaimer in the documentation and/or other materials provided with the distribution.
+    3. Neither the name of the Snowball project nor the names of its contributors may be used to endorse or promote
+       products derived from this software without specific prior written permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+  INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+  DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+  SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+  SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+  WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

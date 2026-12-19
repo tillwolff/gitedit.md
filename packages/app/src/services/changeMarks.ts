@@ -1,7 +1,7 @@
 import { ValueStore } from '@gitedit/platform';
 import { mapOffset, normalizeEdits, type TextEdit } from '@gitedit/text';
 import { diffTextEdits } from '@gitedit/workspace';
-import type { ChangeMarkView, ChangeMarksSummary, Observable } from './types';
+import type { ChangeMarkView, ChangeMarksEntry, ChangeMarksSummary, Observable } from './types';
 
 /**
  * Change marks (FR-AI-27, D-36): the ranges of a file that an AI edit (`ai`: the chat or an MCP client) or another
@@ -212,32 +212,45 @@ export class ChangeMarks {
       if (path === undefined || this.#files.get(path) !== file) return;
       const entry = summaryOf(file);
       const old = prev.get(path);
-      if (entry ? old?.ai === entry.ai && old.external === entry.external : !old) return;
+      if (entry ? old !== undefined && sameEntry(old, entry) : !old) return;
       const next = new Map(prev);
       if (entry) next.set(path, entry);
       else next.delete(path);
       this.#summary.set(next);
       return;
     }
-    const next = new Map<string, { readonly ai: string | null; readonly external: boolean }>();
+    const next = new Map<string, ChangeMarksEntry>();
     for (const [path, f] of this.#files) {
       const entry = summaryOf(f);
       if (entry) next.set(path, entry);
     }
-    if (prev.size === next.size && [...next].every(([p, v]) => prev.get(p)?.ai === v.ai && prev.get(p)?.external === v.external)) return;
+    if (
+      prev.size === next.size &&
+      [...next].every(([p, v]) => {
+        const old = prev.get(p);
+        return old !== undefined && sameEntry(old, v);
+      })
+    )
+      return;
     this.#summary.set(next);
   }
 }
 
-/** Who made the last AI change still marked in `f`, and whether a change outside GitEdit.md is marked; `null`: none. */
-function summaryOf(f: FileMarks): { readonly ai: string | null; readonly external: boolean } | null {
-  let ai: { by: string; at: string } | null = null;
+/** Who made the last AI change still marked in `f`, every AI with a mark (by their last change), and whether a change outside GitEdit.md is marked; `null`: none. */
+function summaryOf(f: FileMarks): ChangeMarksEntry | null {
+  const last = new Map<string, string>();
   let external = false;
   for (const m of f.value.get()) {
     if (m.kind === 'external') external = true;
-    else if (!ai || m.at >= ai.at) ai = { by: m.by, at: m.at };
+    else if ((last.get(m.by) ?? '') <= m.at) last.set(m.by, m.at);
   }
-  return ai || external ? { ai: ai?.by ?? null, external } : null;
+  if (!last.size && !external) return null;
+  const ais = [...last].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)).map(([by]) => by);
+  return { ai: ais.at(-1) ?? null, ais, external };
+}
+
+function sameEntry(a: ChangeMarksEntry, b: ChangeMarksEntry): boolean {
+  return a.ai === b.ai && a.external === b.external && a.ais.length === b.ais.length && a.ais.every((x, i) => x === b.ais[i]);
 }
 
 /** Joins marks of one kind and author that overlap or touch, sorted by position. */

@@ -2,7 +2,15 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import download from '../nginx/download.js';
 import { DOWNLOAD_IDS } from '../src/platform';
-import { DEFAULT_SITE_CONFIG, describeAvailability, latestDownloads, publishedDownloadIds, renderIndexHtml, resolveSiteConfig } from '../vite.config';
+import {
+  DEFAULT_SITE_CONFIG,
+  describeAvailability,
+  latestDownloads,
+  nginxSecurityHeaders,
+  publishedDownloadIds,
+  renderIndexHtml,
+  resolveSiteConfig,
+} from '../vite.config';
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 /** Every page of the site (the build inputs in vite.config.ts). */
@@ -21,17 +29,19 @@ describe('resolveSiteConfig', () => {
   it('defaults to the nginx download route and no web app', () => {
     expect(resolveSiteConfig({})).toEqual(DEFAULT_SITE_CONFIG);
     expect(DEFAULT_SITE_CONFIG.downloadBaseUrl).toBe('/download/');
-    expect(resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '', VITE_WEB_APP_URL: '' })).toEqual(DEFAULT_SITE_CONFIG);
+    expect(resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '', VITE_WEB_APP_URL: '', VITE_WEB_DEMO_URL: ' ' })).toEqual(DEFAULT_SITE_CONFIG);
   });
 
   it('takes absolute http(s) URLs and root-relative paths', () => {
     const config = resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: 'https://downloads.example.org/gitedit/', VITE_WEB_APP_URL: '/app/' });
     expect(config.downloadBaseUrl).toBe('https://downloads.example.org/gitedit/');
     expect(config.webAppUrl).toBe('/app/');
+    expect(resolveSiteConfig({ VITE_WEB_DEMO_URL: 'https://app.example.org/demo' }).webDemoUrl).toBe('https://app.example.org/demo');
   });
 
   it('rejects other schemes and protocol-relative URLs', () => {
     expect(() => resolveSiteConfig({ VITE_WEB_APP_URL: 'javascript:alert(1)' })).toThrow(/VITE_WEB_APP_URL/);
+    expect(() => resolveSiteConfig({ VITE_WEB_DEMO_URL: 'data:text/html,x' })).toThrow(/VITE_WEB_DEMO_URL/);
     expect(() => resolveSiteConfig({ VITE_DOWNLOAD_BASE_URL: '//evil.example/' })).toThrow(/VITE_DOWNLOAD_BASE_URL/);
   });
 
@@ -165,6 +175,33 @@ describe('renderIndexHtml', () => {
     expect(html).not.toContain('web-app:');
   });
 
+  it('offers the demo in the hero and the download section when it is configured (F48)', () => {
+    const demo = 'https://app.example.org/demo';
+    const hero = (config: Parameters<typeof renderIndexHtml>[1]) => renderIndexHtml(indexHtml, config).match(/<div class="actions">[\s\S]*?<\/div>/)?.[0] ?? '';
+    for (const webAppUrl of ['', 'https://app.example.org/']) {
+      const config = { ...DEFAULT_SITE_CONFIG, webAppUrl, webDemoUrl: demo };
+      const html = renderIndexHtml(indexHtml, config);
+      expect(hero(config)).toContain(`<a class="button button--secondary" href="${demo}">Try GitEdit.md in your browser</a>`);
+      expect(hero(config)).not.toMatch(/web version/i);
+      expect(html).toContain(`<a href="${demo}">Try the demo in your browser</a>`);
+      expect(html).not.toMatch(/web-(demo|app):/);
+    }
+    // Without the web app, the rest of the page still says it is coming.
+    expect(renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webDemoUrl: demo })).toContain('Coming soon: the same app in your browser');
+    // The download section still links the web app next to the demo.
+    expect(renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl: 'https://app.example.org/', webDemoUrl: demo })).toContain(
+      '<a href="https://app.example.org/">Open the web version</a>',
+    );
+  });
+
+  it('leaves the demo out when it is not configured', () => {
+    for (const webAppUrl of ['', 'https://app.example.org/']) {
+      const html = renderIndexHtml(indexHtml, { ...DEFAULT_SITE_CONFIG, webAppUrl });
+      expect(html).not.toMatch(/%GITEDIT_WEB_DEMO_URL%|Try GitEdit\.md in your browser|Try the demo in your browser/);
+      expect(html).not.toMatch(/web-(demo|app):/);
+    }
+  });
+
   it('says which systems the app is available for in the hero', () => {
     const pill = (config: Parameters<typeof renderIndexHtml>[1]) => renderIndexHtml(indexHtml, config).match(/<p class="pill">[\s\S]*?<\/p>/)?.[0] ?? '';
     expect(pill(DEFAULT_SITE_CONFIG)).toContain('Windows, macOS and Linux');
@@ -214,16 +251,18 @@ describe('renderIndexHtml', () => {
     expect(pageHtml('../code-signing-policy.html')).toContain('<a href="/code-signing-policy" aria-current="page">Code signing policy</a>');
   });
 
-  // The code signing policy: until a certificate is issued, it only says that the installers are not signed yet and names no
-  // signing service; the home page's download section links it.
-  it('has a code signing policy that says the installers are not signed yet', () => {
+  // The code signing policy (D-52): it names Certum, the publisher Windows shows and the roles; the home page's download
+  // section links it.
+  it('has a code signing policy that names the certificate, the publisher and the roles', () => {
     const policy = pageHtml('../code-signing-policy.html').replace(/\s+/g, ' ');
-    expect(policy).toContain('are not signed yet');
-    expect(policy).not.toMatch(/SignPath|Certum/);
+    expect(policy).toContain('<a href="https://www.certum.eu">Certum</a>');
+    expect(policy).toContain('"Open Source Developer Till Jonathan Wolff"');
+    expect(policy).toContain('Approvers:');
+    expect(policy).not.toMatch(/SignPath|not signed yet/);
     expect(policy).toContain('<a href="/privacy">privacy policy</a>');
     const downloadSection = /<section id="download"[\s\S]*?<\/section>/.exec(indexHtml)?.[0].replace(/\s+/g, ' ') ?? '';
-    expect(downloadSection).toContain('not signed yet');
-    expect(downloadSection).not.toMatch(/SignPath|Certum/);
+    expect(downloadSection).toContain('signed with an open source code signing certificate from Certum');
+    expect(downloadSection).not.toMatch(/SignPath|not signed yet/);
     expect(downloadSection).toContain('<a href="/code-signing-policy">code signing policy</a>');
   });
 
@@ -279,6 +318,9 @@ describe('renderIndexHtml', () => {
   it('describes a website without cookies, analytics or third-party resources, as the CSP enforces', () => {
     const privacy = pageHtml('../privacy.html');
     expect(privacy).toContain('sets no cookies');
+    // The only usage numbers (T29): daily totals from Cloudflare's request statistics, nothing per visitor.
+    expect(privacy).toContain('daily totals of page views, visits and downloads, taken from Cloudflare’s request statistics');
+    expect(privacy).toContain('<h3>Statistics</h3>');
     for (const file of PAGES) {
       // Only the page's own stylesheet and module: nothing that the privacy policy would have to name.
       // The canonical link names the page's own address and loads nothing.
@@ -453,5 +495,29 @@ describe('search engines and link previews', () => {
     const png = publicFile('og-image.png');
     expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
     expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+  });
+});
+
+describe('nginxSecurityHeaders', () => {
+  const headers = new Map(nginxSecurityHeaders(readFileSync(new URL('../nginx.conf', import.meta.url), 'utf8')));
+
+  it('reads the security headers nginx.conf sends, which vite preview sends too (the smoke test, T20)', () => {
+    expect([...headers.keys()]).toEqual(
+      expect.arrayContaining(['Content-Security-Policy', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Cross-Origin-Opener-Policy']),
+    );
+    // Cache-Control's value is an nginx variable: left out.
+    expect(headers.has('Cache-Control')).toBe(false);
+  });
+
+  it('lets the page load its bundled fonts and nothing from other servers (T19)', () => {
+    const csp = headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("font-src 'self'");
+    expect(csp).toContain("require-trusted-types-for 'script'");
+  });
+
+  it('ignores headers inside location blocks', () => {
+    const conf = 'server {\n  add_header A "1" always;\n  add_header B $b always;\n  location / {\n    add_header C "3" always;\n  }\n}\n';
+    expect(nginxSecurityHeaders(conf)).toEqual([['A', '1']]);
   });
 });

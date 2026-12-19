@@ -2539,7 +2539,7 @@ function pruneActivity(list: readonly AiActivityEntry[], now: Date): AiActivityE
 export function modelInfoOf(models: readonly ModelInfo[] | null, id: string, kind: ProviderKind): ModelInfo {
   const listed = models?.find((m) => m.id === id);
   if (listed) return listed;
-  if (kind === 'anthropic' || (kind === 'openai' && id.startsWith('claude-'))) {
+  if (kind === 'anthropic' || ((kind === 'openai' || kind === 'claude') && id.startsWith('claude-'))) {
     const old = /^claude-(3|haiku-4-5|sonnet-4-5|opus-4-1|opus-4-0)/.test(id);
     return {
       id,
@@ -2550,8 +2550,8 @@ export function modelInfoOf(models: readonly ModelInfo[] | null, id: string, kin
       maxOutput: old ? 64_000 : 128_000,
     };
   }
-  // Copilot and Codex models come from their runtime's list; until it arrives, a context their models all have.
-  if (kind === 'copilot' || kind === 'codex') return { id, name: id, efforts: [], images: null, contextWindow: 128_000, maxOutput: null };
+  // Copilot, Codex and Claude plan models come from their runtime's list; until it arrives, a context their models all have.
+  if (kind === 'copilot' || kind === 'codex' || kind === 'claude') return { id, name: id, efforts: [], images: null, contextWindow: 128_000, maxOutput: null };
   return { id, name: id, efforts: [], images: null, contextWindow: 32_000, maxOutput: null };
 }
 

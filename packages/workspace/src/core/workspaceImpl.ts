@@ -19,7 +19,15 @@ import { planEdit, type AppliedEdit, type EditApplier, type EditRequest, type Pl
 import { createLinkIndex, type LinkIndex } from '../links';
 import { buildTree, diffTrees, type PageMeta, type TreePatch, type TreeSnapshot } from '../tree';
 import { createDraftService } from '../drafts';
-import { createEchoRegistry, createWatchPipeline, decideOpenFileReaction, type OpenFileReaction, type WatchPipeline, type WorkspaceChange } from '../watch';
+import {
+  createEchoRegistry,
+  createWatchPipeline,
+  decideOpenFileReaction,
+  ECHO_DELETED,
+  type OpenFileReaction,
+  type WatchPipeline,
+  type WorkspaceChange,
+} from '../watch';
 import type { EditApplierDeps, OpenedFile, OpenWorkspaceOptions, QuickOpenItem, SaveResult, Workspace, WorkspacePorts } from '../workspace';
 import { agentFileKind, detectAgentFiles } from '../tree/agents';
 import { createFileFilter } from '../tree/build';
@@ -268,6 +276,10 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
         onError(err);
         continue;
       }
+      // What the file holds now also tells the echo registry: an own write it no longer holds is dropped (the disk
+      // moved past it), so its bytes coming back later (a stash put back) are a change, not that write's echo. The
+      // watcher may have named no paths for the change in between (an overflow, a rescan), which matched nothing.
+      if (echoes.has?.(path) !== false) echoes.consume(path, diskOid ?? ECHO_DELETED);
       for (const state of states) {
         const reaction = decideOpenFileReaction(path, state(), diskOid);
         if (reaction) openFileReactions.emit(reaction);
@@ -419,7 +431,16 @@ export async function openWorkspaceImpl(ports: WorkspacePorts, options: OpenWork
         for (const [path, bytes] of read) {
           const text = tryDecode(bytes)?.text;
           if (text === undefined) continue;
-          links.update(path, buildSourceMap(parseMarkdown(text)));
+          try {
+            links.update(path, buildSourceMap(parseMarkdown(text)));
+          } catch (err) {
+            if (isGitEditError(err, 'NOT_IMPLEMENTED')) throw err;
+            // A page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes, R3-15) is
+            // in the index without links and headings, and the pages after it are indexed all the same (R3-14):
+            // one page ended the pass before, and whoever waits for the index waited for the pages after it.
+            links.update(path, buildSourceMap(parseMarkdown('')));
+            onError(err);
+          }
         }
         await new Promise((r) => setTimeout(r, 0));
       }

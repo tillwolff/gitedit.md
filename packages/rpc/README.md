@@ -9,6 +9,7 @@ Typed RPC between the renderer, workers, the Electron main process and the host 
 | --- | --- |
 | `src/endpoints.ts` | `RpcEndpoint` adapters: `fromMessagePort` (DOM), `fromWorker`, `fromNodePort` (worker_threads), `fromElectronPort` (`MessagePortMain`), `fromElectronParentPort` (utilityProcess), `createLoopbackPair` (tests) |
 | `src/rpc.ts` | `createRpc<Remote, Local>(endpoint, local, { name, timeout, validate })` returning `{ remote, notify, emit, on, closed, onClose, close }`; `transfer(value, transferables)` |
+| `src/switchable.ts` | `createSwitchableRpc({ name, waitMs })`: one connection over the rpcs attached one after another (B3: the desktop host restarted after a crash). Calls go to the open rpc or wait for the next `attach` (30 s, an AbortSignal, or `fail`); listeners stay across rpcs; `onDisconnect`, `onReconnect`; calls running when an rpc closed are not sent again |
 | `src/index.ts` | `PingApi`, `PingResult`, `createPingHandler` (the smoke-test API every process exposes) |
 
 Behaviour:
@@ -37,6 +38,7 @@ IMPLEMENTATION 2.5. IMPLEMENTATION 2.3 "Processes and threads".
 
 - [x] Endpoints, typed calls, errors, cancellation, transfer, events, validation
 - [x] Tests (`test/rpc.test.ts`)
+- [x] Switchable connections for a restarted host (B3, `test/switchable.test.ts`)
 - [ ] Optional: async-iterable streaming helper if paged host APIs prove too chatty
 
 ## Tests

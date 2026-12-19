@@ -63,6 +63,14 @@ async function openRepo(files: Record<string, string | Uint8Array> = FILES) {
   return { h, r };
 }
 
+describe('Mermaid without a sandbox (the web app without its sandbox origin, D-60)', () => {
+  it('shows a note at once instead of waiting for a frame that never loads', async () => {
+    current = await createHarness(FILES, { deps: { mermaidUrl: null } });
+    const result = await current.services.pages.renderMermaid({ source: 'graph TD; A-->B', theme: 'light', startLine: 3, cacheKey: 'k' });
+    expect(result.error).toEqual({ message: expect.stringMatching(/no diagram sandbox/), line: 3 });
+  });
+});
+
 describe('repositories (FR-REPO-01..07)', () => {
   it('opens a configured repository: tree, current repository, recent list, window', async () => {
     const { h, r } = await openRepo();
@@ -75,6 +83,8 @@ describe('repositories (FR-REPO-01..07)', () => {
       docsRoot: 'docs',
       docsRootLabel: 'docs/',
       docsRootSource: 'shared',
+      readOnlyReason: null,
+      leftOut: [],
     });
     expect(r.landing.path).toBe('docs/README.md');
     const tree = h.services.workspace.tree.get()!;
@@ -376,7 +386,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     const marks = s.changeMarks!.get();
     expect(marks).toEqual([expect.objectContaining({ kind: 'external', by: 'outside GitEdit.md' })]);
     expect(`${API}\nAdded elsewhere.\n`.slice(marks[0]!.from, marks[0]!.to)).toContain('Added elsewhere.');
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, external: true });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: null, ais: [], external: true });
     expect(s.state.get().conflict).toBeNull();
     // Retyping the marked text takes the mark away.
     const from = marks[0]!.from;
@@ -555,7 +565,7 @@ describe('pages (FR-MD-*, FR-EDIT-*)', () => {
     ]);
     await s.close();
     expect(h.host.fs.readText('docs/reference/api.md')).toBe(`${API}Added by the agent.\n`);
-    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', external: false });
+    expect(h.services.pages.changeMarks.get().get('docs/reference/api.md')).toEqual({ ai: 'Agent', ais: ['Agent'], external: false });
     // The file changes while no editor has it open: the marks follow the text.
     await h.host.writeExternal('docs/reference/api.md', `Intro.\n\n${API}Added by the agent.\n`);
     await h.workspace.remote.idle();
@@ -882,6 +892,37 @@ describe('full-text search (FR-SRCH-01)', () => {
     ac.abort();
     await expect(h.services.search.fullText('deploy', { signal: ac.signal })).rejects.toMatchObject({ code: 'CANCELLED' });
   });
+
+  it('finds word forms in the user’s languages and keeps the index until the repository leaves the list (F36)', async () => {
+    const GERMAN = '# Notizen\n\nDas Haus am See.\n';
+    const { h } = await openRepo({ ...FILES, 'docs/notizen.md': GERMAN });
+    await h.workspace.remote.idle();
+    // English stems for every page by default; German ones once German is one of the user's languages.
+    expect((await search(h, 'deploying')).paths).toContain('docs/guides/deploy.md');
+    expect((await search(h, 'Häusern')).total).toBe(0);
+    await h.services.settings.update({ spellcheck: { enabled: true, languages: ['en-US', 'de-DE'] } });
+    expect((await search(h, 'Häusern')).paths).toEqual(['docs/notizen.md']);
+    await eventually(() => expect(h.host.appData.values.has(`repo/${REPO_ID}/search-index`)).toBe(true));
+    const id = h.services.repositories.recent.get()[0]!.id;
+    await h.services.repositories.close();
+    await h.services.repositories.removeRecent(id);
+    expect(h.host.appData.values.has(`repo/${REPO_ID}/search-index`)).toBe(false);
+  });
+});
+
+describe('"Download into repo" (F15, FR-ASSET-01)', () => {
+  it('fetches the image in the host and stores it as an asset of the page, undoably', async () => {
+    const { h } = await openRepo();
+    const page = 'docs/guides/deploy.md';
+    const r = await h.services.pages.downloadImage(page, 'https://cdn.example/brand/logo.svg?v=2', { alt: 'Logo' });
+    expect(h.host.calls).toContain('download-image https://cdn.example/brand/logo.svg?v=2');
+    expect(r.path).toMatch(/^docs\/guides\/.*logo\.png$/);
+    expect(r.link).toMatch(/logo\.png$/);
+    expect(r.link.startsWith('docs/')).toBe(false);
+    expect(h.host.fs.readText(r.path)).not.toBeNull();
+    // A failure in the host stores nothing.
+    await expect(h.services.pages.downloadImage(page, 'https://cdn.example/missing.png')).rejects.toMatchObject({ code: 'NETWORK' });
+  });
 });
 
 describe('shell services', () => {
@@ -894,16 +935,30 @@ describe('shell services', () => {
     expect(h.window.calls).toContain('theme dark');
   });
 
+  it('tells main the setting "Images from other websites" and what the user loaded (B7)', async () => {
+    const h = await harness();
+    await eventually(async () => expect(h.window.calls).toContain('remote-images load'));
+    await h.services.settings.update({ remoteImages: 'click-to-load' });
+    expect(h.window.calls.filter((c) => c.startsWith('remote-images'))).toEqual(['remote-images load', 'remote-images click-to-load']);
+    await h.services.system.allowRemoteImages?.(['https://cdn.example/a.png']);
+    expect(h.window.calls).toContain('allow-images https://cdn.example/a.png');
+    await h.services.settings.reset();
+    expect(h.window.calls.filter((c) => c.startsWith('remote-images')).at(-1)).toBe('remote-images load');
+  });
+
   it('about, accounts, system', async () => {
     const h = await harness();
     expect(await h.services.app.about!()).toEqual({
       versions: [{ name: 'Electron', version: '44.5.1' }],
       git: { version: 'git 2.52.0 (system)', path: '/usr/bin/git', source: 'found', supported: true },
     });
-    await expect(h.services.accounts.signIn().result).rejects.toMatchObject({ code: 'UNSUPPORTED' });
+    // F3: in the browser (main's device flow), with where to choose the repositories the GitHub App may reach.
+    const browser = { status: 'signed-in', login: 'maria-keller', method: 'browser', accessUrl: 'https://github.com/apps/gitedit-md/installations/new' };
+    expect(await h.services.accounts.signIn().result).toEqual(browser);
+    expect(h.services.accounts.github.get()).toEqual(browser);
     await expect(h.services.accounts.signInWithToken('bad')).rejects.toMatchObject({ code: 'AUTH_FAILED' });
-    expect(await h.services.accounts.signInWithToken('ghp_valid')).toEqual({ status: 'signed-in', login: 'maria-keller' });
-    expect(h.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller' });
+    expect(await h.services.accounts.signInWithToken('ghp_valid')).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
+    expect(h.services.accounts.github.get()).toEqual({ status: 'signed-in', login: 'maria-keller', method: 'token' });
     await expect(h.services.system.openExternal('javascript:alert(1)')).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     await h.services.system.openExternal('https://example.com');
     await h.services.system.copyText('hello');

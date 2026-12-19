@@ -9,6 +9,7 @@ import type { AiModelOption } from '../services/types';
  */
 export const PROVIDER_MARKS: Readonly<Record<ProviderKind, IconName>> = {
   anthropic: 'brand-anthropic',
+  claude: 'brand-anthropic',
   copilot: 'brand-copilot',
   codex: 'terminal',
   openai: 'plug',

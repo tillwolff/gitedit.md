@@ -1,6 +1,6 @@
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { wasSignedIn } from './ai-runtime-install';
-import type { RuntimeAccount, RuntimeInstaller, RuntimeKind } from './ai-runtime-types';
+import type { DownloadedRuntimeKind, RuntimeAccount, RuntimeInstaller } from './ai-runtime-types';
 
 /**
  * What the GitHub Copilot and Codex adapters share (D-42): the automatic runtime update after a GitEdit.md update,
@@ -40,7 +40,7 @@ export interface RuntimeUpdater {
 }
 
 export function createRuntimeUpdater(o: {
-  readonly kind: RuntimeKind;
+  readonly kind: DownloadedRuntimeKind;
   /** "GitHub Copilot", "Codex". */
   readonly name: string;
   readonly installer: RuntimeInstaller;

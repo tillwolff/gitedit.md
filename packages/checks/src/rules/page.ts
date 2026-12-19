@@ -65,7 +65,8 @@ export class PageContext {
   severity(rule: RuleId): Severity | 'off' {
     let s = this.#severities.get(rule);
     if (s === undefined) {
-      s = effectiveSeverity(this.config, rule, this.page, this.frontMatter ?? undefined);
+      // Rules left out of `CheckContext.rules` (the checks while typing, F31) count as off.
+      s = this.ctx.rules && !this.ctx.rules.has(rule) ? 'off' : effectiveSeverity(this.config, rule, this.page, this.frontMatter ?? undefined);
       this.#severities.set(rule, s);
     }
     return s;

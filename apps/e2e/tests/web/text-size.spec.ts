@@ -87,16 +87,26 @@ const card = (page: Page) => page.getByRole('dialog', { name: 'Problem' });
  */
 async function expectCardUnder(page: Page, selector: string, text?: string): Promise<void> {
   await expect(card(page)).toBeVisible();
-  const box = await page.evaluate(
-    ([sel, t]) => {
-      const el = [...document.querySelectorAll(sel)].find((e) => t === undefined || (e.textContent ?? '').includes(t))!;
-      const cardEl = document.querySelector('[role="dialog"][aria-label="Problem"]')!;
-      const c = cardEl.getBoundingClientRect();
-      const a = el.getClientRects()[0]!;
-      return { cardTop: c.top, cardLeft: c.left, cardFont: getComputedStyle(cardEl).fontSize, top: a.top, bottom: a.bottom, left: a.left };
-    },
-    [selector, text] as const,
-  );
+  const measure = () =>
+    page.evaluate(
+      ([sel, t]) => {
+        const el = [...document.querySelectorAll(sel)].find((e) => t === undefined || (e.textContent ?? '').includes(t));
+        const cardEl = document.querySelector('[role="dialog"][aria-label="Problem"]');
+        const a = el?.getClientRects()[0];
+        if (!cardEl || !a) return null;
+        const c = cardEl.getBoundingClientRect();
+        return { cardTop: c.top, cardLeft: c.left, cardFont: getComputedStyle(cardEl).fontSize, top: a.top, bottom: a.bottom, left: a.left };
+      },
+      [selector, text] as const,
+    );
+  // The card follows its problem after the scroll that brings it into view: wait until it has settled under it.
+  await expect
+    .poll(async () => {
+      const b = await measure();
+      return b !== null && b.cardTop - b.bottom >= 0 && b.cardTop - b.bottom <= 12;
+    })
+    .toBe(true);
+  const box = (await measure())!;
   expect(box.cardTop - box.bottom).toBeGreaterThanOrEqual(0);
   expect(box.cardTop - box.bottom).toBeLessThanOrEqual(12);
   expect(box.cardLeft).toBeLessThanOrEqual(box.left + 1);

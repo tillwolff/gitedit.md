@@ -78,6 +78,17 @@ const GERMAN_CONFUSIONS: readonly (readonly [string, string])[] = [
   ['ß', 'ss'],
 ];
 
+/**
+ * German compounds whose joint is written once although it is spoken (nearly) twice, misspelled -> correct: the
+ * linking `s` between two `t` (`Geburtag` -> `Geburtstag`, `Hochzeitag`, `Arbeiteilung`) and a part ending in `st`
+ * before one starting with `st` (`Autobahnrastätte` -> `Autobahnraststätte`, `Kunstoff` -> `Kunststoff`). Specific
+ * hints, so they cost like a REP rule of three or more letters.
+ */
+const GERMAN_DROPPED_JOINTS: readonly (readonly [string, string])[] = [
+  ['t', 'tst'],
+  ['st', 'stst'],
+];
+
 const SPACE = 0x20;
 const HYPHEN = 0x2d;
 const APOSTROPHES = new Set([0x27, 0x2019]);
@@ -153,6 +164,7 @@ export function buildRankModel(key: string, staggered: boolean, rep: readonly Re
       confuse(a, b, COST.confusion);
       confuse(b, a, COST.confusion);
     }
+    for (const [a, b] of GERMAN_DROPPED_JOINTS) confuse(a, b, COST.confusionSpecific);
   }
 
   const soundAlike = new Set<number>();

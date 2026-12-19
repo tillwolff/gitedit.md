@@ -131,6 +131,8 @@ export interface DrawioSvgExportOptions extends DrawioExportSize {
   readonly border?: number;
   /** Colour scheme of the image; never follows the UI (Q-36). Default `light`. */
   readonly theme?: 'light' | 'dark' | 'auto';
+  /** No background, not even the page's own colour (FR-DIO-09; repo config `diagrams.transparent`). */
+  readonly transparent?: boolean;
   /** Default `first` (FR-DIO-07). */
   readonly page?: DrawioExportPage;
 }
@@ -161,6 +163,8 @@ export interface DrawioPngExportOptions extends DrawioExportSize {
    * own `mxGraphModel@background` ({@link imageExportPage}). Without it such pages export transparent.
    */
   readonly background?: string;
+  /** No background, not even the page's own colour (FR-DIO-09); `background` is not sent then. */
+  readonly transparent?: boolean;
 }
 
 function pageFields(page: DrawioExportPage): Record<string, unknown> {
@@ -184,6 +188,8 @@ export function drawioSvgExportRequest(o: DrawioSvgExportOptions = {}): Record<s
     theme: o.theme ?? 'light',
     embedImages: true,
     embedFonts: true,
+    // draw.io takes the open page's background unless the message names one; `none` draws none.
+    ...(o.transparent ? { background: 'none' } : {}),
     ...pageFields(o.page ?? 'first'),
     ...(o.actualSize ? { gitEditActualSize: true } : {}),
   };
@@ -197,7 +203,8 @@ export function drawioPngExportRequest(o: DrawioPngExportOptions = {}): Record<s
     border: o.border ?? 0,
     scale: o.scale ?? DRAWIO_PNG_SCALE,
     ...pageFields(o.page ?? (o.pageId ? { id: o.pageId } : 'first')),
-    ...(o.background ? { background: o.background } : {}),
+    // draw.io fills the canvas with `background` even when `transparent` is set, so a transparent image sends none.
+    ...(o.transparent ? { transparent: true } : o.background ? { background: o.background } : {}),
     ...(o.actualSize ? { gitEditActualSize: true } : {}),
   };
 }
@@ -246,7 +253,11 @@ export type DrawioEvent =
       readonly format: string;
       readonly data?: string;
       readonly xml?: string;
-      readonly message?: { readonly gitEditId?: string };
+      /**
+       * The request as draw.io ran it: `scale` is the scale it drew a PNG at, smaller than the one asked for when the
+       * image would have been larger than its canvas limit (`maxCanvasExportArea`, 64 megapixels; B6).
+       */
+      readonly message?: { readonly gitEditId?: string; readonly scale?: number };
       /** Index of the page open in the editor when it exported. */
       readonly currentPage?: number;
     }
@@ -295,17 +306,17 @@ export function parseDrawioMessage(data: unknown): DrawioEvent | null {
       return { event: 'exit', ...(typeof o['modified'] === 'boolean' ? { modified: o['modified'] } : {}) };
     case 'export': {
       if (!str('format') || !optStr('data') || !optStr('xml')) return null;
-      const msg = o['message'];
-      const id =
-        typeof msg === 'object' && msg !== null && typeof (msg as Record<string, unknown>)['gitEditId'] === 'string'
-          ? (msg as Record<string, string>)['gitEditId']
-          : undefined;
+      const msg = typeof o['message'] === 'object' && o['message'] !== null ? (o['message'] as Record<string, unknown>) : {};
+      const id = typeof msg['gitEditId'] === 'string' ? msg['gitEditId'] : undefined;
+      const scale = typeof msg['scale'] === 'number' && Number.isFinite(msg['scale']) && msg['scale'] > 0 ? msg['scale'] : undefined;
       return {
         event: 'export',
         format: o['format'] as string,
         ...(str('data') ? { data: o['data'] as string } : {}),
         ...(str('xml') ? { xml: o['xml'] as string } : {}),
-        ...(id !== undefined ? { message: { gitEditId: id } } : {}),
+        ...(id !== undefined || scale !== undefined
+          ? { message: { ...(id !== undefined ? { gitEditId: id } : {}), ...(scale !== undefined ? { scale } : {}) } }
+          : {}),
         ...pageIndexOf(o['currentPage']),
       };
     }

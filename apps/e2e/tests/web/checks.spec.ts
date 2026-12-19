@@ -295,13 +295,13 @@ test.describe('Problems panel (Problems board)', () => {
     await expect(separator).toHaveAttribute('aria-valuenow', String(Math.floor(1024 * 0.7)));
     await page.keyboard.press('Home');
     await expect(separator).toHaveAttribute('aria-valuenow', '160');
-    await expect.poll(async () => Math.round((await panel(page).boundingBox())!.height)).toBe(160);
+    await expect.poll(async () => Math.round((await panel(page).boundingBox())?.height ?? 0)).toBe(160);
 
     // Another repository screen renders its own shell: the panel comes back open at its height.
     await statusBar(page).getByTestId('open-git-graph').click();
     await expect(page).toHaveURL(/#\/graph/);
     await expect(panel(page)).toBeVisible();
-    await expect.poll(async () => Math.round((await panel(page).boundingBox())!.height)).toBe(160);
+    await expect.poll(async () => Math.round((await panel(page).boundingBox())?.height ?? 0)).toBe(160);
     await panel(page).getByRole('button', { name: 'Close problems panel' }).click();
     await expect(panel(page)).toHaveCount(0);
     await expect(statusBar(page).getByTestId('checks-toggle')).toBeFocused();

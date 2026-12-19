@@ -27,8 +27,11 @@ import type { HostApi, HostEvents } from '../host-api';
  *   by `repo-change` events, paged iterables, and tasks with progress (`task-progress`) and cancellation.
  */
 
-/** Any RPC client whose remote is the HostApi (renderer `HostClient`, a worker's host connection). */
-export type HostConnection = Pick<Rpc<HostApi, HostEvents>, 'remote' | 'on'>;
+/**
+ * Any RPC client whose remote is the HostApi (renderer `HostClient`, a worker's host connection). `onReconnect`: the
+ * connection reached a restarted host (B3, `@gitedit/rpc`'s `SwitchableRpc`), which has none of the old one's watches.
+ */
+export type HostConnection = Pick<Rpc<HostApi, HostEvents>, 'remote' | 'on'> & { onReconnect?(listener: () => void): () => void };
 
 /** Capabilities before the host reported the probed ones (conservative). */
 export const UNKNOWN_FS_CAPS: FsCaps = {
@@ -109,33 +112,64 @@ export function createHostFileSystem(host: HostConnection, repoId: RepoId, caps:
   };
 }
 
-/** PAL `Watcher` for one repository over `watchStart`/`watchStop`; batches arrive through `fs-events`. */
+/**
+ * PAL `Watcher` for one repository over `watchStart`/`watchStop`; batches arrive through `fs-events`. After the
+ * connection reached a restarted host (B3) it watches again and reports an `overflow`, so the workspace rescans what
+ * changed while nothing watched.
+ */
 export function createHostWatcher(host: HostConnection, repoId: RepoId): Watcher {
   return {
     async watch(o, cb): Promise<Disposable> {
       let watchId: string | null = null;
       let disposed = false;
       // Events can overtake the watchStart response: buffer this repository's batches until the id is known.
-      const early: { watchId: string; events: readonly WatchEvent[] }[] = [];
+      let early: { watchId: string; events: readonly WatchEvent[] }[] = [];
       const off = host.on('fs-events', (e) => {
         if (disposed || e.repoId !== repoId) return;
         if (watchId === null) early.push(e);
         else if (e.watchId === watchId) cb([...e.events]);
       });
+      const start = async () => (await host.remote.watchStart(repoId, { ignore: [...o.ignore], gitDir: o.gitDir })).watchId;
+      const takeEarly = (id: string) => {
+        for (const e of early.splice(0)) if (e.watchId === id) cb([...e.events]);
+      };
       try {
-        watchId = (await host.remote.watchStart(repoId, { ignore: [...o.ignore], gitDir: o.gitDir })).watchId;
+        watchId = await start();
       } catch (err) {
         off();
         throw err;
       }
-      for (const e of early.splice(0)) if (e.watchId === watchId) cb([...e.events]);
-      const id = watchId;
+      takeEarly(watchId);
+      let restarts = 0;
+      const offReconnect =
+        host.onReconnect?.(() => {
+          if (disposed) return;
+          const run = ++restarts;
+          watchId = null;
+          early = [];
+          void start().then(
+            (id) => {
+              if (disposed || run !== restarts) {
+                void host.remote.watchStop(id).catch(() => {});
+                return;
+              }
+              watchId = id;
+              takeEarly(id);
+              cb([{ type: 'overflow' }]);
+            },
+            () => {
+              // Not watched (the repository did not open again): a rescan still shows what is on disk now.
+              if (!disposed && run === restarts) cb([{ type: 'overflow' }]);
+            },
+          );
+        }) ?? (() => {});
       return {
         dispose() {
           if (disposed) return;
           disposed = true;
           off();
-          void host.remote.watchStop(id).catch(() => {});
+          offReconnect();
+          if (watchId !== null) void host.remote.watchStop(watchId).catch(() => {});
         },
       };
     },

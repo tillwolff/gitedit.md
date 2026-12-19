@@ -87,6 +87,13 @@ test('pdf.js draws a PDF from the repository under the production CSP', async ()
       { timeout: 30_000 },
     )
     .toBeGreaterThan(200);
+  // F37: pdf.js's text layer (createElement and textContent only, so Trusted Types allow it) and find over it.
+  await expect(win.getByTestId('file-pdf-text').first().getByText('Revenue grew 11%.')).toHaveCount(1, { timeout: 30_000 });
+  await win.getByRole('searchbox', { name: 'Find in PDF' }).fill('revenue');
+  await expect(win.getByTestId('file-pdf-find-count')).toHaveText('1 of 1');
+  await expect
+    .poll(() => win.evaluate(() => (CSS as unknown as { highlights: Map<string, Set<Range>> }).highlights.get('ge-pdf-match-current')?.size ?? 0))
+    .toBe(1);
 });
 
 test('Word and PowerPoint files render in the sandboxed viewer frame', async () => {

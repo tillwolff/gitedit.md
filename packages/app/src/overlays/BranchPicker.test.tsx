@@ -4,7 +4,7 @@ import { ServicesProvider } from '../services/context';
 import { createMockServices, type MockAppServices } from '../services/mock/index';
 import { parseLocation } from '../router';
 import { BranchDialogHost, branchToasts, useBranchDialogStore, useBranchSwitchStore } from '../dialogs/branch';
-import { OverlayHost } from './Overlays';
+import { OverlayHost } from './OverlayHost';
 import { BranchPicker, type BranchPickerProps } from './BranchPicker';
 
 function renderPicker(services: MockAppServices, props: Partial<BranchPickerProps> = {}) {

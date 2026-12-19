@@ -58,8 +58,9 @@ export async function connectMain(): Promise<MainClient> {
   return createRpc<MainApi, Record<string, never>, MainEvents>(fromMessagePort(port), {}, { name: 'renderer->main' });
 }
 
-export async function connectHost(): Promise<HostClient> {
-  const port = await requestPort('host');
+/** `timeoutMs`: how long to wait for the port (default 10 s; a host restarted after a crash may take longer, B3). */
+export async function connectHost(o: { timeoutMs?: number } = {}): Promise<HostClient> {
+  const port = await requestPort('host', o);
   return createRpc<HostApi, Record<string, never>, HostEvents>(fromMessagePort(port), {}, { name: 'renderer->host' });
 }
 

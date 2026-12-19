@@ -54,6 +54,9 @@ export function MoveDialog({ target, onClose }: { readonly target: StructureTarg
   const choices = moveChoices(tree, target).filter((c) => !q || `${c.title} ${c.label}`.toLowerCase().includes(q));
   const choice = choices.find((c) => c.id === picked) ?? null;
   const node = tree.nodes.get(target.nodeId);
+  // The page or folder left the tree while the dialog was open (moved, renamed or deleted, also in another program, or an
+  // undo just taken in): say so rather than leave Move here doing nothing.
+  const gone = node ? null : `“${target.title}” was moved, renamed or deleted in the meantime. Press Cancel and pick it again in the page tree.`;
 
   const submit = async () => {
     if (!choice || choice.current || !node || busy) return;
@@ -109,7 +112,7 @@ export function MoveDialog({ target, onClose }: { readonly target: StructureTarg
             ))}
           </ListBox>
         )}
-        {error ? <p className="ge-structure__error">{error}</p> : null}
+        {(gone ?? error) ? <p className="ge-structure__error">{gone ?? error}</p> : null}
       </DialogBody>
       <DialogFooter
         start={
@@ -123,7 +126,7 @@ export function MoveDialog({ target, onClose }: { readonly target: StructureTarg
         <Button size={36} onPress={onClose}>
           Cancel
         </Button>
-        <Button size={36} variant="primary" isDisabled={!choice || choice.current || busy} onPress={() => void submit()}>
+        <Button size={36} variant="primary" isDisabled={!choice || choice.current || !node || busy} onPress={() => void submit()}>
           Move here
         </Button>
       </DialogFooter>

@@ -144,6 +144,48 @@ describe('DrawioRenderer: the hidden render instance (FR-DIO-06, IMPLEMENTATION 
     ]);
   });
 
+  it('passes the export options of the repo config: transparent, SVG theme and border (FR-DIO-09)', async () => {
+    const seen: unknown[] = [];
+    const client: DrawioRendererClient = {
+      ...fakeClient([]),
+      exportSvg: async (o) => (seen.push(['svg', o]), { svg: '<svg/>', xml: '' }),
+      exportPng: async (o) => (seen.push(['png', o]), { png: new Uint8Array([0x89]), xml: '' }),
+    };
+    const r = new DrawioRenderer({ base: '/x/', idleMs: 0, createClient: () => client });
+    const xml =
+      '<mxfile><diagram id="a" name="One"><mxGraphModel background="#ffffff"><root/></mxGraphModel></diagram><diagram id="b" name="Two"><mxGraphModel background="#ffeeee"><root/></mxGraphModel></diagram></mxfile>';
+    await r.renderSvg(xml, { theme: 'auto', border: 8, transparent: true });
+    await r.renderPng(xml, { page: 1, border: 4, transparent: true });
+    // Another option is another image: not the cached one.
+    await r.renderSvg(xml, { theme: 'auto', border: 8 });
+    expect(seen).toEqual([
+      ['svg', { theme: 'auto', border: 8, transparent: true, page: 'first', actualSize: true }],
+      // A transparent image sends no background, not even the page's own.
+      ['png', { border: 4, scale: 1, page: { id: 'b' }, transparent: true, actualSize: true }],
+      ['svg', { theme: 'auto', border: 8, page: 'first', actualSize: true }],
+    ]);
+  });
+
+  it('says when draw.io drew a PNG smaller than asked (64 megapixel canvas limit, B6)', async () => {
+    const png = (w: number, h: number) => {
+      const b = new Uint8Array(33);
+      b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      new DataView(b.buffer).setUint32(16, w);
+      new DataView(b.buffer).setUint32(20, h);
+      return b;
+    };
+    const answers = [
+      { png: png(800, 600), xml: '', scale: 1 },
+      { png: png(8192, 8192), xml: '', scale: 0.7 },
+      { png: png(16384, 900), xml: '' },
+    ];
+    const client: DrawioRendererClient = { ...fakeClient([]), exportPng: async () => answers.shift()! };
+    const r = new DrawioRenderer({ base: '/x/', idleMs: 0, createClient: () => client });
+    expect((await r.renderPng('<mxfile/>', { cache: false })).downscaled).toBeUndefined();
+    expect((await r.renderPng('<mxfile/>', { cache: false })).downscaled).toBe(true);
+    expect((await r.renderPng('<mxfile/>', { cache: false })).downscaled).toBe(true);
+  });
+
   it('does not keep the image of a write in the cache (each write renders a new diagram once)', async () => {
     const log: string[] = [];
     const r = new DrawioRenderer({ base: '/x/', idleMs: 0, createClient: () => fakeClient(log) });

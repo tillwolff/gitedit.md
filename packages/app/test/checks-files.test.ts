@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { CHECKS_CONFIG_PATH, CHECKS_CONFIG_STARTER, PROJECT_DICTIONARY_PATH, PROJECT_DICTIONARY_STARTER } from '@gitedit/checks';
+import {
+  CHECKS_CONFIG_PATH,
+  CHECKS_CONFIG_STARTER,
+  MAX_CHECKS_FILE_BYTES,
+  PROJECT_DICTIONARY_PATH,
+  PROJECT_DICTIONARY_STARTER,
+  checksFileTooLarge,
+} from '@gitedit/checks';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFileRead } from '../src/services/checksFiles';
+import { blocksSecrets, withSafetyBlock } from '../src/services/commitChecks';
 
 /**
  * The checks files as Settings → Checks shows them (FR-CHECK-15, FR-CHECK-19): what exists, the project dictionary's
@@ -20,7 +28,7 @@ describe('checksFilesView', () => {
 
   it('missing files: not there, no problems, no words', () => {
     expect(checksFilesView(missing, missing)).toEqual({
-      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [] },
+      config: { kind: 'config', path: '.gitedit/checks.json', exists: false, problems: [], commitBlock: [] },
       dictionary: { kind: 'dictionary', path: '.gitedit/dictionary.txt', exists: false, problems: [], words: 0 },
     });
   });
@@ -63,6 +71,7 @@ describe('checksFilesView', () => {
       path: '.gitedit/checks.json',
       exists: true,
       problems: [{ message: 'The file is not readable text, so the checks use the defaults.', line: null }],
+      commitBlock: [],
     });
     expect(v.dictionary).toEqual({
       kind: 'dictionary',
@@ -74,6 +83,74 @@ describe('checksFilesView', () => {
     expect(checksFilesView({ kind: 'unreadable', message: 'Permission denied.' }, missing).config.problems).toEqual([
       { message: 'The file could not be read: Permission denied.', line: null },
     ]);
+  });
+
+  it('a file of more than a megabyte is one problem, and is not read for settings or words (R3-9)', () => {
+    const line = `${'w'.repeat(15)}\n`;
+    const atLimit = line.repeat(MAX_CHECKS_FILE_BYTES / line.length);
+    expect(atLimit.length).toBe(MAX_CHECKS_FILE_BYTES);
+    expect(checksFilesView(missing, text(atLimit)).dictionary).toMatchObject({ problems: [], words: 1 });
+    expect(checksFilesView(missing, text(`${atLimit}x\n`)).dictionary).toEqual({
+      kind: 'dictionary',
+      path: '.gitedit/dictionary.txt',
+      exists: true,
+      problems: [{ message: 'The file is larger than 1 MB, so the checks do not use its words.', line: null }],
+      words: 0,
+    });
+    // Bytes count, not characters: "ä" is two, "€" three, "😀" four.
+    const half = MAX_CHECKS_FILE_BYTES / 2;
+    expect(checksFilesView(missing, text('ä'.repeat(half))).dictionary.problems).toEqual([]);
+    expect(checksFilesView(missing, text(`${'ä'.repeat(half)}a`)).dictionary.problems).toHaveLength(1);
+    expect(checksFileTooLarge(`${'€'.repeat(349_525)}a`)).toBe(false);
+    expect(checksFileTooLarge(`${'€'.repeat(349_525)}ä`)).toBe(true);
+    expect(checksFileTooLarge('😀'.repeat(MAX_CHECKS_FILE_BYTES / 4))).toBe(false);
+    expect(checksFileTooLarge(`${'😀'.repeat(MAX_CHECKS_FILE_BYTES / 4)}a`)).toBe(true);
+
+    const big = `{ "commit": { "block": ["safety"] }, "rules": { "nope": 1 } }\n// ${'x'.repeat(MAX_CHECKS_FILE_BYTES)}\n`;
+    expect(checksFilesView(text(big), missing).config).toEqual({
+      kind: 'config',
+      path: '.gitedit/checks.json',
+      exists: true,
+      problems: [{ message: 'The file is larger than 1 MB, so the checks use the defaults.', line: null }],
+      commitBlock: [],
+    });
+  });
+
+  // P11 of the review of the round 3 fixes: the checks worker counts the file as it is stored. A word list saved with
+  // CRLF or as UTF-16 is larger there than its text is as UTF-8, and Settings showed the words of a file the checks
+  // did not use.
+  it('goes by the size the file has as it is stored, when that is known', () => {
+    const words = 'Acmeflow\nkubectl\n';
+    const stored = (bytes: number) => checksFilesView(missing, { kind: 'text', text: words, bytes }).dictionary;
+    expect(stored(MAX_CHECKS_FILE_BYTES)).toMatchObject({ problems: [], words: 2 });
+    expect(stored(MAX_CHECKS_FILE_BYTES + 1)).toMatchObject({
+      problems: [{ message: 'The file is larger than 1 MB, so the checks do not use its words.', line: null }],
+      words: 0,
+    });
+    // Stored in an encoding with one byte for a letter that takes two as UTF-8: used, as the checks use it.
+    const umlauts = 'ä'.repeat(MAX_CHECKS_FILE_BYTES / 2 + 10);
+    expect(checksFileTooLarge(umlauts)).toBe(true);
+    expect(checksFilesView(missing, { kind: 'text', text: umlauts, bytes: umlauts.length }).dictionary).toMatchObject({ problems: [], words: 1 });
+    expect(checksFilesView({ kind: 'text', text: '{ "version": 1 }', bytes: MAX_CHECKS_FILE_BYTES + 1 }, missing).config.problems).toEqual([
+      { message: 'The file is larger than 1 MB, so the checks use the defaults.', line: null },
+    ]);
+  });
+
+  it('gives the rules whose problems stop a commit (commit.block; F32, D-55)', () => {
+    expect(checksFilesView(text('{ "commit": { "block": ["safety"] } }'), missing).config.commitBlock).toEqual(['safety']);
+    expect(checksFilesView(text('{ "version": 1 }'), missing).config.commitBlock).toEqual([]);
+    expect(checksFilesView(missing, missing).config.commitBlock).toEqual([]);
+  });
+
+  it('the Settings switch "Stop commits with a possible secret" adds or removes only the safety rules (F32, D-55)', () => {
+    expect(blocksSecrets(['safety'])).toBe(true);
+    expect(blocksSecrets(['safety/secret'])).toBe(true);
+    expect(blocksSecrets(['safety/conflict-marker', 'link'])).toBe(false);
+    expect(withSafetyBlock([], true)).toEqual(['safety']);
+    expect(withSafetyBlock(['link'], true)).toEqual(['link', 'safety']);
+    expect(withSafetyBlock(['safety/secret'], true)).toEqual(['safety/secret']);
+    expect(withSafetyBlock(['link', 'safety', 'safety/conflict-marker', 'safety/secret'], false)).toEqual(['link']);
+    expect(withSafetyBlock([], false)).toEqual([]);
   });
 
   it('views are frozen and compare by content', () => {

@@ -61,7 +61,7 @@
         <p class="eyebrow">Legal</p>
         <h1 id="privacy-title">Privacy policy</h1>
         <p class="lead">What happens to your data when you visit this website or use the GitEdit.md app.</p>
-        <p class="legal__updated">Last updated on 7 December 2026.</p>
+        <p class="legal__updated">Last updated on 15 December 2026.</p>
       </section>
 
       <div class="legal container">
@@ -69,14 +69,22 @@
           <h2 id="summary-title">In short</h2>
           <ul>
             <li>
-              This website sets no cookies of its own, stores nothing in your browser and uses no analytics, tracking, ads or social media plugins. Only if
-              Cloudflare’s attack protection asks your browser for a security check does that check set one cookie (see Hosting).
+              This website (gitedit.md) sets no cookies of its own, stores nothing in your browser and uses no analytics scripts, tracking, ads or social media
+              plugins. Only if Cloudflare’s attack protection asks your browser for a security check does that check set one cookie (see Hosting).
+            </li>
+            <li>
+              GitEdit.md counts only daily totals of page views, visits and downloads, taken from Cloudflare’s request statistics, with nothing about individual
+              visitors (see Statistics).
             </li>
             <li>It loads nothing from other servers: fonts, scripts, images and styles all come from this website.</li>
             <li>The servers keep access logs for up to 90 days, as every web server does, to deliver the pages and keep them secure.</li>
             <li>
               The app has no account, no telemetry and no crash reports, and its update checks carry no ID of your installation. Your documents stay on your
               computer and with the services you choose.
+            </li>
+            <li>
+              The web app keeps your repositories and your sign-in in your browser. Its relay passes on only encrypted data that it cannot read, and keeps no
+              record of which git host you use (see The web app).
             </li>
           </ul>
         </section>
@@ -128,6 +136,13 @@
             used for analytics or tracking, and is strictly necessary for this protection, so it needs no consent (§ 165(3) TKG 2021). The legal basis is
             Article 6(1)(f) GDPR: the legitimate interest in protecting the website against attacks.
           </p>
+          <h3>Statistics</h3>
+          <p>
+            Cloudflare counts the requests it delivers for gitedit.md. Once a week, GitEdit.md takes from these request statistics the daily totals of page
+            views, visits and installer downloads per platform. The totals hold no IP addresses, user agents or anything else about individual visitors, so they
+            cannot identify you, and no script or cookie in your browser is used for them. The legal basis is Article 6(1)(f) GDPR: the legitimate interest in
+            knowing how much the website and the app are used.
+          </p>
         </section>
 
         <section class="legal__section" id="downloads" aria-labelledby="downloads-title">
@@ -136,7 +151,7 @@
             When you download an installer, the website sends your browser on to a link, valid for a few minutes, into a storage bucket at Railway in its
             European region (Amsterdam). Railway runs this storage with its subcontractor Tigris Data, Inc., USA. Your browser fetches the file from there,
             which receives the same kind of data as the website: IP address, time, file and user agent. The purpose, legal basis and the transfer safeguards are
-            the same as for the website.
+            the same as for the website. Each download adds one to that day’s total for its installer (see Statistics).
           </p>
         </section>
 
@@ -176,20 +191,28 @@
             The English (US) dictionary comes with the app. When you add another language, the app downloads its dictionary from jsDelivr (cdn.jsdelivr.net).
             When you sign in to GitHub Copilot or Codex, the app downloads that provider’s helper program from the npm registry (registry.npmjs.org, run by npm,
             Inc., a GitHub company, USA), and again after an app update when it needs a newer helper. These services receive your IP address and the file
-            requested, and process it under their own privacy policies. The helper program then talks to GitHub or OpenAI as described below.
+            requested, and process it under their own privacy policies. The helper program then talks to GitHub or OpenAI as described below. For your Claude
+            plan, the app uses the Claude Code that you installed and signed in to yourself; it downloads nothing for it.
           </p>
           <h3>Services you connect</h3>
           <p>
-            When you sign in to GitHub, push to or pull from a remote repository, use an AI provider with your own key, connect your own AI tools or install an
-            AI helper program, the app talks to that service directly from your computer. GitEdit.md receives none of this data. The service decides what
-            happens to it, under its own privacy policy and the terms you agreed to with it. Your keys and tokens stay on your computer.
+            When you sign in to GitHub, push to or pull from a remote repository, use an AI provider with your own key or plan, connect your own AI tools or
+            install an AI helper program, the app talks to that service directly from your computer. GitEdit.md receives none of this data. The service decides
+            what happens to it, under its own privacy policy and the terms you agreed to with it. Your keys and tokens stay on your computer.
+          </p>
+          <p>
+            Signing in to GitHub in your browser uses the GitEdit.md GitHub App, which GitEdit.md registered with GitHub, Inc., 88 Colin P. Kelly Jr. Street,
+            San Francisco, CA 94107, USA. The sign-in goes from GitHub straight to the app on your computer and never reaches GitEdit.md. If you give the GitHub
+            App access to repositories with “Choose repositories”, GitHub keeps a record of which account installed it and which repositories it may reach (not
+            their contents), and lets the app’s owner look this up. GitEdit.md does not look it up or keep it. You can remove the GitHub App from your account
+            in your GitHub settings under Applications at any time.
           </p>
           <h3>AI</h3>
           <p>
             AI is off until you turn it on in Settings › AI. When you then ask the agent something or use an AI action, the app sends your request, the parts of
-            your pages and the selection it needs, and the results of the tools it used to the AI provider you chose: Anthropic, OpenAI, a server you entered
-            (such as a model on your computer), GitHub Copilot or Codex. “Report an AI answer” only opens an email in your own email app; it sends nothing by
-            itself.
+            your pages and the selection it needs, and the results of the tools it used to the AI provider you chose: Anthropic (with your own key, or with your
+            Claude plan through the Claude Code on your computer, under the terms of your Claude account), OpenAI, a server you entered (such as a model on your
+            computer), GitHub Copilot or Codex. “Report an AI answer” only opens an email in your own email app; it sends nothing by itself.
           </p>
           <h3>What the app keeps on your computer</h3>
           <p>
@@ -200,6 +223,74 @@
             Store deletes what it stored; after uninstalling the app installed from this website, you can delete its folder @gitedit\desktop in %APPDATA% and
             %LOCALAPPDATA% yourself.
           </p>
+        </section>
+
+        <section class="legal__section" id="web-app" aria-labelledby="web-app-title">
+          <h2 id="web-app-title">The web app</h2>
+          <p>
+            GitEdit.md also runs in your browser. Like the desktop app, it has no account and sends no telemetry, usage statistics or crash reports, and none of
+            your documents or settings reach GitEdit.md. The web app and its relay run at Railway in its European data centre in Amsterdam (see Hosting), not
+            through Cloudflare. The beta has its own address, its own relay and its own storage in your browser.
+          </p>
+          <h3>Opening the web app</h3>
+          <p>
+            Loading the web app is a visit like any other: the server records the same access log as for this website (IP address, time, file requested, status,
+            size, referrer and user agent), for the same purpose, on the same legal basis and with the same deletion and transfer safeguards. While a tab is
+            open, it asks the server for a new version every hour, and these requests are logged the same way. Once loaded, the app’s files are kept by your
+            browser so that it also starts offline; this cache holds no data of yours. When a page shows a Mermaid diagram, a draw.io diagram or a Word or
+            PowerPoint file, the web app loads the program that displays it from a separate address of the web app (its sandbox, also at Railway), which logs
+            these requests the same way; the content itself is handed to it inside your browser and never reaches the server.
+          </p>
+          <h3>The relay</h3>
+          <p>
+            Browsers cannot connect to git hosts such as GitHub or GitLab themselves, so the web app reaches them through GitEdit.md’s relay. The web app
+            encrypts every connection to the git host in your browser, with the git host’s own HTTPS encryption, before it reaches the relay. The relay passes
+            the encrypted data on without being able to read it: your documents, your sign-in and what you push or pull stay unreadable to it and to GitEdit.md.
+          </p>
+          <p>
+            For each connection, the relay sees your IP address, which git host the app connects to and the version of the app’s encryption code, to make the
+            connection and to limit how many connections one address may open (protection against abuse). The relay program writes no log and stores nothing on
+            disk. It keeps only a count of connections per IP address and per address block (IPv4 /24, IPv6 /48) in its memory, and drops it about an hour after
+            that address’s last connection has ended. Railway’s network records each connection to the relay in its request log like a visit to this website (IP
+            address, time, the relay’s address, status, user agent, duration and amount of data), but not the git host, which travels inside the encrypted
+            connection. These logs are deleted like the website’s. The legal basis is Article 6(1)(f) GDPR: the legitimate interest in providing the web app you
+            chose to use and in protecting the relay against abuse.
+          </p>
+          <h3>Signing in</h3>
+          <p>
+            Signing in to GitHub with a code works as in the desktop app (see Services you connect): you enter the code on github.com, and the sign-in comes
+            back to your browser through the relay, encrypted. You can also sign in with a personal access token for GitHub, GitLab, Bitbucket, Azure DevOps or
+            Codeberg; where the git host offers it, the web app checks the token with that host through the relay. To learn which GitHub account a sign-in
+            belongs to, your browser asks GitHub’s API (api.github.com) directly, without cookies. The git hosts receive your IP address and these requests,
+            under their own privacy policies.
+          </p>
+          <h3>Images and links in your pages</h3>
+          <p>
+            Images stored on other websites are handled as in the desktop app (see Images and links in your pages): with “Click to load”, each image waits until
+            you click it. A website an image comes from also learns the web app’s address (not the page you are on). Links are not checked in the web app. When
+            you add a spelling language, the web app downloads its dictionary from jsDelivr, as the desktop app does (see Dictionaries and AI helper programs).
+          </p>
+          <h3>What the web app keeps in your browser</h3>
+          <p>
+            The repositories you open, your unsaved changes, your settings and the list of recent repositories are stored in your browser’s storage for the web
+            app’s address. Your sign-in is stored there encrypted, with a key your browser keeps and does not let even the web app read out. When you open a
+            folder from your computer (where the browser offers it), the files stay in that folder; the browser keeps only your permission to it. When the first
+            repository opens, the web app asks your browser to keep this storage even when space runs low; some browsers ask you first. None of this is sent to
+            GitEdit.md.
+          </p>
+          <p>
+            Without “Stay signed in on this browser”, a GitHub sign-in with a code is removed after 8 hours, or the next time you open the web app after closing
+            your browser (unless your browser restores your last session). To notice that the browser was closed, the web app sets one cookie, gitedit-session,
+            which holds only the value 1, is not used by the server and ends with the browser session, and a matching mark in the tab’s session storage. A
+            personal access token stays until you sign out.
+          </p>
+          <p>
+            Storing these things in your browser is strictly necessary for the web app you use, so it needs no consent (§ 165(3) TKG 2021). You can sign out in
+            the sign-in dialog, remove a repository with its unsaved changes and settings from this browser on the start page, or delete everything the web app
+            stored by clearing the web app’s site data in your browser’s settings.
+          </p>
+          <h3>AI</h3>
+          <p>AI is not available in the web app: its AI features are only in the desktop app.</p>
         </section>
 
         <section class="legal__section" id="email" aria-labelledby="email-title">

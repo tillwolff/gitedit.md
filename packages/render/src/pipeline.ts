@@ -77,6 +77,8 @@ interface CachedBlock {
   readonly diagnostics: readonly RelDiagnostic[];
   readonly mermaid?: { readonly source: string; readonly relLine: number };
   readonly rawHtml: boolean;
+  /** Rendered with a fallback that may pass (`TransformContext.incomplete`): never cached. */
+  readonly incomplete?: boolean;
 }
 
 /** Relative offsets/lines in cached HTML: `@12` (unit base) or `@d2:12` (segment 2 base, footnotes section). */
@@ -144,6 +146,7 @@ export function createPageRenderer(options: PageRendererOptions): PageRenderer {
       diagnostics: tctx.diagnostics,
       rawHtml: unit.hasHtml,
       ...(tctx.mermaid ? { mermaid: tctx.mermaid } : {}),
+      ...(tctx.incomplete ? { incomplete: true } : {}),
     };
     return block;
   }
@@ -176,7 +179,7 @@ export function createPageRenderer(options: PageRendererOptions): PageRenderer {
         misses++;
         rendered.push(unit.key);
         cached = await renderUnit(unit, plan, path, rev, conflicts);
-        cache.set(unit.contentKey, cached);
+        if (!cached.incomplete) cache.set(unit.contentKey, cached);
       }
       const baseOf = (seg: string | undefined) => (seg === undefined ? unit : (unit.segments?.[Number(seg)] ?? unit));
       const html = cached.html.replace(REL_ATTR, (_m, attr: string, seg: string | undefined, n: string) =>

@@ -1,3 +1,4 @@
+import { trimTrailing } from '@gitedit/text';
 import type { Node as PMNode } from 'prosemirror-model';
 import { printInline, type InlinePrintCtx, type PrintMode } from './inline-print';
 import { isEmptyParagraph } from './keys';
@@ -349,7 +350,25 @@ function childChainOf(node: PMNode, src: ContainerSrc | null, chain: readonly Pr
   }
 }
 
-const DETAILS_SUMMARY = /(<summary(?:\s[^>]*)?>)([\s\S]*?)(<\/summary>)/i;
+/**
+ * Where the text of the first `<summary …>…</summary>` in a details block's opening HTML starts and ends. Scanned with
+ * `indexOf` rather than one regex with a lazy body, which backtracks polynomially on many unclosed `<summary>` tags.
+ */
+export function summaryText(html: string): { from: number; to: number } | null {
+  const open = /<summary(?=[\s>])/i.exec(html);
+  if (!open) return null;
+  const gt = html.indexOf('>', open.index + '<summary'.length);
+  if (gt < 0) return null;
+  const close = /<\/summary>/gi;
+  close.lastIndex = gt + 1;
+  const end = close.exec(html);
+  return end ? { from: gt + 1, to: end.index } : null;
+}
+
+/** Whether a line break is part of the whitespace at the start or the end of `value` (`/^\s*\n|\n\s*$/` in linear time). */
+export function blankLineAtEdge(value: string): boolean {
+  return value.slice(0, value.length - value.trimStart().length).includes('\n') || value.slice(value.trimEnd().length).includes('\n');
+}
 
 function containerHead(
   node: PMNode,
@@ -379,12 +398,8 @@ function containerHead(
         const open = node.attrs['open'] as string | null;
         const summary = node.attrs['summary'] as string | null;
         if (open) {
-          const m = DETAILS_SUMMARY.exec(open);
-          if (m)
-            return withPrefix(
-              open.replace(DETAILS_SUMMARY, (_a, o: string, _s: string, c: string) => o + (summary ?? '') + c),
-              chain,
-            );
+          const text = summaryText(open);
+          if (text) return withPrefix(open.slice(0, text.from) + (summary ?? '') + open.slice(text.to), chain);
           return withPrefix(summary !== null ? `${open}\n<summary>${summary}</summary>` : open, chain);
         }
         return withPrefix(summary !== null ? `<details>\n<summary>${summary}</summary>` : '<details>', chain);
@@ -636,7 +651,7 @@ function printContainer(
         // would be its text (`- [ ] - [x] b` is a task "- [x] b"). Its head goes on a line of its own, where it reads as
         // the text "[ ]" as an empty task item does (no GFM encoding), and the block follows as after a paragraph,
         // with the line break the emptied text had in front of it.
-        head = head.replace(/[ \t]+$/, '');
+        head = trimTrailing(head, ' \t');
         const text = cs && idx > 0 ? srcs[idx - 1]! : null;
         // Its bytes as they are: the "[ ]" line is the head of a task item read from such bytes (its checkbox ends it).
         const boxed = !!cs && !!src?.checkbox && src.checkbox.to === src.headTo && srcs.slice(0, idx).every(isPhantom);
@@ -660,7 +675,7 @@ function printContainer(
         // An item whose first block is a list whose first item has no text (`- - ` with an empty innermost item): on
         // the marker line the markers would be a thematic break (`- - - `, `* * * `), which wins over a list item, and
         // the lines after it an indented code block. The list starts on the next line instead (`-\n  - - `).
-        head = head.replace(/[ \t]+$/, '');
+        head = trimTrailing(head, ' \t');
         out = '\n' + prefix;
       }
       // An item that starts with a blank line (its first block was moved to the next line, as above, when its text was
@@ -819,7 +834,7 @@ function printContainer(
   } else if (type === 'task_item') {
     // An empty task item has no GFM encoding (`- [ ]` is a list item showing "[ ]"). Without the trailing space the
     // text typed into it later replaces "[ ]" and the head gets its own `[ ] `, so no stray space trails the text.
-    head = head.replace(/[ \t]+$/, '');
+    head = trimTrailing(head, ' \t');
   } else if (type === 'list_item' && head.includes('\n')) {
     // An item that has nothing left of the block that started on the line after its marker (`-\n  foo` with its text
     // deleted, Enter in the empty text in front of a sub-list that starts there): it ends on its marker line. The line
@@ -1170,7 +1185,7 @@ function printCode(node: PMNode, src: LeafSrc | null, abs: number, chain: readon
   }
   const info = infoOf(node);
   const origInfo = src ? infoOf(src.pm) : null;
-  if (code && sameKind && code.fence === null && chainSame && value !== '' && !/^\s*\n|\n\s*$/.test(value) && value.trim() !== '' && origInfo === info) {
+  if (code && sameKind && code.fence === null && chainSame && value !== '' && !blankLineAtEdge(value) && value.trim() !== '' && origInfo === info) {
     // Indented code stays indented.
     return printLines(ctx, abs, code, value, prefix, blank, '    ', chainSame, true);
   }

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
-import { isRelPath, type RelPath } from '@gitedit/platform';
+import { hasDotSegment, hasGitSegment, isRelPath, type RelPath } from '@gitedit/platform';
 import { DRAWIO_SANDBOX_HOST, OFFICE_VIEWER_HOST, RENDER_SANDBOX_HOST, RENDER_SANDBOX_URL, SCHEMES } from '../bridge';
 import { buildDrawioSandboxCsp, buildOfficeViewerCsp, buildRenderSandboxCsp } from '../csp';
 
@@ -95,10 +95,8 @@ export interface AssetRequest {
   readonly path: RelPath;
 }
 
-/** `.git` (and its Windows aliases) as a path segment: never served, never written (FR-GIT-11). */
-export function hasGitSegment(path: string): boolean {
-  return path.split('/').some((s) => /^\.git\.*$/i.test(s) || /^git~\d+$/i.test(s));
-}
+/** `.git` (and its Windows and macOS aliases) as a path segment: never served, never written (FR-GIT-11). */
+export { hasGitSegment };
 
 /**
  * Parses an asset URL (the inverse of `@gitedit/render` `gitEditAssetUrl`): each segment is URI-decoded; the path
@@ -125,7 +123,7 @@ export function parseAssetUrl(url: string): AssetRequest | null {
   if (!rev || /[\s\0\\]/.test(rev) || rev.startsWith('-') || rev.includes('..')) return null;
   if (parts.some((s) => s === null || s === '' || s.includes('/') || s.includes('\\') || s.includes('\0'))) return null;
   const path = (parts as string[]).join('/').normalize('NFC');
-  if (!isRelPath(path) || path === '' || hasGitSegment(path)) return null;
+  if (!isRelPath(path) || path === '' || hasGitSegment(path) || hasDotSegment(path)) return null;
   return { repoId, rev, path };
 }
 
@@ -350,6 +348,14 @@ export function createDrawioHandler(o: { webappDir?: string; version: string; ap
 /** `true` for the sandbox schemes (Mermaid, draw.io): cross-origin frames without preload, IPC or network. */
 export function isSandboxUrl(url: string): boolean {
   return /^gitedit-(render|drawio):/.test(url);
+}
+
+/**
+ * An image request from the app's own frames to another website (`https:`): what the "Click to load" backstop decides
+ * on (B7, `remote-images.ts`). Sandbox frames never reach other websites at all ({@link isRequestAllowed}).
+ */
+export function isRemoteImageRequest(r: { url: string; frameOrigin: string; resourceType: string }): boolean {
+  return !isSandboxUrl(r.frameOrigin) && r.resourceType === 'image' && r.url.startsWith('https:');
 }
 
 /** The decision of `restrictNetwork` (pure, for tests). */

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { GitEditError, ValueStore, runTask } from '@gitedit/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { ServicesProvider } from '../../services/context';
 import { createMockServices, MOCK_NOT_A_REPO, type MockAppServices } from '../../services/mock/index';
 import type { AppServices, GitHubAccountState, OpenResult } from '../../services/types';
-import { AboutDialog } from './AboutDialog';
+import { AboutDialog, sourceUrl } from './AboutDialog';
 import { CloneDialog } from './CloneDialog';
 import { GitHubSignInDialog } from './GitHubSignInDialog';
 import { InitRepositoryDialog } from './InitRepositoryDialog';
@@ -224,13 +224,106 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
       },
     };
     const openExternal = vi.spyOn(services.system, 'openExternal').mockResolvedValue();
+    const copyText = vi.spyOn(services.system, 'copyText').mockResolvedValue();
     const user = userEvent.setup();
     renderWith(services, <GitHubSignInDialog onClose={vi.fn()} />);
     expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Open GitHub' }));
+    await user.click(screen.getByRole('button', { name: 'Copy code and open GitHub' }));
+    // F3: the code goes on the clipboard, so the user only pastes it on GitHub.
+    expect(copyText).toHaveBeenCalledWith('WDJB-MJHT');
     expect(openExternal).toHaveBeenCalledWith('https://github.com/login/device');
+    expect(screen.getByRole('button', { name: 'Open GitHub again' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Use a token' }));
     expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    // Chosen, not forced: the browser sign-in is one press away.
+    expect(screen.getByRole('button', { name: 'Use the browser' })).toBeTruthy();
+  });
+
+  it('closes once the browser sign-in finished, and then shows where to choose repositories (F3)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const onClose = vi.fn();
+      const mock = createMockServices();
+      renderWith(mock, <GitHubSignInDialog onClose={onClose} />);
+      expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(5000);
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(mock.accounts.github.get()).toMatchObject({ status: 'signed-in', method: 'browser' });
+    } finally {
+      vi.useRealTimers();
+    }
+    cleanup();
+    const mock = createMockServices();
+    (mock.accounts.github as ValueStore<GitHubAccountState>).set({
+      status: 'signed-in',
+      login: 'maria-keller',
+      method: 'browser',
+      accessUrl: 'https://github.com/apps/gitedit-md/installations/new',
+    });
+    const openExternal = vi.spyOn(mock.system, 'openExternal').mockResolvedValue();
+    const user = userEvent.setup();
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Choose repositories' }));
+    expect(openExternal).toHaveBeenCalledWith('https://github.com/apps/gitedit-md/installations/new');
+  });
+
+  it('says why the browser sign-in failed and starts again with a new code (F3)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockServices();
+    mock.mock.failNext('accounts.signIn', 'AUTH_FAILED', 'The sign-in was declined on GitHub.');
+    const signIn = vi.spyOn(mock.accounts, 'signIn');
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The sign-in was declined on GitHub.');
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers to start again when the sign-in was stopped elsewhere, not when the user switched to a token (F3)', async () => {
+    const user = userEvent.setup();
+    const mock = createMockServices();
+    const github = new ValueStore<GitHubAccountState>({ status: 'signed-out' });
+    let stopFirst: (() => void) | null = null;
+    let starts = 0;
+    const services: AppServices = {
+      ...mock,
+      accounts: {
+        ...mock.accounts,
+        github,
+        signIn: () =>
+          runTask<GitHubAccountState>('Sign in to GitHub', async (ctx) => {
+            starts++;
+            github.set({ status: 'signing-in', userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device' });
+            return new Promise((_r, reject) => {
+              const stop = () => reject(new GitEditError('CANCELLED', 'Cancelled.'));
+              if (starts === 1) stopFirst = stop;
+              ctx.signal.addEventListener('abort', stop);
+            });
+          }),
+      },
+    };
+    renderWith(services, <GitHubSignInDialog onClose={vi.fn()} />);
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    // Another window started its own sign-in: this one ended without the user doing anything here.
+    act(() => stopFirst!());
+    expect(await screen.findByText(/This sign-in was stopped/)).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
+    expect(starts).toBe(2);
+    await user.click(screen.getByRole('button', { name: 'Use a token' }));
+    expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    expect(screen.queryByText(/This sign-in was stopped/)).toBeNull();
+  });
+
+  it('asks for a token when the shell has no browser sign-in (F3)', async () => {
+    const mock = createMockServices();
+    mock.mock.failNext('accounts.signIn', 'UNSUPPORTED', 'Not here.');
+    renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    expect(await screen.findByLabelText('Personal access token')).toBeTruthy();
+    expect(screen.getByText(/Browser sign-in is not available here/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Use the browser' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('reports a rejected token and clears the field', async () => {
@@ -238,6 +331,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     const mock = createMockServices();
     mock.mock.failNext('accounts.signInWithToken', 'AUTH_FAILED', 'GitHub rejected this token.');
     renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: 'Use a token' }));
     const token = (await screen.findByLabelText('Personal access token')) as HTMLInputElement;
     expect(token.type).toBe('password');
     await waitFor(() => expect(document.activeElement).toBe(token));
@@ -313,6 +407,63 @@ describe('AboutDialog (credits)', () => {
     expect(open).toHaveBeenLastCalledWith('https://github.com/tillwolff/gitedit.md');
     await user.click(within(license).getByRole('link', { name: 'AGPL-3.0-only' }));
     expect(open).toHaveBeenLastCalledWith('https://www.gnu.org/licenses/agpl-3.0.html');
+  });
+
+  it('on the web, names and links the source of exactly the running version (AGPL-3.0 section 13, F58)', async () => {
+    const user = userEvent.setup();
+    const commit = '0123456789abcdef0123456789abcdef01234567';
+    const web = {
+      demo: false,
+      startOverDemo: vi.fn(),
+      leaveDemo: vi.fn(),
+      openDemo: vi.fn(),
+      updateReady: new ValueStore(false),
+      reloadToUpdate: vi.fn(),
+      sourceCommit: commit,
+    };
+    const mock = createMockServices({ web });
+    const open = vi.spyOn(mock.system, 'openExternal');
+    renderWith(mock, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    expect(within(dialog).getByText('0123456789ab')).toBeTruthy();
+    const license = within(dialog).getByRole('region', { name: 'License' });
+    expect(license.textContent).toContain('the code of exactly this version');
+    // The desktop's files are not there in a browser.
+    expect(dialog.textContent).not.toContain('resources/licenses');
+    await user.click(within(license).getByRole('link', { name: 'Source code' }));
+    expect(open).toHaveBeenLastCalledWith(`https://github.com/tillwolff/gitedit.md/tree/${commit}`);
+    // The licence texts of what it includes, served by the web app itself (F58).
+    const notices = within(dialog).getByRole('link', { name: 'third-party notices' });
+    expect(notices.getAttribute('href')).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
+    expect(notices.getAttribute('target')).toBe('_blank');
+    expect(notices.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('on the web, names the in-browser git and never asks to install git', async () => {
+    const web = { demo: false, startOverDemo: vi.fn(), leaveDemo: vi.fn(), openDemo: vi.fn(), updateReady: new ValueStore(false), reloadToUpdate: vi.fn() };
+    const mock = createMockServices({ web });
+    const app = {
+      ...mock.app,
+      about: async () => ({
+        versions: [
+          { name: 'Browser', version: 'Mozilla/5.0' },
+          { name: 'Git', version: 'isomorphic-git 1.45.10' },
+        ],
+        git: null,
+      }),
+    };
+    renderWith({ ...mock, app }, <AboutDialog onClose={vi.fn()} />);
+    const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
+    expect(await within(dialog).findByText('isomorphic-git 1.45.10')).toBeTruthy();
+    expect(within(dialog).getAllByText('Git')).toHaveLength(1);
+    expect(dialog.textContent).not.toContain('Not found');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('links the repository when the build knows no commit, or a malformed one', () => {
+    expect(sourceUrl(undefined)).toBe('https://github.com/tillwolff/gitedit.md');
+    expect(sourceUrl('main')).toBe('https://github.com/tillwolff/gitedit.md');
+    expect(sourceUrl('0123456789abcdef0123456789abcdef01234567')).toBe('https://github.com/tillwolff/gitedit.md/tree/0123456789abcdef0123456789abcdef01234567');
   });
 
   it('falls back without about(): the git version comes from the open repository', async () => {

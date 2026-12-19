@@ -1,6 +1,15 @@
 import { GitEditError, ValueStore, isGitEditError, type Observable } from '@gitedit/platform';
 import type { ShapeInfo } from '@gitedit/ai';
-import { DRAWIO_PNG_SCALE, diagramModelPages, drawioRenderBase, mxfileOf, searchShapeIndex, type DiagramFormat, type ShapeIndexEntry } from '@gitedit/drawio';
+import {
+  DRAWIO_PNG_SCALE,
+  diagramModelPages,
+  diagramPages,
+  drawioRenderBase,
+  mxfileOf,
+  searchShapeIndex,
+  type DiagramFormat,
+  type ShapeIndexEntry,
+} from '@gitedit/drawio';
 import { DrawioRenderer, svgDataUrl } from '@gitedit/drawio/dom';
 import type { DiagramPreview, RepoPath } from './types';
 
@@ -13,15 +22,20 @@ import type { DiagramPreview, RepoPath } from './types';
  */
 export interface DiagramRendering {
   renderSvg(xml: string, o?: { readonly signal?: AbortSignal }): Promise<string>;
-  /** The image a conversion stores (`xmlsvg` / `xmlpng` of the first page) and the XML draw.io embedded in it. */
+  /**
+   * The image a conversion stores (`xmlsvg` / `xmlpng` of the first page, with the repo's export options) and the XML
+   * draw.io embedded in it.
+   */
   renderImage(xml: string, format: 'drawio.svg' | 'drawio.png'): Promise<{ readonly image: string | Uint8Array; readonly xml: string }>;
   /**
    * The image a write of a `.drawio.svg` / `.drawio.png` stores (D-36, FR-DIO-07): page `page` (an index past the
    * last page shows the first) of the editor's XML, drawn at 100 % in the render instance, which gives byte for byte
-   * what the editor exported before. The open editor's frame never exports (slow-disk audit: an export there blocked
-   * draw.io for 0.1–0.7 s after every pause). Not cached: every write renders a new diagram once.
+   * what the editor exported before, with the repo's export options (FR-DIO-09). The open editor's frame never exports
+   * (slow-disk audit: an export there blocked draw.io for 0.1–0.7 s after every pause). Not cached: every write renders
+   * a new diagram once. `downscaled`: draw.io drew a PNG smaller than the diagram, which is over the browser's canvas
+   * limit (B6).
    */
-  writeImage(xml: string, format: 'drawio.svg' | 'drawio.png', page: number): Promise<string | Uint8Array>;
+  writeImage(xml: string, format: 'drawio.svg' | 'drawio.png', page: number): Promise<WrittenImage>;
   /**
    * The picture of a plain `.drawio` file, kept in {@link DiagramRendering.previews} and rendered again only when its
    * blob changed. One read and render runs per path; a call meanwhile reads the file again after it (at most one
@@ -53,6 +67,23 @@ export interface DiagramRendering {
   };
 }
 
+/** The image of a diagram write ({@link DiagramRendering.writeImage}). */
+export interface WrittenImage {
+  readonly image: string | Uint8Array;
+  /** The PNG is smaller than the diagram: over the browser's 64 megapixel canvas limit, draw.io lowered the scale (B6). */
+  readonly downscaled?: true;
+}
+
+/**
+ * The export options of images GitEdit.md stores (FR-DIO-09, repo config `diagrams.transparent`, `svgTheme`,
+ * `border`). Missing values are draw.io's defaults as GitEdit always used them: a background, light, no border.
+ */
+export interface DiagramImageOptions {
+  readonly transparent?: boolean;
+  readonly svgTheme?: 'light' | 'dark' | 'auto';
+  readonly border?: number;
+}
+
 /** The part of {@link DrawioRenderer} the services use (tests pass a fake; the AI methods and `keepAlive` are optional there). */
 export type DiagramRendererLike = Pick<DrawioRenderer, 'renderSvg' | 'renderPng' | 'dispose'> &
   Partial<Pick<DrawioRenderer, 'aiReference' | 'aiShapes' | 'aiConvert' | 'aiPrepare' | 'exportXml' | 'layout' | 'keepAlive'>>;
@@ -68,6 +99,8 @@ export function createDiagramRendering(o: {
    * its own host, so its own process; dev:web keeps the editor's origin and shares the app's process).
    */
   readonly createRenderer?: (base: string) => DiagramRendererLike;
+  /** The export options of stored images (repo config, read at every render; default: none). */
+  readonly imageOptions?: () => DiagramImageOptions;
 }): DiagramRendering {
   let renderer: DiagramRendererLike | null = null;
   /** Paths an open diagram editor holds ({@link DiagramRendering.hold}): how many holds, and whether a preview was asked for meanwhile. */
@@ -86,6 +119,15 @@ export function createDiagramRendering(o: {
     if (renderBase === null) throw new GitEditError('UNSUPPORTED', 'Diagrams cannot be rendered here: the diagram editor is not available.');
     renderer ??= o.createRenderer ? o.createRenderer(renderBase) : new DrawioRenderer({ base: renderBase });
     return renderer;
+  };
+  /** The renderer's options for a stored image of `format` (FR-DIO-09); PNGs have no theme. */
+  const stored = (format: 'drawio.svg' | 'drawio.png') => {
+    const io = o.imageOptions?.() ?? {};
+    return {
+      ...(io.transparent ? { transparent: true } : {}),
+      ...(io.border ? { border: io.border } : {}),
+      ...(format === 'drawio.svg' && io.svgTheme && io.svgTheme !== 'light' ? { theme: io.svgTheme } : {}),
+    };
   };
   const renderSvg = async (xml: string, so: { readonly signal?: AbortSignal } = {}) =>
     (await instance().renderSvg(xml, so.signal ? { signal: so.signal } : {})).svg;
@@ -110,15 +152,18 @@ export function createDiagramRendering(o: {
     renderSvg,
     async renderImage(xml, format) {
       if (format === 'drawio.png') {
-        const r = await instance().renderPng(xml);
+        const r = await instance().renderPng(xml, stored(format));
         return { image: r.png, xml: r.xml };
       }
-      const r = await instance().renderSvg(xml);
+      const r = await instance().renderSvg(xml, stored(format));
       return { image: r.svg, xml: r.xml };
     },
     async writeImage(xml, format, page) {
-      if (format === 'drawio.png') return (await instance().renderPng(xml, { page, scale: DRAWIO_PNG_SCALE, cache: false })).png;
-      return (await instance().renderSvg(xml, { page, cache: false })).svg;
+      if (format === 'drawio.png') {
+        const r = await instance().renderPng(xml, { ...stored(format), page, scale: DRAWIO_PNG_SCALE, cache: false });
+        return { image: r.png, ...(r.downscaled ? { downscaled: true as const } : {}) };
+      }
+      return { image: (await instance().renderSvg(xml, { ...stored(format), page, cache: false })).svg };
     },
     preview(path, rev) {
       if (rev != null) return previewAt(path, rev);
@@ -233,10 +278,10 @@ export function createDiagramRendering(o: {
           return { xml: await r.exportXml(xml) };
         }
         if (format === 'drawio.png') {
-          const out = await r.renderPng(xml, { page: imagePage });
+          const out = await r.renderPng(xml, { ...stored(format), page: imagePage });
           return { xml: out.xml, image: out.png };
         }
-        const out = await r.renderSvg(xml, { page: imagePage });
+        const out = await r.renderSvg(xml, { ...stored(format), page: imagePage });
         return { xml: out.xml, image: out.svg };
       },
     },
@@ -257,7 +302,8 @@ export function createDiagramRendering(o: {
  * The image fields of a diagram write (`DiagramService.save`, `create`, `createAt`; FR-DIO-02, FR-DIO-07, D-36): the
  * image given (conversions, AI writes, recovery), else for `.drawio.svg` / `.drawio.png` page `imagePage` (default
  * the export page; `current` without a page: the first) rendered from `xml` in the render instance
- * ({@link DiagramRendering.writeImage}). Plain `.drawio` files have no image.
+ * ({@link DiagramRendering.writeImage}). Plain `.drawio` files have no image. `downscaled` when that render is a PNG
+ * smaller than the diagram (B6).
  */
 export async function writeImageFields(
   rendering: Pick<DiagramRendering, 'writeImage'>,
@@ -265,12 +311,28 @@ export async function writeImageFields(
   xml: string,
   r: { readonly image?: string | Uint8Array; readonly imagePage?: number },
   exportPage: number | 'current',
-): Promise<{ readonly image?: string | Uint8Array; readonly imagePage?: number }> {
+): Promise<{ readonly fields: { readonly image?: string | Uint8Array; readonly imagePage?: number }; readonly downscaled?: true }> {
   const given = r.imagePage !== undefined ? { imagePage: r.imagePage } : {};
-  if (r.image !== undefined) return { image: r.image, ...given };
-  if (format === 'drawio') return given;
+  if (r.image !== undefined) return { fields: { image: r.image, ...given } };
+  if (format === 'drawio') return { fields: given };
   const page = r.imagePage ?? (exportPage === 'current' ? 0 : exportPage);
-  return { image: await rendering.writeImage(xml, format, page), imagePage: page };
+  const w = await rendering.writeImage(xml, format, page);
+  return { fields: { image: w.image, imagePage: page }, ...(w.downscaled ? { downscaled: true as const } : {}) };
+}
+
+/**
+ * A save request whose image shows the page chosen for it (F22, `imagePageId`) when it names no `imagePage` itself:
+ * that page's index in its XML (a page that is not there: the export page as before).
+ */
+export function withChosenPage<R extends { readonly xml: string; readonly imagePage?: number; readonly imagePageId?: string | null }>(r: R): R {
+  if (r.imagePage !== undefined || typeof r.imagePageId !== 'string') return r;
+  let index = -1;
+  try {
+    index = diagramPages(r.xml).findIndex((p) => p.id === r.imagePageId);
+  } catch {
+    index = -1;
+  }
+  return index < 0 ? r : { ...r, imagePage: index };
 }
 
 function failedPreview(err: unknown): DiagramPreview {

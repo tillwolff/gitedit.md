@@ -27,7 +27,7 @@ test.beforeEach(async ({ page }) => {
   await load(page, '/?problems=demo');
 });
 
-test('underlines: wavy red errors, wavy amber warnings, dotted grey info, blocks outlined (FR-CHECK-07)', async ({ page }) => {
+test('underlines: wavy red errors, wavy amber warnings, dotted grey info, code at its spot (FR-CHECK-07, F34)', async ({ page }) => {
   const look = await page.evaluate(() => {
     const color = (v: string) => {
       const probe = document.createElement('span');
@@ -56,6 +56,8 @@ test('underlines: wavy red errors, wavy amber warnings, dotted grey info, blocks
       spell: of('spell'),
       heading: of('heading'),
       tag: of('tag'),
+      tagInCode: document.querySelector('.ge-ed-code .cm-content [data-problem="tag"]') !== null,
+      outlined: document.querySelectorAll('.ge-ed-problem-block').length,
       linkUnderline: getComputedStyle(document.querySelector('.ge-ed-prose [data-problem="link"]')!.closest('a')!).textDecorationLine,
     };
   });
@@ -64,9 +66,10 @@ test('underlines: wavy red errors, wavy amber warnings, dotted grey info, blocks
   expect(look.linkUnderline).toBe('none');
   expect(look.spell).toMatchObject({ text: 'pipline', line: 'underline', style: 'wavy', color: look.tokens.warning });
   expect(look.heading).toMatchObject({ text: 'Staging', line: 'underline', style: 'dotted', color: look.tokens.tertiary });
-  // A problem in a code block outlines the block (its nested editor ignores inner decorations).
-  expect(look.tag.cls).toContain('ge-ed-code');
-  expect(look.tag).toMatchObject({ outline: 'dotted', outlineColor: look.tokens.tertiary });
+  // A problem in a code block is underlined at its spot in the block's nested editor (F34); no block is outlined.
+  expect(look.tag).toMatchObject({ text: 'v2.14.0', line: 'underline', style: 'dotted', color: look.tokens.tertiary });
+  expect(look.tagInCode).toBe(true);
+  expect(look.outlined).toBe(0);
   mkdirSync('test-results', { recursive: true });
   await page.locator('.ge-ed-prose').screenshot({ path: 'test-results/problems-underlines.png' });
 });
@@ -95,6 +98,17 @@ test('hovering an underline opens the card after a short delay; leaving closes i
   expect(await page.evaluate(() => document.activeElement?.classList.contains('ge-ed-prose'))).toBe(true);
   await page.locator('.ge-ed-prose h1').hover();
   await expect(c).toBeHidden();
+});
+
+test('hovering an underline inside a code block opens its card too (F34)', async ({ page }) => {
+  await mark(page, 'tag').hover();
+  const c = card(page);
+  await expect(c).toBeVisible();
+  await expect(c).toContainText('leftovers/placeholder');
+  const word = await mark(page, 'tag').boundingBox();
+  const box = await c.boundingBox();
+  expect(box!.y).toBeGreaterThan(word!.y + word!.height - 1);
+  expect(Math.abs(box!.x - word!.x)).toBeLessThan(40);
 });
 
 test('a fix button changes the text as one undo step; action buttons reach the app (FR-CHECK-08)', async ({ page }) => {

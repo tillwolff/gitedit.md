@@ -86,6 +86,35 @@ describe('Mermaid sandbox page (NFR-07, D-16)', () => {
     evil.port1.close();
   });
 
+  it('answers with an error when Mermaid fails to load, leaves no rejection unhandled and loads it again next time', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      let attempts = 0;
+      const load = async () => {
+        // WebKit, when the frame goes away while Mermaid's modules load: "Importing a module script failed."
+        if (++attempts === 1) throw new TypeError('Importing a module script failed.');
+        return fakeMermaid();
+      };
+      stop = startMermaidSandbox({ allowedOrigins: ['app://gitedit'], loadMermaid: load }).stop;
+      const ch = new NodeMessageChannel();
+      const replies = collect(ch.port1);
+      connect('app://gitedit', ch.port2 as never);
+      await vi.waitFor(() => expect(replies[0]).toEqual({ type: 'ready', version: MERMAID_VERSION }));
+      ch.port1.postMessage({ id: 1, type: 'render', source: 'flowchart LR\n  a --> b', theme: 'light' });
+      await vi.waitFor(() => expect(replies).toHaveLength(2));
+      // The warm-up on connect failed; the request after it loads Mermaid again and renders.
+      expect(attempts).toBe(2);
+      expect(replies[1]).toMatchObject({ id: 1, ok: true });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).toEqual([]);
+      ch.port1.close();
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('takes remote URLs out of the SVG and its CSS (NFR-08)', async () => {
     stop = startMermaidSandbox({ allowedOrigins: ['app://gitedit'], loadMermaid: async () => fakeMermaid() }).stop;
     const ch = new NodeMessageChannel();

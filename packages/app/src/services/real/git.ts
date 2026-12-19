@@ -182,6 +182,17 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         });
         return;
       }
+      // Back in the files, but another app kept git busy, so the index may not show what was staged (B13).
+      if (isGitEditError(err) && err.details?.['reason'] === 'staging-not-recorded') {
+        ctx.notifications.emit({
+          id: ctx.nextId('n'),
+          kind: 'warning',
+          message: err.message,
+          action: { label: 'Review changes', kind: 'open-changes', targetId: '' },
+          error: toAppErrorView(err),
+        });
+        return;
+      }
       ctx.notifications.emit({
         id: ctx.nextId('n'),
         kind: 'warning',
@@ -325,10 +336,18 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
   ): Task<T> =>
     runTask(title, async (t) => {
       await ready();
+      let changed = true;
       try {
         return await core.syncing(body(t));
+      } catch (err) {
+        // The web demo and a local folder (D-61) refuse every remote operation before they touch anything: nothing to read
+        // again. (The one write before a pull, `pullCore` marking sorted-out overlaps resolved, needs an earlier pull,
+        // which neither ever has.)
+        const reason = isGitEditError(err, 'UNSUPPORTED') ? err.details?.['reason'] : undefined;
+        if (reason === 'demo' || reason === 'local-folder-remote') changed = false;
+        throw err;
       } finally {
-        await core.afterWrite(scopes);
+        if (changed) await core.afterWrite(scopes);
       }
     });
 
@@ -700,8 +719,29 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         hasUpstream: snap.upstream !== null && !snap.upstream.gone,
         upstreamDeleted: !!snap.upstream?.gone && (await deletedOnRemote(snap.upstream.remote)),
         protectedBranch: core.isProtected(snap.head.branch),
+        notRun: ident.notRun && (ident.notRun.hooks || ident.notRun.signing) ? ident.notRun : null,
       };
     },
+    // The web app has no git config file to edit: its repo worker keeps the name and email for commits.
+    ...(ctx.deps.shell === 'web'
+      ? {
+          async saveIdentity(identity: { readonly name: string; readonly email: string }) {
+            await ready();
+            const h = host();
+            if (!h.gitSaveIdentity) throw new GitEditError('UNSUPPORTED', 'This app keeps your name and email in git.');
+            await h.gitSaveIdentity({ name: identity.name, email: identity.email });
+            await core.reloadIdentity();
+          },
+          async exportCopy(signal) {
+            const id = await ready();
+            const h = host();
+            if (!h.repoExportZip) throw new GitEditError('UNSUPPORTED', 'This app keeps the repository in a folder of its own.');
+            // What the open pages show is in the copy.
+            await ctx.flushWrites();
+            return h.repoExportZip(id, signal);
+          },
+        }
+      : {}),
     commit(request) {
       return runTask(request.push ? 'Commit and push' : 'Commit', async (t): Promise<CommitOutcomeView> => {
         const id = await ready();

@@ -1,14 +1,15 @@
 import { NodeSelection, TextSelection, type EditorState } from 'prosemirror-state';
 import { isInTable } from 'prosemirror-tables';
 import type { EditorView } from 'prosemirror-view';
+import type { EditorView as SourceView } from '@codemirror/view';
 import { NODE } from '@gitedit/md-bridge';
 import type { BlockType, EditorCommand, EditorMode, EditorSelectionAction, FindController, MarkType, SlashItem, TableOp } from '../types';
 import { activeMarks, blockTypeAt, linkAt, topLevelAt } from './commands';
-import type { EditorContext } from './context';
+import { remoteImageHost, remoteImageUrl, type EditorContext } from './context';
 import { MOD_LABEL, clamp, h, icon, kbd, putPreview, type IconName } from './dom';
 import { languageIndex, languageList, matchLanguages } from './cm';
 import { getSlash, slashColumns, slashMeta } from './slash';
-import { imgTagAttrs, imgTagSource, setImgAttr } from './nodeviews';
+import { imgTagAttrs, imgTagSource, pointImagesAt, setImgAttr } from './nodeviews';
 
 /**
  * The editor chrome of Edit.md (FR-EDIT-05, 09, 10, 17, 18): floating selection toolbar (roving tabindex), block
@@ -21,6 +22,8 @@ export interface ChromeHost {
   readonly ctx: EditorContext;
   mode(): EditorMode;
   view(): EditorView | null;
+  /** Source mode's CodeMirror view while Source mode shows (the selection toolbar's app actions, FR-AI-32). */
+  sourceView(): SourceView | null;
   exec(command: EditorCommand): boolean;
   readonly find: FindController;
   chooseSlash(item: SlashItem): void;
@@ -49,7 +52,7 @@ function labelOfBlockType(t: BlockType | null): string {
 /** Roving tabindex over the buttons of a toolbar (← → Home End). */
 function roving(el: HTMLElement, onEscape: () => void): void {
   el.addEventListener('keydown', (e) => {
-    const items = Array.from(el.querySelectorAll<HTMLElement>('button:not([disabled]), select'));
+    const items = Array.from(el.querySelectorAll<HTMLElement>('button:not([disabled]):not([hidden]), select'));
     const i = items.indexOf(document.activeElement as HTMLElement);
     let next = -1;
     if (e.key === 'ArrowRight') next = (i + 1) % items.length;
@@ -226,7 +229,11 @@ export class Chrome {
   readonly #tbLink: HTMLButtonElement;
   /** The app's buttons after the formatting ones (Agent, FR-AI-32). */
   readonly #tbExtra: HTMLElement;
+  /** The formatting part (WYSIWYG only): Source mode's toolbar holds the app's buttons alone. */
+  readonly #tbFormatting: readonly HTMLElement[];
   #toolbarSuppressed = false;
+  /** Source mode's last selection (`from:to`): Esc hides the toolbar until it changes. */
+  #sourceSel = '';
   // Block handle
   readonly #handle: HTMLElement;
   #handleBlock: { index: number; pos: number } | null = null;
@@ -243,6 +250,8 @@ export class Chrome {
   readonly #lang: Popover;
   readonly #link: Popover;
   readonly #math: Popover;
+  /** The open math popover's preview in the editor's math registry (`refreshMath` renders it again too). */
+  #mathPreview: { refresh(): void } | null = null;
   readonly #alt: Popover;
   // Table toolbar
   readonly #table: HTMLElement;
@@ -288,20 +297,25 @@ export class Chrome {
       onPress: () => this.openLinkPicker(),
     });
     this.#tbExtra = h('span', { class: 'ge-ed-tb__extra', hidden: true });
-    this.#toolbar = h(
-      'div',
-      { class: 'ge-ed-toolbar', role: 'toolbar', 'aria-label': 'Text formatting', hidden: true },
-      this.#tbType,
+    this.#tbFormatting = [
       h('span', { class: 'ge-ed-tb__sep', 'aria-hidden': 'true' }),
       this.#tbMarks.bold,
       this.#tbMarks.italic,
       this.#tbMarks.strike,
       this.#tbMarks.code,
       this.#tbLink,
+    ];
+    this.#toolbar = h(
+      'div',
+      { class: 'ge-ed-toolbar', role: 'toolbar', 'aria-label': 'Text formatting', hidden: true },
+      this.#tbType,
+      ...this.#tbFormatting,
       this.#tbExtra,
     );
     roving(this.#toolbar, () => this.#returnFocus());
     this.#layer.append(this.#toolbar);
+    // Source mode's toolbar follows its selection while CodeMirror scrolls (the WYSIWYG one moves on its updates).
+    this.#root.addEventListener('scroll', this.#onScroll, true);
 
     // ---------------------------------------------------------------- block handle (Edit.md §2.3 a)
     const plus = h(
@@ -522,7 +536,13 @@ export class Chrome {
     const t = this.#toolbar.getBoundingClientRect();
     let rect = { left: t.left, top: t.top, right: t.right, bottom: t.bottom };
     const view = this.host.view();
-    if (view) {
+    const src = this.host.sourceView();
+    if (src) {
+      const sel = src.state.selection.main;
+      const a = src.coordsAtPos(sel.from, 1);
+      const b = src.coordsAtPos(sel.to, -1);
+      if (a && b) rect = { left: Math.min(a.left, b.left), top: a.top, right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) };
+    } else if (view) {
       try {
         const a = view.coordsAtPos(view.state.selection.from, 1);
         const b = view.coordsAtPos(view.state.selection.to, -1);
@@ -552,13 +572,16 @@ export class Chrome {
   #layout(): void {
     const view = this.host.view();
     if (!view || this.host.mode() !== 'wysiwyg') {
-      this.#toolbar.hidden = true;
       this.#handle.hidden = true;
       this.#slash.hidden = true;
       this.#table.hidden = true;
+      const src = this.host.sourceView();
+      if (src && this.host.mode() === 'source') this.#layoutSourceToolbar(src);
+      else this.#toolbar.hidden = true;
       return;
     }
     const state = view.state;
+    this.#toolbarKind('formatting');
     this.#layoutToolbar(view, state);
     this.#layoutHandle(view, state);
     this.#layoutSlash(view);
@@ -611,6 +634,57 @@ export class Chrome {
     this.#toolbar.style.left = `${clamp(s.left - 22, 4, Math.max(4, rootW - w - 4))}px`;
     this.#toolbar.style.top = `${top}px`;
   }
+
+  /** WYSIWYG's toolbar formats and ends with the app's buttons; Source mode's holds the app's buttons alone. */
+  #toolbarKind(kind: 'formatting' | 'actions'): void {
+    const actions = kind === 'actions';
+    if (this.#toolbar.dataset['kind'] === kind) return;
+    this.#toolbar.dataset['kind'] = kind;
+    this.#toolbar.setAttribute('aria-label', actions ? 'Selection' : 'Text formatting');
+    if (actions) this.#tbType.hidden = true;
+    for (const el of this.#tbFormatting) el.hidden = actions;
+  }
+
+  /**
+   * Source mode (FR-AI-32): the app's buttons (Agent) over a non-empty selection while the source has the focus, like
+   * WYSIWYG's toolbar: above the selection's start, below its end when there is no room above; hidden while the
+   * selection is scrolled out of view, and after Esc until the selection changes.
+   */
+  #layoutSourceToolbar(view: SourceView): void {
+    this.#toolbarKind('actions');
+    const sel = view.state.selection.main;
+    const key = `${sel.from}:${sel.to}`;
+    if (key !== this.#sourceSel) {
+      this.#sourceSel = key;
+      this.#toolbarSuppressed = false;
+    }
+    const focused = view.hasFocus || this.#toolbar.contains(document.activeElement);
+    const show = !this.#toolbarSuppressed && focused && !this.#ctx.readOnly() && !sel.empty && !this.#tbExtra.hidden;
+    const start = show ? view.coordsAtPos(sel.from, 1) : null;
+    const end = show ? view.coordsAtPos(sel.to, -1) : null;
+    const box = view.scrollDOM.getBoundingClientRect();
+    const visible = (r: Rect | null) => !!r && r.bottom > box.top && r.top < box.bottom;
+    if (!show || !start || !end || (!visible(start) && !visible(end))) {
+      if (!this.#toolbar.contains(document.activeElement)) this.#toolbar.hidden = true;
+      return;
+    }
+    this.#toolbar.hidden = false;
+    const s = this.#rel(start);
+    const w = this.#toolbar.offsetWidth || 96;
+    const hgt = this.#toolbar.offsetHeight || 36;
+    const rootW = this.#root.clientWidth;
+    const pane = this.#rel(box);
+    let top = s.top - hgt - 8;
+    if (top < pane.top + 4) top = this.#rel(end).bottom + 8;
+    // A selection taller than the pane: keep the toolbar inside it (Alt-F10 must focus something visible).
+    top = clamp(top, pane.top + 4, Math.max(pane.top + 4, pane.bottom - hgt - 4));
+    this.#toolbar.style.left = `${clamp(s.left - 22, 4, Math.max(4, rootW - w - 4))}px`;
+    this.#toolbar.style.top = `${top}px`;
+  }
+
+  readonly #onScroll = (): void => {
+    if (this.host.mode() === 'source' && !this.#tbExtra.hidden) this.update();
+  };
 
   #layoutHandle(view: EditorView, state: EditorState): void {
     if (this.#ctx.readOnly() || (!view.hasFocus() && this.#hoverIndex === null && !this.#handle.contains(document.activeElement) && !this.#menu.isOpen)) {
@@ -782,15 +856,31 @@ export class Chrome {
     this.#toolbarSuppressed = false;
   }
 
+  /** A mode switch: Esc's hiding was for the other view's selection. */
+  onModeChange(): void {
+    this.#toolbarSuppressed = false;
+    this.#sourceSel = '';
+  }
+
   /** Esc hides the toolbar until the selection changes. */
   suppressToolbar(): void {
     this.#toolbarSuppressed = true;
     this.#toolbar.hidden = true;
   }
 
+  /** Source mode's Esc: hides the toolbar if it shows (`true`), else leaves Esc to others. */
+  escapeSourceToolbar(): boolean {
+    this.layoutNow();
+    if (this.#toolbar.hidden) return false;
+    this.suppressToolbar();
+    return true;
+  }
+
   /** Alt-F10: focus the selection toolbar, else the table toolbar, else the block handle (FR-EDIT-18). */
   focusToolbar(): void {
     this.layoutNow();
+    // Source mode has the selection toolbar only (its app actions, FR-AI-32).
+    if (this.host.mode() === 'source' && this.#toolbar.hidden) return;
     const target = !this.#toolbar.hidden ? this.#toolbar : !this.#table.hidden ? this.#table : this.#handle;
     if (target === this.#handle) {
       this.#hoverIndex = null;
@@ -804,7 +894,9 @@ export class Chrome {
 
   #returnFocus(): void {
     this.#menu.close();
-    this.host.view()?.focus();
+    const src = this.host.sourceView();
+    if (src) src.focus();
+    else this.host.view()?.focus();
   }
 
   #insertBelow(): void {
@@ -1170,13 +1262,28 @@ export class Chrome {
     );
     this.#math.el.replaceChildren(area, preview, error, done);
     const dom = view.nodeDOM(pos) as HTMLElement | null;
-    this.#math.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), { width: 320, onClose: () => view.focus() });
+    // The host may finish a formula later (MathJax for one KaTeX rejects, F26) and ask for `refreshMath`.
+    if (this.#mathPreview) this.#ctx.maths.delete(this.#mathPreview);
+    const entry = { refresh: render };
+    this.#mathPreview = entry;
+    this.#ctx.maths.add(entry);
+    this.#math.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), {
+      width: 320,
+      onClose: () => {
+        this.#ctx.maths.delete(entry);
+        if (this.#mathPreview === entry) this.#mathPreview = null;
+        view.focus();
+      },
+    });
     render();
     area.focus();
   }
 
   /** Alt text of an image (FR-EDIT-19 / NFR-11). */
   openAltText(view: EditorView, pos: number): void {
+    // A download still running for the image this popover showed before stops: nobody sees it any more.
+    this.#altAbort?.abort();
+    this.#altAbort = null;
     const node = view.state.doc.nodeAt(pos);
     // An `<img>` tag (a resized image) keeps its other attributes as written; only `alt` / `width` / `height` change.
     const tag = node ? imgTagSource(node) : null;
@@ -1223,10 +1330,103 @@ export class Chrome {
           'Original size',
         )
       : null;
-    this.#alt.el.replaceChildren(h('label', { class: 'ge-ed-picker__label' }, 'Alt text'), input, ...(reset ? [reset] : []));
+    // An image from another website can be downloaded into the repository (F15, FR-ASSET-01).
+    const src = attrs ? (attrs.src ?? '') : String(node.attrs['src'] ?? '');
+    const web = this.host.ctx.host.downloadImage ? remoteImageUrl(src, view.dom.ownerDocument.baseURI, attrs === null) : null;
+    const aborter = new AbortController();
+    this.#altAbort = aborter;
+    const stillThisImage = () => {
+      const n = view.state.doc.nodeAt(pos);
+      if (!n) return false;
+      const source = imgTagSource(n);
+      if (source === null && n.type.name !== NODE.image) return false;
+      const now = source !== null ? (imgTagAttrs(source).src ?? '') : String(n.attrs['src'] ?? '');
+      const at = remoteImageUrl(now, view.dom.ownerDocument.baseURI, source === null);
+      return at !== null && at !== 'invalid' && web !== null && web !== 'invalid' && at.url === web.url;
+    };
+    const download =
+      web !== null && web !== 'invalid'
+        ? this.#downloadSection(view, web.url, { alt: () => input.value, commit, stillThisImage, signal: aborter.signal })
+        : null;
+    this.#alt.el.replaceChildren(h('label', { class: 'ge-ed-picker__label' }, 'Alt text'), input, ...(reset ? [reset] : []), ...(download ? [download] : []));
     const dom = view.nodeDOM(pos) as HTMLElement | null;
-    this.#alt.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), { width: 300, onClose: () => view.focus() });
+    this.#alt.open(dom?.getBoundingClientRect() ?? view.coordsAtPos(pos), {
+      width: 300,
+      onClose: () => {
+        aborter.abort();
+        if (this.#altAbort === aborter) this.#altAbort = null;
+        view.focus();
+      },
+    });
     input.focus();
+  }
+
+  /** Stops the download of the image popover (it closed, another image's opened, the editor went away). */
+  #altAbort: AbortController | null = null;
+
+  /**
+   * "Download into repo" in the image popover (F15): the host stores a copy of the image at `url` in the repository,
+   * then every image of the page that loads `url` points at the copy (one undo step) and the popover closes, keeping
+   * alt text typed meanwhile (only while it still shows that image). A failure shows under the button, which can be
+   * pressed again. Closing the popover cancels the download.
+   */
+  #downloadSection(
+    view: EditorView,
+    url: string,
+    o: { readonly alt: () => string; readonly commit: () => void; readonly stillThisImage: () => boolean; readonly signal: AbortSignal },
+  ): HTMLElement {
+    const ctx = this.host.ctx;
+    const host = remoteImageHost(url);
+    const label = 'Download into repo';
+    const error = h('div', { class: 'ge-ed-altpop__error', role: 'alert' });
+    const text = h('span', null, label);
+    const button = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ge-ed-btn ge-ed-btn--sm ge-ed-altpop__download',
+        title: `Press to save a copy of this image from ${host} in the repository and use it`,
+      },
+      icon('download', 13),
+      text,
+    );
+    button.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (button.disabled || !ctx.host.downloadImage || ctx.readOnly()) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      text.textContent = 'Downloading…';
+      error.textContent = '';
+      const done = () => {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        text.textContent = label;
+      };
+      ctx.host.downloadImage(url, { alt: o.alt(), signal: o.signal }).then(
+        ({ src }) => {
+          done();
+          // The copy is in the repository now, so the page points at it even if the popover closed meanwhile.
+          if (view.isDestroyed || ctx.readOnly()) return;
+          const open = this.#alt.isOpen && this.#alt.el.contains(button);
+          const thisImage = o.stillThisImage();
+          const tr = pointImagesAt(view.state, url, src, view.dom.ownerDocument.baseURI);
+          if (!tr) return;
+          view.dispatch(tr);
+          ctx.announce(`Downloaded the image from ${host} into the repository`);
+          if (open) {
+            if (thisImage) o.commit();
+            else this.#alt.close();
+          }
+        },
+        (err: unknown) => {
+          done();
+          if (o.signal.aborted || (err as { code?: unknown } | null)?.code === 'CANCELLED') return;
+          error.textContent = `Could not download the image: ${err instanceof Error ? err.message : String(err)}`;
+          ctx.emit({ type: 'error', message: error.textContent });
+        },
+      );
+    });
+    return h('div', { class: 'ge-ed-altpop__remote' }, h('span', { class: 'ge-ed-picker__label' }, `Image from ${host}`), button, error);
   }
 
   // ---------------------------------------------------------------------------------------------- find
@@ -1264,7 +1464,10 @@ export class Chrome {
   }
 
   destroy(): void {
+    this.#altAbort?.abort();
+    this.#altAbort = null;
     if (this.#raf) cancelAnimationFrame(this.#raf);
+    this.#root.removeEventListener('scroll', this.#onScroll, true);
     for (const p of [this.#menu, this.#lang, this.#link, this.#math, this.#alt]) p.destroy();
     this.#layer.replaceChildren();
   }

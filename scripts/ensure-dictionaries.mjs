@@ -1,5 +1,6 @@
 // Root postinstall (after ensure-electron.mjs): fetch and verify the pinned Hunspell dictionaries (en-US, built into the
-// app, plus the en/de test set) so tests and builds work offline afterwards. Without network it warns and names the
+// app, plus the en/de test set) so tests and the desktop build work offline afterwards (the web app's build fetches the
+// other languages too, once: apps/web/hosted-dictionaries-build.ts). Without network it warns and names the
 // command to run later, but in CI (`CI` set, as on GitHub Actions) it fails the install, so a failed download does not
 // surface later as failing spelling tests. Set GITEDIT_SKIP_DICTIONARIES=1 to skip.
 import { existsSync } from 'node:fs';

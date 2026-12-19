@@ -5,6 +5,8 @@ import type { RepoChange } from '@gitedit/git';
 import type { FileSystem } from '@gitedit/platform';
 import { probeLocalVolume } from '@gitedit/platform-node';
 import { createHostAppDataStore, createHostFileSystem, createHostRepo, createHostWatcher } from '@gitedit/platform-electron/proxies';
+import { createSwitchableRpc } from '@gitedit/rpc';
+import type { HostApi, HostEvents } from '@gitedit/platform-electron';
 import { openWorkspace } from '@gitedit/workspace';
 import type { HostCore } from '../src/host/host-api';
 import { connect, connectMain, createFixture, dec, enc, externalCommit, isolateGit, makeCore, tempDir, waitFor, type Client } from './helpers';
@@ -15,6 +17,7 @@ import { connect, connectMain, createFixture, dec, enc, externalCommit, isolateG
  * IMPLEMENTATION 4 "Open a repository" without Electron.
  */
 let cleanup: () => Promise<void>;
+let suiteDir: string;
 let repoDir: string;
 let core: HostCore;
 let worker: Client;
@@ -23,6 +26,7 @@ let manifest: Awaited<ReturnType<typeof createFixture>> & { workingTree?: { summ
 beforeAll(async () => {
   const t = await tempDir('gdp-');
   cleanup = t.cleanup;
+  suiteDir = t.dir;
   await isolateGit(t.dir);
   manifest = await createFixture(join(t.dir, 'fx'));
   repoDir = manifest.layout.repo;
@@ -112,6 +116,52 @@ describe('PAL proxies over the host', () => {
       await waitFor(() => ws.tree.get().nodes.get('docs/guides/from-outside.md')?.title === 'From outside', 15_000);
     } finally {
       ws.dispose();
+    }
+  }, 60_000);
+
+  it('B3: after the host restarted, the workspace goes on over a new connection (watching again, rescanning what changed)', async () => {
+    // The window's connections live on across the restart; `core` stands for the host that crashes.
+    const window = connect(core, { purpose: 'host', windowId: 7 });
+    const sw = createSwitchableRpc<HostApi, HostEvents>({ name: 'test-worker' });
+    sw.attach(connect(core, { purpose: 'host:workspace-worker', windowId: 7 }));
+    const opened = await window.remote.openRepository(repoDir);
+    const ports = {
+      repoId: opened.repoId,
+      fs: createHostFileSystem(sw, opened.repoId, opened.fsCaps),
+      git: createHostRepo(sw, opened.repoId, opened),
+      watcher: createHostWatcher(sw, opened.repoId),
+      appData: createHostAppDataStore(sw),
+    };
+    const ws = await openWorkspace(ports, { overrides: {}, watch: { debounceMs: 50, maxWaitMs: 300 }, onError: () => {} });
+    let next: HostCore | null = null;
+    try {
+      await ws.idle();
+      // The host goes away; a page is added while nothing watches.
+      await core.dispose().catch(() => {});
+      await writeFile(join(repoDir, 'docs', 'guides', 'while-gone.md'), '# While gone\n');
+      // Calls made now wait for the new host.
+      const waiting = ports.fs.stat('docs/guides/deploy.md');
+      // Main starts a new host and grants the folder again; the window opens its repository there first (same id), then
+      // the worker gets its new port.
+      next = makeCore(join(suiteDir, 'ud-restarted'));
+      await connectMain(next, { trashItem: async () => {} }).remote.allowRepositoryFolders([repoDir]);
+      const window2 = connect(next, { purpose: 'host', windowId: 7 });
+      expect((await window2.remote.openRepository(repoDir)).repoId).toBe(opened.repoId);
+      sw.attach(connect(next, { purpose: 'host:workspace-worker', windowId: 7 }));
+      expect((await waiting)?.kind).toBe('file');
+      // The rescan after the restart finds the page added meanwhile, and the new watch the next one.
+      await waitFor(() => ws.tree.get().nodes.get('docs/guides/while-gone.md')?.title === 'While gone', 15_000);
+      await writeFile(join(repoDir, 'docs', 'guides', 'after-restart.md'), '# After restart\n');
+      await waitFor(() => ws.tree.get().nodes.get('docs/guides/after-restart.md')?.title === 'After restart', 15_000);
+    } finally {
+      ws.dispose();
+      sw.close();
+      // The suite's other tests go on with the new host.
+      if (next) {
+        core = next;
+        worker = connect(core, { purpose: 'host:workspace-worker', windowId: 1 });
+        await connectMain(core, { trashItem: async () => {} }).remote.allowRepositoryFolders([repoDir]);
+      }
     }
   }, 60_000);
 

@@ -3,7 +3,11 @@
 The git layer: `GitEngine`/`Repo` interfaces and every result type the app shows, the git CLI driver (desktop; runs
 in the host utility process on a `ProcessRunner` port), status helpers and the `GitProvider` contract (D-11 to
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
-2.52); the GitHub provider is deferred.**
+2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
+first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
+([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
+the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
+pull, push, merges of branches with conflicts resolved in the browser, stashes).**
 
 ## Responsibilities
 
@@ -21,13 +25,35 @@ D-13). **Status: the desktop CLI engine is implemented and integration-tested ag
 | `src/cli/parsers.ts` | Pure parsers: `parseStatusV2`, `parseRawDiff` (+numstat), `parseLog`, `parseForEachRef`, `parseTags`, `parseLsFilesStage`, `parseLsTree`, `parseMergeTree`, `parsePushPorcelain`, `parseFetchPorcelain`, `parseProgressLine`, `parseStashList`, `parseBlamePorcelain`, `parseGitVersion` |
 | `src/cli/errors.ts` | `classifyGitFailure` (stderr → `ErrorCode`), `gitFailure` (typed error with `details.stderr` ≤ 4 KB, `exitCode`, and `details.reason` where one code has causes that need different help: `CONFIG_INVALID` `identity` for a missing name or email). Fetch, pull and push in a repository without any remote reject `NO_UPSTREAM` with `details.reason: 'no-remote'` |
 | `src/cli/refname.ts` | `branchNameProblem` (`check-ref-format --branch` rules, no spawn) |
-| `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
+| `src/cli/discovery.ts` | `probeGitInstallation` (finding git), `BundledGit`, `bundledGitLayout`, `isBundledGit`, `gitEnv` (the git that ships with the app), `wellKnownGitPaths`, `cliCapabilities`, `MIN_GIT_VERSION` (2.39), `isGitProgramName` and `checkChosenGit` (a git program chosen in Settings: named `git.exe` / `git`, runs as git, new enough; `GIT_NOT_FOUND` / `GIT_TOO_OLD`) |
 | `src/cli/changes.ts` | Change detection logic: `classifyGitDirPath`, `classifyGitDirEvents` (pure), `RepoChangeTracker` (debounce, own-op buffering, fingerprint diff), `toGitDirPath` |
+| `src/web/fs.ts` | `createIsoGitFs`: isomorphic-git's fs client over a platform `FileSystem` (OPFS on the web); Node error codes, no modes or symlinks |
+| `src/web/similarity.ts` | git's similarity estimate (diffcore-delta: chunk hashes, `estimateSimilarity`, `MAX_SCORE`) |
+| `src/web/renames.ts` | `detectRenames`: git's rename detection (exact, same file name, score matrix), same pairs and scores as `git diff -M` |
+| `src/web/status.ts` | `webStatus`: `StatusEntry[]` on isomorphic-git, as the CLI engine returns them (renames, conflicts, intent-to-add, skip-worktree, nested repositories, untracked, ignored); never writes the index |
+| `src/web/stage.ts` | `webStage`: isomorphic-git's add/remove that keeps executable bits and symlinks on a file system without them, asks the engine's own ignore reader for a file new to the index (isomorphic-git's is not run: `force`) and refuses a path in a git folder itself (`INVALID_PATH`); `restoreIndexModes` after a checkout |
+| `src/web/index-file.ts` | `readIndexEntries`, `readIndexConflicts`, `writeIndexFile`: the git index file (v2 to v4, extended flags; isomorphic-git itself reads only v2 and v3), for what isomorphic-git hides; `indexV4AsV3` (a v4 index as v3, for reading only) and `indexFileInfo` (version, extensions, whether an entry is marked skip-worktree or assume-unchanged) |
+| `src/web/local.ts` | The local folder mode (D-61, F59): `inspectLocalRepository` (what isomorphic-git cannot read in a folder desktop git made: SHA-256, reftable, split or sparse index, linked worktrees, packs over the limit; limits: hooks, signing, submodules), `createLocalIsoGitFs` (index v4 read as v3, `core.autocrlf` added for the browser and never written back, writes refused or checked by the write phase's guard), `localGitWriteBlocker` (what keeps git read-only there: index v4, a sparse checkout, a file marked skip-worktree or assume-unchanged, an unfinished merge), `lineEndingOnlyChanges` / `looksLikeCrlfCheckout` (a `core.autocrlf=true` checkout) |
+| `src/web/attributes.ts` | `.gitattributes` per path (nested files and `info/attributes`, as `git check-attr`; lines read as git's `attr.c` reads them: patterns in double quotes, a line with an attribute name git does not take dropped whole, git's order of macros; `unknown` for a path where git versions read a pattern differently, and below a file over a megabyte, so `needsFilter` answers `'unknown'` and the file is neither staged nor written), git's line-ending rules on checkout and add (`toWorktreeEol`, `fromWorktreeEol`: `text`, `eol`, `core.autocrlf`, `core.eol`), Git LFS pointers (`lfsPointerMatches`), files a filter changes (`needsFilter`); the writer's `worktreeFilters` in a local folder, staging included (D-61) |
+| `src/web/wildmatch.ts` | The patterns of `.gitattributes` matched as git matches them (`wildmatch.c`: bytes, `**`, sets, POSIX classes, `core.ignorecase`), without a regular expression: a match takes at most pattern length times path length steps (a run of `**/` counts once, a set is a table of 256 bits, a match allocates nothing), so a repository's pattern cannot freeze the worker (review R3-8). Checked against `git check-attr` in `test/web-wildmatch.test.ts` |
+| `src/web/path-pattern.ts` | One line's pattern as git's `dir.c` holds and matches it, above `wildmatch.ts`: a name without wildcard compared byte by byte, `*.ext` with the end of the name, the plain start of a path pattern first, the matcher compiled when a path first gets that far (50,000 lines cost a look at one byte each). `matchesPathPattern` and `matchedBeforeGitFix`: the two readings of `**` right after a plain start (`/secrets**`), which git changed in late 2025 |
+| `src/web/ignore.ts` | `.gitignore` for the web engine as git reads it (`createIgnoreReader`: the nearest file first, the last matching line, `!`, folder-only lines, `.git/info/exclude`, nothing below an ignored folder), matched with `wildmatch.ts` and read once per status or add. In place of isomorphic-git's `isIgnored`, which makes a regular expression of every line: one line of a repository's `.gitignore` held status up for minutes as soon as there was a new file (review R3-13). Checked against `git check-ignore` in `test/web-ignore.test.ts`. Bounds git does not have (`test/web-pattern-bounds.test.ts`): a file is read up to a megabyte and a line up to 4,096 bytes; what is over is not used and ignores nothing (a too long `!` line or a too large file takes every path below it back in), so the reader fails open: a file more is listed, never one fewer. A pattern git versions read differently (`/secrets**`) is read as git since late 2025 reads it, which ignores fewer paths |
+| `src/web/git-bool.ts` | `gitTrue`: a setting's value as git reads a boolean (`true`, `yes`, `on`, every number but 0), for `core.ignorecase`, `core.autocrlf` and the other settings a folder of the computer brings |
+| `src/web/remote.ts` | Git's smart HTTP protocol v2 over an isomorphic-git `http` plugin: `ls-refs` and `fetch` with `filter blob:none` and wants by blob id, a pack size limit, progress |
+| `src/web/sparse-clone.ts` | `sparseClone`: a partial clone of one branch with only the blobs under the chosen folders (the docs root), as promisor packs, the rest of the tree marked skip-worktree in the index; `TOO_LARGE` past the pack limit, `CANCELLED` on abort |
+| `src/web/objects.ts` | Object helpers of the writer: tree reading and diffing, `writeTreeOf` (rewrites only the trees along changed paths), `commitsBetween` (a painting walk), `isAncestor`; `listRemotes` (the remotes by name, for the reader and the writer: not the `[remote]` section without a name that holds `remote.pushDefault`) |
+| `src/web/merge.ts` | `mergeContent` / `mergeText` (git's xdiff merge from `@gitedit/diff/merge3`, git's markers) and `mergeTreesFull` (git's merge of two trees with rename detection: rename/rename, rename/delete, modify/delete, add/add, binary conflicts) |
+| `src/web/operation.ts`, `src/web/stash.ts` | `readOperation` and `conflictsOf` (operations in progress and conflict entries from git's state files and index stages); `readStashes`, `storeStash`, `dropStash` (`refs/stash` and its reflog) |
+| `src/web/fetch.ts`, `src/web/push.ts` | `webFetch` (protocol v2 with `haves` and `filter blob:none`, refs, prune, `FETCH_HEAD`) and `webPush` (receive-pack with only the objects the remote lacks, lease and fast-forward checks, `report-status`) |
+| `src/web/writer.ts` | `createWebRepoWriter`: the web app's git writes with the CLI engine's semantics (stage, unstage, discard, restore, commit with git's message cleanup and sign-off, branches, switch carrying edits, fetch, pull by merge, fast-forward or rebase, push, delete a remote branch); `cleanupMessage`, `appendSignoff`, `lineStat` |
+| `src/web/reader.ts` | `createWebRepoReader`: the reads of a read-only web repository (snapshot, status via `webStatus`, index entries, blobs at a revision with missing blobs fetched when online, log (following one path across renames, as `log --follow`), tree diffs with renames, merge base, branches, tags, remotes, config) |
+| `src/hosts/` (`./hosts`) | Signing in to git hosts, shared by the desktop's main process and the web app's repo worker (both pass a `fetch`: Node's, or the relay's over in-browser TLS): `runDeviceFlow` and `refreshGitHubToken` (GitHub's device flow, `github-device-flow.ts`), `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG`, `gitHubAppConfig` (`github-app.ts`), `checkGitHubToken` (`/user`, `github-user.ts`), and for tokens (`token-hosts.ts`) `TOKEN_HOSTS` (GitHub, GitLab.com, Bitbucket, Azure DevOps, Codeberg), `tokenHostOfUrl`, `cleanToken`, `basicAuthHeaders` (each host's user name) and `checkHostToken` (GitLab's and Codeberg's user API); `withoutUrlCredentials` (`remote-url.ts`): a remote's address without a password, and for http(s) without the user name, as the desktop's host and the web app's repo worker hand it to the window and as the web engine writes it into a pull's merge message (NFR-07); nothing of an address over `MAX_SHOWN_ADDRESS` (4,096 characters) |
 | `src/cli/askpass.ts` | Askpass bridge pieces: `parseAskpassPrompt`, `answerAskpass`, `handleAskpassRequest`, `ASKPASS_CLIENT_SOURCE`, `askpassLauncherScript`, `askpassEnv` |
 
 ## Layering
 
-Depends on `@gitedit/platform` and `@gitedit/text`. DOM-free and Node-free: the CLI driver only talks to a
+Depends on `@gitedit/platform` and `@gitedit/text`; `./web` also on `@gitedit/diff` and `isomorphic-git` (pinned; it needs a `Buffer`
+polyfill on `globalThis` in browsers). DOM-free and Node-free: the CLI driver only talks to a
 `ProcessRunner` and `FileSystem`s opened on host directories (git dirs, worktree), so it unit-tests with fake runners
 and runs in the host. Only `test/` imports `node:*`.
 
@@ -41,11 +67,12 @@ const engine = createCliGitEngine({
   runner: createNodeProcessRunner({ loginShellPath: true }),
   openFileSystem: (root) => createNodeFileSystem({ root }), // git dirs, worktree, hooks dir (required by open())
   gitPath: chosen?.path,                                     // optional: the git chosen in Settings, checked by checkChosenGit; wins over PATH
+  bundledGit: bundledGitLayout(gitDir, 'win', 'x64') ?? undefined, // optional: the git that ships with the app, tried last
   os: 'win',                                                 // well-known locations + macOS xcode-select guard
   cwd: app.getPath('userData'),                              // absolute cwd for probe/discover/init/clone
   env: askpassEnv({ ... }),                                  // optional askpass bridge (below)
 });
-const install = await engine.probe();       // { path, version, source, supported, display: 'git 2.52.0 (system)', bundledFallback: 'deferred' }
+const install = await engine.probe();       // { path, version, source, supported, display: 'git 2.52.0 (system)', bundledFallback: 'available' }
 const location = await engine.discover(folder); // null if not a repository
 const repo = await engine.open(location!);  // CliRepo
 repo.onDidChange((e) => ...);               // RepoChange (kinds, snapshot, ownOperation)
@@ -60,10 +87,16 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
 
 - **Finding git:** the program chosen in Settings (`gitPath`; the desktop host checks it with `checkChosenGit` before it
   keeps it, and never takes it from the renderer) → login-shell PATH (`runner.which`) → well-known locations → `/usr/bin/git` on macOS
-  only if `xcode-select -p` succeeds → bundled dugite-native (Q-02: **not shipped**; reported as
-  `bundledFallback: 'deferred'`). The first git ≥ 2.39 wins; older ones are returned with `supported: false` and
-  every repository call fails with `GIT_TOO_OLD`. Capabilities: `version: "git 2.52.0 (system)"`, `lfs` from
-  `git lfs version`.
+  only if `xcode-select -p` succeeds → the git that ships with the app (`bundledGit`, Q-02, F6: dugite-native in the
+  desktop app's `resources/git`; `bundledFallback: 'available'`, or `'deferred'` without one). The first git ≥ 2.39
+  wins; older ones are returned with `supported: false` and every repository call fails with `GIT_TOO_OLD`.
+  Capabilities: `version: "git 2.52.0 (system)"` (`(bundled)` for the bundled one), `lfs` from `git lfs version`.
+- **The bundled git** (`BundledGit { path, env }` from `bundledGitLayout(dir, os, arch)`): `<dir>\cmd\git.exe` on
+  Windows, `<dir>/bin/git` elsewhere, with the environment it needs away from where it was built (exec path,
+  templates; on macOS and Linux its own system config, which includes `/etc/gitconfig`, and on Linux `PREFIX` and its
+  certificates unless the user set `GIT_SSL_CAINFO`). It is recognised by its path (`isBundledGit`, without case on
+  Windows) wherever it comes from, so an engine for one repository that gets it as `gitPath` still reports it as
+  `bundled` and gives every call its environment (`gitEnv`, under the engine's own `env`).
 - **Stable output:** every call gets `-c color.ui=never -c core.quotePath=false -c log.showSignature=false`,
   `LANGUAGE=C LC_ALL=C GIT_TERMINAL_PROMPT=0 GIT_OPTIONAL_LOCKS=0`; diff/log calls add `--no-ext-diff --no-textconv`.
   All list output is parsed from NUL-separated formats. Log records are split at `\x1e<oid>\0` after the header's
@@ -94,14 +127,21 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
 - **Locks (FR-GIT-12):** a lock another process holds ("Unable to create '…lock': File exists") is retried after
   100/250/500/1000/2000 ms (early when the watcher reports the lock was deleted), then `LOCKED` (retryable,
   `details.lockPath`, `details.attempts`). This happens in `GitExecutor.raw`, so every write is covered, including the
-  ones that inspect the exit code themselves (commit, merge, stash apply, mv, pull, push). Some commands report a held
-  `index.lock` only as "could not write index" (`stash apply`) or "Unable to write index." (`merge`) (git 2.49 on
+  ones that inspect the exit code themselves (commit, merge, mv, pull, push). Some commands report a held
+  `index.lock` only as "could not write index" (`stash push`) or "Unable to write index." (`merge`) (git 2.49 on
   Windows); `CliRepo` passes a `lockHeld` predicate that counts those as a lock only while `<gitdir>/index.lock` exists,
   since they also mean a full disk or missing permissions. Another tool's `git status` holds the lock for a few
   milliseconds, so it is usually gone by then: when git printed the message of the index refresh it starts with (`stash
-  push` / `stash apply` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again
-  up to twice more (`briefLock`; for `stash apply` only while the working tree and index are unchanged), then fails with
-  git's own message, not `LOCKED`. `stash push` stores its entry before it resets the working tree (which takes the lock
+  push` "error: could not write index", `merge` "fatal: Unable to write index."), the command runs again up to twice
+  more (`briefLock`), then fails with git's own message, not `LOCKED`. `stash apply` takes the lock several times (its
+  refresh, its merge, putting the staging back); a lock held after its merge left every change staged, and running it
+  again kept that staging (B13). So it runs once, on a copy of the index (`GIT_INDEX_FILE`), and the entries it changed
+  are written into the index in one `update-index --index-info` afterwards (also after conflicts), which waits for a
+  held lock like every write; when that lock outlasts the retries the changes are back in the files, the index as it
+  was, and the error (`details.reason` `staging-not-recorded`, `details.conflicts`) says so; the entry stays as a copy
+  under a name no flow puts back again. On the copy, the entries of the files the entry changes lose their file
+  times, so git compares them by content (the copy is newer than the real index, so git would trust the file times of
+  an edit saved at the same moment) and refuses one it would overwrite. `stash push` stores its entry before it resets the working tree (which takes the lock
   again), so it never runs again once that entry exists (`unchanged`); GitEdit then finishes the `clean` and the `reset
   --hard` it left. Its `clean` removes only the new files the entry saved and does not run when it saved none (one
   created since is in no entry; a folder git could not remove, such as a terminal's working directory, stays empty).
@@ -174,9 +214,11 @@ and stderr text. `test/helpers/node.ts` has a small reference implementation (ta
   `conflicts()` gives the files GitEdit's own `stash apply` left unmerged (a pull's
   `autostash-conflicts`, `stashApply`'s `MERGE_CONFLICT`) the labels git wrote on their marker lines (`markerLabels`:
   `Updated upstream` / `Stashed changes`, followed by `:<path>` when the page was moved on one side), so the app tells
-  git's markers from a page's own examples. Which files those are is kept in memory next to the operation markers
-  (`StashConflictMarker`, the files' stages, dropped once nothing is unmerged); a conflict another tool left with no
-  operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so every marker line in it counts. A file both sides changed
+  git's markers from a page's own examples. Which files those are is a `StashConflictMarker` per git dir (the files'
+  stages, dropped once nothing is unmerged) in the engine's `stashConflicts` (`StashConflictRecords`): a `Map` by
+  default, a store in the host's data folder in the desktop app, so they keep their labels after a restart (B4); a
+  conflict another tool left with no operation in progress (`merge --squash`, `checkout -m`) has no `markerLabels`, so
+  every marker line in it counts. A file both sides changed
   that git cannot combine (an image or another binary file) keeps the pulled version, and the user's is written next
   to it as `name (mine).ext` (`PullResult.copies`), so it is not only in the stash entry; it is read from the
   conflict's "theirs" stage with the path's filters, so a file the pull moved gets its copy at the new path too.
@@ -287,18 +329,38 @@ load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s
 - [x] Delete branches on the remote: `deleteRemoteBranch` (FR-GIT-04)
 - [x] Delete branches open in other worktrees: `deleteBranch` `removeWorktree` / `forceWorktree` / `withUpstream`, `worktrees`, `worktreeMissing`, `worktreeMain`
 - [x] The `conflict-marker-size` attribute: `conflictMarkerSizes` (`git check-attr`, cached), `conflictMarkerSize`, `mergeTree` hunks in that length
-- [ ] Bundled dugite-native fallback (Q-02; nothing bundled yet)
-- [ ] Persist `startedByGitEdit` markers and the `StashConflictMarker` record in app data (today: engine memory only;
-      after a restart the overlaps a pull left have no `markerLabels`, so every marker line in them counts)
+- [x] Bundled dugite-native fallback (Q-02, F6): `bundledGit`, `bundledGitLayout`; the desktop app ships it in `resources/git`
+- [x] Keep the `StashConflictMarker` records across restarts (B4): `stashConflicts` takes a `StashConflictRecords`
+      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`).
+- [ ] Persist the `OperationMarker`s (today engine memory only). After a restart the app's own merge record
+      (`setMergeOwned`) still makes a merge or a pull's rebase GitEdit started count as `startedByGitEdit`, but the merge's
+      theirs label comes from `MERGE_MSG` (or the incoming commit's branch) instead of the marker.
 - [x] Keep a staged page staged at its new path when the pull moved it (pages, folders, new pages, moves; every pull
       strategy and a stopped pull finished or cancelled)
 - [ ] Consent flows for `safe.directory` / `git lfs install --local` (Q-19; errors are typed, the config writes are
       not offered by this package yet). `core.longpaths` needs none: every call sets it (`GIT_STABLE_CONFIG`)
-- [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and LFS is missing (only `LFS_MISSING` today)
-- [ ] `createGitHubProvider` (deferred: OAuth device flow, PR creation)
+- [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
+      bundled git has its own)
+- [x] Sign-in building blocks for every shell (`./hosts`, F56a): the device flow (moved from the desktop's main
+      process), the GitHub App's config, token checks and HTTP Basic auth per host (`test/hosts.test.ts`); `./web`'s
+      smart HTTP answers `AUTH_REQUIRED` / `AUTH_FAILED` on 401 and 403, and a 404 without a sign-in may be private
+- [ ] `createGitHubProvider` (deferred: PR creation)
+- [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
+      ([report](../../docs/specs/web-git-parity.md))
+- [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
+      `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
+- [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
+- [x] Web: writes in a local folder: attributes and line endings as git has them, staging as `git add` does,
+      commits, discards and branch switches in a CRLF checkout, the guard on every write in `.git` (D-61;
+      `test/web-local-write.test.ts`)
+- [x] Web: branch merges, conflicts, resolve, finish and abort, merge preview, rename-aware merges, stashes, `numstat`
+      (F57; `test/web-merge.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
+- [ ] Web engine: directory renames and criss-cross merges, `.gitattributes` line endings in status and staging, an
+      index refresh that keeps modes, NFD file names, `GitEditError` wrapping
 
 ## Tests
 
-`pnpm vitest run --project git` (224 tests plus the opt-in perf test, ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
+`pnpm vitest run --project git` (about 270 tests plus the opt-in perf tests (`perf`, `web-perf`), ~2-4 min on Windows; `test/adversarial.test.ts` holds the review-pass regression tests; spawns real git in temp dirs with an isolated
 global config and no system config). `test/helpers/node.ts` holds the Node `ProcessRunner`/`FileSystem` used by the
-tests.
+tests; `test/helpers/http-backend.ts` an in-process smart-HTTP transport (`git http-backend`) for isomorphic-git.

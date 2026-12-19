@@ -7,3 +7,4 @@ export * from './codec';
 export * from './edits';
 export * from './offsets';
 export * from './hash';
+export * from './strings';

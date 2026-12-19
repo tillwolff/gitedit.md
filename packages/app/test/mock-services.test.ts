@@ -45,7 +45,7 @@ describe('mock AppServices: Welcome and Setup', () => {
 });
 
 describe('mock AppServices: Help / About', () => {
-  it("credits what the real services credit: the GitHub Copilot icon, the Lucide icons, the diagram editor and the AI's draw.io knowledge, the bundled English (US) dictionary and the file viewers", async () => {
+  it("credits what the real services credit: the GitHub Copilot icon, the Lucide icons, the diagram editor and the AI's draw.io knowledge, the git that ships with the app, the bundled English (US) dictionary, the grammar checker and the file viewers", async () => {
     const s = createMockServices();
     const credits = await s.app.attributions();
     expect(credits).toEqual(appAttributions());
@@ -55,7 +55,9 @@ describe('mock AppServices: Help / About', () => {
       'Lucide icons',
       'Diagram editor',
       'Diagram knowledge for AI',
+      'Git',
       'Spelling dictionary',
+      'Grammar checker',
       'File viewers',
       'Embedded font decoder',
     ]);
@@ -201,13 +203,13 @@ describe('mock AppServices: page tree, read, edit', () => {
     expect(incoming).toEqual(['external-reload']);
     expect(await s.pages.markdown('docs/guides/testing.md')).toBe(`${text}Edited in another app.\n`);
     expect(session.changeMarks!.get()).toEqual([expect.objectContaining({ kind: 'external', from: text.length })]);
-    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: null, external: true });
+    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: null, ais: [], external: true });
     // Mod+S (flush) writes at once; closing keeps the marks for the file.
     session.update({ edits: [{ from: 0, to: 0, insert: 'X' }], text: `X${text}Edited in another app.\n` });
     await session.flush();
     expect(s.mock.pageText('docs/guides/testing.md')).toBe(`X${text}Edited in another app.\n`);
     await session.close();
-    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: null, external: true });
+    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: null, ais: [], external: true });
   });
 
   it('a write rebuilds the page tree only when it changes what the tree shows of the page (D-36)', async () => {
@@ -290,7 +292,7 @@ describe('mock AppServices: page tree, read, edit', () => {
     session.applyAiEdit!([{ from: 0, to: 0, insert: 'AI. ' }], { by: 'Claude Code' });
     await session.close();
     expect(s.mock.pageText('docs/guides/testing.md')?.startsWith('AI. ')).toBe(true);
-    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: 'Claude Code', external: false });
+    expect(s.pages.changeMarks.get().get('docs/guides/testing.md')).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
     await s.git.commit({ message: 'Testing', signoff: false, all: true }).result;
     expect(s.pages.changeMarks.get().has('docs/guides/testing.md')).toBe(false);
   });
@@ -301,7 +303,7 @@ describe('mock AppServices: page tree, read, edit', () => {
     const ai = await s.pages.openEditor(closed);
     ai.applyAiEdit!([{ from: 0, to: 0, insert: 'AI. ' }], { by: 'Claude Code' });
     await ai.close();
-    expect(s.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', external: false });
+    expect(s.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
     await s.git.discard([closed]);
     expect(s.pages.changeMarks.get().has(closed)).toBe(false);
     // An open page takes the discarded file back without marks.
@@ -319,15 +321,15 @@ describe('mock AppServices: page tree, read, edit', () => {
     const pending = await slow.pages.openEditor(closed);
     pending.applyAiEdit!([{ from: 0, to: 0, insert: 'AI. ' }], { by: 'Claude Code' });
     await slow.git.stage(['docs/architecture/backend.md']);
-    expect(slow.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', external: false });
+    expect(slow.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
     await pending.close();
     expect(slow.git.changes.get()?.groups.unstaged.some((e) => e.path === closed)).toBe(true);
-    expect(slow.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', external: false });
+    expect(slow.pages.changeMarks.get().get(closed)).toEqual({ ai: 'Claude Code', ais: ['Claude Code'], external: false });
   });
 
   it('a renamed page keeps its marks, also through Undo and when it becomes a folder page; a deleted one loses them (D-36)', async () => {
     const s = createMockServices({ startWithRepository: true, writeDelayMs: 0 });
-    const AI = { ai: 'Claude Code', external: false };
+    const AI = { ai: 'Claude Code', ais: ['Claude Code'], external: false };
     const ai = await s.pages.openEditor('docs/guides/testing.md');
     ai.applyAiEdit!([{ from: 0, to: 0, insert: 'AI. ' }], { by: 'Claude Code' });
     await ai.close();

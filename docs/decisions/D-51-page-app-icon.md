@@ -16,8 +16,11 @@ taskbar alike. The app itself can change its window icon and the icon its shortc
 ## Decision
 
 - **GitEdit.md:** the bare page in black (`#0A0A0A`) on transparent. ".md" and the fold line between the page and its
-  folded corner are white (`#FFFFFF`), so they read on any background; the page's 24-unit box fills the icon (the page
-  covers 87.5 % of it). `CUT_FILL_PATH` in `apps/desktop/build/icons.mjs` is what fills the cut-outs.
+  folded corner are white (`#FFFFFF`), so they read on any background. The page fills the icon edge to edge (`PAGE_BOX`
+  in `apps/desktop/build/icons.mjs`, the square 1.5 to 22.5 of the mark's 24-unit box), like other apps' icons on the
+  Windows taskbar; drawn in the whole 24-unit box (87.5 % of the icon, until 2026-12-09) it looked smaller than its
+  neighbours. The Store's Start tiles and Apple's icon grid size the page the same way. `CUT_FILL_PATH` is what fills
+  the cut-outs.
 - **Dark taskbar:** while Windows' own mode is dark (`SystemUsesLightTheme` = 0; the app mode that `nativeTheme`
   reports is not the taskbar's), the inverted page (white page, black ".md" and fold, `build/dark/`) is used:
   - by the installer for the Start menu and desktop shortcuts it creates or keeps (`build/installer.nsh`

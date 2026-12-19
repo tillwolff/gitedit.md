@@ -15,7 +15,7 @@ import type { OutlineItem, RenderedLinkKind, RenderHooks } from './types';
  * whole document), footnote numbers, link classifications and asset URLs. Everything that influences a unit's HTML is
  * folded into its content key, so a cached unit can be reused exactly when its HTML would be the same (NFR-03).
  */
-export const RENDER_VERSION = 'render-4';
+export const RENDER_VERSION = 'render-5';
 
 export interface Unit {
   /** `conflict`: a region between the conflict markers, shown as its lines (`conflicts.ts`). */
@@ -80,7 +80,7 @@ const URL_ATTR_RE = /\s(href|src|srcset)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
 
 /** Open-minus-close count of non-void tags in raw HTML (comments ignored). Positive = leaves elements open. */
 export function htmlBalance(html: string): number {
-  const s = html.replace(/<!--[\s\S]*?-->/g, '');
+  const s = withoutComments(html);
   let depth = 0;
   for (const m of s.matchAll(TAG_RE)) {
     const name = m[2]!.toLowerCase();
@@ -88,6 +88,24 @@ export function htmlBalance(html: string): number {
     depth += m[1] ? -1 : 1;
   }
   return depth;
+}
+
+/**
+ * `html` without its complete `<!-- … -->` comments (an unclosed one stays), for counting tags; not a sanitizer. One
+ * `indexOf` pass: the lazy regex `/<!--[\s\S]*?-->/g` takes quadratic time on many unclosed `<!--`.
+ */
+function withoutComments(html: string): string {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = html.indexOf('<!--', from);
+    if (open < 0) break;
+    const close = html.indexOf('-->', open + 4);
+    if (close < 0) break;
+    out += html.slice(from, open);
+    from = close + 3;
+  }
+  return from === 0 ? html : out + html.slice(from);
 }
 
 /** Plain text of a heading for slugs: text, inline code and math values; alt text of images; no HTML. */

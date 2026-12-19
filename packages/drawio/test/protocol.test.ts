@@ -94,6 +94,18 @@ describe('parseXml / prettyXml', () => {
     expect(src.slice(doc.root.start, doc.root.end)).toBe(src.slice(src.indexOf('<a')));
   });
 
+  it('reads attributes in either quotes with whitespace around "=", and long runs of whitespace or colons parse in linear time (CodeQL js/polynomial-redos)', () => {
+    expect(parseXml(`<a b = "1"\n\tc='2 "x"'d="3"/>`).root.attrs).toEqual([
+      ['b', '1'],
+      ['c', '2 "x"'],
+      ['d', '3'],
+    ]);
+    const tabs = '\t'.repeat(200_000);
+    const colons = ':'.repeat(200_000);
+    for (const bad of [`<a${tabs}`, `<a ${colons}`, `<a ${colons}=`, `<a b=${tabs}`]) expect(() => parseXml(bad)).toThrow(/expected/);
+    expect(parseXml(`<a${tabs}b="1"${tabs}/>`).root.attrs).toEqual([['b', '1']]);
+  });
+
   it('rejects malformed XML with PARSE_ERROR', () => {
     const codes = ['', '<a>', '<a></b>', '<a b="1></a>', '<a/><b/>'].map((bad) => {
       try {

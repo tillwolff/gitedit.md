@@ -28,6 +28,7 @@ export interface GuidedHandlers {
    */
   readonly openSettings?: (route: Route) => void;
   readonly signIn?: () => void;
+  /** Puts text on the clipboard: "Copy details", and "Copy the command" of a guide that needs a git setting changed. */
   readonly copyDetails?: (text: string) => void;
 }
 
@@ -46,7 +47,8 @@ export function noticeFromError(err: unknown, handlers: GuidedHandlers, extra: r
   };
   const actions: RepoNoticeAction[] = [...extra];
   for (const a of guide.actions) {
-    const fn = run[a.id];
+    const { commands } = a;
+    const fn = a.id === 'copy-commands' ? (handlers.copyDetails && commands ? () => handlers.copyDetails!(commands) : undefined) : run[a.id];
     if (fn) actions.push({ label: a.label, run: fn });
   }
   return { tone: guide.severity, title: guide.title, message: guide.message, actions };

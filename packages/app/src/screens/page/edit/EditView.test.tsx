@@ -8,7 +8,7 @@ import { parseLocation, useLocation } from '../../../router';
 import { useUiStore } from '../../../store';
 import { CommandLayer } from '../../../shell/CommandLayer';
 import { focusEditorOnOpen, takeFocusOnOpen } from '../../../shell/pageModes';
-import { OverlayHost } from '../../../overlays/Overlays';
+import { OverlayHost } from '../../../overlays/OverlayHost';
 import { PageScreen } from '../PageScreen';
 import { activePageEditor } from './sharedEditor';
 import { createPageEditorHost } from './editorHost';

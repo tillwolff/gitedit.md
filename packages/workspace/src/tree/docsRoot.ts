@@ -102,7 +102,7 @@ function pagesBelow(tree: TreeSnapshot, n: TreeNode): number {
   return count;
 }
 
-async function loadConfigOrDefault(fs: Pick<FileSystem, 'readFile'>): Promise<ResolvedConfig> {
+async function loadConfigOrDefault(fs: Pick<FileSystem, 'readFile' | 'readMany'>): Promise<ResolvedConfig> {
   try {
     return await loadResolvedConfig(fs);
   } catch {

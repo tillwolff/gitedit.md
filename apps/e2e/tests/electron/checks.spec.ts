@@ -12,6 +12,8 @@ import { NOT_BUILT, built, eventually, go, launch, openFolder, pageRoute, unexpe
  * - Autofix on a closed page is one workspace edit with Undo (the toast's Undo restores the file and the list is out
  *   of date); a fix on a page open in Edit mode is one change in the editor (one undo step), the file stays as it is.
  * - "Pages changed on this branch" asks real git (merge base with the default branch, the working tree).
+ * - Grammar (FR-CHECK-22, D-56): with "Check grammar and style" on, the worker loads Harper's WebAssembly binary from
+ *   the app's assets (CSP, `app://` MIME type) and reports a grammar mistake with its fix.
  */
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(120_000);
@@ -56,6 +58,7 @@ interface Window {
       readonly state: { get(): StateData };
       autofix(ids: string[]): Promise<{ fixed: number; skipped: number }>;
       applyFix(id: string, fixIndex: number): Promise<void>;
+      clear(): void;
     };
     readonly pages: { markdown(path: string): Promise<string> };
     readonly settings: { update(patch: object): Promise<void> };
@@ -225,6 +228,77 @@ test('a fix on a page open in Edit mode is one undoable change in the editor, wr
   await eventually(async () => expect(await markdown()).toBe(canonical(edge.page)));
   await eventually(() => expect(readFileSync(fileOf(edge.page), 'utf8')).toBe(before));
   await win.getByRole('button', { name: 'Read', exact: true }).click();
+});
+
+test('Check while typing (F31, D-57): the page open in Edit mode is checked by the worker after a pause in typing; links wait for a run', async () => {
+  const { win } = l;
+  const before = readFileSync(fileOf(edge.page), 'utf8');
+  const original = canonical(edge.page);
+  const setLive = (on: boolean) =>
+    win.evaluate((checksWhileTyping) => (globalThis as unknown as Globals)['__gitedit']!.services.settings.update({ checksWhileTyping }), on);
+  await win.evaluate(() => (globalThis as unknown as Globals)['__gitedit']!.services.checks.clear());
+  await go(win, pageRoute(edge.page));
+  await win.getByRole('button', { name: 'Edit', exact: true }).click();
+  const pm = win.locator('.ProseMirror');
+  await expect(pm).toBeVisible({ timeout: 20_000 });
+  const markdown = () => win.evaluate((p) => (globalThis as unknown as Globals)['__gitedit']!.services.pages.markdown(p), edge.page);
+  try {
+    await setLive(true);
+    await pm.locator('h1').click();
+    await win.keyboard.press('End');
+    await win.keyboard.type(' wrogn');
+    await eventually(async () => expect(await markdown()).toContain(' wrogn'));
+    await expect(pm.locator('[data-problem]', { hasText: 'wrogn' })).toHaveCount(1, { timeout: 15_000 });
+    const s = await checksState(win);
+    expect(s.problems.filter((p) => p.page === edge.page && p.rule === 'spelling/misspelled').map((p) => p.quote.exact)).toContain('wrogn');
+    // The broken links of the page wait for a run; nothing is out of date and the status bar still says "Run checks".
+    expect(s.problems.filter((p) => LINK_RULES.includes(p.rule))).toEqual([]);
+    expect(s).toMatchObject({ status: 'cleared', stale: false });
+    await expect(pm).toHaveAttribute('spellcheck', 'false');
+    await l.shot('checks-05-while-typing');
+  } finally {
+    await setLive(false);
+  }
+  await eventually(async () => expect((await checksState(win)).problems.filter((p) => p.page === edge.page)).toEqual([]));
+  // Typing undone (one step or a few, however the editor grouped it).
+  await pm.locator('h1').click();
+  for (let i = 0; i < 8 && (await markdown()) !== original; i++) await win.keyboard.press('Control+Z');
+  expect(await markdown()).toBe(original);
+  await win.getByRole('button', { name: 'Read', exact: true }).click();
+  await eventually(() => expect(readFileSync(fileOf(edge.page), 'utf8')).toBe(before));
+});
+
+test('Grammar (FR-CHECK-22): with "Check grammar and style" on, the worker loads Harper and reports a grammar mistake with its fix', async () => {
+  const { win } = l;
+  const pages = await win.evaluate(() =>
+    [...(globalThis as unknown as Globals)['__gitedit']!.services.workspace.tree.get().nodes.values()]
+      .map((n) => n.pagePath)
+      .filter((p): p is string => p !== null),
+  );
+  const page = pages.filter((p) => p !== edge.page && p.endsWith('.md')).sort()[0]!;
+  const original = readFileSync(fileOf(page));
+  const setGrammar = (on: boolean) =>
+    win.evaluate((enabled) => (globalThis as unknown as Globals)['__gitedit']!.services.settings.update({ grammar: { enabled } }), on);
+  try {
+    writeFileSync(fileOf(page), `${original.toString('utf8').replace(/\s*$/, '')}\n\nThis is a example of a sentence.\n`);
+    await eventually(async () =>
+      expect(await win.evaluate((p) => (globalThis as unknown as Globals)['__gitedit']!.services.pages.markdown(p), page)).toContain('a example'),
+    );
+    // Off by default: no grammar problems.
+    let s = await runChecks(win, { kind: 'page', path: page });
+    expect(s.problems.filter((p) => p.rule.startsWith('grammar/'))).toEqual([]);
+    await setGrammar(true);
+    s = await runChecks(win, { kind: 'page', path: page });
+    const grammar = s.problems.filter((p) => p.page === page && p.rule.startsWith('grammar/'));
+    const text = canonical(page);
+    expect(grammar.map((p) => [p.rule, text.slice(p.from, p.to)])).toContainEqual(['grammar/grammar', 'a']);
+    const article = grammar.find((p) => text.slice(p.from, p.from + 9) === 'a example')!;
+    expect(article.fixes.map((f) => f.label)).toEqual(['an']);
+  } finally {
+    await setGrammar(false);
+    writeFileSync(fileOf(page), original);
+  }
+  await eventually(() => expect(l.git('status', '--porcelain', '--', page)).toBe(''));
 });
 
 test('"Pages changed on this branch" asks git: since the merge base with main, plus pages changed in the working tree', async () => {

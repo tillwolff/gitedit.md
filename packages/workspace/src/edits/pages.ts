@@ -474,9 +474,11 @@ export async function planDelete(st: PlanState, req: Req<'delete'>): Promise<Wor
     }
   }
   const one = targets.length === 1 ? nodeLabel(targets[0]!.node) : null;
+  // Only files (the "Find unused files" report, FR-ASSET-09): say so.
+  const many = `${targets.length} ${targets.every((t) => t.node.kind === 'asset') ? 'files' : 'items'}`;
   return finishEdit(st, b, {
-    label: one !== null ? `Delete "${one}"` : `Delete ${targets.length} items`,
-    done: one !== null ? `Deleted "${one}"` : `Deleted ${targets.length} items`,
+    label: one !== null ? `Delete "${one}"` : `Delete ${many}`,
+    done: one !== null ? `Deleted "${one}"` : `Deleted ${many}`,
     cause: 'delete',
     request: req,
     resultPath: null,

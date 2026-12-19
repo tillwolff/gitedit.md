@@ -21,10 +21,68 @@ export function wellKnownGitPaths(os: OsId | undefined, env: { localAppData?: st
   return [...new Set(list)];
 }
 
+/**
+ * The git that ships with the app (Q-02, F6): dugite-native (Git for Windows' MinGit build on Windows, with Git LFS and
+ * Git Credential Manager), unpacked next to the app (`<resources>/git`). Used only when no installed git >= 2.39 is
+ * found, so the app and the user's own git keep sharing one configuration where there is one (IMPLEMENTATION 3.7).
+ */
+export interface BundledGit {
+  /** Absolute path of the executable: `<dir>\cmd\git.exe` on Windows, `<dir>/bin/git` elsewhere. */
+  readonly path: string;
+  /**
+   * What it needs in its environment, since it does not live where it was built: its exec path (the programs git runs,
+   * such as `git-remote-https` and `git-lfs`), templates for `git init` and, outside Windows, its own system config
+   * (which includes `/etc/gitconfig`) and on Linux its certificates. Applied to every call of this git, under the
+   * engine's own `env`.
+   */
+  readonly env: Readonly<Record<string, string>>;
+}
+
+/** dugite-native's folder of the MSYS2 environment inside the Windows build, by Node's `process.arch`. */
+const WINDOWS_GIT_SUBFOLDER: Readonly<Record<string, string>> = { x64: 'ucrt64', arm64: 'clangarm64', ia32: 'mingw32' };
+
+/**
+ * Where the executable and the environment of a dugite-native build unpacked into `dir` are (as dugite's own
+ * `setupEnvironment` does it), for `os` and `arch` (Node's `process.arch`). `inherited` is the host's environment: a
+ * `GIT_SSL_CAINFO` the user set there is kept on Linux. `null` for an OS or architecture dugite-native has no build for.
+ */
+export function bundledGitLayout(dir: string, os: OsId, arch: string, inherited: Readonly<Record<string, string | undefined>> = {}): BundledGit | null {
+  if (os === 'win') {
+    const sub = WINDOWS_GIT_SUBFOLDER[arch];
+    if (!sub) return null;
+    const root = trimTrailingSeparators(dir, '\\/');
+    return {
+      path: `${root}\\cmd\\git.exe`,
+      env: { GIT_EXEC_PATH: `${root}\\${sub}\\libexec\\git-core`, GIT_TEMPLATE_DIR: `${root}\\${sub}\\share\\git-core\\templates` },
+    };
+  }
+  if (os !== 'mac' && os !== 'linux') return null;
+  if (arch !== 'x64' && arch !== 'arm64' && !(os === 'linux' && (arch === 'arm' || arch === 'ia32'))) return null;
+  const root = trimTrailingSeparators(dir, '/');
+  return {
+    path: `${root}/bin/git`,
+    env: {
+      GIT_EXEC_PATH: `${root}/libexec/git-core`,
+      GIT_TEMPLATE_DIR: `${root}/share/git-core/templates`,
+      // dugite-native's own system config: its defaults, then an [include] of /etc/gitconfig.
+      GIT_CONFIG_SYSTEM: `${root}/etc/gitconfig`,
+      ...(os === 'linux' ? { PREFIX: root, ...(inherited['GIT_SSL_CAINFO'] ? {} : { GIT_SSL_CAINFO: `${root}/ssl/cacert.pem` }) } : {}),
+    },
+  };
+}
+
+/** `dir` without separators (any character of `seps`) at its end; a loop, not a regular expression (no backtracking). */
+function trimTrailingSeparators(dir: string, seps: string): string {
+  let end = dir.length;
+  while (end > 1 && seps.includes(dir[end - 1]!)) end--;
+  return dir.slice(0, end);
+}
+
 export interface ProbeOptions {
   readonly runner: ProcessRunner;
   readonly gitPath?: string;
-  readonly bundledGitPath?: string;
+  /** The git that ships with the app, tried last ({@link BundledGit}). */
+  readonly bundledGit?: BundledGit;
   readonly os?: OsId;
   readonly env?: Readonly<Record<string, string>>;
   readonly wellKnown?: readonly string[];
@@ -41,19 +99,23 @@ export interface ProbedGit extends GitInstallation {
 /**
  * Finds the git to use (IMPLEMENTATION 3.7 "Finding git"): 1. the settings path, 2. the login-shell PATH (the
  * runner's `which`), 3. well-known locations, 4. `/usr/bin/git` on macOS only if `xcode-select -p` succeeds (else the
- * stub would open an install dialog), 5. the bundled dugite-native git (Q-02; not shipped yet: reported as
- * `bundledFallback: 'deferred'`). The first installation >= {@link MIN_GIT_VERSION} wins; if only older ones exist the
- * newest is returned with `supported: false` (open() then fails with `GIT_TOO_OLD`). None at all: `GIT_NOT_FOUND`.
+ * stub would open an install dialog), 5. the git that ships with the app (`bundledGit`, Q-02; `bundledFallback` says
+ * whether there is one). The first installation >= {@link MIN_GIT_VERSION} wins; if only older ones exist the newest is
+ * returned with `supported: false` (open() then fails with `GIT_TOO_OLD`). None at all: `GIT_NOT_FOUND`. The bundled
+ * git is recognised by its path wherever it comes from (an engine for one repository gets it as `gitPath`): it is
+ * reported as `bundled` and runs with its environment.
  */
 export async function probeGitInstallation(o: ProbeOptions): Promise<ProbedGit> {
   const tried: string[] = [];
   const found: ProbedGit[] = [];
-  const bundledFallback: 'available' | 'deferred' = o.bundledGitPath ? 'available' : 'deferred';
-  const consider = async (path: string | null | undefined, source: GitInstallation['source']): Promise<ProbedGit | null> => {
+  const bundledFallback: 'available' | 'deferred' = o.bundledGit ? 'available' : 'deferred';
+  const consider = async (path: string | null | undefined, given: GitInstallation['source']): Promise<ProbedGit | null> => {
     if (!path || tried.includes(path)) return null;
     tried.push(path);
+    const bundled = isBundledGit(path, o.bundledGit);
+    const source = bundled ? 'bundled' : given;
     if (source !== 'settings' && source !== 'bundled' && isMacSystemGit(path, o.os) && !(await xcodeToolsInstalled(o.runner, o.cwd ?? '/'))) return null;
-    const version = await gitVersion(o.runner, path, o.env, o.cwd);
+    const version = await gitVersion(o.runner, path, bundled ? gitEnv(o.bundledGit, o.env) : o.env, o.cwd);
     if (!version) return null;
     const supported = compareVersions(version, MIN_GIT_VERSION) >= 0;
     const label = source === 'bundled' ? 'bundled' : 'system';
@@ -69,12 +131,23 @@ export async function probeGitInstallation(o: ProbeOptions): Promise<ProbedGit> 
       consider(p, p === '/usr/bin/git' && o.os === 'mac' ? 'xcode' : 'well-known'),
     )) ??
     (o.os === 'mac' ? await consider('/usr/bin/git', 'xcode') : null) ??
-    (await consider(o.bundledGitPath, 'bundled'));
+    (await consider(o.bundledGit?.path, 'bundled'));
   if (hit) return hit;
   if (found.length > 0) return found.sort((a, b) => compareVersions(b.version, a.version))[0]!;
   throw new GitEditError('GIT_NOT_FOUND', 'git was not found on this computer. Install git 2.39 or newer.', {
     details: { tried, bundledFallback },
   });
+}
+
+/** Whether `path` is the bundled git's executable (Windows paths compare without case). */
+export function isBundledGit(path: string, bundled: BundledGit | undefined): boolean {
+  if (!bundled) return false;
+  return /^[a-z]:\\|^\\\\/i.test(path) ? path.toLowerCase() === bundled.path.toLowerCase() : path === bundled.path;
+}
+
+/** The environment of the calls of the git at `path`: the bundled git's own under the engine's `env`. */
+export function gitEnv(bundled: BundledGit | undefined, env: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> | undefined {
+  return bundled ? { ...bundled.env, ...env } : env;
 }
 
 async function firstOf<T>(items: readonly string[], f: (s: string) => Promise<T | null>): Promise<T | null> {

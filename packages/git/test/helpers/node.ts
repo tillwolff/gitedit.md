@@ -4,7 +4,7 @@
  * helpers, so tests never open GCM dialogs or pick up signing settings).
  */
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as nodePath from 'node:path';
@@ -205,11 +205,12 @@ export async function createTestFileSystem(root: string): Promise<FileSystem> {
         return nfError(e, p);
       }
     },
-    async readMany(ps) {
+    async readMany(ps, o) {
       const m = new Map<RelPath, Uint8Array>();
       for (const p of ps) {
         try {
-          m.set(p, new Uint8Array(await fsp.readFile(abs(p))));
+          const bytes = new Uint8Array(await fsp.readFile(abs(p)));
+          m.set(p, o?.maxBytes !== undefined && bytes.length > o.maxBytes ? bytes.subarray(0, o.maxBytes) : bytes);
         } catch {
           // omitted
         }
@@ -329,6 +330,32 @@ export function git(cwd: string, args: readonly string[], o: { input?: string | 
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(o.input !== undefined ? { input: o.input } : {}),
   }).replace(/\n$/, '');
+}
+
+/**
+ * Moves a ref into `packed-refs` (or adds it there), without a loose ref file. For names Windows cannot use as a file
+ * name, such as `say"hi`: git allows them, but `git branch` fails on Windows because it writes `refs/heads/say"hi`.
+ * `gitDir` is the `.git` folder (or a bare repository); `oid` defaults to the loose ref's value, which is then deleted.
+ */
+export function packRef(gitDir: string, ref: string, oid?: string): void {
+  const file = nodePath.join(gitDir, 'packed-refs');
+  const lines = existsSync(file)
+    ? readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((l) => l !== '' && !l.startsWith('#'))
+    : [];
+  const loose = nodePath.join(gitDir, ...ref.split('/'));
+  const value = oid ?? readFileSync(loose, 'utf8').trim();
+  // Peeled lines (`^<oid>`) belong to the ref above them; keep each ref with its peeled line while sorting.
+  const entries: string[][] = [];
+  for (const l of lines)
+    if (l.startsWith('^') && entries.length > 0) entries.at(-1)!.push(l);
+    else entries.push([l]);
+  const kept = entries.filter((e) => e[0]!.slice(41) !== ref);
+  kept.push([`${value} ${ref}`]);
+  kept.sort((a, b) => (a[0]!.slice(41) < b[0]!.slice(41) ? -1 : 1));
+  writeFileSync(file, `# pack-refs with: peeled fully-peeled sorted \n${kept.flat().join('\n')}\n`);
+  rmSync(loose, { force: true });
 }
 
 /** Like {@link git} but returns the status instead of throwing. */

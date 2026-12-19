@@ -1,7 +1,9 @@
 import { mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { dirname, join, win32 } from 'node:path';
 import { GitEditError, toGitEditError } from '@gitedit/platform';
 import type { ConnectionTest, ModelInfo, ModelRequest, ModelStreamEvent } from '@gitedit/ai';
+import { createClaudeAdapter } from './ai-claude';
 import { createCodexAdapter } from './ai-codex';
 import { createCopilotAdapter } from './ai-copilot';
 import { createRuntimeBridge, type RuntimeBridge } from './ai-runtime-bridge';
@@ -60,6 +62,8 @@ export function createAccountProviders(o: {
   readonly runtimesDir?: string;
   readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   readonly clientVersion: string;
+  /** The user's home folder, where Claude Code's native installer puts it (D-58). Default: `os.homedir()`. */
+  readonly home?: string;
   readonly log?: (message: string, err?: unknown) => void;
   /** Tests: other adapters or installer. */
   readonly adapters?: Partial<Record<RuntimeKind, RuntimeAdapter>>;
@@ -80,10 +84,12 @@ export function createAccountProviders(o: {
   const adapters: Record<RuntimeKind, RuntimeAdapter> = {
     copilot: o.adapters?.copilot ?? createCopilotAdapter({ ...common, home: join(o.dir, 'copilot'), cacheDir: join(cacheDir, 'copilot') }),
     codex: o.adapters?.codex ?? createCodexAdapter({ ...common, home: join(o.dir, 'codex') }),
+    claude: o.adapters?.claude ?? createClaudeAdapter({ workDir, home: o.home ?? homedir(), clientVersion: o.clientVersion, ...(o.log ? { log: o.log } : {}) }),
   };
   const bridges: Record<RuntimeKind, RuntimeBridge> = {
     copilot: createRuntimeBridge(adapters.copilot, o.log ? { log: o.log } : {}),
     codex: createRuntimeBridge(adapters.codex, o.log ? { log: o.log } : {}),
+    claude: createRuntimeBridge(adapters.claude, o.log ? { log: o.log } : {}),
   };
   /** Each runtime's model list, for the connection test's "reads images". */
   const listed = new Map<RuntimeKind, ModelInfo[]>();
@@ -279,12 +285,12 @@ function stopped(): GitEditError {
 }
 
 function signOutTimeout(kind: RuntimeKind): GitEditError {
-  const name = kind === 'copilot' ? 'GitHub Copilot' : 'Codex';
+  const name = kind === 'copilot' ? 'GitHub Copilot' : kind === 'claude' ? 'Claude Code' : 'Codex';
   return new GitEditError('TIMEOUT', `${name} did not finish signing out. Try again, or restart GitEdit.md if it keeps happening.`, { retryable: true });
 }
 
 function tokenTimeout(kind: RuntimeKind): GitEditError {
-  const name = kind === 'copilot' ? 'GitHub Copilot' : 'Codex';
+  const name = kind === 'copilot' ? 'GitHub Copilot' : kind === 'claude' ? 'Claude Code' : 'Codex';
   return new GitEditError('TIMEOUT', `${name} did not finish switching to the new sign-in. Try again, or restart GitEdit.md if it keeps happening.`, {
     retryable: true,
   });
@@ -301,6 +307,6 @@ export function runtimeCacheDir(runtimesDir: string): string {
 
 /** The runtime of an account provider, or `INVALID_ARGUMENT`. */
 export function runtimeKind(kind: string): RuntimeKind {
-  if (kind === 'copilot' || kind === 'codex') return kind;
+  if (kind === 'copilot' || kind === 'codex' || kind === 'claude') return kind;
   throw new GitEditError('INVALID_ARGUMENT', `${kind} is not an account provider.`);
 }

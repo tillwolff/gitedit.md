@@ -105,6 +105,17 @@ describe('createSpellingEngine', () => {
     expect(engine.forLanguage('')).toBeNull();
   });
 
+  it('looks up the languages a paragraph may be in without listing missing ones (F33)', () => {
+    const { engine } = setup();
+    expect(engine.installed('nl')).toBeNull();
+    expect(engine.missing).toEqual([]);
+    expect(engine.installed('de')).toBe(engine.forLanguage('de-DE'));
+    // a language that was already missing stays listed
+    expect(engine.forLanguage('nl')).toBeNull();
+    expect(engine.installed('nl')).toBeNull();
+    expect(engine.missing).toEqual(['nl']);
+  });
+
   it('builds a speller set for a list of languages (Problem.data.lang), skipping missing ones', () => {
     const { engine } = setup();
     const both = engine.forLanguage('en-US,de-DE')!;
@@ -189,6 +200,33 @@ describe('createSpellingEngine', () => {
     engine.update({ personalWords: [] });
     expect(e.check('zorp')).toBe(false);
     expect(en.calls.check).toBe(checks + 1);
+  });
+
+  it('does not walk the word lists again when it is handed the very same ones (R3-9)', () => {
+    let walks = 0;
+    class Counted extends Map<string, readonly string[]> {
+      override [Symbol.iterator]() {
+        walks++;
+        return super[Symbol.iterator]();
+      }
+    }
+    const project = new Counted([['*', ['blorb']]]);
+    const personal = ['zorp'];
+    const { engine, en } = setup({ projectWords: project, personalWords: personal });
+    const e = engine.forLanguage('en-US')!;
+    expect([e.check('blorb'), e.check('zorp')]).toEqual([true, true]);
+    const walked = walks;
+    expect(walked).toBeGreaterThan(0);
+    // What the worker does before every check, the checks while typing included.
+    engine.update({ defaultLanguages: ['en-US'], projectWords: project, personalWords: personal });
+    engine.update({ defaultLanguages: ['de-DE', 'en-US'], personalWords: personal });
+    expect(walks).toBe(walked);
+    expect(engine.defaultLanguages).toEqual(['de-DE', 'en-US']);
+    // Other lists are compared, and equal ones change nothing.
+    engine.update({ projectWords: new Counted(project), personalWords: [...personal] });
+    expect(walks).toBeGreaterThan(walked);
+    expect(en.calls.add.sort()).toEqual(['blorb', 'zorp']);
+    expect(en.calls.remove).toEqual([]);
   });
 
   it('forgets a dictionary so that a newly installed one loads, and disposes cleanly', () => {

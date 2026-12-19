@@ -1,9 +1,9 @@
 import { StateEffect, StateField, type Extension, type Range } from '@codemirror/state';
 import { Decoration as CMDecoration, EditorView as CMView, type DecorationSet as CMDecorationSet } from '@codemirror/view';
-import { BRIDGE_META, offsetRangeToPm, type Projection } from '@gitedit/md-bridge';
+import { BRIDGE_META, offsetRangeToPm, offsetToPm, pmToOffset, type Projection } from '@gitedit/md-bridge';
 import type { Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from 'prosemirror-state';
-import { Decoration, DecorationSet } from 'prosemirror-view';
+import { Decoration, DecorationSet, type DecorationSource } from 'prosemirror-view';
 import type { LiveProblem, ProblemStore } from './problems';
 
 /**
@@ -11,7 +11,9 @@ import type { LiveProblem, ProblemStore } from './problems';
  * canonical ranges (`offsetRangeToPm`) and mapped through ordinary typing; transactions that adopt the canonical
  * projection (`BRIDGE_META`: undo/redo, Source edits, fixes, reloads, corrective prints) and plugin-state resets
  * rebuild it, because `syncTransaction` replaces whole blocks and mapping would lose their decorations. Inline
- * decorations underline text; node decorations mark blocks whose node views ignore inner decorations. Source: a
+ * decorations underline text, also inside code, Mermaid and math blocks, whose nested editors draw them at their spot
+ * (F34, `codeProblemMarks`); node decorations mark the blocks whose node views show no text to underline (raw blocks,
+ * front matter, rules) and problems that cover a code block's fences. Source: a
  * CodeMirror `StateField` of mark decorations mapped through every change (Source mirrors every canonical change).
  * The active problem (card open or just revealed) gets a second, highlighted decoration.
  */
@@ -20,6 +22,12 @@ interface ProblemSpec {
   readonly problem: string;
   readonly severity: string;
   readonly block: boolean;
+}
+
+/** The spec of the active problem's highlight. */
+interface ActiveSpec {
+  readonly active: true;
+  readonly severity: string;
 }
 
 // ------------------------------------------------------------------------------------------------ WYSIWYG
@@ -39,6 +47,8 @@ export type PMProblemsMeta =
 
 export const problemsKey = new PluginKey<PMProblemsState>('gitedit-problems');
 
+const problemSpec = (p: LiveProblem, block: boolean): ProblemSpec => ({ problem: p.id, severity: p.severity, block });
+
 /** The decoration that shows `p` in `doc` (the projection's document, or one equal to it). */
 export function pmDecoration(doc: PMNode, projection: Projection, p: LiveProblem): Decoration | null {
   let r: { from: number; to: number; node: boolean };
@@ -48,14 +58,57 @@ export function pmDecoration(doc: PMNode, projection: Projection, p: LiveProblem
     return null;
   }
   if (r.from < 0 || r.to > doc.content.size || r.from >= r.to) return null;
-  const spec: ProblemSpec = { problem: p.id, severity: p.severity, block: r.node };
   if (r.node) {
     const n = doc.nodeAt(r.from);
     if (!n || r.from + n.nodeSize !== r.to) return null;
-    return Decoration.node(r.from, r.to, { class: `ge-ed-problem-block ge-ed-problem-block--${p.severity}`, 'data-problem': p.id }, spec);
+    const inner = n.isTextblock && n.type.spec.code ? codeRange(projection, r.from, n, p) : null;
+    if (!inner)
+      return Decoration.node(r.from, r.to, { class: `ge-ed-problem-block ge-ed-problem-block--${p.severity}`, 'data-problem': p.id }, problemSpec(p, true));
+    r = { ...inner, node: false };
   }
   // `nodeName` gives every problem its own wrapper, so overlapping problems keep their own `data-problem`.
-  return Decoration.inline(r.from, r.to, { nodeName: 'span', class: `ge-ed-problem ge-ed-problem--${p.severity}`, 'data-problem': p.id }, spec);
+  return Decoration.inline(
+    r.from,
+    r.to,
+    { nodeName: 'span', class: `ge-ed-problem ge-ed-problem--${p.severity}`, 'data-problem': p.id },
+    problemSpec(p, false),
+  );
+}
+
+/**
+ * The text range inside code block `n` (at `pos`) that shows `p`, when `p` lies within the block's code (not on a
+ * fence line): an inline decoration there reaches the block's nested editor as an inner decoration (F34).
+ */
+function codeRange(projection: Projection, pos: number, n: PMNode, p: LiveProblem): { from: number; to: number } | null {
+  const start = pos + 1;
+  const end = pos + 1 + n.content.size;
+  if (start >= end) return null;
+  if (p.from < pmToOffset(projection, start) || p.to > pmToOffset(projection, end)) return null;
+  const from = offsetToPm(projection, p.from, 1);
+  const to = offsetToPm(projection, p.to, -1);
+  return from >= start && to <= end && from < to ? { from, to } : null;
+}
+
+/**
+ * The problem marks of a code, Mermaid or math block's nested editor (F34): the inline decorations ProseMirror gives
+ * its node view (`innerDecorations`, offsets in the block's text), as CodeMirror mark decorations with the same classes
+ * and `data-problem` attributes as in the text (underline, active highlight, hover card).
+ */
+export function codeProblemMarks(inner: DecorationSource | undefined, length: number): Range<CMDecoration>[] {
+  const out: Range<CMDecoration>[] = [];
+  if (!inner) return out;
+  inner.forEachSet((set) => {
+    for (const d of set.find()) {
+      const from = Math.max(0, Math.min(length, d.from));
+      const to = Math.max(0, Math.min(length, d.to));
+      if (from >= to) continue;
+      const spec = d.spec as Partial<ProblemSpec & ActiveSpec>;
+      if (typeof spec.problem === 'string' && !spec.block)
+        out.push(CMDecoration.mark({ class: `ge-ed-problem ge-ed-problem--${spec.severity}`, attributes: { 'data-problem': spec.problem } }).range(from, to));
+      else if (spec.active === true) out.push(CMDecoration.mark({ class: `ge-ed-problem-active ge-ed-problem-active--${spec.severity}` }).range(from, to));
+    }
+  });
+  return out.sort((a, b) => a.from - b.from || a.to - b.to);
 }
 
 /**
@@ -83,7 +136,10 @@ export function problemsPlugins(store: ProblemStore, projection: () => Projectio
     return DecorationSet.create(doc, [
       spec.block
         ? Decoration.node(d.from, d.to, { class: 'ge-ed-problem-block-active' }, { active: true })
-        : Decoration.inline(d.from, d.to, { class: `ge-ed-problem-active ge-ed-problem-active--${spec.severity}` }, { active: true }),
+        : Decoration.inline(d.from, d.to, { class: `ge-ed-problem-active ge-ed-problem-active--${spec.severity}` }, {
+            active: true,
+            severity: spec.severity,
+          } satisfies ActiveSpec),
     ]);
   };
   const main = new Plugin<PMProblemsState>({

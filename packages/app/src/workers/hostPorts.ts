@@ -64,24 +64,51 @@ export function createHostWatcher(host: AppHostClient, repoId: RepoId): Watcher 
   return {
     async watch(o, cb) {
       const pending: { watchId: string | null; buffered: Parameters<typeof cb>[0][] } = { watchId: null, buffered: [] };
+      let disposed = false;
       const off = host.on('fs-events', (e) => {
-        if (e.repoId !== repoId) return;
+        if (disposed || e.repoId !== repoId) return;
         if (pending.watchId === null) pending.buffered.push([...e.events]);
         else if (e.watchId === pending.watchId) cb([...e.events]);
       });
-      let watchId: string;
+      const start = async () => (await host.remote.watchStart(repoId, { ignore: o.ignore, gitDir: o.gitDir })).watchId;
       try {
-        ({ watchId } = await host.remote.watchStart(repoId, { ignore: o.ignore, gitDir: o.gitDir }));
+        pending.watchId = await start();
       } catch (err) {
         off();
         throw err;
       }
-      pending.watchId = watchId;
       for (const b of pending.buffered) cb(b);
       pending.buffered = [];
+      // B3: a restarted host has none of the old host's watches. Watch again, then report an overflow so the workspace
+      // rescans what changed while nothing watched.
+      let restarts = 0;
+      const offReconnect =
+        host.onReconnect?.(() => {
+          if (disposed) return;
+          const run = ++restarts;
+          pending.watchId = null;
+          pending.buffered = [];
+          void start().then(
+            (id) => {
+              if (disposed || run !== restarts) {
+                void host.remote.watchStop(id).catch(() => {});
+                return;
+              }
+              pending.watchId = id;
+              for (const b of pending.buffered) cb(b);
+              pending.buffered = [];
+              cb([{ type: 'overflow' }]);
+            },
+            () => {
+              if (!disposed && run === restarts) cb([{ type: 'overflow' }]);
+            },
+          );
+        }) ?? (() => {});
       return toDisposable(() => {
+        disposed = true;
         off();
-        void host.remote.watchStop(watchId).catch(() => {});
+        offReconnect();
+        if (pending.watchId !== null) void host.remote.watchStop(pending.watchId).catch(() => {});
       });
     },
   };

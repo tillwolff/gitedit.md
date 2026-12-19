@@ -2,7 +2,15 @@ import { GitEditError } from '@gitedit/platform';
 import { diagramFormatOf, diagramMime, extractDiagramXml } from '@gitedit/drawio';
 import { gitBlobOid } from '@gitedit/text';
 import type { DiagramDiskChange, DiagramService, WorkspaceService } from '../types';
-import { conversionFormat, convertedFileName, createDiagramRendering, isPlainDiagramPath, writeImageFields, type DiagramRendering } from '../diagramRendering';
+import {
+  conversionFormat,
+  convertedFileName,
+  createDiagramRendering,
+  isPlainDiagramPath,
+  withChosenPage,
+  writeImageFields,
+  type DiagramRendering,
+} from '../diagramRendering';
 import { appDataDiagramDraftBackend, createDiagramDrafts } from '../diagramDrafts';
 import type { RealContext } from './context';
 import { gitHostOf } from './gitHost';
@@ -36,6 +44,11 @@ export function createDiagramService(ctx: RealContext, workspace: WorkspaceServi
   const defaultFormat = () => ctx.config.get()?.repo.diagrams.defaultFormat ?? 'drawio.png';
   const rendering = createDiagramRendering({
     editorBase: ctx.deps.drawioBase ?? null,
+    // FR-DIO-09: the repo's export options, read at every render (a config change applies to the next write).
+    imageOptions: () => {
+      const d = ctx.config.get()?.repo.diagrams;
+      return d ? { transparent: d.transparent, svgTheme: d.svgTheme, border: d.border } : {};
+    },
     read: async (path) => {
       await ctx.ready();
       return ws.diagramRead(path);
@@ -100,9 +113,14 @@ export function createDiagramService(ctx: RealContext, workspace: WorkspaceServi
     async save(request) {
       const format = diagramFormatOf(request.path);
       if (!format) throw new GitEditError('INVALID_ARGUMENT', `"${request.path}" is not a draw.io diagram.`, { details: { path: request.path } });
-      const image = await writeImageFields(rendering, format, request.xml, request, exportPage());
+      const image = await writeImageFields(rendering, format, request.xml, withChosenPage(request), exportPage());
       await ctx.ready();
-      const r = await ws.diagramSave(request.path, { xml: request.xml, expectOid: request.expectOid, ...image });
+      const r = await ws.diagramSave(request.path, {
+        xml: request.xml,
+        expectOid: request.expectOid,
+        ...image.fields,
+        ...(request.imagePageId !== undefined ? { imagePageId: request.imagePageId } : {}),
+      });
       if (!r.unchanged) {
         saved(request.path, r.oid);
         // The worker drops the write's watcher echo and patches the tree only when the status letter changes: this tells
@@ -110,12 +128,12 @@ export function createDiagramService(ctx: RealContext, workspace: WorkspaceServi
         // reads a diagram's path.
         ctx.invalidations.emit({ scope: 'page', path: request.path });
       }
-      return r;
+      return { oid: r.oid, unchanged: r.unchanged, ...(image.downscaled ? { imageDownscaled: true as const } : {}) };
     },
     async create(request) {
       const image = await writeImageFields(rendering, request.format, request.xml, request, exportPage());
       await ctx.ready();
-      const bytes = await ws.diagramEncode({ format: request.format, seed: `${request.page}#diagram`, xml: request.xml, ...image });
+      const bytes = await ws.diagramEncode({ format: request.format, seed: `${request.page}#diagram`, xml: request.xml, ...image.fields });
       const plan = await workspace.plan({
         kind: 'insertAsset',
         page: request.page,
@@ -145,7 +163,7 @@ export function createDiagramService(ctx: RealContext, workspace: WorkspaceServi
       if (!format) throw new GitEditError('INVALID_ARGUMENT', `"${request.path}" is not a draw.io diagram file name.`, { details: { path: request.path } });
       const image = await writeImageFields(rendering, format, request.xml, request, exportPage());
       await ctx.ready();
-      const bytes = await ws.diagramEncode({ format, seed: request.path, xml: request.xml, ...image });
+      const bytes = await ws.diagramEncode({ format, seed: request.path, xml: request.xml, ...image.fields });
       const slash = request.path.lastIndexOf('/');
       const plan = await workspace.plan({
         kind: 'createFile',
