@@ -627,7 +627,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
       // Nothing is written outside the checkout. Inside it the file is looked at even for an entry marked as left out
       // (skip-worktree): the write below does not ask the mark, so the check must not either. Such an entry exists
       // today for a file the clone left out because it alone is over the pack limit. The status does not show a file
-      // made there, so the refusal below names a change the changes list does not have (apps/web/README.md, TODO).
+      // made there, so the refusal below names a change the changes list does not have (a known limit).
       if (!inCheckout) continue;
       if (!(await worktreeDiffers(e, c.path))) continue;
       const ours = await cleanWorktreeBytes(c.path);

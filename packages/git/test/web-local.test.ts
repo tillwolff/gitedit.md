@@ -1,7 +1,6 @@
 /**
  * The local folder mode's known problems (the web plan's table, F59), each checked again against real git: the web
- * engine on a repository desktop git made, compared with the CLI engine on the same folder. Findings:
- * docs/specs/web-git-parity.md, "Local folder mode".
+ * engine on a repository desktop git made, compared with the CLI engine on the same folder.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import * as nodePath from 'node:path';

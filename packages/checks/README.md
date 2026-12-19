@@ -156,37 +156,14 @@ most of it; the rules alone take about 25 ms for 80 KB (spelling 13 ms, links 3 
 Pass `PageInput.doc` to reuse a parse. Quick suggestions are computed for at most 100 distinct words per page (more
 on demand in the app).
 
-Checks while typing (`LIVE_RULES`, the real en-US dictionary, the start of `docs/specs/IMPLEMENTATION.md` as the
-page, a cloud container): the first check of a page fills the engine's caches (about 250 ms for 8 KB); after that each
+Checks while typing (`LIVE_RULES`, the real en-US dictionary, the start of `docs/security/web-review-brief.md` and
+`apps/desktop/README.md` as the page, a cloud container): the first check of a page fills the engine's caches (about 250 ms for 8 KB); after that each
 check with one changed word takes about 20 ms for 8 KB and 170 ms for 80 KB, about as long as parsing the page: the
 other rules add little, so leaving them out saves little, and checking only the current paragraph would save the
 parse at the cost of getting its context right. It runs in the checks worker, off the typing path.
 
 Grammar is Harper's time: about 25 to 55 ms per 1,000 characters of prose after a warm-up (a cloud container; the
 repository's 500,000 characters of documentation in about 40 s), plus about a second to build a linter.
-
-## TODO
-
-- [x] Problem model, rule catalogue, all 36 rules (IMPLEMENTATION 3.13)
-- [x] `checks.json` bounded: globs by `@gitedit/platform`'s matcher, limits on the lists and on the patterns,
-      a config's globs compiled once, terminology found in one walk (review round 3)
-- [x] Grammar with Harper (FR-CHECK-22, D-56): grammar texts, mapping, four rules, the Harper entry; rules reviewed
-      over the repository's documentation (`HARPER_RULES_OFF`)
-- [ ] Grammar: turn single Harper rules off in `checks.json`; teach Harper the project and personal words
-- [x] Prose extraction with exact maps; words from the spell package's tokenizer
-- [x] `createSpellingEngine` (catalogue fallbacks, speller sets, runtime words, caches); real-dictionary tests
-- [x] False-positive review over the repository's own documentation (README, CONTRIBUTING, `docs/`, package READMEs)
-- [x] `checks.json` parsing, severities, byte-minimal writers; project dictionary
-- [x] Anchoring (`reanchor`), `planFix`, `planAutofix`; property tests
-- [x] Fixture repository: exactly the manifest's broken links, conflicts in the `merging` state
-- [x] `ExternalLinkResult.notChecked` (`private-address`, `ignored-domain`, sent by the desktop host when it refuses a
-      destination): such links are not reported, since they were not checked and are not broken
-- [x] Conflict markers in the page's `conflict-marker-size` when known (`PageInput.markerSize`, `scanConflicts(text, markerLength)`)
-- [x] `scanConflicts(..., { conflicted: true })`: in a file git reports as conflicted, a middle or base marker line left
-      without its opening marker counts as git's (Read, the preview and Edit show it as a leftover marker line; FR-GIT-03)
-- [x] Checks while typing (FR-CHECK-23, D-57): `LIVE_RULES` and `CheckContext.rules`; benchmark
-- [ ] Per-paragraph language detection (`ProseBlock.lang` is reserved)
-- [ ] Read words from existing `cspell` / `.vale.ini` / markdownlint configs (plan, later)
 
 ## Tests
 

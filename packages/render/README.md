@@ -218,28 +218,6 @@ the test asserts generous budgets (pipeline < 600 ms cold, < 150 ms warm) and wr
 The first highlight of a grammar compiles its regexes (TypeScript about 190 ms), so call `prewarm()` when the
 markdown worker starts. In Chromium (browser check) the Main board page renders in 140-216 ms and commits in 10-22 ms.
 
-## TODO
-
-- [x] Markdown worker wiring (`packages/app/src/workers/markdownCore.ts`, app owner): `createPageRenderer` with the
-      workspace link index as `classifyLink`, the asset scheme as `assetUrl`, `prewarm()`
-- [x] `Rendered.tsx` (app owner): `commitBlocks` + one `createMermaidHost` per window (`services/real/pages.ts`)
-- [x] Desktop (desktop owner): the sandbox built with `sandboxViteConfig` (`apps/desktop/scripts/build.mjs`) and served
-      by `handleRenderProtocol`
-- [x] MathJax fallback for expressions KaTeX rejects (IMPLEMENTATION 3.5, F26): `mathjax.ts`, Read, the preview,
-      rendered diffs and the editor's formulas (the app's editor host renders them in the background)
-- [x] Plain `.drawio` viewer: in the app (the diagram viewer screen and the page previews over `@gitedit/drawio`'s
-      `DrawioRenderer`), not in this package
-- [x] Print and export (FR-MD-13): `buildExportDocument` (one self-contained HTML file of one page or a folder), the
-      app's menu items and the desktop's Save dialog, PDF and print in main
-- [x] Remote-image privacy setting (Q-28): `data-remote-src` in the pipeline, `RemoteImageGate` in the DOM commit
-- [x] git's conflict regions shown as their lines in Read and the split preview (FR-GIT-03, FR-GIT-07; `conflicts.ts`)
-- [x] Leftover marker lines of a file git reports as conflicted (`RenderRequest.conflicted`), and the region markup for
-      Edit (`./conflicts`: `conflictHast`, `regionOfText`; FR-GIT-03, FR-GIT-07)
-- [x] A network-level backstop for "Click to load" on desktop (B7): main's request filter lets an `https:` image of
-      the app through only from a host the user loaded an image from (`@gitedit/platform-electron/main`
-      `createRemoteImageBackstop`); the gate is asked before the DOM commit's own memory, so it hears of every image
-      that loads
-
 ## Tests
 
 `pnpm vitest run --project render` (Node; `dom.test.ts`, `sandbox.test.ts` and `export.test.ts` run in jsdom): sanitizer XSS vectors,

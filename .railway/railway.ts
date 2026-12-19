@@ -114,8 +114,7 @@ function relay(name: string) {
       // The client address, which every limit counts by (round 3 review, R3-1). Railway's documentation names
       // X-Real-IP as the header with the client's address. That its edge overwrites a copy the client sends, and that
       // X-Forwarded-For may get another hop inside Railway's network (whose address every client would share), is
-      // what Railway's staff say in their help forum, not documented: both are checked on the first beta deployment
-      // (apps/relay/README.md, TODO).
+      // what Railway's staff say in their help forum, not documented.
       RELAY_CLIENT_ADDRESS_HEADER: 'x-real-ip',
       // Off by name: this file set '1' before, which may still be saved on the services, and the relay refuses to
       // start with both.

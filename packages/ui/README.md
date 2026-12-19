@@ -83,13 +83,3 @@ FR-CHECK-05 (the panel's split button), FR-EDIT-18 (keyboard).
   checks board values via computed styles, pointer/keyboard flows for hints, menus, submenus, modals and pickers,
   and writes section screenshots to `e2e/screenshots/`). Keyboard focus inside popovers needs layout, so it is
   covered there rather than in happy-dom.
-
-## TODO
-
-- [x] Tokens, fonts, icons, logo, base primitives
-- [x] Component inventory with gallery entries and tests
-- [x] Contrast check of the token pairs (light and dark). One design-level gap: `M` `#9A6700` on the selected row
-      `#EBEBEB` is 4.08:1 (board colours)
-- [x] Content width / font size preferences (FR-UX-03): applied by the app from Settings (`--ge-content-width`,
-      `--ge-content-zoom`; `packages/app/src/shell/Appearance.tsx`), page text only
-- [ ] Pixel baselines for the gallery screenshots per OS in CI

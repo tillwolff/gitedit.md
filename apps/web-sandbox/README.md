@@ -80,11 +80,3 @@ A build and serving app: Node scripts over the packages' Vite configs and the dr
 
 D-60 (the web app), D-16 (sandboxed frames), D-22 (Docker images), D-40 (the Office viewer), FR-MD-04, FR-DIO-08,
 NFR-07.
-
-## TODO
-
-- [x] The three pages on one origin, the desktop CSPs, framed only by the web app; Railway services per channel
-- [x] A service worker, so the pages work offline after one visit like the app (draw.io in the parts a visit used)
-- [x] `pnpm dev:webapp` with a sandbox (apps/web `scripts/dev.mjs`: built for the dev server, served on `localhost:5321`)
-- [ ] draw.io's renderer on a site of its own (desktop: `gitedit-drawio://render/`), so a slow render never shares the
-      editor's process

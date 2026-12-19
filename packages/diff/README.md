@@ -87,9 +87,9 @@ Compare.md, Merge.md, MergeStart.md.
 - [x] Long pages parse once per diff (`test/big-page.test.ts`: counted parse work, and exactly the diff two full parses
       give), also with changes far apart and moved sections (micromark's input counted, property test over a long page). Through the real services, one changed line: 1,000 lines 218 → 154 ms, 20,000 lines (1.2 MB) 3.6 → 2.1 s
 
-## Deferred / known limits
+## Known limits
 
-- Image and draw.io diff component (2-up, swipe, onion skin; FR-DIFF-09): the engine supplies `oldSrc`/`newSrc`.
+- No image or draw.io diff component (2-up, swipe, onion skin; FR-DIFF-09): the engine supplies `oldSrc`/`newSrc`.
 - `git merge` (merge-ort) uses histogram diff; the port implements Myers. Regions built from stages equal git's on
   the fixtures; for exotic inputs prefer `buildMergeDocumentFromMarkers` on the working tree (exact by construction).
 - The `zdiff3` conflict style is not ported (`merge` and `diff3` are).

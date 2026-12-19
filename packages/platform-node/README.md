@@ -28,21 +28,6 @@ are separate tests) and used by the desktop host (`apps/desktop/src/host/host-ap
 FR-REPO-09 (watcher), FR-GIT-11, FR-GIT-12, FR-GIT-13 (process runner, lock-friendly I/O), NFR-05 (atomic writes,
 drafts), NFR-10 (long paths, case-insensitive volumes, NFC/NFD). IMPLEMENTATION 2.6, 3.1, 3.7, 3.8.
 
-## TODO
-
-- [x] `createNodeFileSystem` incl. atomic write + Windows rename retry, long paths, `ifMtime`, trash port
-- [x] `FsCaps` probe (case sensitivity, Unicode normalization, symlinks, exec bit, local volume) on open (`probe: true`)
-- [x] `createNodeWatcher` (`@parcel/watcher` subscribe, batching, overflow, git dir events, linked worktrees)
-- [x] Windows: `fs.watch` backend instead of `@parcel/watcher` (D-49); switch back once parcel-bundler/watcher#262 is fixed
-- [x] `createNodeProcessRunner` (no shell, env sanitizing, tree kill, timeout, output guard, login-shell PATH)
-- [x] `createJsonAppDataStore` + draft files
-- [x] `toWorkspaceRelPath`
-- [x] Wired into `apps/desktop/src/host/host-api.ts`; the `trash` port asks the main process (`shell.trashItem`), since
-      the utilityProcess has no shell API
-- [x] Tests against temp directories (`node:os` `tmpdir()`), incl. a CRLF/BOM round trip through `@gitedit/text`, long
-      paths, case-only renames, concurrent atomic writes, Windows sharing violations, watcher events and overflow,
-      process tree kill
-
 `writeDelayMs` (both): test only, the desktop host's e2e slow-disk hook (`GITEDIT_TEST_FS_DELAY_MS`, never in packaged
 builds): every write takes that much longer, file writes where the temp file's `fsync` is.
 

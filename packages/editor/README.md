@@ -171,31 +171,6 @@ with its card: 4.1–4.3 ms; mode switches 10–15 ms (the same range as without
   shows nothing in WYSIWYG (only blank lines) has no underline there but is still navigable. A fix is always its own
   undo step: md-bridge's history never joins typing to a preceding fix (`input.fix`).
 
-## TODO
-
-- [x] Problems: decorations in both modes, mapping and removal, card, F8 / Shift-F8 / Mod-., fixes, actions, native
-      spellcheck switch (FR-CHECK-03, 06, 07, 08).
-- [x] Change marks (D-34, D-36): `setChangeMarks` (FR-AI-27, FR-REPO-09: `EditorChangeMark` of kind `ai` or
-      `external`; a bar beside changed blocks in WYSIWYG, a gutter bar per changed line in Source, purple for AI and a
-      dashed `--ge-external-change` bar for changes made outside GitEdit.md, with the hover card "Changed by … · time" /
-      "Changed outside GitEdit.md · time" and "Marked until you commit."; `test/change-marks.test.ts`). Typing never
-      waits for the marks: the editor moves its copy through every change and the views map their bars, so a list
-      that only moved costs nothing; bars are rebuilt at most once per frame when marks are added or removed or an
-      edit touches one, and a hidden Source gutter only when Source is shown.
-- [x] AI (D-34): `setSelectionActions` and the `selection-action` event (FR-AI-32: "Agent" at the end of the selection toolbar); AI edits arrive as `input.ai`, their own undo step
-      (`test/change-marks.test.ts`). Source mode shows the same toolbar with the app's buttons alone over a non-empty
-      selection (F12: above it, following the scroll, Alt-F10 and Esc like WYSIWYG; `e2e/editor.spec.ts`).
-- [x] git's conflict regions (FR-GIT-03, FR-GIT-07): atomic, non-editable blocks with Read's markup; leftover marker lines in a file git
-      reports as conflicted (`test/conflicts.test.ts`). The app passes the finder when it opens the session; when git's facts
-      change while the page is open, the app changes the document's (md-bridge `setConflicts`) and `syncProjection` shows
-      the page re-projected with them.
-- [ ] Localized chrome strings (card labels, hints and announcements are English; the app's problem messages and
-      button labels are passed in).
-- [ ] With `chrome: false`, an event that lets the app draw its own problem card (`problem-request` with a rect).
-- [x] Problems inside code, Mermaid and math blocks underlined in the nested editor instead of marking the whole
-      block (F34).
-- [x] Undo (and redo) of an edit that removed a problem brings its underline back (B8).
-
 ## Requirements
 
 FR-EDIT-01, FR-EDIT-04 … 12, FR-EDIT-14, FR-EDIT-15, FR-EDIT-17, FR-EDIT-18, FR-EDIT-19, FR-MD-06, FR-GIT-03, FR-GIT-07, FR-CHECK-03,

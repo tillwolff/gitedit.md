@@ -1,5 +1,5 @@
 /**
- * The stash list of the web engine (FR-GIT-03, FR-GIT-04; docs/specs/web-git-parity.md "Setting changes aside"):
+ * The stash list of the web engine (FR-GIT-03, FR-GIT-04):
  * `refs/stash` and its reflog, read and written as git does, so that `git stash list` shows what the browser set aside
  * (a downloaded copy of the repository, a local folder) and the browser reads what desktop git set aside. The entries'
  * commits themselves are made by the writer (`stashPush`), with git's shape: the worktree commit whose parents are

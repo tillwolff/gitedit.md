@@ -34,13 +34,6 @@ Electron nor DOM typings at runtime.
 Supports NFR-03 (work off the main thread), NFR-07 (validated host boundary) and the cancellation convention of
 IMPLEMENTATION 2.5. IMPLEMENTATION 2.3 "Processes and threads".
 
-## TODO
-
-- [x] Endpoints, typed calls, errors, cancellation, transfer, events, validation
-- [x] Tests (`test/rpc.test.ts`)
-- [x] Switchable connections for a restarted host (B3, `test/switchable.test.ts`)
-- [ ] Optional: async-iterable streaming helper if paged host APIs prove too chatty
-
 ## Tests
 
 `pnpm --filter @gitedit/rpc test` or `pnpm vitest --project rpc`.

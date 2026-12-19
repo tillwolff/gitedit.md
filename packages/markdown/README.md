@@ -214,25 +214,6 @@ FR-MD-05 (math syntax, GitHub rules), FR-MD-11 (unknown syntax kept), FR-MD-12 (
 (front matter edits), FR-EDIT-14 (raw blocks), FR-LINK-02, FR-LINK-03 (source maps for link rewriting and checking),
 FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 3.8.
 
-## TODO
-
-- [x] `parse()` with block index, front matter, alerts, Mermaid, tables, lists
-- [x] GitHub-compatible math extension (`$...$`, `$$...$$`, `` $`...`$ ``, ```` ```math ````) replacing the placeholder
-- [x] Footnotes, emoji shortcode helpers, heading anchors via `github-slugger`
-- [x] `buildSourceMap` / `extractHeadings` (links, images, definitions, autolinks, HTML attributes, headings, footnotes)
-- [x] `detectRawSyntax` for MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX; profiles (Q-10)
-- [x] `scanFrontMatter`, `readFrontMatter`, `parseFrontMatter`, `editFrontMatter`, `extractTitle`
-- [x] The front matter and title scanners read a line in time that grows with its length (R3-14)
-- [x] One YAML reader whose time grows with the text, for front matter and every other YAML of a repository (R3-14)
-- [x] `parse()` does not throw on a long literal autolink, and places such links in one pass (R3-14)
-- [x] `reparse` (incremental, block granularity) with a property test against full `parse()`
-- [x] `reparseRegions` (separate windows for changes far apart, e.g. a moved section; NFR-04) with a property test
-      against full `parse()` and counted parse work (`test/regions.test.ts`)
-- [ ] Lint rule "GitHub renders this math differently" (Q-29) — belongs to the lint package/rules; `data.math` has
-      what it needs
-- [ ] Incremental raw-syntax detection (today `reparse` re-runs the detectors over the whole document, ~0.5 ms)
-- [ ] Bump `PARSER_VERSION` whenever output changes (cache invalidation; `md-4` since R3-14)
-
 ## Tests
 
 `pnpm vitest run --project markdown`: math rule table, totality over all 652 CommonMark spec examples (plus a

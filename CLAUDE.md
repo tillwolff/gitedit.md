@@ -4,19 +4,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GitEdit.md is a git-native documentation editor (open source, AGPL-3.0, D-46): a WYSIWYG editor
 over plain GitHub Flavored Markdown, with git workflows (branches, commits, diffs, merges) simplified for non-technical
-users. The MVP is an Electron desktop app; the web app (`apps/web`) is being built (on mock services so far), the
-backend is deferred.
+users. It ships as an Electron desktop app (`apps/desktop`) and a web app (`apps/web`) that runs git in the browser
+through an encrypted relay (`apps/relay`, D-60).
 
 ## Where things are specified
 
-- `docs/specs/REQUIREMENTS.md` (what) and `docs/specs/IMPLEMENTATION.md` (how: architecture, stack, decisions
-  D-01 to D-20). New decisions go in `docs/decisions/` as `D-xx-title.md` (template in its README).
+- Decisions are in `docs/decisions/`, one file each from D-21 (D-01 to D-20 are in git history, before #190). New
+  decisions go there as `D-xx-title.md` (template in its README). How the docs folder is organised is being reworked (#189).
 - `CONTRIBUTING.md`: commands, package ownership table, layering diagram and coding conventions. Read it before
   non-trivial changes; this file only summarizes it.
-- Every package has a README with responsibilities, layering rules, owned requirement IDs and a TODO checklist.
-  Keep the README's status and TODO list in sync when you finish work in a package.
-- Requirement IDs (`FR-TREE-05`, `NFR-07`), decision IDs (`D-xx`), spikes (`S-x`) and questions (`Q-xx`) are
-  stable; reference them in code comments (TSDoc on public exports), tests and commit messages.
+- **Planned work lives in GitHub issues** (the `1.0` milestone for version 1.0), not in the repository: READMEs
+  and docs describe what exists and why, never a todo list or a "deferred" list. When an issue is done, close it
+  from the pull request (`Fixes #123`).
+- Every package has a README with responsibilities, layering rules and owned requirement IDs. Keep it in sync with
+  the code when you finish work in a package.
+- Decision IDs (`D-xx`) and issue numbers (`#123`) are stable; reference them in code comments (TSDoc on public
+  exports), tests and commit messages. Requirement (`FR-*`, `NFR-*`), spike (`S-x`) and question (`Q-xx`) IDs in
+  existing comments come from the former specs (`docs/specs`, removed in #190; see git history); don't add new ones.
 - Screens are built against design boards whose specs (`design-specs/<Board>.md`) the maintainer hands out per task;
   they are not in the repo. Section 7 has sizes/tokens/icons, section 8 the data the mock services mirror. Without a
   spec, follow the existing screens and `pnpm dev:web`'s `#/gallery`.
@@ -146,8 +150,8 @@ the commit message. Install scripts are blocked except for the allow-list in `pn
 
 ## Architecture
 
-Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/website`, `apps/e2e`;
-later `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
+Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/relay`,
+`apps/website`, `apps/e2e`, ...), `packages/` the reusable `@gitedit/*` libraries, `docs/` decisions, release and security docs, `tools/` and
 `scripts/` dev helpers that are not workspace packages. Backends and websites ship as Docker images run on Railway
 (D-22, D-23): each has `apps/<app>/Dockerfile` (listening on `$PORT`; the website's serves its prebuilt `dist/`) and a
 `service()` in `.railway/railway.ts` (Infrastructure as Code, D-24; its own pnpm root). `scripts/ship.mjs` (`pnpm ship`,
@@ -156,7 +160,7 @@ D-26) applies that file and deploys from the maintainer's machine; services have
 Internal packages export their TypeScript sources (`exports` point at `src/*.ts`), so there is no build step between
 packages; only apps are built.
 
-**Process model (desktop, IMPLEMENTATION 2.3).** `apps/desktop` is a thin composition root:
+**Process model (desktop).** `apps/desktop` is a thin composition root:
 - Electron main: windows, `app://` / `gitedit-asset://` / `gitedit-render://` schemes, CSP, dialogs, and brokering of
   `MessagePort`s between renderer, workers and host.
 - Host `utilityProcess`: all file system, watcher and git CLI work (`HostApi` over `@gitedit/platform-node` and

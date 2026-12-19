@@ -30,18 +30,6 @@ Cross-cutting: NFR-07 (`isAllowedExternalUrl`), NFR-10 (paths, long paths, case-
 NFR-12 (capabilities instead of platform checks), FR-GIT-12 / FR-GIT-14 (error codes `LOCKED`,
 `OPERATION_IN_PROGRESS`), NFR-05 (draft store contract). IMPLEMENTATION 2.5, 2.6.
 
-## TODO
-
-- [x] Error model, events, tasks, paths, PAL interfaces
-- [x] Tests (`test/platform.test.ts`)
-- [x] The matcher for a repository's globs (`src/glob.ts`, `test/glob.test.ts`; the comparison with picomatch is in
-      `packages/checks/test/glob-picomatch.test.ts`, where picomatch resolves)
-- [x] New error codes come with a guide in `packages/app/src/services/errors.ts`: its `GUIDES` is a full
-      `Record<ErrorCode, …>`, so a code without one does not compile (T23)
-- [x] `FsCaps` probing: `probeFsCaps` in `platform-node` (`src/caps.ts`: case sensitivity, Unicode normalization,
-      symlinks, exec bit) and `probeLocalVolume`; long paths need no probe, `platform-node` uses `\\?\` paths on Windows
-      (`longPath()`)
-
 ## Tests
 
 `pnpm --filter @gitedit/platform test` or `pnpm vitest --project platform`.
