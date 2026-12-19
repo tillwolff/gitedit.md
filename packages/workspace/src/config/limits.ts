@@ -7,17 +7,27 @@
 /**
  * The largest `.gitedit/config.yml` that is used: a megabyte, as for the two checks files. A larger one is neither
  * read past this size nor parsed: the defaults apply, with a diagnostic of severity `error`. (A real config has a few
- * hundred bytes. A megabyte takes the YAML parser between half a second and four seconds, depending on what it is made
- * of, and up to ten seconds when every line of it is a mistake, because the parser makes an error for each; the time
- * grows with the size and not faster.)
+ * hundred bytes. A megabyte takes the YAML parser between half a second and three seconds and up to 0.7 GB of memory,
+ * depending on what it is made of; both grow with the size and not faster. A file of mistakes costs no more than one
+ * without: the reader ends at the mistake after the hundredth, R3-16.)
  */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
 
 /**
  * The most YAML errors of the file that become a diagnostic each: the first ones, then one diagnostic that says how
- * many are not listed. A megabyte holds a million mistakes, and the diagnostics go to the window with the config.
+ * many are not listed, or the one error that is left itself. A megabyte holds a million mistakes, and the
+ * diagnostics go to the window with the config. (The YAML reader stops at as many errors, `MAX_YAML_ERRORS` of
+ * `@gitedit/markdown`, with one more that says so: that one is listed.)
  */
 export const MAX_CONFIG_YAML_ERRORS = 100;
+
+/**
+ * The most notes (`info`: a key that no setting has) that are said about one config; one more then says how many
+ * are not listed (as for `.gitedit/checks.json`). Under its megabyte the file can hold a hundred thousand such keys,
+ * and what is said about the config goes to the window with it (R3-16). Its errors and warnings are bounded by the
+ * settings there are and by {@link MAX_CONFIG_LIST_ENTRIES}.
+ */
+export const MAX_CONFIG_NOTES = 100;
 
 /**
  * The most entries of a list of the file that are used (`include`, `exclude`, `spaces`, `pages.folderPageFiles`,

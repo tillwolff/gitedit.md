@@ -4,6 +4,7 @@ import {
   DEFAULT_REPO_CONFIG,
   MAX_CONFIG_FILE_BYTES,
   MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_NOTES,
   MAX_CONFIG_YAML_ERRORS,
   REPO_CONFIG_PATH,
   buildTree,
@@ -249,11 +250,15 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     // Measured: 0.1 s.
     expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
     expect(config.space.root).toBe('docs');
-    expect(config.diagnostics).toHaveLength(8000);
-    expect([what(config)[0], what(config)[7999]]).toEqual([
+    // The first hundred of them, each with its line, and how many more there are (R3-16).
+    expect(config.diagnostics).toHaveLength(MAX_CONFIG_NOTES + 1);
+    expect([what(config)[0], what(config)[99], what(config)[100]]).toEqual([
       ['/k0', 'info', 'Unknown key (kept).', 2],
-      ['/k7999', 'info', 'Unknown key (kept).', 8001],
+      ['/k99', 'info', 'Unknown key (kept).', 101],
+      ['', 'info', '7,900 more notes of this file are not listed.', undefined],
     ]);
+    // The keys themselves are all kept.
+    expect(Object.keys(config.repo)).toContain('k7999');
   });
 
   it('says a value that is not used with the line of its key, in mappings and lists', () => {
@@ -409,7 +414,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     ]);
   });
 
-  it('lists the first hundred YAML errors of a file with a mistake in every line, and counts the rest', () => {
+  it('lists the first hundred YAML errors of a file with a mistake in every line, and that it has more', () => {
     expect(MAX_CONFIG_YAML_ERRORS).toBe(100);
     const mistakes = (lines: number) => `version: 1\n${']\n'.repeat(lines)}`;
     const few = resolveConfigText(mistakes(100));
@@ -418,12 +423,60 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
       true,
       '',
     ]);
-    // 64 KB of them (a megabyte holds half a million, and takes the parser 4 s).
+    // 64 KB of them. The reader ends at the mistake after the hundredth (R3-16: it made an error for each before, and
+    // a megabyte of the worst of them took 13 s and 2 GB), and its last error says so, with the line it stopped at.
+    const TOO_MANY = 'YAML error: The file has more than 100 YAML errors and is not read to its end. The defaults are used.';
     const many = resolveConfigText(mistakes(32_000));
     expect(many.diagnostics).toHaveLength(101);
-    expect(what(many)[100]).toEqual(['', 'error', '31,900 more YAML errors of this file are not listed.', undefined]);
-    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', '1 more YAML error of this file is not listed.', undefined]);
+    expect(what(many)[99]).toEqual(['', 'error', expect.stringMatching(/^YAML error: Unexpected flow-seq-end token/), 101]);
+    expect(what(many)[100]).toEqual(['', 'error', TOO_MANY, 102]);
+    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', TOO_MANY, 102]);
     expect(many.repo).toEqual(DEFAULT_REPO_CONFIG);
+  });
+
+  it('counts the YAML errors that are not listed when keys written twice stand beside other mistakes', () => {
+    // 5 errors of the parser and 100 of the 149 keys written twice: the first hundred of them, then how many more.
+    const config = resolveConfigText(`${'a: 1\n'.repeat(150)}${']\n'.repeat(5)}`);
+    expect(config.diagnostics).toHaveLength(101);
+    expect(what(config)[100]).toEqual(['', 'error', '5 more YAML errors of this file are not listed.', undefined]);
+    // One more than the hundred is listed itself.
+    const one = resolveConfigText(`${'a: 1\n'.repeat(150)}]\n`);
+    expect([one.diagnostics.length, what(one)[100]]).toEqual([101, ['', 'error', 'YAML error: Map keys must be unique. The defaults are used.', 101]]);
+  });
+
+  it('says of a second document full of mistakes that the file is not read to its end', () => {
+    const config = resolveConfigText(`version: 1\n---\nk: [${'-,'.repeat(2000)}\n`);
+    expect(what(config)).toEqual([['', 'error', 'YAML error: The file has more than 100 YAML errors and is not read to its end. The defaults are used.', 3]]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+  });
+
+  it('lists the first hundred YAML warnings of a file and that it has more, and uses the file', () => {
+    // A tag that no setting has is a warning of the parser for each: 200,000 of them under the megabyte.
+    const config = resolveConfigText(`version: 1\nspaces:\n  - docs\nexclude: [${'!a "x/**", '.repeat(300)}"drafts/**"]\n`);
+    expect(config.diagnostics).toHaveLength(101);
+    expect(what(config)[0]).toEqual(['', 'warning', 'YAML warning: Unresolved tag: !a.', 4]);
+    expect(what(config)[100]).toEqual(['', 'warning', 'YAML warning: The file has more than 100 YAML warnings; the others are not listed.', 4]);
+    expect([config.space.root, config.repo.exclude.length]).toEqual(['docs', 301]);
+  });
+
+  it('lists the first hundred keys that no setting has, of the file and of a space, and counts the rest', () => {
+    const inSpace = (n: number) => `version: 1\nspaces:\n  - name: Docs\n    root: docs\n${Array.from({ length: n }, (_, i) => `    x${i}: 0\n`).join('')}`;
+    expect(MAX_CONFIG_NOTES).toBe(100);
+    expect(resolveConfigText(inSpace(100)).diagnostics).toHaveLength(100);
+    const one = resolveConfigText(inSpace(101));
+    expect([one.diagnostics.length, what(one)[99], what(one)[100]]).toEqual([
+      101,
+      ['/spaces/0/x99', 'info', 'Unknown key (ignored).', 104],
+      ['', 'info', '1 more note of this file is not listed.', undefined],
+    ]);
+    // A megabyte holds 75,000 of them in one space. Problems are all said, before and behind the notes.
+    const many = resolveConfigText(`${inSpace(5000)}pages:\n  order: sideways\nk: 0\n`);
+    expect(many.space).toEqual({ name: 'Docs', root: 'docs' });
+    expect(many.diagnostics).toHaveLength(102);
+    expect(what(many).filter((d) => d[1] !== 'info')).toEqual([
+      ['/pages/order', 'warning', 'Expected one of "alphabetical", "frontmatter", "orderFile"; using the default.', 5006],
+    ]);
+    expect(what(many)[101]).toEqual(['', 'info', '4,901 more notes of this file are not listed.', undefined]);
   });
 
   it('changes a config of 20,000 keys without holding every key against every other', () => {

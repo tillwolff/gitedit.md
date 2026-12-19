@@ -1,11 +1,12 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { YAMLParseError, isCollection, isMap, isPair, parse as libraryParse, parseDocument, type YAMLError, type YAMLMap } from 'yaml';
+import { YAMLParseError, isCollection, isMap, isPair, parse as libraryParse, parseAllDocuments, parseDocument, type YAMLError, type YAMLMap } from 'yaml';
 import {
   FRONT_MATTER_YAML,
   MAX_DUPLICATE_KEY_ERRORS,
   MAX_YAML_ALIASES,
   MAX_YAML_DEPTH,
+  MAX_YAML_ERRORS,
   MAX_YAML_KEY_LEVELS,
   checkYamlDocument,
   firstYamlError,
@@ -749,6 +750,158 @@ describe('the parts of the reader', () => {
     expect(thrown).toBeInstanceOf(YAMLParseError);
     expect((thrown as YAMLParseError).message).toBe(TWICE);
     expect(() => libraryParse('a: 1\nb: 2\na: 3\n', QUIET)).toThrow(TWICE);
+  });
+});
+
+describe('the errors and warnings of one text (R3-16)', () => {
+  // The library makes an object for every mistake, with the call stack of the place that found it. A megabyte of
+  // `k: [-,-,-,…` was 1.5 million of them: 13 s and more than 2 GB, which ends a worker.
+  const TOO_MANY = `more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`;
+  const MORE_WARNINGS = `more than ${MAX_YAML_ERRORS} YAML warnings; the others are not listed`;
+  /** The library's own reading, as the reader asks for it but without a limit. */
+  const UNLIMITED = { ...PLAIN, uniqueKeys: false } as const;
+  const stops = (text: string): boolean => parseYamlDocument(text, QUIET).errors.some((e) => e.message.endsWith(TOO_MANY));
+
+  it('is 100 of each', () => {
+    expect(MAX_YAML_ERRORS).toBe(100);
+  });
+
+  // `n` mistakes of one kind: three errors for every `-,`, one for each of the others.
+  const mistakes: readonly (readonly [string, (n: number) => string])[] = [
+    ['in a sequence, which the composer raises', (n) => `k: [${'-,'.repeat(n)}\n`],
+    ['in lines the lexer cannot read, for which the composer makes the error itself', (n) => `a: 1\n${']\n'.repeat(n)}`],
+    ['in tabs that indent', (n) => `a:\n${'\t- b\n'.repeat(n)}`],
+    ['in directives', (n) => `${'%TAG !\n'.repeat(n)}---\na: 1\n`],
+    ['in the escapes of one text', (n) => `a: "${'\\q'.repeat(n)}"\n`],
+    ['in tags, inside sequences in sequences', (n) => `- - - [${'!<!> a, '.repeat(n)}b]\n`],
+  ];
+  const libraryErrors = (text: string): YAMLError[] => parseDocument(text, UNLIMITED).errors;
+
+  it.each(mistakes)('are the first hundred errors of the library and one that says so, for mistakes %s', (_name, make) => {
+    // 2,000 of them: 6,000 errors without the limit for the first shape.
+    const text = make(2000);
+    const library = libraryErrors(text);
+    expect(library.length).toBeGreaterThanOrEqual(2000);
+    const doc = parseYamlDocument(text, QUIET);
+    expect(doc.errors).toHaveLength(MAX_YAML_ERRORS + 1);
+    expect(doc.errors.slice(0, MAX_YAML_ERRORS).map(plain)).toEqual(library.slice(0, MAX_YAML_ERRORS).map(plain));
+    // The last one stands where the next error of the library starts.
+    const next = library[MAX_YAML_ERRORS]!.pos[0];
+    expect(plain(doc.errors[MAX_YAML_ERRORS]!)).toBe(`RESOURCE_EXHAUSTION@${next},${next + 1}: The YAML text has ${TOO_MANY}`);
+    // Not read: no values, and the first error is the library's first.
+    expect([doc.contents, doc.warnings]).toEqual([null, []]);
+    expect(firstYamlError(doc)).toBe(doc.errors[0]);
+    expect(readYamlValue(text)).toEqual({ ok: false, problem: { message: library[0]!.message, pos: library[0]!.pos } });
+  });
+
+  it.each(mistakes)('are every error of the library up to a hundred, for mistakes %s', (_name, make) => {
+    // The most mistakes that are a hundred errors or fewer.
+    let most = 1;
+    while (most < MAX_YAML_ERRORS && libraryErrors(make(most + 1)).length <= MAX_YAML_ERRORS) most++;
+    expect(libraryErrors(make(most + 1)).length).toBeGreaterThan(MAX_YAML_ERRORS);
+    for (const n of [1, most]) {
+      const text = make(n);
+      const library = parseDocument(text, UNLIMITED);
+      const doc = parseYamlDocument(text, QUIET);
+      expect([n, doc.errors.map(plain)]).toEqual([n, library.errors.map(plain)]);
+      expect([n, doc.contents === null]).toEqual([n, library.contents === null]);
+    }
+    // One mistake more is over the limit.
+    expect([stops(make(most)), stops(make(most + 1))]).toEqual([false, true]);
+  });
+
+  it('names the front matter or the file that has them', () => {
+    const text = `a: 1\n${']\n'.repeat(MAX_YAML_ERRORS + 1)}`;
+    expect(parseYamlDocument(text, QUIET, FRONT_MATTER_YAML).errors.at(-1)?.message).toBe(`The front matter has ${TOO_MANY}`);
+    expect(parseYamlDocument(text, QUIET, { subject: 'The file' }).errors.at(-1)?.message).toBe(`The file has ${TOO_MANY}`);
+    // The page says its first error, as before. For the form it has no entries.
+    const page = `---\n${text}---\n\n# Title\n`;
+    const error = { message: libraryErrors(text)[0]!.message, line: 2 };
+    expect(parse(page).frontMatter).toMatchObject({ data: null, error });
+    expect(readFrontMatter(page)).toMatchObject({ data: null, error: error.message });
+    expect(parseFrontMatter(page)).toMatchObject({ data: null, rootKind: 'other', entries: [], error });
+  });
+
+  it('does not look for a key written twice in a text that is not read to its end', () => {
+    const twice = 'a: 1\na: 2\n';
+    // Inside the limit the key comes first, as the parser raises it.
+    expect(first(`${twice}${']\n'.repeat(MAX_YAML_ERRORS)}`)).toBe(`DUPLICATE_KEY@5,6: ${TWICE}`);
+    const over = parseYamlDocument(`${twice}${']\n'.repeat(MAX_YAML_ERRORS + 1)}`, QUIET);
+    expect(over.errors.map((e) => e.code).filter((code) => code === 'DUPLICATE_KEY')).toEqual([]);
+    expect(firstYamlError(over)?.pos).toEqual([10, 11]);
+  });
+
+  it('counts the errors of every document of a stream, and gives one empty document for a stream with too many', () => {
+    // Two errors in every document but the first.
+    const stream = (docs: number): string => `a: 1\n${'--- ]\n- [\n'.repeat(docs)}`;
+    const library = (docs: number) => parseAllDocuments(stream(docs), UNLIMITED) as unknown as ReturnType<typeof parseYamlDocuments>;
+    const inside = parseYamlDocuments(stream(50), QUIET);
+    expect(inside.map((doc) => doc.errors.map(plain))).toEqual(library(50).map((doc) => doc.errors.map(plain)));
+    expect([inside.length, inside.flatMap((doc) => doc.errors).length]).toEqual([51, 100]);
+    const over = parseYamlDocuments(stream(51), QUIET);
+    expect(over).toHaveLength(1);
+    expect(over[0]!.contents).toBeNull();
+    const all = library(51).flatMap((doc) => doc.errors);
+    expect(over[0]!.errors.slice(0, -1).map(plain)).toEqual(all.slice(0, MAX_YAML_ERRORS).map(plain));
+    expect(over[0]!.errors.at(-1)?.message).toBe(`The YAML text has ${TOO_MANY}`);
+    expect(over[0]!.errors.at(-1)?.pos[0]).toBe(all[MAX_YAML_ERRORS]!.pos[0]);
+  });
+
+  it('counts the errors of a second document, for which a text that may have one makes no objects', () => {
+    const second = (n: number): string => `a: 1\n---\nk: [${'-,'.repeat(n)}\n`;
+    // 99 errors in the second document: the library's answer, which is the first document and one error about the second.
+    const inside = parseYamlDocument(second(33), QUIET);
+    expect(inside.errors.map(plain)).toEqual(libraryErrorsOf(second(33)));
+    expect([inside.errors.map((e) => e.code), inside.toJS()]).toEqual([['MULTIPLE_DOCS'], { a: 1 }]);
+    // 102 of them: not read to its end. The one error stands in the second document.
+    const over = parseYamlDocument(second(34), QUIET);
+    expect([over.errors.map((e) => e.message), over.contents]).toEqual([[`The YAML text has ${TOO_MANY}`], null]);
+    expect(over.errors[0]!.pos[0]).toBeGreaterThan(second(0).length - 2);
+    // And with errors in the first document: those, then the end.
+    const both = parseYamlDocument(`a: 1\n${']\n'.repeat(3)}---\nk: [${'-,'.repeat(40)}\n`, QUIET);
+    expect(both.errors.map((e) => e.code)).toEqual(['UNEXPECTED_TOKEN', 'UNEXPECTED_TOKEN', 'UNEXPECTED_TOKEN', 'RESOURCE_EXHAUSTION']);
+    // Nothing behind the second document is read: a third one full of mistakes costs nothing and changes nothing.
+    const third = `${second(1)}---\nk: [${'-,'.repeat(2000)}\n`;
+    expect(parseYamlDocument(third, QUIET).errors.map(plain)).toEqual(libraryErrorsOf(third));
+  });
+
+  it('makes the first hundred warnings and one that says there are more, and reads the text as before', () => {
+    const tagged = (n: number): string => `k: [${'!a 1, '.repeat(n)}2]\n`;
+    const library = (n: number) => parseDocument(tagged(n), UNLIMITED);
+    const few = parseYamlDocument(tagged(MAX_YAML_ERRORS), QUIET);
+    expect(few.warnings.map(plain)).toEqual(library(MAX_YAML_ERRORS).warnings.map(plain));
+    expect(few.warnings).toHaveLength(MAX_YAML_ERRORS);
+    const many = parseYamlDocument(tagged(300), QUIET, { subject: 'The file' });
+    const all = library(300).warnings;
+    expect(all).toHaveLength(300);
+    expect(many.warnings).toHaveLength(MAX_YAML_ERRORS + 1);
+    expect(many.warnings.slice(0, MAX_YAML_ERRORS).map(plain)).toEqual(all.slice(0, MAX_YAML_ERRORS).map(plain));
+    // In the place of the next warning, and a warning itself.
+    const next = all[MAX_YAML_ERRORS]!;
+    expect(plain(many.warnings[MAX_YAML_ERRORS]!)).toBe(`RESOURCE_EXHAUSTION@${next.pos.join(',')}: The file has ${MORE_WARNINGS}`);
+    expect(many.warnings[MAX_YAML_ERRORS]!.name).toBe('YAMLWarning');
+    expect([many.errors, many.toJS()]).toEqual([[], library(300).toJS()]);
+    expect(readYamlValue(tagged(300))).toEqual({ ok: true, value: library(300).toJS() });
+  });
+
+  it('gives the warning about more of them to the document that has them', () => {
+    // 150 warnings in the second document of three.
+    const text = `a: 1\n---\nk: [${'!a 1, '.repeat(150)}2]\n---\nb: !c 3\n`;
+    const docs = parseYamlDocuments(text, QUIET);
+    expect(docs.map((doc) => doc.warnings.length)).toEqual([0, MAX_YAML_ERRORS + 1, 0]);
+    expect(docs[1]!.warnings.at(-1)?.message).toBe(`The YAML text has ${MORE_WARNINGS}`);
+    expect(docs.map((doc) => doc.errors.length)).toEqual([0, 0, 0]);
+    // And none to the one document of a text whose second document has them.
+    const one = parseYamlDocument(text, QUIET);
+    expect([one.warnings, one.errors.map((e) => e.code)]).toEqual([[], ['MULTIPLE_DOCS']]);
+  });
+
+  it('makes a hundred and one error objects for a quarter megabyte of mistakes', { timeout: 60_000 }, () => {
+    // Before: 390,000 objects in 3 s. Measured now: 0.6 s, which is the time of the tokens.
+    const text = `k: [${'-,'.repeat(128 * 1024)}\n`;
+    let doc = parseYamlDocument('');
+    expect(time(() => (doc = parseYamlDocument(text, QUIET)))).toBeLessThan(2500);
+    expect(doc.errors).toHaveLength(MAX_YAML_ERRORS + 1);
   });
 });
 

@@ -1,10 +1,10 @@
 import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type RelPath } from '@gitedit/platform';
 import { LineCounter, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
-import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS } from './config/limits';
+import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_NOTES, MAX_CONFIG_YAML_ERRORS } from './config/limits';
 import { docsRootLabel, normalizeRoot } from './config/roots';
 import { configYamlValue, pairWithKey, parseConfigYaml } from './config/yaml';
 
-export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS, normalizeRoot };
+export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_NOTES, MAX_CONFIG_YAML_ERRORS, normalizeRoot };
 
 /**
  * Repository configuration `.gitedit/config.yml` (REQUIREMENTS §12) and the user override layer.
@@ -355,7 +355,8 @@ const CHECKS: Readonly<Record<string, Check>> = {
 
 /**
  * Merges a partial config over the defaults. Objects merge key by key; arrays and scalars replace. Invalid values
- * are dropped with a `warning` diagnostic (the default stays); unknown keys are kept with an `info` diagnostic.
+ * are dropped with a `warning` diagnostic (the default stays); unknown keys are kept with an `info` diagnostic: the
+ * first {@link MAX_CONFIG_NOTES} of them, then one that says how many are not listed.
  */
 export function mergeWithDefaults(input: RepoConfigInput | null | undefined): { config: RepoConfig; diagnostics: ConfigDiagnostic[] } {
   const diagnostics: ConfigDiagnostic[] = [];
@@ -408,7 +409,27 @@ export function mergeWithDefaults(input: RepoConfigInput | null | undefined): { 
     diagnostics.push({ severity: 'warning', pointer: `/${key}/${writtenIndex(input?.[key], over)}`, message: GLOB_OVER_BUDGET });
     break;
   }
-  return { config, diagnostics };
+  return { config, diagnostics: listed(diagnostics) };
+}
+
+/**
+ * `diagnostics` with the first {@link MAX_CONFIG_NOTES} of its notes (`info`: a key that no setting has) and one more
+ * that says how many are left out; the same list when none is. Errors and warnings all stay: the settings and the
+ * limits of their lists bound them, while a file can have a key for every ten of its bytes.
+ */
+function listed(diagnostics: ConfigDiagnostic[]): ConfigDiagnostic[] {
+  if (diagnostics.length <= MAX_CONFIG_NOTES) return diagnostics;
+  const out: ConfigDiagnostic[] = [];
+  let notes = 0;
+  for (const d of diagnostics) {
+    if (d.severity !== 'info' || ++notes <= MAX_CONFIG_NOTES) out.push(d);
+  }
+  const more = notes - MAX_CONFIG_NOTES;
+  if (more > 0) {
+    const message = `${more.toLocaleString('en-US')} more ${more === 1 ? 'note' : 'notes'} of this file ${more === 1 ? 'is' : 'are'} not listed.`;
+    out.push({ severity: 'info', pointer: '', message });
+  }
+  return out;
 }
 
 /** Where the entry `used` of a list of texts stands in the list as written: the entries that are no texts are not used. */
@@ -456,6 +477,10 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
  * diagnostic each (the first {@link MAX_CONFIG_YAML_ERRORS}, then one line for the rest) and `input: null` (the
  * defaults apply); invalid values give `warning`s with line numbers. A text of more than
  * {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
+ *
+ * How much the file can make be said is bounded (R3-16): the reader ends at the YAML error after its hundredth with
+ * one that says so (`The file has more than 100 YAML errors and is not read to its end`), it makes a hundred YAML
+ * warnings and one that says there are more, and {@link mergeWithDefaults} hands out a hundred notes.
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
   if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };
@@ -467,7 +492,10 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
     return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: `The config file could not be read: ${String(cause)}` }] };
   }
   const diagnostics: ConfigDiagnostic[] = [];
-  for (const e of doc.errors.slice(0, MAX_CONFIG_YAML_ERRORS)) {
+  // One error over the limit is listed itself and not counted in a line of its own: it is the reader's last one, which
+  // says that the file was not read to its end. (More than one over it are keys written twice next to other errors.)
+  const all = doc.errors.length <= MAX_CONFIG_YAML_ERRORS + 1;
+  for (const e of all ? doc.errors : doc.errors.slice(0, MAX_CONFIG_YAML_ERRORS)) {
     diagnostics.push({
       severity: 'error',
       pointer: '',
@@ -475,7 +503,7 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
       line: lineCounter.linePos(e.pos[0]).line,
     });
   }
-  if (doc.errors.length > MAX_CONFIG_YAML_ERRORS) {
+  if (!all) {
     const more = doc.errors.length - MAX_CONFIG_YAML_ERRORS;
     diagnostics.push({
       severity: 'error',

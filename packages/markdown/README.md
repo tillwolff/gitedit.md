@@ -22,7 +22,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
-| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_DUPLICATE_KEY_ERRORS` |
+| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_YAML_ERRORS`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 
@@ -84,8 +84,8 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
   `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
   `@gitedit/checks` (YAML examples) read through this file, and `doc.toJS()` is called in it alone.
-  Five more things in the library cost more than the length of a text, or end the program (two reviews of pull
-  request 160):
+  Six more things in the library cost more than the length of a text, or end the program (two reviews of pull
+  request 160; the last one is R3-16):
   - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
     anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. Values are
     made with the guard off, after the same count in one walk (`valueProblem`; `test/yaml.test.ts` holds its answer
@@ -113,17 +113,31 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     counts the levels on them and builds no document of a deeper text. The document it returns for one is empty,
     with one error (`RESOURCE_EXHAUSTION`, where the 65th level starts). Errors are never the library's "pretty"
     ones (a source excerpt per error); no reader used them.
-  What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
-  a text with a mistake in every line, because the library makes an error object for each. The readers that are not
-  asked for bound what they hand over: the page tree 8 KB of front matter, the config file a megabyte. `parse()`
-  hands the reader a page's front matter whole (a megabyte with a mistake in every line: 11 s), like the rest of
-  the page to the Markdown parser: what one page may cost a full parse is R3-15.
+  - The library makes an object for every mistake, with the call stack of the place that found it, and a text can
+    be made of mistakes alone (three for every two characters of `k: [-,-,-,…`): a megabyte of that took 13 s and
+    more than 2 GB of memory, which ends a worker, and any text of mistakes took six times as long as one without.
+    **One text gets 100 error objects and 100 warnings** (`MAX_YAML_ERRORS`). At one error more the reading ends:
+    the document is empty and has the errors so far and one more (`RESOURCE_EXHAUSTION`, `… has more than 100 YAML
+    errors and is not read to its end`, where that error stands). A stream counts the errors of all its documents
+    and is one such document then. A second document of a text that may have one is counted too, without an object
+    for its errors, which the library drops, and nothing behind it is read. In the place of one warning more stands
+    a warning that there are more, and the text is read as before. The composer's error handler is the one place
+    where all errors and warnings pass; the library declares it private, and `test/yaml.test.ts` fails when a text
+    of mistakes gets more than 101 objects.
+  What is left is the library's own time and memory, which grow with the text: 0.7 to 3.5 ms per KB, with mistakes
+  or without (a megabyte: 0.8 to 3 s and up to 0.7 GB). The readers that are not asked for bound what they hand
+  over: the page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front
+  matter whole (a megabyte: 2 to 5 s with the Markdown parser's own part), like the rest of the page to the
+  Markdown parser: what one page may cost a full parse is R3-15.
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end
   of the line before it when the key before has no value, so the line of such an error is now the key's line. And
   for a text with a doubled key next to another mistake, the first error named can be the other one of the two in a
-  few shapes (`firstYamlError` says which).
+  few shapes (`firstYamlError` says which). A third thing differs for a text with more than 100 errors, which is
+  not read to its end: it has no partial document (the front matter form shows its first error and no entries), no
+  key written twice is looked for in it, and when the errors of a second document take it over the hundred its
+  error says that, where the library's says that there is a second document.
 - **A long address.** The literal autolinks the GFM transform makes (`<www.a…`, `_a@b.c_`) have no position;
   `normalizePositions` finds each one's text in the source again. It built a regular expression from that text, and
   for a text of some 16,000 characters the engine refuses to compile one (`SyntaxError`: "Stack overflow", "Regular

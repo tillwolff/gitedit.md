@@ -142,6 +142,10 @@ How to keep it (CLAUDE.md "Release notes"):
 - A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
   used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
   out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
+- A settings file written for that purpose can no longer use up the app's memory when its repository is opened.
+  When `.gitedit/config.yml` has more than 100 mistakes in its YAML, the first 100 are listed with a line that says
+  the file was not read to its end, and the defaults apply as for any mistake in the file. Of the keys in it that
+  no setting has, the first 100 are listed.
 - The first lines of a page can no longer hold up the page tree. Before, a page in a repository somebody else set up
   could make the tree take seconds or minutes for that one page, with a very long heading or with front matter
   written for that purpose. A heading with more than 256 characters of text is shown in the tree by its first 256

@@ -12,6 +12,7 @@ import {
   type CST,
   type Document,
   type DocumentOptions,
+  type ErrorCode,
   type Pair,
   type ParseOptions,
   type SchemaOptions,
@@ -24,7 +25,7 @@ import {
  * YAML of a repository's own files (a page's front matter, a `yaml` example in a page, `.gitedit/config.yml`), read
  * in time that grows with the size of the text and not with its square (R3-14; first written for the config file,
  * P4 of the review of the round 3 fixes). Such a text is somebody else's and is read without being asked: the page
- * tree reads the front matter of every page of a repository when it opens. Six things in the `yaml` library took
+ * tree reads the front matter of every page of a repository when it opens. Seven things in the `yaml` library took
  * the square of what a text can hold, or more, or ended the program:
  *
  * - The parser's check for a key written twice holds every key against all keys before it (`uniqueKeys`): the
@@ -53,16 +54,31 @@ import {
  *   A text may have {@link MAX_YAML_DEPTH} levels; {@link parseYamlDocument} counts them on the tokens, which it
  *   makes itself without ever letting the token parser hold more open, and builds no document of a deeper text.
  *
- * What is left is the library's own time, which grows with the text: 1 to 3 ms per KB, and up to 17 ms per KB for
- * a text with a mistake in every line, because the library makes an error object for each. The readers that are not
- * asked for therefore bound the text they hand over (the page tree 8 KB of front matter, the config file a
- * megabyte); the full parse of a page hands over its front matter whole, and what one page may cost it is R3-15.
+ * - The library makes an object for every mistake it finds, with the call stack of the place that found it, and a
+ *   text can be made of mistakes alone: three in every two characters of `k: [-,-,-,…`. A megabyte of that took 13 s
+ *   and more than 2 GB of memory, which ends a worker (R3-16), and the same text took six times as long to read as
+ *   one without a mistake. One text gets {@link MAX_YAML_ERRORS} error objects and as many warnings: at the next
+ *   error the reading ends ({@link parseYamlDocument}), and further warnings are not made.
+ *
+ * What is left is the library's own time and memory, which grow with the text: 0.7 to 3.5 ms per KB, with mistakes
+ * or without, which is 0.8 to 3 s and up to 0.7 GB for a megabyte. The readers that are not asked for therefore
+ * bound the text they hand over (the page tree 8 KB of front matter, the config file a megabyte); the full parse of
+ * a page hands over its front matter whole, and what one page may cost it is R3-15.
  *
  * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
 
 /** The most aliases (`*name`) one YAML document may have. Front matter and a config have no use for them; a few do no harm. */
 export const MAX_YAML_ALIASES = 100;
+
+/**
+ * The most errors of one text that the library makes an object for, and the most warnings: the first ones it raises.
+ * A text with more errors is not read to its end and has no values: its one document is empty and has those errors
+ * and one more (`RESOURCE_EXHAUSTION`) at the place of the error that was one too many. Of more warnings the others
+ * are left out, and one more warning at the place of the first of them says so. No reader lists more: a page with
+ * such front matter and a config with such a file are refused for the first error.
+ */
+export const MAX_YAML_ERRORS = 100;
 
 /**
  * The most errors about a key written twice that {@link checkYamlDocument} adds to a document: the first ones in the
@@ -238,7 +254,8 @@ const RAISED_AFTER_ITS_RANGE: ReadonlySet<string> = new Set(['MISSING_CHAR', 'KE
  * For a text whose only mistakes are keys written twice, and for a text without one, this is the parser's own
  * answer. With a doubled key next to another mistake it is the parser's answer nearly always: the parser raises a
  * few errors late about an earlier place, and then this may name the other one of the two. Either way the text is
- * refused.
+ * refused. A text with more than {@link MAX_YAML_ERRORS} errors is not read to its end and keys written twice are not
+ * looked for in it: this is the first error the parser raised.
  */
 export function firstYamlError(doc: Document.Parsed): YAMLError | undefined {
   const checked = checkedDocuments.get(doc);
@@ -348,31 +365,140 @@ function tokensOf(text: string, onNewLine: ((offset: number) => void) | undefine
 }
 
 /**
+ * What the library's composer calls for every error and warning it raises (its `ComposeErrorHandler`): the place as
+ * an offset, a range or a token, and `warning` for a warning.
+ */
+type OnYamlError = (source: number | readonly number[] | { readonly offset: number }, code: ErrorCode, message: string, warning?: boolean) => void;
+
+/**
+ * The composer's handler, which makes the object for every error and warning and which it reads anew for every
+ * token: the one place where all of them pass. The library declares it private (`test/yaml.test.ts` holds that a
+ * text of mistakes gets {@link MAX_YAML_ERRORS} objects, so a library that stops reading it here is noticed).
+ */
+const handlerOf = (composer: Composer): { onError: OnYamlError } => composer as unknown as { onError: OnYamlError };
+
+const startOfSource = (source: Parameters<OnYamlError>[0]): number =>
+  typeof source === 'number' ? source : 'offset' in source ? source.offset : (source[0] ?? 0);
+
+/** The library's document for an empty text of this length ("always a document"): what stands for a text that is not read, with its errors. */
+function unreadDocument(text: string, options: YamlParseOptions, errors: readonly YAMLError[], warnings: readonly YAMLError[] = []): Document.Parsed {
+  const doc = [...new Composer(options).compose([], true, text.length)][0]!;
+  // One by one: a list can be longer than a call takes arguments.
+  for (const error of errors) doc.errors.push(error);
+  for (const warning of warnings) doc.warnings.push(warning);
+  return doc;
+}
+
+/**
  * The documents of a text: the one document `parseDocument` gives (`one`), or every document of the stream as
- * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error.
+ * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error, and
+ * so is a text with more than {@link MAX_YAML_ERRORS} errors, with those errors and one more that says so.
  */
 function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOptions, one: boolean): Document.Parsed[] {
   // Errors are never rewritten with line and column: the library's function for that is not one this package can call.
-  const composer = new Composer({ ...options, prettyErrors: false, ...REPOSITORY_YAML });
+  const composed: YamlParseOptions = { ...options, prettyErrors: false, ...REPOSITORY_YAML };
   const tokens = tokensOf(text, options.lineCounter?.addNewLine);
-  const docs: Document.Parsed[] = [];
   if (typeof tokens === 'number') {
-    // No tokens and "always a document": the library's empty document for a text of this length.
-    for (const doc of composer.compose([], true, text.length)) docs.push(doc);
     const message = `${subjectOf(check)} has more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`;
-    docs[0]?.errors.push(new YAMLParseError([tokens, tokens + 1], 'RESOURCE_EXHAUSTION', message));
-    return docs;
+    return [unreadDocument(text, composed, [new YAMLParseError([tokens, tokens + 1], 'RESOURCE_EXHAUSTION', message)])];
   }
-  for (const doc of composer.compose(tokens, one, one ? text.length : -1)) {
-    const first = docs[0];
-    if (!one || first === undefined) {
-      docs.push(doc);
-    } else if (first.options.logLevel !== 'silent') {
-      // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
-      const [from, to] = doc.range;
-      first.errors.push(new YAMLParseError([from, to], 'MULTIPLE_DOCS', 'Source contains multiple documents; please use YAML.parseAllDocuments()'));
-      break;
+  const composer = new Composer(composed);
+  let errors = 0;
+  let warnings = 0;
+  /** The error that ends the reading, once the library has raised one error too many. */
+  let stop: YAMLError | undefined;
+  /**
+   * The second document of a text that may have one is read for its place alone: no object is made for what is
+   * wrong in it. Its errors still count.
+   */
+  let unsaid = false;
+  /** Counts an error at `at`, or ends the reading there. */
+  const count = (at: number): void => {
+    if (stop === undefined && errors < MAX_YAML_ERRORS) {
+      errors++;
+      return;
     }
+    // Thrown through the library, which catches what is thrown inside a mapping or sequence and raises it as an
+    // error of its own, once for every level: each of those calls ends here again, with the same error.
+    stop ??= new YAMLParseError(
+      [at, at + 1],
+      'RESOURCE_EXHAUSTION',
+      `${subjectOf(check)} has more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`,
+    );
+    throw stop;
+  };
+  const handler = handlerOf(composer);
+  const make = handler.onError;
+  handler.onError = (source, code, message, warning) => {
+    if (!warning) {
+      count(startOfSource(source));
+      if (!unsaid) make(source, code, message);
+    } else if (unsaid) {
+      // Not said.
+    } else if (warnings < MAX_YAML_ERRORS) {
+      warnings++;
+      make(source, code, message, true);
+    } else if (warnings === MAX_YAML_ERRORS) {
+      // One more in the place of the next, made by the composer as that one would be: it belongs to the same document.
+      warnings++;
+      make(source, 'RESOURCE_EXHAUSTION', `${subjectOf(check)} has more than ${MAX_YAML_ERRORS} YAML warnings; the others are not listed`, true);
+    }
+  };
+  /** The tokens as the composer gets them: it makes an error itself, without the handler, for each one it has no use for. */
+  function* counted(all: readonly CST.Token[]): Generator<CST.Token> {
+    let documents = 0;
+    for (const token of all) {
+      switch (token.type) {
+        case 'document':
+          // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
+          if (++documents === 2 && one) unsaid = true;
+          break;
+        case 'directive':
+        case 'byte-order-mark':
+        case 'space':
+        case 'comment':
+        case 'newline':
+          break;
+        case 'doc-end':
+          // The end of a document before the first document.
+          if (documents === 0) count(token.offset);
+          break;
+        default:
+          // What the lexer could not read (`error`), and any other token.
+          count(token.offset);
+      }
+      yield token;
+      if (unsaid) return;
+    }
+  }
+  const docs: Document.Parsed[] = [];
+  try {
+    for (const doc of composer.compose(counted(tokens), one, one ? text.length : -1)) {
+      const first = docs[0];
+      if (!one || first === undefined) {
+        docs.push(doc);
+      } else if (first.options.logLevel !== 'silent') {
+        const [from, to] = doc.range;
+        first.errors.push(new YAMLParseError([from, to], 'MULTIPLE_DOCS', 'Source contains multiple documents; please use YAML.parseAllDocuments()'));
+        break;
+      }
+    }
+  } catch (thrown) {
+    if (stop === undefined || thrown !== stop) throw thrown;
+    // The errors so far, in the order they were raised: those of the documents that are finished, of the one the
+    // composer still holds (it hands it out with what was raised since), and what was raised before the first one.
+    for (const doc of composer.end()) docs.push(doc);
+    const raised = composer.streamInfo();
+    const said: YAMLError[] = [];
+    const warned: YAMLError[] = [];
+    for (const doc of docs) {
+      for (const error of doc.errors) said.push(error);
+      for (const warning of doc.warnings) warned.push(warning);
+    }
+    for (const error of raised.errors) said.push(error);
+    for (const warning of raised.warnings) warned.push(warning);
+    said.push(stop);
+    return [unreadDocument(text, composed, said, warned)];
   }
   for (const doc of docs) checkYamlDocument(doc, check);
   return docs;
@@ -383,6 +509,18 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
  * {@link REPOSITORY_YAML} says, not deeper than {@link MAX_YAML_DEPTH} levels, and {@link checkYamlDocument} has run,
  * so `errors` holds a key written twice and too many aliases as well. The messages of errors and warnings are the
  * library's without line and column (`prettyErrors` is always off; `pos` and a `lineCounter` give the place).
+ *
+ * It is the library's document, with its errors and warnings in the library's order, for every text with up to
+ * {@link MAX_YAML_ERRORS} errors and as many warnings. Beyond that:
+ *
+ * - At one error more the reading ends. The document is empty and has the errors up to there and one more
+ *   (`RESOURCE_EXHAUSTION`, `… has more than 100 YAML errors and is not read to its end`) at the place of the error
+ *   that was one too many.
+ * - The errors of a second document count as well, without an object for any of them: the library reads a second
+ *   document for the error about it (`MULTIPLE_DOCS`) and drops what it found in it. Nothing behind the second
+ *   document is read.
+ * - In the place of one warning more stands a warning that there are more (`RESOURCE_EXHAUSTION`, `… has more than
+ *   100 YAML warnings; the others are not listed`); the text is read as before.
  */
 export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
   // Always one: "always a document" gives an empty one for an empty text.
@@ -391,7 +529,9 @@ export function parseYamlDocument(text: string, options: YamlParseOptions = {}, 
 
 /**
  * The library's `parseAllDocuments` in the same way: every document of a stream, each checked. A stream that is
- * nested too deep anywhere is one empty document with that error.
+ * nested too deep anywhere is one empty document with that error. The errors and the warnings of all its documents
+ * are counted together: a stream with more than {@link MAX_YAML_ERRORS} errors is one empty document with the first
+ * of them and the one that says so, and the warning about more warnings stands in the document that has them.
  */
 export function parseYamlDocuments(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed[] {
   return documentsOf(text, options, check, false);

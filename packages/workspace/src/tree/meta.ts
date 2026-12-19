@@ -44,10 +44,10 @@ export const MAX_TITLE_SOURCE = 256;
  * The most characters (UTF-16 units) of front matter that the tree hands to the YAML reader (R3-14). Lines of
  * `key: value` are read by the scanner at any length; only front matter with more than that (a nested mapping, a
  * block scalar, an alias) goes to the YAML library, and only when the title, description, status, draft or order
- * key is not among the scanned lines. The library's time grows with the text but is up to 17 ms per KB for a text
- * with a mistake every two characters (64 KB: a second, for one page), which is about 140 ms at this length
- * (`k: [-,-,-,…`, the worst text found). Longer front matter of that kind gives the tree the values of its scanned
- * lines alone.
+ * key is not among the scanned lines. The library's time grows with the text: up to 3.5 ms per KB (64 KB: 0.2 s,
+ * for one page), which is under 30 ms at this length for the worst text found (`k: [:,:,:,…`). Mistakes cost no
+ * more since the reader ends at the hundred and first (R3-16; `k: [-,-,-,…` took 17 ms per KB before). Longer front
+ * matter of that kind gives the tree the values of its scanned lines alone.
  */
 export const MAX_FULL_PARSED_FRONT_MATTER = 8 * 1024;
 

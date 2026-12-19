@@ -394,11 +394,11 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   reader refuses a text with more than 64 levels of mappings and sequences inside one another (it counts them on
   the tokens, which it makes without the library's recursion, and builds no document of a deeper text) and, when
   values are made, a key of more than 4 such levels or behind more than 100 anchors. What is
-  left is the library's own time, about 1 ms per KB and up to 17 ms per KB for a text with a mistake every two
-  characters. The page tree therefore hands the reader at most 8 KB of front matter (about 140 ms for the worst such
-  page found, `k: [-,-,-,…`, which the third separate review measured; 60 to 80 ms for a mistake in every line; lines of
-  `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded by its megabyte
-  (up to 10 s for a megabyte of mistakes, once per read of the file; its first 100 errors are listed). (4) Two ways one page stopped more than itself: a literal web address of
+  left is the library's own time, 0.7 to 3.5 ms per KB (up to 17 ms per KB for a text with a mistake every two
+  characters, until R3-16 below). The page tree therefore hands the reader at most 8 KB of front matter (under 30 ms
+  for the worst such page found; about 140 ms for `k: [-,-,-,…` before R3-16, which the third separate review
+  measured; lines of `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded
+  by its megabyte (up to 3 s, once per read of the file; R3-16 below). (4) Two ways one page stopped more than itself: a literal web address of
   some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses
   to compile), and a page the parser throws on ended the search index's pass and the link index's pass, so search
   never found a page after it and the worker waited 30 s for the link index. The address is found by a search of
@@ -411,6 +411,21 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   the first, and typing in that paragraph printed the line anew: the text that the parser split is read once as a
   whole now, and each link gets the place where it stands in it. What the parser itself takes for a whole page is
   the open point below (R3-15).
+- **A settings file of mistakes could use up the worker's memory (low, R3-16; needs write access to the
+  repository; found by the last separate review of the R3-14 fix, older than it).** The `yaml` library makes an
+  object for every mistake it finds, with the call stack of the place that found it, and a text can be made of
+  mistakes alone: a megabyte of `k: [-,-,-,…` as `.gitedit/config.yml` was 1.5 million errors, 13 s and more than
+  2 GB of memory in the workspace worker each time the repository opened (out of memory with a heap of 2 GB), and
+  before R3-14 every one of them went to the window as a diagnostic. The reader makes 100 error objects and 100
+  warnings for one text now. At one error more it ends the reading: the text is one empty document with the errors
+  so far and one that says so (`… has more than 100 YAML errors and is not read to its end`), and a page or a
+  config with such a text is refused for its first error as before. A megabyte takes 0.5 to 3 s and up to 0.7 GB
+  now, with mistakes or without: what the library takes for a megabyte of any text. The same file could have a
+  note said for each of a hundred thousand keys that no setting has, and a warning for each of 200,000 tags; all
+  went to the window. The first 100 of each are said, and one more tells of the rest. Not changed: the megabyte
+  itself (`MAX_CONFIG_FILE_BYTES`; a real config has a few hundred bytes, and a smaller limit would cut what is
+  left in proportion), and the number of documents a YAML example in a page may have, which belongs to what one
+  page may cost (R3-15).
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
@@ -443,10 +458,11 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   of its own that is ended when one page takes longer than a time limit, with that page left out and named; a limit
   on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
   we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
-  with the text, but a megabyte of `.gitedit/config.yml` with a mistake in every line takes it up to 10 s in the
-  workspace worker each time the file is read, and so does a page's front matter of that kind in the full parse
-  (`parse()` hands it to the YAML reader whole: 0.7 s for 64 KB, 11 s for a megabyte; only the page tree bounds what
-  it hands over, to 8 KB). The same time limit would cover both.
+  with the text, up to 3 s and 0.7 GB for a megabyte (with mistakes or without, since R3-16), which is what a
+  megabyte of `.gitedit/config.yml` costs the workspace worker each time the file is read, and a page's front
+  matter costs the full parse as much (`parse()` hands it to the YAML reader whole: 0.2 s for 64 KB, 2 to 5 s for
+  a megabyte with the parser's own part; only the page tree bounds what it hands over, to 8 KB). The same time
+  limit would cover both.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
