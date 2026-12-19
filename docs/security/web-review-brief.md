@@ -369,9 +369,10 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   between two letters took 0.8 to 3.4 s (`/[ \t]+$/`, a lazy `(.*?)` before `[ \t]*$`). They are loops now that give
   what the expressions gave for every line. (2) A heading went to the Markdown parser whole to lose its markup:
   32,000 characters of `*_` in a heading took 8 s. The tree hands the parser at most 256 characters of a heading
-  (and shows `…` when text was left out) and asks it about at most 32 headings of a page; the addresses of links
-  and images and HTML tags are taken out of a longer heading first, so a README whose first heading holds badges
-  keeps its title. (3) Front matter that is more
+  (and shows `…` when text was left out) and asks it about at most 32 headings of a page; in a longer heading the
+  address of a link or image becomes `#` and HTML tags `<b>` first, so a README whose first heading holds badges
+  keeps its title (that pass decides what is a link or a tag by the parser's own rules, and a test holds the two
+  against each other for generated headings). (3) Front matter that is more
   than flat `key: value` lines went to the YAML library with its check for a key written twice, which holds every
   key against all keys before it: the 12,000 short keys that fit into 64 KB took a second per page, 30,000 keys 7 s
   in the full parse and the editor, and a `yaml` example of that size 9 s on every check of its page. Every YAML text
@@ -381,9 +382,20 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   multiply walks the document for every alias inside an anchored value (100 aliases, inside the limit: 5 to 7 s for
   one page), so the reader makes that count itself in one walk, and refuses an alias inside the value it stands for;
   `!!omap` holds every key against all before it and `%YAML 1.1` turns merge keys on, so every text is read as plain
-  YAML 1.2; and an error object for each of 32,000 doubled keys cost more than the check, so 100 are made. What is
+  YAML 1.2; and an error object for each of 32,000 doubled keys cost more than the check, so 100 are made. A second
+  review found two more, both far inside the 8 KB below. A key that is itself a mapping or a sequence is printed as
+  YAML text to become a property name, again for every such key inside it and with a list of every anchor before
+  it: keys inside keys 300 deep (`? ? ? … a`, 600 characters) took 2 s for one page, 500 deep 17 s, a kilobyte more
+  than a minute, and half a megabyte of `&a [b]: 1` lines in `config.yml` 11 s. And the library calls itself for
+  every mapping or sequence inside another: thousands of levels (`[[[[…`, 2 KB) used up the stack, an exception in
+  the best case and the end of the process without one in Node when a regular expression first ran that deep (shown
+  with the page tree's reader in Node 22 for two such pages read one after the other; in the app the same engine
+  would end the renderer process or the browser tab, which was not tried). The
+  reader refuses a text with more than 64 levels of mappings and sequences inside one another (it counts them on
+  the tokens, which it makes without the library's recursion, and builds no document of a deeper text) and, when
+  values are made, a key of more than 4 such levels or behind more than 100 anchors. What is
   left is the library's own time, about 1 ms per KB and up to 17 ms per KB for a text with a mistake in every line.
-  The page tree therefore hands the reader at most 8 KB of front matter (50 ms for the worst such page; lines of
+  The page tree therefore hands the reader at most 8 KB of front matter (60 to 80 ms for the worst such pages; lines of
   `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded by its megabyte
   (up to 10 s for a megabyte of mistakes, once per read of the file; its first 100 errors are listed). (4) Two ways one page stopped more than itself: a literal web address of
   some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses
@@ -393,8 +405,11 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   search reads the source as the parser does, character references included: the review found that an address
   written `me&#64;example.org` had no place in the source, and that typing next to such addresses in the editor
   rewrote them with `@` (two in one paragraph were enough, on the released app as well; more than about 87 took the
-  links behind them along after the first fix). What the parser itself takes for a whole page is the open point
-  below (R3-15).
+  links behind them along after the first fix). The second review found that an address which stands twice in a
+  text, the first time where the parser makes no link of it (`docs/me@example.org, me@example.org`), was placed at
+  the first, and typing in that paragraph printed the line anew: the text that the parser split is read once as a
+  whole now, and each link gets the place where it stands in it. What the parser itself takes for a whole page is
+  the open point below (R3-15).
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
@@ -428,7 +443,9 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
   we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
   with the text, but a megabyte of `.gitedit/config.yml` with a mistake in every line takes it up to 10 s in the
-  workspace worker each time the file is read, and the same time limit would cover it.
+  workspace worker each time the file is read, and so does a page's front matter of that kind in the full parse
+  (`parse()` hands it to the YAML reader whole: 0.7 s for 64 KB, 11 s for a megabyte; only the page tree bounds what
+  it hands over, to 8 KB). The same time limit would cover both.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack

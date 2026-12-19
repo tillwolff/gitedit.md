@@ -124,7 +124,8 @@ How to keep it (CLAUDE.md "Release notes"):
   looking at the repository at that moment.
 - An email or web address written with a character reference, such as `me&#64;example.org`, stays as it is written
   when you type next to it. Before, two such addresses in one paragraph were saved with `@` in place of `&#64;`
-  after an edit of the text around them.
+  after an edit of the text around them. The same goes for a paragraph in which an address stands twice and only
+  the second one is a link, such as `docs/me@example.org, me@example.org`.
 
 ### Security
 
@@ -141,13 +142,16 @@ How to keep it (CLAUDE.md "Release notes"):
 - A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
   used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
   out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
-- The first lines of a page can no longer hold up the page tree, however they are written. Before, a page in a
-  repository somebody else set up could make the tree take seconds for that one page. A heading with more than 256
-  characters of text is shown in the tree by its first 256 characters and `…`; the addresses of links, badges and
-  images in a heading do not count. Front matter with more than 100 aliases (`*name`), or with an alias inside the
-  value it stands for, is treated as not valid. Front matter is read as YAML 1.2: a `%YAML 1.1` line and tags such
-  as `!!set` or `!!binary` no longer change how a value is read. In front matter of more than about 8,000
-  characters, the tree takes the title, the order and the status only from simple `key: value` lines at its start.
+- The first lines of a page can no longer hold up the page tree. Before, a page in a repository somebody else set up
+  could make the tree take seconds or minutes for that one page, with a very long heading or with front matter
+  written for that purpose. A heading with more than 256 characters of text is shown in the tree by its first 256
+  characters and `…`; the addresses of links, badges and images in a heading are left out before the count. Front
+  matter is treated as not valid when it has more than 100 aliases (`*name`), an alias inside the value it stands
+  for, more than 64 levels of lists and mappings inside one another, or a key that is itself a list or mapping of
+  more than 4 levels. The same limits hold for `.gitedit/config.yml`. Front matter is read as YAML 1.2: a
+  `%YAML 1.1` line and tags such as `!!set` or `!!binary` no longer change how a value is read. In front matter of
+  more than about 8,000 characters, the tree takes the title, the order and the status only from simple
+  `key: value` lines at its start.
 - Search finds every page again when a repository holds a page that cannot be read, such as one with a web address
   of many thousand characters. Before, one such page could keep every page after it out of search.
 

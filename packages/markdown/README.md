@@ -13,7 +13,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/math/` | `micromark-extension-github-math`: `githubMath()` (micromark), `githubMathFromMarkdown()` / `githubMathToMarkdown()` (mdast-util-math compatible nodes, delimiter form in `data.math`), `mathOf(node)` |
 | `src/syntax.ts` | records exact link/image/reference/definition sub-ranges (`data.syntax`, offsets relative to the node start) |
 | `src/parse.ts` | `parse(text, { rawSyntax })` → `ParsedDocument` (mdast + block index + front matter + raw ranges), `parseTree`, `classify`, `rangeOf` |
-| `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals, located by `findEscaped`: one pass, no regular expression) |
+| `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals, placed by reading their text once: `placeRun`, no regular expression) |
 | `src/alerts.ts` | `detectAlert` / `alertTypeOf` (GitHub semantics: the marker alone on its line) |
 | `src/tasklist.ts` | guard for task checks outside a list item's first paragraph (`-⏎[ ] x` stays the paragraph `[ ] x`; never asserts in development builds) |
 | `src/text.ts` | `plainText`, `headingText`, `headingSlugText`, `slugify`, `createSlugger` (github-slugger, `-1`/`-2` dedupe) |
@@ -22,7 +22,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
-| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_DUPLICATE_KEY_ERRORS` |
+| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 
@@ -84,10 +84,11 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
   `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
   `@gitedit/checks` (YAML examples) read through this file, and `doc.toJS()` is called in it alone.
-  Three more things in the library cost more than the length of a text (review of pull request 160):
+  Five more things in the library cost more than the length of a text, or end the program (two reviews of pull
+  request 160):
   - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
     anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. Values are
-    made with the guard off, after the same count in one walk (`aliasProblem`; `test/yaml.test.ts` holds its answer
+    made with the guard off, after the same count in one walk (`valueProblem`; `test/yaml.test.ts` holds its answer
     against the library's for eight limits). The walk also refuses an alias inside the value it stands for
     (`a: &a [*a]`), of which the library makes a value that contains itself, and gives an alias without its anchor
     the library's message with its place.
@@ -97,9 +98,26 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     tags off): a tag of YAML 1.1 is a warning and its value the sequence, mapping or text as written.
   - An error object for every key written twice cost more than the check: the first 100 get one
     (`MAX_DUPLICATE_KEY_ERRORS`); `firstYamlError` still looks at every such key.
+  - A key that is itself a mapping or a sequence (`? [a, b]`, `{a: 1}: x`) becomes the name of a property, for which
+    the library prints it as YAML text: the whole key again for every such key inside it, and with a list of every
+    anchor before it. Keys inside keys 300 deep (`? ? ? … a`, 600 characters, far inside the tree's 8 KB) took 2 s,
+    500 deep 17 s; a quarter megabyte of `&a [b]: 1` lines 3 s. **When values are made, such a key may have 4
+    levels of mappings and sequences** (`MAX_YAML_KEY_LEVELS`) **and 100 anchors before it**; more is refused
+    (`RESOURCE_EXHAUSTION`, at the key). A document that is not turned into values (a YAML example for the checks)
+    may have any such key.
+  - The library builds a document by calling itself for every mapping or sequence inside another one, and so does
+    its token parser when it closes them. Thousands of levels (`[[[[…`, 2 KB) use up the stack: an exception in the
+    best case, and in Node the end of the process without one, when a regular expression is first run that deep.
+    **A text may have 64 levels of mappings and sequences** (`MAX_YAML_DEPTH`): the reader makes the tokens itself
+    (the library's lexer, a loop, and its token parser fed token by token, never with more open than the limit),
+    counts the levels on them and builds no document of a deeper text. The document it returns for one is empty,
+    with one error (`RESOURCE_EXHAUSTION`, where the 65th level starts). Errors are never the library's "pretty"
+    ones (a source excerpt per error); no reader used them.
   What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
-  a text with a mistake in every line, because the library makes an error object for each. A reader that is not
-  asked for therefore bounds what it hands over: the page tree 8 KB of front matter, the config file a megabyte.
+  a text with a mistake in every line, because the library makes an error object for each. The readers that are not
+  asked for bound what they hand over: the page tree 8 KB of front matter, the config file a megabyte. `parse()`
+  hands the reader a page's front matter whole (a megabyte with a mistake in every line: 11 s), like the rest of
+  the page to the Markdown parser: what one page may cost a full parse is R3-15.
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end
@@ -112,15 +130,20 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   expression too large"): **`parse()` threw on a page with one long address**, for every reader of that page. The
   expression was also run to the end of the page for every link that is not in the source as it is shown (`&amp;` in
   the source), and the next located link was looked for from each one in turn: 3 s for 16,000 of them in one
-  paragraph. `findEscaped` reads the stretch between the neighbours once (Knuth-Morris-Pratt), and reads it as the
-  parser reads text: a backslash escape and a character reference (`&amp;`, `me&#64;example.org`, `&commat;`) are
-  the character they stand for. So a link that is written with a character reference **is found at its place**
-  (before, it got an empty place, and typing next to two such addresses in one paragraph printed them anew, with
-  `@` for `&#64;`). A text that is not in the stretch at all, which only a tree that other code made can hold, is
-  looked for once, and one run of such links may cost 64 times its length (`SEARCH_BUDGET_FACTOR`); past that, the
-  links behind them get the empty place of an unlocated one. 16,000 `&amp;` addresses in one paragraph: 25 ms. Where
+  paragraph. The stretch between the neighbours is read once now (Knuth-Morris-Pratt), as the parser reads text: a
+  backslash escape and a character reference (`&amp;`, `me&#64;example.org`, `&commat;`) are the character they
+  stand for. So a link that is written with a character reference **is found at its place** (before, it got an
+  empty place, and typing next to two such addresses in one paragraph printed them anew, with `@` for `&#64;`).
+  The read is for the whole text that the transform split, links and the texts between them together (`placeRun`),
+  not for each address alone: **a link is where it stands in that text**, also when the same address stands before
+  it without being a link (`docs/me@example.org, me@example.org` has one link, the second; a search for the address
+  found the first, and typing in that paragraph printed the line anew). A run that is not the split of one text,
+  which only a tree that other code made can hold, is searched link by link (`findEscaped`): a text that is not
+  there is looked for once, and one run may cost 64 times its length (`SEARCH_BUDGET_FACTOR`); past that, the
+  links behind get the empty place of an unlocated one. 16,000 `&amp;` addresses in one paragraph: 25 ms. Where
   the results differ from the expression's, they are the right ones now (after an escaped backslash, `\\_a@b.c`;
-  `test/normalize.test.ts`, and `test/reference-addresses.test.ts` of `@gitedit/md-bridge` for the editor).
+  `test/normalize.test.ts`, which holds every place against the parser's own for generated texts, and
+  `test/reference-addresses.test.ts` of `@gitedit/md-bridge` for the editor).
 
 ## Layering
 
