@@ -189,8 +189,8 @@ async function lockServedWorker(): Promise<() => Promise<void>> {
 /**
  * Replaces the served `sw.js` in one step (a parallel test never reads half a file). On Windows a rename over a file
  * that another process has open (the preview server sending it to another browser's test) fails with EPERM, EACCES
- * or EBUSY until that read ends: it is tried again for up to 10 s. Beta PR 172 failed here, and with the original not
- * swapped back, the next Firefox test found the changed version.
+ * or EBUSY until that read ends (a virus scan of the new file does the same): it is tried again for up to 10 s, as
+ * graceful-fs does. Beta PR 172's Windows run failed here when swapping the original back.
  */
 async function swapIn(content: string): Promise<void> {
   const temp = `${SW_FILE}.${process.pid}.${Date.now()}.tmp`;
