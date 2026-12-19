@@ -288,7 +288,7 @@ export function mergePreview(repoDir, ours, theirs, base, titles) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Tree (FR-TREE rules from REQUIREMENTS.md section 3 and 5)
+// Tree (FR-TREE rules)
 
 function buildTree(pageInfo, allFiles, letters, generatedPages) {
   const visible = allFiles.filter(

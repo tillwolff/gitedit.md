@@ -2,7 +2,7 @@
  * The web engine's sparse partial clone (D-12, IMPLEMENTATION 3.7; the web plan's phase 2): a repository opened in the
  * browser holds the whole history of commits and folders, but only the files the app shows (pages, images, diagrams,
  * GitEdit's own settings), not the rest of the code. That keeps the download and the browser's storage small, and every
- * pack small enough to index in a tab (docs/specs/web-git-parity.md: a 400 MB pack needs about 2.5 GB in Chromium).
+ * pack small enough to index in a tab (a 400 MB pack needs about 2.5 GB in Chromium; test/web-perf.test.ts).
  *
  * How (protocol version 2, {@link fetchPack}):
  * 1. `ls-refs`: the default branch (or `branch`) and its commit.

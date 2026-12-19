@@ -31,20 +31,3 @@ the request objects to `@anthropic-ai/sdk`, the relay passes the JSON Schemas to
 
 FR-AI-08, FR-AI-10 to FR-AI-12, FR-AI-14, FR-AI-15, FR-AI-17 to FR-AI-20, FR-AI-23 to FR-AI-26, FR-AI-31 to FR-AI-33,
 FR-AI-38, FR-AI-42, FR-AI-43 (tool side).
-
-## TODO
-
-- [x] Tool definitions, `runTool`, scope policy, agent loop with limits and compaction, provider formats, prompts
-- [x] Tests: policy, edits, `runTool` edits and results, MCP instructions, loop, compaction, text helpers
-- [x] Several providers (D-42): `ProviderKind` with GitHub Copilot and Codex, `ModelRef`, `sameModelKey`,
-      `ModelRequest.session`, GitHub Copilot's token (`TokenProviderKind`, `githubTokenProblem`, `GITHUB_TOKEN_PAGE`);
-      the Ask-mode prompt (tests in `test/run.test.ts`, `test/provider.test.ts`)
-- [x] Efforts per model and outdated models (FR-AI-30, D-42): `Effort` from `none` to `ultra`, `knownEfforts`,
-      `effortFor`, `outdatedModels`, `modelOn`, `modelRefKey` (tests in `test/provider.test.ts`)
-- [x] The diagram tools follow draw.io's official MCP servers (D-43): their XML rules in `create_diagram`, their advice
-      in the other diagram tools and the prompt (version 4), descriptions within 2,048 characters (tests in
-      `test/drawio-tools.test.ts`); diagram results name what was repaired and how the input was used
-- [x] The Claude plan through the user's own Claude Code (F45, D-58): `ProviderKind` `claude`, `CLAUDE_CODE_SETUP_PAGE`,
-      `CLAUDE_CODE_NOT_INSTALLED`, `CLAUDE_CODE_NOT_SIGNED_IN` (tests in `test/provider.test.ts`)
-- [x] A prompt evaluation set (FR-AI-15 error texts, refusal paths) run against real models before each release (T13):
-      `apps/desktop/live-ai`, `pnpm test:live-ai`, in the beta and release pull request checks (`live-ai.yml`)

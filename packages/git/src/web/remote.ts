@@ -8,7 +8,7 @@
  * Every fetched pack is held in memory before it is indexed (isomorphic-git's `indexPack` reads it whole), so each
  * response is capped ({@link FetchPackOptions.maxBytes}): above it the download stops with `TOO_LARGE`
  * (`details.reason: 'pack-too-large'`), because a 400 MB pack already needs about 2.5 GB in a browser tab
- * (docs/specs/web-git-parity.md).
+ * (test/web-perf.test.ts).
  */
 import { GitEditError } from '@gitedit/platform';
 import type { HttpClient } from 'isomorphic-git';

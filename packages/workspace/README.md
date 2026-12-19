@@ -165,64 +165,6 @@ FR-GIT-09 (restore as an edit), FR-CHECK-08/09 (`textEdits`: fixes in closed pag
 NFR-02 (5,000-page tree < 2 s), NFR-05 (drafts), NFR-13. Design: design-specs/PageTree.md, Folder.md, Setup.md,
 PageMenu.md, QuickOpen.md.
 
-## TODO
-
-- [x] Config defaults, merge, resolve; tree patch, flatten, order file; echo registry; tests
-- [x] A repository opens when it cannot be watched (missing native watcher): reported through `onError`, changes
-      made outside show on refresh (FR-REPO-09)
-- [x] `parseRepoConfig` (YAML + diagnostics), `setSpacesInConfigText` (comment-preserving)
-- [x] `config.yml` bounded: a megabyte, 1,000 entries per list, globs by `@gitedit/platform`'s matcher with a shared
-      budget of pattern characters, YAML read in linear time (review round 3)
-- [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
-- [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line, and
-      at most 256 characters of a heading (addresses and tags not counted), and at most 32 headings of a page, go to
-      the Markdown parser for a title; front matter is read by a YAML reader whose time grows with the text, up to
-      8 KB of it
-- [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
-      `diffTrees`
-- [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)
-- [x] `planEdit` for every `EditRequest`, `invertEdit`, `EditApplier` with preflight, journal, undo, recovery
-- [x] Front matter order (`pages.order: frontmatter`) after drag and drop: a page moved into another folder takes the
-      place it was dropped at, goes after the last ordered page when dropped onto an ordered folder, and loses its old
-      key when dropped onto a folder sorted by title. A move or reorder writes only the keys the new order needs (a key
-      between the neighbours', or after the last one in the folder's step, such as 40 after weights 10, 20, 30), so the
-      pages that stay keep their keys and gaps; the pages are numbered 1, 2, 3 again only when no key fits. A reorder
-      the tree would show unchanged (a folder without README.md has no front matter, so it stays after the pages) is
-      refused with the reason instead of rewriting pages (FR-TREE-04, FR-TREE-05)
-- [x] `textEdits`: text edits in several existing files as one undoable change (the checks' fixes, FR-CHECK-08/09);
-      byte-minimal per file, `expectOid` checked at plan time, open editors get `openDocumentEdits`
-- [x] `diffTextEdits`: multi-hunk edits between two texts (whole-file `write` ops' `openDocumentEdits`; the app's
-      re-anchoring of checks problems after reloads and outside changes); falls back to one hunk beyond 1,000 changed
-      lines
-- [x] Asset planning for all strategies, page-local asset travel, `unusedAssets` (FR-ASSET-09; the app's "Find unused
-      files" report, whose bulk delete is `{ kind: 'delete', targets }`, labelled "Delete N files" for files only);
-      FR-ASSET-05 (image processing on paste) and FR-ASSET-11 (strategy migration) not done
-- [x] FR-ASSET-01 "Download into repo" (F15): the image popover of the editor offers it for an image from another
-      website (one the AI added, too); the desktop host fetches the image (public websites only), the copy is stored
-      with an `insertAsset` plan and every image of the page that loads that address points at it
-- [x] `createWatchPipeline` (debounce, echo suppression, git dir changes, overflow -> rescan); only `node_modules` is
-      ignored: changes to pages excluded by `exclude:` are reported (`Workspace.changes`) so the link index stays
-      current for renames and moves (FR-LINK-02), while the tree leaves them out and no refresh runs for them
-- [x] Slow disks, with a write every 0.5-2 s while the user types (D-36): echoes outlive slow writes and slow applies;
-      content refreshes are coalesced (one runs, one waits with every path); a write that changes neither the status
-      letter nor the title runs no git status and no tree rebuild; a gitignored page costs one full load, not one per
-      write; only `NOT_FOUND` means deleted (a locked file is read again, then left alone)
-- [x] Checked writes skip reading and hashing a file that still holds the last own write by its stat (size,
-      modification time, inode): only on a volume known to be local (`FsCaps.localVolume`; NFS and SMB/CIFS clients, and
-      FUSE on Linux and macOS, cache attributes, so there every write reads the file; Windows drive letters count as
-      local, see `probeLocalVolume`), sub-second times only (FAT's 2 s and other whole-second
-      times are always read), forgotten on changes from outside (content, structure, rescans), applied changes and
-      undos, branch switches, failed writes and changes reported while the write runs; the host's check before the
-      rename stays the last check (D-36)
-- [x] `saveBytes` refreshes the written file's tree entry when its status letter can change (the diagram editor's
-      first write of a committed diagram), not on every write while it stays changed (D-36)
-- [x] `createDraftService` (drafts of earlier versions: reconcile, discard, `list` reports the base blob so the UI can
-      tell a draft whose file changed since, D-28; read-only since D-36)
-- [x] `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot`
-- [x] Folder index (`folderIndex`, FR-TREE-02): pages and folder pages, and the folders without README.md with their
-      page counts (`kind: 'folder'`; each has a folder index of its own), in tree order
-- [x] Benchmark for NFR-02 against a generated 5,000-page tree (`test/tree-fixture.test.ts`; `GITEDIT_SKIP_BENCH=1` skips it)
-
 Spike material: `<scratchpad>/workspace/` (`links.mjs`, `fuzzy.mjs`, `gittree.mjs`, `igcheck.mjs`, corpus).
 Fixture repository: `node tools/fixture-repo/create.mjs <dest>`.
 

@@ -29,7 +29,7 @@ anyone who reviews it later.
 | The web app | `apps/web` (shell, service worker, repo worker), `packages/app` (shared UI, `shell: 'web'`), `packages/platform-web` | Runs fully in the browser on its own origin (such as `app.gitedit.md`, the beta on another), CSP with Trusted Types as HTTP headers (`apps/web/nginx.conf`) |
 | Browser storage | `packages/platform-web` (OPFS, IndexedDB, Web Locks, BroadcastChannel), `apps/web/src/repo/` | Repositories under `/repos/<host>+<owner>+<name>` in OPFS, app data and drafts in IndexedDB, one writer per repository across tabs |
 | Tokens | `apps/web/src/repo/accounts.ts`, `packages/platform-web` `openSecretStore`, `@gitedit/git/hosts` (F56): GitHub's device flow through the relay, personal access tokens for GitHub, GitLab.com, Bitbucket, Azure DevOps and Codeberg | Encrypted with a non-extractable WebCrypto key in IndexedDB, used only in the repo worker; the refresh token only with "Stay signed in on this browser"; other tabs follow over BroadcastChannel |
-| In-browser git | `packages/git` (web reader and writer), isomorphic-git, `docs/specs/web-git-parity.md` | Sparse clone, status, commit, pull, push, merge |
+| In-browser git | `packages/git` (web reader and writer), isomorphic-git | Sparse clone, status, commit, pull, push, merge |
 | The TLS client | `packages/tls`: `rust/` (rustls 0.23 with ring and webpki-roots, wasm-bindgen), `src/` (relay protocol, TLS stream, our own HTTP/1.1 client) | Certificate checks against the Mozilla roots only; time and randomness from the browser |
 | The relay | `apps/relay` (`src/relay.ts`, `addresses.ts`, `rate-limit.ts`, `config.ts`), Docker image | Forwards bytes to allow-listed hosts on port 443; DNS, address, origin, rate, byte and time checks; logs and stores nothing |
 | The service worker | `apps/web/src/sw.ts`, `sw-plan.ts`, `sw-assets.ts`, `serve-assets.ts`, `register-sw.ts` | Offline shell and precache, repository images through `/repo-asset/`, "Reload to update" |
@@ -271,7 +271,7 @@ Fixed in the git engine and the sign-in (round 3):
   browser's git showed and staged a file marked assume-unchanged, and took the mark off every file when it wrote the
   index). Left open: in a web clone such a file is refused by a switch, merge or pull but not shown as a change, so
   the message's "commit them or undo them first" has nothing to act on and deleting or renaming the file is the way
-  out (`apps/web/README.md`, TODO); the same will hold for more files the day the checkout rule grows.
+  out; the same will hold for more files the day the checkout rule grows.
 - **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
   decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
   after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
@@ -365,8 +365,7 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   `config.yml` is read as YAML in time that grows with the file (the library's check for a key written twice and
   the lookup of each diagnostic's line took the square of the number of keys: 7 minutes for 80,000 keys under the
   megabyte; more than 100 aliases is an error). Left open: no screen shows the diagnostics of `config.yml`, so a
-  config that is not used or a list that was cut changes the page tree without a message
-  (`packages/workspace/README.md`, TODO).
+  config that is not used or a list that was cut changes the page tree without a message.
 - **The start of a page could hold up the page tree, and one page could stop search (low, R3-14; needs write access
   to the repository; found while fixing the settings files above).** The page tree reads the first 64 KB of every
   page when a repository opens, in the released desktop app as well, and four things there took the square of what

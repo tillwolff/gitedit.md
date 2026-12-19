@@ -1,16 +1,15 @@
 # Decisions
 
-Architecture decision records (ADRs). Decisions D-01 to D-20 were made together with the architecture and are
-listed in [IMPLEMENTATION.md, section 1.1](../specs/IMPLEMENTATION.md#11-key-decisions); every later decision gets
-its own file here.
+Architecture decision records (ADRs). Decisions D-01 to D-20 were made together with the first architecture and were
+listed together in the former specs (`docs/specs`, removed in #190; see git history); every later decision gets its
+own file here.
 
 ## Adding a decision
 
 1. Take the next free ID (`D-xx`) and create `D-xx-short-title.md` from the template below.
 2. Open it as `Proposed`; set `Accepted` once it is agreed. Never reuse an ID or delete a record: a decision that is
    replaced becomes `Superseded by D-yy`, and the new record names the one it replaces.
-3. If the decision changes the architecture, update [IMPLEMENTATION.md](../specs/IMPLEMENTATION.md) in the same
-   change and link the record from there.
+3. If the decision changes the architecture, update the READMEs of the packages it touches in the same change.
 
 ```markdown
 # D-xx: Title
@@ -31,7 +30,7 @@ What gets easier, what gets harder, what we must now keep true.
 
 | ID | Title | Status |
 | --- | --- | --- |
-| D-01 to D-20 | Key decisions (language, shells, UI, editor, rendering, diff, git, auth, backend, sandboxing, draw.io, workspace, search, tooling) | Accepted, see IMPLEMENTATION.md 1.1 |
+| D-01 to D-20 (in git history, before #190) | Key decisions (language, shells, UI, editor, rendering, diff, git, auth, backend, sandboxing, draw.io, workspace, search, tooling) | Accepted; some refined or superseded by later records |
 | [D-21](D-21-repository-layout.md) | Repository layout: `docs/`, `apps/`, `packages/` | Accepted |
 | [D-22](D-22-docker-hosting.md) | Docker images for hosting backends and websites (supersedes the hosting part of D-15) | Accepted; website image build superseded by D-26 |
 | [D-23](D-23-railway.md) | Railway runs the Docker images | Accepted; config-as-code part superseded by D-24, push deploys by D-26 |

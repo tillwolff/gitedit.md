@@ -52,24 +52,6 @@ app (FileView / FileCompare)                      viewer frame (gitedit-render:/
 FR-ASSET-12 (every file read-only, by kind), FR-ASSET-13 (progress, kept while the app runs), FR-ASSET-14 (both
 versions side by side, tables row by row, the Text diff of files with text). Decision: D-40.
 
-## TODO
-
-- [x] File types by name and sniffing, CSV/TSV, Excel, PowerPoint text, Word (mammoth), code and text with Shiki
-- [x] Tables, code and text files named so that are not UTF-8 (nor UTF-16 with a BOM) and hold no NUL are read as
-      Windows-1252 (Excel's "CSV (Comma delimited)" on Western European Windows), with `charset` set so the view says
-      so; pages and diagrams stay UTF-8 only
-- [ ] Other code pages than Windows-1252 (Central European, Cyrillic, Shift-JIS)
-- [x] PDF pages through pdf.js in its own worker, under the production CSP
-- [x] The Word and PowerPoint viewer frame (docx-preview, pptx-renderer), kept documents, progress, links, zoom, scroll
-- [x] The table compare (rows aligned with jsdiff, changed cells, added and removed sheets)
-- [ ] Bundle pdf.js's CMaps, standard fonts and wasm decoders (non-embedded CJK fonts, JPEG 2000 images)
-- [x] A text layer for PDFs (selection, copy) and find in the File screen's PDF view (F37): case-insensitive, any
-      whitespace matches any other, soft hyphens skipped; matches highlighted with the CSS Custom Highlight API
-- [ ] Metric-compatible fonts for Word and PowerPoint (Carlito, Caladea, Liberation) so line and page breaks match
-- [ ] Old binary Office formats (`.doc`, `.xls`, `.ppt`) and OpenDocument files
-- [ ] Changed slides paired one by one; a rendered diff of Word documents; a text compare of PDFs
-- [ ] Serve the viewer frame from the sandbox domain for the web shell
-
 ## Tests
 
 `test/readers.test.ts` (kinds, CSV, Excel, PowerPoint, Word, previews, the table compare), `test/viewer.test.ts` (the

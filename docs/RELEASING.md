@@ -246,8 +246,7 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
 - **If the relay answers `bad-request` to the smoke test:** it did not get the client's address. It reads it from
   the header named by `RELAY_CLIENT_ADDRESS_HEADER` (`x-real-ip` in `.railway/railway.ts`) and refuses a connection
   without exactly one address in it, so that clients never share one limit. Find out which header Railway's edge sets
-  before changing the variable (apps/relay/README.md), and do the address checks of the relay's TODO list on the
-  first beta deployment.
+  before changing the variable (apps/relay/README.md).
 - **Limits** are the relay's defaults (apps/relay/README.md); change them with `RELAY_*` variables in
   `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
 - **The relay's image for self-hosting.** After the web job, the Release workflow publishes the relay's image as

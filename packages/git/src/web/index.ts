@@ -2,7 +2,7 @@
  * The web engine's building blocks (D-12), as `@gitedit/git/web`: isomorphic-git over the platform FileSystem port,
  * plus what it lacks for parity with the desktop CLI engine (git's rename detection, `git status` entries with
  * conflicts, staging that keeps executable bits). Kept apart from the package's main entry so that the desktop app
- * never bundles isomorphic-git. Findings and remaining gaps: docs/specs/web-git-parity.md.
+ * never bundles isomorphic-git. Remaining gaps: the `gap:` tests in test/web-parity.test.ts.
  */
 export { createIsoGitFs, type IsoGitFs, type IsoGitStat } from './fs';
 export { conflictKindOfStages, readIndexConflicts, readIndexEntries, type IndexConflict, type IndexEntry } from './index-file';

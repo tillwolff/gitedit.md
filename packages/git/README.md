@@ -5,7 +5,7 @@ in the host utility process on a `ProcessRunner` port), status helpers and the `
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
 2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
 first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
-([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
+(`test/web-parity.test.ts`), plus a sparse clone over git's smart HTTP protocol v2
 the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
 pull, push, merges of branches with conflicts resolved in the browser, stashes).**
 
@@ -317,47 +317,6 @@ StatusBar.md, Branch.md, BranchPicker.md, CommitPicker.md, Changes.md, History.m
 `ls-tree` of `docs/` 62 ms; `log --follow` of the deploy guide 422 ms. A second run on the same machine under heavy
 load (many concurrent builds and test runs): `status` 362–526 ms, `ls-files -s` 98–104 ms, `readBlobs` 155–559 ms,
 `ls-tree` 323 ms, `log --follow` 1,980 ms. Treat the first run as the baseline and the second as a loaded worst case.
-
-## TODO
-
-- [x] Types, `Repo`/`GitEngine` contracts, status helpers, GitHub remote parsing and compare URL
-- [x] Parsers with fixture outputs; `classifyGitFailure`, `branchNameProblem`
-- [x] `createCliGitEngine`: probe (version, capabilities), discover (worktrees, bare), init, clone with progress/cancel, open
-- [x] `Repo` methods; change detection logic; lock handling; askpass bridge pieces
-- [x] Integration tests against `tools/fixture-repo` and temp repos
-- [x] Branches checked out in other worktrees: `worktreePath`, `BRANCH_IN_WORKTREE`, `pruneWorktrees`
-- [x] Delete branches on the remote: `deleteRemoteBranch` (FR-GIT-04)
-- [x] Delete branches open in other worktrees: `deleteBranch` `removeWorktree` / `forceWorktree` / `withUpstream`, `worktrees`, `worktreeMissing`, `worktreeMain`
-- [x] The `conflict-marker-size` attribute: `conflictMarkerSizes` (`git check-attr`, cached), `conflictMarkerSize`, `mergeTree` hunks in that length
-- [x] Bundled dugite-native fallback (Q-02, F6): `bundledGit`, `bundledGitLayout`; the desktop app ships it in `resources/git`
-- [x] Keep the `StashConflictMarker` records across restarts (B4): `stashConflicts` takes a `StashConflictRecords`
-      store, the desktop host's lives in `host-data` (`apps/desktop/src/host/stash-conflicts.ts`).
-- [ ] Persist the `OperationMarker`s (today engine memory only). After a restart the app's own merge record
-      (`setMergeOwned`) still makes a merge or a pull's rebase GitEdit started count as `startedByGitEdit`, but the merge's
-      theirs label comes from `MERGE_MSG` (or the incoming commit's branch) instead of the marker.
-- [x] Keep a staged page staged at its new path when the pull moved it (pages, folders, new pages, moves; every pull
-      strategy and a stopped pull finished or cancelled)
-- [ ] Consent flows for `safe.directory` / `git lfs install --local` (Q-19; errors are typed, the config writes are
-      not offered by this package yet). `core.longpaths` needs none: every call sets it (`GIT_STABLE_CONFIG`)
-- [ ] LFS: inject bundled git-lfs when `filter=lfs` is used and an installed git has no LFS (only `LFS_MISSING` today; the
-      bundled git has its own)
-- [x] Sign-in building blocks for every shell (`./hosts`, F56a): the device flow (moved from the desktop's main
-      process), the GitHub App's config, token checks and HTTP Basic auth per host (`test/hosts.test.ts`); `./web`'s
-      smart HTTP answers `AUTH_REQUIRED` / `AUTH_FAILED` on 401 and 403, and a 404 without a sign-in may be private
-- [ ] `createGitHubProvider` (deferred: PR creation)
-- [x] Web git parity spike (D-12): `./web` building blocks and parity tests against the CLI engine
-      ([report](../../docs/specs/web-git-parity.md))
-- [x] Web: sparse clone of the docs root over smart HTTP v2 and the reads of a read-only repository (D-60; tests in
-      `test/web-sparse-clone.test.ts`, `test/web-reader.test.ts`, `apps/relay/test/relay.test.ts`)
-- [x] Web: writes (`createWebRepoWriter`; tests in `test/web-writer.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
-- [x] Web: the local folder mode's known problems checked against git, read-only (D-61; `test/web-local.test.ts`)
-- [x] Web: writes in a local folder: attributes and line endings as git has them, staging as `git add` does,
-      commits, discards and branch switches in a CRLF checkout, the guard on every write in `.git` (D-61;
-      `test/web-local-write.test.ts`)
-- [x] Web: branch merges, conflicts, resolve, finish and abort, merge preview, rename-aware merges, stashes, `numstat`
-      (F57; `test/web-merge.test.ts` against real git, `apps/web/test/repo-write.test.ts`)
-- [ ] Web engine: directory renames and criss-cross merges, `.gitattributes` line endings in status and staging, an
-      index refresh that keeps modes, NFD file names, `GitEditError` wrapping
 
 ## Tests
 

@@ -3,7 +3,7 @@
 GitEdit.md (https://gitedit.md) is an open-source (`AGPL-3.0-only`, D-46) git-native documentation editor: a WYSIWYG
 editor over plain GitHub Flavored Markdown, with git workflows simplified for non-technical users. The desktop app
 (`apps/desktop`, Electron) and client-side web app (`apps/web`, https://app.gitedit.md, OPFS + in-browser git via
-`@gitedit/tls` and `apps/relay`) share `@gitedit/app`; `apps/backend` is deferred.
+`@gitedit/tls` and `apps/relay`, D-60) share `@gitedit/app`.
 
 ## Hard rules
 
@@ -27,11 +27,14 @@ editor over plain GitHub Flavored Markdown, with git workflows simplified for no
 
 ## Where things are specified
 
-- `docs/specs/REQUIREMENTS.md` (what), `docs/specs/IMPLEMENTATION.md` (how; D-01..D-20), and `docs/decisions/README.md`
-  (D-21..D-61, which supersede older parts of `IMPLEMENTATION.md`; add new ADRs as `docs/decisions/D-xx-title.md`).
+- `docs/decisions/README.md` (D-21 onward; D-01..D-20 and the former `docs/specs` are in git history before #190); add
+  new ADRs as `docs/decisions/D-xx-title.md`.
+- **Planned work lives in GitHub issues** (`1.0` milestone), never in the repo: READMEs and docs describe what exists
+  and why, with no todo or "deferred" lists. Close issues from the PR (`Fixes #123`).
 - `CONTRIBUTING.md`: CLA/DCO, package ownership table, and third-party licensing rules.
-- Package `README.md` files hold responsibilities, layering, owned IDs, and status/TODOs—keep them in sync when present.
-- Reference stable IDs (`FR-...`, `NFR-...`, `D-xx`, `S-x`, `Q-xx`) in public export TSDoc, tests, and commits.
+- Package `README.md` files hold responsibilities, layering, and owned IDs—keep them in sync when present.
+- Reference stable IDs (`D-xx`, issue `#123`) in public export TSDoc, tests, and commits. Existing `FR-*`, `NFR-*`, `S-x`,
+  and `Q-xx` IDs come from the former specs; don't add new ones.
 - UI screens follow existing screens and `pnpm dev:web`'s `#/gallery`. Build new UI states against mock services first.
 
 ## Commands & verification
@@ -82,7 +85,7 @@ pnpm --filter @gitedit/ui e2e                        # package Playwright suites
   (`claude/...`, `codex/...`, `gemini/...`, `feature/...`), which a GitHub ruleset rejects on push. Follow
   `.github/PULL_REQUEST_TEMPLATE.md` when opening PRs.
 - **Commits:** Sign off every commit with `git commit -s` (`Signed-off-by:`, DCO 1.1; see `CONTRIBUTING.md`). Use
-  Conventional Commits (`feat(pkg): ... (FR-..., D-xx)`), explain *why* in the body, and name regression tests.
+  Conventional Commits (`feat(pkg): ... (#123, D-xx)`), explain *why* in the body, and name regression tests.
 - **GitHub issues:** By default, define only the goal of the todo; detailed design and implementation decisions are made
   when working on the task.
 - **Release notes** (`docs/RELEASE_NOTES.md`, D-29): For user-visible changes, add a bullet under `## Next`
@@ -102,10 +105,10 @@ pnpm --filter @gitedit/ui e2e                        # package Playwright suites
 
 ## Architecture
 
-- **Layout (D-21):** `apps/` (`desktop`, `web`, `web-sandbox`, `relay`, `website`, `e2e`; later `backend`), `packages/`
+- **Layout (D-21):** `apps/` (`desktop`, `web`, `web-sandbox`, `relay`, `website`, `e2e`, ...), `packages/`
   (source-exported `@gitedit/*` TypeScript—no inter-package build step), `docs/`, `tools/`, `scripts/`. Services deploy
   as Docker images on Railway (`.railway/railway.ts`, `docs/RELEASING.md`).
-- **Process model (IMPLEMENTATION 2.3):**
+- **Process model:**
   - `apps/desktop`: Electron `main` (`app://`, `gitedit-asset://`, `gitedit-render://`, `gitedit-drawio://`, CSP,
     dialogs, `MessagePort` brokering, `--mcp` relay, `safeStorage` keychain & GitHub OAuth); `host` `utilityProcess`
     (fs, watcher, git CLI, AI runtimes, MCP hub, Checks network work—validated in `apps/desktop/src/host/validate.ts`;

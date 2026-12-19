@@ -940,7 +940,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   /**
    * A local folder's status. The first full one also looks for a checkout made with `core.autocrlf=true` (Git for
    * Windows sets it globally, where the browser cannot read it): when nearly every changed file differs only in CRLF,
-   * the setting is added for the browser (docs/specs/web-git-parity.md, "Local folder mode"). Every status that starts
+   * the setting is added for the browser (packages/git/test/web-local.test.ts). Every status that starts
    * before that look ends waits for it, so none reports the checkout's line endings as changes.
    */
   async function localStatus(entry: RepoEntry, pathspec: readonly RelPath[] | undefined) {
