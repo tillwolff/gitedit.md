@@ -25,8 +25,15 @@ and the relay").**
 
 Companies can run the relay themselves, for example so their own GitLab or Gitea is reachable from the web app, or
 so nobody outside their network is in the path. Each production release that deploys the web app publishes the image
-as `ghcr.io/tillwolff/gitedit-relay:<version>` (and `:latest`; release.yml "Publish the relay image", F58), or build
-it from a checkout:
+as `ghcr.io/tillwolff/gitedit-relay:<version>` (and `:latest`; release.yml "Publish the relay image", F58).
+Each published image has a signed build provenance attestation; before you run it, check that the Release workflow of
+this repository built it (GitHub CLI):
+
+```sh
+gh attestation verify oci://ghcr.io/tillwolff/gitedit-relay:<version> --repo tillwolff/gitedit.md
+```
+
+Or build it from a checkout:
 
 ```sh
 pnpm install
@@ -105,5 +112,6 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
   while a second network still gets in; and a clone with the browser throttled to 1 Mbit/s
 - [ ] The first public deployment (owner's go-ahead, after the outside review)
 - [x] Publish the image (GitHub Container Registry) so self-hosting needs no checkout (release.yml, F58; the owner makes the package public once)
+- [x] Signed build provenance attestation for the published image (`actions/attest`, pushed to GHCR next to it)
 - [ ] LFS storage hosts in the default allow-list (with the LFS work)
 - [ ] Outside security review before the public relay opens; tell GitHub about the relay

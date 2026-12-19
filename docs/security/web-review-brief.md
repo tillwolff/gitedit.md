@@ -454,9 +454,9 @@ Open, as follow-ups (low or hardening; none blocks the beta):
 - Rendering: the Trusted Types policy for sanitized HTML passes strings through (sanitizing happens before it); all
   repositories share one sandbox origin and the Office viewer's frames are pooled (frames per repository would
   separate them); the read-only editor's link `href` (a hardening note, not checked further).
-- Deploy: the Docker base images are pinned by tag, not by digest; the relay image on GHCR has no provenance
-  attestation and its tags can be moved; the reproducibility check builds without the channel's variables and pinned
-  toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
+- Deploy: the Docker base images are pinned by tag, not by digest; the relay image's tags on GHCR can be moved (since
+  the review, each version's digest has a signed build provenance attestation); the reproducibility check builds
+  without the channel's variables and pinned toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
 - Storage: removing a repository does not clear the sandbox origin's storage (what draw.io keeps there is not checked
   yet); nothing checks that the sandbox origin differs from the app's own.
 - Since the review: the sandbox origin has a service worker of its own (`apps/web-sandbox/src/sw.ts`), so Mermaid, the
