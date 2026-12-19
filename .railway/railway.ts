@@ -105,7 +105,9 @@ export function relayAllowedOrigins(name: string): string {
 function relay(name: string) {
   return service(name, {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
-    deploy: { healthcheckPath: '/healthz', healthcheckTimeout: 60, restartPolicyMaxRetries: 5, drainingSeconds: 75 },
+    // Restarted every time it stops, with no limit (F58 review, round 3, hardening): the relay exits on an error nothing
+    // handled (apps/relay/src/crash.ts), and "on failure" gives up after its retries, leaving the web app without git.
+    deploy: { healthcheckPath: '/healthz', healthcheckTimeout: 60, restartPolicyType: 'ALWAYS', drainingSeconds: 75 },
     regions: AMSTERDAM,
     env: {
       RELAY_ALLOWED_ORIGINS: relayAllowedOrigins(name),

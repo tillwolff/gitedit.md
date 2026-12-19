@@ -47,14 +47,19 @@ function preloadPageScreen(): () => void {
   return () => clearTimeout(t);
 }
 
-/** The one shared app (D-04). Services are injected; the desktop shell and dev:web pass different implementations. */
-export function App({ services }: { readonly services: AppServices }) {
+/**
+ * The one shared app (D-04). Services are injected; the desktop shell and dev:web pass different implementations.
+ * `gallery`: whether `#/gallery` (every designed state, on the mock services' sample data) opens; the web app turns it
+ * off, so its public site has no page of made-up data (F58 security review, round 3 hardening). Off, the address
+ * leads to the start page.
+ */
+export function App({ services, gallery = true }: { readonly services: AppServices; readonly gallery?: boolean }) {
   return (
     <ServicesProvider services={services}>
       <AppearanceSync />
       <CommandLayer />
       <Suspense fallback={null}>
-        <Screens />
+        <Screens gallery={gallery} />
       </Suspense>
       <WindowControls />
       <OverlayHost />
@@ -68,10 +73,15 @@ export function App({ services }: { readonly services: AppServices }) {
   );
 }
 
-function Screens() {
+function Screens({ gallery }: { readonly gallery: boolean }) {
   const services = useServices();
   const repo = useObservable(services.repositories.current);
   const { route } = useLocation();
+  const noGallery = route.screen === 'gallery' && !gallery;
+
+  useEffect(() => {
+    if (noGallery) navigate({ screen: 'welcome' }, { replace: true });
+  }, [noGallery]);
 
   useEffect(() => {
     if (REPOSITORY_SCREENS.has(route.screen) && !repo) navigate({ screen: 'welcome' }, { replace: true });
@@ -133,6 +143,6 @@ function Screens() {
     case 'settings':
       return <SettingsScreen section={route.section ?? null} dialog={route.dialog ?? null} tab={route.tab ?? null} />;
     case 'gallery':
-      return <GalleryScreen {...(route.section ? { section: route.section } : {})} />;
+      return gallery ? <GalleryScreen {...(route.section ? { section: route.section } : {})} /> : null;
   }
 }

@@ -141,7 +141,7 @@ function startRealApp(web: WebShell, storage: { refresh(): void } | null): void 
   void reopened.then(() =>
     root.render(
       <StrictMode>
-        <App services={real.services} />
+        <App services={real.services} gallery={false} />
       </StrictMode>,
     ),
   );
@@ -177,7 +177,7 @@ function startRealDemo(web: ReturnType<typeof createWebShell>): void {
           if ('serviceWorker' in navigator) serveRepoAssets(navigator.serviceWorker, real.ctx.host as unknown as AssetHost);
           root.render(
             <StrictMode>
-              <App services={real.services} />
+              <App services={real.services} gallery={false} />
             </StrictMode>,
           );
           keepForOffline(zipUrl);
@@ -212,7 +212,7 @@ function startMockDemo(web: ReturnType<typeof createWebShell>): void {
       diag['services'] = 'mock';
       root.render(
         <StrictMode>
-          <App services={services} />
+          <App services={services} gallery={false} />
         </StrictMode>,
       );
     },
