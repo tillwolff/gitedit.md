@@ -250,12 +250,12 @@
           <p>
             For each connection, the relay sees your IP address, which git host the app connects to and the version of the app’s encryption code, to make the
             connection and to limit how many connections one address may open (protection against abuse). The relay program writes no log of connections and
-            stores nothing on disk; should it fail, it records only where in its own code, without any address. It keeps only a count of connections per IP
-            address and per address block (IPv4 /24, IPv6 /48) in its memory, and drops it about an hour after that address’s last connection has ended.
-            Railway’s network records each connection to the relay in its request log like a visit to this website (IP address, time, the relay’s address,
-            status, user agent, duration and amount of data), but not the git host, which travels inside the encrypted connection. These logs are deleted like
-            the website’s. The legal basis is Article 6(1)(f) GDPR: the legitimate interest in providing the web app you chose to use and in protecting the
-            relay against abuse.
+            stores nothing on disk; should it fail, it records only the kind of error and where in its own code, without any address. It keeps only a count of
+            connections per IP address and per address block (IPv4 /24, IPv6 /48) in its memory, and drops it about an hour after that address’s last connection
+            has ended. Railway’s network records each connection to the relay in its request log like a visit to this website (IP address, time, the relay’s
+            address, status, user agent, duration and amount of data), but not the git host, which travels inside the encrypted connection. These logs are
+            deleted like the website’s. The legal basis is Article 6(1)(f) GDPR: the legitimate interest in providing the web app you chose to use and in
+            protecting the relay against abuse.
           </p>
           <h3>Signing in</h3>
           <p>

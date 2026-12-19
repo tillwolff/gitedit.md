@@ -22,7 +22,8 @@ export function crashReport(kind: CrashKind, error: unknown): string {
   const lines = [`relay stopped: ${kind}: ${errorKind(error)}`];
   if (error instanceof Error && typeof error.stack === 'string') {
     // V8 starts the stack with "<name>: <message>", possibly over several lines: cut it off whole, so that no line of a
-    // message can pass for a frame, then keep only the frames.
+    // message can pass for a frame, then keep only the frames. A stack that does not start with it (the name or message
+    // changed after the stack was read) gives no frames at all.
     lines.push(
       ...withoutHeader(error.stack, error)
         .split('\n')
@@ -39,9 +40,9 @@ function withoutHeader(stack: string, error: Error): string {
   try {
     header = String(error);
   } catch {
-    return stack;
+    return '';
   }
-  return stack.startsWith(header) ? stack.slice(header.length) : stack;
+  return stack.startsWith(header) ? stack.slice(header.length) : '';
 }
 
 function errorKind(error: unknown): string {

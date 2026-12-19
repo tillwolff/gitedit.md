@@ -18,6 +18,14 @@ describe('the relay on an unexpected error', () => {
     expect(report.endsWith('\n')).toBe(true);
   });
 
+  it('gives no frames when the stack no longer starts with the message', () => {
+    // V8 writes the stack when it is first read: a name changed after that leaves the old header, message included.
+    const error = new Error('boom\n    at 203.0.113.7:443');
+    void error.stack;
+    error.name = 'AbortError';
+    expect(crashReport('uncaughtException', error)).toBe('relay stopped: uncaughtException: AbortError\n');
+  });
+
   it('keeps only plain names and codes', () => {
     const odd = Object.assign(new TypeError('x'), { name: 'Bad name 10.0.0.1', code: 'host 10.0.0.1' });
     expect(crashReport('unhandledRejection', odd).split('\n')[0]).toBe('relay stopped: unhandledRejection: Error');
