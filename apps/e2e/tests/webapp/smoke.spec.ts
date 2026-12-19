@@ -1,4 +1,4 @@
-import { DEMO_START, expect, test } from './fixtures';
+import { DEMO_START, expect, START_PAGE, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -12,7 +12,7 @@ test('the start page opens at the root under the enforced CSP', async ({ page })
   const response = await page.goto('/');
   const csp = response?.headers()['content-security-policy'] ?? '';
   expect(csp).toContain("require-trusted-types-for 'script'");
-  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible(START_PAGE);
   await expect(page.getByText('Repositories in this browser')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
   // The repo worker started under the CSP (worker-src, the gitedit-worker policy) and opened OPFS and IndexedDB.
@@ -35,7 +35,7 @@ test('the start page opens at the root under the enforced CSP', async ({ page })
 test('Open local folder is offered only by a browser with a folder picker (Chromium)', async ({ page, browserName }) => {
   const problems = watchProblems(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible(START_PAGE);
   const local = page.getByRole('button', { name: /Open local folder…/ });
   if (browserName === 'chromium') await expect(local).toBeVisible();
   else await expect(local).toHaveCount(0);
