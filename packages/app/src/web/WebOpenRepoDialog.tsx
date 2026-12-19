@@ -15,8 +15,13 @@ export interface WebOpenRepoDialogProps {
   readonly onOpened: (result: OpenResult) => void;
   /** Prefilled address (tests). */
   readonly initialUrl?: string;
-  /** A private repository needs a sign-in: opens Sign in (WebSignIn) for its git host. */
-  readonly onSignIn?: (host: SignInHost) => void;
+  /**
+   * A private repository needs a sign-in: opens Sign in (WebSignIn) for its git host. `url` is the address in the field,
+   * for the dialog to come back with once the sign-in is done or cancelled.
+   */
+  readonly onSignIn?: (host: SignInHost, url: string) => void;
+  /** Opens `initialUrl` right away (back from the sign-in it needed, with the account now signed in). */
+  readonly autoOpen?: boolean;
 }
 
 /** The Sign in dialog's host for a repository address (`other` for hosts it has no chip for). */
@@ -111,7 +116,7 @@ const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
  * this browser opens what is there. The download shows its progress and can be stopped (nothing is kept). The docs
  * root is the one Setup would suggest, kept in this browser only (scope `local`): the repository is not changed.
  */
-export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn }: WebOpenRepoDialogProps) {
+export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn, autoOpen = false }: WebOpenRepoDialogProps) {
   const services = useServices();
   const github = useObservable(services.accounts.github);
   const [url, setUrl] = useState(initialUrl);
@@ -119,6 +124,8 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState<RepoNoticeState | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  /** The automatic open after a sign-in runs once, also when an effect runs twice (React's strict mode). */
+  const autoOpened = useRef(false);
   const check = checkWebAddress(url);
   const running = task !== null || opening;
 
@@ -177,7 +184,7 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
         // A private repository: GitHub and the others answer 401, or 404 to whoever may not see it.
         const needsSignIn =
           isGitEditError(err, 'AUTH_REQUIRED', 'AUTH_FAILED') || (isGitEditError(err, 'NOT_FOUND') && err.details?.['reason'] === 'maybe-private');
-        const signIn = onSignIn && needsSignIn && check.kind === 'ok' ? () => onSignIn(signInHostOf(check.url)) : undefined;
+        const signIn = onSignIn && needsSignIn && check.kind === 'ok' ? () => onSignIn(signInHostOf(check.url), url) : undefined;
         setNotice(
           noticeFromError(
             err,
@@ -190,6 +197,15 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
       setOpening(false);
     }
   };
+
+  // Back from the sign-in this repository needed: open it again without asking for the address or another press.
+  useEffect(() => {
+    if (!autoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    void start();
+    // Runs once, when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

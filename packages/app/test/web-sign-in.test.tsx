@@ -134,13 +134,65 @@ describe('Open repository asks for a sign-in for a private repository', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
-    expect(onSignIn).toHaveBeenCalledWith('gitlab');
+    expect(onSignIn).toHaveBeenCalledWith('gitlab', 'https://gitlab.com/acme/private');
     // GitHub answers 404 to whoever may not see a private repository: Sign in is offered there too.
     clone.mockImplementation(() =>
       failing(new GitEditError('NOT_FOUND', 'There is no repository at this address, or it is private.', { details: { reason: 'maybe-private' } })),
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Sign in' }).length).toBeGreaterThan(0));
+  });
+});
+
+describe('Open repository keeps the address through the sign-in it asks for', () => {
+  const URL_PRIVATE = 'https://gitlab.com/acme/private';
+
+  it('Cancel in Sign in goes back to Open repository with the address; signing in opens the repository right away', async () => {
+    const s = mount(<WebStart />);
+    const signedIn = () => s.accounts.hosts!.get().gitlab.status === 'signed-in';
+    // GitLab asks for a sign-in until there is one; then the download starts and is held, to look at.
+    const clone = vi
+      .spyOn(s.repositories, 'clone')
+      .mockImplementation(() =>
+        signedIn()
+          ? runTask<OpenResult>('Clone', () => new Promise(() => {}))
+          : runTask<OpenResult>('Clone', async () => Promise.reject(new GitEditError('AUTH_REQUIRED', 'This repository needs a sign-in.'))),
+      );
+    await userEvent.click(screen.getByRole('button', { name: /Open repository/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    await userEvent.type(within(dialog).getByLabelText('Repository address'), URL_PRIVATE);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
+    expect(location.hash).toBe('#/welcome?dialog=sign-in&host=gitlab');
+
+    // Cancel: back to Open repository, the address still there, nothing started.
+    let signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Cancel' }));
+    dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    expect(location.hash).toBe('#/welcome?dialog=open-repository');
+    expect((within(dialog).getByLabelText('Repository address') as HTMLInputElement).value).toBe(URL_PRIVATE);
+    expect(clone).toHaveBeenCalledTimes(1);
+
+    // Signed in: back to Open repository, which opens the address without another press.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
+    signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.type(within(signIn).getByLabelText('Personal access token'), 'glpat-good');
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Sign in' }));
+    dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    expect((within(dialog).getByLabelText('Repository address') as HTMLInputElement).value).toBe(URL_PRIVATE);
+    await waitFor(() => expect(clone).toHaveBeenCalledTimes(3));
+    expect(clone.mock.calls[2]?.[0]).toMatchObject({ url: URL_PRIVATE });
+    expect(await within(dialog).findByText('Downloading acme/private')).toBeTruthy();
+  });
+
+  it('Sign in from the start page closes as before, signed in or not', async () => {
+    mount(<WebStart />);
+    await userEvent.click(screen.getByRole('button', { name: /Sign in to GitHub/ }));
+    const signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.hash).toBe('#/welcome');
   });
 });
 

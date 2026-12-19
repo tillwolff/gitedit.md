@@ -300,9 +300,14 @@ export function CommitForm({ changes }: { readonly changes: ChangesView | null }
       ) : null}
       {notRun.length > 0 ? (
         // A local folder in the web app: the commit goes ahead without the repository's hooks or signing (D-61).
+        // One sentence per line, as on the Changes board (notRun="both").
         <p className="ge-chg-commit__note ge-chg-commit__not-run" role="note">
           <Icon name="info" size={13} strokeWidth={1.9} />
-          <span>{notRun.join(' ')}</span>
+          <span className="ge-chg-commit__not-run-lines">
+            {notRun.map((sentence) => (
+              <span key={sentence}>{sentence}</span>
+            ))}
+          </span>
         </p>
       ) : null}
       {c?.protectedBranch ? (
