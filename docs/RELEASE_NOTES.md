@@ -19,6 +19,8 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+## 0.17.0 (2026-12-19)
+
 ### New
 
 - GitEdit.md now also runs in your browser, with nothing to install: open the web version from the website, open a
