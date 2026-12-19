@@ -200,8 +200,13 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
   // Online again: Publish (in the banner) pushes the branch with the commit, and the git host has exactly it; main is
   // as it was, and the banner goes.
   await page.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(page.getByRole('button', { name: '0 commits to push, 0 to pull. Sync now' })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByText('not on the remote yet', { exact: false })).toHaveCount(0);
+  // The status bar shows the counts as soon as the push has written them, its button disabled until the push has ended;
+  // the app then reads the repository again and counts the commits no remote has, a read in the repo worker's write
+  // queue. The banner goes with that count: under load in CI it took longer than the 5 s default (Beta PR 165).
+  const sync = page.getByRole('button', { name: '0 commits to push, 0 to pull. Sync now' });
+  await expect(sync).toBeVisible({ timeout: 30_000 });
+  await expect(sync).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByText('not on the remote yet', { exact: false })).toHaveCount(0, { timeout: 15_000 });
   expect(onServer('acme/handbook.git', ['rev-parse', 'main'])).toBe(before);
   expect(onServer('acme/handbook.git', ['log', '-1', '--format=%s|%an|%ae|%P', branch])).toBe(
     `Explain where to look after a deploy|Jonas Weber|jonas@example.com|${before}`,

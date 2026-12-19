@@ -290,7 +290,7 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Start the workspace, markdown and checks workers when a repository opens, not on the start page (F58)
 - [x] Deep internal security review in dedicated subagents (browser storage, tokens, service worker caches, other
       origins, the relay; parts 1 and 2, `docs/security/web-review-brief.md`)
-- [ ] The outside review of the release candidate (`docs/security/web-review-brief.md`), before the public relay opens
+- [x] ~~The outside review of the release candidate~~: not planned (the owner, 2026-12-19); the public web app opens with 0.17.0 on the internal review
 - [x] Review part 1, repository data: git calls and drafts checked for paths into the git folder like the file calls
       (and the git settings the app may read), the git folder's Windows and macOS spellings refused, a failed clone that
       could not be removed stays marked unfinished, branch names that would break the git config refused, pages named

@@ -77,7 +77,8 @@ const BROWSERS = (process.env['GITEDIT_WEBAPP_BROWSERS'] ?? ALL_BROWSERS.join(',
 export default defineConfig({
   testDir: 'tests/webapp',
   globalSetup: './tests/webapp/git-host.setup.ts',
-  timeout: 60_000,
+  // A test may wait up to 45 s for its first demo page (DEMO_START, tests/webapp/fixtures.ts) and then do its work.
+  timeout: 90_000,
   fullyParallel: true,
   reporter: [['list']],
   outputDir: 'test-results/webapp',
