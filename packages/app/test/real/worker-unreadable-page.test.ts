@@ -80,7 +80,12 @@ async function setup(files: Readonly<Record<RelPath, string>> = FILES, watch: { 
     await api.idle();
   };
   const found = async (word: string) => (await api.fullTextSearch(word, {})).hits.map((h) => h.path);
-  return { host, api, errors, events, relisted, addPage, found };
+  /**
+   * Resolves once no full-text pass runs. `idle()` waits for the watcher and the pages written, not for the pass
+   * that follows a listing: on a busy machine it can still be at work when `idle()` returns.
+   */
+  const passed = () => eventually(async () => expect((await api.fullTextSearch('', {})).indexing).toBe(false));
+  return { host, api, errors, events, relisted, addPage, found, passed };
 }
 
 describe('a page the Markdown parser throws on (R3-14)', () => {
@@ -152,7 +157,7 @@ describe('a page the Markdown parser throws on (R3-14)', () => {
   }, 20_000);
 
   it('is parsed once more, not on every pass, after a repair of it was saved and undone in the editor', async () => {
-    const { api, addPage, found } = await setup();
+    const { api, addPage, found, passed } = await setup();
     const broken = await api.readPage(BROKEN);
     const saved = await api.savePage(BROKEN, '# Broken\n\nReadablenow.\n', { encoding: DEFAULT_ENCODING, expectOid: broken.oid });
     await api.idle();
@@ -162,9 +167,11 @@ describe('a page the Markdown parser throws on (R3-14)', () => {
     await api.idle();
     expect(await found('Readablenow')).toEqual([]);
     await addPage('docs/e-new.md', '# New\n\nLanternmoss.\n');
+    await passed();
     const parsed = counts.unreadable;
     await addPage('docs/f-new.md', '# Newer\n\nThimbleweed.\n');
     await addPage('docs/g-new.md', '# Newest\n\nFoxgloveden.\n');
+    await passed();
     expect(await found('Foxgloveden')).toEqual(['docs/g-new.md']);
     expect(counts.unreadable).toBe(parsed);
     expect(await found('Readablenow')).toEqual([]);
@@ -172,15 +179,19 @@ describe('a page the Markdown parser throws on (R3-14)', () => {
 
   it('is parsed once, not on every pass, when it is changed and not committed', async () => {
     // A changed page has no blob in the listing: every pass reads it. The bytes the parser threw on are remembered.
-    const { host, api, addPage, found } = await setup({ ...FILES, [BROKEN]: '# Broken\n\nZorblaxine.\n' });
+    const { host, api, addPage, found, passed } = await setup({ ...FILES, [BROKEN]: '# Broken\n\nZorblaxine.\n' });
     expect(await found('Zorblaxine')).toEqual([BROKEN]);
     host.fs.writeText(BROKEN, `# Broken\n\n${UNREADABLE} Zorblaxine.\n`);
     await eventually(async () => expect(await found('Zorblaxine')).toEqual([]));
     await api.idle();
     await addPage('docs/e-new.md', '# New\n\nLanternmoss.\n');
+    // The pass after this listing parses the changed page once and remembers its bytes (seen on Zimtstern under the
+    // load of the whole suite: the count was taken while that pass still ran, and it looked like a second parse).
+    await passed();
     const parsed = counts.unreadable;
     await addPage('docs/f-new.md', '# Newer\n\nThimbleweed.\n');
     await addPage('docs/g-new.md', '# Newest\n\nFoxgloveden.\n');
+    await passed();
     expect(counts.unreadable).toBe(parsed);
     expect(await found('Foxgloveden')).toEqual(['docs/g-new.md']);
     expect(await found('Marmotwhistle')).toEqual([AFTER]);
