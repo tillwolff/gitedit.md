@@ -250,8 +250,11 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   `.railway/railway.ts`. Proof of work (`RELAY_PROOF_OF_WORK_BITS`) is off; turn it on if scripts abuse the relay.
 - **The relay's image for self-hosting.** After the web job, the Release workflow publishes the relay's image as
   `ghcr.io/<owner>/gitedit-relay:<version>` and `:latest` ("Publish the relay image", the job's `GITHUB_TOKEN` with
-  `packages: write`). GitHub creates the package as private the first time: make it public once (the package's
-  settings, "Change visibility"). Betas publish no image.
+  `packages: write`) with a signed build provenance attestation (`actions/attest`, Sigstore, pushed next to it on
+  GHCR). GitHub creates the package as private the first time: make it public once (the package's settings, "Change
+  visibility"; it cannot be made private again). Before that, check the first image: its layers are `node:22-alpine`
+  plus `/app/relay.mjs` and nothing else, and `gh attestation verify oci://ghcr.io/<owner>/gitedit-relay:<version>
+  --repo <owner>/gitedit.md` passes. Betas publish no image.
 - **From a machine:** `pnpm ship:web --channel beta` on an up-to-date `beta` (or `--channel production` on `stable`),
   with the Railway CLI logged in and linked as for `pnpm ship`.
 
