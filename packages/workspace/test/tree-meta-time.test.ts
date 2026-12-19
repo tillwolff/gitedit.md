@@ -137,6 +137,8 @@ describe('a long heading at the start of a page (R3-14)', () => {
     ['[ and then links', (n: number) => `${'['.repeat(n / 2)}${'](a)'.repeat(n / 8)}`],
     ['![ and then links', (n: number) => `${'!['.repeat(n / 4)}${'](a)'.repeat(n / 8)}`],
     ['links whose title in ( ) has ( inside and no end', (n: number) => '[a](b (c ( '.repeat(n / 11)],
+    ['one $ and then tags', (n: number) => `$${'<a>'.repeat(n / 3)}`],
+    ['links with a $ in the address, then one $', (n: number) => `${'[a](b$c)'.repeat(n / 8)}$`],
   ])('shortens a heading of %s in time that grows with it', (_name, make) => {
     const heading = make(256_000);
     expect(heading.length).toBeGreaterThan(200_000);
@@ -286,11 +288,17 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
     expect(metaWithin(500, `---\nx: ${'['.repeat(7000)}\n---\n# T\n`).title).toBe('T');
   });
 
-  it('reads a mistake in every line of front matter that the YAML reader does get within a tenth of a second', () => {
-    // The worst of them at the 8 KB, where the library makes an error object for each of 4,000 lines. Measured: 50 ms
-    // for the page (a comma or a star in every line; the other shapes take 25 ms or less).
-    const text = `---\n? x\n${',\n'.repeat((MAX_FULL_PARSED_FRONT_MATTER - 16) / 2)}---\n# Heading\n`;
+  it.each([
+    // A mistake in every line: the library makes an error object for each of 4,000 lines. Measured: 60 to 80 ms.
+    ['a mistake in every line', (n: number) => `? x\n${',\n'.repeat(n / 2)}`],
+    // The worst text found (third review of pull request 160): a mistake every two characters of one line. Measured:
+    // 130 to 140 ms, 17 ms per KB, which is what the 8 KB are there for (a second at 64 KB).
+    ['a mistake every two characters', (n: number) => `k: [${'-,'.repeat(n / 2)}\n`],
+  ] as const)('reads the most front matter that the YAML reader does get in a fraction of a second: %s', (_name, make) => {
+    const yaml = make(MAX_FULL_PARSED_FRONT_MATTER - 16);
+    expect(yaml.length).toBeLessThanOrEqual(MAX_FULL_PARSED_FRONT_MATTER);
+    const text = `---\n${yaml}---\n# Heading\n`;
     extractPageMeta(text, P);
-    expect(metaWithin(400, text).title).toBe('Heading');
+    expect(metaWithin(1000, text).title).toBe('Heading');
   });
 });

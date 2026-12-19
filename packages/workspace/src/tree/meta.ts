@@ -45,8 +45,9 @@ export const MAX_TITLE_SOURCE = 256;
  * `key: value` are read by the scanner at any length; only front matter with more than that (a nested mapping, a
  * block scalar, an alias) goes to the YAML library, and only when the title, description, status, draft or order
  * key is not among the scanned lines. The library's time grows with the text but is up to 17 ms per KB for a text
- * with a mistake in every line (64 KB: a second, for one page), under 100 ms at this length. Longer front matter of
- * that kind gives the tree the values of its scanned lines alone.
+ * with a mistake every two characters (64 KB: a second, for one page), which is about 140 ms at this length
+ * (`k: [-,-,-,…`, the worst text found). Longer front matter of that kind gives the tree the values of its scanned
+ * lines alone.
  */
 export const MAX_FULL_PARSED_FRONT_MATTER = 8 * 1024;
 
@@ -682,13 +683,15 @@ const ADDRESS_ROOM = 2 * SHORT_ADDRESS.length;
  *   nothing that is put in adds a backtick.)
  * - Where this pass cannot know what the parser reads, the rest is kept as written as well: behind a web address
  *   that is written out with a `[`, a `]`, a backtick or a backslash in it, which may or may not belong to it, and
- *   from the first `$` on that is not in a code span, an address or a tag and has no backslash before it, which may
- *   open math (`$a<b>c$`, `$f[i](x)$`: all of it is the formula).
+ *   from a `$` on that may open math (`$a<b>c$`, `$f[i](x)$`: all of it is the formula). That is a `$` with another
+ *   `$` anywhere behind it, which is not itself in a code span, an address or a tag and has no backslash before it.
+ *   A single `$` (`Price $5`) changes nothing; two that are no math (`from $5 to $10`) are taken for it.
  *
  * One pass over the text: each search for the end of an address, of HTML or of a code span either finds it and goes
  * on behind it, or fails at a character near it, or fails at the end of the heading, once for all of them but code
- * spans (those once per length). A surrogate pair and a backslash with its character are not cut in two, and the
- * end of a link is added past the limit: the result is at most {@link ADDRESS_ROOM} characters longer.
+ * spans (those once per length). A second `$` is looked for once: a search that finds one ends the looking, and one
+ * that finds none was at the last `$`. A surrogate pair and a backslash with its character are not cut in two, and
+ * the end of a link is added past the limit: the result is at most {@link ADDRESS_ROOM} characters longer.
  */
 function shortenTitleSource(src: string): { head: string; cut: boolean } {
   let head = '';
@@ -731,8 +734,9 @@ function shortenTitleSource(src: string): { head: string; cut: boolean } {
     } else if (asWritten) {
       // Kept as it is written.
     } else if (c === 36) {
-      // Math, when the parser reads it so: a `<`, a `](` and a backtick in it are text.
-      asWritten = true;
+      // Math, when the parser reads it so: a `<`, a `](` and a backtick in it are text. Every form of math ends at
+      // a second `$`, so the last `$` of a heading opens none (and nothing that is put in adds one).
+      asWritten = src.indexOf('$', i + 1) >= 0;
     } else if (c === 96) {
       // The span as written, or the whole run of backticks when it opens none.
       const span = codeSpanEnd(src, i);

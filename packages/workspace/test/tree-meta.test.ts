@@ -144,6 +144,9 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     expect(findH1(`# Use \`[a](${address})\` ${a(10)}\n`)).toBe(`${`Use \`[a](${address}`.slice(0, 256)}…`);
     expect(findH1(`# See <https://example.org/docs> \\<b> \\[a](x) ${a(260)}\n`)).toBe(`See https://example.org/docs <b> [a](x) ${a(212)}…`);
     expect(findH1(`# Mail <docs@example.org> ${'<br>'.repeat(80)}\n`)).toBe('Mail docs@example.org');
+    // One $ opens no math: the badges behind a price are left out as before (third review of pull request 160).
+    expect(findH1(`# Price $5 [![Build](${address})](${address}) [![npm](${address})](${address}) ${a(10)}\n`)).toBe(`Price $5 ${a(10)}`);
+    expect(findH1(`# [Docs](${address}) for $HOME <img src="${address}"> ${a(10)}\n`)).toBe(`Docs for $HOME ${a(10)}`);
     // A comment, and a tag with > inside a quoted value.
     expect(findH1(`# A <!-- ${a(300)} > --> B <img alt="1 > 0" src="${address}"> C\n`)).toBe('A B C');
     // The cut and … come after 256 characters that are kept, however long the addresses and tags between them are:
@@ -217,12 +220,15 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
       ['[x https://e.x/[a](b) c](d) and', '[x https://e.x/a c](d) and'],
       ['\\https://e.x/[a](b) and', '\\https://e.x/[a](b) and'],
       // Third review of pull request 160: in math, a tag and an address are part of the formula. From a $ on that
-      // may open math, the heading is kept as written; a $ in a code span, an address or a tag opens none.
+      // may open math (one with another $ behind it), the heading is kept as written; a $ in a code span, an address
+      // or a tag opens none.
       ['Solving $x<y>z$ fast', 'Solving x<y>z fast'],
       ['The map $f[i](x)$ and', 'The map f[i](x) and'],
       ['Types $`Map<K, V>`$ in', 'Types Map<K, V> in'],
       ['a $$[x](y)$$ <i>c</i> and', 'a [x](y) c and'],
       ['Price $5 for [docs](u) and $6 for <i>more</i> and', 'Price $5 for docs and $6 for more and'],
+      ['Price $5 for [docs](u) and <i>more</i> and', 'Price $5 for docs and more and'],
+      ['`$` and $x [a](b$c) <i>d</i> and', '$ and $x a d and'],
       ['\\$[x](y)$ <i>c</i> and', '$x$ c and'],
       ['`$` [x](y) $ <i>c</i> and', '$ x $ c and'],
       ['[a](b$c) <i>d</i> $e<i>$ and', 'a d e<i> and'],

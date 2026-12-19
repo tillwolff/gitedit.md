@@ -394,8 +394,9 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   reader refuses a text with more than 64 levels of mappings and sequences inside one another (it counts them on
   the tokens, which it makes without the library's recursion, and builds no document of a deeper text) and, when
   values are made, a key of more than 4 such levels or behind more than 100 anchors. What is
-  left is the library's own time, about 1 ms per KB and up to 17 ms per KB for a text with a mistake in every line.
-  The page tree therefore hands the reader at most 8 KB of front matter (60 to 80 ms for the worst such pages; lines of
+  left is the library's own time, about 1 ms per KB and up to 17 ms per KB for a text with a mistake every two
+  characters. The page tree therefore hands the reader at most 8 KB of front matter (about 140 ms for the worst such
+  page found, `k: [-,-,-,…`, which the third separate review measured; 60 to 80 ms for a mistake in every line; lines of
   `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded by its megabyte
   (up to 10 s for a megabyte of mistakes, once per read of the file; its first 100 errors are listed). (4) Two ways one page stopped more than itself: a literal web address of
   some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses

@@ -95,8 +95,9 @@ there is bounded:
   link), so `Map<String, List<Integer>>`, `[1](see below)` and `a <b, c> d` keep their text. Where the parser
   tried a `<` or a `](` and gave up, a link or tag that starts before the character it gave up at is kept as
   written, and so is the rest of a heading behind a web address that is written out with a `[`, `]`, backtick or
-  backslash in it and from a `$` on that may open math (in `$a<b>c$` and `$f[i](x)$` all is the formula): the
-  parser reads in the shortened heading what it reads in the heading itself
+  backslash in it and from a `$` on that may open math (in `$a<b>c$` and `$f[i](x)$` all is the formula; a `$`
+  without another one behind it opens none, so `Price $5` before badges changes nothing): the parser reads in the
+  shortened heading what it reads in the heading itself
   (`test/tree-meta.test.ts` holds the two against each other for generated headings). A cut can still end inside
   markup (`**bold` without its end), which then shows as written, and a heading without any text is no title (the
   next heading is). The front matter
@@ -114,8 +115,9 @@ there is bounded:
   one another (thousands of levels, which fit into 2 KB, used up the stack and could end the process) and a key
   that is itself a mapping or sequence of more than 4 levels (keys inside keys 300 deep, 600 characters: 2 s for
   one page). The library's own time is left: about 1 ms per KB, but up to 17 ms per KB for front
-  matter with a mistake in every line (a second for 64 KB). So the tree hands the reader at most 8 KB
-  (`MAX_FULL_PARSED_FRONT_MATTER`; 60 to 80 ms for the worst such pages): lines of `key: value` are read by the tree's
+  matter with a mistake every two characters (a second for 64 KB). So the tree hands the reader at most 8 KB
+  (`MAX_FULL_PARSED_FRONT_MATTER`; about 140 ms for the worst such page found, `k: [-,-,-,…`, and 60 to 80 ms for a
+  mistake in every line): lines of `key: value` are read by the tree's
   scanner at any length, and **longer front matter that is more than such lines gives the tree the values of the
   lines before the first other line**. A refused front matter gives the tree no values, as an invalid one always
   did, so the page is listed by its heading or file name.
