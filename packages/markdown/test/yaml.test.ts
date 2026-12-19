@@ -6,6 +6,8 @@ import {
   MAX_DUPLICATE_KEY_ERRORS,
   MAX_YAML_ALIASES,
   MAX_YAML_DEPTH,
+  MAX_YAML_DIRECTIVES,
+  MAX_YAML_DIRECTIVES_IN_FORCE,
   MAX_YAML_ERRORS,
   MAX_YAML_KEY_LEVELS,
   checkYamlDocument,
@@ -896,12 +898,305 @@ describe('the errors and warnings of one text (R3-16)', () => {
     expect([one.warnings, one.errors.map((e) => e.code)]).toEqual([[], ['MULTIPLE_DOCS']]);
   });
 
+  it('keeps the warnings of a text that is not read to its end: those before its first document and those of its documents', () => {
+    // Two unknown directives (a warning each), then 101 bad ones (an error each), all before the first document.
+    const before = `${'%FOO x\n'.repeat(2)}${'%TAG !\n'.repeat(MAX_YAML_ERRORS + 1)}---\na: 1\n`;
+    expect(parseDocument(before, UNLIMITED).warnings).toHaveLength(2);
+    expect(parseYamlDocument(before, QUIET).errors.at(-1)?.message).toBe(`The YAML text has ${TOO_MANY}`);
+    expect(parseYamlDocument(before, QUIET).warnings.map(plain)).toEqual(parseDocument(before, UNLIMITED).warnings.map(plain));
+    // Two warnings in the document, then 101 lines the lexer cannot read.
+    const inside = `k: [!a 1, !b 2]\n${']\n'.repeat(MAX_YAML_ERRORS + 1)}`;
+    expect(parseYamlDocument(inside, QUIET).errors.at(-1)?.message).toBe(`The YAML text has ${TOO_MANY}`);
+    expect(parseYamlDocument(inside, QUIET).warnings.map(plain)).toEqual(parseDocument(inside, UNLIMITED).warnings.map(plain));
+    expect(parseYamlDocument(inside, QUIET).warnings.map((w) => w.message)).toEqual(['Unresolved tag: !a', 'Unresolved tag: !b']);
+    // And those of the finished documents of a stream.
+    const docs = parseYamlDocuments(`k: !a 1\n---\nj: !b 2\n---\n${']\n'.repeat(MAX_YAML_ERRORS + 1)}`, QUIET);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.warnings.map((w) => w.message)).toEqual(['Unresolved tag: !a', 'Unresolved tag: !b']);
+  });
+
+  it('gives the document of a text that is not read the range of the text', () => {
+    const text = `a: 1\n${']\n'.repeat(MAX_YAML_ERRORS + 1)}`;
+    expect(parseYamlDocument(text, QUIET).range).toEqual([0, text.length, text.length]);
+    expect(parseYamlDocuments(text, QUIET)[0]!.range).toEqual([0, text.length, text.length]);
+    // As for a text that is nested too deep.
+    const deep = '['.repeat(MAX_YAML_DEPTH + 1);
+    expect(parseYamlDocument(deep, QUIET).range).toEqual([0, deep.length, deep.length]);
+  });
+
+  it('does not count the end of a document (...) behind a document: nothing is wrong with it', () => {
+    // 150 documents, each ended.
+    const stream = 'a: 1\n...\n'.repeat(150);
+    const docs = parseYamlDocuments(stream, QUIET);
+    expect([docs.length, docs.flatMap((doc) => doc.errors).length]).toEqual([150, 0]);
+    // A hundred errors and the end of the document: inside the limit.
+    const one = `a: 1\n${']\n'.repeat(MAX_YAML_ERRORS)}...\n`;
+    expect(parseYamlDocument(one, QUIET).errors.map(plain)).toEqual(libraryErrors(one).map(plain));
+    expect(parseYamlDocument(one, QUIET).errors).toHaveLength(MAX_YAML_ERRORS);
+  });
+
+  it('counts errors and warnings apart: sixty of each in one text are all there', () => {
+    const text = `k: [${'!<!> a, '.repeat(60)}${'!a 1, '.repeat(60)}2]\n`;
+    const library = parseDocument(text, UNLIMITED);
+    expect([library.errors.length, library.warnings.length]).toEqual([60, 60]);
+    const doc = parseYamlDocument(text, QUIET);
+    expect(doc.errors.map(plain)).toEqual(library.errors.map(plain));
+    expect(doc.warnings.map(plain)).toEqual(library.warnings.map(plain));
+  });
+
   it('makes a hundred and one error objects for a quarter megabyte of mistakes', { timeout: 60_000 }, () => {
     // Before: 390,000 objects in 3 s. Measured now: 0.6 s, which is the time of the tokens.
     const text = `k: [${'-,'.repeat(128 * 1024)}\n`;
     let doc = parseYamlDocument('');
     expect(time(() => (doc = parseYamlDocument(text, QUIET)))).toBeLessThan(2500);
     expect(doc.errors).toHaveLength(MAX_YAML_ERRORS + 1);
+  });
+});
+
+describe('the directives of one text (R3-17)', () => {
+  // A `%TAG` line gives a handle a prefix, and the library makes the name of every tag written with the handle from
+  // it: the whole prefix, as a text of its own, for every value. 64 KB with a third of it as the prefix took one to
+  // two minutes, a megabyte with a prefix of 16,000 characters 11 s and more than 2 GB. No mistake is needed.
+  const TOO_LONG = 'directives (lines that start with %) of more than 1,024 characters for one document and is not read past them';
+  /** The library's own reading, as the reader asks for it. */
+  const LIBRARY = { ...PLAIN, uniqueKeys: false } as const;
+  /** A `%TAG` line of `length` characters. */
+  const tagLine = (length: number, handle = '!e!'): string => `%TAG ${handle} tag:${'A'.repeat(length - 10 - handle.length)}`;
+  /** `n` `%TAG` lines of 11 characters and the prefix, each with a handle of its own. */
+  const tagLines = (n: number, prefix = ''): string => Array.from({ length: n }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p${prefix}\n`).join('');
+
+  it('may have 1,024 characters for one document', () => {
+    expect(MAX_YAML_DIRECTIVES).toBe(1024);
+    expect([tagLine(1024).length, tagLines(3, 'q').length, TOO_LONG.includes(MAX_YAML_DIRECTIVES.toLocaleString('en-US'))]).toEqual([1024, 3 * 13, true]);
+  });
+
+  it('are read up to that many characters as the library reads them, and end the reading with one more', () => {
+    const text = (length: number): string => `${tagLine(length)}\n---\nk: !e!x 1\n`;
+    const at = text(MAX_YAML_DIRECTIVES);
+    const library = parseDocument(at, LIBRARY);
+    const doc = parseYamlDocument(at, QUIET);
+    expect([doc.errors, doc.toJS()]).toEqual([[], library.toJS()]);
+    expect(doc.warnings.map(plain)).toEqual(library.warnings.map(plain));
+    // The name of the tag is the whole prefix and what follows the handle.
+    expect(doc.warnings.map((w) => w.message)).toEqual([`Unresolved tag: tag:${'A'.repeat(MAX_YAML_DIRECTIVES - 13)}x`]);
+    // One character more: not read. The error stands at the directive.
+    const over = text(MAX_YAML_DIRECTIVES + 1);
+    const refused = parseYamlDocument(over, QUIET);
+    expect(refused.errors.map(plain)).toEqual([`RESOURCE_EXHAUSTION@0,1: The YAML text has ${TOO_LONG}`]);
+    expect([refused.contents, refused.warnings, refused.range]).toEqual([null, [], [0, over.length, over.length]]);
+    expect(readYamlValue(over)).toEqual({ ok: false, problem: { message: `The YAML text has ${TOO_LONG}`, pos: [0, 1] } });
+    expect(parseYamlDocuments(over, QUIET).map((d) => d.errors.map(plain))).toEqual([[`RESOURCE_EXHAUSTION@0,1: The YAML text has ${TOO_LONG}`]]);
+  });
+
+  it('are counted without the comment behind each, and whatever they are directives for', () => {
+    const commented = `%YAML 1.2 #${'c'.repeat(3000)}\n---\na: 1\n`;
+    expect([parseYamlDocument(commented, QUIET).errors, readYamlValue(commented)]).toEqual([[], { ok: true, value: { a: 1 } }]);
+    for (const line of [`%YAML ${'1'.repeat(MAX_YAML_DIRECTIVES)}`, `%${'X'.repeat(MAX_YAML_DIRECTIVES)}`, `%TAG ${'!'.repeat(MAX_YAML_DIRECTIVES)}`]) {
+      expect([line.length > MAX_YAML_DIRECTIVES, parseYamlDocument(`${line}\n---\na: 1\n`, QUIET).errors.map((e) => e.message)]).toEqual([
+        true,
+        [`The YAML text has ${TOO_LONG}`],
+      ]);
+    }
+  });
+
+  it('are counted together for the document they stand before: the error is at the one that is too many', () => {
+    // Two directives of 1,024 characters, with a comment and an empty line that do not count.
+    const two = (length: number): string => `%YAML 1.2 # the version\n\n# The tags.\n${tagLine(length)}\n---\nk: !e!x 1\n`;
+    const at = two(MAX_YAML_DIRECTIVES - 9);
+    expect([parseYamlDocument(at, QUIET).errors, parseYamlDocument(at, QUIET).toJS()]).toEqual([[], parseDocument(at, LIBRARY).toJS()]);
+    const over = two(MAX_YAML_DIRECTIVES - 8);
+    expect(parseYamlDocument(over, QUIET).errors.map(plain)).toEqual([
+      `RESOURCE_EXHAUSTION@${over.indexOf('%TAG')},${over.indexOf('%TAG') + 1}: The YAML text has ${TOO_LONG}`,
+    ]);
+    // 93 handles in 1,023 characters, and one line more. The library says each handle that no tag uses.
+    const many = (n: number): string => `${tagLines(n)}---\na: 1\n`;
+    expect(tagLines(93)).toHaveLength(93 * 12);
+    expect([parseYamlDocument(many(93), QUIET).errors, Object.keys(parseYamlDocument(many(93), QUIET).directives!.tags)]).toEqual([
+      [],
+      Object.keys(parseDocument(many(93), LIBRARY).directives!.tags),
+    ]);
+    expect(readYamlValue(many(93))).toEqual({ ok: true, value: { a: 1 } });
+    expect(readYamlValue(many(94))).toEqual({ ok: false, problem: { message: `The YAML text has ${TOO_LONG}`, pos: [93 * 12, 93 * 12 + 1] } });
+    // Lines of `%a`, which are directives of no kind: 512 of them, and the next.
+    const short = (n: number): string => `${'%a\n'.repeat(n)}---\na: 1\n`;
+    expect([parseYamlDocument(short(512), QUIET).errors, parseYamlDocument(short(512), QUIET).warnings.length]).toEqual([[], MAX_YAML_ERRORS + 1]);
+    expect(parseYamlDocument(short(513), QUIET).errors.map(plain)).toEqual([`RESOURCE_EXHAUSTION@${512 * 3},${512 * 3 + 1}: The YAML text has ${TOO_LONG}`]);
+  });
+
+  it('are counted anew for the next document that has directives, and stay in force where the library keeps them', () => {
+    // Each document with 1,024 characters of its own.
+    const each = `${tagLine(MAX_YAML_DIRECTIVES)}\n---\na: !e!x 1\n...\n${tagLine(MAX_YAML_DIRECTIVES, '!f!')}\n---\nb: !f!y 2\n`;
+    const docs = parseYamlDocuments(each, QUIET);
+    const library = parseAllDocuments(each, LIBRARY) as unknown as typeof docs;
+    expect([docs.length, docs.flatMap((doc) => doc.errors)]).toEqual([2, []]);
+    expect(docs.map((doc) => [doc.toJS(), doc.warnings.map(plain)])).toEqual(library.map((doc) => [doc.toJS(), doc.warnings.map(plain)]));
+    // The directives of a later document are counted together like those of the first.
+    const later = (length: number): string => `%YAML 1.2\n---\na: 1\n...\n%YAML 1.2\n${tagLine(length)}\n---\nb: !e!x 2\n`;
+    expect(parseYamlDocuments(later(MAX_YAML_DIRECTIVES - 9), QUIET).map((doc) => doc.errors)).toEqual([[], []]);
+    const tooMany = later(MAX_YAML_DIRECTIVES - 8);
+    expect(parseYamlDocuments(tooMany, QUIET).map((doc) => doc.errors.map((e) => `${e.pos[0]}: ${e.message}`))).toEqual([
+      [`${tooMany.indexOf('%TAG')}: The YAML text has ${TOO_LONG}`],
+    ]);
+    // After a `%YAML 1.1` line a document without directives has those of the one before, in YAML 1.2 none: the
+    // tag of the second document is known in the one and an error in the other, as for the library.
+    for (const version of ['1.1', '1.2']) {
+      const text = `%YAML ${version}\n${tagLine(MAX_YAML_DIRECTIVES - 9)}\n---\na: !e!x 1\n---\nb: !e!y 2\n`;
+      const read = parseYamlDocuments(text, QUIET);
+      const own = parseAllDocuments(text, LIBRARY) as unknown as typeof read;
+      expect(read.map((doc) => doc.errors.map(plain))).toEqual(own.map((doc) => doc.errors.map(plain)));
+      expect(read.map((doc) => doc.errors.length)).toEqual([0, version === '1.1' ? 0 : 1]);
+      expect(read.map((doc) => Object.keys(doc.directives!.tags))).toEqual(own.map((doc) => Object.keys(doc.directives!.tags)));
+    }
+    // 20 documents with 919 characters of directives each, in YAML 1.1: all the directives before the second would
+    // be too many for it, were they not dropped at its first directive.
+    const twenty = Array.from({ length: 20 }, (_, d) => `%YAML 1.1\n${tagLines(70, d.toString().padStart(2, '0'))}---\na: ${d}\n...\n`).join('');
+    const all = parseYamlDocuments(twenty, QUIET);
+    const theirs = parseAllDocuments(twenty, LIBRARY) as unknown as typeof all;
+    expect([all.length, all.flatMap((doc) => doc.errors)]).toEqual([20, []]);
+    expect(all.map((doc) => Object.keys(doc.directives!.tags).length)).toEqual(theirs.map((doc) => Object.keys(doc.directives!.tags).length));
+    expect([Object.keys(all[19]!.directives!.tags).length, all.map((doc) => doc.toJS())]).toEqual([71, theirs.map((doc) => doc.toJS())]);
+  });
+
+  it('keep the errors and warnings before them, and the error names the front matter or the file that has them', () => {
+    // A warning and an error in the first document, then the directive of the second.
+    const text = `k: !a 1\n]\n...\n${tagLine(MAX_YAML_DIRECTIVES + 1)}\n---\nb: 2\n`;
+    const at = text.indexOf('%TAG');
+    const docs = parseYamlDocuments(text, QUIET, FRONT_MATTER_YAML);
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.errors.map((e) => `${e.code}@${e.pos[0]}`)).toEqual(['UNEXPECTED_TOKEN@8', `RESOURCE_EXHAUSTION@${at}`]);
+    expect(docs[0]!.errors.at(-1)?.message).toBe(`The front matter has ${TOO_LONG}`);
+    expect([docs[0]!.warnings.map((w) => w.message), docs[0]!.contents]).toEqual([['Unresolved tag: !a'], null]);
+    expect(firstYamlError(docs[0]!)).toBe(docs[0]!.errors[0]);
+    // The page says the error, with its line in the front matter. For the form it has no entries.
+    const page = `---\ntitle: A\n...\n${tagLine(MAX_YAML_DIRECTIVES + 1)}\n---\n\n# Title\n`;
+    const error = { message: `The front matter has ${TOO_LONG}`, line: 3 };
+    expect(parse(page).frontMatter).toMatchObject({ data: null, error });
+    expect(readFrontMatter(page)).toMatchObject({ data: null, error: error.message });
+    expect(parseFrontMatter(page)).toMatchObject({ data: null, rootKind: 'other', entries: [], error });
+  });
+
+  it('end the reading of a text that may have one document only where the library would read it', () => {
+    // Between the first document and the second: the second is read for the error about it, with its tags.
+    const between = `a: 1\n...\n${tagLine(MAX_YAML_DIRECTIVES + 1)}\n---\nb: !e!x 2\n`;
+    expect(parseYamlDocument(between, QUIET).errors.map((e) => e.message)).toEqual([`The YAML text has ${TOO_LONG}`]);
+    // Behind the second document nothing is read: the library's answer, which is the error about a second document.
+    const behind = `a: 1\n---\nb: 2\n...\n${tagLine(MAX_YAML_DIRECTIVES + 1)}\n---\nc: !e!x 3\n`;
+    expect(parseYamlDocument(behind, QUIET).errors.map(plain)).toEqual(libraryErrorsOf(behind));
+    expect(parseYamlDocument(behind, QUIET).errors.map((e) => e.code)).toEqual(['MULTIPLE_DOCS']);
+    expect(parseYamlDocuments(behind, QUIET).map((d) => d.errors.map((e) => e.message))).toEqual([[`The YAML text has ${TOO_LONG}`]]);
+  });
+
+  it('refuses 48 KB of tags behind a prefix of a third of the text at once', { timeout: 120_000 }, () => {
+    // Before: 21 to 29 s (64 KB: one to two minutes), every name held against every other. Measured now: 60 ms.
+    const size = 48 * 1024;
+    const prefix = Math.floor(size / 3);
+    const tags = Array.from({ length: Math.floor((size - prefix - 40) / 7) }, (_, i) => `!e!${i.toString(36).padStart(3, '0')},`);
+    const text = `%TAG !e! tag:${'A'.repeat(prefix)}\n--- {k: [${tags.join('')}]}\n`;
+    let doc = parseYamlDocument('');
+    expect(time(() => (doc = parseYamlDocument(text, QUIET)))).toBeLessThan(2500);
+    expect(doc.errors.map((e) => e.message)).toEqual([`The YAML text has ${TOO_LONG}`]);
+    // And as the front matter of a page, which the full parse hands over whole.
+    const page = `---\n${text}---\n\n# Title\n`;
+    expect(time(() => expect(parse(page).frontMatter?.error?.message).toBe(`The front matter has ${TOO_LONG}`))).toBeLessThan(2500);
+  });
+
+  it('refuses 6,000 handles before a key of 6,000 tagged values at once', { timeout: 120_000 }, () => {
+    // The handles cost as well, each one: where the library prints a key that is a sequence, it looks through all
+    // of them for every tagged value in the key. Before: 9 s for these 100 KB (half the text: a quarter of that).
+    // Measured now: 0.1 s.
+    const text = `${tagLines(6000)}--- {[${'!x a,'.repeat(6000)}]: 1}\n`;
+    let read = readYamlValue('');
+    expect(time(() => (read = readYamlValue(text)))).toBeLessThan(2500);
+    const at = 93 * 12;
+    expect(read).toEqual({ ok: false, problem: { message: `The YAML text has ${TOO_LONG}`, pos: [at, at + 1] } });
+    // And as the front matter of a page, in each of its readers.
+    const page = `---\n${text}---\n\n# Title\n`;
+    const error = { message: `The front matter has ${TOO_LONG}`, line: 94 };
+    expect(time(() => expect(parse(page).frontMatter).toMatchObject({ data: null, error }))).toBeLessThan(2500);
+    expect(time(() => expect(readFrontMatter(page)).toMatchObject({ data: null, error: error.message }))).toBeLessThan(2500);
+    expect(time(() => expect(parseFrontMatter(page)).toMatchObject({ data: null, entries: [], error }))).toBeLessThan(2500);
+  });
+
+  it('reads a megabyte of tagged values in a key behind the most handles in the time of a megabyte', { timeout: 120_000 }, () => {
+    // 93 handles, and the last of them in every tag: each is held against all of them. Measured: 2.4 s (without the
+    // handles: 1.2 s).
+    const tags = '!2k!x a,'.repeat(Math.floor((1024 * 1024 - 93 * 12 - 40) / 8));
+    const text = `${tagLines(93)}--- {[${tags}]: 1}\n`;
+    let read = readYamlValue('');
+    expect(time(() => (read = readYamlValue(text)))).toBeLessThan(15_000);
+    expect(read.ok && Object.keys(read.value as object)).toHaveLength(1);
+  });
+
+  // Another way directives multiply: every document gets its own copy of the handles in force, and after a
+  // `%YAML 1.1` line they stay in force for every document that follows. 6,000 `%TAG` lines before 6,000 documents
+  // (98 KB) took 15 s and 2.3 GB, and the 92 lines that one document may have now, before a megabyte of documents,
+  // 7 s and 1.9 GB.
+  const IN_FORCE =
+    'directives (lines that start with %) of more than 1,000,000 characters, counted for every document they apply to, and is not read to its end';
+
+  it('count for every document they are in force for: a million characters for all documents of a text', () => {
+    expect(MAX_YAML_DIRECTIVES_IN_FORCE).toBe(1_000_000);
+    expect(IN_FORCE.includes(MAX_YAML_DIRECTIVES_IN_FORCE.toLocaleString('en-US'))).toBe(true);
+    // Directives of 1,000 characters (91 of them) before `n` documents.
+    const head = `%YAML 1.1\n${tagLines(89)}%TAG !zz! pp\n`;
+    expect(head.length - 91).toBe(1000);
+    const stream = (n: number): string => `${head}${'---\n'.repeat(n)}`;
+    const inside = parseYamlDocuments(stream(1000), QUIET);
+    const library = parseAllDocuments(stream(1000), LIBRARY) as unknown as typeof inside;
+    expect(inside.map((doc) => doc.errors.map(plain))).toEqual(library.map((doc) => doc.errors.map(plain)));
+    expect([inside.length, inside.flatMap((doc) => doc.errors).length]).toEqual([1000, 0]);
+    // Each of them has the handles: the library's own and the 90.
+    expect(Object.keys(inside[999]!.directives!.tags)).toHaveLength(91);
+    // One document more: not read. The error stands at that document.
+    const text = stream(1001);
+    const at = text.length - 4;
+    const over = parseYamlDocuments(text, QUIET, FRONT_MATTER_YAML);
+    expect(over.map((doc) => doc.errors.map(plain))).toEqual([[`RESOURCE_EXHAUSTION@${at},${at + 1}: The front matter has ${IN_FORCE}`]]);
+    expect([over[0]!.contents, over[0]!.range]).toEqual([null, [0, text.length, text.length]]);
+    // Counted as the library keeps them at most: one `%YAML 1.2` line counts for every document behind it.
+    const plainStream = (n: number): string => `%YAML 1.2\n${'---\n'.repeat(n)}`;
+    expect(parseYamlDocuments(plainStream(111_111), QUIET)).toHaveLength(111_111);
+    expect(parseYamlDocuments(plainStream(111_112), QUIET).map((doc) => doc.errors.map((e) => e.message))).toEqual([[`The YAML text has ${IN_FORCE}`]]);
+  });
+
+  it('refuses 3,000 handles before 3,000 documents at once, in a stream and in the front matter of a page', { timeout: 120_000 }, () => {
+    // Before: 3.5 s and 0.6 GB for these 49 KB (twice the text: four times as much). Measured now: 0.1 s.
+    const text = `%YAML 1.1\n${tagLines(3000)}${'---\n'.repeat(3000)}`;
+    let docs = parseYamlDocuments('');
+    expect(time(() => (docs = parseYamlDocuments(text, QUIET)))).toBeLessThan(2500);
+    expect(docs.map((doc) => doc.errors.map((e) => e.message))).toEqual([[`The YAML text has ${TOO_LONG}`]]);
+    // Front matter ends at a line of `---`, so its documents are divided by `...`. The form reads it as a stream.
+    const page = `---\n%YAML 1.1\n${tagLines(3000)}--- a\n${'...\nb\n'.repeat(3000)}---\n\n# Title\n`;
+    let form = parseFrontMatter('');
+    expect(time(() => (form = parseFrontMatter(page)))).toBeLessThan(2500);
+    expect(form).toMatchObject({ data: null, rootKind: 'other', entries: [], error: { message: `The front matter has ${TOO_LONG}` } });
+    expect(parse(page).frontMatter?.error?.message).toBe(`The front matter has ${TOO_LONG}`);
+  });
+
+  it('refuses 50,000 documents behind the most directives at once', { timeout: 120_000 }, () => {
+    // Before: 1.9 s and 0.5 GB for these 196 KB (a megabyte: 7 s and 1.9 GB). Measured now: 0.3 s.
+    const head = `%YAML 1.1\n${tagLines(92)}`;
+    const text = `${head}${'---\n'.repeat(50_000)}`;
+    let docs = parseYamlDocuments('');
+    expect(time(() => (docs = parseYamlDocuments(text, QUIET)))).toBeLessThan(2500);
+    // 1,021 characters for each document: the 980th takes them over a million.
+    const at = head.length + 4 * 979;
+    expect(docs.map((doc) => doc.errors.map(plain))).toEqual([[`RESOURCE_EXHAUSTION@${at},${at + 1}: The YAML text has ${IN_FORCE}`]]);
+    // The same as the front matter of a page, for the form.
+    const page = `---\n${head}--- a\n${'...\nb\n'.repeat(50_000)}---\n\n# Title\n`;
+    let form = parseFrontMatter('');
+    expect(time(() => (form = parseFrontMatter(page)))).toBeLessThan(2500);
+    expect(form).toMatchObject({ data: null, rootKind: 'other', entries: [], error: { message: `The front matter has ${IN_FORCE}` } });
+  });
+
+  it('reads a megabyte of tags behind a prefix of the most characters in the time of a megabyte', { timeout: 120_000 }, () => {
+    // Measured: 1.7 s and 0.4 GB at the peak (a megabyte without tags: 0.8 s and 0.3 GB). 131,000 names of 1 KB.
+    const line = tagLine(MAX_YAML_DIRECTIVES);
+    const tags = Array.from({ length: Math.floor((1024 * 1024 - line.length - 40) / 8) }, (_, i) => `!e!${i.toString(36).padStart(4, '0')},`);
+    const text = `${line}\n--- {k: [${tags.join('')}]}\n`;
+    let doc = parseYamlDocument('');
+    expect(time(() => (doc = parseYamlDocument(text, QUIET)))).toBeLessThan(15_000);
+    expect([doc.errors.length, doc.warnings.length]).toEqual([0, MAX_YAML_ERRORS + 1]);
   });
 });
 

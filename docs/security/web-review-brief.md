@@ -394,11 +394,11 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   reader refuses a text with more than 64 levels of mappings and sequences inside one another (it counts them on
   the tokens, which it makes without the library's recursion, and builds no document of a deeper text) and, when
   values are made, a key of more than 4 such levels or behind more than 100 anchors. What is
-  left is the library's own time, 0.7 to 3.5 ms per KB (up to 17 ms per KB for a text with a mistake every two
-  characters, until R3-16 below). The page tree therefore hands the reader at most 8 KB of front matter (under 30 ms
+  left is the library's own time, 0.5 to 4.5 ms per KB (up to 17 ms per KB for a text with a mistake every two
+  characters, until R3-16 below, and far more for a text with `%TAG` lines written for it, until R3-17 below). The page tree therefore hands the reader at most 8 KB of front matter (under 30 ms
   for the worst such page found; about 140 ms for `k: [-,-,-,…` before R3-16, which the third separate review
   measured; lines of `key: value` are read by the tree's own scanner at any length), and `config.yml` stays bounded
-  by its megabyte (up to 3 s, once per read of the file; R3-16 below). (4) Two ways one page stopped more than itself: a literal web address of
+  by its megabyte (up to 4.5 s, once per read of the file; R3-16 and R3-17 below). (4) Two ways one page stopped more than itself: a literal web address of
   some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses
   to compile), and a page the parser throws on ended the search index's pass and the link index's pass, so search
   never found a page after it and the worker waited 30 s for the link index. The address is found by a search of
@@ -419,13 +419,58 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   before R3-14 every one of them went to the window as a diagnostic. The reader makes 100 error objects and 100
   warnings for one text now. At one error more it ends the reading: the text is one empty document with the errors
   so far and one that says so (`… has more than 100 YAML errors and is not read to its end`), and a page or a
-  config with such a text is refused for its first error as before. A megabyte takes 0.5 to 3 s and up to 0.7 GB
-  now, with mistakes or without: what the library takes for a megabyte of any text. The same file could have a
+  config with such a text is refused for its first error as before. A megabyte takes 0.5 to 4.5 s and up to 0.9 GB
+  now, with mistakes or without: what the library takes for a megabyte without a mistake (the slowest and largest
+  text found is valid YAML, `k: [:,:,:,…]`). The same file could have a
   note said for each of a hundred thousand keys that no setting has, and a warning for each of 200,000 tags; all
-  went to the window. The first 100 of each are said, and one more tells of the rest. Not changed: the megabyte
+  went to the window. The first 100 of each are said, and one more tells of the rest. What is said had no bound on
+  its length either (found by the separate review of this fix): a message quoted a value whole, and a file may name
+  one value in a hundred places with aliases, so a megabyte text as the root of 99 spaces gave 101 diagnostics of
+  583 MB, and 2.5 GB at the worker's peak when they were sent to the window. A message quotes the first 80
+  characters of a value now and names a list or a mapping by what it is; a line of the YAML reader and a pointer
+  have at most 200 characters. Not changed: the megabyte
   itself (`MAX_CONFIG_FILE_BYTES`; a real config has a few hundred bytes, and a smaller limit would cut what is
-  left in proportion), and the number of documents a YAML example in a page may have, which belongs to what one
+  left in proportion), the config's own size (it keeps the value of a key that no setting has, so a value that the
+  file names in a hundred places goes to the window a hundred times: 97 MB for a megabyte, bounded by the limit of
+  100 aliases), and the number of documents a YAML example in a page may have, which belongs to what one
   page may cost (R3-15).
+- **`%TAG` lines made a small YAML text take minutes (low, R3-17; needs write access to the repository; found by
+  the separate review of the R3-16 fix, older than it).** A `%TAG` line gives a handle a prefix, and the `yaml`
+  library made the text pay for such a line many times over, in three ways. (1) *A long prefix* (found by the
+  review). The library makes the name of every tag written with the handle from the prefix: the whole prefix and
+  what follows the handle, as a text of its own for every value. Eight characters of a file became a name as long
+  as that line, with no mistake in the file. That cost memory: a megabyte `.gitedit/config.yml` with a prefix of
+  16,000 characters and 129,000 tags took 11 s and 2.1 GB of heap and ended Node with a heap of 2 GB, which is what
+  R3-16 was reported with, reached another way. And it cost time: the library looks each name up as a property,
+  and the engine (V8 in Node 22) tells names of more than 16,383 characters apart by their length alone, so names
+  of one length are compared with each other. With a third of the text as the prefix, 48 KB took 21 to 29 s, 64 KB
+  one to two minutes and 96 KB seven minutes (a megabyte was not run). (2) *Many handles before a key that is a
+  list or a mapping* (found while fixing the first, by reading every place where the library uses the handles).
+  The library prints such a key to make a name of it, and for every tagged value in the key it looks through all
+  handles and their prefixes: 3,000 `%TAG` lines before a key of 3,000 tagged values (51 KB) took 2 s, 6,000 and
+  6,000 (104 KB) 9 s, and with prefixes of 1,000 characters 100 lines were enough for 40 s in a megabyte. (3)
+  *Many handles before many documents* (found the same way). Every document gets its own copy of the handles in
+  force, and after a `%YAML 1.1` line they stay in force for every document that follows: 3,000 `%TAG` lines
+  before 3,000 documents (49 KB) took 3.5 s and 0.6 GB, 6,000 and 6,000 (98 KB) 15 s and 2.3 GB. What each
+  reached: the config is read when a repository opens (ways 1 and 2); a page's front matter in the full parse
+  (ways 1 and 2; 64 KB of front matter took 4 s the second way) and in the front matter form (all three; 5 s and
+  1.2 GB for 64 KB the third way); a YAML example in the checks (ways 1 and 3; its values are never made). The
+  page tree hands over 8 KB at most and stayed under a tenth of a second. Two limits in the
+  one reader now: the directives (lines that start with `%`) of one document may have 1,024 characters together
+  (`MAX_YAML_DIRECTIVES`; a real document has one or two, of a few dozen characters), and counted for every
+  document they are in force for, the directives of a text may have a million (`MAX_YAML_DIRECTIVES_IN_FORCE`;
+  without it the 92 `%TAG` lines that one document may have took 7 s and 1.9 GB before a megabyte of `---` lines).
+  Past either the text is one empty document with the errors up to there and one more, at the directive or the
+  document that is one too many, so a config with such lines gives the defaults and a page with such front matter
+  is refused for it. The second count is what the library keeps at most (a directive for every document behind
+  it, up to the first document that another directive follows), so a stream of more than 111,111 documents behind
+  one `%YAML 1.2` line is refused although the library would drop that line at the second document. At the limits
+  a megabyte takes what a megabyte takes: 1.7 s and 0.4 GB for tags behind a prefix of the most characters, 2.4 s
+  for tagged values in a key behind the most handles. Not shown: other engines than V8 (Firefox, Safari). The
+  library's uses of the handles were all read for this (the name of a tag, the printing of a key, the copy for a
+  document; printing a whole document and copying one also walk them, and nothing in the product does either),
+  but that nothing else in YAML multiplies a text is not shown; the time limit of R3-15 below would cover what is
+  left.
 - **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
   cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
   `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
@@ -458,9 +503,10 @@ Open, as follow-ups (low or hardening; none blocks the beta):
   of its own that is ended when one page takes longer than a time limit, with that page left out and named; a limit
   on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
   we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
-  with the text, up to 3 s and 0.7 GB for a megabyte (with mistakes or without, since R3-16), which is what a
+  with the text, up to 4.5 s and 0.9 GB for a megabyte (with mistakes or without since R3-16, and with `%TAG`
+  lines or without since R3-17), which is what a
   megabyte of `.gitedit/config.yml` costs the workspace worker each time the file is read, and a page's front
-  matter costs the full parse as much (`parse()` hands it to the YAML reader whole: 0.2 s for 64 KB, 2 to 5 s for
+  matter costs the full parse as much (`parse()` hands it to the YAML reader whole: 0.3 s for 64 KB, 3 to 6 s for
   a megabyte with the parser's own part; only the page tree bounds what it hands over, to 8 KB). The same time
   limit would cover both.
 
