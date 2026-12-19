@@ -525,6 +525,35 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(what(resolveConfigText(fits)).map(([, severity]) => severity)).not.toContain('error');
   });
 
+  it('refuses a file whose %TAG line stands before thousands of tags in keys, at once (review of R3-17)', { timeout: 60_000 }, () => {
+    // Where the YAML library prints a key that is a sequence, it writes the handle out for every tag in the key, and
+    // the engine tells names of more than 16,383 characters apart by their length alone: behind a handle of 1,010
+    // characters these 3,000 keys of 17 tags, each printed with 17,294 characters, took 8 s (256 KB: one minute, a
+    // megabyte: 20 minutes), and a megabyte of `[!,!,…]` as one key 7 s and 2.8 GB, with a key of 508 MB for the
+    // window. Measured now: 0.3 s.
+    const handle = `%TAG ${'H'.repeat(1010)} !\n`;
+    const printed = Array.from({ length: 3000 }, (_, i) => `[${'!,'.repeat(16)}!${i.toString(36).padStart(3, '0')}]: 1,`).join('');
+    const text = `# Settings\n${handle}--- {version: 1, ${printed}}\n`;
+    const refused = [
+      '',
+      'error',
+      'YAML error: The file has directives (lines that start with %) of more than 1,000,000 characters, counted for every document and every tag they apply to, and is not read to its end. The defaults are used.',
+      3,
+    ];
+    let config = resolveConfigText(null);
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    expect(what(config)).toEqual([refused]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+    // The 1,017 characters of that line may stand before 982 tags: the key that no setting has is a note then, and
+    // the text it is kept under has the handle 982 times. One tag more is not read.
+    const one = (tags: number): string => `# Settings\n${handle}--- {version: 1, [${'!,'.repeat(tags)}]: 1}\n`;
+    const fits = resolveConfigText(one(982));
+    expect(fits.diagnostics.map((d) => [d.pointer.length, d.severity, d.message])).toEqual([[MAX_CONFIG_SAID + 1, 'info', 'Unknown key (kept).']]);
+    const kept = Object.keys(fits.repo).filter((key) => key.length > 1000);
+    expect(kept.map((key) => key.split('H'.repeat(1010)).length - 1)).toEqual([982]);
+    expect(what(resolveConfigText(one(983)))).toEqual([refused]);
+  });
+
   it('changes a config of 20,000 keys without holding every key against every other', () => {
     // Before: 3.3 s in the parser for each of the two.
     const text = `version: 1\n${keys(20_000)}\npages:\n  order: alphabetical\n`;
@@ -577,6 +606,15 @@ describe('how long what is said about .gitedit/config.yml can be (R3-16)', () =>
       ['/spaces/2/root', 'warning', 'The docs root 5 is not a folder inside the repository; the space is ignored.', 5],
       ['/spaces/3/root', 'warning', 'The docs root "../up" is not a folder inside the repository; the space is ignored.', 6],
     ]);
+    // A text of exactly 80 characters is written out whole; one of 81 has its first 80 and the sign that it goes on.
+    for (const [length, quoted] of [
+      [MAX_CONFIG_QUOTED, 'v'.repeat(MAX_CONFIG_QUOTED)],
+      [MAX_CONFIG_QUOTED + 1, `${'v'.repeat(MAX_CONFIG_QUOTED)}…`],
+    ] as const) {
+      expect(what(resolveConfigText(`version: ${'v'.repeat(length)}\n`))).toEqual([
+        ['/version', 'warning', `Unsupported config version "${quoted}"; reading it as version 1.`, 1],
+      ]);
+    }
     expect(what(resolveConfigText('version: 2\n'))).toEqual([['/version', 'warning', 'Unsupported config version 2; reading it as version 1.', 1]]);
     expect(what(resolveConfigText('version: "1"\n'))).toEqual([['/version', 'warning', 'Unsupported config version "1"; reading it as version 1.', 1]]);
   });

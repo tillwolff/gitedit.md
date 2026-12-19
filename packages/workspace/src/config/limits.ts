@@ -7,11 +7,13 @@
 /**
  * The largest `.gitedit/config.yml` that is used: a megabyte, as for the two checks files. A larger one is neither
  * read past this size nor parsed: the defaults apply, with a diagnostic of severity `error`. (A real config has a few
- * hundred bytes. A megabyte takes the YAML parser between half a second and four and a half seconds and up to 0.9 GB
- * of memory, depending on what it is made of; both grow with the size and not faster. A file of mistakes costs no
- * more than one without: the reader ends at the mistake after the hundredth, R3-16. And a `%TAG` line cannot make
- * every tag of the file as long as itself, nor thousands of them be looked at for every tagged value in a key: the
- * reader ends where the directives of the document have more than 1,024 characters together, R3-17.)
+ * hundred bytes. For the texts measured, a megabyte takes the YAML parser between half a second and 11 seconds and
+ * up to 1.1 GB of memory, depending on what it is made of; both grow with the size and not faster. A file of
+ * mistakes costs no more than one without: the reader ends at the mistake after the hundredth, R3-16. And a `%TAG`
+ * line cannot make every tag of the file as long as itself, nor thousands of them be looked at for every tagged
+ * value in a key, nor a long handle be written out for every tag of a key: the reader ends where the directives of
+ * the document have more than 1,024 characters together, or a million when counted once for the document and once
+ * for every tag in it, R3-17.)
  */
 export const MAX_CONFIG_FILE_BYTES = 1024 * 1024;
 

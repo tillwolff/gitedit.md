@@ -95,7 +95,9 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   - The tags `!!omap`, `!!set` and `!!pairs` are resolved in every schema (`!!omap` by holding every key against
     all before it: 2.6 s for 256 KB), and a `%YAML 1.1` line selects the schema in which `<<` copies a mapping.
     **Every text is read as plain YAML 1.2** (`REPOSITORY_YAML`: the `core` schema also after such a line, known
-    tags off): a tag of YAML 1.1 is a warning and its value the sequence, mapping or text as written.
+    tags off, and the version said, whatever a caller names: with the library's `next` no `%TAG` handle is ever
+    dropped, which the count of the directives below does not expect): a tag of YAML 1.1 is a warning and its
+    value the sequence, mapping or text as written.
   - An error object for every key written twice cost more than the check: the first 100 get one
     (`MAX_DUPLICATE_KEY_ERRORS`); `firstYamlError` still looks at every such key.
   - A key that is itself a mapping or a sequence (`? [a, b]`, `{a: 1}: x`) becomes the name of a property, for which
@@ -133,6 +135,10 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     as well, each one, in two more ways. Where the library prints a key that is a mapping or a sequence (above), it
     looks through all handles and their prefixes for every tagged value in the key: 6,000 `%TAG` lines before a key
     of 6,000 tagged values (104 KB) took 9 s, and 100 lines with prefixes of 1,000 characters 40 s in a megabyte.
+    It also writes the handle out for each of those tags, and asks for no form of a handle: behind one handle of
+    1,010 characters a megabyte of `[!,!,…]` as a key became a name of 533 million characters (6 to 14 s and 2.6 to
+    5.5 GB), and keys printed to one length of more than 16,383 characters were held against
+    each other (a settings file of 256 KB: one minute, of a megabyte: 20 minutes).
     And every document of a stream gets its own copy of the handles in force, which after a `%YAML 1.1` line stay
     in force for every document that follows: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and
     2.3 GB.
@@ -142,19 +148,28 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     document is empty and has the errors up to there and one more at that directive (`RESOURCE_EXHAUSTION`, `… has
     directives (lines that start with %) of more than 1,024 characters for one document and is not read past
     them`). A directive behind the second document of a text that may have one is not read at all, as the library
-    does not read it. **Counted for every document they are in force for, the directives of a text may have a
-    million characters** (`MAX_YAML_DIRECTIVES_IN_FORCE`; the error is at the document that takes them over it):
-    without that, the 92 `%TAG` lines that one document may have took 7 s and 1.9 GB before a megabyte of `---`
-    lines. Counted is what the library keeps at most, a directive for every document behind it up to the first
-    that another directive follows, so one `%YAML 1.2` line can stand before 111,111 documents. At the limits a
-    megabyte takes what a megabyte takes: 1.7 s and 0.4 GB for tags behind a prefix of the most characters, 2.4 s
-    for tagged values in a key behind the most handles.
-  What is left is the library's own time and memory, which grow with the text: 0.5 to 4.5 ms per KB, with mistakes
-  or without (a megabyte: 0.5 to 4.5 s and up to 0.9 GB; the slowest and largest text found has no mistake,
-  `k: [:,:,:,…]`). The readers that are not asked for bound what they hand
-  over: the page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front
-  matter whole (a megabyte: 3 to 6 s with the Markdown parser's own part), like the rest of the page to the
-  Markdown parser: what one page may cost a full parse is R3-15.
+    does not read it. **Counted once for every document they are in force for and once for every tag in it, the
+    directives of a text may have a million characters** (`MAX_YAML_DIRECTIVES_IN_FORCE`; the error is at the
+    document that takes them over it, `… has directives (lines that start with %) of more than 1,000,000
+    characters, counted for every document and every tag they apply to, and is not read to its end`). That is what
+    the library pays for them: a copy for every document (directives of 1,021 characters took 7 s and 1.9 GB
+    before a megabyte of `---` lines), and for every tag a name with the prefix and, in a key, the walk of all
+    handles and the handle written out. Counted is what the library keeps at most, a directive for every document
+    behind it up to the first that another directive follows, and every tag, also outside a key. So one
+    `%YAML 1.2` line can stand before 111,111 documents or before a document with 111,110 tags, a `%TAG` line of
+    30 characters before 33,000 tags, and the 1,024 characters that one document may have before 975. A text
+    without a directive is not counted. The tags are counted on the tokens (`tagsOf`), before a document is made
+    of them: a megabyte of tags behind a long handle is refused in the time of its tokens (3 s, 0.6 GB). Inside
+    both limits the directives add up to 0.1 s to a text of any length (128 `%TAG` lines before 975 tags in a key
+    inside three more keys: 0.1 s for 8 KB, against 50 ms without the lines; a megabyte takes what it takes
+    without them).
+  What is left is the library's own time and memory, which grow with the text and not faster. For the texts
+  measured: 0.5 to 11 ms per KB, with mistakes or without (a megabyte: 0.5 to 11 s and up to 1.1 GB). The slowest
+  and largest text found has no mistake and no directive, a key of tagged values inside three more keys
+  (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
+  key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for bound what they hand over: the
+  page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front matter
+  whole, like the rest of the page to the Markdown parser: what one page may cost a full parse is R3-15.
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end

@@ -67,18 +67,23 @@ import {
  *   by their length alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven (R3-17).
  *   The handles cost as well, each one: where the library prints a key that is a mapping or a sequence, it looks
  *   through all handles for every tagged value in the key (6,000 `%TAG` lines before a key of 6,000 tagged values,
- *   104 KB: 9 s; with prefixes of 1,000 characters, 100 lines were enough for 40 s in a megabyte). And every
- *   document of a stream gets its own copy of the handles in force, which stay in force for all documents that
- *   follow after a `%YAML 1.1` line: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and 2.3 GB. The
- *   directives (lines that start with `%`) in force for one document may have {@link MAX_YAML_DIRECTIVES}
- *   characters together, and {@link MAX_YAML_DIRECTIVES_IN_FORCE} counted for every document of a text: past
- *   either the reading ends.
+ *   104 KB: 9 s) and writes the handle out for each: behind one handle of 1,010 characters, a megabyte of `[!,!,…]`
+ *   as a key became a name of 533 million characters (6 to 14 s and 2.6 to 5.5 GB), and keys printed to one length
+ *   of more than 16,383 characters were held against each other (256 KB: one minute, a megabyte: 20 minutes). And
+ *   every document of a stream gets its own copy of the handles in force, which stay in force for all documents
+ *   that follow after a `%YAML 1.1` line: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and 2.3 GB.
+ *   So the directives (lines that start with `%`) are counted for what they apply to. Those in force for one
+ *   document may have {@link MAX_YAML_DIRECTIVES} characters together, and counted once for every document and
+ *   once for every tag they are in force for, the directives of a text may have {@link MAX_YAML_DIRECTIVES_IN_FORCE}
+ *   characters: past either the reading ends.
  *
- * What is left is the library's own time and memory, which grow with the text: 0.5 to 4.5 ms per KB, with mistakes
- * or without, which is 0.5 to 4.5 s and up to 0.9 GB for a megabyte (the slowest and largest text found has no
- * mistake: `k: [:,:,:,…]`). The readers that are not asked for therefore
- * bound the text they hand over (the page tree 8 KB of front matter, the config file a megabyte); the full parse of
- * a page hands over its front matter whole, and what one page may cost it is R3-15.
+ * What is left is the library's own time and memory, which grow with the text and not faster. For the texts
+ * measured that is 0.5 to 11 ms per KB, with mistakes or without: 0.5 to 11 s and up to 1.1 GB for a megabyte. The
+ * slowest and largest text found has no mistake and no directive: a key of tagged values inside three more keys
+ * (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
+ * key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for therefore bound the text they
+ * hand over (the page tree 8 KB of front matter, the config file a megabyte); the full parse of a page hands over
+ * its front matter whole, and what one page may cost it is R3-15.
  *
  * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
@@ -98,27 +103,35 @@ export const MAX_YAML_ERRORS = 100;
 /**
  * The most characters that the directives in force for one document may have together. A directive is a line that
  * starts with `%` (`%YAML 1.2`, `%TAG !e! tag:example.com,2000:`), counted without the comment behind it; a real
- * document has one or two, of a few dozen characters. Each of those characters is paid for many times: the prefix
- * of a `%TAG` line becomes the start of the name of every tag that uses its handle, and where the library prints a
- * key that is a mapping or a sequence, it holds every tagged value in it against every handle and its prefix. In
- * force for a document are the directives before it, and after a `%YAML 1.1` line those of the document before
- * when it has none of its own. A text with more is not read past the directive that is one too many and has no
- * values: its one document is empty and has the errors up to there and one more (`RESOURCE_EXHAUSTION`) at that
- * directive.
+ * document has one or two, of a few dozen characters. In force for a document are the directives before it, and
+ * after a `%YAML 1.1` line those of the document before when it has none of its own. A text with more is not read
+ * past the directive that is one too many and has no values: its one document is empty and has the errors up to
+ * there and one more (`RESOURCE_EXHAUSTION`) at that directive.
  */
 export const MAX_YAML_DIRECTIVES = 1024;
 
 /**
- * The most characters of directives in force that the documents of one text may have together: each directive
- * counts for every document it is in force for. The library gives every document a copy of the `%TAG` handles in
- * force, and after a `%YAML 1.1` line they stay in force for every document up to the next directive, so a stream
- * of documents behind some directives costs the one times the other (the 92 `%TAG` lines that one document may
- * have, before a megabyte of `---` lines: 7 s and 1.9 GB). Counted is what the library keeps at most: a directive is
- * in force for the documents behind it up to the first document that another directive follows, also where the
- * library drops it at the next document (YAML 1.2). A stream whose documents each have a directive of their own
- * does not come to the limit (a megabyte of `%YAML 1.2` and `---` lines counts 674,000), and one `%YAML 1.2` line
- * before 100,000 documents does not either. A text over it is not read past that document and has no values: its
- * one document is empty and has the errors up to there and one more (`RESOURCE_EXHAUSTION`) at the document.
+ * What the directives of one text may cost: the characters of the directives in force for a document, counted once
+ * for that document and once for every tag in it (`!!str`, `!e!x`, `!`), added up over the documents of the text.
+ * Each of those characters is paid for that often by the library:
+ *
+ * - Every document gets a copy of the `%TAG` handles in force, and after a `%YAML 1.1` line they stay in force for
+ *   every document up to the next directive (92 `%TAG` lines, 1,021 characters with the `%YAML 1.1` line, before
+ *   a megabyte of `---` lines: 7 s and 1.9 GB).
+ * - The name of a tag is the prefix of its handle and what follows the handle, a text of its own for every tag.
+ * - Where a key that is a mapping or a sequence is printed, every tag in it is held against every handle and its
+ *   prefix, and the handle is written out for it: once for every key it stands in.
+ *
+ * Counted is what the library keeps at most: a directive is in force for the documents behind it up to the first
+ * document that another directive follows, also where the library drops it at the next document (YAML 1.2), and
+ * every tag counts, also outside a key. Nothing a person writes comes near it: behind `%YAML 1.2` alone a document
+ * may have 111,110 tags, behind a `%TAG` line of 30 characters 33,000, and one `%YAML 1.2` line may stand before
+ * 111,111 documents without a tag; behind the {@link MAX_YAML_DIRECTIVES} characters that one document may have,
+ * it is 975 tags. A text without a directive is not counted at all. Inside the limit the directives add up to
+ * 0.1 s to a text of any length (128 `%TAG` lines of 8 characters before 975 tags in a key inside three more keys,
+ * where every tag is held against every handle four times). A text over the limit is not read past the document
+ * that takes it there and has no values: its one document is empty and has the errors up to there and one more
+ * (`RESOURCE_EXHAUSTION`) at that document.
  */
 export const MAX_YAML_DIRECTIVES_IN_FORCE = 1_000_000;
 
@@ -146,9 +159,10 @@ export const MAX_YAML_KEY_LEVELS = 4;
 /**
  * How the library reads every YAML text of a repository, whatever else the caller asks for: without its own check
  * for a key written twice, and as plain YAML 1.2 (the `core` schema, also after a `%YAML 1.1` line, and without the
- * tags of YAML 1.1 it otherwise knows in every schema).
+ * tags of YAML 1.1 it otherwise knows in every schema). The version is said as well: with the library's `next` a
+ * handle of a `%TAG` line is never dropped, which the count of the directives in force does not expect.
  */
-export const REPOSITORY_YAML = { uniqueKeys: false, resolveKnownTags: false, schema: 'core' } as const;
+export const REPOSITORY_YAML = { uniqueKeys: false, resolveKnownTags: false, schema: 'core', version: '1.2' } as const;
 
 /** The options of the `yaml` library's `parseDocument`. `uniqueKeys` is always off: the check is made here. */
 export type YamlParseOptions = ParseOptions & DocumentOptions & SchemaOptions;
@@ -358,6 +372,31 @@ function tooDeepAt(todo: CST.Token[], levels: number[]): number {
 }
 
 /**
+ * The tags of a document, as its tokens have them: before the document's value, and before the key and the value of
+ * every item of a mapping or sequence. Never less than the tags the composer gives a value (of two tags in one
+ * place it takes one and raises an error). One walk over the tokens, not recursive.
+ */
+function tagsOf(doc: CST.Document): number {
+  let tags = 0;
+  const count = (tokens: readonly CST.SourceToken[] | undefined): void => {
+    if (tokens) for (const token of tokens) if (token.type === 'tag') tags++;
+  };
+  count(doc.start);
+  const todo: CST.Token[] = doc.value ? [doc.value] : [];
+  while (todo.length > 0) {
+    const token = todo.pop()!;
+    if (!isCollectionToken(token)) continue;
+    for (const item of token.items) {
+      count(item.start);
+      count(item.sep);
+      if (item.key) todo.push(item.key);
+      if (item.value) todo.push(item.value);
+    }
+  }
+  return tags;
+}
+
+/**
  * The tokens of a YAML text as the library's `new Parser(onNewLine).parse(text)` makes them, or the place (an
  * offset) where the text first nests deeper than {@link MAX_YAML_DEPTH}.
  *
@@ -435,8 +474,8 @@ function unreadDocument(text: string, options: YamlParseOptions, errors: readonl
  * The documents of a text: the one document `parseDocument` gives (`one`), or every document of the stream as
  * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error, and
  * so is a text with more than {@link MAX_YAML_ERRORS} errors, with more than {@link MAX_YAML_DIRECTIVES} characters
- * of directives for one document or with more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} over its documents, with the
- * errors up to there and one more that says so.
+ * of directives for one document or with more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} over its documents and their
+ * tags, with the errors up to there and one more that says so.
  */
 function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOptions, one: boolean): Document.Parsed[] {
   // Errors are never rewritten with line and column: the library's function for that is not one this package can call.
@@ -465,7 +504,7 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
   };
   /** Counts an error at `at`, or ends the reading there. */
   const count = (at: number): void => {
-    if (stop !== undefined || errors >= MAX_YAML_ERRORS) end(at, `has more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`);
+    if (errors >= MAX_YAML_ERRORS) end(at, `has more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`);
     errors++;
   };
   const handler = handlerOf(composer);
@@ -492,19 +531,20 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
     let inForce = 0;
     /** No directive has followed the last document yet. */
     let behindDocument = false;
-    /** The characters of the directives in force, counted for every document so far. */
+    /** The characters of the directives in force, counted for every document so far and for every tag in it. */
     let counts = 0;
     for (const token of all) {
       switch (token.type) {
         case 'document':
           // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
           if (++documents === 2 && one) unsaid = true;
-          // Before the composer has it: it gives the document a copy of every handle in force.
-          counts += inForce;
+          // Before the composer has it: it gives the document a copy of every handle in force, makes the name of
+          // every tag from a prefix, and holds every tag in a key that is printed against every handle.
+          if (inForce > 0) counts += inForce * (1 + tagsOf(token));
           if (counts > MAX_YAML_DIRECTIVES_IN_FORCE) {
             end(
               token.offset,
-              `has directives (lines that start with %) of more than ${MAX_YAML_DIRECTIVES_IN_FORCE.toLocaleString('en-US')} characters, counted for every document they apply to, and is not read to its end`,
+              `has directives (lines that start with %) of more than ${MAX_YAML_DIRECTIVES_IN_FORCE.toLocaleString('en-US')} characters, counted for every document and every tag they apply to, and is not read to its end`,
             );
           }
           behindDocument = true;
@@ -514,8 +554,6 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
           if (behindDocument) inForce = 0;
           behindDocument = false;
           inForce += token.source.length;
-          // Before the composer has it: the prefix of a `%TAG` line is repeated for every tag that uses its handle,
-          // and every handle is looked at for every tagged value in a key that is printed.
           if (inForce > MAX_YAML_DIRECTIVES) {
             end(
               token.offset,
@@ -594,7 +632,10 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
  * And at the directive that takes the directives of one document over {@link MAX_YAML_DIRECTIVES} characters the
  * reading ends in the same way: an empty document with the errors up to there and one more at that directive (`…
  * has directives (lines that start with %) of more than 1,024 characters for one document and is not read past
- * them`). A directive behind a second document is not read at all.
+ * them`). A directive behind a second document is not read at all. And at the document that takes the count of the
+ * directives in force over {@link MAX_YAML_DIRECTIVES_IN_FORCE}, which for a text that may have one document is a
+ * document with too many tags behind its directives (`… has directives (lines that start with %) of more than
+ * 1,000,000 characters, counted for every document and every tag they apply to, and is not read to its end`).
  */
 export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
   // Always one: "always a document" gives an empty one for an empty text.
@@ -608,9 +649,9 @@ export function parseYamlDocument(text: string, options: YamlParseOptions = {}, 
  * of them and the one that says so, and the warning about more warnings stands in the document that has them. A
  * stream in which the directives of one document have more than {@link MAX_YAML_DIRECTIVES} characters is one empty
  * document as well, with that error at the directive that is one too many. So is one whose directives in force count
- * more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} characters over its documents (`… has directives (lines that start
- * with %) of more than 1,000,000 characters, counted for every document they apply to, and is not read to its end`,
- * at the document that takes them over it).
+ * more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} characters over its documents and their tags (`… has directives
+ * (lines that start with %) of more than 1,000,000 characters, counted for every document and every tag they apply
+ * to, and is not read to its end`, at the document that takes them over it).
  */
 export function parseYamlDocuments(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed[] {
   return documentsOf(text, options, check, false);
@@ -689,7 +730,9 @@ const exhausting = (at: number, message: string): YAMLError => new YAMLParseErro
  * - A key that is a mapping or a sequence with more than {@link MAX_YAML_KEY_LEVELS} levels, or with more than
  *   {@link MAX_YAML_ALIASES} anchors before it: the library prints such a key, with all that is in it and a list of
  *   those anchors, to name the property. With the two limits every value is printed a few times at most (once for
- *   each such key it stands in), and the list is short.
+ *   each such key it stands in), and the list is short. A key that is an alias of a mapping or a sequence (`? *a`)
+ *   is under neither: the library prints the alias for it, two characters and its name, with a list of all anchors
+ *   before it, and the {@link MAX_YAML_ALIASES} aliases of a document bound how often.
  */
 function valueProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCheckOptions): YAMLError | undefined {
   const latest = new Map<string, AnchorUse>();

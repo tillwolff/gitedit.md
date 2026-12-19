@@ -60,8 +60,11 @@ could not be checked or rewritten.
   anchored value (128 KB with 50 nested anchors: 10.8 s, now 0.3 s); a problem with the aliases is an `error` with
   its line. So is a file with more than 64 levels of mappings and sequences inside one another (a megabyte of `[`
   used up the stack in the library), and a key that is itself a mapping or sequence of more than 4 levels or that
-  stands behind more than 100 anchors (half a megabyte of `&a [b]: 1` lines took 11 s). A megabyte takes between 0.5 s and 4.5 s and up to 0.9 GB of memory, with mistakes or without (R3-16): the library
-  made an error object for each mistake, 13 s and more than 2 GB for a megabyte of them, which ends a worker. The
+  stands behind more than 100 anchors (half a megabyte of `&a [b]: 1` lines took 11 s). For the texts measured, a
+  megabyte takes between 0.5 s and 11 s and up to 1.1 GB of memory (the slowest found is a key of tagged values
+  inside three more keys, which the library prints once for each of them), with mistakes or without (R3-16): the
+  library made an error object for each mistake, 13 s and more than 2 GB for a megabyte of them, which ends a
+  worker. The
   reader ends at the mistake after the hundredth, with one error that says so, and makes a hundred warnings and
   one that says there are more; all of them become diagnostics (`MAX_CONFIG_YAML_ERRORS`; when keys written twice
   stand beside other errors, the first 100 and one line that counts the rest). Of the notes about keys that no
@@ -73,10 +76,13 @@ could not be checked or rewritten.
   go to the window with the config. (The config still keeps the value of a key that no setting has, so a value
   that the file names in a hundred places goes to the window a hundred times: 97 MB for a megabyte, which the
   limit of 100 aliases bounds.) And the reader ends where the `%TAG` and `%YAML` lines before the document have
-  more than 1,024 characters together (R3-17): the prefix of a `%TAG` line became the name of every tag written
-  with its handle, so that 64 KB with a third of it as the prefix took one to two minutes and a megabyte with a
-  prefix of 16,000 characters 11 s and more than 2 GB, and every such line was looked at for every tagged value in
-  a key that is a list or a mapping (6,000 lines and as many values, 104 KB: 9 s), without a mistake in the file.
+  more than 1,024 characters together, or a million when counted once for the document and once for every tag in
+  it (R3-17): the prefix of a `%TAG` line became the name of every tag written with its handle, so that 64 KB with
+  a third of it as the prefix took one to two minutes and a megabyte with a prefix of 16,000 characters 11 s and
+  more than 2 GB, and every such line was looked at for every tagged value in a key that is a list or a mapping
+  (6,000 lines and as many values, 104 KB: 9 s) and its handle written out for each (behind a handle of 1,010
+  characters, a megabyte of tags in one key: 7 s, 2.8 GB and a key of 508 MB for the window; 256 KB of keys of 17
+  tags: one minute, a megabyte of them: 20 minutes), without a mistake in the file.
   The reader itself is `@gitedit/markdown`'s (`src/yaml.ts` there), which reads a
   page's front matter in the same way (R3-14).
 - **Folder pages.** The tree build looks a file's name up in the order of `pages.folderPageFiles` once per file,
@@ -129,13 +135,15 @@ there is bounded:
   text as plain YAML 1.2. It also refuses front matter with more than 64 levels of mappings and sequences inside
   one another (thousands of levels, which fit into 2 KB, used up the stack and could end the process) and a key
   that is itself a mapping or sequence of more than 4 levels (keys inside keys 300 deep, 600 characters: 2 s for
-  one page). The library's own time is left: 0.5 to 4.5 ms per KB, with mistakes or without (the reader ends at
-  the hundred and first, R3-16; front matter with a mistake every two characters took 17 ms per KB before), and
-  without `%TAG` lines that make every tag as long as themselves (the reader ends where the directives of one
-  document have more than 1,024 characters, R3-17). So the
-  tree hands the reader at most 8 KB (`MAX_FULL_PARSED_FRONT_MATTER`; under 30 ms for the worst such page found,
-  `k: [:,:,:,…`): lines of `key: value` are read by the tree's
-  scanner at any length, and **longer front matter that is more than such lines gives the tree the values of the
+  one page). The library's own time is left: 0.5 to 11 ms per KB for the texts measured, with mistakes or without
+  (the reader ends at the hundred and first, R3-16; front matter with a mistake every two characters took 17 ms
+  per KB before), and without `%TAG` lines that multiply what every tag costs (the reader ends where the
+  directives of one document have more than 1,024 characters, or a million when counted for every document and
+  every tag they apply to, R3-17). So the tree hands the reader at most 8 KB (`MAX_FULL_PARSED_FRONT_MATTER`;
+  about 50 ms for the worst such page found without a directive, a key of tagged values inside three more keys,
+  and 0.1 s with 128 `%TAG` lines before the 975 tags they may stand before): lines of `key: value` are read by
+  the tree's scanner at any length, and **longer front matter that is more than such lines gives the tree the
+  values of the
   lines before the first other line**. A refused front matter gives the tree no values, as an invalid one always
   did, so the page is listed by its heading or file name.
 - **The link index** (`indexLinks` in `src/core/workspaceImpl.ts`) reads whole pages. A page the Markdown parser
