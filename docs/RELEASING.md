@@ -202,12 +202,15 @@ Each channel has its own origin, so the beta keeps its own browser storage, and 
 carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) deploys all three; the Beta release and
 Release workflows run it in their job "Deploy the web app and the relay", after the publish job, from the same commit.
 
-- **Off until the owner turns it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
-  (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the deep internal
-  security review and then the outside review of the release candidate (D-60, F58; the brief for the reviewers is
-  [docs/security/web-review-brief.md](security/web-review-brief.md)). Until then `pnpm ship` still creates the six services when it applies `.railway/railway.ts`, but
-  they stay empty: no deployment and no domain.
-- **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
+- **On while the owner has it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
+  (Settings › Secrets and variables › Actions › Variables). The public web app and relay opened with 0.17.0 after the
+  deep internal security review (three rounds, [docs/security/web-review-brief.md](security/web-review-brief.md));
+  the owner decided on 2026-12-19 not to commission an outside review. While it is off, `pnpm ship` still creates the
+  six services when it applies `.railway/railway.ts`, but they stay empty: no deployment and no domain.
+- **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. For the
+  website to link the web app from its first release, the web service's domain was made first (`railway domain
+  --service web`) and `WEB_APP_URL` and `WEB_DEMO_URL` set to it; every deploy saves the references between the services
+  again, so they name domains made that way too. The relay
   accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
   Railway, to the relay's `origins` in `RELAYS` and to the sandbox's `origins` in `SANDBOXES` in `.railway/railway.ts`
