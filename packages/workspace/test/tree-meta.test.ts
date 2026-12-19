@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { decodeHead, extractPageMeta, findH1, type MetaProfile } from '../src/index';
 import { MAX_FULL_PARSED_FRONT_MATTER, MAX_PARSED_HEADINGS, MAX_TITLE_SOURCE } from '../src/tree/meta';
@@ -137,6 +138,7 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     // An address with ( ) inside, with a title, and one in < >.
     expect(findH1(`# [Wiki](${address}_(disambiguation) "A (long) title") ${a(10)}\n`)).toBe(`Wiki ${a(10)}`);
     expect(findH1(`# [Docs](<${address} with spaces>) ${a(10)}\n`)).toBe(`Docs ${a(10)}`);
+    expect(findH1(`# [Wiki](${address} (a (title)) ${a(10)}\n`)).toBe(`Wiki ${a(10)}`);
     // What is shown as it is written is kept: a code span, an address in < >, a character after a backslash.
     expect(findH1(`# Use \`<b>\` and \`\`[a](b)\`\` ${a(260)}\n`)).toBe(`Use <b> and [a](b) ${a(231)}…`);
     expect(findH1(`# Use \`[a](${address})\` ${a(10)}\n`)).toBe(`${`Use \`[a](${address}`.slice(0, 256)}…`);
@@ -145,9 +147,11 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     // A comment, and a tag with > inside a quoted value.
     expect(findH1(`# A <!-- ${a(300)} > --> B <img alt="1 > 0" src="${address}"> C\n`)).toBe('A B C');
     // The cut and … come after 256 characters that are kept, however long the addresses and tags between them are:
-    // a link counts as its text and `[](#)`, so 32 of these 80 links are shown.
-    const words = Array.from({ length: 80 }, (_, i) => `[w${i % 10}](${address})<br>`).join(' ');
-    expect(findH1(`# ${words}\n`)).toBe(`${Array.from({ length: 32 }, (_, i) => `w${i % 10}`).join(' ')}…`);
+    // a link counts as its text and `[](#)`, a tag as `<b>`, so 24 of these 80 links are shown.
+    const words = Array.from({ length: 80 }, (_, i) => `[w${i % 10}](${address})<br class="${a(40)}">`).join(' ');
+    expect(findH1(`# ${words}\n`)).toBe(`${Array.from({ length: 24 }, (_, i) => `w${i % 10}`).join(' ')}…`);
+    // Tags without anything between them count as one.
+    expect(findH1(`# ${'<a><!-- b --></a>'.repeat(100)}Text\n`)).toBe('Text');
     // The end of a link at the cut is added: no bracket is left open for it.
     expect(findH1(`# [${a(255)}](${address})\n`)).toBe(a(255));
     expect(findH1(`# ${a(248)} [![${a(4)}](${address})](${address})\n`)).toBe(a(248));
@@ -155,6 +159,138 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
     // What has no end is text: an address without its ), a tag without its >, backticks without their pair.
     expect(findH1(`# ${a(250)} [b](c <d \`e\n`)).toBe(`${a(250)} [b](c…`);
     expect(findH1(`# ${a(100)} [b](c <d \`e ${a(160)}\n`)).toBe(`${a(100)} [b](c <d \`e ${a(143)}…`);
+  });
+
+  it('reads the start of a long heading as the parser reads the same start of a short one (R3-14)', () => {
+    // Second review of pull request 160: what only looks like a link, a tag or a code span was taken for one in a
+    // heading of more than 256 characters. Each start here is read by the parser itself in the short heading.
+    const tail = 'a'.repeat(300);
+    for (const [start, title] of [
+      // An address has no blank: these are text. A title stands behind the address, in quotes or in ( ).
+      ['[1](see below) and', '[1](see below) and'],
+      ['[a](b c) and', '[a](b c) and'],
+      ['[a](b\\ c) and', '[a](b\\ c) and'],
+      ['[a](b "x)y") and', 'a and'],
+      ["[a](b 'x)y' ) and", 'a and'],
+      ['[a](b (x y)) and', 'a and'],
+      ['[a](b (x (y)) and', 'a and'],
+      ['[a]( b ) and', 'a and'],
+      ['[a](b "x) and', '[a](b "x) and'],
+      // In < > an address may have blanks and a ).
+      ['[a](<b)c d>) and', 'a and'],
+      ['[docs](<a)b>) and ![logo](u "a) b") and', 'docs and and'],
+      ['[a](<b) and', '[a](<b) and'],
+      // No link inside a link, but an image; an image shows nothing.
+      ['[a [b](c) d](e) and', '[a b d](e) and'],
+      ['[a ![b](c) d](e) and', 'a d and'],
+      ['![a [b](c) d](e) and', 'and'],
+      ['\\![a](b) and !\\[a](b) and', '!a and ![a](b) and'],
+      // A tag has a name and attributes behind it; a mail address and a web address in < > are shown.
+      ['Map<String, List<Integer>> for', 'Map<String, List> for'],
+      ['a <b, c> d', 'a <b, c> d'],
+      ['a <b> c </b> d <br/> e', 'a c d e'],
+      ['if a <b and c> d', 'if a d'],
+      ['if a <5 and b> c', 'if a <5 and b> c'],
+      ['a <b [<br/>] c', 'a <b [] c'],
+      ['a <b c=d/e> <b c=/e> f', 'a <b c=d/e> f'],
+      ['a <!--> b --> <!x> c <!5> d <?e?> f', 'a b --> c <!5> d f'],
+      ['<me@example.org> and <https://example.org/a>', 'me@example.org and https://example.org/a'],
+      ['<me@example.org-> and <h:> and <ab:> and <me@@example.org>', '<me@example.org-> and <h:> and ab: and <me@@example.org>'],
+      // A tag keeps apart what stands around it, as it does for the parser.
+      ['snake<br>_case_ and', 'snakecase and'],
+      ['www.example.org/><i>a</i> and', 'www.example.org/>a and'],
+      // Backticks without a run of the same length behind them are text, all of the run.
+      ['``` a `` b', '``` a `` b'],
+      ['```` a `b` ``', '```` a b ``'],
+      // What the parser tried and gave up stays that: a link or a tag behind it is kept as written where a short one
+      // in its place would turn what was given up into an address in < >, a tag or a link.
+      ['[<a:b](x "t")> and', '<a:b> and'],
+      ["<a b='x <i c=\"'\"> y'> and", "<a b='x y'> and"],
+      ['[a](</b><br/>) and', '[a]() and'],
+      ["[a](<a b='>'>) and", '[a]() and'],
+      ['[a](x<i a=">">y) and', '[a](xy) and'],
+      ['a <!-- b [c](d) e', 'a <!-- b c e'],
+      ['a [b](c "d [e](f) g', 'a [b](c "d e g'],
+      // A web address that is written out takes a [ and a backslash with it, unless a [ waits for its ] before it.
+      ['https://e.x?[a](b) and', 'https://e.x?[a](b) and'],
+      ['https://e.x/\\<?a?> and', 'https://e.x/\\ and'],
+      ['[x https://e.x/[a](b) c](d) and', '[x https://e.x/a c](d) and'],
+      ['\\https://e.x/[a](b) and', '\\https://e.x/[a](b) and'],
+    ] as const) {
+      expect([start, findH1(`# ${start} z\n`)]).toEqual([start, `${title} z`]);
+      const long = findH1(`# ${start} ${tail}\n`);
+      expect([start, long?.startsWith(`${title} aaaaaaaa`), long?.endsWith('a…')]).toEqual([start, true, true]);
+    }
+  });
+
+  it('reads the start of any long heading as the parser reads it in a short one (R3-14)', { timeout: 60_000 }, () => {
+    // Pieces that open, close and break links, images, tags, comments, addresses in < > and code spans, and whole ones.
+    const pieces = [
+      '[a]',
+      '[',
+      ']',
+      '(',
+      ')',
+      '<',
+      '>',
+      '"',
+      "'",
+      ' ',
+      ' ',
+      'b',
+      'c d',
+      '`',
+      '``',
+      '!',
+      '\\',
+      '<b',
+      '</b>',
+      '<br/>',
+      'x@y.z',
+      'https://e.x',
+    ].concat(
+      [
+        '&lt;',
+        '*',
+        '_',
+        '](',
+        '](<',
+        '<!--',
+        '-->',
+        '=',
+        '/',
+        '^',
+        'a=',
+        '="',
+        "='",
+        '<a ',
+        '<a b',
+        '--',
+        '?',
+        ' x',
+        '\t',
+        '.',
+        ':',
+        '@',
+        '-',
+        'http:',
+        '<!',
+        '<?',
+      ],
+      ['<![CDATA[', ']]>', '?>', '#', '~~', '**', '&amp;', 'www.e.x', 'https://e.x/', 'WWW.', 'x.y', '\\h', 'ttp://', '~'],
+      ['[a](b)', '[a](b "t")', '<i x="y">', "<i x='>'>", '`c`', '![a](b)', '<a:b>', '[a](<b c>)', '<!-- c -->', '</i>', '](b)', '(<i>)', '<?a?>', '<i x='],
+      ['"t")', ' "', '](b ('],
+    );
+    const tail = 'a'.repeat(300);
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...pieces), { minLength: 1, maxLength: 12 }), (parts) => {
+        const start = `${parts.join('')} q`;
+        const title = findH1(`# ${start} z\n`) ?? '';
+        const long = findH1(`# ${start} ${tail}\n`) ?? '';
+        expect([start, long.slice(0, title.length + 7)]).toEqual([start, `${title.slice(0, -1)}aaaaaaaa`]);
+      }),
+      { numRuns: 6000 },
+    );
   });
 
   it('asks the Markdown parser about the first 32 headings of markup alone, then strips markup itself (R3-14)', () => {

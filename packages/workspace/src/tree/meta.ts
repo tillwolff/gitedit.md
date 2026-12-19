@@ -34,8 +34,9 @@ export const META_HEAD_BYTES = 64 * 1024;
  * The most characters (UTF-16 units) of a heading's source text that become a title in the tree (R3-14). The text
  * goes to the Markdown parser to lose its inline markup, and the parser's time for one run of inline text grows with
  * the square of its length for some texts (32,000 characters of `*_`: 8 s; under 10 ms at this length). Nobody reads
- * a longer title in a tree: a heading with more text shows its first characters and `…`. The addresses of links and
- * images and HTML tags do not count: they are what makes a real heading long, and no title shows them.
+ * a longer title in a tree: a heading with more text shows its first characters and `…`. What makes a real heading
+ * long is what no title shows, the addresses of links and images and HTML tags: an address counts as `#` and tags
+ * as `<b>`, however long they are ({@link shortenTitleSource}).
  */
 export const MAX_TITLE_SOURCE = 256;
 
@@ -451,58 +452,211 @@ const SENTINEL = '\u0000';
 /** The most `(` inside one another in the address of a link: more are no link for the Markdown parser either. */
 const MAX_ADDRESS_DEPTH = 32;
 
-/** Where the code span that opens with the backticks at `open` ends (behind its closing backticks), or -1 without them. */
-function codeSpanEnd(src: string, open: number): number {
-  let length = 1;
-  while (src.charCodeAt(open + length) === 96) length++;
+/**
+ * The code span that opens with the run of backticks at `open`: how long that run is, and where the span ends
+ * (behind the next run of the same length), or -1 when no such run follows. Then the whole run is text.
+ */
+function codeSpanEnd(src: string, open: number): { readonly run: number; readonly end: number } {
+  let run = 1;
+  while (src.charCodeAt(open + run) === 96) run++;
   // A run of another length does not close the span. Each length is looked for in vain at most once in a heading:
-  // after that, no run of it is left.
-  for (let j = src.indexOf('`', open + length); j >= 0;) {
+  // the caller goes on behind the whole run, and after a search that failed no run of that length is left.
+  for (let j = src.indexOf('`', open + run); j >= 0;) {
     let end = j + 1;
     while (src.charCodeAt(end) === 96) end++;
-    if (end - j === length) return end;
+    if (end - j === run) return { run, end };
     j = src.indexOf('`', end);
   }
-  return -1;
+  return { run, end: -1 };
 }
 
-/** Where the address of a link ends whose `(` is at `open` (behind its `)`), or -1 when it has no end in `src`. */
+const isBlankCode = (code: number): boolean => code === 32 || code === 9;
+const isAsciiAlpha = (code: number): boolean => (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+const isAsciiAlnum = (code: number): boolean => isAsciiAlpha(code) || (code >= 48 && code <= 57);
+
+/**
+ * Where the address of a link ends whose `(` is at `open` (behind its `)`), when what stands there is one for the
+ * Markdown parser: `(address)`, `(address "title")`, `(<address with blanks> 'title')`. An address without `<…>` has
+ * no blank and its own `(` and `)` in pairs (up to {@link MAX_ADDRESS_DEPTH} inside one another); a title stands
+ * behind a blank, in quotes or in `(…)`. So `[1](see below)` is text.
+ *
+ * Like {@link autolinkEnd} and {@link htmlEnd}: when it is none, the result is negative and `~result` is the
+ * character that did not fit (the length of `src` when the end of the heading was reached), which is how far the
+ * parser reads before it gives up as well.
+ */
 function addressEnd(src: string, open: number): number {
-  let depth = 0;
-  for (let j = open; j < src.length; j++) {
-    const c = src.charCodeAt(j);
-    if (c === 92) j++;
-    else if (c === 40) {
-      if (++depth > MAX_ADDRESS_DEPTH) return -1;
-    } else if (c === 41 && --depth === 0) return j + 1;
+  let j = open + 1;
+  while (isBlankCode(src.charCodeAt(j))) j++;
+  if (src.charCodeAt(j) === 60) {
+    for (j++; ; j++) {
+      if (j >= src.length) return ~src.length;
+      const c = src.charCodeAt(j);
+      if (c === 92) j++;
+      else if (c === 60) return ~j;
+      else if (c === 62) break;
+    }
+    j++;
+  } else {
+    let depth = 0;
+    for (; j < src.length; j++) {
+      const c = src.charCodeAt(j);
+      if (c === 92) {
+        // A backslash takes `(`, `)` and `\` with it; before a blank it is the last character of the address.
+        const escaped = src.charCodeAt(j + 1);
+        if (escaped === 40 || escaped === 41 || escaped === 92) j++;
+      } else if (isBlankCode(c)) break;
+      else if (c < 32 || c === 127) return ~j;
+      else if (c === 40) {
+        if (++depth > MAX_ADDRESS_DEPTH) return ~j;
+      } else if (c === 41) {
+        if (depth === 0) break;
+        depth--;
+      }
+    }
+    if (depth !== 0) return ~j;
   }
-  return -1;
+  const behindAddress = j;
+  while (isBlankCode(src.charCodeAt(j))) j++;
+  const quote = src.charCodeAt(j);
+  if (j > behindAddress && (quote === 34 || quote === 39 || quote === 40)) {
+    const close = quote === 40 ? 41 : quote;
+    for (j++; ; j++) {
+      if (j >= src.length) return ~src.length;
+      const c = src.charCodeAt(j);
+      if (c === 92) j++;
+      else if (c === close) break;
+    }
+    j++;
+    while (isBlankCode(src.charCodeAt(j))) j++;
+  }
+  return src.charCodeAt(j) === 41 ? j + 1 : ~Math.min(j, src.length);
+}
+
+/** A character of the name before the `@` of `<name@example.org>`. */
+const MAIL_NAME = /[#-'*+\--9=?A-Z^-~]/;
+
+/**
+ * Where `<https://…>` or `<name@example.org>` ends that opens at `open` (behind its `>`), as the Markdown parser
+ * reads them: a scheme of 2 to 32 characters, `:` and an address without blanks; or a name, `@` and the parts of a
+ * host, each of at most 63 letters, digits and `-`. Negative when it is none (see {@link addressEnd}): the search
+ * ends at the first character that fits neither, a blank or a `<` at the latest.
+ */
+function autolinkEnd(src: string, open: number): number {
+  let j = open + 1;
+  let k = j + 1;
+  if (isAsciiAlpha(src.charCodeAt(j))) {
+    for (; k - j < 32; k++) {
+      const c = src.charCodeAt(k);
+      if (c !== 43 && c !== 45 && c !== 46 && !isAsciiAlnum(c)) break;
+    }
+    if (k > j + 1 && src.charCodeAt(k) === 58) {
+      for (k++; k < src.length; k++) {
+        const c = src.charCodeAt(k);
+        if (c === 62) return k + 1;
+        if (c <= 32 || c === 60 || c === 127) break;
+      }
+      return ~k;
+    }
+  }
+  while (j < src.length && src.charCodeAt(j) !== 64 && MAIL_NAME.test(src[j]!)) j++;
+  if (j === open + 1 || src.charCodeAt(j) !== 64) return ~Math.min(Math.max(j, k), src.length);
+  for (j++; ; j++) {
+    // One part of the host: it starts with a letter or digit and does not end in `-`.
+    const part = j;
+    let last = 45;
+    for (; j - part < 63; j++) {
+      const c = src.charCodeAt(j);
+      if (!isAsciiAlnum(c) && (c !== 45 || j === part)) break;
+      last = c;
+    }
+    const c = src.charCodeAt(j);
+    if (last !== 45 && c === 62) return j + 1;
+    if (last === 45 || c !== 46) return ~Math.min(j, src.length);
+  }
 }
 
 /**
- * Where the HTML tag (or `<https://…>`) that opens at `open` ends (behind its `>`), or -1 when `src` has no `>`
- * behind `open`. A `>` inside a quoted attribute value does not end the tag.
+ * Where the HTML that opens with the `<` at `open` ends (behind its `>`), when what stands there is HTML for the
+ * Markdown parser: `<name attribute="value">`, `</name>`, `<!-- comment -->`, `<?…?>`, `<!NAME …>` and
+ * `<![CDATA[…]]>`. `Map<String, List<Integer>>` has one tag, `<Integer>`, and `a <b, c> d` has none. Negative when
+ * it is none (see {@link addressEnd}).
+ *
+ * A tag is read until a character does not fit, a `<` outside quotes at the latest. An attribute value in quotes is
+ * read to its end, and tags that open inside it can be read over the same characters again, but never the same way:
+ * a quote changes "outside quotes" into "inside that kind of quotes" and back for all of them alike, so two tags
+ * are never in the same state and a character is read at most three times.
  */
-function tagEnd(src: string, open: number): number {
-  for (let j = open + 1; j < src.length; j++) {
-    const c = src.charCodeAt(j);
+function htmlEnd(src: string, open: number): number {
+  let j = open + 1;
+  let c = src.charCodeAt(j);
+  const behind = (needle: string, from: number): number => {
+    const at = src.indexOf(needle, from);
+    return at < 0 ? ~src.length : at + needle.length;
+  };
+  if (c === 33) {
+    // `<!-->` and `<!--->` are whole comments.
+    if (src.startsWith('--', j + 1)) return behind('-->', j + 1);
+    if (src.startsWith('[CDATA[', j + 1)) return behind(']]>', j + 8);
+    if (isAsciiAlpha(src.charCodeAt(j + 1))) return behind('>', j + 2);
+    // None of the three: `<!-` and `<![CDA…` were read as far as they fit.
+    return ~Math.min(j + 8, src.length);
+  }
+  if (c === 63) return behind('?>', j + 1);
+  const closing = c === 47;
+  if (closing) j++;
+  if (!isAsciiAlpha(src.charCodeAt(j))) return ~Math.min(j, src.length);
+  for (c = src.charCodeAt(j); c === 45 || isAsciiAlnum(c); c = src.charCodeAt(j)) j++;
+  if (closing) {
+    while (isBlankCode(src.charCodeAt(j))) j++;
+    return src.charCodeAt(j) === 62 ? j + 1 : ~Math.min(j, src.length);
+  }
+  const endsValue = (code: number): boolean => code === 47 || code === 62 || isBlankCode(code);
+  if (!endsValue(c)) return ~Math.min(j, src.length);
+  for (;;) {
+    while (isBlankCode(src.charCodeAt(j))) j++;
+    c = src.charCodeAt(j);
     if (c === 62) return j + 1;
+    if (c === 47) return src.charCodeAt(j + 1) === 62 ? j + 2 : ~Math.min(j + 1, src.length);
+    // An attribute: a name, and `=` with a value in quotes or without.
+    if (c !== 58 && c !== 95 && !isAsciiAlpha(c)) return ~Math.min(j, src.length);
+    for (; c === 45 || c === 46 || c === 58 || c === 95 || isAsciiAlnum(c); c = src.charCodeAt(j)) j++;
+    let value = j;
+    while (isBlankCode(src.charCodeAt(value))) value++;
+    if (src.charCodeAt(value) !== 61) continue;
+    j = value + 1;
+    while (isBlankCode(src.charCodeAt(j))) j++;
+    c = src.charCodeAt(j);
     if (c === 34 || c === 39) {
       const close = src.indexOf(src[j]!, j + 1);
-      // A quote without its end: the tag ends at its first `>`.
-      if (close < 0) break;
-      j = close;
+      if (close < 0) return ~src.length;
+      j = close + 1;
+      if (!endsValue(src.charCodeAt(j))) return ~Math.min(j, src.length);
+    } else {
+      // Without quotes: its first character may be a `/`, a later one ends it.
+      if (j >= src.length || c === 60 || c === 61 || c === 62 || c === 96) return ~Math.min(j, src.length);
+      for (j++; !endsValue(src.charCodeAt(j)); j++) {
+        c = src.charCodeAt(j);
+        if (j >= src.length || c === 34 || c === 39 || c === 60 || c === 61 || c === 96) return ~Math.min(j, src.length);
+      }
     }
   }
-  const first = src.indexOf('>', open + 1);
-  return first < 0 ? -1 : first + 1;
 }
 
-/** `<https://example.org>` and `<name@example.org>`: shown as their text, unlike an HTML tag. */
-const AUTOLINK = /^<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[^\s<>@]+@[^\s<>@]+)>$/;
+/**
+ * Where a web address starts that is written out without `<…>`. The Markdown parser reads such an address, when
+ * it reads one there, to the next blank or `<` at the latest, with every `[`, `]`, backtick and backslash in it.
+ */
+const WEB_ADDRESS = /https?:\/\/|www\./iy;
+
+/** A character that a backslash before it makes text: ASCII punctuation. */
+const isAsciiPunctuation = (code: number): boolean =>
+  (code >= 33 && code <= 47) || (code >= 58 && code <= 64) || (code >= 91 && code <= 96) || (code >= 123 && code <= 126);
 
 /** What stands for the address of a link or image in a shortened heading: `[text](#)`. */
 const SHORT_ADDRESS = '](#)';
+
+/** What stands for HTML tags and comments in a shortened heading: it shows nothing and keeps apart what is around it. */
+const SHORT_TAG = '<b>';
 
 /**
  * How far past {@link MAX_TITLE_SOURCE} a shortened heading may go with the ends of links (two of them: a linked
@@ -514,70 +668,110 @@ const ADDRESS_ROOM = 2 * SHORT_ADDRESS.length;
  * The start of a heading's source text of more than {@link MAX_TITLE_SOURCE} characters, for the Markdown parser:
  * up to that many characters that can be text of the title. What makes a real heading long is mostly what a title
  * never shows (the addresses of badges, of a logo, of a link), so before the cut the address of a link or image
- * becomes `#` and an HTML tag or comment is left out; a code span, `<https://…>` and a character after a backslash
- * are kept as written. `cut` says whether something that was kept so far is left out behind the result.
+ * becomes `#` and HTML tags and comments become one `<b>`; a code span, `<https://…>` and a character after a
+ * backslash are kept as written. `cut` says whether something that was kept so far is left out behind the result.
  *
- * One pass over the text: each search for the end of an address, a tag or a code span either finds it and goes on
- * behind it, or fails at most a few times in a heading (an address at 32 `(` inside one another, a tag and a comment
- * once, a code span once per length). A surrogate pair and a backslash with its character are not cut in two, and
- * the end of a link is added past the limit: the result is at most {@link ADDRESS_ROOM} characters longer.
+ * The parser reads in the result what it reads in the heading, up to the cut:
+ * - What is a link, HTML or a code span is decided as the parser decides it, in its order: from left to right, a
+ *   code span, `<https://…>` and HTML before a link, a `]` with the last `[` or `![` that waits for one, no link
+ *   inside a link.
+ * - What the parser tried and gave up stays what it was. Where it reads a `<` or a `](` that turns out to be
+ *   neither HTML nor an address, it has read on to the character that did not fit: a link or a tag that starts
+ *   before that character is kept as written, so that the parser gives up at the same place in the result. When that
+ *   was the end of the heading, all the rest is kept as written. (Backticks without their pair need no such care:
+ *   nothing that is put in adds a backtick.)
+ * - Where this pass cannot know what the parser reads, the rest is kept as written as well: behind a web address
+ *   that is written out with a `[`, a `]`, a backtick or a backslash in it, which may or may not belong to it.
+ *
+ * One pass over the text: each search for the end of an address, of HTML or of a code span either finds it and goes
+ * on behind it, or fails at a character near it, or fails at the end of the heading, once for all of them but code
+ * spans (those once per length). A surrogate pair and a backslash with its character are not cut in two, and the
+ * end of a link is added past the limit: the result is at most {@link ADDRESS_ROOM} characters longer.
  */
 function shortenTitleSource(src: string): { head: string; cut: boolean } {
   let head = '';
-  /** How many `[` are waiting for their `]`. */
-  let brackets = 0;
-  let noTagEnd = false;
-  let noCommentEnd = false;
+  /** The `[` (false) and `![` (true) that wait for their `]`. */
+  const openers: boolean[] = [];
+  /** How many of them, from the first, stand before a link: a `[` among them opens no link (no link in a link). */
+  let before = 0;
+  /** Where the last `!` stands that is text so far (none: not before the first character either). */
+  let bang = -2;
+  /** Whether the last thing kept was {@link SHORT_TAG}. */
+  let behindTag = false;
+  /** The character up to which the parser has read for something that it then gave up. */
+  let looked = 0;
+  /** Up to where no web address that is written out holds a `[`, a `]`, a backtick or a backslash. */
+  let plainAddresses = 0;
+  /** Whether the rest of the heading is kept as written. */
+  let asWritten = false;
   let i = 0;
   while (i < src.length) {
     const c = src.charCodeAt(i);
-    // What this step keeps, where the next one starts, and whether a part of what is kept may stand without the rest.
+    // What this step keeps and what that is, where the next step starts, and whether a part of what is kept may
+    // stand without the rest.
     let kept = src[i]!;
+    let kind: 'text' | 'address' | 'tag' = 'text';
     let next = i + 1;
     let parts = false;
-    if (c === 92 && i + 1 < src.length) {
-      kept = src.slice(i, i + 2);
-      next = i + 2;
-    } else if (c === 96) {
-      const end = codeSpanEnd(src, i);
-      if (end >= 0) {
-        kept = src.slice(i, end);
-        next = end;
-        parts = true;
-      }
-    } else if (c === 91) {
-      brackets++;
-    } else if (c === 93 && brackets > 0) {
-      // The `]` of a `[` before it; behind any other one, `(…)` is text.
-      brackets--;
-      const end = src.charCodeAt(i + 1) === 40 ? addressEnd(src, i + 1) : -1;
-      if (end >= 0) {
-        kept = SHORT_ADDRESS;
-        next = end;
-      }
-    } else if (c === 60 && src.startsWith('<!--', i)) {
-      const end = noCommentEnd ? -1 : src.indexOf('-->', i + 4);
-      if (end < 0) noCommentEnd = true;
-      else {
-        kept = '';
-        next = end + 3;
-      }
-    } else if (c === 60 && !noTagEnd && /[A-Za-z/!?]/.test(src[i + 1] ?? '')) {
-      const end = tagEnd(src, i);
-      if (end < 0) noTagEnd = true;
-      else {
-        const tag = src.slice(i, end);
-        kept = AUTOLINK.test(tag) ? tag : '';
-        next = end;
-        parts = true;
+    if ((c === 104 || c === 72 || c === 119 || c === 87) && i >= plainAddresses && !asWritten) {
+      WEB_ADDRESS.lastIndex = i;
+      if (WEB_ADDRESS.test(src)) {
+        let end = i;
+        for (let z = c; end < src.length && !isBlankCode(z) && z !== 60 && !asWritten; z = src.charCodeAt(++end)) {
+          asWritten = z === 91 || z === 93 || z === 96 || z === 92;
+        }
+        plainAddresses = end;
       }
     }
+    if (c === 92 && isAsciiPunctuation(src.charCodeAt(i + 1))) {
+      kept = src.slice(i, i + 2);
+      next = i + 2;
+    } else if (asWritten) {
+      // Kept as it is written.
+    } else if (c === 96) {
+      // The span as written, or the whole run of backticks when it opens none.
+      const span = codeSpanEnd(src, i);
+      next = span.end >= 0 ? span.end : i + span.run;
+      kept = src.slice(i, next);
+      parts = true;
+    } else if (c === 33) {
+      bang = i;
+    } else if (c === 91) {
+      openers.push(bang === i - 1);
+    } else if (c === 93 && openers.length > 0) {
+      // The `]` of the last `[` before it; behind any other one, `(…)` is text.
+      const image = openers.pop()!;
+      const end = (image || openers.length >= before) && src.charCodeAt(i + 1) === 40 ? addressEnd(src, i + 1) : -1;
+      if (end < 0) looked = Math.max(looked, ~end);
+      else if (i >= looked) kind = 'address';
+      if (end >= 0) {
+        kept = kind === 'address' ? SHORT_ADDRESS : src.slice(i, end);
+        next = end;
+        parts = kind !== 'address';
+      }
+      before = end >= 0 && !image ? openers.length : Math.min(before, openers.length);
+    } else if (c === 60) {
+      const link = autolinkEnd(src, i);
+      const end = link >= 0 ? link : htmlEnd(src, i);
+      if (end < 0) looked = Math.max(looked, ~link, ~end);
+      else if (link < 0 && i >= looked) kind = 'tag';
+      if (end >= 0) {
+        kept = kind === 'tag' ? SHORT_TAG : src.slice(i, end);
+        next = end;
+        parts = kind !== 'tag';
+      }
+    }
+    if (looked >= src.length) asWritten = true;
     i = next;
-    if (kept === '') continue;
     const room = MAX_TITLE_SOURCE - head.length;
-    if (kept === SHORT_ADDRESS) {
+    const merged = kind === 'tag' && behindTag;
+    behindTag = kind === 'tag';
+    if (kind === 'address') {
       if (room + ADDRESS_ROOM < kept.length) return { head, cut: true };
       head += kept;
+    } else if (kind === 'tag') {
+      // HTML shows nothing: tags without anything between them become one, and one that does not fit is left out.
+      if (!merged && kept.length <= room) head += kept;
     } else if (room <= 0) {
       return { head: wholePairs(head), cut: true };
     } else if (kept.length <= room || !parts) {
@@ -598,8 +792,8 @@ function wholePairs(s: string): string {
 /**
  * A heading's source text as a title: without inline Markdown (via `@gitedit/markdown` when implemented). The
  * parser reads at most {@link MAX_TITLE_SOURCE} characters of a heading: a longer one is shortened first
- * ({@link shortenTitleSource}: addresses of links and images and HTML tags do not count), and its title ends in `…`
- * when text was left out. A cut can end inside markup (`**bold` without its end), which then shows as written. `''`
+ * ({@link shortenTitleSource}: the address of a link or image counts as `#`, HTML tags as `<b>`), and its title ends
+ * in `…` when text was left out. A cut can end inside markup (`**bold` without its end), which then shows as written. `''`
  * when those characters hold no text. `budget` counts the calls of the parser for one page: with none left, the
  * expressions of this file strip the markup.
  */
