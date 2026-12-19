@@ -98,8 +98,8 @@ describe('web clone settings', () => {
 });
 
 /**
- * These tests clone from a git server on this machine (git's own HTTP backend) and check the result with the git CLI:
- * about 0.5 to 1.5 s each, and four to five times that on a busy Windows runner, where three of them ran out of the
+ * These tests make repositories with the git CLI and clone them from a git server on this machine (git's own HTTP
+ * backend): about 0.5 to 1.5 s each, and four to five times that on a busy Windows runner, where three of them ran out of the
  * default 5 s (Beta PR 172). Each has 30 s, as the local folder tests (repo-local.test.ts).
  */
 const GIT_SERVER = { timeout: 30_000 } as const;
