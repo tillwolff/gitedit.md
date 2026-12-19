@@ -128,6 +128,43 @@ describe('structure/code-language and structure/invalid-data-block', () => {
     expect(performance.now() - started).toBeLessThan(3000);
   });
 
+  it('refuses a YAML example of 3,000 %TAG lines before 3,000 documents at once (R3-17)', () => {
+    // After a `%YAML 1.1` line the YAML library gave every document its own copy of every handle: 3.5 s and 0.6 GB
+    // for this example of 49 KB, 15 s and 2.3 GB for twice as much, on every check of its page.
+    const tags = Array.from({ length: 3000 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p`).join('\n');
+    const text = `# T\n\n\`\`\`yaml\n%YAML 1.1\n${tags}\n${'---\n'.repeat(3000)}\`\`\`\n`;
+    const started = performance.now();
+    const ps = check(text, 'structure/invalid-data-block');
+    expect(performance.now() - started).toBeLessThan(2500);
+    // At the directive that is one too many for a document: 9 characters and 92 lines of 11 are 1,021.
+    expect(ps.map((p) => p.message)).toEqual(['This YAML example is not valid YAML (line 94 of the block).']);
+  });
+
+  it('refuses a YAML example of 50,000 documents behind a few %TAG lines at once (R3-17)', { timeout: 120_000 }, () => {
+    // Directives of 1,021 characters, in force for every document behind them: 1.9 s and 0.5 GB for this example
+    // of 196 KB before.
+    const tags = Array.from({ length: 92 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p`).join('\n');
+    const text = `# T\n\n\`\`\`yaml\n%YAML 1.1\n${tags}\n${'---\n'.repeat(50_000)}\`\`\`\n`;
+    const started = performance.now();
+    const ps = check(text, 'structure/invalid-data-block');
+    expect(performance.now() - started).toBeLessThan(2500);
+    // At the document that takes them over a million characters, counted for every document: the 980th.
+    expect(ps.map((p) => p.message)).toEqual([`This YAML example is not valid YAML (line ${93 + 980} of the block).`]);
+  });
+
+  it('counts the directives of a YAML example for every tag of its document as well (review of R3-17)', () => {
+    // The YAML library pays for the directives once for every tag, and the one reader counts what it pays although
+    // an example is never turned into values: a `%TAG` line of 1,000 characters may stand before 999 tags.
+    const example = (tags: number): string =>
+      `# T\n\n\`\`\`yaml\n%TAG !e! tag:${'A'.repeat(987)}\n---\n${Array.from({ length: tags }, (_, i) => `k${i}: !e!t ${i}\n`).join('')}\`\`\`\n`;
+    expect(check(example(999), 'structure/invalid-data-block')).toEqual([]);
+    // One more: reported at the line of the document.
+    expect(check(example(1000), 'structure/invalid-data-block').map((p) => p.message)).toEqual(['This YAML example is not valid YAML (line 2 of the block).']);
+    // What a person writes is far from it: a usual `%TAG` line before 5,000 tags, and any number without a directive.
+    const usual = `# T\n\n\`\`\`yaml\n%YAML 1.2\n%TAG !e! tag:example.com,2000:\n---\n${'- !e!t 1\n'.repeat(5000)}\`\`\`\n\n\`\`\`yaml\n${'- !Ref a\n'.repeat(20_000)}\`\`\`\n`;
+    expect(check(usual, 'structure/invalid-data-block')).toEqual([]);
+  });
+
   it('reports a key written twice in a YAML example on its line, and accepts any number of aliases', () => {
     const twice = '```yaml\nservices:\n  web:\n    image: a\n    ports: [80]\n    image: b\n```\n';
     expect(check(twice, 'structure/invalid-data-block').map((p) => [covered(twice, p), p.message])).toEqual([

@@ -4,12 +4,16 @@ import {
   DEFAULT_REPO_CONFIG,
   MAX_CONFIG_FILE_BYTES,
   MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_NOTES,
+  MAX_CONFIG_QUOTED,
+  MAX_CONFIG_SAID,
   MAX_CONFIG_YAML_ERRORS,
   REPO_CONFIG_PATH,
   buildTree,
   createFileFilter,
   createMemoryFileSystem,
   loadResolvedConfig,
+  mergeWithDefaults,
   readConfigText,
   resolveConfigText,
   setConfigScalarInText,
@@ -249,11 +253,15 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     // Measured: 0.1 s.
     expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
     expect(config.space.root).toBe('docs');
-    expect(config.diagnostics).toHaveLength(8000);
-    expect([what(config)[0], what(config)[7999]]).toEqual([
+    // The first hundred of them, each with its line, and how many more there are (R3-16).
+    expect(config.diagnostics).toHaveLength(MAX_CONFIG_NOTES + 1);
+    expect([what(config)[0], what(config)[99], what(config)[100]]).toEqual([
       ['/k0', 'info', 'Unknown key (kept).', 2],
-      ['/k7999', 'info', 'Unknown key (kept).', 8001],
+      ['/k99', 'info', 'Unknown key (kept).', 101],
+      ['', 'info', '7,900 more notes of this file are not listed.', undefined],
     ]);
+    // The keys themselves are all kept.
+    expect(Object.keys(config.repo)).toContain('k7999');
   });
 
   it('says a value that is not used with the line of its key, in mappings and lists', () => {
@@ -409,7 +417,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     ]);
   });
 
-  it('lists the first hundred YAML errors of a file with a mistake in every line, and counts the rest', () => {
+  it('lists the first hundred YAML errors of a file with a mistake in every line, and that it has more', () => {
     expect(MAX_CONFIG_YAML_ERRORS).toBe(100);
     const mistakes = (lines: number) => `version: 1\n${']\n'.repeat(lines)}`;
     const few = resolveConfigText(mistakes(100));
@@ -418,12 +426,132 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
       true,
       '',
     ]);
-    // 64 KB of them (a megabyte holds half a million, and takes the parser 4 s).
+    // 64 KB of them. The reader ends at the mistake after the hundredth (R3-16: it made an error for each before, and
+    // a megabyte of the worst of them took 13 s and 2 GB), and its last error says so, with the line it stopped at.
+    const TOO_MANY = 'YAML error: The file has more than 100 YAML errors and is not read to its end. The defaults are used.';
     const many = resolveConfigText(mistakes(32_000));
     expect(many.diagnostics).toHaveLength(101);
-    expect(what(many)[100]).toEqual(['', 'error', '31,900 more YAML errors of this file are not listed.', undefined]);
-    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', '1 more YAML error of this file is not listed.', undefined]);
+    expect(what(many)[99]).toEqual(['', 'error', expect.stringMatching(/^YAML error: Unexpected flow-seq-end token/), 101]);
+    expect(what(many)[100]).toEqual(['', 'error', TOO_MANY, 102]);
+    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', TOO_MANY, 102]);
     expect(many.repo).toEqual(DEFAULT_REPO_CONFIG);
+  });
+
+  it('counts the YAML errors that are not listed when keys written twice stand beside other mistakes', () => {
+    // 5 errors of the parser and 100 of the 149 keys written twice: the first hundred of them, then how many more.
+    const config = resolveConfigText(`${'a: 1\n'.repeat(150)}${']\n'.repeat(5)}`);
+    expect(config.diagnostics).toHaveLength(101);
+    expect(what(config)[100]).toEqual(['', 'error', '5 more YAML errors of this file are not listed.', undefined]);
+    // One more than the hundred is listed itself.
+    const one = resolveConfigText(`${'a: 1\n'.repeat(150)}]\n`);
+    expect([one.diagnostics.length, what(one)[100]]).toEqual([101, ['', 'error', 'YAML error: Map keys must be unique. The defaults are used.', 101]]);
+  });
+
+  it('says of a second document full of mistakes that the file is not read to its end', () => {
+    const config = resolveConfigText(`version: 1\n---\nk: [${'-,'.repeat(2000)}\n`);
+    expect(what(config)).toEqual([['', 'error', 'YAML error: The file has more than 100 YAML errors and is not read to its end. The defaults are used.', 3]]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+  });
+
+  it('lists the first hundred YAML warnings of a file and that it has more, and uses the file', () => {
+    // A tag that no setting has is a warning of the parser for each: 200,000 of them under the megabyte.
+    const config = resolveConfigText(`version: 1\nspaces:\n  - docs\nexclude: [${'!a "x/**", '.repeat(300)}"drafts/**"]\n`);
+    expect(config.diagnostics).toHaveLength(101);
+    expect(what(config)[0]).toEqual(['', 'warning', 'YAML warning: Unresolved tag: !a.', 4]);
+    expect(what(config)[100]).toEqual(['', 'warning', 'YAML warning: The file has more than 100 YAML warnings; the others are not listed.', 4]);
+    expect([config.space.root, config.repo.exclude.length]).toEqual(['docs', 301]);
+  });
+
+  it('lists the first hundred keys that no setting has, of the file and of a space, and counts the rest', () => {
+    const inSpace = (n: number) => `version: 1\nspaces:\n  - name: Docs\n    root: docs\n${Array.from({ length: n }, (_, i) => `    x${i}: 0\n`).join('')}`;
+    expect(MAX_CONFIG_NOTES).toBe(100);
+    expect(resolveConfigText(inSpace(100)).diagnostics).toHaveLength(100);
+    const one = resolveConfigText(inSpace(101));
+    expect([one.diagnostics.length, what(one)[99], what(one)[100]]).toEqual([
+      101,
+      ['/spaces/0/x99', 'info', 'Unknown key (ignored).', 104],
+      ['', 'info', '1 more note of this file is not listed.', undefined],
+    ]);
+    // A megabyte holds 75,000 of them in one space. Problems are all said, before and behind the notes.
+    const many = resolveConfigText(`${inSpace(5000)}pages:\n  order: sideways\nk: 0\n`);
+    expect(many.space).toEqual({ name: 'Docs', root: 'docs' });
+    expect(many.diagnostics).toHaveLength(102);
+    expect(what(many).filter((d) => d[1] !== 'info')).toEqual([
+      ['/pages/order', 'warning', 'Expected one of "alphabetical", "frontmatter", "orderFile"; using the default.', 5006],
+    ]);
+    expect(what(many)[101]).toEqual(['', 'info', '4,901 more notes of this file are not listed.', undefined]);
+  });
+
+  it('refuses a file with a long %TAG line at that line, at once (R3-17)', () => {
+    // Every tag written with the handle gets the whole prefix as its name: 64 KB with a third of it as the prefix
+    // took one to two minutes, a megabyte with a prefix of 16,000 characters 11 s and more than 2 GB.
+    const size = 48 * 1024;
+    const prefix = Math.floor(size / 3);
+    const tags = Array.from({ length: Math.floor((size - prefix - 60) / 7) }, (_, i) => `!e!${i.toString(36).padStart(3, '0')},`);
+    const text = `# Settings\n%TAG !e! tag:${'A'.repeat(prefix)}\n--- {version: 1, exclude: [${tags.join('')}]}\n`;
+    let config = resolveConfigText(null);
+    // Before: 21 to 29 s for these 48 KB. Measured now: 60 ms.
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    expect(what(config)).toEqual([
+      [
+        '',
+        'error',
+        'YAML error: The file has directives (lines that start with %) of more than 1,024 characters for one document and is not read past them. The defaults are used.',
+        2,
+      ],
+    ]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+  });
+
+  it('refuses a file with thousands of %TAG lines at the one that is too many, at once (R3-17)', () => {
+    // Where the YAML library prints a key that is a sequence, it looks through all handles for every tagged value
+    // in the key. Before: 9 s for these 100 KB, and four times that for twice the file. Measured now: 0.1 s.
+    const handles = Array.from({ length: 6000 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p\n`).join('');
+    const text = `${handles}--- {version: 1, [${'!x a,'.repeat(6000)}]: 1}\n`;
+    let config = resolveConfigText(null);
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    // 93 lines of 11 characters are 1,023: the next one is not read.
+    expect(what(config)).toEqual([
+      [
+        '',
+        'error',
+        'YAML error: The file has directives (lines that start with %) of more than 1,024 characters for one document and is not read past them. The defaults are used.',
+        94,
+      ],
+    ]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+    // With 93 of them the file is read: the key that no setting has is a note.
+    const fits = `${handles.slice(0, 93 * 12)}--- {version: 1, [!x a]: 1}\n`;
+    expect(what(resolveConfigText(fits)).map(([, severity]) => severity)).not.toContain('error');
+  });
+
+  it('refuses a file whose %TAG line stands before thousands of tags in keys, at once (review of R3-17)', { timeout: 60_000 }, () => {
+    // Where the YAML library prints a key that is a sequence, it writes the handle out for every tag in the key, and
+    // the engine tells names of more than 16,383 characters apart by their length alone: behind a handle of 1,010
+    // characters these 3,000 keys of 17 tags, each printed with 17,294 characters, took 8 s (256 KB: one minute, a
+    // megabyte: 20 minutes), and a megabyte of `[!,!,…]` as one key 7 s and 2.8 GB, with a key of 508 MB for the
+    // window. Measured now: 0.3 s.
+    const handle = `%TAG ${'H'.repeat(1010)} !\n`;
+    const printed = Array.from({ length: 3000 }, (_, i) => `[${'!,'.repeat(16)}!${i.toString(36).padStart(3, '0')}]: 1,`).join('');
+    const text = `# Settings\n${handle}--- {version: 1, ${printed}}\n`;
+    const refused = [
+      '',
+      'error',
+      'YAML error: The file has directives (lines that start with %) of more than 1,000,000 characters, counted for every document and every tag they apply to, and is not read to its end. The defaults are used.',
+      3,
+    ];
+    let config = resolveConfigText(null);
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    expect(what(config)).toEqual([refused]);
+    expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
+    // The 1,017 characters of that line may stand before 982 tags: the key that no setting has is a note then, and
+    // the text it is kept under has the handle 982 times. One tag more is not read.
+    const one = (tags: number): string => `# Settings\n${handle}--- {version: 1, [${'!,'.repeat(tags)}]: 1}\n`;
+    const fits = resolveConfigText(one(982));
+    expect(fits.diagnostics.map((d) => [d.pointer.length, d.severity, d.message])).toEqual([[MAX_CONFIG_SAID + 1, 'info', 'Unknown key (kept).']]);
+    const kept = Object.keys(fits.repo).filter((key) => key.length > 1000);
+    expect(kept.map((key) => key.split('H'.repeat(1010)).length - 1)).toEqual([982]);
+    expect(what(resolveConfigText(one(983)))).toEqual([refused]);
   });
 
   it('changes a config of 20,000 keys without holding every key against every other', () => {
@@ -441,6 +569,99 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
       expect.objectContaining({ code: 'CONFIG_INVALID' }),
     );
     expect(() => setConfigScalarInText('pages: {}\npages: {}\n', ['pages', 'order'], 'orderFile')).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
+  });
+});
+
+describe('how long what is said about .gitedit/config.yml can be (R3-16)', () => {
+  // A message quoted a value whole, and a file may name one value in a hundred places: a megabyte text as the root
+  // of 99 spaces gave 101 diagnostics of 583 MB, which go to the window with the config.
+  const lengths = (config: ResolvedConfig): number[] => config.diagnostics.map((d) => d.message.length + d.pointer.length);
+  const sum = (numbers: readonly number[]): number => numbers.reduce((a, b) => a + b, 0);
+
+  it('is 80 characters of a value and 200 of a line or a pointer', () => {
+    expect([MAX_CONFIG_QUOTED, MAX_CONFIG_SAID]).toEqual([80, 200]);
+  });
+
+  it('quotes the start of a text that 99 spaces name as their root, not all of it', () => {
+    // 20,000 control characters (six characters each when written out), named 100 times: 12 MB of messages before.
+    const long = `../${'\u0001'.repeat(20_000)}`;
+    const config = resolveConfigText(`version: &a "${long}"\nspaces:\n${Array.from({ length: 99 }, (_, i) => `  - {name: n${i}, root: *a}\n`).join('')}`);
+    expect(config.diagnostics).toHaveLength(101);
+    expect(Math.max(...lengths(config))).toBeLessThan(600);
+    expect(sum(lengths(config))).toBeLessThan(60_000);
+    const quoted = JSON.stringify(`${long.slice(0, MAX_CONFIG_QUOTED)}…`);
+    expect(what(config)[0]).toEqual(['/version', 'warning', `Unsupported config version ${quoted}; reading it as version 1.`, 1]);
+    expect(what(config)[1]).toEqual(['/spaces/0/root', 'warning', `The docs root ${quoted} is not a folder inside the repository; the space is ignored.`, 3]);
+    expect(what(config)[100]).toEqual(['/spaces', 'warning', 'No valid space is defined; using the repository root.', 2]);
+  });
+
+  it('names a list or a mapping by what it is, and writes a short value out as before', () => {
+    const config = resolveConfigText(
+      'version: [1, 2]\nspaces:\n  - {name: a, root: [x, y]}\n  - {name: b, root: {x: 1}}\n  - {name: c, root: 5}\n  - {name: d, root: "../up"}\n  - {name: e, root: docs}\n',
+    );
+    expect(what(config)).toEqual([
+      ['/version', 'warning', 'Unsupported config version a list; reading it as version 1.', 1],
+      ['/spaces/0/root', 'warning', 'The docs root a list is not a folder inside the repository; the space is ignored.', 3],
+      ['/spaces/1/root', 'warning', 'The docs root a mapping is not a folder inside the repository; the space is ignored.', 4],
+      ['/spaces/2/root', 'warning', 'The docs root 5 is not a folder inside the repository; the space is ignored.', 5],
+      ['/spaces/3/root', 'warning', 'The docs root "../up" is not a folder inside the repository; the space is ignored.', 6],
+    ]);
+    // A text of exactly 80 characters is written out whole; one of 81 has its first 80 and the sign that it goes on.
+    for (const [length, quoted] of [
+      [MAX_CONFIG_QUOTED, 'v'.repeat(MAX_CONFIG_QUOTED)],
+      [MAX_CONFIG_QUOTED + 1, `${'v'.repeat(MAX_CONFIG_QUOTED)}…`],
+    ] as const) {
+      expect(what(resolveConfigText(`version: ${'v'.repeat(length)}\n`))).toEqual([
+        ['/version', 'warning', `Unsupported config version "${quoted}"; reading it as version 1.`, 1],
+      ]);
+    }
+    expect(what(resolveConfigText('version: 2\n'))).toEqual([['/version', 'warning', 'Unsupported config version 2; reading it as version 1.', 1]]);
+    expect(what(resolveConfigText('version: "1"\n'))).toEqual([['/version', 'warning', 'Unsupported config version "1"; reading it as version 1.', 1]]);
+  });
+
+  it('quotes the start of a long name of a space and of a long path', () => {
+    const name = 'N'.repeat(5000);
+    const path = `../${'p'.repeat(5000)}`;
+    const config = resolveConfigText(`spaces:\n  - {name: ${name}, root: a}\n  - {name: ${name}, root: b}\npages:\n  templatesDir: ${path}\n`);
+    expect(what(config)).toEqual([
+      ['/spaces/1/name', 'warning', `Space "${'N'.repeat(MAX_CONFIG_QUOTED)}…" is defined twice; the second one is ignored.`, 3],
+      ['/pages/templatesDir', 'warning', `"${path.slice(0, MAX_CONFIG_QUOTED)}…" is not a path inside the repository; using the default.`, 5],
+    ]);
+    // The space has its whole name: only the message is short.
+    expect(config.space).toEqual({ name, root: 'a' });
+  });
+
+  it('ends a pointer after 200 characters of a long key, with the line of the key', () => {
+    // (A key of a mapping written in one line may have 1,024 characters.)
+    const key = 'k'.repeat(1000);
+    const config = resolveConfigText(`version: 1\n${key}: 1\nspaces:\n  - name: Docs\n    root: docs\n    ${key}: 2\n`);
+    expect(what(config)).toEqual([
+      [`/${'k'.repeat(MAX_CONFIG_SAID - 1)}…`, 'info', 'Unknown key (kept).', 2],
+      [`/spaces/0/${'k'.repeat(MAX_CONFIG_SAID - 10)}…`, 'info', 'Unknown key (ignored).', 6],
+    ]);
+    // A key that is just short enough is whole, and a pair of surrogates at the end is not cut in two.
+    const fits = 'k'.repeat(MAX_CONFIG_SAID - 1);
+    const pair = `${'k'.repeat(MAX_CONFIG_SAID - 2)}\u{1F600}`;
+    expect(what(resolveConfigText(`${fits}: 1\n`))).toEqual([[`/${fits}`, 'info', 'Unknown key (kept).', 1]]);
+    expect(what(resolveConfigText(`${pair}: 1\n`))).toEqual([[`/${'k'.repeat(MAX_CONFIG_SAID - 2)}…`, 'info', 'Unknown key (kept).', 1]]);
+    // And for a config that is not read from a text.
+    expect(mergeWithDefaults({ [key]: 1 }).diagnostics).toEqual([
+      { severity: 'info', pointer: `/${'k'.repeat(MAX_CONFIG_SAID - 1)}…`, message: 'Unknown key (kept).' },
+    ]);
+  });
+
+  it('says the first 200 characters of a line of the YAML reader', () => {
+    // A warning that names a tag, and an error that names one.
+    const tag = `tag:${'T'.repeat(5000)}`;
+    const warned = resolveConfigText(`version: 1\nexclude: [!<${tag}> "x/**"]\n`);
+    expect(what(warned)).toEqual([['', 'warning', `YAML warning: ${`Unresolved tag: ${tag}`.slice(0, MAX_CONFIG_SAID)}…`, 2]]);
+    expect(warned.repo.exclude).toEqual(['x/**']);
+    const refused = resolveConfigText(`version: 1\nexclude: [!e!${'x'.repeat(5000)} "x/**"]\n`);
+    expect(what(refused)).toEqual([
+      ['', 'error', `YAML error: ${`Could not resolve tag: !e!${'x'.repeat(5000)}`.slice(0, MAX_CONFIG_SAID)}… The defaults are used.`, 2],
+    ]);
+    // A short line is a sentence as before.
+    expect(what(resolveConfigText('version: 1\nexclude: [!a "x/**"]\n'))).toEqual([['', 'warning', 'YAML warning: Unresolved tag: !a.', 2]]);
   });
 });
 

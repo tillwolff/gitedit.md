@@ -142,6 +142,11 @@ How to keep it (CLAUDE.md "Release notes"):
 - A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
   used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
   out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
+- A settings file or the front matter of a page written for that purpose can no longer use up the app's memory or
+  keep the app busy for minutes. A `.gitedit/config.yml` with more than 100 mistakes in its YAML, or with YAML
+  directives (lines that start with `%` before the content) that are unusually long or are used very many times,
+  is not used: the defaults apply, as for any mistake in the file. Front matter like that counts as front matter
+  with a mistake.
 - The first lines of a page can no longer hold up the page tree. Before, a page in a repository somebody else set up
   could make the tree take seconds or minutes for that one page, with a very long heading or with front matter
   written for that purpose. A heading with more than 256 characters of text is shown in the tree by its first 256

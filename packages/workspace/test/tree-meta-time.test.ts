@@ -138,7 +138,7 @@ describe('a long heading at the start of a page (R3-14)', () => {
     ['![ and then links', (n: number) => `${'!['.repeat(n / 4)}${'](a)'.repeat(n / 8)}`],
     ['links whose title in ( ) has ( inside and no end', (n: number) => '[a](b (c ( '.repeat(n / 11)],
     ['one $ and then tags', (n: number) => `$${'<a>'.repeat(n / 3)}`],
-    ['links with a $ in the address, then one $', (n: number) => `${'[a](b$c)'.repeat(n / 8)}$`],
+    ['tags with a $ in a value, then one $', (n: number) => `${'<a b="$">'.repeat(n / 9)}$`],
   ])('shortens a heading of %s in time that grows with it', (_name, make) => {
     const heading = make(256_000);
     expect(heading.length).toBeGreaterThan(200_000);
@@ -231,9 +231,9 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
     expect(order).toBe(7);
   });
 
-  // A mistake in every line: the library makes an error object for each, 0.4 to 1.1 s for one page of 64 KB. The tree
-  // does not hand the YAML reader more than 8 KB. Four pages each, so that the old code is far over the limit
-  // (1.6 to 4.4 s). Measured now: 3 ms for the four.
+  // A mistake in every line: the library made an error object for each, 0.4 to 1.1 s for one page of 64 KB (0.1 s
+  // since the reader ends at the hundred and first, R3-16). The tree does not hand the YAML reader more than 8 KB.
+  // Four pages each, so that the code before R3-14 is far over the limit (1.6 to 4.4 s). Measured now: 3 ms for the four.
   const lines = (line: string): string => `---\n? x\n${`${line}\n`.repeat(Math.floor(63_000 / (line.length + 1)))}---\n# Heading\n`;
   it.each([
     ['a comma', lines(',')],
@@ -289,11 +289,15 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
   });
 
   it.each([
-    // A mistake in every line: the library makes an error object for each of 4,000 lines. Measured: 60 to 80 ms.
+    // A mistake in every line. The library made an error object for each of the 4,000 lines (60 to 80 ms); the
+    // reader ends at the hundred and first now (R3-16). Measured: 14 ms.
     ['a mistake in every line', (n: number) => `? x\n${',\n'.repeat(n / 2)}`],
-    // The worst text found (third review of pull request 160): a mistake every two characters of one line. Measured:
-    // 130 to 140 ms, 17 ms per KB, which is what the 8 KB are there for (a second at 64 KB).
+    // A mistake every two characters of one line (third review of pull request 160): 130 to 140 ms then, 17 ms per
+    // KB. Measured: 18 ms.
     ['a mistake every two characters', (n: number) => `k: [${'-,'.repeat(n / 2)}\n`],
+    // The worst text found now, which has no mistake but its end. Measured: 28 ms, 3.5 ms per KB, which is what the
+    // 8 KB are there for (0.2 s at 64 KB).
+    ['pairs without a key or a value', (n: number) => `k: [${':,'.repeat(n / 2)}\n`],
   ] as const)('reads the most front matter that the YAML reader does get in a fraction of a second: %s', (_name, make) => {
     const yaml = make(MAX_FULL_PARSED_FRONT_MATTER - 16);
     expect(yaml.length).toBeLessThanOrEqual(MAX_FULL_PARSED_FRONT_MATTER);

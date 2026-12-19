@@ -44,10 +44,15 @@ export const MAX_TITLE_SOURCE = 256;
  * The most characters (UTF-16 units) of front matter that the tree hands to the YAML reader (R3-14). Lines of
  * `key: value` are read by the scanner at any length; only front matter with more than that (a nested mapping, a
  * block scalar, an alias) goes to the YAML library, and only when the title, description, status, draft or order
- * key is not among the scanned lines. The library's time grows with the text but is up to 17 ms per KB for a text
- * with a mistake every two characters (64 KB: a second, for one page), which is about 140 ms at this length
- * (`k: [-,-,-,…`, the worst text found). Longer front matter of that kind gives the tree the values of its scanned
- * lines alone.
+ * key is not among the scanned lines. The library's time grows with the text: up to 11 ms per KB for the texts
+ * measured (64 KB: 0.7 s, for one page), which is about 50 ms at this length for the worst text found without a
+ * directive (a key of tagged values inside three more keys, `{{{{[!,!,…]: 1}: 1}: 1}: 1}`; `k: [:,:,:,…` takes
+ * under 30 ms). Mistakes cost no more since the reader ends at the hundred and first (R3-16; `k: [-,-,-,…` took
+ * 17 ms per KB before). Directives (lines that start with `%`) end the reading where they have more than 1,024
+ * characters for a document, or a million when counted for every document and every tag they apply to (R3-17);
+ * inside those limits they add up to 0.1 s to a text of any length (measured for 8 KB: 128 `%TAG` lines before the
+ * 975 tags they may stand before, in such a key). Longer front matter of that kind gives the tree the values of
+ * its scanned lines alone.
  */
 export const MAX_FULL_PARSED_FRONT_MATTER = 8 * 1024;
 

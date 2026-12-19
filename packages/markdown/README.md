@@ -22,7 +22,7 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
 | `src/frontmatter-edit.ts` | `parseFrontMatter` (key order, key/value/line ranges), `editFrontMatter` (byte-exact set/add/remove of one key) |
-| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_DUPLICATE_KEY_ERRORS` |
+| `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_YAML_ERRORS`, `MAX_YAML_DIRECTIVES`, `MAX_YAML_DIRECTIVES_IN_FORCE`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
 
@@ -84,8 +84,8 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
   `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
   `@gitedit/checks` (YAML examples) read through this file, and `doc.toJS()` is called in it alone.
-  Five more things in the library cost more than the length of a text, or end the program (two reviews of pull
-  request 160):
+  Seven more things in the library cost more than the length of a text, or end the program (two reviews of pull
+  request 160; the last two are R3-16 and R3-17):
   - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
     anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. Values are
     made with the guard off, after the same count in one walk (`valueProblem`; `test/yaml.test.ts` holds its answer
@@ -95,7 +95,9 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   - The tags `!!omap`, `!!set` and `!!pairs` are resolved in every schema (`!!omap` by holding every key against
     all before it: 2.6 s for 256 KB), and a `%YAML 1.1` line selects the schema in which `<<` copies a mapping.
     **Every text is read as plain YAML 1.2** (`REPOSITORY_YAML`: the `core` schema also after such a line, known
-    tags off): a tag of YAML 1.1 is a warning and its value the sequence, mapping or text as written.
+    tags off, and the version said, whatever a caller names: with the library's `next` no `%TAG` handle is ever
+    dropped, which the count of the directives below does not expect): a tag of YAML 1.1 is a warning and its
+    value the sequence, mapping or text as written.
   - An error object for every key written twice cost more than the check: the first 100 get one
     (`MAX_DUPLICATE_KEY_ERRORS`); `firstYamlError` still looks at every such key.
   - A key that is itself a mapping or a sequence (`? [a, b]`, `{a: 1}: x`) becomes the name of a property, for which
@@ -113,17 +115,71 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     counts the levels on them and builds no document of a deeper text. The document it returns for one is empty,
     with one error (`RESOURCE_EXHAUSTION`, where the 65th level starts). Errors are never the library's "pretty"
     ones (a source excerpt per error); no reader used them.
-  What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
-  a text with a mistake in every line, because the library makes an error object for each. The readers that are not
-  asked for bound what they hand over: the page tree 8 KB of front matter, the config file a megabyte. `parse()`
-  hands the reader a page's front matter whole (a megabyte with a mistake in every line: 11 s), like the rest of
-  the page to the Markdown parser: what one page may cost a full parse is R3-15.
+  - The library makes an object for every mistake, with the call stack of the place that found it, and a text can
+    be made of mistakes alone (three for every two characters of `k: [-,-,-,…`): a megabyte of that took 13 s and
+    more than 2 GB of memory, which ends a worker, and any text of mistakes took six times as long as one without.
+    **One text gets 100 error objects and 100 warnings** (`MAX_YAML_ERRORS`). At one error more the reading ends:
+    the document is empty and has the errors so far and one more (`RESOURCE_EXHAUSTION`, `… has more than 100 YAML
+    errors and is not read to its end`, where that error stands). A stream counts the errors of all its documents
+    and is one such document then. A second document of a text that may have one is counted too, without an object
+    for its errors, which the library drops, and nothing behind it is read. In the place of one warning more stands
+    a warning that there are more, and the text is read as before. The composer's error handler is the one place
+    where all errors and warnings pass; the library declares it private, and `test/yaml.test.ts` fails when a text
+    of mistakes gets more than 101 objects.
+  - A `%TAG` line gives a handle a prefix (`%TAG !e! tag:example.com,2000:`), and the library makes a name for
+    every tag written with the handle (`!e!x`): the whole prefix and what follows the handle, as a text of its own
+    for every value. So a few characters become a name as long as that line, without any mistake: a megabyte with a
+    prefix of 16,000 characters took 11 s and more than 2 GB. And names of more than 16,383 characters are looked
+    up in time that grows with the square of their number (the engine tells such names apart by their length
+    alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven (R3-17). The handles cost
+    as well, each one, in two more ways. Where the library prints a key that is a mapping or a sequence (above), it
+    looks through all handles and their prefixes for every tagged value in the key: 6,000 `%TAG` lines before a key
+    of 6,000 tagged values (104 KB) took 9 s, and 100 lines with prefixes of 1,000 characters 40 s in a megabyte.
+    It also writes the handle out for each of those tags, and asks for no form of a handle: behind one handle of
+    1,010 characters a megabyte of `[!,!,…]` as a key became a name of 533 million characters (6 to 14 s and 2.6 to
+    5.5 GB), and keys printed to one length of more than 16,383 characters were held against
+    each other (a settings file of 256 KB: one minute, of a megabyte: 20 minutes).
+    And every document of a stream gets its own copy of the handles in force, which after a `%YAML 1.1` line stay
+    in force for every document that follows: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and
+    2.3 GB.
+    **The directives (lines that start with `%`) of one document may have 1,024 characters together**
+    (`MAX_YAML_DIRECTIVES`, each counted without the comment behind it; a real document has one or two, of a few
+    dozen characters). At the directive that is one too many the reading ends as at one error too many: the
+    document is empty and has the errors up to there and one more at that directive (`RESOURCE_EXHAUSTION`, `… has
+    directives (lines that start with %) of more than 1,024 characters for one document and is not read past
+    them`). A directive behind the second document of a text that may have one is not read at all, as the library
+    does not read it. **Counted once for every document they are in force for and once for every tag in it, the
+    directives of a text may have a million characters** (`MAX_YAML_DIRECTIVES_IN_FORCE`; the error is at the
+    document that takes them over it, `… has directives (lines that start with %) of more than 1,000,000
+    characters, counted for every document and every tag they apply to, and is not read to its end`). That is what
+    the library pays for them: a copy for every document (directives of 1,021 characters took 7 s and 1.9 GB
+    before a megabyte of `---` lines), and for every tag a name with the prefix and, in a key, the walk of all
+    handles and the handle written out. Counted is what the library keeps at most, a directive for every document
+    behind it up to the first that another directive follows, and every tag, also outside a key. So one
+    `%YAML 1.2` line can stand before 111,111 documents or before a document with 111,110 tags, a `%TAG` line of
+    30 characters before 33,000 tags, and the 1,024 characters that one document may have before 975. A text
+    without a directive is not counted. The tags are counted on the tokens (`tagsOf`), before a document is made
+    of them: a megabyte of tags behind a long handle is refused in the time of its tokens (3 s, 0.6 GB). Inside
+    both limits the directives add up to 0.1 s to a text of any length (128 `%TAG` lines before 975 tags in a key
+    inside three more keys: 0.1 s for 8 KB, against 50 ms without the lines; a megabyte takes what it takes
+    without them).
+  What is left is the library's own time and memory, which grow with the text and not faster. For the texts
+  measured: 0.5 to 11 ms per KB, with mistakes or without (a megabyte: 0.5 to 11 s and up to 1.1 GB). The slowest
+  and largest text found has no mistake and no directive, a key of tagged values inside three more keys
+  (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
+  key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for bound what they hand over: the
+  page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front matter
+  whole, like the rest of the page to the Markdown parser: what one page may cost a full parse is R3-15.
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end
   of the line before it when the key before has no value, so the line of such an error is now the key's line. And
   for a text with a doubled key next to another mistake, the first error named can be the other one of the two in a
-  few shapes (`firstYamlError` says which).
+  few shapes (`firstYamlError` says which). A third thing differs for a text with more than 100 errors, which is
+  not read to its end: it has no partial document (the front matter form shows its first error and no entries), no
+  key written twice is looked for in it, and when the errors of a second document take it over the hundred its
+  error says that, where the library's says that there is a second document. The same holds for a text with more
+  directives than the two limits above allow, which the library reads.
 - **A long address.** The literal autolinks the GFM transform makes (`<www.a…`, `_a@b.c_`) have no position;
   `normalizePositions` finds each one's text in the source again. It built a regular expression from that text, and
   for a text of some 16,000 characters the engine refuses to compile one (`SyntaxError`: "Stack overflow", "Regular

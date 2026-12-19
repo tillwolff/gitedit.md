@@ -12,6 +12,7 @@ import {
   type CST,
   type Document,
   type DocumentOptions,
+  type ErrorCode,
   type Pair,
   type ParseOptions,
   type SchemaOptions,
@@ -24,7 +25,7 @@ import {
  * YAML of a repository's own files (a page's front matter, a `yaml` example in a page, `.gitedit/config.yml`), read
  * in time that grows with the size of the text and not with its square (R3-14; first written for the config file,
  * P4 of the review of the round 3 fixes). Such a text is somebody else's and is read without being asked: the page
- * tree reads the front matter of every page of a repository when it opens. Six things in the `yaml` library took
+ * tree reads the front matter of every page of a repository when it opens. Eight things in the `yaml` library took
  * the square of what a text can hold, or more, or ended the program:
  *
  * - The parser's check for a key written twice holds every key against all keys before it (`uniqueKeys`): the
@@ -53,16 +54,86 @@ import {
  *   A text may have {@link MAX_YAML_DEPTH} levels; {@link parseYamlDocument} counts them on the tokens, which it
  *   makes itself without ever letting the token parser hold more open, and builds no document of a deeper text.
  *
- * What is left is the library's own time, which grows with the text: 1 to 3 ms per KB, and up to 17 ms per KB for
- * a text with a mistake in every line, because the library makes an error object for each. The readers that are not
- * asked for therefore bound the text they hand over (the page tree 8 KB of front matter, the config file a
- * megabyte); the full parse of a page hands over its front matter whole, and what one page may cost it is R3-15.
+ * - The library makes an object for every mistake it finds, with the call stack of the place that found it, and a
+ *   text can be made of mistakes alone: three in every two characters of `k: [-,-,-,…`. A megabyte of that took 13 s
+ *   and more than 2 GB of memory, which ends a worker (R3-16), and the same text took six times as long to read as
+ *   one without a mistake. One text gets {@link MAX_YAML_ERRORS} error objects and as many warnings: at the next
+ *   error the reading ends ({@link parseYamlDocument}), and further warnings are not made.
+ * - A `%TAG` line gives a handle a prefix (`%TAG !e! tag:example.com,2000:`), and the library makes a name for every
+ *   tag written with the handle (`!e!x`): the whole prefix and what follows the handle, a text of its own for every
+ *   value. So a few characters of text become a name as long as that line, and no mistake is needed for it. A
+ *   megabyte with a prefix of 16,000 characters took 11 s and more than 2 GB, and names of more than 16,383
+ *   characters are looked up in time that grows with the square of their number (the engine tells such names apart
+ *   by their length alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven (R3-17).
+ *   The handles cost as well, each one: where the library prints a key that is a mapping or a sequence, it looks
+ *   through all handles for every tagged value in the key (6,000 `%TAG` lines before a key of 6,000 tagged values,
+ *   104 KB: 9 s) and writes the handle out for each: behind one handle of 1,010 characters, a megabyte of `[!,!,…]`
+ *   as a key became a name of 533 million characters (6 to 14 s and 2.6 to 5.5 GB), and keys printed to one length
+ *   of more than 16,383 characters were held against each other (256 KB: one minute, a megabyte: 20 minutes). And
+ *   every document of a stream gets its own copy of the handles in force, which stay in force for all documents
+ *   that follow after a `%YAML 1.1` line: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and 2.3 GB.
+ *   So the directives (lines that start with `%`) are counted for what they apply to. Those in force for one
+ *   document may have {@link MAX_YAML_DIRECTIVES} characters together, and counted once for every document and
+ *   once for every tag they are in force for, the directives of a text may have {@link MAX_YAML_DIRECTIVES_IN_FORCE}
+ *   characters: past either the reading ends.
+ *
+ * What is left is the library's own time and memory, which grow with the text and not faster. For the texts
+ * measured that is 0.5 to 11 ms per KB, with mistakes or without: 0.5 to 11 s and up to 1.1 GB for a megabyte. The
+ * slowest and largest text found has no mistake and no directive: a key of tagged values inside three more keys
+ * (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
+ * key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for therefore bound the text they
+ * hand over (the page tree 8 KB of front matter, the config file a megabyte); the full parse of a page hands over
+ * its front matter whole, and what one page may cost it is R3-15.
  *
  * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
 
 /** The most aliases (`*name`) one YAML document may have. Front matter and a config have no use for them; a few do no harm. */
 export const MAX_YAML_ALIASES = 100;
+
+/**
+ * The most errors of one text that the library makes an object for, and the most warnings: the first ones it raises.
+ * A text with more errors is not read to its end and has no values: its one document is empty and has those errors
+ * and one more (`RESOURCE_EXHAUSTION`) at the place of the error that was one too many. Of more warnings the others
+ * are left out, and one more warning at the place of the first of them says so. No reader lists more: a page with
+ * such front matter and a config with such a file are refused for the first error.
+ */
+export const MAX_YAML_ERRORS = 100;
+
+/**
+ * The most characters that the directives in force for one document may have together. A directive is a line that
+ * starts with `%` (`%YAML 1.2`, `%TAG !e! tag:example.com,2000:`), counted without the comment behind it; a real
+ * document has one or two, of a few dozen characters. In force for a document are the directives before it, and
+ * after a `%YAML 1.1` line those of the document before when it has none of its own. A text with more is not read
+ * past the directive that is one too many and has no values: its one document is empty and has the errors up to
+ * there and one more (`RESOURCE_EXHAUSTION`) at that directive.
+ */
+export const MAX_YAML_DIRECTIVES = 1024;
+
+/**
+ * What the directives of one text may cost: the characters of the directives in force for a document, counted once
+ * for that document and once for every tag in it (`!!str`, `!e!x`, `!`), added up over the documents of the text.
+ * Each of those characters is paid for that often by the library:
+ *
+ * - Every document gets a copy of the `%TAG` handles in force, and after a `%YAML 1.1` line they stay in force for
+ *   every document up to the next directive (92 `%TAG` lines, 1,021 characters with the `%YAML 1.1` line, before
+ *   a megabyte of `---` lines: 7 s and 1.9 GB).
+ * - The name of a tag is the prefix of its handle and what follows the handle, a text of its own for every tag.
+ * - Where a key that is a mapping or a sequence is printed, every tag in it is held against every handle and its
+ *   prefix, and the handle is written out for it: once for every key it stands in.
+ *
+ * Counted is what the library keeps at most: a directive is in force for the documents behind it up to the first
+ * document that another directive follows, also where the library drops it at the next document (YAML 1.2), and
+ * every tag counts, also outside a key. Nothing a person writes comes near it: behind `%YAML 1.2` alone a document
+ * may have 111,110 tags, behind a `%TAG` line of 30 characters 33,000, and one `%YAML 1.2` line may stand before
+ * 111,111 documents without a tag; behind the {@link MAX_YAML_DIRECTIVES} characters that one document may have,
+ * it is 975 tags. A text without a directive is not counted at all. Inside the limit the directives add up to
+ * 0.1 s to a text of any length (128 `%TAG` lines of 8 characters before 975 tags in a key inside three more keys,
+ * where every tag is held against every handle four times). A text over the limit is not read past the document
+ * that takes it there and has no values: its one document is empty and has the errors up to there and one more
+ * (`RESOURCE_EXHAUSTION`) at that document.
+ */
+export const MAX_YAML_DIRECTIVES_IN_FORCE = 1_000_000;
 
 /**
  * The most errors about a key written twice that {@link checkYamlDocument} adds to a document: the first ones in the
@@ -88,9 +159,10 @@ export const MAX_YAML_KEY_LEVELS = 4;
 /**
  * How the library reads every YAML text of a repository, whatever else the caller asks for: without its own check
  * for a key written twice, and as plain YAML 1.2 (the `core` schema, also after a `%YAML 1.1` line, and without the
- * tags of YAML 1.1 it otherwise knows in every schema).
+ * tags of YAML 1.1 it otherwise knows in every schema). The version is said as well: with the library's `next` a
+ * handle of a `%TAG` line is never dropped, which the count of the directives in force does not expect.
  */
-export const REPOSITORY_YAML = { uniqueKeys: false, resolveKnownTags: false, schema: 'core' } as const;
+export const REPOSITORY_YAML = { uniqueKeys: false, resolveKnownTags: false, schema: 'core', version: '1.2' } as const;
 
 /** The options of the `yaml` library's `parseDocument`. `uniqueKeys` is always off: the check is made here. */
 export type YamlParseOptions = ParseOptions & DocumentOptions & SchemaOptions;
@@ -238,7 +310,8 @@ const RAISED_AFTER_ITS_RANGE: ReadonlySet<string> = new Set(['MISSING_CHAR', 'KE
  * For a text whose only mistakes are keys written twice, and for a text without one, this is the parser's own
  * answer. With a doubled key next to another mistake it is the parser's answer nearly always: the parser raises a
  * few errors late about an earlier place, and then this may name the other one of the two. Either way the text is
- * refused.
+ * refused. A text with more than {@link MAX_YAML_ERRORS} errors is not read to its end and keys written twice are not
+ * looked for in it: this is the first error the parser raised.
  */
 export function firstYamlError(doc: Document.Parsed): YAMLError | undefined {
   const checked = checkedDocuments.get(doc);
@@ -299,6 +372,31 @@ function tooDeepAt(todo: CST.Token[], levels: number[]): number {
 }
 
 /**
+ * The tags of a document, as its tokens have them: before the document's value, and before the key and the value of
+ * every item of a mapping or sequence. Never less than the tags the composer gives a value (of two tags in one
+ * place it takes one and raises an error). One walk over the tokens, not recursive.
+ */
+function tagsOf(doc: CST.Document): number {
+  let tags = 0;
+  const count = (tokens: readonly CST.SourceToken[] | undefined): void => {
+    if (tokens) for (const token of tokens) if (token.type === 'tag') tags++;
+  };
+  count(doc.start);
+  const todo: CST.Token[] = doc.value ? [doc.value] : [];
+  while (todo.length > 0) {
+    const token = todo.pop()!;
+    if (!isCollectionToken(token)) continue;
+    for (const item of token.items) {
+      count(item.start);
+      count(item.sep);
+      if (item.key) todo.push(item.key);
+      if (item.value) todo.push(item.value);
+    }
+  }
+  return tags;
+}
+
+/**
  * The tokens of a YAML text as the library's `new Parser(onNewLine).parse(text)` makes them, or the place (an
  * offset) where the text first nests deeper than {@link MAX_YAML_DEPTH}.
  *
@@ -348,31 +446,166 @@ function tokensOf(text: string, onNewLine: ((offset: number) => void) | undefine
 }
 
 /**
+ * What the library's composer calls for every error and warning it raises (its `ComposeErrorHandler`): the place as
+ * an offset, a range or a token, and `warning` for a warning.
+ */
+type OnYamlError = (source: number | readonly number[] | { readonly offset: number }, code: ErrorCode, message: string, warning?: boolean) => void;
+
+/**
+ * The composer's handler, which makes the object for every error and warning and which it reads anew for every
+ * token: the one place where all of them pass. The library declares it private (`test/yaml.test.ts` holds that a
+ * text of mistakes gets {@link MAX_YAML_ERRORS} objects, so a library that stops reading it here is noticed).
+ */
+const handlerOf = (composer: Composer): { onError: OnYamlError } => composer as unknown as { onError: OnYamlError };
+
+const startOfSource = (source: Parameters<OnYamlError>[0]): number =>
+  typeof source === 'number' ? source : 'offset' in source ? source.offset : (source[0] ?? 0);
+
+/** The library's document for an empty text of this length ("always a document"): what stands for a text that is not read, with its errors. */
+function unreadDocument(text: string, options: YamlParseOptions, errors: readonly YAMLError[], warnings: readonly YAMLError[] = []): Document.Parsed {
+  const doc = [...new Composer(options).compose([], true, text.length)][0]!;
+  // One by one: a list can be longer than a call takes arguments.
+  for (const error of errors) doc.errors.push(error);
+  for (const warning of warnings) doc.warnings.push(warning);
+  return doc;
+}
+
+/**
  * The documents of a text: the one document `parseDocument` gives (`one`), or every document of the stream as
- * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error.
+ * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error, and
+ * so is a text with more than {@link MAX_YAML_ERRORS} errors, with more than {@link MAX_YAML_DIRECTIVES} characters
+ * of directives for one document or with more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} over its documents and their
+ * tags, with the errors up to there and one more that says so.
  */
 function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOptions, one: boolean): Document.Parsed[] {
   // Errors are never rewritten with line and column: the library's function for that is not one this package can call.
-  const composer = new Composer({ ...options, prettyErrors: false, ...REPOSITORY_YAML });
+  const composed: YamlParseOptions = { ...options, prettyErrors: false, ...REPOSITORY_YAML };
   const tokens = tokensOf(text, options.lineCounter?.addNewLine);
-  const docs: Document.Parsed[] = [];
   if (typeof tokens === 'number') {
-    // No tokens and "always a document": the library's empty document for a text of this length.
-    for (const doc of composer.compose([], true, text.length)) docs.push(doc);
     const message = `${subjectOf(check)} has more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`;
-    docs[0]?.errors.push(new YAMLParseError([tokens, tokens + 1], 'RESOURCE_EXHAUSTION', message));
-    return docs;
+    return [unreadDocument(text, composed, [new YAMLParseError([tokens, tokens + 1], 'RESOURCE_EXHAUSTION', message)])];
   }
-  for (const doc of composer.compose(tokens, one, one ? text.length : -1)) {
-    const first = docs[0];
-    if (!one || first === undefined) {
-      docs.push(doc);
-    } else if (first.options.logLevel !== 'silent') {
-      // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
-      const [from, to] = doc.range;
-      first.errors.push(new YAMLParseError([from, to], 'MULTIPLE_DOCS', 'Source contains multiple documents; please use YAML.parseAllDocuments()'));
-      break;
+  const composer = new Composer(composed);
+  let errors = 0;
+  let warnings = 0;
+  /** The error that ends the reading, once the library has raised one error too many. */
+  let stop: YAMLError | undefined;
+  /**
+   * The second document of a text that may have one is read for its place alone: no object is made for what is
+   * wrong in it. Its errors still count.
+   */
+  let unsaid = false;
+  /** Ends the reading at `at`, for the reason `why` unless it has ended before: then for that one again. */
+  const end = (at: number, why: string): never => {
+    // Thrown through the library, which catches what is thrown inside a mapping or sequence and raises it as an
+    // error of its own, once for every level: each of those calls ends here again, with the same error.
+    stop ??= new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', `${subjectOf(check)} ${why}`);
+    throw stop;
+  };
+  /** Counts an error at `at`, or ends the reading there. */
+  const count = (at: number): void => {
+    if (errors >= MAX_YAML_ERRORS) end(at, `has more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`);
+    errors++;
+  };
+  const handler = handlerOf(composer);
+  const make = handler.onError;
+  handler.onError = (source, code, message, warning) => {
+    if (!warning) {
+      count(startOfSource(source));
+      if (!unsaid) make(source, code, message);
+    } else if (unsaid) {
+      // Not said.
+    } else if (warnings < MAX_YAML_ERRORS) {
+      warnings++;
+      make(source, code, message, true);
+    } else if (warnings === MAX_YAML_ERRORS) {
+      // One more in the place of the next, made by the composer as that one would be: it belongs to the same document.
+      warnings++;
+      make(source, 'RESOURCE_EXHAUSTION', `${subjectOf(check)} has more than ${MAX_YAML_ERRORS} YAML warnings; the others are not listed`, true);
     }
+  };
+  /** The tokens as the composer gets them: it makes an error itself, without the handler, for each one it has no use for. */
+  function* counted(all: readonly CST.Token[]): Generator<CST.Token> {
+    let documents = 0;
+    /** The characters of the directives the next document gets: those since the last document that a directive followed. */
+    let inForce = 0;
+    /** No directive has followed the last document yet. */
+    let behindDocument = false;
+    /** The characters of the directives in force, counted for every document so far and for every tag in it. */
+    let counts = 0;
+    for (const token of all) {
+      switch (token.type) {
+        case 'document':
+          // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
+          if (++documents === 2 && one) unsaid = true;
+          // Before the composer has it: it gives the document a copy of every handle in force, makes the name of
+          // every tag from a prefix, and holds every tag in a key that is printed against every handle.
+          if (inForce > 0) counts += inForce * (1 + tagsOf(token));
+          if (counts > MAX_YAML_DIRECTIVES_IN_FORCE) {
+            end(
+              token.offset,
+              `has directives (lines that start with %) of more than ${MAX_YAML_DIRECTIVES_IN_FORCE.toLocaleString('en-US')} characters, counted for every document and every tag they apply to, and is not read to its end`,
+            );
+          }
+          behindDocument = true;
+          break;
+        case 'directive':
+          // The library starts anew at the first directive behind a document (in YAML 1.2 already at the document).
+          if (behindDocument) inForce = 0;
+          behindDocument = false;
+          inForce += token.source.length;
+          if (inForce > MAX_YAML_DIRECTIVES) {
+            end(
+              token.offset,
+              `has directives (lines that start with %) of more than ${MAX_YAML_DIRECTIVES.toLocaleString('en-US')} characters for one document and is not read past them`,
+            );
+          }
+          break;
+        case 'byte-order-mark':
+        case 'space':
+        case 'comment':
+        case 'newline':
+          break;
+        case 'doc-end':
+          // The end of a document before the first document.
+          if (documents === 0) count(token.offset);
+          break;
+        default:
+          // What the lexer could not read (`error`), and any other token.
+          count(token.offset);
+      }
+      yield token;
+      if (unsaid) return;
+    }
+  }
+  const docs: Document.Parsed[] = [];
+  try {
+    for (const doc of composer.compose(counted(tokens), one, one ? text.length : -1)) {
+      const first = docs[0];
+      if (!one || first === undefined) {
+        docs.push(doc);
+      } else if (first.options.logLevel !== 'silent') {
+        const [from, to] = doc.range;
+        first.errors.push(new YAMLParseError([from, to], 'MULTIPLE_DOCS', 'Source contains multiple documents; please use YAML.parseAllDocuments()'));
+        break;
+      }
+    }
+  } catch (thrown) {
+    if (stop === undefined || thrown !== stop) throw thrown;
+    // The errors so far, in the order they were raised: those of the documents that are finished, of the one the
+    // composer still holds (it hands it out with what was raised since), and what was raised before the first one.
+    for (const doc of composer.end()) docs.push(doc);
+    const raised = composer.streamInfo();
+    const said: YAMLError[] = [];
+    const warned: YAMLError[] = [];
+    for (const doc of docs) {
+      for (const error of doc.errors) said.push(error);
+      for (const warning of doc.warnings) warned.push(warning);
+    }
+    for (const error of raised.errors) said.push(error);
+    for (const warning of raised.warnings) warned.push(warning);
+    said.push(stop);
+    return [unreadDocument(text, composed, said, warned)];
   }
   for (const doc of docs) checkYamlDocument(doc, check);
   return docs;
@@ -383,6 +616,26 @@ function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOp
  * {@link REPOSITORY_YAML} says, not deeper than {@link MAX_YAML_DEPTH} levels, and {@link checkYamlDocument} has run,
  * so `errors` holds a key written twice and too many aliases as well. The messages of errors and warnings are the
  * library's without line and column (`prettyErrors` is always off; `pos` and a `lineCounter` give the place).
+ *
+ * It is the library's document, with its errors and warnings in the library's order, for every text with up to
+ * {@link MAX_YAML_ERRORS} errors and as many warnings. Beyond that:
+ *
+ * - At one error more the reading ends. The document is empty and has the errors up to there and one more
+ *   (`RESOURCE_EXHAUSTION`, `… has more than 100 YAML errors and is not read to its end`) at the place of the error
+ *   that was one too many.
+ * - The errors of a second document count as well, without an object for any of them: the library reads a second
+ *   document for the error about it (`MULTIPLE_DOCS`) and drops what it found in it. Nothing behind the second
+ *   document is read.
+ * - In the place of one warning more stands a warning that there are more (`RESOURCE_EXHAUSTION`, `… has more than
+ *   100 YAML warnings; the others are not listed`); the text is read as before.
+ *
+ * And at the directive that takes the directives of one document over {@link MAX_YAML_DIRECTIVES} characters the
+ * reading ends in the same way: an empty document with the errors up to there and one more at that directive (`…
+ * has directives (lines that start with %) of more than 1,024 characters for one document and is not read past
+ * them`). A directive behind a second document is not read at all. And at the document that takes the count of the
+ * directives in force over {@link MAX_YAML_DIRECTIVES_IN_FORCE}, which for a text that may have one document is a
+ * document with too many tags behind its directives (`… has directives (lines that start with %) of more than
+ * 1,000,000 characters, counted for every document and every tag they apply to, and is not read to its end`).
  */
 export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
   // Always one: "always a document" gives an empty one for an empty text.
@@ -391,7 +644,14 @@ export function parseYamlDocument(text: string, options: YamlParseOptions = {}, 
 
 /**
  * The library's `parseAllDocuments` in the same way: every document of a stream, each checked. A stream that is
- * nested too deep anywhere is one empty document with that error.
+ * nested too deep anywhere is one empty document with that error. The errors and the warnings of all its documents
+ * are counted together: a stream with more than {@link MAX_YAML_ERRORS} errors is one empty document with the first
+ * of them and the one that says so, and the warning about more warnings stands in the document that has them. A
+ * stream in which the directives of one document have more than {@link MAX_YAML_DIRECTIVES} characters is one empty
+ * document as well, with that error at the directive that is one too many. So is one whose directives in force count
+ * more than {@link MAX_YAML_DIRECTIVES_IN_FORCE} characters over its documents and their tags (`… has directives
+ * (lines that start with %) of more than 1,000,000 characters, counted for every document and every tag they apply
+ * to, and is not read to its end`, at the document that takes them over it).
  */
 export function parseYamlDocuments(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed[] {
   return documentsOf(text, options, check, false);
@@ -470,7 +730,9 @@ const exhausting = (at: number, message: string): YAMLError => new YAMLParseErro
  * - A key that is a mapping or a sequence with more than {@link MAX_YAML_KEY_LEVELS} levels, or with more than
  *   {@link MAX_YAML_ALIASES} anchors before it: the library prints such a key, with all that is in it and a list of
  *   those anchors, to name the property. With the two limits every value is printed a few times at most (once for
- *   each such key it stands in), and the list is short.
+ *   each such key it stands in), and the list is short. A key that is an alias of a mapping or a sequence (`? *a`)
+ *   is under neither: the library prints the alias for it, two characters and its name, with a list of all anchors
+ *   before it, and the {@link MAX_YAML_ALIASES} aliases of a document bound how often.
  */
 function valueProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCheckOptions): YAMLError | undefined {
   const latest = new Map<string, AnchorUse>();

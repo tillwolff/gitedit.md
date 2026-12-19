@@ -59,7 +59,8 @@ export interface FrontMatterDocument {
 /**
  * The first YAML document of `raw` with its source tokens, or `undefined` for a text without one. Read like every
  * YAML text of a repository (`./yaml`, R3-14): as plain YAML 1.2, not deeper than a text may be nested, and with the
- * checks for a key written twice and for too many aliases made in one walk.
+ * checks for a key written twice and for too many aliases made in one walk. A text that is nested too deep, or that
+ * has more than a hundred errors in all its documents (R3-16), is one empty document with its errors.
  */
 function composeDocument(raw: string): Document.Parsed | undefined {
   return parseYamlDocuments(raw, { keepSourceTokens: true }, FRONT_MATTER_YAML)[0];

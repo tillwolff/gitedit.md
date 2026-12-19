@@ -1,10 +1,28 @@
 import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type RelPath } from '@gitedit/platform';
 import { LineCounter, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
-import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS } from './config/limits';
+import {
+  configFileTooLarge,
+  MAX_CONFIG_FILE_BYTES,
+  MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_NOTES,
+  MAX_CONFIG_QUOTED,
+  MAX_CONFIG_SAID,
+  MAX_CONFIG_YAML_ERRORS,
+} from './config/limits';
 import { docsRootLabel, normalizeRoot } from './config/roots';
 import { configYamlValue, pairWithKey, parseConfigYaml } from './config/yaml';
 
-export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS, normalizeRoot };
+export {
+  configFileTooLarge,
+  docsRootLabel,
+  MAX_CONFIG_FILE_BYTES,
+  MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_NOTES,
+  MAX_CONFIG_QUOTED,
+  MAX_CONFIG_SAID,
+  MAX_CONFIG_YAML_ERRORS,
+  normalizeRoot,
+};
 
 /**
  * Repository configuration `.gitedit/config.yml` (REQUIREMENTS §12) and the user override layer.
@@ -199,6 +217,29 @@ const nonEmptyString: Check = (value, pointer, diagnostics) => {
   return { ok: false };
 };
 
+/** `text` whole up to `max` characters, else its first `max` and `…` (never half of a pair of surrogates). */
+function startOf(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return `${text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)}…`;
+}
+
+/**
+ * A value of the file as a message names it: a text by its first {@link MAX_CONFIG_QUOTED} characters in quotes, a
+ * list or a mapping by what it is, anything else as written. Never the whole of a long value.
+ */
+function named(value: unknown): string {
+  if (typeof value === 'string') return JSON.stringify(startOf(value, MAX_CONFIG_QUOTED));
+  if (Array.isArray(value)) return 'a list';
+  if (typeof value === 'object' && value !== null) return 'a mapping';
+  return String(value);
+}
+
+/** `d` with a pointer of at most {@link MAX_CONFIG_SAID} characters: one that ends in a long key of the file ends in `…`. */
+function withShortPointer(d: ConfigDiagnostic): ConfigDiagnostic {
+  return d.pointer.length <= MAX_CONFIG_SAID ? d : { ...d, pointer: startOf(d.pointer, MAX_CONFIG_SAID) };
+}
+
 const relPathValue: Check = (value, pointer, diagnostics) => {
   if (typeof value !== 'string') {
     diagnostics.push({ severity: 'warning', pointer, message: 'Expected a repository-relative path; using the default.' });
@@ -206,7 +247,11 @@ const relPathValue: Check = (value, pointer, diagnostics) => {
   }
   const p = normalizeRoot(value);
   if (p === null) {
-    diagnostics.push({ severity: 'warning', pointer, message: `"${value}" is not a path inside the repository; using the default.` });
+    diagnostics.push({
+      severity: 'warning',
+      pointer,
+      message: `"${startOf(value, MAX_CONFIG_QUOTED)}" is not a path inside the repository; using the default.`,
+    });
     return { ok: false };
   }
   return { ok: true, value: p };
@@ -284,7 +329,7 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
       diagnostics.push({
         severity: 'warning',
         pointer: `${p}/root`,
-        message: `The docs root ${JSON.stringify(rootIn)} is not a folder inside the repository; the space is ignored.`,
+        message: `The docs root ${named(rootIn)} is not a folder inside the repository; the space is ignored.`,
       });
       continue;
     }
@@ -295,7 +340,11 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
     }
     const n = (name as string).trim();
     if (names.has(n)) {
-      diagnostics.push({ severity: 'warning', pointer: `${p}/name`, message: `Space "${n}" is defined twice; the second one is ignored.` });
+      diagnostics.push({
+        severity: 'warning',
+        pointer: `${p}/name`,
+        message: `Space "${startOf(n, MAX_CONFIG_QUOTED)}" is defined twice; the second one is ignored.`,
+      });
       continue;
     }
     names.add(n);
@@ -313,7 +362,7 @@ const spacesCheck: Check = (value, pointer, diagnostics) => {
 
 const versionCheck: Check = (value, pointer, diagnostics) => {
   if (value === 1) return { ok: true, value: 1 };
-  diagnostics.push({ severity: 'warning', pointer, message: `Unsupported config version ${JSON.stringify(value)}; reading it as version 1.` });
+  diagnostics.push({ severity: 'warning', pointer, message: `Unsupported config version ${named(value)}; reading it as version 1.` });
   return { ok: true, value: 1 };
 };
 
@@ -355,9 +404,17 @@ const CHECKS: Readonly<Record<string, Check>> = {
 
 /**
  * Merges a partial config over the defaults. Objects merge key by key; arrays and scalars replace. Invalid values
- * are dropped with a `warning` diagnostic (the default stays); unknown keys are kept with an `info` diagnostic.
+ * are dropped with a `warning` diagnostic (the default stays); unknown keys are kept with an `info` diagnostic: the
+ * first {@link MAX_CONFIG_NOTES} of them, then one that says how many are not listed. A diagnostic repeats at most
+ * {@link MAX_CONFIG_QUOTED} characters of a value in its message and {@link MAX_CONFIG_SAID} of a key in its pointer.
  */
 export function mergeWithDefaults(input: RepoConfigInput | null | undefined): { config: RepoConfig; diagnostics: ConfigDiagnostic[] } {
+  const { config, diagnostics } = merged(input);
+  return { config, diagnostics: diagnostics.map(withShortPointer) };
+}
+
+/** {@link mergeWithDefaults} with every pointer whole: {@link withLine} finds the line of a key by it. */
+function merged(input: RepoConfigInput | null | undefined): { config: RepoConfig; diagnostics: ConfigDiagnostic[] } {
   const diagnostics: ConfigDiagnostic[] = [];
   const merge = (base: unknown, over: unknown, pointer: string): unknown => {
     if (over === undefined) return base;
@@ -408,7 +465,27 @@ export function mergeWithDefaults(input: RepoConfigInput | null | undefined): { 
     diagnostics.push({ severity: 'warning', pointer: `/${key}/${writtenIndex(input?.[key], over)}`, message: GLOB_OVER_BUDGET });
     break;
   }
-  return { config, diagnostics };
+  return { config, diagnostics: listed(diagnostics) };
+}
+
+/**
+ * `diagnostics` with the first {@link MAX_CONFIG_NOTES} of its notes (`info`: a key that no setting has) and one more
+ * that says how many are left out; the same list when none is. Errors and warnings all stay: the settings and the
+ * limits of their lists bound their number, while a file can have a key for every ten of its bytes.
+ */
+function listed(diagnostics: ConfigDiagnostic[]): ConfigDiagnostic[] {
+  if (diagnostics.length <= MAX_CONFIG_NOTES) return diagnostics;
+  const out: ConfigDiagnostic[] = [];
+  let notes = 0;
+  for (const d of diagnostics) {
+    if (d.severity !== 'info' || ++notes <= MAX_CONFIG_NOTES) out.push(d);
+  }
+  const more = notes - MAX_CONFIG_NOTES;
+  if (more > 0) {
+    const message = `${more.toLocaleString('en-US')} more ${more === 1 ? 'note' : 'notes'} of this file ${more === 1 ? 'is' : 'are'} not listed.`;
+    out.push({ severity: 'info', pointer: '', message });
+  }
+  return out;
 }
 
 /** Where the entry `used` of a list of texts stands in the list as written: the entries that are no texts are not used. */
@@ -456,6 +533,19 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
  * diagnostic each (the first {@link MAX_CONFIG_YAML_ERRORS}, then one line for the rest) and `input: null` (the
  * defaults apply); invalid values give `warning`s with line numbers. A text of more than
  * {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
+ *
+ * How much the file can make be said is bounded (R3-16), in number and in length. In number: the reader ends at the
+ * YAML error after its hundredth with one that says so (`The file has more than 100 YAML errors and is not read to
+ * its end`), it makes a hundred YAML warnings and one that says there are more, {@link mergeWithDefaults} hands out
+ * a hundred notes, and the settings and {@link MAX_CONFIG_LIST_ENTRIES} bound the warnings about values. In length:
+ * a message quotes the first {@link MAX_CONFIG_QUOTED} characters of a value and names a list or a mapping by what
+ * it is, and a line of the YAML reader and a pointer have at most {@link MAX_CONFIG_SAID} characters. (The config
+ * itself keeps the value of a key that no setting has, and a value that the file names in a hundred places goes to
+ * the window once for each: up to a hundred times the file, which `MAX_YAML_ALIASES` bounds. A key that is a list
+ * or a mapping is kept under the text the YAML library prints for it: up to about ten times the key in the file
+ * (four levels of keys, 10 million characters for a megabyte), to which the reader's count of the directives lets a
+ * `%TAG` line add about a million more. Without that count the handle was written out for every tag in such a key,
+ * 508 MB for a megabyte, R3-17.)
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
   if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };
@@ -464,10 +554,17 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
   try {
     doc = parseConfigYaml(text, { lineCounter, prettyErrors: false });
   } catch (cause) {
-    return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: `The config file could not be read: ${String(cause)}` }] };
+    // A guard that no text is known to reach: the reader hands every problem of a text out as an error of the document.
+    return {
+      input: null,
+      diagnostics: [{ severity: 'error', pointer: '', message: `The config file could not be read: ${startOf(String(cause), MAX_CONFIG_SAID)}` }],
+    };
   }
   const diagnostics: ConfigDiagnostic[] = [];
-  for (const e of doc.errors.slice(0, MAX_CONFIG_YAML_ERRORS)) {
+  // One error over the limit is listed itself and not counted in a line of its own: it is the reader's last one, which
+  // says that the file was not read to its end. (More than one over it are keys written twice next to other errors.)
+  const all = doc.errors.length <= MAX_CONFIG_YAML_ERRORS + 1;
+  for (const e of all ? doc.errors : doc.errors.slice(0, MAX_CONFIG_YAML_ERRORS)) {
     diagnostics.push({
       severity: 'error',
       pointer: '',
@@ -475,12 +572,12 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
       line: lineCounter.linePos(e.pos[0]).line,
     });
   }
-  if (doc.errors.length > MAX_CONFIG_YAML_ERRORS) {
+  if (!all) {
     const more = doc.errors.length - MAX_CONFIG_YAML_ERRORS;
     diagnostics.push({
       severity: 'error',
       pointer: '',
-      message: `${more.toLocaleString('en-US')} more YAML ${more === 1 ? 'error' : 'errors'} of this file ${more === 1 ? 'is' : 'are'} not listed.`,
+      message: `${more.toLocaleString('en-US')} more YAML errors of this file are not listed.`,
     });
   }
   if (doc.errors.length) return { input: null, diagnostics };
@@ -501,7 +598,7 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
     return { input: null, diagnostics };
   }
   const input = value as RepoConfigInput;
-  for (const d of mergeWithDefaults(input).diagnostics) diagnostics.push(withLine(d, doc, lineCounter));
+  for (const d of merged(input).diagnostics) diagnostics.push(withShortPointer(withLine(d, doc, lineCounter)));
   return { input, diagnostics };
 }
 
@@ -512,7 +609,7 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
 export function resolveConfigText(text: string | null, overrides: UserRepoOverrides = {}): ResolvedConfig {
   if (text === null) return resolveConfig(null, overrides, false);
   const { input, diagnostics } = parseRepoConfig(text);
-  const { config } = mergeWithDefaults(input);
+  const { config } = merged(input);
   return layer(config, overrides, true, diagnostics, hasSpaces(input));
 }
 
@@ -651,9 +748,11 @@ function findPairKey(doc: Document.Parsed, path: readonly (string | number)[]): 
   return pair && isScalar(pair.key) && pair.key.range ? pair.key.range[0] : null;
 }
 
+/** The first line of what the YAML reader says, as a sentence: its first {@link MAX_CONFIG_SAID} characters. */
 function firstLine(s: string): string {
-  const line = s.split('\n')[0] ?? s;
-  return /[.!?]$/.test(line) ? line : `${line}.`;
+  const end = s.indexOf('\n');
+  const line = startOf(end < 0 ? s : s.slice(0, end), MAX_CONFIG_SAID);
+  return /[.!?…]$/.test(line) ? line : `${line}.`;
 }
 
 type DeepPartial<T> = { -readonly [K in keyof T]?: T[K] extends readonly (infer U)[] ? readonly U[] : T[K] extends object ? DeepPartial<T[K]> : T[K] };
