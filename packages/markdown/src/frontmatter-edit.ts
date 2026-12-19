@@ -1,9 +1,9 @@
-import { Composer, Parser, isMap, isScalar, isSeq, stringify as stringifyYaml, type Document, type Node as YamlNode, type Pair } from 'yaml';
+import { isMap, isScalar, isSeq, stringify as stringifyYaml, type Document, type Node as YamlNode, type Pair } from 'yaml';
 import type { TextEdit } from '@gitedit/text';
 import { locateFrontMatter } from './fence';
 import { resolvePlain } from './frontmatter';
 import type { Range } from './types';
-import { FRONT_MATTER_YAML, REPOSITORY_YAML, checkYamlDocument, firstYamlError, yamlDocumentValue } from './yaml';
+import { FRONT_MATTER_YAML, firstYamlError, parseYamlDocuments, yamlDocumentValue } from './yaml';
 
 /**
  * Front matter with source positions and byte-exact edits (FR-EDIT-13 properties panel, FR-TREE-03 title
@@ -57,14 +57,12 @@ export interface FrontMatterDocument {
 }
 
 /**
- * The first YAML document of `raw` with its source tokens. Read like every YAML text of a repository (`./yaml`,
- * R3-14): as plain YAML 1.2, the parser's own check for a key written twice off (it takes the square of the number
- * of keys), and {@link checkYamlDocument} makes it, and the check for too many aliases, in one walk.
+ * The first YAML document of `raw` with its source tokens, or `undefined` for a text without one. Read like every
+ * YAML text of a repository (`./yaml`, R3-14): as plain YAML 1.2, not deeper than a text may be nested, and with the
+ * checks for a key written twice and for too many aliases made in one walk.
  */
 function composeDocument(raw: string): Document.Parsed | undefined {
-  const tokens = [...new Parser().parse(raw)];
-  const doc = [...new Composer({ keepSourceTokens: true, prettyErrors: false, ...REPOSITORY_YAML }).compose(tokens)][0] as Document.Parsed | undefined;
-  return doc && checkYamlDocument(doc, FRONT_MATTER_YAML);
+  return parseYamlDocuments(raw, { keepSourceTokens: true }, FRONT_MATTER_YAML)[0];
 }
 
 function styleOf(node: YamlNode | null | undefined): FrontMatterValueStyle {

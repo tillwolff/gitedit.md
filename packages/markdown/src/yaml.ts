@@ -1,4 +1,7 @@
 import {
+  Composer,
+  Lexer,
+  Parser,
   YAMLParseError,
   isAlias,
   isCollection,
@@ -6,8 +9,7 @@ import {
   isPair,
   isScalar,
   isSeq,
-  parseAllDocuments,
-  parseDocument,
+  type CST,
   type Document,
   type DocumentOptions,
   type Pair,
@@ -22,8 +24,8 @@ import {
  * YAML of a repository's own files (a page's front matter, a `yaml` example in a page, `.gitedit/config.yml`), read
  * in time that grows with the size of the text and not with its square (R3-14; first written for the config file,
  * P4 of the review of the round 3 fixes). Such a text is somebody else's and is read without being asked: the page
- * tree reads the front matter of every page of a repository when it opens. Four things in the `yaml` library took
- * the square of what a text can hold, or more:
+ * tree reads the front matter of every page of a repository when it opens. Six things in the `yaml` library took
+ * the square of what a text can hold, or more, or ended the program:
  *
  * - The parser's check for a key written twice holds every key against all keys before it (`uniqueKeys`): the
  *   12,000 short keys that fit into 64 KB took a second, 30,000 keys 7 s, a megabyte of keys minutes. It is off
@@ -39,10 +41,22 @@ import {
  *   all keys before it again (256 KB: 2.6 s), and a `%YAML 1.1` line selects the schema in which `<<` copies a
  *   mapping for every alias. Every text is read as plain YAML 1.2 ({@link REPOSITORY_YAML}): such a tag is a warning
  *   and its value the sequence or mapping as written.
+ * - A key that is itself a mapping or a sequence (`? [a, b]`, `{a: 1}: x`) becomes the name of a property, for
+ *   which the library prints it as YAML text: the whole key, again for every such key inside it, and with a list of
+ *   every anchor (`&name`) before it. Keys inside keys 300 deep (`? ? ? … a`, 600 characters) took 2 s, 500 deep
+ *   17 s and a kilobyte more than a minute; a quarter megabyte of `&a [b]: 1` lines 3 s. When values are made, such
+ *   a key may have {@link MAX_YAML_KEY_LEVELS} levels of mappings and sequences and {@link MAX_YAML_ALIASES} anchors
+ *   before it; more is an error (`RESOURCE_EXHAUSTION`).
+ * - The library builds a document by calling itself for every mapping or sequence inside another one, and so does
+ *   its token parser when it closes them. Thousands of levels (`[[[[…`, 2 KB) use up the stack: an exception in the
+ *   best case, and in Node the end of the process without one when a regular expression is first run that deep.
+ *   A text may have {@link MAX_YAML_DEPTH} levels; {@link parseYamlDocument} counts them on the tokens, which it
+ *   makes itself without ever letting the token parser hold more open, and builds no document of a deeper text.
  *
- * What is left is the library's own time, which grows with the text: about 1 ms per KB, and up to 17 ms per KB for
- * a text with a mistake in every line, because the library makes an error object for each. A reader that is not
- * asked for (the page tree) therefore bounds the text it hands over.
+ * What is left is the library's own time, which grows with the text: 1 to 3 ms per KB, and up to 17 ms per KB for
+ * a text with a mistake in every line, because the library makes an error object for each. The readers that are not
+ * asked for therefore bound the text they hand over (the page tree 8 KB of front matter, the config file a
+ * megabyte); the full parse of a page hands over its front matter whole, and what one page may cost it is R3-15.
  *
  * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
@@ -56,6 +70,20 @@ export const MAX_YAML_ALIASES = 100;
  * right whatever the number).
  */
 export const MAX_DUPLICATE_KEY_ERRORS = 100;
+
+/**
+ * The most levels of mappings and sequences inside one another that a YAML text may have. Front matter and a config
+ * have three or four, an example of a deployment file in a page a dozen. A deeper text is not read at all: its one
+ * error (`RESOURCE_EXHAUSTION`) names the place where it passes the limit.
+ */
+export const MAX_YAML_DEPTH = 64;
+
+/**
+ * The most levels of mappings and sequences that a key may have, itself included, in a document that is turned into
+ * values: `[[[[a]]]]: 1` and `{{ title }}: x` are read as before, a fifth level is an error. Texts that are only
+ * parsed (a `yaml` example in a page) may have any key.
+ */
+export const MAX_YAML_KEY_LEVELS = 4;
 
 /**
  * How the library reads every YAML text of a repository, whatever else the caller asks for: without its own check
@@ -235,21 +263,138 @@ export function firstYamlError(doc: Document.Parsed): YAMLError | undefined {
   return own ?? added[0];
 }
 
+/** What the token parser holds open beside mappings and sequences (the document, a scalar it is reading), with room. */
+const OPEN_TOKENS_ROOM = 8;
+
+const isCollectionToken = (token: CST.Token): token is CST.BlockMap | CST.BlockSequence | CST.FlowCollection =>
+  token.type === 'block-map' || token.type === 'block-seq' || token.type === 'flow-collection';
+
 /**
- * The library's `parseDocument` for a text of a repository, in time that grows with the text: read as
- * {@link REPOSITORY_YAML} says, and {@link checkYamlDocument} has run, so `errors` holds a key written twice and too
- * many aliases as well. Pass `prettyErrors: false` (the added errors are never rewritten with line and column).
+ * Where tokens nest deeper than {@link MAX_YAML_DEPTH}: the start of the first mapping or sequence in the text that
+ * stands one level too deep, or -1. `todo` holds tokens and `levels` the level each stands on (1 for the value of a
+ * document); both are used up. Not recursive.
  */
-export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
-  return checkYamlDocument(parseDocument(text, { ...options, ...REPOSITORY_YAML }), check);
+function tooDeepAt(todo: CST.Token[], levels: number[]): number {
+  let at = -1;
+  while (todo.length > 0) {
+    const token = todo.pop()!;
+    const level = levels.pop()!;
+    if (!isCollectionToken(token)) continue;
+    if (level > MAX_YAML_DEPTH) {
+      if (at < 0 || token.offset < at) at = token.offset;
+      continue;
+    }
+    for (const item of token.items) {
+      if (item.key) {
+        todo.push(item.key);
+        levels.push(level + 1);
+      }
+      if (item.value) {
+        todo.push(item.value);
+        levels.push(level + 1);
+      }
+    }
+  }
+  return at;
 }
 
-/** The library's `parseAllDocuments` in the same way: every document of a stream, each checked. */
+/**
+ * The tokens of a YAML text as the library's `new Parser(onNewLine).parse(text)` makes them, or the place (an
+ * offset) where the text first nests deeper than {@link MAX_YAML_DEPTH}.
+ *
+ * The token parser calls itself for every mapping or sequence it closes, so it gets the text token by token (the
+ * lexer is a loop) and is stopped as soon as it holds more open than a text may have: it is never as deep in its own
+ * calls as a text is nested. Which text is too deep is decided by the count on the tokens alone.
+ */
+function tokensOf(text: string, onNewLine: ((offset: number) => void) | undefined): CST.Token[] | number {
+  const parser = new Parser(onNewLine);
+  // As the library's `parse()` does: the first line starts at 0.
+  onNewLine?.(0);
+  const tokens: CST.Token[] = [];
+  const todo: CST.Token[] = [];
+  const levels: number[] = [];
+  const finished = (from: number): void => {
+    for (let i = from; i < tokens.length; i++) {
+      const token = tokens[i]!;
+      if (token.type !== 'document' || !token.value) continue;
+      todo.push(token.value);
+      levels.push(1);
+    }
+  };
+  for (const lexeme of new Lexer().lex(text)) {
+    const before = parser.offset;
+    for (const token of parser.next(lexeme)) tokens.push(token);
+    if (parser.stack.length <= MAX_YAML_DEPTH + OPEN_TOKENS_ROOM) continue;
+    // Stopped. The place is that of the count on finished tokens: what is finished, and what the parser holds open,
+    // each open mapping or sequence on the level it stands on with what it has got so far.
+    finished(0);
+    let level = 0;
+    for (const open of parser.stack) {
+      if (open.type === 'document' && open.value) {
+        todo.push(open.value);
+        levels.push(1);
+      } else if (isCollectionToken(open)) {
+        todo.push(open);
+        levels.push(++level);
+      }
+    }
+    const at = tooDeepAt(todo, levels);
+    return at < 0 ? before : at;
+  }
+  for (const token of parser.end()) tokens.push(token);
+  finished(0);
+  const at = tooDeepAt(todo, levels);
+  return at < 0 ? tokens : at;
+}
+
+/**
+ * The documents of a text: the one document `parseDocument` gives (`one`), or every document of the stream as
+ * `parseAllDocuments` gives them. Each is checked. A text nested too deep is one empty document with that error.
+ */
+function documentsOf(text: string, options: YamlParseOptions, check: YamlCheckOptions, one: boolean): Document.Parsed[] {
+  // Errors are never rewritten with line and column: the library's function for that is not one this package can call.
+  const composer = new Composer({ ...options, prettyErrors: false, ...REPOSITORY_YAML });
+  const tokens = tokensOf(text, options.lineCounter?.addNewLine);
+  const docs: Document.Parsed[] = [];
+  if (typeof tokens === 'number') {
+    // No tokens and "always a document": the library's empty document for a text of this length.
+    for (const doc of composer.compose([], true, text.length)) docs.push(doc);
+    const message = `${subjectOf(check)} has more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`;
+    docs[0]?.errors.push(new YAMLParseError([tokens, tokens + 1], 'RESOURCE_EXHAUSTION', message));
+    return docs;
+  }
+  for (const doc of composer.compose(tokens, one, one ? text.length : -1)) {
+    const first = docs[0];
+    if (!one || first === undefined) {
+      docs.push(doc);
+    } else if (first.options.logLevel !== 'silent') {
+      // The library's `parseDocument`: a second document is an error of the first, and nothing behind it is read.
+      const [from, to] = doc.range;
+      first.errors.push(new YAMLParseError([from, to], 'MULTIPLE_DOCS', 'Source contains multiple documents; please use YAML.parseAllDocuments()'));
+      break;
+    }
+  }
+  for (const doc of docs) checkYamlDocument(doc, check);
+  return docs;
+}
+
+/**
+ * The library's `parseDocument` for a text of a repository, in time that grows with the text: read as
+ * {@link REPOSITORY_YAML} says, not deeper than {@link MAX_YAML_DEPTH} levels, and {@link checkYamlDocument} has run,
+ * so `errors` holds a key written twice and too many aliases as well. The messages of errors and warnings are the
+ * library's without line and column (`prettyErrors` is always off; `pos` and a `lineCounter` give the place).
+ */
+export function parseYamlDocument(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed {
+  // Always one: "always a document" gives an empty one for an empty text.
+  return documentsOf(text, options, check, true)[0]!;
+}
+
+/**
+ * The library's `parseAllDocuments` in the same way: every document of a stream, each checked. A stream that is
+ * nested too deep anywhere is one empty document with that error.
+ */
 export function parseYamlDocuments(text: string, options: YamlParseOptions = {}, check: YamlCheckOptions = {}): Document.Parsed[] {
-  const docs = parseAllDocuments(text, { ...options, ...REPOSITORY_YAML });
-  const out: Document.Parsed[] = [];
-  for (const doc of docs) out.push(checkYamlDocument(doc, check));
-  return out;
+  return documentsOf(text, options, check, false);
 }
 
 // --- values ----------------------------------------------------------------------------------------------------
@@ -258,7 +403,7 @@ export function parseYamlDocuments(text: string, options: YamlParseOptions = {},
 const EXCESSIVE_ALIAS_COUNT = 'Excessive alias count indicates a resource exhaustion attack';
 
 /**
- * An anchored value (`&name`) while {@link aliasProblem} walks a document: the two numbers the library keeps for it
+ * An anchored value (`&name`) while {@link valueProblem} walks a document: the two numbers the library keeps for it
  * when it makes values, and what they are made from.
  */
 class AnchorUse {
@@ -284,8 +429,34 @@ function weightOf(use: AnchorUse): number {
 }
 
 /**
- * What stops a document from being turned into values because of its aliases, or `undefined`. One walk in the order
- * of the text, which is the order the library makes values in, up to the first of:
+ * Whether a mapping or sequence has more than `max` levels of mappings and sequences, itself included. Stops at the
+ * first that deep. Not recursive.
+ */
+function hasMoreLevelsThan(root: unknown, max: number): boolean {
+  const todo: unknown[] = [root];
+  const levels: number[] = [1];
+  while (todo.length > 0) {
+    const node = todo.pop();
+    const level = levels.pop()!;
+    if (isPair(node)) {
+      todo.push(node.key, node.value);
+      levels.push(level, level);
+    } else if (isCollection(node)) {
+      if (level > max) return true;
+      for (const item of node.items) {
+        todo.push(item);
+        levels.push(level + 1);
+      }
+    }
+  }
+  return false;
+}
+
+const exhausting = (at: number, message: string): YAMLError => new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', message);
+
+/**
+ * What stops a document from being turned into values, or `undefined`. One walk in the order of the text, which is
+ * the order the library makes values in, up to the first of:
  *
  * - An alias without an anchor before it. The library's message, and the place, which the library does not name.
  * - The library's own guard (`maxAliasCount`, 100 unless set): for every alias, the number of uses of its anchored
@@ -296,12 +467,17 @@ function weightOf(use: AnchorUse): number {
  *   which no reader of front matter or a config can use and some cannot survive.
  * - More than {@link MAX_YAML_ALIASES} aliases, for a document that was checked with a larger limit: making values
  *   looks through every anchor for every alias.
+ * - A key that is a mapping or a sequence with more than {@link MAX_YAML_KEY_LEVELS} levels, or with more than
+ *   {@link MAX_YAML_ALIASES} anchors before it: the library prints such a key, with all that is in it and a list of
+ *   those anchors, to name the property. With the two limits every value is printed a few times at most (once for
+ *   each such key it stands in), and the list is short.
  */
-function aliasProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCheckOptions): YAMLError | undefined {
+function valueProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCheckOptions): YAMLError | undefined {
   const latest = new Map<string, AnchorUse>();
   const open: AnchorUse[] = [];
   let seen = 0;
   let aliases = 0;
+  let anchors = 0;
   // Not recursive, and in the order of the text: what is pushed last is read first. An `AnchorUse` on the list
   // marks the end of its value.
   const todo: unknown[] = [doc.contents];
@@ -319,19 +495,25 @@ function aliasProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCh
       if (target === undefined)
         return new YAMLParseError([at, at + 1], 'BAD_ALIAS', `Unresolved alias (the anchor must be set before the alias): ${node.source}`);
       for (const outer of open) outer.inside.push(target);
-      if (target.open)
-        return new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', `${subjectOf(check)} has an alias (*name) inside the value it stands for`);
+      if (target.open) return exhausting(at, `${subjectOf(check)} has an alias (*name) inside the value it stands for`);
       target.count++;
       if (target.weight < 0) target.weight = weightOf(target);
-      if (maxAliasCount >= 0 && target.count * target.weight > maxAliasCount)
-        return new YAMLParseError([at, at + 1], 'RESOURCE_EXHAUSTION', EXCESSIVE_ALIAS_COUNT);
+      if (maxAliasCount >= 0 && target.count * target.weight > maxAliasCount) return exhausting(at, EXCESSIVE_ALIAS_COUNT);
     } else if (isPair(node)) {
+      if (isCollection(node.key)) {
+        const at = startOf(node.key);
+        if (anchors > MAX_YAML_ALIASES)
+          return exhausting(at, `${subjectOf(check)} has a mapping or a sequence as a key behind more than ${MAX_YAML_ALIASES} anchors (&name)`);
+        if (hasMoreLevelsThan(node.key, MAX_YAML_KEY_LEVELS))
+          return exhausting(at, `${subjectOf(check)} has a key with more than ${MAX_YAML_KEY_LEVELS} levels of mappings and sequences`);
+      }
       if (node.value === null || node.value === undefined) seen++;
       else todo.push(node.value);
       if (node.key === null || node.key === undefined) seen++;
       else todo.push(node.key);
     } else if (isMap(node) || isSeq(node)) {
       if (node.anchor) {
+        anchors++;
         const use = new AnchorUse();
         use.open = true;
         use.seenAtOpen = seen;
@@ -347,6 +529,7 @@ function aliasProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCh
     } else if (node !== null && node !== undefined) {
       seen++;
       if (isScalar(node) && node.anchor) {
+        anchors++;
         const use = new AnchorUse();
         use.ones = true;
         latest.set(node.anchor, use);
@@ -358,11 +541,11 @@ function aliasProblem(doc: Document.Parsed, maxAliasCount: number, check: YamlCh
 
 /**
  * The values of a checked document without errors, as the library's `doc.toJS(options)` gives them, or throws: an
- * error of {@link aliasProblem} (a `YAMLParseError` at the alias).
+ * error of {@link valueProblem} (a `YAMLParseError` at the alias or key).
  */
 function valuesOf(doc: Document.Parsed, options: ToJSOptions, check: YamlCheckOptions): unknown {
   const maxAliasCount = typeof options.maxAliasCount === 'number' ? options.maxAliasCount : 100;
-  const problem = aliasProblem(doc, maxAliasCount, check);
+  const problem = valueProblem(doc, maxAliasCount, check);
   if (problem) throw problem;
   // 0 turns aliases off in the library; every other limit was held above, so its own count is off (-1).
   return doc.toJS({ ...options, maxAliasCount: maxAliasCount === 0 ? 0 : -1 });

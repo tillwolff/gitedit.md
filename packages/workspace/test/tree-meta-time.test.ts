@@ -92,10 +92,10 @@ describe('a long heading at the start of a page (R3-14)', () => {
     }
   });
 
-  // A heading of more than 256 characters is shortened before the cut (addresses and tags do not count), which
-  // looks for the end of every address, tag and code span. Each search that fails could run to the end of the line:
-  // these are the shapes with the most of them, four times the size of what the tree reads of a page. Measured: 110 ms
-  // for the backticks, 25 ms or less for the others.
+  // A heading of more than 256 characters is shortened before the cut (an address counts as `#`, tags as `<b>`),
+  // which looks for the end of every address, tag and code span. Each search that fails could run to the end of the line:
+  // these are the shapes with the most of them, four times the size of what the tree reads of a page. Measured: 30 ms
+  // or less for each.
   it.each([
     ['[ and ]( without any )', (n: number) => `${'['.repeat(n / 3)}${']('.repeat(n / 3)}`],
     ['31 [ and ](, then text without a )', (n: number) => `${'['.repeat(31)}${']('.repeat(31)}${'a'.repeat(n)}`],
@@ -108,6 +108,35 @@ describe('a long heading at the start of a page (R3-14)', () => {
     ['tags without their >', (n: number) => '<a '.repeat(n / 3)],
     ['comments without their end', (n: number) => '<!-- '.repeat(n / 5)],
     ['tags alone', (n: number) => '<a>'.repeat(n / 3)],
+    ['one run of backticks', (n: number) => '`'.repeat(n)],
+    [
+      'runs of backticks that count down',
+      (n: number) => {
+        const runs = Math.floor(Math.sqrt(2 * n));
+        return Array.from({ length: runs }, (_, i) => `${'`'.repeat(runs - i)}a`).join('');
+      },
+    ],
+    ['links whose title has no end', (n: number) => '[a](b "c '.repeat(n / 9)],
+    ['links whose title in ( ) has no end', (n: number) => '[a](b (c '.repeat(n / 9)],
+    ['links with a title and no )', (n: number) => '[a](b "c" '.repeat(n / 10)],
+    ['links in < without a >', (n: number) => '[a](<b '.repeat(n / 7)],
+    ['links in < with a > at the end', (n: number) => `${'[a](<b '.repeat(n / 7)}>`],
+    ['links with a blank in the address', (n: number) => '[a](b c)'.repeat(n / 8)],
+    ['< before a name and a comma', (n: number) => `${'<a,'.repeat(n / 3)}>`],
+    ['< and one long name', (n: number) => `${'<'.repeat(n / 2)}${'a'.repeat(n / 2)}>`],
+    ['< before an address without its >', (n: number) => '<a@b '.repeat(n / 5)],
+    ['< before a web address without its >', (n: number) => '<a:b'.repeat(n / 4)],
+    ['mail addresses whose host does not end', (n: number) => `<a@${'b'.repeat(63)}.`.repeat(n / 67)],
+    ['tags with a value in quotes that the next tag ends', (n: number) => '<a b="'.repeat(n / 6)],
+    ['tags with values in both kinds of quotes', (n: number) => `<a b='<c d="`.repeat(n / 12)],
+    ['one tag with a value in quotes and tags inside it', (n: number) => `<a b="${'<c d=e '.repeat(n / 7)}`],
+    ['tags with attributes without end', (n: number) => `<a ${'b '.repeat(1000)}`.repeat(n / 2003)],
+    ['declarations without their >', (n: number) => '<!a '.repeat(n / 4)],
+    ['instructions without their end', (n: number) => '<?a '.repeat(n / 4)],
+    ['CDATA without its end', (n: number) => '<![CDATA['.repeat(n / 9)],
+    ['[ and then links', (n: number) => `${'['.repeat(n / 2)}${'](a)'.repeat(n / 8)}`],
+    ['![ and then links', (n: number) => `${'!['.repeat(n / 4)}${'](a)'.repeat(n / 8)}`],
+    ['links whose title in ( ) has ( inside and no end', (n: number) => '[a](b (c ( '.repeat(n / 11)],
   ])('shortens a heading of %s in time that grows with it', (_name, make) => {
     const heading = make(256_000);
     expect(heading.length).toBeGreaterThan(200_000);
@@ -217,6 +246,44 @@ describe('front matter that costs the YAML reader more than its length (R3-14, r
     });
     expect(spent).toBeLessThan(1000);
     expect(title).toBe('Heading');
+  });
+
+  // Keys that are mappings or sequences, inside one another, in the five ways of the second review of pull request
+  // 160: the library printed every such key with all that is in it, at every level. 600 characters took 2 s for one
+  // page, 1 KB 17 s, 2 KB did not end. Measured now: 2 ms for the four pages.
+  const keysInKeys: readonly (readonly [string, (n: number) => string])[] = [
+    ['? ? ? a', (n) => `${'? '.repeat(n)}a`],
+    ['? {{{a}}}', (n) => `? ${'{'.repeat(n)}a${'}'.repeat(n)}`],
+    ['{{{a: 1}: 1}: 1}', (n) => `${'{'.repeat(n)}a: 1${'}: 1'.repeat(n - 1)}}`],
+    ['? - ? - ? - a', (n) => `${'? - '.repeat(Math.ceil(n / 2))}a`],
+    ['[[[a]: 1]: 1]: 1', (n) => `${'['.repeat(n)}a${']: 1'.repeat(n)}`],
+  ];
+  it.each(keysInKeys)('reads four pages at once whose front matter has keys inside keys: %s', (_name, make) => {
+    // On one line 300 and 1,000 deep, and 60 deep (which a text may be) on every line of the 8 KB.
+    const line = `${make(60)}\n`;
+    for (const yaml of [make(300), make(1000), line.repeat(Math.floor((MAX_FULL_PARSED_FRONT_MATTER - 64) / line.length))]) {
+      const text = `---\n${yaml}\n---\n# Heading\n`;
+      expect(text.length).toBeLessThan(MAX_FULL_PARSED_FRONT_MATTER);
+      let title: string | null | undefined;
+      const spent = time(() => {
+        for (let i = 0; i < 4; i++) title = extractPageMeta(text, P).title;
+      });
+      expect(spent).toBeLessThan(1000);
+      expect(title).toBe('Heading');
+    }
+  });
+
+  it('reads the keys that have four levels, and gives a page with deeper ones no values from the YAML parser', () => {
+    expect(extractPageMeta('---\n? [[[[a]]]]\n: 1\ntitle: [T]\norder: 3\n---\n# Heading\n', P)).toMatchObject({ title: 'Heading', order: 3 });
+    expect(extractPageMeta('---\n? [[[[[a]]]]]\n: 1\ntitle: [T]\norder: 3\n---\n# Heading\n', P)).toMatchObject({ title: 'Heading', order: null });
+  });
+
+  it('reads two pages whose front matter is nested hundreds of levels, one after the other', () => {
+    // The two pages of the review: the library calls itself for every level, and in Node the second page ended the
+    // process inside it. A text of more than 64 levels is not handed to that part of the library.
+    const page = (n: number): string => `---\n? ${'['.repeat(n)}a${']'.repeat(n)}\n---\n# T\n`;
+    for (const n of [800, 1600, 850, 3900]) expect([n, metaWithin(500, page(n)).title]).toEqual([n, 'T']);
+    expect(metaWithin(500, `---\nx: ${'['.repeat(7000)}\n---\n# T\n`).title).toBe('T');
   });
 
   it('reads a mistake in every line of front matter that the YAML reader does get within a tenth of a second', () => {

@@ -349,6 +349,66 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     ]);
   });
 
+  it('refuses a megabyte that is nested without end at once, with the line (second review of pull request 160)', () => {
+    // The library calls itself for every level: an exception at best, and in Node the end of the process for the
+    // second such text. A file of more than 64 levels is not handed to that part of the library.
+    const refused = (line: number) => [
+      ['', 'error', 'YAML error: The file has more than 64 levels of mappings and sequences inside one another. The defaults are used.', line],
+    ];
+    for (const [open, close] of [
+      ['[', ''],
+      ['{a: ', ''],
+      ['- ', 'a'],
+      ['? ', 'a\n: b'],
+    ] as const) {
+      const text = `version: 1\nspaces:\n  - docs\nx:\n  ${open.repeat(Math.floor((MEGABYTE - 64) / open.length))}${close}\n`;
+      let config = resolveConfigText(null);
+      // Measured: 15 ms.
+      expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
+      expect([open, config.space.root, what(config)]).toEqual([open, '', refused(5)]);
+    }
+    // 64 levels are read.
+    const most = `version: 1\nspaces:\n  - docs\nx: ${'['.repeat(63)}${']'.repeat(63)}\n`;
+    expect([resolveConfigText(most).space.root, what(resolveConfigText(most)).map((d) => d[1])]).toEqual(['docs', ['info']]);
+    // And a file that is too deep is not changed by Setup or by the switch of the page order.
+    expect(() => setConfigScalarInText(`version: 1\nx: ${'['.repeat(65)}\n`, ['pages', 'order'], 'alphabetical')).toThrow(GitEditError);
+    expect(() => setSpacesInConfigText(`version: 1\nx: ${'['.repeat(65)}\n`, [{ name: 'Docs', root: 'docs' }])).toThrow(GitEditError);
+  });
+
+  it('refuses keys that are mappings or sequences inside one another at once, with the line (second review of pull request 160)', () => {
+    // The library printed every such key with all that is in it, at every level: 10 to 25 ms for each of these lines,
+    // 10 s and more for the 128 KB, minutes for a megabyte.
+    const refused = [
+      ['', 'error', 'The config file could not be read: The file has a key with more than 4 levels of mappings and sequences. The defaults are used.', 4],
+    ];
+    for (const line of [`${'? '.repeat(60)}a\n`, `${'['.repeat(60)}a${']: 1'.repeat(60)}\n`]) {
+      const text = `version: 1\nspaces:\n  - docs\n${line.repeat(Math.floor((128 * 1024) / line.length))}`;
+      let config = resolveConfigText(null);
+      // Measured: 0.25 s, the parser's.
+      expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+      expect([config.space.root, what(config)]).toEqual(['', refused]);
+    }
+    // Four levels are read, as before.
+    const four = resolveConfigText('version: 1\nspaces:\n  - docs\n? [[[[a]]]]\n: 1\n');
+    expect([four.space.root, what(four)]).toEqual(['docs', [['/[ [ [ [ a ] ] ] ]', 'info', 'Unknown key (kept).', undefined]]]);
+    // A sequence as a key behind more than 100 anchors: the library made a list of all of them for every such key,
+    // 11 s for this half megabyte. Measured: 1.2 s, the parser's.
+    const anchored = `version: 1\nspaces:\n  - docs\n${'&a [b]: 1\n'.repeat(51_200)}`;
+    let config = resolveConfigText(null);
+    expect(time(() => (config = resolveConfigText(anchored)))).toBeLessThan(5000);
+    expect([config.space.root, what(config)]).toEqual([
+      '',
+      [
+        [
+          '',
+          'error',
+          'The config file could not be read: The file has a mapping or a sequence as a key behind more than 100 anchors (&name). The defaults are used.',
+          105,
+        ],
+      ],
+    ]);
+  });
+
   it('lists the first hundred YAML errors of a file with a mistake in every line, and counts the rest', () => {
     expect(MAX_CONFIG_YAML_ERRORS).toBe(100);
     const mistakes = (lines: number) => `version: 1\n${']\n'.repeat(lines)}`;

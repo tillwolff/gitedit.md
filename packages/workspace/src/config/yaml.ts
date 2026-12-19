@@ -16,7 +16,10 @@ import type { Document } from 'yaml';
  *   makes the values without the library's own count of aliases, which walks the document for every alias.
  *
  * The reader itself is `@gitedit/markdown`'s (`src/yaml.ts`), which a page's front matter is read with as well
- * (R3-14): one reader for every YAML text of a repository.
+ * (R3-14): one reader for every YAML text of a repository. Its other limits hold for the config too: a file with more
+ * than 64 levels of mappings and sequences inside one another is an error and gives an empty document, and
+ * {@link configYamlValue} refuses a key that is itself a mapping or sequence of more than 4 levels or that stands
+ * behind more than 100 anchors (the library prints such a key for every key in it and with every anchor).
  */
 
 /** The most aliases (`*name`) a config may have. A config has no use for them; a few do no harm. */
@@ -37,7 +40,8 @@ const CONFIG_YAML: YamlCheckOptions = { subject: 'The file', maxAliases: MAX_CON
 
 /**
  * The values of a config that {@link parseConfigYaml} read without errors, or why it has none (aliases that
- * multiply, an alias inside the value it stands for, an alias without its anchor). Not the library's `doc.toJS()`,
+ * multiply, an alias inside the value it stands for, an alias without its anchor, a mapping or sequence as a key
+ * with more than 4 levels or behind more than 100 anchors). Not the library's `doc.toJS()`,
  * whose guard against aliases that multiply walks the document for every alias: a megabyte with 100 aliases took
  * over a minute (review of pull request 160).
  */
