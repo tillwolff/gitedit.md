@@ -542,9 +542,10 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
  * it is, and a line of the YAML reader and a pointer have at most {@link MAX_CONFIG_SAID} characters. (The config
  * itself keeps the value of a key that no setting has, and a value that the file names in a hundred places goes to
  * the window once for each: up to a hundred times the file, which `MAX_YAML_ALIASES` bounds. A key that is a list
- * or a mapping is kept under the text the YAML library prints for it, which the reader's count of the directives
- * keeps near the length of the key in the file: the handle of a `%TAG` line was written out for every tag in such
- * a key, 508 MB for a megabyte, R3-17.)
+ * or a mapping is kept under the text the YAML library prints for it: up to about ten times the key in the file
+ * (four levels of keys, 10 million characters for a megabyte), to which the reader's count of the directives lets a
+ * `%TAG` line add about a million more. Without that count the handle was written out for every tag in such a key,
+ * 508 MB for a megabyte, R3-17.)
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
   if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };
