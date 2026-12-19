@@ -83,6 +83,8 @@ pnpm --filter @gitedit/ui e2e                        # package Playwright suites
   `.github/PULL_REQUEST_TEMPLATE.md` when opening PRs.
 - **Commits:** Sign off every commit with `git commit -s` (`Signed-off-by:`, DCO 1.1; see `CONTRIBUTING.md`). Use
   Conventional Commits (`feat(pkg): ... (FR-..., D-xx)`), explain *why* in the body, and name regression tests.
+- **GitHub issues:** By default, define only the goal of the todo; detailed design and implementation decisions are made
+  when working on the task.
 - **Release notes** (`docs/RELEASE_NOTES.md`, D-29): For user-visible changes, add a bullet under `## Next`
   (`### New | Improved | Fixed | Security`) in plain user words (no IDs, package names, git internals, or metrics); skip
   refactors, tests, build, deploy, docs, and website changes. Follow the format at the top of the file.
