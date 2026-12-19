@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { isAbortError, isGitEditError, type Task } from '@gitedit/platform';
 import { Button, DialogBody, DialogFooter, DialogHeader, Icon, Modal, ProgressBar, TextField, type IconName } from '@gitedit/ui';
 import { useObservable, useServices } from '../services/context';
-import type { OpenResult } from '../services/types';
+import type { GitHubAccountState, OpenResult } from '../services/types';
 import { RepoNotice, noticeFromError, type RepoNoticeState } from '../dialogs/repo/RepoNotice';
 import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder } from './repoFolders';
 import type { SignInHost } from '../router';
@@ -64,6 +64,40 @@ export function checkWebAddress(raw: string): WebAddressCheck {
   return { kind: 'ok', url: value, name, hint: `${gitHostLabel(u.host)} · ${name}` };
 }
 
+/**
+ * The notice for a GitHub repository that the GitEdit.md GitHub App cannot reach (F3, D-60): signed in through the app,
+ * GitHub refuses (401/403) or hides (404) every repository the app is not installed on, such as a private repository of
+ * an organization whose owners have not approved the app. Signing in again cannot help; the notice says where access
+ * is given ("Choose repositories", the app's install page) and that in an organization only an owner can give it (a
+ * member's choice there becomes a request to the owners). `null` for any other failure.
+ */
+export function gitHubAppAccessNotice(
+  err: unknown,
+  url: string,
+  github: GitHubAccountState,
+  handlers: { readonly chooseRepositories: (accessUrl: string) => void; readonly retry: () => void },
+): RepoNoticeState | null {
+  if (signInHostOf(url) !== 'github' || github.status !== 'signed-in' || !github.accessUrl) return null;
+  const refused = isGitEditError(err, 'AUTH_FAILED');
+  const hidden = isGitEditError(err, 'NOT_FOUND') && err.details?.['reason'] !== 'maybe-private';
+  if (!refused && !hidden) return null;
+  const check = checkWebAddress(url);
+  const owner = check.kind === 'ok' ? (check.name.split('/')[0] ?? '') : '';
+  const accessUrl = github.accessUrl;
+  return {
+    tone: 'warning',
+    title: 'GitEdit.md has no access to this repository',
+    message:
+      (hidden ? 'If the address is right, GitEdit.md has not been given access to this repository yet. ' : '') +
+      `GitHub lets GitEdit.md reach only the repositories you choose. Press Choose repositories, pick ${owner ? `${owner} and ` : ''}this repository, then open it again. ` +
+      'For an organization, only its owners can give access; anyone else sends them a request from the same page.',
+    actions: [
+      { label: 'Choose repositories', run: () => handlers.chooseRepositories(accessUrl) },
+      { label: 'Retry', run: handlers.retry },
+    ],
+  };
+}
+
 const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
   { icon: 'files', text: 'GitEdit.md downloads your pages, images and diagrams with their history, not the rest of the code.' },
   { icon: 'monitor', text: 'It keeps them in this browser, so they open fast and you can read them offline.' },
@@ -79,6 +113,7 @@ const FACTS: readonly { readonly icon: IconName; readonly text: string }[] = [
  */
 export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn }: WebOpenRepoDialogProps) {
   const services = useServices();
+  const github = useObservable(services.accounts.github);
   const [url, setUrl] = useState(initialUrl);
   const [task, setTask] = useState<Task<OpenResult> | null>(null);
   const [opening, setOpening] = useState(false);
@@ -126,6 +161,19 @@ export function WebOpenRepoDialog({ onClose, onOpened, initialUrl = '', onSignIn
       setTask(null);
       if (isAbortError(err)) setNotice({ tone: 'info', message: 'Stopped. Nothing was kept in this browser.' });
       else {
+        // Signed in through the GitEdit.md GitHub App, which is not installed where the repository is (an
+        // organization's): signing in again would not help, giving the app access does.
+        const appAccess =
+          check.kind === 'ok'
+            ? gitHubAppAccessNotice(err, check.url, github, {
+                chooseRepositories: (page) => void services.system.openExternal(page).catch((e: unknown) => setNotice(noticeFromError(e, {}))),
+                retry: () => void start(),
+              })
+            : null;
+        if (appAccess) {
+          setNotice(appAccess);
+          return;
+        }
         // A private repository: GitHub and the others answer 401, or 404 to whoever may not see it.
         const needsSignIn =
           isGitEditError(err, 'AUTH_REQUIRED', 'AUTH_FAILED') || (isGitEditError(err, 'NOT_FOUND') && err.details?.['reason'] === 'maybe-private');

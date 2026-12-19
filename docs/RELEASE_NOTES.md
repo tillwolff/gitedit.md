@@ -28,7 +28,8 @@ How to keep it (CLAUDE.md "Release notes"):
   on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
-  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
+  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog; for an organization's
+  repositories, an owner of the organization gives access there. A token still works.
 - **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
   repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
   checks first. Links, grammar and the other checks still wait until you run checks.

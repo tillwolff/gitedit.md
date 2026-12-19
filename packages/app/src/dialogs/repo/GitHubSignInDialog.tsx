@@ -150,7 +150,8 @@ export function GitHubSignInDialog({ onClose }: { readonly onClose: () => void }
             {account.accessUrl ? (
               <>
                 <p className="ge-repo-dialog__message">
-                  GitEdit.md can push only to repositories you give it access to on GitHub. If a push is refused, add the repository there.
+                  GitEdit.md can push only to repositories you give it access to on GitHub. If a push is refused, add the repository there. An organization's
+                  repositories need an owner of the organization to give access; anyone else can send them a request from that page.
                 </p>
                 <Button size={36} hint="Press to choose on GitHub which repositories GitEdit.md may use" onPress={() => void openAccess(account.accessUrl!)}>
                   Choose repositories
