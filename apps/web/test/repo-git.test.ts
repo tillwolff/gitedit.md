@@ -97,7 +97,14 @@ describe('web clone settings', () => {
   });
 });
 
-describe('repo worker git with a sign-in (F56, D-60)', () => {
+/**
+ * These tests make repositories with the git CLI and clone them from a git server on this machine (git's own HTTP
+ * backend): about 0.5 to 1.5 s each, and four to five times that on a busy Windows runner, where three of them ran out of the
+ * default 5 s (Beta PR 172). Each has 30 s, as the local folder tests (repo-local.test.ts).
+ */
+const GIT_SERVER = { timeout: 30_000 } as const;
+
+describe('repo worker git with a sign-in (F56, D-60)', GIT_SERVER, () => {
   const AUTH = 'Basic bWFyaWE6Z2hvX3NlY3JldA==';
 
   it('clones a private repository with the sign-in, and sends it for the versions fetched later', async () => {
@@ -134,7 +141,7 @@ describe('repo worker git with a sign-in (F56, D-60)', () => {
   });
 });
 
-describe('repo worker git (phase 2: open a public repository, then read it offline)', () => {
+describe('repo worker git (phase 2: open a public repository, then read it offline)', GIT_SERVER, () => {
   it('clones a public repository into the browser, then reads it like the desktop host', async () => {
     server.addRepo('acme/platform.git', PAGES);
     const { remote, root, progress } = await tab();
