@@ -1,8 +1,9 @@
-import { Composer, Parser, isMap, isScalar, isSeq, stringify as stringifyYaml, type Document, type Node as YamlNode, type Pair } from 'yaml';
+import { isMap, isScalar, isSeq, stringify as stringifyYaml, type Document, type Node as YamlNode, type Pair } from 'yaml';
 import type { TextEdit } from '@gitedit/text';
 import { locateFrontMatter } from './fence';
 import { resolvePlain } from './frontmatter';
 import type { Range } from './types';
+import { FRONT_MATTER_YAML, firstYamlError, parseYamlDocuments, yamlDocumentValue } from './yaml';
 
 /**
  * Front matter with source positions and byte-exact edits (FR-EDIT-13 properties panel, FR-TREE-03 title
@@ -55,9 +56,13 @@ export interface FrontMatterDocument {
   readonly error?: { readonly message: string; readonly line: number };
 }
 
-function composeDocument(raw: string): Document.Parsed {
-  const tokens = [...new Parser().parse(raw)];
-  return [...new Composer({ keepSourceTokens: true, prettyErrors: false }).compose(tokens)][0] as Document.Parsed;
+/**
+ * The first YAML document of `raw` with its source tokens, or `undefined` for a text without one. Read like every
+ * YAML text of a repository (`./yaml`, R3-14): as plain YAML 1.2, not deeper than a text may be nested, and with the
+ * checks for a key written twice and for too many aliases made in one walk.
+ */
+function composeDocument(raw: string): Document.Parsed | undefined {
+  return parseYamlDocuments(raw, { keepSourceTokens: true }, FRONT_MATTER_YAML)[0];
 }
 
 function styleOf(node: YamlNode | null | undefined): FrontMatterValueStyle {
@@ -97,16 +102,18 @@ export function parseFrontMatter(text: string): FrontMatterDocument | null {
   let rootKind: FrontMatterDocument['rootKind'] = raw.trim() === '' ? 'empty' : 'other';
   if (rootKind === 'empty') return { range: loc.range, valueRange: loc.valueRange, raw, rootKind, entries, data };
   try {
-    const doc = composeDocument(raw) as Document.Parsed | undefined;
+    const doc = composeDocument(raw);
     // Only comments: an empty mapping for editing purposes.
     if (!doc || (doc.contents === null && doc.errors.length === 0))
       return { range: loc.range, valueRange: loc.valueRange, raw, rootKind: 'empty', entries, data };
-    if (doc.errors.length > 0) {
-      const e = doc.errors[0]!;
-      error = { message: e.message, line: lineOf(raw, e.pos[0]) };
+    const first = firstYamlError(doc);
+    if (first) {
+      error = { message: first.message, line: lineOf(raw, first.pos[0]) };
     } else {
-      const js: unknown = doc.toJS();
-      if (js !== null && typeof js === 'object' && !Array.isArray(js)) data = js as Record<string, unknown>;
+      // Not `doc.toJS()`: its guard against aliases that multiply walks the document for every alias (R3-14).
+      const made = yamlDocumentValue(doc, {}, FRONT_MATTER_YAML);
+      if (!made.ok) error = { message: made.problem.message, line: made.problem.pos ? lineOf(raw, made.problem.pos[0]) : 1 };
+      else if (made.value !== null && typeof made.value === 'object' && !Array.isArray(made.value)) data = made.value as Record<string, unknown>;
     }
     const contents = doc.contents;
     if (isMap(contents) && !contents.flow) {

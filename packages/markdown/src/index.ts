@@ -20,5 +20,24 @@ export * from './rawsyntax';
 export { locateFrontMatter } from './fence';
 export * from './frontmatter';
 export * from './frontmatter-edit';
+export {
+  FRONT_MATTER_YAML,
+  MAX_DUPLICATE_KEY_ERRORS,
+  MAX_YAML_ALIASES,
+  MAX_YAML_DEPTH,
+  MAX_YAML_KEY_LEVELS,
+  REPOSITORY_YAML,
+  checkYamlDocument,
+  firstYamlError,
+  pairWithKey,
+  parseYamlDocument,
+  parseYamlDocuments,
+  readYamlValue,
+  yamlDocumentValue,
+  type YamlCheckOptions,
+  type YamlParseOptions,
+  type YamlProblem,
+  type YamlValue,
+} from './yaml';
 export * from './incremental';
 export { reparseRegions } from './regions';

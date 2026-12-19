@@ -4,6 +4,7 @@ import {
   DEFAULT_REPO_CONFIG,
   MAX_CONFIG_FILE_BYTES,
   MAX_CONFIG_LIST_ENTRIES,
+  MAX_CONFIG_YAML_ERRORS,
   REPO_CONFIG_PATH,
   buildTree,
   createFileFilter,
@@ -304,6 +305,125 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     // Measured: 0.2 s.
     expect(time(() => (config = resolveConfigText(text(12_000))))).toBeLessThan(1500);
     expect(what(config)).toEqual(refused);
+  });
+
+  it('counts aliases inside anchored values in one walk: 50 nested ones in 128 KB (review of pull request 160)', () => {
+    // 50 anchored sequences, each inside the one before, and an alias of each at the end: 100 aliases, inside the
+    // limit above. The library's guard against aliases that multiply walked the whole file for every alias inside an
+    // anchored value: 10.8 s for these 128 KB, over a minute for a megabyte.
+    const nested = (depth: number): string => {
+      let open = '';
+      for (let i = 0; i < depth; i++) open += `${'  '.repeat(i)}- &n${i}\n`;
+      let inner = `${'  '.repeat(depth)}- &leaf 0\n`;
+      for (let i = 0; i < depth - 1; i++) inner += `${'  '.repeat(depth)}- *leaf\n`;
+      return `${open}${inner}`;
+    };
+    const uses = Array.from({ length: 50 }, (_, i) => `  - *n${i}`).join('\n');
+    const filler = fill('', (i) => `f${i}: [${i}, ${i}]`, 128 * 1024 - 8192).text;
+    const text = `version: 1\nspaces:\n  - docs\nnest:\n${nested(50)}${filler}uses:\n${uses}\n`;
+    let config = resolveConfigText(null);
+    // Measured: 0.3 s (most of it the diagnostics of the filler keys).
+    expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+    expect(config.space.root).toBe('docs');
+    expect(config.diagnostics.filter((d) => d.severity !== 'info')).toEqual([]);
+  });
+
+  it('says aliases that multiply, and an alias inside the value it stands for, with the line; the defaults are used', () => {
+    const multiply =
+      'version: 1\nspaces:\n  - docs\na: &a [x, x]\nb: &b [*a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\nd: [*c, *c, *c, *c, *c, *c]\n';
+    const config = resolveConfigText(multiply);
+    expect(config.space.root).toBe('');
+    expect(config.diagnostics).toHaveLength(1);
+    expect(config.diagnostics[0]).toMatchObject({
+      severity: 'error',
+      message: 'The config file could not be read: Excessive alias count indicates a resource exhaustion attack. The defaults are used.',
+    });
+    expect(typeof config.diagnostics[0]?.line).toBe('number');
+    // The library hands out a value that contains itself for this one.
+    expect(what(resolveConfigText('version: 1\nspaces:\n  - docs\nloop: &loop\n  - *loop\n'))).toEqual([
+      ['', 'error', 'The config file could not be read: The file has an alias (*name) inside the value it stands for. The defaults are used.', 5],
+    ]);
+    // An alias without its anchor: the library's words, with the line, which the library does not name.
+    expect(what(resolveConfigText('version: 1\nspaces:\n  - *nowhere\n'))).toEqual([
+      ['', 'error', 'The config file could not be read: Unresolved alias (the anchor must be set before the alias): nowhere. The defaults are used.', 3],
+    ]);
+  });
+
+  it('refuses a megabyte that is nested without end at once, with the line (second review of pull request 160)', () => {
+    // The library calls itself for every level: an exception at best, and in Node the end of the process for the
+    // second such text. A file of more than 64 levels is not handed to that part of the library.
+    const refused = (line: number) => [
+      ['', 'error', 'YAML error: The file has more than 64 levels of mappings and sequences inside one another. The defaults are used.', line],
+    ];
+    for (const [open, close] of [
+      ['[', ''],
+      ['{a: ', ''],
+      ['- ', 'a'],
+      ['? ', 'a\n: b'],
+    ] as const) {
+      const text = `version: 1\nspaces:\n  - docs\nx:\n  ${open.repeat(Math.floor((MEGABYTE - 64) / open.length))}${close}\n`;
+      let config = resolveConfigText(null);
+      // Measured: 15 ms.
+      expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
+      expect([open, config.space.root, what(config)]).toEqual([open, '', refused(5)]);
+    }
+    // 64 levels are read.
+    const most = `version: 1\nspaces:\n  - docs\nx: ${'['.repeat(63)}${']'.repeat(63)}\n`;
+    expect([resolveConfigText(most).space.root, what(resolveConfigText(most)).map((d) => d[1])]).toEqual(['docs', ['info']]);
+    // And a file that is too deep is not changed by Setup or by the switch of the page order.
+    expect(() => setConfigScalarInText(`version: 1\nx: ${'['.repeat(65)}\n`, ['pages', 'order'], 'alphabetical')).toThrow(GitEditError);
+    expect(() => setSpacesInConfigText(`version: 1\nx: ${'['.repeat(65)}\n`, [{ name: 'Docs', root: 'docs' }])).toThrow(GitEditError);
+  });
+
+  it('refuses keys that are mappings or sequences inside one another at once, with the line (second review of pull request 160)', { timeout: 60_000 }, () => {
+    // The library printed every such key with all that is in it, at every level: 10 to 25 ms for each of these lines,
+    // 10 s and more for the 128 KB, minutes for a megabyte.
+    const refused = [
+      ['', 'error', 'The config file could not be read: The file has a key with more than 4 levels of mappings and sequences. The defaults are used.', 4],
+    ];
+    for (const line of [`${'? '.repeat(60)}a\n`, `${'['.repeat(60)}a${']: 1'.repeat(60)}\n`]) {
+      const text = `version: 1\nspaces:\n  - docs\n${line.repeat(Math.floor((128 * 1024) / line.length))}`;
+      let config = resolveConfigText(null);
+      // Measured: 0.25 s, the parser's.
+      expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(2500);
+      expect([config.space.root, what(config)]).toEqual(['', refused]);
+    }
+    // Four levels are read, as before.
+    const four = resolveConfigText('version: 1\nspaces:\n  - docs\n? [[[[a]]]]\n: 1\n');
+    expect([four.space.root, what(four)]).toEqual(['docs', [['/[ [ [ [ a ] ] ] ]', 'info', 'Unknown key (kept).', undefined]]]);
+    // A sequence as a key behind more than 100 anchors: the library made a list of all of them for every such key,
+    // 11 s for this half megabyte. Measured: 1.2 s, the parser's.
+    const anchored = `version: 1\nspaces:\n  - docs\n${'&a [b]: 1\n'.repeat(51_200)}`;
+    let config = resolveConfigText(null);
+    expect(time(() => (config = resolveConfigText(anchored)))).toBeLessThan(5000);
+    expect([config.space.root, what(config)]).toEqual([
+      '',
+      [
+        [
+          '',
+          'error',
+          'The config file could not be read: The file has a mapping or a sequence as a key behind more than 100 anchors (&name). The defaults are used.',
+          105,
+        ],
+      ],
+    ]);
+  });
+
+  it('lists the first hundred YAML errors of a file with a mistake in every line, and counts the rest', () => {
+    expect(MAX_CONFIG_YAML_ERRORS).toBe(100);
+    const mistakes = (lines: number) => `version: 1\n${']\n'.repeat(lines)}`;
+    const few = resolveConfigText(mistakes(100));
+    expect([few.diagnostics.length, few.diagnostics.every((d) => d.severity === 'error' && d.message.startsWith('YAML error: ')), few.space.root]).toEqual([
+      100,
+      true,
+      '',
+    ]);
+    // 64 KB of them (a megabyte holds half a million, and takes the parser 4 s).
+    const many = resolveConfigText(mistakes(32_000));
+    expect(many.diagnostics).toHaveLength(101);
+    expect(what(many)[100]).toEqual(['', 'error', '31,900 more YAML errors of this file are not listed.', undefined]);
+    expect(what(resolveConfigText(mistakes(101)))[100]).toEqual(['', 'error', '1 more YAML error of this file is not listed.', undefined]);
+    expect(many.repo).toEqual(DEFAULT_REPO_CONFIG);
   });
 
   it('changes a config of 20,000 keys without holding every key against every other', () => {

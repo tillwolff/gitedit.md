@@ -55,12 +55,76 @@ could not be checked or rewritten.
 - **YAML.** `parseConfigYaml` (`src/config/yaml.ts`) turns the parser's own check for a key written twice off (it
   compares every key with all keys before it) and makes the same check with one index per mapping; the lines of
   diagnostics are found through that index (`pairWithKey`); a file with more than 100 aliases is an error, because
-  turning an alias into a value looks through every anchor. A megabyte takes between 0.6 s and 4 s.
+  turning an alias into a value looks through every anchor. The values are made by `configYamlValue`, not by the
+  library's `doc.toJS()`, whose guard against aliases that multiply walks the file for every alias inside an
+  anchored value (128 KB with 50 nested anchors: 10.8 s, now 0.3 s); a problem with the aliases is an `error` with
+  its line. So is a file with more than 64 levels of mappings and sequences inside one another (a megabyte of `[`
+  used up the stack in the library), and a key that is itself a mapping or sequence of more than 4 levels or that
+  stands behind more than 100 anchors (half a megabyte of `&a [b]: 1` lines took 11 s). A megabyte takes between 0.6 s and 4 s, and up to 10 s when every line of it is a mistake: the library
+  makes an error for each, and the first 100 become diagnostics, with one more that counts the rest
+  (`MAX_CONFIG_YAML_ERRORS`). The reader itself is `@gitedit/markdown`'s (`src/yaml.ts` there), which reads a
+  page's front matter in the same way (R3-14).
 - **Folder pages.** The tree build looks a file's name up in the order of `pages.folderPageFiles` once per file,
   instead of trying every name on every folder; a name listed twice counts once.
 
 The diagnostics of `config.yml` (`ResolvedConfig.diagnostics`) reach the app's `WorkspaceService` config, but no
 screen shows them yet: a config that is not used, or a list that was cut, changes the page tree without a message.
+
+**The start of every page is somebody else's text too** (R3-14). The tree reads the first 64 KB of every page of a
+repository when it opens (`META_HEAD_BYTES`, `extractPageMeta` in `src/tree/meta.ts`), so what one page can cost
+there is bounded:
+
+- **Lines.** No line is read by a regular expression that takes the square of its length. A heading or a front
+  matter value with 64,000 spaces between two letters took 1.6 to 3.4 s (a lazy `(.*?)` before `[ \t]*$`, expressions
+  without `^` that start again inside every run of spaces, `(.*)$` after a repeat on a line that ends in U+2028); the
+  key and value of a flat line, a value's comment, an ATX heading, its closing `#` and the start of a code fence are
+  read by loops now (`matchFlatLine`, `stripFlatComment`, `matchAtxHeading`, `stripClosingHashes`, `matchFenceOpen`),
+  which give what the expressions gave for every line (`test/tree-meta-lines.test.ts`, `test/tree-meta-time.test.ts`).
+- **Titles.** A heading becomes a title by going through the Markdown parser, which strips its inline markup, and the
+  parser's time for one run of inline text grows with the square of its length for some texts (32,000 characters of
+  `*_` in a heading: 8 s). The tree hands it at most 256 characters of a heading (`MAX_TITLE_SOURCE`; a surrogate
+  pair is not cut in two), which costs a few milliseconds at most, and shows `…` when text was left out: **the
+  tree's title of a heading with very much text is its first 256 characters**. What makes a real heading long is
+  mostly not text, though: the addresses of badges, of a logo, of a link. A heading of more than 256 characters is
+  therefore shortened before the cut (`shortenTitleSource`, one pass, no expression): the address of a link or
+  image becomes `#`, HTML tags and comments become `<b>` (one for tags without anything between them), and a code
+  span, `<https://…>` and a character after a backslash stay as written. A README whose first heading holds three
+  badges keeps its title that way; cut in the source text, it was shown as Markdown source. **The pass decides
+  what is a link, HTML or a code span as the Markdown parser does** (its rules for an address and its title, for a
+  tag and its attributes, for `<name@example.org>`; a `]` with the last `[` that waits for one; no link inside a
+  link), so `Map<String, List<Integer>>`, `[1](see below)` and `a <b, c> d` keep their text. Where the parser
+  tried a `<` or a `](` and gave up, a link or tag that starts before the character it gave up at is kept as
+  written, and so is the rest of a heading behind a web address that is written out with a `[`, `]`, backtick or
+  backslash in it and from a `$` on that may open math (in `$a<b>c$` and `$f[i](x)$` all is the formula; a `$`
+  without another one behind it opens none, so `Price $5` before badges changes nothing): the parser reads in the
+  shortened heading what it reads in the heading itself
+  (`test/tree-meta.test.ts` holds the two against each other for generated headings). A cut can still end inside
+  markup (`**bold` without its end), which then shows as written, and a heading without any text is no title (the
+  next heading is). The front matter
+  `title` is not cut. `META_SCANNER_VERSION` is `meta-3` since then, so cached
+  titles are read again. And only the first 32 headings of a page that have markup go to the parser
+  (`MAX_PARSED_HEADINGS`): a call costs about 40 µs however short the heading, and 64 KB hold 10,000 headings of markup
+  alone (`# <a>`, each followed by the next because it has no text), half a second for one page. Headings after
+  these lose their markup by the expressions of `stripInlineLocal`, as every heading the parser reads as empty does.
+- **Front matter.** Front matter that is more than flat `key: value` lines goes to the YAML parser, whose own check
+  for a key written twice compares every key with all keys before it: the 12,000 short keys that fit into 64 KB took
+  about a second. The tree reads it with `@gitedit/markdown`'s reader (`readYamlValue`), which makes that check with
+  one index per mapping, refuses a front matter of more than 100 aliases, counts aliases that multiply in one walk
+  (100 aliases inside 50 nested anchored values: 6 s for one page with the library's own count) and reads every
+  text as plain YAML 1.2. It also refuses front matter with more than 64 levels of mappings and sequences inside
+  one another (thousands of levels, which fit into 2 KB, used up the stack and could end the process) and a key
+  that is itself a mapping or sequence of more than 4 levels (keys inside keys 300 deep, 600 characters: 2 s for
+  one page). The library's own time is left: about 1 ms per KB, but up to 17 ms per KB for front
+  matter with a mistake every two characters (a second for 64 KB). So the tree hands the reader at most 8 KB
+  (`MAX_FULL_PARSED_FRONT_MATTER`; about 140 ms for the worst such page found, `k: [-,-,-,…`, and 60 to 80 ms for a
+  mistake in every line): lines of `key: value` are read by the tree's
+  scanner at any length, and **longer front matter that is more than such lines gives the tree the values of the
+  lines before the first other line**. A refused front matter gives the tree no values, as an invalid one always
+  did, so the page is listed by its heading or file name.
+- **The link index** (`indexLinks` in `src/core/workspaceImpl.ts`) reads whole pages. A page the Markdown parser
+  throws on (it runs out of stack on thousands of nested quotes, R3-15) is in the index without links and headings,
+  and the pages after it are indexed all the same: one such page ended the pass before, and the app's worker waited
+  30 s for the pages the pass had not reached.
 
 ## Layering
 
@@ -85,6 +149,10 @@ PageMenu.md, QuickOpen.md.
 - [x] `config.yml` bounded: a megabyte, 1,000 entries per list, globs by `@gitedit/platform`'s matcher with a shared
       budget of pattern characters, YAML read in linear time (review round 3)
 - [ ] Show the diagnostics of `config.yml` somewhere in the app (Settings has a section for the checks files only)
+- [x] The start of a page bounded for the tree (R3-14): no regular expression that takes the square of a line, and
+      at most 256 characters of a heading (addresses and tags not counted), and at most 32 headings of a page, go to
+      the Markdown parser for a title; front matter is read by a YAML reader whose time grows with the text, up to
+      8 KB of it
 - [x] `buildTree` (titles via `@gitedit/markdown` `extractTitle`, folder pages, asset folders, warnings),
       `diffTrees`
 - [x] `createLinkIndex`, `resolveHref`, `rewriteDestination` (keep the author's link style), broken links (Q-17; case mismatches of pages, files and folders)

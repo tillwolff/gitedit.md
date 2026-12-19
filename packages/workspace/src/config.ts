@@ -1,10 +1,10 @@
 import { compileGlobs, GitEditError, GLOB_OVER_BUDGET, globBudget, globWarning, type RelPath } from '@gitedit/platform';
 import { LineCounter, stringify, isMap, isScalar, isSeq, type Document } from 'yaml';
-import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES } from './config/limits';
+import { configFileTooLarge, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS } from './config/limits';
 import { docsRootLabel, normalizeRoot } from './config/roots';
-import { pairWithKey, parseConfigYaml } from './config/yaml';
+import { configYamlValue, pairWithKey, parseConfigYaml } from './config/yaml';
 
-export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, normalizeRoot };
+export { configFileTooLarge, docsRootLabel, MAX_CONFIG_FILE_BYTES, MAX_CONFIG_LIST_ENTRIES, MAX_CONFIG_YAML_ERRORS, normalizeRoot };
 
 /**
  * Repository configuration `.gitedit/config.yml` (REQUIREMENTS §12) and the user override layer.
@@ -453,8 +453,9 @@ function hasSpaces(input: RepoConfigInput | null | undefined): boolean {
 
 /**
  * Parses `.gitedit/config.yml` text (yaml, never evaluated) and validates it. Syntax errors give an `error`
- * diagnostic and `input: null` (the defaults apply); invalid values give `warning`s with line numbers. A text of more
- * than {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
+ * diagnostic each (the first {@link MAX_CONFIG_YAML_ERRORS}, then one line for the rest) and `input: null` (the
+ * defaults apply); invalid values give `warning`s with line numbers. A text of more than
+ * {@link MAX_CONFIG_FILE_BYTES} is not parsed: one `error` diagnostic and `input: null`.
  */
 export function parseRepoConfig(text: string): { input: RepoConfigInput | null; diagnostics: ConfigDiagnostic[] } {
   if (configFileTooLarge(text)) return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: CONFIG_FILE_TOO_LARGE }] };
@@ -466,7 +467,7 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
     return { input: null, diagnostics: [{ severity: 'error', pointer: '', message: `The config file could not be read: ${String(cause)}` }] };
   }
   const diagnostics: ConfigDiagnostic[] = [];
-  for (const e of doc.errors) {
+  for (const e of doc.errors.slice(0, MAX_CONFIG_YAML_ERRORS)) {
     diagnostics.push({
       severity: 'error',
       pointer: '',
@@ -474,17 +475,26 @@ export function parseRepoConfig(text: string): { input: RepoConfigInput | null; 
       line: lineCounter.linePos(e.pos[0]).line,
     });
   }
+  if (doc.errors.length > MAX_CONFIG_YAML_ERRORS) {
+    const more = doc.errors.length - MAX_CONFIG_YAML_ERRORS;
+    diagnostics.push({
+      severity: 'error',
+      pointer: '',
+      message: `${more.toLocaleString('en-US')} more YAML ${more === 1 ? 'error' : 'errors'} of this file ${more === 1 ? 'is' : 'are'} not listed.`,
+    });
+  }
   if (doc.errors.length) return { input: null, diagnostics };
   for (const w of doc.warnings) {
     diagnostics.push({ severity: 'warning', pointer: '', message: `YAML warning: ${firstLine(w.message)}`, line: lineCounter.linePos(w.pos[0]).line });
   }
-  let value: unknown;
-  try {
-    value = doc.toJS({ maxAliasCount: 100 });
-  } catch (cause) {
-    diagnostics.push({ severity: 'error', pointer: '', message: `The config file could not be read: ${firstLine(String(cause))} The defaults are used.` });
+  const made = configYamlValue(doc);
+  if (!made.ok) {
+    const { message, pos } = made.problem;
+    const at = pos ? { line: lineCounter.linePos(pos[0]).line } : {};
+    diagnostics.push({ severity: 'error', pointer: '', message: `The config file could not be read: ${firstLine(message)} The defaults are used.`, ...at });
     return { input: null, diagnostics };
   }
+  const value: unknown = made.value;
   if (value === null || value === undefined) return { input: {}, diagnostics };
   if (!isPlainObject(value)) {
     diagnostics.push({ severity: 'error', pointer: '', message: 'The config file must be a mapping of settings; the defaults are used.', line: 1 });

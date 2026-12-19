@@ -1,0 +1,842 @@
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import { YAMLParseError, isCollection, isMap, isPair, parse as libraryParse, parseDocument, type YAMLError, type YAMLMap } from 'yaml';
+import {
+  FRONT_MATTER_YAML,
+  MAX_DUPLICATE_KEY_ERRORS,
+  MAX_YAML_ALIASES,
+  MAX_YAML_DEPTH,
+  MAX_YAML_KEY_LEVELS,
+  checkYamlDocument,
+  firstYamlError,
+  pairWithKey,
+  parse,
+  parseFrontMatter,
+  parseYamlDocument,
+  parseYamlDocuments,
+  readFrontMatter,
+  readYamlValue,
+  yamlDocumentValue,
+} from '../src/index';
+// For this package's own readers; other packages read with `readYamlValue`.
+import { parseYamlValue } from '../src/yaml';
+
+/**
+ * The YAML reader for a repository's own texts (R3-14): the library's parser with its check for a key written twice
+ * off, and that check made here in one walk. What it has to keep: the values and the errors of the library, for
+ * every text.
+ */
+
+const QUIET = { prettyErrors: false, logLevel: 'error' } as const;
+/** The library as the reader asks it to read (plain YAML 1.2), with its own check for a key written twice on. */
+const PLAIN = { ...QUIET, resolveKnownTags: false, schema: 'core' } as const;
+const plain = (e: YAMLError): string => `${e.code}@${e.pos.join(',')}: ${e.message}`;
+const errorsOf = (text: string): string[] => parseYamlDocument(text, QUIET).errors.map(plain);
+const libraryErrorsOf = (text: string): string[] => parseDocument(text, QUIET).errors.map(plain);
+const first = (text: string): string | undefined => {
+  const error = firstYamlError(parseYamlDocument(text, QUIET));
+  return error && plain(error);
+};
+const TWICE = 'Map keys must be unique';
+
+/** Milliseconds `run` takes. */
+function time(run: () => void): number {
+  const started = performance.now();
+  run();
+  return performance.now() - started;
+}
+
+describe('a key written twice', () => {
+  it('is the error of the parser, at that key', () => {
+    for (const text of [
+      'a: 1\nb: 2\na: 3',
+      'x:\n  a: 1\n  a: 2',
+      '- a: 1\n  a: 2',
+      '{a: 1, b: 2, a: 3}',
+      'a: 1\n"a": 2\n\'a\': 3',
+      'a: 1\n? a\n: 2',
+      'a: 1\n&k a: 2',
+    ]) {
+      expect([text, errorsOf(text)]).toEqual([text, libraryErrorsOf(text)]);
+    }
+    expect(errorsOf('a: 1\nb: 2\na: 3')).toEqual([`DUPLICATE_KEY@10,11: ${TWICE}`]);
+    expect(errorsOf('a: 1\n"a": 2\n\'a\': 3')).toEqual([`DUPLICATE_KEY@5,6: ${TWICE}`, `DUPLICATE_KEY@12,13: ${TWICE}`]);
+  });
+
+  it('is two scalars of the same value in one mapping, as for the parser', () => {
+    // The same number written in two ways, the same text quoted and plain, both ways to write no value.
+    expect(errorsOf('1: a\n0x1: b')).toEqual(libraryErrorsOf('1: a\n0x1: b'));
+    expect(errorsOf('1: a\n0x1: b')).toHaveLength(1);
+    expect(errorsOf('null: a\n~: b')).toHaveLength(1);
+    expect(errorsOf('0: a\n-0: b')).toEqual(libraryErrorsOf('0: a\n-0: b'));
+    // Not the same: a number and its digits as text, a value that is not a number twice, two lists, the same key in
+    // two mappings.
+    for (const text of [
+      '1: a\n"1": b',
+      '.nan: a\n.nan: b',
+      '[a]: 1\n[a]: 2',
+      '{a: 1}: 1\n{a: 1}: 2',
+      'x:\n  a: 1\ny:\n  a: 2',
+      '- a: 1\n- a: 2',
+      '[a: 1, a: 2]',
+    ]) {
+      expect([text, errorsOf(text)]).toEqual([text, []]);
+      expect([text, libraryErrorsOf(text)]).toEqual([text, []]);
+    }
+  });
+
+  it('is named at the key itself, where the parser names the end of the line before', () => {
+    // After a key without a value, the parser's place for the next key is the line break before it.
+    const text = 'x:\n  a: \n  a: 1';
+    expect(libraryErrorsOf(text)).toEqual([`DUPLICATE_KEY@8,9: ${TWICE}`]);
+    expect(errorsOf(text)).toEqual([`DUPLICATE_KEY@11,12: ${TWICE}`]);
+    expect(parseFrontMatter(`---\n${text}\n---\n`)?.error).toEqual({ message: TWICE, line: 3 });
+  });
+
+  it('is found in every mapping of a text, in the order of the text', () => {
+    const text = 'b: {x: 1, x: 2}\na:\n  - k: 1\n    k: 2\nb: 3\n';
+    expect(errorsOf(text)).toEqual([`DUPLICATE_KEY@10,11: ${TWICE}`, `DUPLICATE_KEY@32,33: ${TWICE}`, `DUPLICATE_KEY@37,38: ${TWICE}`]);
+    expect(errorsOf(text)).toEqual(libraryErrorsOf(text));
+  });
+
+  it('comes after the errors of the parser in the list, and first when the parser would have raised it first', () => {
+    // A doubled key, then a mistake behind it.
+    expect(errorsOf('a: 1\na: 2\nb: [')).toEqual([expect.stringMatching(/^BAD_INDENT@/), `DUPLICATE_KEY@5,6: ${TWICE}`]);
+    expect(first('a: 1\na: 2\nb: [')).toBe(`DUPLICATE_KEY@5,6: ${TWICE}`);
+    // A mistake, then a doubled key behind it.
+    expect(first('b: "\\q"\na: 1\na: 2')).toMatch(/^BAD_DQ_ESCAPE@4,/);
+    // A mistake inside the doubled key: the parser reads the key before it sees that it is there twice.
+    expect(first('"a": 1\n"\\a": 2\n"\\q": 3\n"\\q": 4')).toMatch(/^BAD_DQ_ESCAPE@/);
+    // In a flow mapping the parser reads the value as well: a mistake inside it comes first, one behind it does not.
+    expect(first('{a: 1, a: "\\q"}')).toMatch(/^BAD_DQ_ESCAPE@/);
+    expect(first('{a: 1, a: 2, b: "\\q"}')).toBe(`DUPLICATE_KEY@7,8: ${TWICE}`);
+    expect(first('{a: 1, a: {b: 1, b: 2}}')).toBe(`DUPLICATE_KEY@17,18: ${TWICE}`);
+    // A key without its value, there twice: the parser says so after it has seen that the key is there twice.
+    expect(first('? a\na')).toBe(`DUPLICATE_KEY@4,5: ${TWICE}`);
+    for (const text of [
+      'a: 1\na: 2\nb: [',
+      'b: "\\q"\na: 1\na: 2',
+      '{a: 1, a: "\\q"}',
+      '{a: 1, a: 2, b: "\\q"}',
+      '{a: 1, a: {b: 1, b: 2}}',
+      '? a\na',
+      '{a: 1, a: 2',
+      'x: {a: 1, "a": [}',
+    ]) {
+      expect([text, first(text)]).toEqual([text, libraryErrorsOf(text)[0]]);
+    }
+  });
+});
+
+describe('the reader and the library', () => {
+  // Lines of keys and values that make doubled keys of every kind next to every other mistake.
+  const KEY = fc.constantFrom(
+    'a',
+    'b',
+    '"a"',
+    "'b'",
+    '1',
+    '0x1',
+    '1.0',
+    'true',
+    'null',
+    '~',
+    '.nan',
+    '-0',
+    '0',
+    '"\\q"',
+    '? a',
+    '[a]',
+    '{a: 1}',
+    '*x',
+    '&x a',
+    '!!str 1',
+    '',
+  );
+  const VALUE = fc.constantFrom(
+    '1',
+    'x',
+    '',
+    '&x 2',
+    '*x',
+    '[1, 2]',
+    '{a: 1, a: 2}',
+    '{a: 1, "a": [}',
+    '{b: 1, a: "\\q", b: 2}',
+    '"\\q"',
+    '|',
+    '[a: 1, a: 2]',
+    '{? a, a}',
+    '{a: 1, a: 2',
+    '{a: {c: 1, c: 2}, a: 3}',
+    '[',
+    '*nope',
+  );
+  const LINE = fc.tuple(fc.constantFrom('', '', '  ', '    ', '- ', '  - ', ' '), KEY, VALUE).map(([indent, key, value]) => `${indent}${key}: ${value}`);
+  const EXTRA = fc.constantFrom('---', '...', '# c', '', '  x', '- y', '{', ']', 'a', '? a', ': 1', '\t', '%YAML 1.1', '}');
+  const TEXT = fc.array(fc.oneof({ weight: 6, arbitrary: LINE }, { weight: 1, arbitrary: EXTRA }), { maxLength: 10 }).map((lines) => lines.join('\n'));
+
+  it('give the same value, or both refuse the text', { timeout: 60_000 }, () => {
+    fc.assert(
+      fc.property(TEXT, (text) => {
+        // A value, an error of the parser, or what the library throws for an alias without its anchor: the reader
+        // says the same of that alias, as an error with a place.
+        const outcome = (read: () => unknown): unknown => {
+          try {
+            return { value: read() };
+          } catch (e) {
+            if (e instanceof YAMLParseError)
+              return e.code === 'BAD_ALIAS' && e.message.startsWith('Unresolved alias') ? `ReferenceError: ${e.message}` : 'refused';
+            return String(e);
+          }
+        };
+        expect(outcome(() => parseYamlValue(text))).toEqual(outcome(() => libraryParse(text, PLAIN)));
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('find the same errors: every other error in the same order, and as many keys written twice', { timeout: 60_000 }, () => {
+    fc.assert(
+      fc.property(TEXT, (text) => {
+        const theirs = parseDocument(text, QUIET).errors;
+        const mine = parseYamlDocument(text, QUIET).errors;
+        const others = (errors: readonly YAMLError[]): string[] => errors.filter((e) => e.code !== 'DUPLICATE_KEY').map(plain);
+        expect(others(mine)).toEqual(others(theirs));
+        expect(mine.length).toBe(theirs.length);
+      }),
+      { numRuns: 3000 },
+    );
+  });
+
+  it('name the same first error for a text whose only mistakes are keys written twice', () => {
+    let seen = 0;
+    fc.assert(
+      fc.property(TEXT, (text) => {
+        const theirs = parseDocument(text, QUIET).errors;
+        if (theirs.length === 0 || theirs.some((e) => e.code !== 'DUPLICATE_KEY')) return;
+        seen++;
+        const mine = firstYamlError(parseYamlDocument(text, QUIET));
+        expect(mine?.code).toBe('DUPLICATE_KEY');
+        // The same key: nothing but blanks between the two places (the parser's can be the line break before the key).
+        const at = [theirs[0]!.pos[0], mine!.pos[0]].sort((a, b) => a - b);
+        expect(text.slice(at[0], at[1])).toMatch(/^[ \n]*$/);
+      }),
+      { numRuns: 3000 },
+    );
+    expect(seen).toBeGreaterThan(30);
+  });
+});
+
+describe('aliases', () => {
+  // An anchor each: the library itself refuses a hundred uses of one anchor when it turns a text into values.
+  const withAliases = (n: number): string => `${Array.from({ length: n }, (_, i) => `a${i}: &a${i} 1\nk${i}: *a${i}`).join('\n')}\n`;
+
+  it(`are read up to ${MAX_YAML_ALIASES} in one text, and refused beyond that at the first of them`, () => {
+    expect(errorsOf(withAliases(MAX_YAML_ALIASES))).toEqual([]);
+    expect((parseYamlValue(withAliases(MAX_YAML_ALIASES)) as Record<string, unknown>)['k99']).toBe(1);
+    expect(errorsOf(withAliases(MAX_YAML_ALIASES + 1))).toEqual(['RESOURCE_EXHAUSTION@14,15: The YAML text has more than 100 aliases (*name)']);
+    expect(() => parseYamlValue(withAliases(101), {}, FRONT_MATTER_YAML)).toThrow('The front matter has more than 100 aliases (*name)');
+    expect(readFrontMatter(`---\n${withAliases(101)}---\n`)).toMatchObject({ data: null, error: 'The front matter has more than 100 aliases (*name)' });
+    expect(parseFrontMatter(`---\n${withAliases(101)}---\n`)).toMatchObject({
+      data: null,
+      error: { message: 'The front matter has more than 100 aliases (*name)', line: 2 },
+    });
+    expect(parse(`---\n${withAliases(101)}---\n`).frontMatter).toMatchObject({
+      data: null,
+      error: { message: 'The front matter has more than 100 aliases (*name)', line: 2 },
+    });
+  });
+
+  it('are counted up to the limit the caller names', () => {
+    expect(parseYamlDocument(withAliases(5), QUIET, { maxAliases: 4, subject: 'The example' }).errors.map(plain)).toEqual([
+      'RESOURCE_EXHAUSTION@14,15: The example has more than 4 aliases (*name)',
+    ]);
+    expect(parseYamlDocument(withAliases(5000), QUIET, { maxAliases: Infinity }).errors).toEqual([]);
+  });
+
+  it('are named only when nothing else is wrong with the text', () => {
+    const text = `${withAliases(101)}a0: 2\n`;
+    expect(errorsOf(text).map((e) => e.split('@')[0])).toEqual(['DUPLICATE_KEY', 'RESOURCE_EXHAUSTION']);
+    expect(first(text)).toMatch(/^DUPLICATE_KEY@/);
+    expect(first(`${withAliases(101)}b: [`)).toMatch(/^BAD_INDENT@/);
+  });
+
+  it('are still limited in what they may stand for when the text is turned into values', () => {
+    // Nine lists of nine times the list before: the library refuses to write them out.
+    const laughs = `a0: &a0 [x, x]\n${Array.from({ length: 8 }, (_, i) => `a${i + 1}: &a${i + 1} [${`*a${i}, `.repeat(8)}*a${i}]`).join('\n')}\n`;
+    expect(() => parseYamlValue(laughs, { maxAliasCount: 50 })).toThrow(/Excessive alias count/);
+    expect(readFrontMatter(`---\n${laughs}---\n`)).toMatchObject({ data: null, error: expect.stringMatching(/Excessive alias count/) });
+    // The place is the alias that is one too many, where the library named none.
+    expect(parseFrontMatter(`---\n${laughs}---\n`)).toMatchObject({ data: null, error: { message: expect.stringMatching(/Excessive alias count/), line: 4 } });
+    expect(readYamlValue(laughs)).toMatchObject({ ok: false, problem: { message: expect.stringMatching(/Excessive alias count/), pos: [132, 133] } });
+  });
+
+  // Values and aliases of them, nested, with few names so that a name is set again and used before it is set. `e` is
+  // rare and not set at the start: an alias of it is often one without its anchor.
+  const NAME = fc.oneof({ weight: 12, arbitrary: fc.constantFrom('a', 'b', 'c', 'd') }, { weight: 1, arbitrary: fc.constant('e') });
+  const NODE: fc.Arbitrary<string> = fc.letrec<{ node: string }>((tie) => ({
+    node: fc.oneof(
+      { depthSize: 'small', maxDepth: 4 },
+      { weight: 2, arbitrary: fc.constantFrom('1', 'x', '~') },
+      { weight: 5, arbitrary: NAME.map((name) => `*${name}`) },
+      { weight: 3, arbitrary: NAME.map((name) => `&${name} 1`) },
+      {
+        weight: 4,
+        arbitrary: fc
+          .tuple(fc.option(NAME, { nil: null }), fc.array(tie('node'), { maxLength: 4 }))
+          .map(([name, items]) => `${name ? `&${name} ` : ''}[${items.join(', ')}]`),
+      },
+      {
+        weight: 2,
+        arbitrary: fc
+          .tuple(fc.option(NAME, { nil: null }), fc.array(fc.tuple(fc.constantFrom('k', 'k', '? [1]', '*a', '&b q'), tie('node')), { maxLength: 3 }))
+          .map(([name, pairs]) => `${name ? `&${name} ` : ''}{${pairs.map(([key, value], i) => `${key === 'k' ? `k${i}` : key}: ${value}`).join(', ')}}`),
+      },
+    ),
+  })).node;
+  // Every other name is set at the start, so that most aliases have their anchor.
+  const ALIASED = fc
+    .array(NODE, { minLength: 1, maxLength: 12 })
+    .map((nodes) => ['s: [&a 1, &b [1], &c {k: 1}, &d []]', ...nodes.map((node, i) => `n${i}: ${node}`)].join('\n'));
+
+  /** Whether a value contains itself. */
+  const containsItself = (value: unknown, above: Set<unknown> = new Set()): boolean => {
+    if (typeof value !== 'object' || value === null) return false;
+    if (above.has(value)) return true;
+    above.add(value);
+    const inside = Object.values(value).some((v) => containsItself(v, above));
+    above.delete(value);
+    return inside;
+  };
+
+  it('are counted as the library counts them, for every limit, without its walk of the text for each of them', { timeout: 60_000 }, () => {
+    fc.assert(
+      fc.property(ALIASED, fc.constantFrom(1, 2, 3, 4, 6, 10, 20, 100), (text, maxAliasCount) => {
+        const outcome = (read: () => unknown): { value: unknown } | string => {
+          try {
+            return { value: read() };
+          } catch (e) {
+            return (e as Error).message;
+          }
+        };
+        const mine = outcome(() => parseYamlValue(text, { maxAliasCount }));
+        const theirs = outcome(() => libraryParse(text, { ...PLAIN, maxAliasCount }));
+        // The one difference: an alias inside the value it stands for, which the library makes a value that contains
+        // itself of (unless a later key of the same mapping takes its place, or it refuses the text for something
+        // behind that alias). Every value the reader does hand out is the library's, and none contains itself.
+        if (mine === 'The YAML text has an alias (*name) inside the value it stands for') return;
+        expect(mine).toEqual(theirs);
+        expect(typeof mine !== 'string' && containsItself(mine.value)).toBe(false);
+      }),
+      { numRuns: 5000 },
+    );
+  });
+
+  it('are refused inside the value they stand for, which the library makes a value that contains itself of', () => {
+    const message = 'The front matter has an alias (*name) inside the value it stands for';
+    for (const yaml of ['a: &a [*a]', 'a: &a {b: *a}', 'a: &a [1, {b: [*a]}]', 'a: &a\n  b: 1\n  c: *a'])
+      expect([yaml, readFrontMatter(`---\n${yaml}\n---\n`)]).toEqual([yaml, expect.objectContaining({ data: null, error: message })]);
+    expect(containsItself(libraryParse('a: &a [*a]', QUIET))).toBe(true);
+    expect(parseFrontMatter('---\nt: 1\na: &a [*a]\n---\n')).toMatchObject({ data: null, error: { message, line: 2 } });
+    expect(parse('---\nt: 1\na: &a [*a]\n---\n').frontMatter).toMatchObject({ data: null, error: { message, line: 2 } });
+    // A name set again inside is another value: nothing contains itself.
+    expect(readFrontMatter('---\na: &a [&a 1, *a]\n---\n')).toMatchObject({ data: { a: [1, 1] } });
+    expect(readYamlValue('a: &a [*a]')).toEqual({
+      ok: false,
+      problem: { message: 'The YAML text has an alias (*name) inside the value it stands for', pos: [7, 8] },
+    });
+  });
+
+  it('are refused past the limit also when a text checked for more is turned into values', () => {
+    const doc = parseYamlDocument(withAliases(101), QUIET, { maxAliases: Infinity });
+    expect(doc.errors).toEqual([]);
+    expect(yamlDocumentValue(doc)).toMatchObject({ ok: false, problem: { message: 'The YAML text has more than 100 aliases (*name)' } });
+    expect(yamlDocumentValue(parseYamlDocument(withAliases(100), QUIET))).toMatchObject({ ok: true, value: { k99: 1 } });
+    // What the library says of an alias without its anchor, as a problem with its place and not as an error thrown.
+    expect(() => libraryParse('a: *nope', QUIET)).toThrow('Unresolved alias (the anchor must be set before the alias): nope');
+    expect(readYamlValue('a: *nope')).toEqual({
+      ok: false,
+      problem: { message: 'Unresolved alias (the anchor must be set before the alias): nope', pos: [3, 4] },
+    });
+    expect(parseFrontMatter('---\nt: 1\na: [*nope, *t]\n---\n')).toMatchObject({
+      data: null,
+      error: { message: expect.stringMatching(/^Unresolved alias .*: nope$/), line: 2 },
+    });
+    expect(readYamlValue('a: [')).toMatchObject({ ok: false, problem: { pos: [4, 5] } });
+  });
+});
+
+describe('mappings and sequences inside one another (R3-14)', () => {
+  // The library builds a document by calling itself for every level, and so does its token parser when it closes
+  // them: a text nested thousands deep used up the stack, and in Node two such pages one after the other ended the
+  // process (second review of pull request 160).
+  const TOO_DEEP = `more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`;
+  /** Where the 65th of the lines `a:`, each indented one more, has its `a`: behind 64 lines of 3 to 66 characters and 64 blanks. */
+  const INDENTED = (64 * 63) / 2 + 3 * 64 + 64;
+  /** Texts of `n` levels, and where level 65 starts in each. */
+  const shapes: readonly (readonly [string, (n: number) => string, number])[] = [
+    ['[[[a]]]', (n) => `${'['.repeat(n)}a${']'.repeat(n)}`, 64],
+    ['{a: {a: 1}}', (n) => `${'{a: '.repeat(n)}1${'}'.repeat(n)}`, 4 * 64],
+    ['- - - a', (n) => `${'- '.repeat(n)}a`, 2 * 64],
+    ['- - - a and a line behind it', (n) => `${'- '.repeat(n)}a\nb`, 2 * 64],
+    ['? ? ? a', (n) => `${'? '.repeat(n)}a`, 2 * 64],
+    ['? ? ? a and its value', (n) => `${'? '.repeat(n)}a\n: b`, 2 * 64],
+    ['? - ? - a', (n) => `${'? - '.repeat(Math.ceil(n / 2))}a`, 2 * 64],
+    ['a: on lines indented one more each', (n) => Array.from({ length: n }, (_, i) => `${' '.repeat(i)}a:`).join('\n'), INDENTED],
+    ['a: on such lines and a line behind them', (n) => `${Array.from({ length: n }, (_, i) => `${' '.repeat(i)}a:`).join('\n')}\nb: 1`, INDENTED],
+    ['[[[ without an end', (n) => '['.repeat(n), 64],
+  ];
+
+  it.each(shapes)(`are read up to ${MAX_YAML_DEPTH} levels, and not at all beyond: %s`, (_name, make, at) => {
+    // At the limit: the library's own answer, errors and values.
+    const most = make(MAX_YAML_DEPTH);
+    expect(errorsOf(most)).toEqual(libraryErrorsOf(most));
+    const outcome = (read: () => unknown): unknown => {
+      try {
+        return { value: read() };
+      } catch {
+        return 'refused';
+      }
+    };
+    // (Not turned into values by the library where the reader refuses the keys of the text: see the keys below.)
+    const inKey = most.startsWith('?');
+    expect(inKey || outcome(() => parseYamlValue(most))).toEqual(inKey || outcome(() => libraryParse(most, PLAIN)));
+    // One level more, a few hundred and 100,000: one error at the place where the text passes the limit, an empty
+    // document, and no time to speak of.
+    for (const n of [MAX_YAML_DEPTH + 1, 300, 2000, 100_000]) {
+      // The indented lines grow with the square of their number.
+      if (n > 2000 && make(100).length > 2000) continue;
+      const text = make(n);
+      let doc = parseYamlDocument('', QUIET);
+      expect(time(() => (doc = parseYamlDocument(text, QUIET)))).toBeLessThan(1000);
+      expect([n, doc.errors.map(plain), doc.contents]).toEqual([n, [`RESOURCE_EXHAUSTION@${at},${at + 1}: The YAML text has ${TOO_DEEP}`], null]);
+      expect([n, readYamlValue(text, {}, FRONT_MATTER_YAML)]).toEqual([
+        n,
+        { ok: false, problem: { message: `The front matter has ${TOO_DEEP}`, pos: [at, at + 1] } },
+      ]);
+      expect(parseYamlDocuments(text, QUIET).map((d) => d.errors.map((e) => e.code))).toEqual([['RESOURCE_EXHAUSTION']]);
+    }
+  });
+
+  it('are counted over every document of a text, and a text with one that is too deep is not read', () => {
+    const deep = '['.repeat(MAX_YAML_DEPTH + 1);
+    expect(parseYamlDocuments(`a: 1\n---\n${deep}\n`, QUIET).map((d) => d.errors.map(plain))).toEqual([
+      [`RESOURCE_EXHAUSTION@${9 + MAX_YAML_DEPTH},${10 + MAX_YAML_DEPTH}: The YAML text has ${TOO_DEEP}`],
+    ]);
+    expect(errorsOf(`a: 1\n---\n${deep}\n`)).toEqual([`RESOURCE_EXHAUSTION@${9 + MAX_YAML_DEPTH},${10 + MAX_YAML_DEPTH}: The YAML text has ${TOO_DEEP}`]);
+    // Levels of one document are not those of the next, and a level that was closed is not counted again.
+    const most = `${'['.repeat(MAX_YAML_DEPTH)}a${']'.repeat(MAX_YAML_DEPTH)}`;
+    expect(parseYamlDocuments(`${most}\n---\n${most}\n---\n- ${most.slice(1, -1)}\n`, QUIET).map((d) => d.errors)).toEqual([[], [], []]);
+    expect(errorsOf(`[${most.slice(1, -1)}, ${most.slice(1, -1)}, ${most.slice(1, -1)}]`)).toEqual([]);
+    // A sequence that is the value of a key on the key's own column, and a key behind [ ]: each is a level.
+    expect(errorsOf(`a:\n- ${most.slice(1, -1)}`)).toEqual([
+      `RESOURCE_EXHAUSTION@${5 + MAX_YAML_DEPTH - 2},${5 + MAX_YAML_DEPTH - 1}: The YAML text has ${TOO_DEEP}`,
+    ]);
+    expect(errorsOf(`${most}: 1`)).toEqual([`RESOURCE_EXHAUSTION@${MAX_YAML_DEPTH - 1},${MAX_YAML_DEPTH}: The YAML text has ${TOO_DEEP}`]);
+  });
+
+  it('keeps the lines, the tokens and the errors of the library for a text that is not too deep', () => {
+    const text = 'a:\n  - b\n  - [c, {d: e}]\nf: |\n  g\n  h\n# i\n';
+    const counted: number[] = [];
+    const doc = parseYamlDocument(text, { ...QUIET, keepSourceTokens: true, lineCounter: { addNewLine: (offset: number) => counted.push(offset) } as never });
+    const theirs: number[] = [];
+    const library = parseDocument(text, { ...QUIET, keepSourceTokens: true, lineCounter: { addNewLine: (offset: number) => theirs.push(offset) } as never });
+    expect(counted).toEqual(theirs);
+    expect(counted).toEqual([0, 3, 9, 25, 30, 34, 38, 42]);
+    expect(String(doc)).toBe(String(library));
+    expect(JSON.stringify(doc.contents?.srcToken)).toBe(JSON.stringify(library.contents?.srcToken));
+    // A second document is the library's error of the first, with the library's message.
+    expect(errorsOf('a: 1\n---\nb: 2\n')).toEqual(libraryErrorsOf('a: 1\n---\nb: 2\n'));
+    expect(errorsOf('a: 1\n---\nb: 2\n')).toHaveLength(1);
+    // The messages are never rewritten with line and column, whatever the caller asks for.
+    expect(parseYamlDocument('a: [', {}).errors.map((e) => e.message)).toEqual(parseDocument('a: [', QUIET).errors.map((e) => e.message));
+  });
+
+  it('ends with an error for two pages that are nested hundreds of levels, one after the other', () => {
+    // The two pages of the review: in Node the second one ended the process inside the library.
+    const page = (n: number): string => `---\n? ${'['.repeat(n)}a${']'.repeat(n)}\n---\n# T\n`;
+    for (const n of [800, 1600, 850, 3900]) {
+      expect([n, readFrontMatter(page(n))]).toEqual([n, expect.objectContaining({ data: null, error: `The front matter has ${TOO_DEEP}` })]);
+      expect(parseFrontMatter(page(n))).toMatchObject({
+        data: null,
+        rootKind: 'other',
+        entries: [],
+        error: { message: `The front matter has ${TOO_DEEP}`, line: 1 },
+      });
+      expect(parse(page(n)).frontMatter).toMatchObject({ data: null, error: { message: `The front matter has ${TOO_DEEP}`, line: 1 } });
+    }
+  });
+
+  it('refuses 64 KB of [ in the front matter of a page at once', () => {
+    const text = `---\ntitle: T\nx: ${'['.repeat(64_000)}\n---\n# Heading\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(1000);
+    expect(read).toMatchObject({ data: null, error: `The front matter has ${TOO_DEEP}` });
+    let edited = parseFrontMatter('');
+    expect(time(() => (edited = parseFrontMatter(text)))).toBeLessThan(1000);
+    expect(edited?.error).toEqual({ message: `The front matter has ${TOO_DEEP}`, line: 2 });
+    let page = parse('');
+    expect(time(() => (page = parse(text)))).toBeLessThan(2000);
+    expect(page.frontMatter?.error).toEqual({ message: `The front matter has ${TOO_DEEP}`, line: 2 });
+  });
+});
+
+describe('a key that is a mapping or a sequence (R3-14)', () => {
+  // The library prints such a key as YAML text to name the property: all of it, again for every such key inside
+  // it, and with a list of every anchor before it (second review of pull request 160).
+  const KEY_LEVELS = `a key with more than ${MAX_YAML_KEY_LEVELS} levels of mappings and sequences`;
+  const KEY_ANCHORS = `a mapping or a sequence as a key behind more than ${MAX_YAML_ALIASES} anchors (&name)`;
+
+  it(`is read with up to ${MAX_YAML_KEY_LEVELS} levels, as the library reads it`, () => {
+    for (const text of [
+      '? [a, b]\n: 1',
+      '[a, b]: 1',
+      '{a: 1}: x',
+      '{{ title }}: x',
+      '{{{ title }}}: x',
+      '[[[[a]]]]: 1',
+      '? - - - - a\n: 1',
+      '{? {? {? {a: 1} : 2} : 3} : 4}: 5',
+      '? a:\n    b:\n      c:\n        d\n: 1',
+      'x: {[[[[a]]]]: {[[[[b]]]]: 1}}',
+      '? [[[*x]]]\n: &x [[[[[[deep]]]]]]',
+    ]) {
+      const mine = readYamlValue(text);
+      // (The last one has an alias before its anchor, which is refused for that.)
+      expect([text, mine.ok ? mine.value : 'refused']).toEqual([text, text.includes('*x') ? 'refused' : libraryParse(text, PLAIN)]);
+    }
+    expect(readYamlValue('{{ title }}: x')).toEqual({ ok: true, value: { '{ ? { title } }': 'x' } });
+  });
+
+  it('is refused with more levels when the text is turned into values, at the key', () => {
+    for (const [text, at] of [
+      ['[[[[[a]]]]]: 1', 0],
+      ['x: 1\n? - - - - - a\n: 1', 7],
+      ['{{{{{a: 1}: 1}: 1}: 1}: 1}: 1', 0],
+      ['- {x: {? [[[[{a: b}]]]] : 1}}', 9],
+      // (The library has a mapping of `key: value` lines start behind its first key.)
+      ['? a:\n    b:\n      c:\n        d: {}\n: 1', 3],
+      ['? ? ? ? ? ? a', 2],
+    ] as const) {
+      expect([text, readYamlValue(text)]).toEqual([text, { ok: false, problem: { message: `The YAML text has ${KEY_LEVELS}`, pos: [at, at + 1] } }]);
+      // Only parsed, such a text is the library's document: an example in a page may have any key.
+      expect([text, errorsOf(text)]).toEqual([text, libraryErrorsOf(text)]);
+    }
+    const page = '---\ntitle: T\n? [[[[[a]]]]]\n: 1\n---\n# H\n';
+    expect(readFrontMatter(page)).toMatchObject({ data: null, error: `The front matter has ${KEY_LEVELS}` });
+    expect(parseFrontMatter(page)).toMatchObject({ data: null, error: { message: `The front matter has ${KEY_LEVELS}`, line: 2 } });
+    expect(parse(page).frontMatter).toMatchObject({ data: null, error: { message: `The front matter has ${KEY_LEVELS}`, line: 2 } });
+    // A value may be as deep as a text may be: only keys are printed.
+    expect(readYamlValue(`a: ${'['.repeat(60)}${']'.repeat(60)}`).ok).toBe(true);
+  });
+
+  it(`is refused behind more than ${MAX_YAML_ALIASES} anchors`, () => {
+    const anchors = (n: number): string => Array.from({ length: n }, (_, i) => `a${i}: &a${i} 1\n`).join('');
+    const most = `${anchors(MAX_YAML_ALIASES)}[b]: 1\n`;
+    expect(readYamlValue(most)).toEqual({ ok: true, value: libraryParse(most, PLAIN) });
+    const more = `${anchors(MAX_YAML_ALIASES + 1)}[b]: 1\n`;
+    expect(readYamlValue(more, {}, FRONT_MATTER_YAML)).toEqual({
+      ok: false,
+      problem: { message: `The front matter has ${KEY_ANCHORS}`, pos: [more.length - 7, more.length - 6] },
+    });
+    // Anchors behind the key, and any number of anchors without such a key, cost nothing.
+    const behind = `[b]: 1\n${anchors(500)}`;
+    expect(readYamlValue(behind)).toEqual({ ok: true, value: libraryParse(behind, PLAIN) });
+    // An anchor inside the key itself is not one before it.
+    const inside = `${anchors(MAX_YAML_ALIASES)}? [&k b]\n: 1\n`;
+    expect(readYamlValue(inside)).toEqual({ ok: true, value: libraryParse(inside, PLAIN) });
+  });
+
+  // Texts of mappings and sequences in which every key and value is one of them again, short and deep, with anchors
+  // and aliases: what the reader hands out is the library's value, and it refuses what the two limits say.
+  const NESTED: fc.Arbitrary<string> = fc.letrec<{ node: string; seq: string; map: string; deep: string }>((tie) => ({
+    node: fc.oneof({ depthSize: 'small' }, fc.constantFrom('a', '1', '&x b', '*x', '[]', '{}'), tie('seq'), tie('map'), tie('deep')),
+    seq: fc.array(tie('node'), { maxLength: 3 }).map((items) => `[${items.join(', ')}]`),
+    map: fc
+      .array(fc.tuple(fc.oneof(fc.constantFrom('a', 'b', '&x c'), tie('seq'), tie('map'), tie('deep')), tie('node')), { maxLength: 3 })
+      .map((pairs) => `{${pairs.map(([key, value]) => `? ${key} : ${value}`).join(', ')}}`),
+    deep: fc
+      .tuple(fc.constantFrom(['[', ']'], ['{? ', '}'], ['{a: ', '}'], ['[{? [', ']}]']), fc.integer({ min: 1, max: 24 }), tie('node'))
+      .map(([[open, close], n, inner]) => `${open!.repeat(n)}${inner}${close!.repeat(n)}`),
+  })).node;
+  const TEXT = fc.tuple(fc.constantFrom('', '- ', 'k: ', '? ', '- - ? '), NESTED).map(([start, nested]) => `${start}${nested}`);
+
+  /** The levels of a document of the library, and whether a key of it is a mapping or sequence with more than four. */
+  const measure = (node: unknown): { levels: number; tallKey: boolean } => {
+    if (isPair(node)) {
+      const key = measure(node.key);
+      const value = measure(node.value);
+      return {
+        levels: Math.max(key.levels, value.levels),
+        tallKey: key.tallKey || value.tallKey || (isCollection(node.key) && key.levels > MAX_YAML_KEY_LEVELS),
+      };
+    }
+    if (!isCollection(node)) return { levels: 0, tallKey: false };
+    const items = node.items.map(measure);
+    return { levels: 1 + Math.max(0, ...items.map((item) => item.levels)), tallKey: items.some((item) => item.tallKey) };
+  };
+
+  it('is read as the library reads it, or refused for its levels, in every text of them', { timeout: 60_000 }, () => {
+    const seen = { value: 0, deep: 0, key: 0, other: 0 };
+    fc.assert(
+      fc.property(TEXT, (text) => {
+        const library = parseDocument(text, { ...PLAIN, uniqueKeys: false });
+        const measured = measure(library.contents);
+        const mine = readYamlValue(text);
+        const said = mine.ok ? 'a value' : mine.problem.message;
+        const outcome = measured.levels > MAX_YAML_DEPTH ? 'deep' : said === `The YAML text has ${KEY_LEVELS}` ? 'key' : mine.ok ? 'value' : 'other';
+        seen[outcome]++;
+        const theirs = (): unknown => {
+          try {
+            return libraryParse(text, PLAIN);
+          } catch {
+            return 'refused';
+          }
+        };
+        const errors = (doc: { errors: YAMLError[] }): string[] => doc.errors.map(plain).sort();
+        // What the reader said or handed out, and what it has to be for this text.
+        const held: Record<typeof outcome, () => readonly [unknown, unknown]> = {
+          deep: () => [said, `The YAML text has more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`],
+          key: () => [measured.tallKey, true],
+          // Its aliases: without an anchor or used too often, as the library says, or inside the value they stand for.
+          other: () => [theirs() === 'refused' || said.includes('inside the value it stands for'), true],
+          value: () => [
+            [measured.tallKey, mine.ok && mine.value],
+            [false, theirs()],
+          ],
+        };
+        const [got, wanted] = held[outcome]();
+        expect([text, outcome, got]).toEqual([text, outcome, wanted]);
+        // The same errors as the library for a text that is not too deep (none but a key written twice, which the
+        // reader lists in the order of the text).
+        const deep = outcome === 'deep';
+        expect([text, deep || errors(parseYamlDocument(text, QUIET))]).toEqual([text, deep || errors(parseDocument(text, PLAIN))]);
+      }),
+      { numRuns: 4000 },
+    );
+    // Every outcome was there.
+    expect([seen.value > 500, seen.deep > 20, seen.key > 100, seen.other > 20]).toEqual([true, true, true, true]);
+  });
+
+  // Keys inside keys, written in the five ways of the review. Before: 600 characters of the first took 2 s in each
+  // reader, 1 KB 17 s, 2 KB did not end.
+  const inKeys: readonly (readonly [string, (n: number) => string])[] = [
+    ['? ? ? a', (n) => `${'? '.repeat(n)}a`],
+    ['? {{{a}}}', (n) => `? ${'{'.repeat(n)}a${'}'.repeat(n)}`],
+    ['{{{a: 1}: 1}: 1}', (n) => `${'{'.repeat(n)}a: 1${'}: 1'.repeat(n - 1)}}`],
+    ['? - ? - ? - a', (n) => `${'? - '.repeat(Math.ceil(n / 2))}a`],
+    ['[[[a]: 1]: 1]: 1', (n) => `${'['.repeat(n)}a${']: 1'.repeat(n)}`],
+  ];
+
+  it.each(inKeys)('is refused at once when keys stand inside keys: %s', { timeout: 60_000 }, (_name, make) => {
+    // As deep as a text may be, on every line of 64 KB (the library took 10 to 25 ms for each such line), and a
+    // text of 300 and of 1,000 levels on one line.
+    const line = make(60);
+    const lines = `${line}\n`.repeat(Math.ceil(64_000 / (line.length + 1)));
+    for (const yaml of [`x: 1\n- ${lines}`, `x: 1\n${lines}`, make(300), make(1000)]) {
+      const text = `---\n${yaml}\n---\n# Heading\n`;
+      let read = readFrontMatter('');
+      expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(1500);
+      expect([read.data, read.error !== undefined]).toEqual([null, true]);
+      let edited = parseFrontMatter('');
+      expect(time(() => (edited = parseFrontMatter(text)))).toBeLessThan(1500);
+      expect([edited?.data, edited?.error !== undefined]).toEqual([null, true]);
+      let page = parse('');
+      expect(time(() => (page = parse(text)))).toBeLessThan(2500);
+      expect([page.frontMatter?.data, page.frontMatter?.error !== undefined]).toEqual([null, true]);
+    }
+    expect(readYamlValue(line).ok).toBe(false);
+    expect(readYamlValue(make(300), {}, FRONT_MATTER_YAML)).toMatchObject({
+      ok: false,
+      problem: { message: expect.stringContaining('levels of mappings and sequences') },
+    });
+  });
+
+  it(`reads 64 KB of keys with ${MAX_YAML_KEY_LEVELS} levels at once`, () => {
+    // What the limit leaves: every value is printed once for each such key it stands in. Measured: 0.25 s.
+    for (const line of ['? ? ? ? a\n', '{{{{a: 1}: 1}: 1}: 1}: 1\n', '? [[[[a, b, c]]]]\n']) {
+      const text = line.repeat(Math.ceil(64_000 / line.length));
+      let read = readYamlValue('');
+      expect(time(() => (read = readYamlValue(text)))).toBeLessThan(2500);
+      expect([line, read.ok]).toEqual([line, true]);
+    }
+  });
+
+  it('refuses half a megabyte of anchored sequences as keys at once', { timeout: 60_000 }, () => {
+    // Before: the list of all anchors so far was made again for every such key, 3 s for a quarter megabyte and
+    // 11 s for a half. Measured now: 1 s, the parser's.
+    const text = '&a [b]: 1\n'.repeat(51_200);
+    let read = readYamlValue('');
+    expect(time(() => (read = readYamlValue(text, {}, FRONT_MATTER_YAML)))).toBeLessThan(5000);
+    expect(read).toMatchObject({ ok: false, problem: { message: `The front matter has ${KEY_ANCHORS}`, pos: [1013, 1014] } });
+  });
+});
+
+describe('plain YAML 1.2', () => {
+  // The library resolves `!!omap`, `!!set`, `!!pairs`, `!!binary` and `!!timestamp` in every schema, and a `%YAML 1.1`
+  // line selects the schema with merge keys: `!!omap` holds every key against all keys before it, `<<` copies.
+  it('reads the tags of YAML 1.1 as the sequence, mapping or text they are written as', () => {
+    expect(parseYamlValue('x: !!omap\n  - a: 1\n  - b: 2\n  - a: 3')).toEqual({ x: [{ a: 1 }, { b: 2 }, { a: 3 }] });
+    expect(parseYamlValue('x: !!set {a, b}')).toEqual({ x: { a: null, b: null } });
+    expect(parseYamlValue('x: !!pairs [a: 1, a: 2]')).toEqual({ x: [{ a: 1 }, { a: 2 }] });
+    expect(parseYamlValue('x: !!binary aGk=\ny: !!timestamp 2026-12-18')).toEqual({ x: 'aGk=', y: '2026-12-18' });
+    expect(parseYamlDocument('x: !!omap\n  - a: 1', QUIET)).toMatchObject({ errors: [], warnings: [{ code: 'TAG_RESOLVE_FAILED' }] });
+    // The tags of YAML 1.2 are read as before.
+    expect(parseYamlValue('x: !!str 1\ny: !!int "2"\nz: !!float "3.5"')).toEqual({ x: '1', y: 2, z: 3.5 });
+    expect(readFrontMatter('---\ntags: !!set {a, b}\ntitle: T\n---\n')).toMatchObject({ data: { tags: { a: null, b: null }, title: 'T' } });
+  });
+
+  it('reads a text that names YAML 1.1 in the same way', () => {
+    const text = '%YAML 1.1\n---\nbase: &b {a: 1}\nx: {<<: *b, c: 2}\ny: yes\nz: 0o14';
+    expect(parseYamlValue(text)).toEqual({ base: { a: 1 }, x: { '<<': { a: 1 }, c: 2 }, y: 'yes', z: 12 });
+    expect(libraryParse(text, QUIET)).toEqual({ base: { a: 1 }, x: { a: 1, c: 2 }, true: true, z: '0o14' });
+    expect(parseYamlDocuments(text, QUIET).map((doc) => doc.schema.name)).toEqual(['core']);
+  });
+
+  it('reads 512 KB of !!omap entries at once', { timeout: 60_000 }, () => {
+    // Before: 2 s for 256 KB, 4.8 s for 384 KB. Measured now: 0.65 s for the values, 1.1 s for the page.
+    const lines: string[] = [];
+    for (let i = 0, size = 0; size < 512_000; i++) size += lines.push(`  - k${i.toString(36)}:`) && lines[i]!.length + 1;
+    const text = `x: !!omap\n${lines.join('\n')}`;
+    let value: unknown;
+    expect(time(() => (value = parseYamlValue(text)))).toBeLessThan(4000);
+    expect((value as { x: unknown[] }).x).toHaveLength(lines.length);
+    let page = parse('');
+    expect(time(() => (page = parse(`---\n${text}\n---\n# T\n`)))).toBeLessThan(5000);
+    expect(page.frontMatter?.error).toBeUndefined();
+  });
+});
+
+describe('the parts of the reader', () => {
+  it('finds a pair by its key in one step, the first one of a key written twice', () => {
+    const doc = parseYamlDocument('a: 1\nb: 2\na: 3\n1: x\n"1": y\n', QUIET);
+    const map = doc.contents as YAMLMap;
+    expect(isMap(map)).toBe(true);
+    expect(String(pairWithKey(map, 'a')?.value)).toBe('1');
+    expect(String(pairWithKey(map, 1)?.value)).toBe('x');
+    expect(String(pairWithKey(map, '1')?.value)).toBe('y');
+    expect(pairWithKey(map, 'c')).toBeUndefined();
+    // A mapping that was never checked is indexed when it is first asked.
+    const unchecked = parseDocument('k: v\n').contents as YAMLMap;
+    expect(String(pairWithKey(unchecked, 'k')?.value)).toBe('v');
+  });
+
+  it('checks a document that another reader of the library made', () => {
+    const doc = checkYamlDocument(parseDocument('a: 1\na: 2\n', { ...QUIET, uniqueKeys: false }));
+    expect(doc.errors.map(plain)).toEqual([`DUPLICATE_KEY@5,6: ${TWICE}`]);
+    expect(firstYamlError(doc)).toBe(doc.errors[0]);
+    expect(firstYamlError(checkYamlDocument(parseDocument('a: 1\n', { ...QUIET, uniqueKeys: false })))).toBeUndefined();
+  });
+
+  it('reads every document of a stream, each with its own errors', () => {
+    const docs = parseYamlDocuments('a: 1\na: 2\n---\nb: 1\n---\nc: 1\nc: 2\n', QUIET);
+    expect(docs.map((doc) => doc.errors.map((e) => e.code))).toEqual([['DUPLICATE_KEY'], [], ['DUPLICATE_KEY']]);
+    expect(parseYamlDocuments('', QUIET)).toEqual([]);
+  });
+
+  it('gives the value of one document and throws the first error of a text with more', () => {
+    expect(parseYamlValue('a: [1, 2]\nb: {c: d}\n')).toEqual({ a: [1, 2], b: { c: 'd' } });
+    expect(parseYamlValue('')).toBeNull();
+    expect(() => parseYamlValue('a: 1\n---\nb: 2\n')).toThrow(/multiple documents/);
+    let thrown: unknown;
+    try {
+      parseYamlValue('a: 1\nb: 2\na: 3\n');
+    } catch (e) {
+      thrown = e;
+    }
+    // The message without line and column, as the callers ask the library for it.
+    expect(thrown).toBeInstanceOf(YAMLParseError);
+    expect((thrown as YAMLParseError).message).toBe(TWICE);
+    expect(() => libraryParse('a: 1\nb: 2\na: 3\n', QUIET)).toThrow(TWICE);
+  });
+});
+
+describe('the time for a text of many keys (R3-14)', () => {
+  // The library's check held every key against all keys before it. `x:` with a mapping in it sends the readers of a
+  // page's front matter past their own scanner of `key: value` lines to the YAML parser. Before: 7 s and more for
+  // each of these in each reader. Measured now: 0.3 s for the readers of the front matter, 0.6 s with the Markdown
+  // parser for the page.
+  const keys = (write: (key: string) => string, between: string): string => Array.from({ length: 30_000 }, (_, i) => write(`k${i}`)).join(between);
+  const shapes: [string, string][] = [
+    ['30,000 keys', keys((key) => `${key}: 1`, '\n')],
+    ['30,000 keys in { }', `y: {${keys((key) => `${key}: 1`, ', ')}}`],
+    ['30,000 keys written with ?', keys((key) => `? ${key}\n: 1`, '\n')],
+    ['30,000 keys in a mapping of a mapping', `y:\n${keys((key) => `    ${key}: 1`, '\n')}`],
+  ];
+
+  it.each(shapes)('reads the front matter of a page with %s at once', { timeout: 60_000 }, (_name, yaml) => {
+    const text = `---\nx:\n  y: 1\n${yaml}\ntitle: The title\n---\n# Heading\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(2500);
+    expect([read.error, read.data?.['title']]).toEqual([undefined, 'The title']);
+    let edited = parseFrontMatter('');
+    expect(time(() => (edited = parseFrontMatter(text)))).toBeLessThan(2500);
+    expect([edited?.error, edited?.data?.['title'], edited?.entries.at(-1)?.key]).toEqual([undefined, 'The title', 'title']);
+    let page = parse('');
+    expect(time(() => (page = parse(text)))).toBeLessThan(4000);
+    expect([page.frontMatter?.error, page.frontMatter?.data?.['title']]).toEqual([undefined, 'The title']);
+  });
+
+  it('finds 30,000 keys written twice at once', () => {
+    const text = `---\nx:\n  y: 1\n${'k: 1\n'.repeat(30_000)}---\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(2500);
+    expect(read).toMatchObject({ data: null, error: TWICE });
+    expect(parseFrontMatter(text)?.error).toEqual({ message: TWICE, line: 4 });
+  });
+
+  it(`makes an error for the first ${MAX_DUPLICATE_KEY_ERRORS} keys written twice, and still names the one the parser raises first`, () => {
+    const many = parseYamlDocument('k: 1\n'.repeat(30_000), QUIET);
+    expect(many.errors).toHaveLength(MAX_DUPLICATE_KEY_ERRORS);
+    expect(many.errors.map((e) => e.pos[0])).toEqual(Array.from({ length: MAX_DUPLICATE_KEY_ERRORS }, (_, i) => 5 * (i + 1)));
+    expect(plain(firstYamlError(many)!)).toBe(`DUPLICATE_KEY@5,6: ${TWICE}`);
+    // Mappings in { }, each with its key twice and the next mapping as the value: the parser raises the innermost
+    // key first.
+    const nested = (n: number): string => `${'{a: 1, a: '.repeat(n)}1${'}'.repeat(n)}`;
+    const doc = parseYamlDocument(nested(60), QUIET);
+    expect(doc.errors).toHaveLength(60);
+    expect(plain(firstYamlError(doc)!)).toBe(`DUPLICATE_KEY@${10 * 59 + 7},${10 * 59 + 8}: ${TWICE}`);
+    expect(plain(firstYamlError(doc)!)).toBe(libraryErrorsOf(nested(60))[0]);
+    expect(() => parseYamlValue(nested(60))).toThrow(TWICE);
+    // 150 of them: the innermost key is past the keys that got an error object. Deeper than the reader takes a
+    // text, so the document is the library's own, checked here.
+    const deep = checkYamlDocument(parseDocument(nested(150), { ...QUIET, uniqueKeys: false }));
+    expect(deep.errors).toHaveLength(MAX_DUPLICATE_KEY_ERRORS);
+    expect(plain(firstYamlError(deep)!)).toBe(`DUPLICATE_KEY@${10 * 149 + 7},${10 * 149 + 8}: ${TWICE}`);
+    expect(plain(firstYamlError(deep)!)).toBe(libraryErrorsOf(nested(150))[0]);
+  });
+
+  it('reads 100 aliases at once when half of them stand inside 50 anchored values, one in the other', () => {
+    // The text of the review of pull request 160: 50 aliases in a sequence that is anchored 50 times over, and an
+    // alias of each of those. The library's guard walked the text for every alias inside every anchored value:
+    // 6 s for these 64 KB in each reader. Measured now: about 0.1 s in each.
+    const inner = Array.from({ length: 50 }, (_, i) => `*x${i}`).join(', ');
+    let nest = `[${inner}]`;
+    for (let i = 0; i < 50; i++) nest = `&n${i} [${nest}]`;
+    const lines = [
+      `x: [${Array.from({ length: 50 }, (_, i) => `&x${i} 1`).join(', ')}]`,
+      `n: ${nest}`,
+      `o: [${Array.from({ length: 50 }, (_, i) => `*n${i}`).join(', ')}]`,
+    ];
+    for (let i = 0, size = 0; size < 62_000; i++) size += lines.push(`k${i.toString(36)}: 1`) && 8;
+    const text = `---\n${lines.join('\n')}\ntitle: The title\n---\n# Heading\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(1500);
+    expect([read.error, read.data?.['title'], (read.data?.['o'] as unknown[] | undefined)?.length]).toEqual([undefined, 'The title', 50]);
+    let edited = parseFrontMatter('');
+    expect(time(() => (edited = parseFrontMatter(text)))).toBeLessThan(1500);
+    expect([edited?.error, edited?.data?.['title']]).toEqual([undefined, 'The title']);
+    let page = parse('');
+    expect(time(() => (page = parse(text)))).toBeLessThan(2500);
+    expect([page.frontMatter?.error, page.frontMatter?.data?.['title']]).toEqual([undefined, 'The title']);
+  });
+
+  it('refuses 20,000 aliases of 20,000 anchors at once', () => {
+    // Before: every anchor and alias of the text was walked for every alias when the text was turned into values.
+    const text = `---\n${Array.from({ length: 20_000 }, (_, i) => `a${i}: &a${i} 1\nk${i}: *a${i}`).join('\n')}\n---\n`;
+    let read = readFrontMatter('');
+    expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(2500);
+    expect(read.error).toBe('The front matter has more than 100 aliases (*name)');
+  });
+});
