@@ -42,6 +42,15 @@ test('Open local folder is offered only by a browser with a folder picker (Chrom
   problems.check();
 });
 
+test('#/gallery leads to the start page: the web app has no gallery of sample data (F58 review, round 3)', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto('/#/gallery');
+  await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible(START_PAGE);
+  await expect(page.getByTestId('screen-gallery')).toHaveCount(0);
+  expect(new URL(page.url()).hash).not.toContain('gallery');
+  problems.check();
+});
+
 test('/demo opens the sample repository on its deploy guide', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo');

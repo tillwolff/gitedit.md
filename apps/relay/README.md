@@ -69,7 +69,7 @@ Put it behind your HTTPS reverse proxy (browsers only open `wss://` from an `htt
 | `RELAY_DRAIN_MS` | 60000 | How long open connections may finish after SIGTERM |
 | `PORT` | 8080 | Listening port |
 
-The relay logs nothing and stores nothing; it only prints the port it listens on. The hosting in front of it may log the WebSocket requests (on Railway: client address, time, `/v1`, status, user agent, duration, bytes), never the git host, which travels inside the connection; the privacy policy (apps/website/privacy.html, "The web app") says so.
+The relay logs nothing about connections and stores nothing; it prints the port it listens on, and on an error nothing handled the error's kind and stack frames, never its message (which can hold an address), before it exits for Railway to restart it (`src/crash.ts`, restart policy `ALWAYS`). The hosting in front of it may log the WebSocket requests (on Railway: client address, time, `/v1`, status, user agent, duration, bytes), never the git host, which travels inside the connection; the privacy policy (apps/website/privacy.html, "The web app") says so.
 
 ## The live spike
 
@@ -107,6 +107,7 @@ NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
   `x-real-ip` on Railway), an answer delivered to its end on a slow connection (the relay waits for the client's
   acknowledgements after the git host closed, at most the idle timeout), warning alerts no longer open the ClientHello
   check, a byte budget per address and hour
+- [x] Hardening after round 3: exits with a report without addresses on an error nothing handled, restarted every time
 - [ ] On the first beta deployment, with a script: 13 connections from one machine (the 13th is refused), also when
   each sends its own `X-Real-IP`, `CF-Connecting-IP` and `X-Forwarded-For` (a client must not choose its address),
   while a second network still gets in; and a clone with the browser throttled to 1 Mbit/s
