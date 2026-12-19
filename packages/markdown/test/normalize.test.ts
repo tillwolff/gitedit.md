@@ -106,9 +106,9 @@ describe('the text of a literal autolink in the source', () => {
     expect(budget.left).toBeLessThanOrEqual(0);
     expect(findEscaped(`${'x'.repeat(5)}ab`, 'ab', 0, 7, { left: 10 })).toEqual([5, 7]);
     // The budget counts the characters of the source that were read, an escape and a reference by their length.
-    const read = { left: 100 };
-    expect(findEscaped('a\\.b&#64;c &amp; d', 'zz', 0, 19, read)).toBeNull();
-    expect(read.left).toBe(81);
+    const counted = { left: 100 };
+    expect(findEscaped('a\\.b&#64;c &amp; d', 'zz', 0, 19, counted)).toBeNull();
+    expect(counted.left).toBe(81);
   });
 
   // The characters that matter: letters that repeat, punctuation of addresses, the backslash.
@@ -320,7 +320,8 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
     const mdast = tree(src);
     expect(time(() => normalizePositions(mdast, src))).toBeLessThan(1000);
     expect(positionProblems(mdast, src.length)).toEqual([]);
-  });
+    // Its own time limit: the parser itself takes 4 s to make this tree (R3-15), which is not what is measured here.
+  }, 60_000);
 
   it('is placed at once in 15,000 paragraphs of one each', () => {
     // Before: 1.2 s for the positions alone. Measured now: 25 ms.
@@ -383,10 +384,12 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
   const ADDRESS = fc
     .constantFrom('ab_c+d@example.org', 'www.example.org/a_b/c&d', 'a.b@c.example.com', 'www.a.org', 'me@x.org')
     .chain((shown) => written(shown).map((source) => ({ shown, source })));
-  const PARAGRAPH = fc.array(fc.tuple(fc.constantFrom('See ', 'or "', ', ', '(', 'and\n'), ADDRESS, fc.constantFrom(' now', '"', ')', ',', '')), {
-    minLength: 1,
-    maxLength: 6,
-  });
+  // Also behind `/`, a letter or a digit, where the parser makes no link of some of them, and with what makes the
+  // text behind it another address or none.
+  const PARAGRAPH = fc.array(
+    fc.tuple(fc.constantFrom('See ', 'or "', ', ', '(', 'and\n', 'docs/', 'x', '1', 'a.'), ADDRESS, fc.constantFrom(' now', '"', ')', ',', '', '1', '-')),
+    { minLength: 1, maxLength: 6 },
+  );
 
   it('places every link the parser makes of such addresses where it is written, however it is written', () => {
     let seen = 0;
@@ -406,11 +409,145 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
           expect(source).not.toBe('');
           if (source !== shown) seen++;
         }
+        // And the text between the links is the source between them, as the parser reads it: a link at a place
+        // where the same address stands without being one would leave a text with the wrong stretch of the source.
+        const paragraph = doc.mdast.children[0] as { children: Nodes[] };
+        for (const node of paragraph.children) {
+          if (node.type !== 'text') continue;
+          const source = src.slice(node.position!.start.offset, node.position!.end.offset);
+          const reads = (fromMarkdown(`x${source}x`) as Root).children[0] as { children: { value: string }[] };
+          expect([src, source, reads.children.map((c) => c.value).join('')]).toEqual([src, source, `x${node.value}x`]);
+        }
       }),
       { numRuns: 1500 },
     );
     // Links whose source is not their text: the ones this is about.
     expect(seen).toBeGreaterThan(1000);
+  });
+
+  // The same paragraphs of several lines, in a block quote, a list, a heading, emphasis and a table, between other
+  // nodes and text the parser reads in its own way.
+  const LINE = fc
+    .array(
+      fc.tuple(
+        fc.constantFrom(
+          'See ',
+          'or "',
+          ', ',
+          '(',
+          'docs/',
+          'x',
+          '1',
+          'a.',
+          '',
+          '*',
+          '_',
+          '\u00e9',
+          '<',
+          '[',
+          '&amp; ',
+          '\\* ',
+          '`c` ',
+          '**b** ',
+          '[l](u) ',
+          '<b>',
+          '&#10;',
+        ),
+        ADDRESS,
+        fc.constantFrom(' now', '"', ')', ',', '', '1', '-', '.', ' ', '*', '_', '~~', ';', '?!', ' `c`', ' **b**', '<br>', '&#10;', '\\'),
+      ),
+      { minLength: 1, maxLength: 3 },
+    )
+    .map((parts) => parts.map(([before, address, after]) => `${before}${address.source}${after}`).join(' '));
+  const LINES = fc
+    .array(fc.tuple(LINE, fc.constantFrom('', '', ' ', '\t')), { minLength: 1, maxLength: 4 })
+    .map((lines) => lines.map(([line, end]) => `${line}${end}`));
+  const BLOCK = fc.tuple(LINES, fc.nat(8)).map(([lines, kind]) => {
+    const rest = (first: string, then: string): string => lines.map((line, i) => `${i === 0 ? first : then}${line}`).join('\n');
+    if (kind === 0) return rest('> ', '> ');
+    if (kind === 1) return rest('- ', '  ');
+    if (kind === 2) return `# ${lines[0]}`;
+    if (kind === 3) return `*${lines.join('\n')}*`;
+    if (kind === 4) return `| h | k |\n| - | - |\n| ${lines[0]!.replaceAll('|', '')} | ${(lines[1] ?? 'x').replaceAll('|', '')} |`;
+    if (kind === 5) return rest('> - ', '>   ');
+    if (kind === 6) return rest('1. ', '     ');
+    if (kind === 7) return `${lines.join('\n')}\n===`;
+    return lines.join('\n');
+  });
+
+  it('gives the nodes the parser makes of one text, together, the place of that text', () => {
+    // What the place of each must be: the same page read without the step that makes links of addresses has one
+    // text there, with the parser's own place.
+    const ext = fragmentExtensions();
+    const withoutTransforms = (extension: unknown): unknown =>
+      Array.isArray(extension) ? extension.map(withoutTransforms) : { ...(extension as object), transforms: [] };
+    let runs = 0;
+    fc.assert(
+      fc.property(BLOCK, BLOCK, (one, two) => {
+        const src = `${one}\n\n${two}\n`;
+        const made = fromMarkdown(src, { extensions: ext.micromark, mdastExtensions: ext.fromMarkdown }) as Root;
+        const plain = fromMarkdown(src, { extensions: ext.micromark, mdastExtensions: withoutTransforms(ext.fromMarkdown) as never }) as Root;
+        const fresh = new Set(allNodes(made).filter((node) => !node.position));
+        normalizePositions(made, src);
+        expect(positionProblems(made, src.length)).toEqual([]);
+        const texts = allNodes(plain)
+          .filter((node) => node.type === 'text')
+          .map((node) => [node.position!.start.offset!, node.position!.end.offset!] as const);
+        for (const parent of allNodes(made)) {
+          if (fresh.has(parent) || !('children' in parent)) continue;
+          const children = parent.children as Nodes[];
+          for (let i = 0; i < children.length; i++) {
+            if (!fresh.has(children[i]!)) continue;
+            let j = i;
+            while (j < children.length && fresh.has(children[j]!)) j++;
+            runs++;
+            const from = children[i]!.position!.start.offset!;
+            const to = children[j - 1]!.position!.end.offset!;
+            // The parser's text: from the same place to the same place. (When the parser looked ahead over a line
+            // ending and went back, its text also has the `> ` and blanks at the start of the next line.)
+            const same = texts.some(([a, b]) => a === from && (b === to || (b > to && /^[ \t>]*$/.test(src.slice(to, b)))));
+            expect([src, from, to, same]).toEqual([src, from, to, true]);
+            for (let k = i; k < j; k++) {
+              const node = children[k]!;
+              // One after the other without a gap, and the source of a link reads as the link's text.
+              const behind = k > i ? children[k - 1]!.position!.end.offset : node.position!.start.offset;
+              expect([src, node.position!.start.offset]).toEqual([src, behind]);
+              if (node.type !== 'link') continue;
+              const source = src.slice(node.position!.start.offset, node.position!.end.offset);
+              const reads = (fromMarkdown(`x${source}x`) as Root).children[0] as { children: { value: string }[] };
+              expect([src, source, reads.children.map((c) => c.value).join('')]).toEqual([src, source, `x${(node.children[0] as { value: string }).value}x`]);
+            }
+            i = j;
+          }
+        }
+      }),
+      { numRuns: 500 },
+    );
+    expect(runs).toBeGreaterThan(1000);
+  }, 60_000);
+
+  it('places an address where it is a link, not where the same text stands before it without being one', () => {
+    // Second review of pull request 160. Behind `/` the parser makes no link of a mail address, and none of
+    // `www.` or `http` behind a letter or a digit.
+    for (const [src, shown, address] of [
+      ['See /me&#64;x.org or me&#64;x.org today.', 'me@x.org', 'me&#64;x.org'],
+      ['See docs/me\\@x.org, a.me\\@x.org1 or me\\@x.org today.', 'me@x.org', 'me\\@x.org'],
+      ['See xwww&#46;a.org or www&#46;a.org today.', 'www.a.org', 'www&#46;a.org'],
+      ['See 1http&colon;//a.org or http&colon;//a.org today.', 'http://a.org', 'http&colon;//a.org'],
+      ['See \u00e9www&period;a.org or www&period;a.org today.', 'www.a.org', 'www&period;a.org'],
+    ] as const) {
+      const doc = parse(src);
+      const links = allNodes(doc.mdast).filter((n): n is Link => n.type === 'link');
+      const at = src.lastIndexOf(address);
+      expect(src.indexOf(address)).toBeLessThan(at);
+      expect([src, links.map((link) => [(link.children[0] as { value: string }).value, link.position!.start.offset, link.position!.end.offset])]).toEqual([
+        src,
+        [[shown, at, at + address.length]],
+      ]);
+      expect(positionProblems(doc.mdast, src.length)).toEqual([]);
+    }
+    // At the very start of a text there is nothing before it.
+    expect(literalLinks('me&#64;x.org and /me&#64;x.org')).toEqual([['me@x.org', 'me&#64;x.org']]);
   });
 });
 

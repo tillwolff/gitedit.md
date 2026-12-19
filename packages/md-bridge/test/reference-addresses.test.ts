@@ -48,6 +48,25 @@ describe('typing next to an address that is written with a character reference',
     }
   });
 
+  it('does so when the same address stands before it where the parser makes no link of it', () => {
+    // Second review of pull request 160: the link was placed at the first text that reads as its address, also
+    // behind `/` or inside a word, where there is no link. Typing between the two wrote both with `@`.
+    for (const text of [
+      'See /me&#64;x.org or me&#64;x.org today.\n',
+      'See docs/me&#64;x.org, a.me&#64;x.org1 or me&#64;x.org today.\n',
+      'See xwww&#46;a.org or www&#46;a.org today.\n',
+      'See 1http&colon;//a.org or http&colon;//a.org today.\n',
+    ]) {
+      for (const needle of ['See', ' or', 'today']) {
+        const typed = typeAfter(text, needle);
+        expect([text, needle, typed]).toEqual([text, needle, { edits: 1, replaced: 0, text: text.replace(needle, `${needle}!`) }]);
+      }
+    }
+    // Inside the address that is no link (the review's place: both addresses were written with `@` then).
+    const text = 'See /me&#64;x.org or me&#64;x.org today.\n';
+    expect(typeAfter(text, '/me@x.or')).toEqual({ edits: 1, replaced: 0, text: 'See /me&#64;x.or!g or me&#64;x.org today.\n' });
+  });
+
   it("inserts one character at the end of a paragraph of 200 such addresses (the review's paragraph)", () => {
     // With the first fix of R3-14, more such addresses than its search budget paid for took the place of the two
     // links behind them as well: one `!` replaced 3,129 characters of the paragraph and left no `&#64;` in it.

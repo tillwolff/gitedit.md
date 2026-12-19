@@ -10,12 +10,13 @@ import { LineIndex } from '@gitedit/text';
  * - **Overlapping definitions.** A setext heading (or paragraph) whose content started with link reference
  *   definitions starts at the first definition (`[foo]: /url\nbar\n===` → heading from offset 0, overlapping the
  *   definition). The node is moved to start at its first child (or right after the previous sibling).
- * - **Position-less nodes.** `mdast-util-gfm-autolink-literal`'s find-and-replace transform creates literal
- *   autolinks (and split text) without positions (`_foo@bar.com_`, `<foo\+@bar.example.com>`). They are recovered
- *   by scanning the source between the positioned siblings, read as the parser reads text: a backslash escape and
- *   a character reference (`me&#64;example.org`) are the character they stand for. Anything that cannot be located
- *   gets an empty range at the scan cursor. The scan is one pass per link ({@link findEscaped}), a run of such
- *   nodes is read once when its links are all in it, and at most 64 times however many are not (R3-14).
+ * - **Position-less nodes.** `mdast-util-gfm-autolink-literal`'s find-and-replace transform splits a text into
+ *   texts and literal autolinks without positions (`_foo@bar.com_`, `<foo\+@bar.example.com>`). The source between
+ *   the positioned siblings is read once for the whole run, as the parser reads text (a backslash escape and a
+ *   character reference, `me&#64;example.org`, are the character they stand for), and each node gets the stretch
+ *   that reads as its value ({@link placeRun}). A run that is not the split of one text (a tree that other code
+ *   made or changed) is searched link by link ({@link findEscaped}): one pass per link, at most 64 times the run
+ *   however many links are not in it (R3-14), and what cannot be located gets an empty range at the scan cursor.
  *
  * Returns the number of nodes changed. Mutates the tree (called by `parse()` on its own fresh tree).
  */
@@ -135,20 +136,35 @@ export interface SearchBudget {
   left: number;
 }
 
+/** Where a key was found in the source: the slot of its first character in the two rings, and where its last one ends. */
+interface Found {
+  readonly first: number;
+  readonly end: number;
+}
+
+const isBlank = (code: number): boolean => code === 0x20 || code === 0x09;
+
 /**
- * Finds `key`, the text a literal autolink shows, in the source `text` between `from` and `to`: the first place where
- * the source reads as `key` the way the Markdown parser reads text. A backslash before ASCII punctuation is that
- * character (`foo\+@bar.example.com` for `foo+@bar.example.com`), a character reference is what it stands for
- * (`me&#64;example.org`, `a&amp;b`), and a NUL is U+FFFD. Returns the source range, with all of a first escaped or
- * referenced character inside it and all of a last one, or `null`.
+ * Looks for `key` in the source `text` between `from` and `to`, read the way the Markdown parser reads text: a
+ * backslash before ASCII punctuation is that character, a character reference is what it stands for, and a NUL is
+ * U+FFFD. With `lines`, also what the parser leaves out of a text of several lines: the blanks before a line ending,
+ * and the blanks and `>` of a block quote at the start of the next line.
  *
- * One pass over the source (Knuth-Morris-Pratt), whatever the key and the source repeat. It replaces a regular
- * expression that was built from the key: for a key of some 16,000 characters the engine refused to compile it
- * (`SyntaxError`, "Stack overflow" or "Regular expression too large"), which `parse()` threw on; and it was run over
- * the text to its end, not to `to`, for every key that is not in the run (R3-14). `budget` counts the source
- * characters read.
+ * One pass over the source (Knuth-Morris-Pratt), whatever the key and the source repeat. `starts` and `ends` have
+ * the length of the key and are used as rings: after a find, the slots from `first` on hold where each character of
+ * the key begins in the source (at its backslash or `&`, when it has one) and where it ends. `budget` counts the
+ * source characters read.
  */
-export function findEscaped(text: string, key: string, from: number, to: number, budget: SearchBudget): [number, number] | null {
+function findRead(
+  text: string,
+  key: string,
+  from: number,
+  to: number,
+  budget: SearchBudget,
+  lines: boolean,
+  starts: Int32Array,
+  ends: Int32Array,
+): Found | null {
   const m = key.length;
   if (m === 0 || to - from < m) return null;
   // fail[i]: the length of the longest proper prefix of key[0..i] that is also its end.
@@ -159,11 +175,11 @@ export function findEscaped(text: string, key: string, from: number, to: number,
     if (code === key.charCodeAt(k)) k++;
     fail[i] = k;
   }
-  // Where each of the last `m` characters read begins in the source (at its backslash or `&`, when it has one).
-  const starts = new Int32Array(m);
   let read = 0;
   let k = 0;
   let p = from;
+  // Blanks up to here are part of the text: they were looked at once and no line ends behind them.
+  let blanksTo = from;
   while (p < to) {
     if (budget.left <= 0) return null;
     const start = p;
@@ -180,17 +196,53 @@ export function findEscaped(text: string, key: string, from: number, to: number,
         p = reference.end;
       }
     } else if (code === 0) code = 0xfffd;
+    else if (lines && isBlank(code) && start >= blanksTo) {
+      let q = p;
+      while (q < to && isBlank(text.charCodeAt(q))) q++;
+      if (q < to && text.charCodeAt(q) === 0x0a) {
+        budget.left -= q - start;
+        p = q;
+        continue;
+      }
+      blanksTo = q;
+    }
+    const end = p;
+    if (lines && code === 0x0a && p === start + 1) {
+      // A line ending of the source (not one written as `&#10;`): the next line begins at its text.
+      while (p < to && (isBlank(text.charCodeAt(p)) || text.charCodeAt(p) === 0x3e)) p++;
+    }
     budget.left -= p - start;
     for (let unit = 0; ; code = more.charCodeAt(unit)) {
       starts[read % m] = start;
+      ends[read % m] = end;
       read++;
       while (k > 0 && code !== key.charCodeAt(k)) k = fail[k - 1]!;
       if (code === key.charCodeAt(k)) k++;
-      if (k === m) return [starts[(read - m) % m]!, p];
+      // (A key that ends inside a character reference of two characters ends with the reference.)
+      if (k === m) return { first: (read - m) % m, end };
       if (++unit >= more.length) break;
     }
   }
   return null;
+}
+
+/**
+ * Finds `key`, the text a literal autolink shows, in the source `text` between `from` and `to`: the first place where
+ * the source reads as `key` the way the Markdown parser reads text. A backslash before ASCII punctuation is that
+ * character (`foo\+@bar.example.com` for `foo+@bar.example.com`), a character reference is what it stands for
+ * (`me&#64;example.org`, `a&amp;b`), and a NUL is U+FFFD. Returns the source range, with all of a first escaped or
+ * referenced character inside it and all of a last one, or `null`.
+ *
+ * One pass over the source ({@link findRead}), whatever the key and the source repeat. It replaces a regular
+ * expression that was built from the key: for a key of some 16,000 characters the engine refused to compile it
+ * (`SyntaxError`, "Stack overflow" or "Regular expression too large"), which `parse()` threw on; and it was run over
+ * the text to its end, not to `to`, for every key that is not in the run (R3-14). `budget` counts the source
+ * characters read.
+ */
+export function findEscaped(text: string, key: string, from: number, to: number, budget: SearchBudget): [number, number] | null {
+  const starts = new Int32Array(key.length);
+  const found = findRead(text, key, from, to, budget, false, starts, new Int32Array(key.length));
+  return found && [starts[found.first]!, found.end];
 }
 
 /** Text a literal autolink shows (its source, modulo escapes). */
@@ -206,6 +258,48 @@ function setPos(node: Nodes, from: number, to: number, ctx: Ctx): void {
   ctx.fixes++;
 }
 
+/**
+ * Gives the nodes `[i, j)` of a run without places their places when the run is what the parser's transform makes
+ * of one text: texts and literal autolinks whose values, one after the other, are that text. The source between
+ * `lo` and `hi` is read once for all of them ({@link findRead}, as a text of several lines), and each node gets the
+ * stretch that reads as its value: a link exactly, a text also what the parser left out before the next node.
+ *
+ * So a link is where it stands in the text, also when the same address stands before it without being a link
+ * (`docs/me@example.org, me@example.org`: no link behind `/`), which a search for the address alone cannot know
+ * (second review of pull request 160). Returns `false`, and places nothing, for a run that is not such a text.
+ */
+function placeRun(children: Nodes[], i: number, j: number, lo: number, hi: number, budget: SearchBudget, ctx: Ctx): boolean {
+  const values: string[] = [];
+  for (let k = i; k < j; k++) {
+    const node = children[k]!;
+    const value = node.type === 'text' ? node.value : searchKey(node);
+    if (value === null) return false;
+    values.push(value);
+  }
+  const all = values.join('');
+  const m = all.length;
+  const starts = new Int32Array(m);
+  const ends = new Int32Array(m);
+  const found = findRead(ctx.text, all, lo, hi, budget, true, starts, ends);
+  if (!found) return false;
+  const startOfUnit = (unit: number): number => (unit < m ? starts[(found.first + unit) % m]! : found.end);
+  let unit = 0;
+  let prevEnd = startOfUnit(0);
+  for (let k = i; k < j; k++) {
+    const node = children[k]!;
+    const length = values[k - i]!.length;
+    const exact = node.type !== 'text';
+    const from = exact && length > 0 ? startOfUnit(unit) : prevEnd;
+    unit += length;
+    // A text reaches to the next node, as the parser's own texts do; the last one, and a link, to the end of the
+    // last character.
+    const to = length === 0 ? from : exact || k === j - 1 ? ends[(found.first + unit - 1) % m]! : startOfUnit(unit);
+    setPos(node, from, to, ctx);
+    prevEnd = to;
+  }
+  return true;
+}
+
 function recover(children: Nodes[], pFrom: number, pTo: number, ctx: Ctx): void {
   const text = ctx.text;
   let i = 0;
@@ -219,12 +313,17 @@ function recover(children: Nodes[], pFrom: number, pTo: number, ctx: Ctx): void 
     while (j < children.length && (startOf(children[j]!) === undefined || endOf(children[j]!) === undefined)) j++;
     const lo = i > 0 ? endOf(children[i - 1]!)! : pFrom;
     const hi = j < children.length ? startOf(children[j]!)! : pTo;
+    const budget: SearchBudget = { left: SEARCH_BUDGET_BASE + SEARCH_BUDGET_FACTOR * (hi - lo) };
+    // The run as a whole first: one read of the source places every node of a text that the parser split.
+    if (placeRun(children, i, j, lo, hi, budget, ctx)) {
+      i = j;
+      continue;
+    }
+    // Not such a text (a tree made or changed by other code): each link is looked for by its own text.
     const located: ([number, number] | null)[] = [];
     let cursor = lo;
     // Every key that is found moves the cursor on, so a run is read once. A key that is not there costs the rest of
-    // the run; many of those are held to a multiple of the run. (The parser's own links are there: these are links
-    // of a tree made or changed by other code.)
-    const budget: SearchBudget = { left: SEARCH_BUDGET_BASE + SEARCH_BUDGET_FACTOR * (hi - lo) };
+    // the run; many of those are held to a multiple of the run.
     // A key that is not behind the cursor is not behind a later cursor either: it is looked for once.
     const absent = new Set<string>();
     for (let k = i; k < j; k++) {
