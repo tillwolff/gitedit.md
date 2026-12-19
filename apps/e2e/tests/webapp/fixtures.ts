@@ -179,3 +179,10 @@ export function expectKeepsNoFilesHere(browserName: string): void {
  * (about 3 s on a fast machine, apps/web/src/repo/demo.ts).
  */
 export const DEMO_START = { timeout: 20_000 } as const;
+
+/**
+ * How long a first visit may take to show the start page: the browser parses the app's bundle and opens its file storage
+ * (OPFS) first. Chromium on CI runs the whole first-load test in under 2 s; Firefox on the Windows CI runner, started while the demo and draw.io
+ * tests run beside it, took over 5 s once (Beta PR 165).
+ */
+export const START_PAGE = { timeout: 15_000 } as const;
