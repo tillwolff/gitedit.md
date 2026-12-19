@@ -1,5 +1,5 @@
 /**
- * Three-way merges for the web engine (D-12; IMPLEMENTATION 3.7; docs/specs/web-git-parity.md "Merges"): of one file's
+ * Three-way merges for the web engine (D-12; IMPLEMENTATION 3.7; packages/git/web-git-parity.md "Merges"): of one file's
  * text and of whole trees, path by path, on a sparse partial clone, with the results `git merge` (merge-ort) gives.
  * Only files both sides changed, and the candidates of a rename, need their contents, and only those are downloaded
  * (`fetchMissing`).
@@ -14,7 +14,7 @@
  *   with conflict markers (`<<<<<<< HEAD` … `>>>>>>> feature`, with `:path` after each label when a rename moved the
  *   file), or one side's version (a binary file keeps ours; a file deleted on one side keeps the other's).
  *
- * Not like git (docs/specs/web-git-parity.md "Gaps that remain"): directory renames (a file added on one side into a
+ * Not like git (packages/git/web-git-parity.md "Gaps that remain"): directory renames (a file added on one side into a
  * folder the other side renamed stays in the old folder), a criss-cross history merges on one merge base (git merges
  * the bases first), `zdiff3` writes `diff3` markers, the `conflict-marker-size` and `merge` attributes are not read, and
  * a file and a folder of the same name on the two sides is refused (git renames the file to `name~HEAD`).

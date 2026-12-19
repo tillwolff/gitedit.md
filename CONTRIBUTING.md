@@ -1,11 +1,11 @@
 # Contributing to GitEdit.md
 
-This repository is a pnpm + Turborepo monorepo. The product is specified in [REQUIREMENTS.md](docs/specs/REQUIREMENTS.md)
-(what) and [IMPLEMENTATION.md](docs/specs/IMPLEMENTATION.md) (how), decisions are recorded in [docs/decisions](docs/decisions/README.md); the MVP screens are specified by the GitEdit MVP design
-boards and their written specs (`design-specs/<Board>.md`), which the maintainer keeps privately and hands out with each
-task. Without them, follow the existing screens and the gallery of designed states (`pnpm dev:web`, then `#/gallery`).
-Requirement IDs
-(`FR-TREE-05`, `NFR-07`, ...) are stable: reference them in code comments, tests and commit messages.
+This repository is a pnpm + Turborepo monorepo. Decisions are recorded in [docs/decisions](docs/decisions/README.md),
+planned work in [GitHub issues](https://github.com/tillwolff/gitedit.md/issues), and each package's README describes
+what it does. The screens are specified by the GitEdit MVP design boards and their written specs
+(`design-specs/<Board>.md`), which the maintainer keeps privately and hands out with each task. Without them, follow
+the existing screens and the gallery of designed states (`pnpm dev:web`, then `#/gallery`). Decision IDs (`D-xx`) and
+issue numbers are stable: reference them in code comments, tests and commit messages.
 
 ## Setup
 
@@ -64,12 +64,12 @@ creates a git repository that matches the design boards (see `tools/fixture-repo
 
 ## Repository layout and ownership
 
-Top level (D-21): `docs/` holds specs and decision records, `apps/` everything that is run or shipped (apps and
+Top level (D-21): `docs/` holds decision records, release and security docs, `apps/` everything that is run or shipped (apps and
 the end-to-end suites that drive them), `packages/` reusable `@gitedit/*` libraries. `tools/` and `scripts/` hold
 development helpers that are not workspace packages.
 
 Each package has a README with its responsibilities, layering rules and owned requirement IDs. Planned work lives in
-[GitHub issues](https://github.com/tillwolff/gitedit.md/issues), not in the READMEs or the specs.
+[GitHub issues](https://github.com/tillwolff/gitedit.md/issues), not in the READMEs or the docs.
 **Work only inside the package (or app folder) you own**; contract changes in another package go through its owner.
 
 | Package | Responsibilities | Requirement IDs |

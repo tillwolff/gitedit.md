@@ -15,13 +15,13 @@ the shared app's real services.
   services** (`data-services="real"` on `<html>`) over the repo worker and three workers of its own (workspace,
   markdown, checks), as the desktop's renderer does. The start page (WebStart) opens a **public repository by its HTTPS
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
-  size limit; `docs/specs/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
+  size limit; `packages/git/web-git-parity.md`) through our relay, with TLS to the git host in WebAssembly
   (`@gitedit/tls`), into `/repos/<host>+<owner>+<name>` in OPFS. From then on it opens and reads **offline**: pages,
   tree, search, history and diffs from the local repository. A reload (also "Reload to update") reopens the tab's
   repository on the screen it showed (`src/reopen.ts`). Pages are **edited** there (written in the typing pause,
   D-36; the browser asks before a tab closes with an edit not written yet), and Changes **commits** offline; Sync and
   Publish **pull and push** online (`@gitedit/git`'s web writer: only new objects go up, pulls fetch commits and trees
-  without file contents; `docs/specs/web-git-parity.md`). Branches are created, switched, published and deleted.
+  without file contents; `packages/git/web-git-parity.md`). Branches are created, switched, published and deleted.
   The name and email for commits come from the repository's git config, else the commit form's fields (kept in this
   browser, `web.git-identity`), else the signed-in account. Branches merge in the browser with git's own merge
   (renames detected), conflicts are resolved in the Merge screen, and changes can be set aside and put back (stashes

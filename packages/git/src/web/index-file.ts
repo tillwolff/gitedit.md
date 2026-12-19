@@ -210,7 +210,7 @@ export async function writeIndexFile(entries: readonly IndexEntryToWrite[]): Pro
  * rewritten as version 3, which isomorphic-git reads: the same entries with their file times, modes and flags, the
  * paths spelled out and padded, extensions dropped (isomorphic-git reads none of them), a new checksum. `null` for
  * any other version (read it as it is). Only for reading: the local folder mode hands it to isomorphic-git in place of
- * the file and never writes it back (docs/specs/web-git-parity.md, "Local folder mode").
+ * the file and never writes it back (packages/git/web-git-parity.md, "Local folder mode").
  */
 export async function indexV4AsV3(data: Uint8Array): Promise<Uint8Array | null> {
   if (data.length < 12) return null;

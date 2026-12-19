@@ -36,7 +36,7 @@ export const WEB_GIT_CAPS: GitCapabilities = {
 /** {@link WEB_GIT_CAPS} of a read-only repo host. */
 export const WEB_GIT_CAPS_READ_ONLY: GitCapabilities = { ...WEB_GIT_CAPS, readOnlyReason: WEB_READ_ONLY_REASON };
 
-/** The largest pack the browser holds in memory (docs/specs/web-git-parity.md: memory is about 6 times the pack). */
+/** The largest pack the browser holds in memory (packages/git/web-git-parity.md: memory is about 6 times the pack). */
 export const WEB_MAX_PACK_BYTES = 100 * 1024 * 1024;
 
 /** Root files the app reads besides pages and assets (settings, ignore rules, the checks' word lists). */

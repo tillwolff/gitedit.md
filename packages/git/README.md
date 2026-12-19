@@ -5,7 +5,7 @@ in the host utility process on a `ProcessRunner` port), status helpers and the `
 D-13). **Status: the desktop CLI engine is implemented and integration-tested against real git (Windows, git
 2.52), with the bundled dugite-native git as the fallback; the GitHub provider is deferred. The web engine has its
 first building blocks (`./web`, isomorphic-git), parity-tested against the CLI engine
-([web git parity spike](../../docs/specs/web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
+([web git parity spike](web-git-parity.md)), plus a sparse clone over git's smart HTTP protocol v2
 the reads of the web app's repositories (D-60) and their writes (`createWebRepoWriter`: commit, branches, switch, fetch,
 pull, push, merges of branches with conflicts resolved in the browser, stashes).**
 

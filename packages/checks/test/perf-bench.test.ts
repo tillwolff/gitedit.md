@@ -83,7 +83,10 @@ describe('checkPage performance', () => {
  * of a page fills the engine's verdict cache; after that each check sees one changed word.
  */
 describe('checks while typing performance (F31, D-57)', () => {
-  const source = readFileSync(new URL('../../../docs/specs/IMPLEMENTATION.md', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
+  // Two long English documents of the repository, together about 100 KB.
+  const source = ['../../../docs/security/web-review-brief.md', '../../../apps/desktop/README.md']
+    .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n?/g, '\n'))
+    .join('\n');
   const pageOf = (kb: number) => {
     const end = source.indexOf('\n\n', kb * 1024);
     return source.slice(0, end < 0 ? source.length : end + 1);

@@ -156,8 +156,8 @@ most of it; the rules alone take about 25 ms for 80 KB (spelling 13 ms, links 3 
 Pass `PageInput.doc` to reuse a parse. Quick suggestions are computed for at most 100 distinct words per page (more
 on demand in the app).
 
-Checks while typing (`LIVE_RULES`, the real en-US dictionary, the start of `docs/specs/IMPLEMENTATION.md` as the
-page, a cloud container): the first check of a page fills the engine's caches (about 250 ms for 8 KB); after that each
+Checks while typing (`LIVE_RULES`, the real en-US dictionary, the start of `docs/security/web-review-brief.md` and
+`apps/desktop/README.md` as the page, a cloud container): the first check of a page fills the engine's caches (about 250 ms for 8 KB); after that each
 check with one changed word takes about 20 ms for 8 KB and 170 ms for 80 KB, about as long as parsing the page: the
 other rules add little, so leaving them out saves little, and checking only the current paragraph would save the
 parse at the cost of getting its context right. It runs in the checks worker, off the typing path.
