@@ -671,50 +671,204 @@ export function checkRepeatedWords(pc: PageContext): Finding[] {
 /** Heading anchors are lower-cased slugs: a change of letter case only keeps the anchor (and links to it). */
 const sameAnchor = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Where the spellings to avoid stand in a text (review round 3, P3 of the review of its fixes).
+ *
+ * `terminology` is the repository's text. Each spelling used to become a regular expression of its own (about a
+ * millisecond to compile, and each ran over every page), so a file of 36,000 spellings stopped the checks for 43 s in
+ * one piece. Now the spellings of a config are sorted once, and a text is walked once: at every place a spelling may
+ * begin, the spellings that go on like the text are narrowed down character by character with a binary search. The
+ * time for a text does not grow with the number of spellings (only with its logarithm).
+ *
+ * What matches is what the regular expressions matched: a spelling in lower case in any letter case (the letters a
+ * case-insensitive regular expression with the `u` flag takes as the same, {@link foldCase}), another one exactly;
+ * any white space where the spelling has some; and no letter, mark, digit or `_` right before or after it.
+ */
 
-interface TermMatcher {
+/** A spelling to avoid, as it is looked for: its words joined by one space, folded when it matches in any letter case. */
+interface Term {
+  readonly text: string;
   readonly use: string;
-  readonly re: RegExp;
+  /** Its place among all spellings of the config: for two hits at the same place the earlier entry counts. */
+  readonly order: number;
 }
 
-const matcherCache = new WeakMap<object, TermMatcher[]>();
+interface TermIndex {
+  /** Sorted by `text` (UTF-16 units). */
+  readonly exact: readonly Term[];
+  readonly folded: readonly Term[];
+}
 
-function termMatchers(terminology: readonly { readonly use: string; readonly avoid: readonly string[] }[]): TermMatcher[] {
-  let list = matcherCache.get(terminology);
-  if (list) return list;
-  list = [];
-  for (const t of terminology) {
-    for (const avoid of t.avoid) {
-      const insensitive = avoid === avoid.toLowerCase();
-      const body = avoid.trim().split(/\s+/).map(escapeRe).join('\\s+');
-      list.push({ use: t.use, re: new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${body}(?![\\p{L}\\p{M}\\p{N}_])`, insensitive ? 'giu' : 'gu') });
+/** A spelling found in a text. */
+export interface TermHit {
+  readonly at: number;
+  readonly len: number;
+  /** The text as written. */
+  readonly text: string;
+  readonly use: string;
+  readonly order: number;
+}
+
+/**
+ * The letters a case-insensitive regular expression (`iu`) takes as the same although their lower-case forms differ:
+ * each with the letter it is folded to. `test/terminology.test.ts` holds this table against the regular expressions
+ * of the engine for every character that has an upper or lower case.
+ */
+const FOLD_VARIANTS: Readonly<Record<string, string>> = {
+  '\u017f': 's',
+  '\u00b5': '\u03bc',
+  '\u0345': '\u03b9',
+  '\u1fbe': '\u03b9',
+  '\u1fd3': '\u0390',
+  '\u1fe3': '\u03b0',
+  '\u03d0': '\u03b2',
+  '\u03f5': '\u03b5',
+  '\u03d1': '\u03b8',
+  '\u03f0': '\u03ba',
+  '\u03d6': '\u03c0',
+  '\u03f1': '\u03c1',
+  '\u03c2': '\u03c3',
+  '\u03d5': '\u03c6',
+  '\u1c80': '\u0432',
+  '\u1c81': '\u0434',
+  '\u1c82': '\u043e',
+  '\u1c83': '\u0441',
+  '\u1c84': '\u0442',
+  '\u1c85': '\u0442',
+  '\u1c86': '\u044a',
+  '\u1c87': '\u0463',
+  '\u1c88': '\ua64b',
+  '\u1e9b': '\u1e61',
+  '\ufb05': '\ufb06',
+};
+const FOLD_VARIANT = new RegExp(`[${Object.keys(FOLD_VARIANTS).join('')}]`, 'g');
+
+/**
+ * `text` with every letter in the form that stands for all its cases: two texts match in any letter case exactly when
+ * their folded forms are equal. The result has the length of `text`, so an offset into one is an offset into the other.
+ */
+export function foldCase(text: string): string {
+  let lower = text.toLowerCase();
+  if (lower.length !== text.length) {
+    // A capital I with a dot becomes two characters in lower case: it stays as it is (no other letter matches it).
+    lower = '';
+    for (const ch of text) {
+      const l = ch.toLowerCase();
+      lower += l.length === ch.length ? l : ch;
     }
   }
-  matcherCache.set(terminology, list);
-  return list;
+  return lower.replace(FOLD_VARIANT, (c) => FOLD_VARIANTS[c]!);
+}
+
+const termIndexCache = new WeakMap<object, TermIndex>();
+
+function termIndex(terminology: readonly { readonly use: string; readonly avoid: readonly string[] }[]): TermIndex {
+  let index = termIndexCache.get(terminology);
+  if (index) return index;
+  const exact: Term[] = [];
+  const folded: Term[] = [];
+  let order = 0;
+  for (const t of terminology) {
+    for (const avoid of t.avoid) {
+      const text = avoid.trim().split(/\s+/).join(' ');
+      const term = order++;
+      if (text === '') continue;
+      // All-lowercase entries match in any letter case, others exactly.
+      if (avoid === avoid.toLowerCase()) folded.push({ text: foldCase(text), use: t.use, order: term });
+      else exact.push({ text, use: t.use, order: term });
+    }
+  }
+  const byText = (a: Term, b: Term) => (a.text < b.text ? -1 : a.text > b.text ? 1 : a.order - b.order);
+  index = { exact: exact.sort(byText), folded: folded.sort(byText) };
+  termIndexCache.set(terminology, index);
+  return index;
+}
+
+/** What `\s` of a regular expression matches. */
+function isSpaceUnit(c: number): boolean {
+  if (c === 0x20 || (c >= 0x09 && c <= 0x0d)) return true;
+  if (c < 0xa0) return false;
+  return (
+    c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff
+  );
+}
+
+const WORD_RUNS = /[\p{L}\p{M}\p{N}_]+/gu;
+
+/** The first term of `terms[lo..hi)` whose character at `depth` is `unit` or more (`more`: more than `unit`). */
+function boundOf(terms: readonly Term[], lo: number, hi: number, depth: number, unit: number, more: boolean): number {
+  let low = lo;
+  let high = hi;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    const c = terms[mid]!.text.charCodeAt(depth);
+    if (more ? c <= unit : c < unit) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+/**
+ * Every place in `text` where a spelling to avoid stands, for all spellings of `terminology`: sorted by place, the
+ * longer one first, then the earlier entry. One spelling is not found again inside its own hit (as a regular
+ * expression goes on after its match); hits of different spellings may overlap, and the caller takes the first.
+ */
+export function findTerms(text: string, terminology: readonly { readonly use: string; readonly avoid: readonly string[] }[]): TermHit[] {
+  const index = termIndex(terminology);
+  const hits: TermHit[] = [];
+  const length = text.length;
+  if (length === 0 || (index.exact.length === 0 && index.folded.length === 0)) return hits;
+  // 1 for every UTF-16 unit of a letter, mark, digit or `_`: a spelling begins after and ends before a unit without.
+  const word = new Uint8Array(length + 1);
+  for (const run of text.matchAll(WORD_RUNS)) word.fill(1, run.index, run.index + run[0].length);
+  /** Whether a spelling may begin or end between the units `at - 1` and `at`: not inside a pair of surrogates. */
+  const between = (at: number) => at <= 0 || at >= length || (text.charCodeAt(at) & 0xfc00) !== 0xdc00 || (text.charCodeAt(at - 1) & 0xfc00) !== 0xd800;
+
+  const walk = (terms: readonly Term[], inText: string, free: Int32Array, start: number) => {
+    let lo = 0;
+    let hi = terms.length;
+    let depth = 0;
+    let at = start;
+    for (;;) {
+      // The terms that end here are the first of the range: every other one is longer.
+      while (lo < hi && terms[lo]!.text.length === depth) {
+        if (depth > 0 && word[at] === 0 && between(at) && start >= free[lo]!) {
+          free[lo] = at;
+          hits.push({ at: start, len: at - start, text: text.slice(start, at), use: terms[lo]!.use, order: terms[lo]!.order });
+        }
+        lo++;
+      }
+      if (lo >= hi || at >= length) return;
+      let unit = inText.charCodeAt(at++);
+      if (isSpaceUnit(unit)) {
+        // Any white space stands for the one space between two words of a spelling.
+        unit = 0x20;
+        while (at < length && isSpaceUnit(inText.charCodeAt(at))) at++;
+      }
+      lo = boundOf(terms, lo, hi, depth, unit, false);
+      hi = boundOf(terms, lo, hi, depth, unit, true);
+      depth++;
+    }
+  };
+
+  const folded = index.folded.length > 0 ? foldCase(text) : '';
+  const freeExact = new Int32Array(index.exact.length);
+  const freeFolded = new Int32Array(index.folded.length);
+  for (let i = 0; i < length; i++) {
+    if ((i > 0 && word[i - 1] === 1) || !between(i) || isSpaceUnit(text.charCodeAt(i))) continue;
+    if (index.exact.length > 0) walk(index.exact, text, freeExact, i);
+    if (index.folded.length > 0) walk(index.folded, folded, freeFolded, i);
+  }
+  return hits.sort((a, b) => a.at - b.at || b.len - a.len || a.order - b.order);
 }
 
 export function checkGlossary(pc: PageContext): Finding[] {
   if (!pc.enabled('terms/glossary') || pc.config.terminology.length === 0) return [];
-  const matchers = termMatchers(pc.config.terminology);
   const found: { from: number; to: number; finding: Finding; use: string }[] = [];
   for (const block of pc.prose) {
     for (const run of block.runs) {
-      const hits: { at: number; len: number; text: string; use: string }[] = [];
-      for (const m of matchers) {
-        m.re.lastIndex = 0;
-        for (let x = m.re.exec(run.text); x; x = m.re.exec(run.text)) {
-          if (x[0].length === 0) {
-            m.re.lastIndex++;
-            continue;
-          }
-          hits.push({ at: x.index, len: x[0].length, text: x[0], use: m.use });
-        }
-      }
-      hits.sort((a, b) => a.at - b.at || b.len - a.len);
       let end = -1;
-      for (const h of hits) {
+      for (const h of findTerms(run.text, pc.config.terminology)) {
         if (h.at < end) continue;
         // Not inside a domain, path, email or identifier written as text (`github.com`, `docs/github/x`).
         const chunk = chunkAround(run.text, h.at, h.at + h.len);

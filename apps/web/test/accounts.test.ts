@@ -116,7 +116,7 @@ function world() {
    * A tab's repo worker: its own accounts over the shared browser storage. `deaf`: it does not hear the other tabs yet
    * (their message is still on its way); `failReads`: its first reads of the store fail.
    */
-  async function tab(opts: { deaf?: boolean; failReads?: number; newSession?: boolean } = {}) {
+  async function tab(opts: { deaf?: boolean; failReads?: number; newSession?: boolean; sessionStartedAt?: number } = {}) {
     const store = await openSecretStore({ indexedDB: idb });
     let failReads = opts.failReads ?? 0;
     const secrets: SecretStore = {
@@ -131,7 +131,9 @@ function world() {
     };
     const accounts = createWebAccounts({
       secrets,
-      newBrowserSession: async () => opts.newSession === true,
+      // `newSession`: the first tab of a new browser session; `sessionStartedAt`: a tab whose page found the session new then.
+      newBrowserSession: async () =>
+        opts.sessionStartedAt !== undefined ? { before: opts.sessionStartedAt } : opts.newSession === true ? { before: Number.POSITIVE_INFINITY } : false,
       ...(opts.deaf ? {} : { tabs: openTabChannel(broadcast) }),
       locks,
       relayFetch: async () => hosts.fetch,
@@ -423,6 +425,27 @@ describe('the end of a sign-in (F58 security review)', () => {
     const restarted = await w.tab({ newSession: true });
     expect(await restarted.api.status('github')).toMatchObject({ state: 'signed-in', staySignedIn: true });
     expect(await restarted.api.status('gitlab')).toMatchObject({ state: 'signed-in' });
+  });
+
+  it('a tab that found the browser session new ends only a sign-in saved before that moment (round 3 review, R3-5)', async () => {
+    const w = world();
+    const t = await w.tab();
+    await t.api.signIn('github', { method: 'device' });
+    const signedInAt = w.clock.t;
+    // Regression: two tabs opened together after a restart. The tab whose page found the session new was not the first
+    // (the other tab's worker held the lock), the first one was told "continuing", and the sign-in outlived the
+    // browser. Now the tab that knows ends it, first or not.
+    w.clock.t += 60_000;
+    const late = await w.tab({ sessionStartedAt: w.clock.t });
+    expect(await late.api.status('github')).toEqual({ provider: 'github', state: 'signed-out' });
+    expect(await w.stored()).toBeNull();
+
+    // A sign-in another tab made in the new session, before this tab first read the sign-ins, is not the last session's.
+    const other = await w.tab();
+    await other.api.signIn('github', { method: 'device' });
+    const slow = await w.tab({ sessionStartedAt: signedInAt + 1 });
+    expect(await slow.api.status('github')).toMatchObject({ state: 'signed-in', staySignedIn: false });
+    expect(await w.stored()).not.toBeNull();
   });
 
   it('removes the sign-in storage, key included, once the last account signs out (T2)', async () => {

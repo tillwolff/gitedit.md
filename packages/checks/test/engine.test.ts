@@ -202,6 +202,33 @@ describe('createSpellingEngine', () => {
     expect(en.calls.check).toBe(checks + 1);
   });
 
+  it('does not walk the word lists again when it is handed the very same ones (R3-9)', () => {
+    let walks = 0;
+    class Counted extends Map<string, readonly string[]> {
+      override [Symbol.iterator]() {
+        walks++;
+        return super[Symbol.iterator]();
+      }
+    }
+    const project = new Counted([['*', ['blorb']]]);
+    const personal = ['zorp'];
+    const { engine, en } = setup({ projectWords: project, personalWords: personal });
+    const e = engine.forLanguage('en-US')!;
+    expect([e.check('blorb'), e.check('zorp')]).toEqual([true, true]);
+    const walked = walks;
+    expect(walked).toBeGreaterThan(0);
+    // What the worker does before every check, the checks while typing included.
+    engine.update({ defaultLanguages: ['en-US'], projectWords: project, personalWords: personal });
+    engine.update({ defaultLanguages: ['de-DE', 'en-US'], personalWords: personal });
+    expect(walks).toBe(walked);
+    expect(engine.defaultLanguages).toEqual(['de-DE', 'en-US']);
+    // Other lists are compared, and equal ones change nothing.
+    engine.update({ projectWords: new Counted(project), personalWords: [...personal] });
+    expect(walks).toBeGreaterThan(walked);
+    expect(en.calls.add.sort()).toEqual(['blorb', 'zorp']);
+    expect(en.calls.remove).toEqual([]);
+  });
+
   it('forgets a dictionary so that a newly installed one loads, and disposes cleanly', () => {
     const installed: Record<string, Speller> = {};
     const nl = counted(mini('nl', ['huis']));

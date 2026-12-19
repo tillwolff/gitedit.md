@@ -28,8 +28,11 @@ import { taskListGuardFromMarkdown } from './tasklist';
  * - `md-2`: GitHub math, `data.syntax`, `data.math`, position quirk normalization, raw-syntax ranges.
  * - `md-3`: task checks outside a list item's first paragraph stay text (`./tasklist`); alert markers must be alone
  *   on their line.
+ * - `md-4`: literal autolinks are located by a search of their own instead of a regular expression (no error for a
+ *   long one; a place after an escaped backslash is exact); front matter is read by `./yaml` (the line of a key
+ *   written twice is the key's own; more than 100 aliases are an error) (R3-14).
  */
-export const PARSER_VERSION = 'md-3';
+export const PARSER_VERSION = 'md-4';
 
 export interface MarkdownExtensionSet {
   readonly micromark: MicromarkExtension[];

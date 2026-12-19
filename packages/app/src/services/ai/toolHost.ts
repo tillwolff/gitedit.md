@@ -47,7 +47,7 @@ import {
   type DiagramPageRef,
   type ModelCellIndex,
 } from '@gitedit/drawio';
-import { parseChecksConfig, type Problem } from '@gitedit/checks';
+import { checksFileTooLarge, parseChecksConfig, type Problem } from '@gitedit/checks';
 import { createSlugger, parseTree } from '@gitedit/markdown';
 import type { AiDiagramEditorHandle, AiDiagramPage, AppServices, AppliedEditView, EditPlanView, RepoPath, RevisionSpec, TreeSnapshot } from '../types';
 import type { AiEnvironment } from './env';
@@ -612,7 +612,8 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
         if (text !== null) agentFiles.push({ path: f.path, text });
       }
       const checksJson = await readText(env, '.gitedit/checks.json').catch(() => null);
-      const terminology = checksJson !== null ? parseChecksConfig(checksJson).config.terminology : [];
+      // A file of more than a megabyte is not used by the checks (R3-9), and is not parsed here either.
+      const terminology = checksJson !== null && !checksFileTooLarge(checksJson) ? parseChecksConfig(checksJson).config.terminology : [];
       const schema = await readText(env, '.gitedit/frontmatter.schema.json').catch(() => null);
       return {
         agentFiles,

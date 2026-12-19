@@ -1,4 +1,4 @@
-import { DEMO_START, expect, test } from './fixtures';
+import { DEMO_START, expect, START_PAGE, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
@@ -15,7 +15,7 @@ for (const path of ['/', '/demo']) {
     const requested: string[] = [];
     context.on('request', (request) => requested.push(request.url()));
     await page.goto(path);
-    if (path === '/') await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible();
+    if (path === '/') await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible(START_PAGE);
     else await expect(page.getByRole('heading', { level: 1, name: 'Deploy to production' })).toBeVisible(DEMO_START);
     // The worker is installed (its precache complete) and controls the page.
     const cached = await page.evaluate(async () => {

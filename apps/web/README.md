@@ -47,11 +47,14 @@ the shared app's real services.
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
   Azure DevOps and Codeberg with a **personal access token**, "Other server" says that it needs a relay of your own.
+  Opened from Open repository, the sign-in goes back there with the address kept, and once signed in opens it.
   The tokens live only in the repo worker (`src/repo/accounts.ts`), encrypted with a non-extractable AES-GCM key in
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab
   under a Web Lock); without it the sign-in ends when the 8-hour token does, or when the browser closes (`src/browser-session.ts`:
-  the first tab of a new browser session removes it). Signing out of the last account deletes the sign-in database,
+  a tab that finds the browser session new removes the sign-in saved before it, whichever tab's worker starts first;
+  each worker reads the sign-ins when it starts, so a sign-in another tab makes later in the session stays).
+  Signing out of the last account deletes the sign-in database,
   key included. `api.github.com` (the profile check) is
   reached directly, as it allows CORS, so it is in `connect-src`; GitLab and Codeberg tokens are checked through the
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
@@ -66,8 +69,8 @@ the shared app's real services.
   `src/repo/local.ts`). Pages are edited in place; staging, commits, branches and discarding (D-61's write phase) run
   one at a time, each holding desktop git's own `.git/index.lock` (`LOCKED` while another program holds it), checking
   before every write in `.git` that the lock is still theirs and the index unchanged, and writing files back with the
-  line endings git would give them. An index of version 4, a sparse checkout or a merge another program left
-  unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
+  line endings git would give them. An index of version 4, a sparse checkout, a file marked skip-worktree or
+  assume-unchanged or a merge another program left unfinished keep git read-only; Git LFS files are compared with their pointers and, like files another filter
   (git-crypt) changes, never staged or written; symlinks and executable files are not written where git keeps their
   mode (macOS, Linux); locks a closed tab left are removed by the next git write; hooks and signing do not run
   (`GitIdentity.notRun` for the commit form). Fetch, pull and push stay with the user's git tools.
@@ -200,7 +203,7 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
-| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. |
+| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. It also checks the built-in English (US) files, which Vite bundles from the same folder, against the catalogue before the build reads them (`ensureBundledDictionaries`, review R3-10), as the desktop build does. |
 | `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, caps, errors, git's lock files taken before a git write, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the `readwrite` permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
@@ -258,6 +261,22 @@ NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in
 - [x] Internal security review, part 1 (F58), sign-in: "Stay signed in" off ends with the browser session, the last
       sign-out deletes the sign-in database, sign-out waits for a renewal in another tab, token hints name the scopes
       the check needs
+- [x] Internal security review, round 3: a version whose tree has an entry with an empty name is refused (it stood
+      for another file), one checkout rule for the clone and later writes, and a switch looks at a file where the
+      index says none is checked out (a file marked skip-worktree or assume-unchanged keeps a local folder's git
+      read-only); "Stay signed in" off also ends when two tabs open together after a restart or the clock was set back;
+      remote addresses reach the page without a password, and for http(s) without the user name, and a branch whose
+      remote is an address that is not one of the remotes has no upstream; a token goes only to an address every
+      reader takes for the same host
+- [ ] A file of the user's where the index says none is checked out although the checkout rule takes the path.
+      Reachable today: a page or picture the clone leaves out because it alone is over the pack limit (the "left out"
+      list) keeps a marked index entry, and the user can put a file of their own there (a smaller version under the
+      same name). A switch, merge or pull that would change or remove it refuses (`DIRTY_WORKTREE`; a folder there is
+      "in the way"), but the changes list does not show the file, so "commit them or undo them first" has nothing to
+      act on: deleting or renaming the file is the only way out. To do: show such a file as a change in a web clone
+      (the mark is the app's own there), or let an upload pick another name when the index has the path. The same
+      once the checkout rule (`inWebCheckout`) takes in more kinds of files; then also check those files out in
+      existing clones
 - [x] Reproducible builds, `/build.json`, `pnpm verify:web`, the source of the running version in About (F58)
 - [x] Third-party notices served with the web app (`/licenses/`: every package of the page's and the workers' bundles
       and the TLS client's Rust crates, `third-party.ts`; About links them) (F58)

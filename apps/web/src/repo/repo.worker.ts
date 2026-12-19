@@ -20,7 +20,7 @@ import { createMemoryAppData } from '@gitedit/workspace';
 import { demoConfigOf, demoLocks, prepareDemo } from './demo';
 import { createRepoHost, type RepoHost } from './host';
 import { receiveLocalFolder } from './local-share';
-import { firstTabOfBrowserSession } from '../browser-session';
+import { endsSessionSignIns, firstTabOfBrowserSession, type BrowserSession } from '../browser-session';
 import { isAccountsConnect, isRepoConnect, isRepoLocalFolder, isRepoSession } from './protocol';
 import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
@@ -103,11 +103,11 @@ const apiFetch: GitHubFetch = (url, init) =>
 const tabs = demo ? openTabChannel(() => new BroadcastChannel(`gitedit-demo-tab:${demo.tab}`)) : openTabChannel();
 
 /**
- * The page's first message says whether its tab continues the browser session (`browser-session.ts`); a page that
+ * The page's first message says what its tab knows about the browser session (`browser-session.ts`); a page that
  * sends none (a connection came first) counts as continuing.
  */
-let tellSession: (continuing: boolean) => void = () => {};
-const sessionContinues = new Promise<boolean>((resolve) => (tellSession = resolve));
+let tellSession: (session: BrowserSession) => void = () => {};
+const pageSession = new Promise<BrowserSession>((resolve) => (tellSession = resolve));
 // Taken at once, so another tab that starts sees this one (the demo's tabs keep no sign-in and take no part).
 const firstTab = demo ? Promise.resolve(false) : firstTabOfBrowserSession(self.navigator.locks);
 
@@ -115,8 +115,10 @@ const accounts: Promise<WebAccounts> = (async () => {
   if (demo) throw new GitEditError('UNSUPPORTED', 'The demo does not sign in.');
   return createWebAccounts({
     secrets: await openSecretStore(),
-    // Asked once, when the sign-ins are first read: a new browser session ends a sign-in made without "Stay signed in".
-    newBrowserSession: async () => (await firstTab) && !(await sessionContinues),
+    // A new browser session ends a sign-in made without "Stay signed in". Asked at once: with this rule the accounts
+    // read the sign-ins when they are made (here: as soon as the page's session message is in), not when the page
+    // first asks, so the answer is about this tab's start. `triedAt`: a read tried again after one that failed.
+    newBrowserSession: async (triedAt) => endsSessionSignIns(await pageSession, await firstTab, triedAt),
     tabs,
     relayFetch: async () => (await relayHttp()).fetch,
     apiFetch,
@@ -175,8 +177,8 @@ function serveAccounts(port: MessagePort): void {
 
 self.addEventListener('message', (e: MessageEvent) => {
   const port = e.ports[0];
-  if (isRepoSession(e.data)) return tellSession(e.data.continuing);
-  tellSession(true);
+  if (isRepoSession(e.data)) return tellSession({ continuing: e.data.continuing, startedAt: e.data.startedAt });
+  tellSession({ continuing: true, startedAt: null });
   if (isRepoLocalFolder(e.data)) {
     if (port) receiveLocalFolder(port, e.data, (f) => known.set(f.id, { name: f.name, handle: f.handle }));
     return;

@@ -19,6 +19,6 @@
     "@gitedit/git": "workspace:*",
     "@types/ws": "8.18.2",
     "isomorphic-git": "1.45.10",
-    "vite": "8.3.3"
+    "vite": "8.3.7"
   }
 }

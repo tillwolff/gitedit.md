@@ -23,7 +23,8 @@ export const WEB_PRIVACY_TEXT =
  * - Header: How this works (the WebHowItWorks dialog, `#/welcome?dialog=how-it-works`), Desktop app (the website's downloads), Settings, Help.
  * - Open repository… (WebOpenRepo, `#/welcome?dialog=open-repository`): a repository by its HTTPS address, downloaded into this browser.
  * - Sign in to GitHub (WebSignIn, `#/welcome?dialog=sign-in&host=…`): GitHub by code or token, the other git hosts by
- *   token, for private repositories and push; signed in, the button names the account.
+ *   token, for private repositories and push; signed in, the button names the account. Opened from Open repository (a
+ *   private repository), it goes back there with the address kept, and once signed in opens the repository.
  * - Open local folder… (Experimental; only where the browser can open folders of the computer, `web.localFolders`: Chrome
  *   and Edge): the browser's folder picker, then the folder opens in place, to edit and commit there (the local folder
  *   mode, F59, D-61).
@@ -58,11 +59,27 @@ export function WebStart() {
   const github = useObservable(services.accounts.github);
   const signIn = webSignInLook(github);
   const [aboutOpen, setAboutOpen] = useState(false);
-  // A repository the browser deleted: "Download again" opens Open repository with its address.
+  // A repository the browser deleted: "Download again" opens Open repository with its address. Also the address
+  // Open repository had when it asked for a sign-in, to come back with.
   const [downloadUrl, setDownloadUrl] = useState('');
+  /** Sign in was opened from Open repository: closing it goes back there with the address, signing in also opens it. */
+  const [fromOpen, setFromOpen] = useState(false);
+  /** Open repository opens its address right away (back from a sign-in that succeeded). */
+  const [autoOpen, setAutoOpen] = useState(false);
+  const backToOpen = (signedIn: boolean) => {
+    setFromOpen(false);
+    setAutoOpen(signedIn);
+    navigate({ screen: 'welcome', dialog: 'open-repository' }, { replace: true });
+  };
+  const leaveOpen = () => {
+    setDownloadUrl('');
+    setAutoOpen(false);
+    setFromOpen(false);
+  };
   const opener = useRepositoryOpener({
     onDownloadAgain: (url) => {
       opener.showNotice(null);
+      setAutoOpen(false);
       setDownloadUrl(url);
       showDialog('open-repository');
     },
@@ -112,7 +129,7 @@ export function WebStart() {
                 iconSize={18}
                 trailing="HTTPS URL"
                 onPress={() => {
-                  setDownloadUrl('');
+                  leaveOpen();
                   showDialog('open-repository');
                 }}
               >
@@ -127,7 +144,10 @@ export function WebStart() {
                 isDisabled={github.status === 'unavailable'}
                 className="ge-start__sign-in"
                 hint={github.status === 'signed-in' ? 'Press to see your sign-ins' : 'Press to sign in to your git host'}
-                onPress={() => showDialog('sign-in')}
+                onPress={() => {
+                  setFromOpen(false);
+                  showDialog('sign-in');
+                }}
               >
                 {signIn.label}
               </Button>
@@ -237,13 +257,20 @@ export function WebStart() {
         <WebOpenRepoDialog
           key={downloadUrl}
           initialUrl={downloadUrl}
+          autoOpen={autoOpen}
           onClose={() => {
-            setDownloadUrl('');
+            leaveOpen();
             showDialog(null);
           }}
-          onSignIn={(host) => showDialog('sign-in', host)}
+          onSignIn={(host, url) => {
+            // The address survives the sign-in: Open repository comes back with it afterwards.
+            setDownloadUrl(url);
+            setAutoOpen(false);
+            setFromOpen(true);
+            showDialog('sign-in', host);
+          }}
           onOpened={(result) => {
-            setDownloadUrl('');
+            leaveOpen();
             showDialog(null);
             opener.land(result);
           }}
@@ -254,7 +281,8 @@ export function WebStart() {
         <WebSignInDialog
           key={signInHost ?? 'github'}
           host={signInHost ?? 'github'}
-          onClose={() => showDialog(null)}
+          onClose={() => (fromOpen ? backToOpen(false) : showDialog(null))}
+          onSignedIn={() => (fromOpen ? backToOpen(true) : showDialog(null))}
           onHostChange={(h) => navigate({ screen: 'welcome', dialog: 'sign-in', ...(h !== 'github' ? { host: h } : {}) }, { replace: true })}
         />
       ) : null}

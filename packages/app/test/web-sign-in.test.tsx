@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitEditError, ValueStore, runTask } from '@gitedit/platform';
 import { ServicesProvider } from '../src/services/context';
 import { createMockServices, type MockAppServices } from '../src/services/mock';
-import type { OpenResult, WebShellService } from '../src/services/types';
+import type { GitHubAccountState, OpenResult, WebShellService } from '../src/services/types';
 import { WebStart } from '../src/web/WebStart';
 import { RELAY_DOCS_URL, WebSignInDialog } from '../src/web/WebSignInDialog';
-import { signInHostOf, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
+import { gitHubAppAccessNotice, signInHostOf, WebOpenRepoDialog } from '../src/web/WebOpenRepoDialog';
 
 /**
  * Sign in to your git host on the web (WebSignIn board, F56, D-60), on the mock services as the web app: GitHub by
@@ -134,12 +134,121 @@ describe('Open repository asks for a sign-in for a private repository', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
-    expect(onSignIn).toHaveBeenCalledWith('gitlab');
+    expect(onSignIn).toHaveBeenCalledWith('gitlab', 'https://gitlab.com/acme/private');
     // GitHub answers 404 to whoever may not see a private repository: Sign in is offered there too.
     clone.mockImplementation(() =>
       failing(new GitEditError('NOT_FOUND', 'There is no repository at this address, or it is private.', { details: { reason: 'maybe-private' } })),
     );
     await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
     await waitFor(() => expect(within(dialog).getAllByRole('button', { name: 'Sign in' }).length).toBeGreaterThan(0));
+  });
+});
+
+describe('Open repository keeps the address through the sign-in it asks for', () => {
+  const URL_PRIVATE = 'https://gitlab.com/acme/private';
+
+  it('Cancel in Sign in goes back to Open repository with the address; signing in opens the repository right away', async () => {
+    const s = mount(<WebStart />);
+    const signedIn = () => s.accounts.hosts!.get().gitlab.status === 'signed-in';
+    // GitLab asks for a sign-in until there is one; then the download starts and is held, to look at.
+    const clone = vi
+      .spyOn(s.repositories, 'clone')
+      .mockImplementation(() =>
+        signedIn()
+          ? runTask<OpenResult>('Clone', () => new Promise(() => {}))
+          : runTask<OpenResult>('Clone', async () => Promise.reject(new GitEditError('AUTH_REQUIRED', 'This repository needs a sign-in.'))),
+      );
+    await userEvent.click(screen.getByRole('button', { name: /Open repository/ }));
+    let dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    await userEvent.type(within(dialog).getByLabelText('Repository address'), URL_PRIVATE);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
+    expect(location.hash).toBe('#/welcome?dialog=sign-in&host=gitlab');
+
+    // Cancel: back to Open repository, the address still there, nothing started.
+    let signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Cancel' }));
+    dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    expect(location.hash).toBe('#/welcome?dialog=open-repository');
+    expect((within(dialog).getByLabelText('Repository address') as HTMLInputElement).value).toBe(URL_PRIVATE);
+    expect(clone).toHaveBeenCalledTimes(1);
+
+    // Signed in: back to Open repository, which opens the address without another press.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Sign in' }));
+    signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.type(within(signIn).getByLabelText('Personal access token'), 'glpat-good');
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Sign in' }));
+    dialog = await screen.findByRole('dialog', { name: 'Open repository' });
+    expect((within(dialog).getByLabelText('Repository address') as HTMLInputElement).value).toBe(URL_PRIVATE);
+    await waitFor(() => expect(clone).toHaveBeenCalledTimes(3));
+    expect(clone.mock.calls[2]?.[0]).toMatchObject({ url: URL_PRIVATE });
+    expect(await within(dialog).findByText('Downloading acme/private')).toBeTruthy();
+  });
+
+  it('Sign in from the start page closes as before, signed in or not', async () => {
+    mount(<WebStart />);
+    await userEvent.click(screen.getByRole('button', { name: /Sign in to GitHub/ }));
+    const signIn = await screen.findByRole('dialog', { name: 'Sign in to your git host' });
+    await userEvent.click(within(signIn).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(location.hash).toBe('#/welcome');
+  });
+});
+
+describe('Open repository explains missing GitHub App access (an organization without the app)', () => {
+  const ACCESS = 'https://github.com/apps/gitedit-md/installations/new';
+  const signedIn = { status: 'signed-in', login: 'maria-keller', method: 'browser', accessUrl: ACCESS } as const;
+  const handlers = { chooseRepositories: () => {}, retry: () => {} };
+
+  it('applies only to GitHub, signed in through the app, when GitHub refuses or hides the repository', () => {
+    const refused = new GitEditError('AUTH_FAILED', 'github.com did not accept your sign-in for this repository.');
+    const hidden = new GitEditError('NOT_FOUND', 'There is no repository at this address, or your sign-in cannot reach it.');
+    expect(gitHubAppAccessNotice(refused, 'https://github.com/acme/handbook', signedIn, handlers)?.title).toBe('GitEdit.md has no access to this repository');
+    expect(gitHubAppAccessNotice(hidden, 'https://github.com/acme/handbook', signedIn, handlers)?.message).toMatch(/^If the address is right/);
+    // A token reaches what the token reaches (no app page); signed out is Sign in; other hosts have no app.
+    expect(
+      gitHubAppAccessNotice(refused, 'https://github.com/acme/handbook', { status: 'signed-in', login: 'maria-keller', method: 'token' }, handlers),
+    ).toBeNull();
+    expect(gitHubAppAccessNotice(refused, 'https://github.com/acme/handbook', { status: 'signed-out' }, handlers)).toBeNull();
+    expect(gitHubAppAccessNotice(refused, 'https://gitlab.com/acme/handbook', signedIn, handlers)).toBeNull();
+    expect(
+      gitHubAppAccessNotice(
+        new GitEditError('NOT_FOUND', 'private', { details: { reason: 'maybe-private' } }),
+        'https://github.com/acme/handbook',
+        signedIn,
+        handlers,
+      ),
+    ).toBeNull();
+    expect(gitHubAppAccessNotice(new GitEditError('NETWORK', 'offline'), 'https://github.com/acme/handbook', signedIn, handlers)).toBeNull();
+  });
+
+  it('offers Choose repositories instead of Sign in, and says that an organization’s owner gives access', async () => {
+    const s = mount(<div />);
+    cleanup();
+    // The mock keeps the account in a ValueStore: signed in through the app, as after Sign in by code.
+    (s.accounts.github as ValueStore<GitHubAccountState>).set(signedIn);
+    const open = vi.spyOn(s.system, 'openExternal');
+    vi.spyOn(s.repositories, 'clone').mockImplementation(() =>
+      runTask<OpenResult>('Clone', async () =>
+        Promise.reject(new GitEditError('AUTH_FAILED', 'github.com did not accept your sign-in for this repository.', { details: { status: 403 } })),
+      ),
+    );
+    const onSignIn = vi.fn();
+    render(
+      <ServicesProvider services={s}>
+        <WebOpenRepoDialog onClose={() => {}} onOpened={() => {}} onSignIn={onSignIn} initialUrl="https://github.com/acme/handbook" />
+      </ServicesProvider>,
+    );
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Open' }));
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('GitEdit.md has no access to this repository');
+    expect(alert.textContent).toContain('pick acme and this repository');
+    expect(alert.textContent).toContain('only its owners can give access');
+    expect(within(alert).queryByRole('button', { name: 'Sign in' })).toBeNull();
+    await userEvent.click(within(alert).getByRole('button', { name: 'Choose repositories' }));
+    expect(open).toHaveBeenCalledWith(ACCESS);
+    expect(onSignIn).not.toHaveBeenCalled();
   });
 });

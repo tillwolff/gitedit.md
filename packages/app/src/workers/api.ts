@@ -594,6 +594,11 @@ export interface ChecksRunResult {
    */
   readonly unreadableFiles: readonly RelPath[];
   /**
+   * Checks files larger than a megabyte (`MAX_CHECKS_FILE_BYTES` of `@gitedit/checks`), which the run did not use:
+   * they are the repository's own files and are read before every check. Reported per file.
+   */
+  readonly tooLargeFiles: readonly RelPath[];
+  /**
    * The opt-in external link check of this run: how many URLs went to the host and why that failed (`error`, e.g.
    * offline; the pages were still checked, without external results). `null` when the run did not ask for it.
    */

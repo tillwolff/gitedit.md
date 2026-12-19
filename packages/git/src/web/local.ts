@@ -19,6 +19,7 @@ import * as iso from 'isomorphic-git';
 import { GitEditError } from '@gitedit/platform';
 import type { StatusEntry } from '../types';
 import type { IsoGitFs } from './fs';
+import { gitTrue } from './git-bool';
 import { indexFileInfo, indexV4AsV3 } from './index-file';
 
 export type LocalRepoProblemCode =
@@ -60,6 +61,20 @@ export interface LocalRepoInspection {
   readonly symlinks: boolean | null;
   /** `core.sparseCheckout` is on: git checks out only some files, by rules the browser does not apply. */
   readonly sparseCheckout: boolean;
+  /**
+   * An index entry is marked skip-worktree without a sparse checkout (`git update-index --skip-worktree`, commonly
+   * for a settings file changed on this computer only): git neither shows nor commits that file's changes, and refuses
+   * to overwrite them. The browser's git writes every file (review of the round 3 fixes).
+   */
+  readonly skipWorktree: boolean;
+  /**
+   * An index entry is marked assume-unchanged (`git update-index --assume-unchanged`, the more widely known command
+   * for a file changed on this computer only; git sets the mark itself with `core.ignoreStat`): git does not look at
+   * that file, so it neither shows nor commits its changes, and refuses a switch that would overwrite them. The
+   * browser's git looks at every file, would stage and commit that one with the others, and takes the mark off every
+   * entry when it writes the index (P4 of the review of the round 3 follow-up commits).
+   */
+  readonly assumeUnchanged: boolean;
   /** An operation another git program started and has not finished, or `null`. */
   readonly operation: 'merge' | 'rebase' | 'cherry-pick' | 'revert' | null;
 }
@@ -137,7 +152,7 @@ export function parseGitConfig(text: string): Map<string, string> {
   return out;
 }
 
-const truthy = (v: string | undefined) => v !== undefined && /^(true|yes|on|1)$/i.test(v.trim());
+const truthy = gitTrue;
 
 /** Whether the root `.gitattributes` converts line endings of every file (`* text=auto`, `* text`, `* eol=lf|crlf`). */
 export function attributesNormalizeAll(text: string | null): boolean {
@@ -186,6 +201,8 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
       fileMode: null,
       symlinks: null,
       sparseCheckout: false,
+      skipWorktree: false,
+      assumeUnchanged: false,
       operation: null,
     };
   }
@@ -254,6 +271,8 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
     fileMode: config.has('core.filemode') ? truthy(config.get('core.filemode')!) : null,
     symlinks: config.has('core.symlinks') ? truthy(config.get('core.symlinks')!) : null,
     sparseCheckout: truthy(config.get('core.sparsecheckout')),
+    skipWorktree: info?.skipWorktree ?? false,
+    assumeUnchanged: info?.assumeUnchanged ?? false,
     operation,
   };
 }
@@ -261,8 +280,9 @@ export async function inspectLocalRepository(fs: IsoGitFs, o: { readonly maxPack
 /**
  * Why git in the browser may not change this local folder now (the write phase, D-61), or `null`: what it cannot read
  * (the inspection's blocking problems, `UNSUPPORTED`), what it reads but does not write yet (an index of version 4, a
- * sparse checkout: `READ_ONLY`, reason `local-git-read-only`), and an operation another git program left unfinished
- * (`OPERATION_IN_PROGRESS`: a commit here would lose its second parent). Editing the folder's files is not affected.
+ * sparse checkout, files marked skip-worktree or assume-unchanged: `READ_ONLY`, reason `local-git-read-only`,
+ * `details.problem` names which), and an operation another git program left unfinished (`OPERATION_IN_PROGRESS`: a
+ * commit here would lose its second parent). Editing the folder's files is not affected.
  */
 export function localGitWriteBlocker(insp: LocalRepoInspection): GitEditError | null {
   const blocking = insp.problems.find((p) => p.blocking);
@@ -277,6 +297,16 @@ export function localGitWriteBlocker(insp: LocalRepoInspection): GitEditError | 
       'index-version',
     );
   if (insp.sparseCheckout) return readOnly('This repository uses a sparse checkout, which the browser cannot keep up to date yet.', 'sparse-checkout');
+  // Without this, a switch would overwrite such a file's changes, which git keeps and status does not show.
+  if (insp.skipWorktree)
+    return readOnly('Some files of this repository are marked for git to leave alone (skip-worktree), which the browser cannot do yet.', 'skip-worktree');
+  // Without this, the browser would stage and commit such a file's changes, which git does not show, and its next
+  // write of the index would take the mark off, so that desktop git shows and commits them too.
+  if (insp.assumeUnchanged)
+    return readOnly(
+      'Some files of this repository are marked for git to take as unchanged (assume-unchanged), which the browser cannot do yet.',
+      'assume-unchanged',
+    );
   if (insp.operation) {
     const what =
       insp.operation === 'cherry-pick' ? 'A cherry-pick' : insp.operation === 'revert' ? 'A revert' : insp.operation === 'rebase' ? 'A rebase' : 'A merge';

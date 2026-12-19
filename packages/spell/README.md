@@ -210,6 +210,8 @@ git-ignored `vendor/` (default: en-US plus the test set en-GB, de-DE, de-AT, de-
 skips it). The German dictionaries are GPL, the English ones MIT/BSD; only en-US ships with the desktop app. Each
 entry also pins its licence file (`licenseFile`); `--all` fetches the licences too, and the web app's build
 (`apps/web/hosted-dictionaries-build.ts`) fetches every language with its licence and serves them from its own origin.
+Both builds check the en-US files they bundle against the catalogue first (the desktop's `scripts/build.mjs`, the web
+app's `ensureBundledDictionaries`), so a build ships the pinned word list whatever lay in `vendor/` before.
 
 ## Performance
 

@@ -28,7 +28,8 @@ How to keep it (CLAUDE.md "Release notes"):
   on your computer, without an API key. Install Claude Code and sign in there once, then press **Check again**.
 - **Sign in to GitHub** in your browser: GitEdit.md shows a short code, copies it and opens GitHub, where you paste it
   and confirm. No personal access token to create anymore, and the sign-in renews itself. Choose on GitHub which
-  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog. A token still works.
+  repositories GitEdit.md may push to with **Choose repositories** in the GitHub account dialog; for an organization's
+  repositories, an owner of the organization gives access there. A token still works.
 - **Check while typing** in **Settings › Spelling**: the page you are editing gets its underlines for misspelled and
   repeated words, leftover conflict markers and possible secrets a moment after you stop typing, without running
   checks first. Links, grammar and the other checks still wait until you run checks.
@@ -122,6 +123,10 @@ How to keep it (CLAUDE.md "Release notes"):
   themselves: what you type is still saved and changes to your files show up, without reloading the window.
 - Changes that were set aside during a merge or a branch switch no longer come back as staged when another app was
   looking at the repository at that moment.
+- An email or web address written with a character reference, such as `me&#64;example.org`, stays as it is written
+  when you type next to it. Before, two such addresses in one paragraph were saved with `@` in place of `&#64;`
+  after an edit of the text around them. The same goes for a paragraph in which an address stands twice and only
+  the second one is a link, such as `docs/me@example.org, me@example.org`.
 
 ### Security
 
@@ -129,6 +134,32 @@ How to keep it (CLAUDE.md "Release notes"):
   is refused.
 - With **Images from other websites: Click to load**, an image you have not loaded can no longer reach the other
   website even by mistake: the desktop app also blocks it at the network level.
+- A password or access token written into a repository's remote address no longer appears in the repository's name,
+  the window title or the list of recent repositories. It did for an address with one name after the host, such as
+  `https://user:token@git.example.com/handbook.git`.
+- File patterns in `.gitedit/config.yml` and `.gitedit/checks.json` are now matched in a way that cannot take long,
+  however they are written. Before, a pattern in a repository somebody else set up could make the page tree or the
+  checks hang. Round brackets in a pattern now stand for themselves: write `{a,b}` for alternatives.
+- A settings file larger than 1 MB (`.gitedit/config.yml`, `.gitedit/checks.json` or the project dictionary) is not
+  used, and very long lists in these files are cut short. For the checks, **Settings › Checks** says what was left
+  out, and adding a word to a project dictionary that would grow past 1 MB is refused with the reason.
+- A settings file or the front matter of a page written for that purpose can no longer use up the app's memory or
+  keep the app busy for minutes. A `.gitedit/config.yml` with more than 100 mistakes in its YAML, or with YAML
+  directives (lines that start with `%` before the content) that are unusually long or are used very many times,
+  is not used: the defaults apply, as for any mistake in the file. Front matter like that counts as front matter
+  with a mistake.
+- The first lines of a page can no longer hold up the page tree. Before, a page in a repository somebody else set up
+  could make the tree take seconds or minutes for that one page, with a very long heading or with front matter
+  written for that purpose. A heading with more than 256 characters of text is shown in the tree by its first 256
+  characters and `…`; the addresses of links, badges and images in a heading are left out before the count. Front
+  matter is treated as not valid when it has more than 100 aliases (`*name`), an alias inside the value it stands
+  for, more than 64 levels of lists and mappings inside one another, or a key that is itself a list or mapping of
+  more than 4 levels. The same limits hold for `.gitedit/config.yml`. Front matter is read as YAML 1.2: a
+  `%YAML 1.1` line and tags such as `!!set` or `!!binary` no longer change how a value is read. In front matter of
+  more than about 8,000 characters, the tree takes the title, the order and the status only from simple
+  `key: value` lines at its start.
+- Search finds every page again when a repository holds a page that cannot be read, such as one with a web address
+  of many thousand characters. Before, one such page could keep every page after it out of search.
 
 ## 0.15.2 (2026-12-09)
 

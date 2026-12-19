@@ -31,6 +31,8 @@ export interface WebSignInDialogProps {
   readonly host?: SignInHost;
   /** Another host was picked (the address follows). */
   readonly onHostChange?: (host: SignInHost) => void;
+  /** The sign-in succeeded (by code or token); without it the dialog just closes (`onClose`). */
+  readonly onSignedIn?: () => void;
 }
 
 /**
@@ -48,7 +50,7 @@ export interface WebSignInDialogProps {
  * - Signed in (not designed): the account and Sign out; for GitHub by code also "Choose repositories" and whether it
  *   stays signed in.
  */
-export function WebSignInDialog({ onClose, host: initialHost = 'github', onHostChange }: WebSignInDialogProps) {
+export function WebSignInDialog({ onClose, host: initialHost = 'github', onHostChange, onSignedIn = onClose }: WebSignInDialogProps) {
   const services = useServices();
   const accounts = services.accounts;
   const github = useObservable(accounts.github);
@@ -90,7 +92,7 @@ export function WebSignInDialog({ onClose, host: initialHost = 'github', onHostC
     setNotice(null);
     setCopied(false);
     t.result.then(
-      () => onClose(),
+      () => onSignedIn(),
       (err: unknown) => {
         if (ended) return;
         setTask(null);
@@ -156,7 +158,7 @@ export function WebSignInDialog({ onClose, host: initialHost = 'github', onHostC
       if (host === 'github') await accounts.signInWithToken(value);
       else await accounts.signInToHost!(host, value);
       setToken('');
-      onClose();
+      onSignedIn();
     } catch (err) {
       setToken('');
       setNotice(noticeFromError(err, {}));
@@ -514,7 +516,8 @@ function SignedIn({
       {gh?.accessUrl ? (
         <>
           <p className="ge-repo-dialog__message">
-            GitEdit.md can reach only repositories you give it access to on GitHub. If a repository does not open or a push is refused, add it there.
+            GitEdit.md can reach only repositories you give it access to on GitHub. If a repository does not open or a push is refused, add it there. An
+            organization's repositories need an owner of the organization to give access; anyone else can send them a request from that page.
           </p>
           <Button size={36} hint="Press to choose on GitHub which repositories GitEdit.md may use" onPress={() => onChooseRepositories(gh.accessUrl!)}>
             Choose repositories

@@ -75,7 +75,7 @@ export interface WorkspaceWorkerOptions {
    */
   readonly createPorts?: (host: AppHostClient, repo: RegisteredRepository) => WorkspacePorts;
   /** Watch pipeline options (tests). */
-  readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number };
+  readonly watch?: boolean | { readonly debounceMs?: number; readonly maxWaitMs?: number; readonly stormThreshold?: number };
   readonly onError?: (err: unknown) => void;
 }
 
@@ -124,6 +124,11 @@ interface OpenWorkspace {
   fullTextRerun: boolean;
   /** Re-read pages without an oid on the next sync too (after a rescan, when the watcher may have missed edits). */
   fullTextForce: boolean;
+  /**
+   * Pages the full-text sync could not index, by the blob oid of the bytes the Markdown parser threw on (R3-14): such
+   * a page is not parsed again until its bytes change, and it does not end the pass for the pages after it.
+   */
+  readonly fullTextFailed: Map<RelPath, string>;
   /**
    * "Last change" per HEAD and page (a `git log --follow` each), keyed `head:path`: cleared when git changes
    * (commit, checkout, ref update), the files change structurally or the workspace rescans. Edits to a page's text do
@@ -231,13 +236,25 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     if (t === undefined) return;
     // An open page was parsed before: only the blocks around the change are parsed again (same result as a full parse).
     const previous = w.parsedOpen.get(path);
-    const parsed = previous ? reparse(previous, diffToEdit(previous.text, t), t).doc : parseMarkdown(t);
-    if (w.openStates.has(path)) w.parsedOpen.set(path, parsed);
-    else w.parsedOpen.delete(path);
     const before = w.links.headings(path);
-    w.links.update(path, buildSourceMap(parsed));
-    updateQuickHeadings(w, path, before);
-    indexFullText(w, path, t, parsed, null);
+    try {
+      const parsed = previous ? reparse(previous, diffToEdit(previous.text, t), t).doc : parseMarkdown(t);
+      if (w.openStates.has(path)) w.parsedOpen.set(path, parsed);
+      else w.parsedOpen.delete(path);
+      w.links.update(path, buildSourceMap(parsed));
+      updateQuickHeadings(w, path, before);
+      indexFullText(w, path, t, parsed, null);
+      // Readable now: the blob the parser threw on is no longer what is known of the page.
+      w.fullTextFailed.delete(path);
+    } catch (err) {
+      // A text the Markdown parser cannot read (R3-15): the page keeps nothing of its text before in the indexes,
+      // which would answer with links, headings and words it no longer has. The caller reports the error.
+      w.parsedOpen.delete(path);
+      w.links.update(path, buildSourceMap(parseMarkdown('')));
+      updateQuickHeadings(w, path, before);
+      removeFullText(w, path);
+      throw err;
+    }
   };
 
   /** Indexes the pending pages one at a time, answering other calls in between. One run at a time. */
@@ -412,23 +429,27 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     for (const f of listing.files) if (!f.deleted && searchable(w, f.path)) wanted.set(f.path, f.oid);
     // Deleting the current key while iterating a Map is safe.
     for (const p of w.fullText.paths()) if (!wanted.has(p)) removeFullText(w, p);
+    for (const p of w.fullTextFailed.keys()) if (!wanted.has(p)) w.fullTextFailed.delete(p);
     const stale: RelPath[] = [];
     for (const [p, oid] of wanted) {
       const indexed = w.fullText.has(p);
       const known = w.fullTextOids.get(p);
+      // The very blob the parser threw on: not read again. What the index has of the page is of other bytes (a
+      // repair that was saved and then discarded, which a rescan reports without naming the page): it goes.
+      if (oid !== null && w.fullTextFailed.get(p) === oid) {
+        removeFullText(w, p);
+        continue;
+      }
       // A dirty page indexed from a blob, or loaded from the snapshot, may have changed in the working tree: read it.
       if (oid === null ? !indexed || force || typeof known === 'string' : !indexed || known !== oid) stale.push(p);
     }
     for (let i = 0; i < stale.length; i += FULL_TEXT_BATCH) {
       const chunk = stale.slice(i, i + FULL_TEXT_BATCH);
       const bytes = await w.ports.fs.readMany(chunk);
-      // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps none,
-      // so the snapshot never pairs newer text with an older oid (F36).
-      const oids = await Promise.all(
+      const blobOids = await Promise.all(
         chunk.map(async (p) => {
           const b = bytes.get(p);
-          const oid = wanted.get(p) ?? null;
-          return b && oid !== null && (await gitBlobOid(b)) === oid ? oid : null;
+          return b ? await gitBlobOid(b) : null;
         }),
       );
       // A newer listing (or a rebuild) supersedes this pass.
@@ -436,8 +457,28 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       chunk.forEach((p, i) => {
         const b = bytes.get(p);
         const t = b ? tryDecode(b)?.text : undefined;
-        if (t === undefined) removeFullText(w, p);
-        else indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), oids[i]!);
+        const blobOid = blobOids[i] ?? null;
+        if (t === undefined || blobOid === null) {
+          w.fullTextFailed.delete(p);
+          return removeFullText(w, p);
+        }
+        // A page without an oid in the listing (changed, not committed) is read on every pass: the bytes the parser
+        // threw on are not parsed again, and the index has nothing of them.
+        if (w.fullTextFailed.get(p) === blobOid) return removeFullText(w, p);
+        // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps
+        // none, so the snapshot never pairs newer text with an older oid (F36).
+        const oid = wanted.get(p) ?? null;
+        try {
+          indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), oid !== null && blobOid === oid ? oid : null);
+          w.fullTextFailed.delete(p);
+        } catch (err) {
+          // One page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes, R3-15)
+          // ended the pass before: no page after it was indexed, in this pass and in every later one, and search
+          // did not find them (R3-14). It is left out, with what the index had of it, and the pass goes on.
+          removeFullText(w, p);
+          w.fullTextFailed.set(p, blobOid);
+          onError(err);
+        }
       });
       // Let queries and other calls through between batches.
       await sleep(0);
@@ -731,6 +772,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         fullTextSync: null,
         fullTextRerun: false,
         fullTextForce: false,
+        fullTextFailed: new Map(),
         lastCommits: new Map(),
         pendingIndex: new Map(),
         indexTimer: null,

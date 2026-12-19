@@ -211,6 +211,91 @@ describe('opening a folder of the computer', () => {
     expect((await again.remote.gitStatus(reopened.repoId)).map((e) => e.path)).toEqual(['docs/page-2.md']);
   });
 
+  it('keeps a token in the remote address of the folder away from the page (round 3 review, R3-6)', async () => {
+    // Regression: `https://user:token@host/…` in the folder's git settings (a common way to give desktop git a token)
+    // reached the page whole, through the folder's inspection and the list of remotes. Tokens stay in the repo worker.
+    const secret = 'glpat-NOT-FOR-THE-PAGE';
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', `https://maria:${secret}@gitlab.com/acme/handbook.git`]);
+    git(dir, ['remote', 'set-url', '--push', 'origin', `https://maria:${secret}@gitlab.com/acme/handbook-push.git`]);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const inspection = await remote.inspectFolder(ROOT);
+    expect(inspection.originUrl).toBe('https://gitlab.com/acme/handbook.git');
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitRemotes(repoId)).toEqual([
+      { name: 'origin', fetchUrl: 'https://gitlab.com/acme/handbook.git', pushUrl: 'https://gitlab.com/acme/handbook-push.git' },
+    ]);
+    expect(await remote.gitRemoteUrl(repoId, 'origin')).toBe('https://gitlab.com/acme/handbook.git');
+    expect(await remote.gitRemoteUrl(repoId, 'nothing')).toBeNull();
+    expect(JSON.stringify([inspection, await remote.gitSnapshot(repoId)])).not.toContain(secret);
+  });
+
+  it('a branch pushed to an address with a token has no upstream, and nothing the page reads holds the token (review of the round 3 fixes)', async () => {
+    // Regression: `git push -u https://user:token@host/… main` writes the address itself as the branch's remote, and
+    // the branch's upstream carried it to the page. git names no upstream for such a branch either.
+    const secret = 'glpat-NOT-FOR-THE-PAGE';
+    const address = `https://maria:${secret}@gitlab.com/acme/handbook.git`;
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', address]);
+    git(dir, ['config', 'branch.main.remote', address]);
+    git(dir, ['config', 'branch.main.merge', 'refs/heads/main']);
+    git(dir, ['branch', 'named']);
+    git(dir, ['config', 'branch.named.remote', 'origin']);
+    git(dir, ['config', 'branch.named.merge', 'refs/heads/named']);
+    const { remote, repoChanges } = await tab({ [ID]: await handleOf(dir) });
+    const inspection = await remote.inspectFolder(ROOT);
+    const { repoId } = await remote.openRepository(ROOT);
+    const snapshot = await remote.gitSnapshot(repoId);
+    expect(snapshot.upstream).toBeNull();
+    const branches = await remote.gitBranches(repoId, { includeRemote: true });
+    expect(branches.find((b) => b.name === 'main')?.upstream).toBeUndefined();
+    // A remote by its name is an upstream as before (its branch is not fetched yet: gone).
+    expect(branches.find((b) => b.name === 'named')?.upstream).toMatchObject({ name: 'origin/named', remote: 'origin', gone: true });
+    // Everything the page can read of this folder's git.
+    const read = [
+      inspection,
+      snapshot,
+      branches,
+      await remote.gitRemotes(repoId),
+      await remote.gitRemoteUrl(repoId),
+      await remote.gitIdentity(repoId),
+      await remote.gitStatus(repoId),
+      await remote.gitOperation(repoId),
+      await remote.gitTags(repoId),
+      await remote.gitStashes(repoId),
+      await remote.gitConflicts(repoId),
+      await remote.gitRefresh(repoId),
+      repoChanges,
+    ];
+    expect(JSON.stringify(read)).not.toContain(secret);
+    expect(JSON.stringify(read)).toContain('https://gitlab.com/acme/handbook.git');
+  });
+
+  it('lists the branches of a folder with remote.pushDefault set (P7 of the review of the follow-up commits)', async () => {
+    // Regression: git keeps `remote.pushDefault` (the setting for working with a fork) in a `[remote]` section without
+    // a name. It was listed as a remote without a name, the branch list asked for `refs/remotes/undefined/main` and
+    // failed as a whole, and the list of remotes had an empty entry.
+    const dir = gitRepo({ 'docs/index.md': '# Handbook\n' });
+    git(dir, ['remote', 'add', 'origin', 'https://gitlab.com/acme/handbook.git']);
+    git(dir, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+    git(dir, ['config', 'branch.main.remote', 'origin']);
+    git(dir, ['config', 'branch.main.merge', 'refs/heads/main']);
+    git(dir, ['config', 'remote.pushDefault', 'origin']);
+    expect(readFileSync(join(dir, '.git', 'config'), 'utf8')).toMatch(/^\[remote\]\n\tpushDefault = origin$/m);
+    const { remote } = await tab({ [ID]: await handleOf(dir) });
+    const { repoId } = await remote.openRepository(ROOT);
+    const branches = await remote.gitBranches(repoId, { includeRemote: true });
+    // As git lists them.
+    expect(branches.map((b) => b.name)).toEqual(git(dir, ['branch', '-a', '--format=%(refname:short)']).split('\n'));
+    expect(branches.map((b) => b.name)).toEqual(['main', 'origin/main']);
+    expect(branches[0]?.upstream).toMatchObject({ name: 'origin/main', remote: 'origin', ahead: 0, behind: 0 });
+    expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ name: 'origin/main', remote: 'origin' });
+    expect(git(dir, ['remote'])).toBe('origin');
+    expect(await remote.gitRemotes(repoId)).toEqual([
+      { name: 'origin', fetchUrl: 'https://gitlab.com/acme/handbook.git', pushUrl: 'https://gitlab.com/acme/handbook.git' },
+    ]);
+  });
+
   it('what the browser cannot read does not open, and says why', async () => {
     const sha256 = await handleOf(gitRepo({}, { init: ['--object-format=sha256'] }));
     const split = gitRepo({ 'docs/a.md': '# A\n' });
@@ -384,6 +469,74 @@ describe('editing and committing in a folder of the computer (D-61)', () => {
       code: 'READ_ONLY',
       details: { reason: 'local-git-read-only', problem: 'index-version' },
     });
+  });
+
+  it('a file marked skip-worktree keeps git read-only: a switch does not replace its changes (review of the round 3 fixes)', async () => {
+    // Regression: `git update-index --skip-worktree` (a settings file changed on this computer only) hides the file's
+    // changes from status, and git refuses a switch that would overwrite them. Here the switch went through and the
+    // file held the other branch's text.
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared settings\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'other']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'settings of the other branch\n');
+    git(dir, ['commit', '-q', '-am', 'other']);
+    git(dir, ['checkout', '-q', 'main']);
+    git(dir, ['update-index', '--skip-worktree', 'docs/settings.md']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'my own settings, not committed\n');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+    const readOnly = { code: 'READ_ONLY', details: { reason: 'local-git-read-only', problem: 'skip-worktree' } };
+    await expect(remote.gitCheckout(repoId, 't1', 'other', { localChanges: 'fail' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't2', 'other', { localChanges: 'carry' } as never)).rejects.toMatchObject(readOnly);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/settings.md')))).toBe('my own settings, not committed\n');
+    const after = await onDisk(handle);
+    expect(git(after, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+    expect(git(after, ['ls-files', '-t', 'docs/settings.md'])).toBe('S docs/settings.md');
+    // Editing files is not affected.
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+  });
+
+  it('a file marked assume-unchanged keeps git read-only, and the mark stays (P4 of the review of the follow-up commits)', async () => {
+    // Regression: `git update-index --assume-unchanged` (the other mark for a file changed on this computer only) tells
+    // git not to look at the file. The browser staged and committed its changes with the others, and its next write of
+    // the index (an unstage, a switch) took the mark off every file, so that desktop git showed and committed them too.
+    const dir = gitRepo({ 'docs/a.md': '# A\n', 'docs/settings.md': 'shared settings\n' });
+    git(dir, ['config', 'user.name', 'Desktop User']);
+    git(dir, ['config', 'user.email', 'desktop@example.com']);
+    git(dir, ['checkout', '-q', '-b', 'other']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'settings of the other branch\n');
+    git(dir, ['commit', '-q', '-am', 'other']);
+    git(dir, ['checkout', '-q', 'main']);
+    git(dir, ['update-index', '--assume-unchanged', 'docs/settings.md']);
+    writeFileSync(join(dir, 'docs', 'settings.md'), 'my own settings, not committed\n');
+    expect(git(dir, ['status', '--porcelain'])).toBe('');
+    expect(git(dir, ['ls-files', '-v', 'docs/settings.md'])).toBe('h docs/settings.md');
+    const handle = await handleOf(dir);
+    const { remote } = await tab({ [ID]: handle });
+    const { repoId } = await remote.openRepository(ROOT);
+    await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
+    const readOnly = { code: 'READ_ONLY', details: { reason: 'local-git-read-only', problem: 'assume-unchanged' } };
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitStage(repoId, [rel('docs/a.md')])).rejects.toThrow(/\(assume-unchanged\)/);
+    await expect(remote.gitUnstage(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitDiscard(repoId, [rel('docs/a.md')])).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCommit(repoId, 'c1', { message: 'All of it' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't1', 'other', { localChanges: 'fail' } as never)).rejects.toMatchObject(readOnly);
+    await expect(remote.gitCheckout(repoId, 't2', 'other', { localChanges: 'carry' } as never)).rejects.toMatchObject(readOnly);
+    expect(new TextDecoder().decode(await createOpfsFileSystem(handle).readFile(rel('docs/settings.md')))).toBe('my own settings, not committed\n');
+    // For desktop git nothing changed: the branch, the mark, and what it shows (the page edited here, not the marked file).
+    const after = await onDisk(handle);
+    expect(git(after, ['rev-parse', '--abbrev-ref', 'HEAD'])).toBe('main');
+    expect(git(after, ['ls-files', '-v', 'docs/settings.md'])).toBe('h docs/settings.md');
+    expect(git(after, ['status', '--porcelain'])).toBe('M docs/a.md');
+    // With the mark taken off, git works here again.
+    git(dir, ['update-index', '--no-assume-unchanged', 'docs/settings.md']);
+    const again = await tab({ [ID]: await handleOf(dir) });
+    const reopened = await again.remote.openRepository(ROOT);
+    await again.remote.gitStage(reopened.repoId, [rel('docs/settings.md')]);
   });
 
   it('Git LFS files: the large file checked out is no change; an edited one is not staged', async () => {

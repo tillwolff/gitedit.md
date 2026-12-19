@@ -27,6 +27,7 @@ import {
 } from '@gitedit/platform-web';
 import { createPingHandler, createRpc, transfer, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { RepoChange, RepoChangeKind, RepoLocation, RepoSnapshot, StatusEntry } from '@gitedit/git';
+import { withoutUrlCredentials } from '@gitedit/git/hosts';
 import {
   createAttributeReader,
   createIsoGitFs,
@@ -54,6 +55,7 @@ import {
 import type { AppHostEvents, HostFolderInspection } from '@gitedit/app/workers/core';
 import type { AppGitHostApi } from '@gitedit/app/services/real';
 import { decode } from '@gitedit/text';
+import { MAX_CONFIG_FILE_BYTES } from '@gitedit/workspace';
 import { Zip, ZipDeflate, ZipPassThrough } from 'fflate';
 import { Cursors } from './cursors';
 import {
@@ -670,7 +672,11 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   /** Whether the repository has GitEdit's own settings with a docs root (`.gitedit/config.yml` with `spaces:`). */
   async function readHasRepoConfig(fs: FileSystem): Promise<boolean> {
     try {
-      return /^spaces\s*:/m.test(decode(await fs.readFile('.gitedit/config.yml' as RelPath)).text);
+      // A config of more than a megabyte is not used (`MAX_CONFIG_FILE_BYTES`), so no more of it is read here either:
+      // one byte over the limit tells a larger file from one of exactly that size.
+      const path = '.gitedit/config.yml' as RelPath;
+      const bytes = (await fs.readMany([path], { maxBytes: MAX_CONFIG_FILE_BYTES + 1 })).get(path);
+      return bytes !== undefined && bytes.length <= MAX_CONFIG_FILE_BYTES && /^spaces\s*:/m.test(decode(bytes).text);
     } catch {
       return false;
     }
@@ -704,6 +710,12 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     return { name: rec.name, handle: rec.handle, fs: createOpfsFileSystem(rec.handle, { caps: LOCAL_FOLDER_CAPS }), writable };
   }
 
+  /**
+   * A remote's address as the page may see it: without a password, and for http(s) without the user name (other
+   * schemes keep it: `ssh://git@host/...`; `withoutUrlCredentials` says what is covered; round 3 review, R3-6).
+   */
+  const forPage = (url: string | null): string | null => (url === null ? null : withoutUrlCredentials(url));
+
   async function inspectLocalFolder(id: string): Promise<HostFolderInspection> {
     const root = localRootPath(id);
     const base: HostFolderInspection = {
@@ -724,6 +736,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       );
     const originUrl = await createWebRepoReader({ fs: createIsoGitFs(folder.fs), location: locationOf(root) })
       .remoteUrl('origin')
+      .then(forPage)
       .catch(() => null);
     return {
       ...base,
@@ -756,6 +769,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     const hasRepoConfig = await readHasRepoConfig(createOpfsFileSystem(dir));
     const originUrl = await createWebRepoReader({ fs: createIsoGitFs(createOpfsFileSystem(dir)), location: locationOf(root) })
       .remoteUrl('origin')
+      .then(forPage)
       .catch(() => null);
     return {
       ...base,
@@ -1482,7 +1496,8 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
               },
             },
           }),
-          // Every file is checked out (no sparse cones: a sparse checkout keeps git read-only).
+          // Every file is checked out (no sparse cones: a sparse checkout or a file marked skip-worktree or
+          // assume-unchanged keeps git read-only).
           include: () => true,
           status: () => localStatus(entry, undefined),
           identity: fallbackIdentity,
@@ -1883,8 +1898,14 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       gitCountCommits: async (repoId, from, to) => readerOf(getRepo(repoId, conn)).countCommits(from, to),
       gitBranches: async (repoId, opts) => readerOf(getRepo(repoId, conn)).branches(opts),
       gitTags: async (repoId) => readerOf(getRepo(repoId, conn)).tags(),
-      gitRemotes: async (repoId) => readerOf(getRepo(repoId, conn)).remotes(),
-      gitRemoteUrl: async (repoId, remote) => readerOf(getRepo(repoId, conn)).remoteUrl(remote),
+      // A remote's address leaves the worker without credentials (a local folder's git settings may hold a token).
+      gitRemotes: async (repoId) =>
+        (await readerOf(getRepo(repoId, conn)).remotes()).map((r) => ({
+          ...r,
+          fetchUrl: withoutUrlCredentials(r.fetchUrl),
+          pushUrl: withoutUrlCredentials(r.pushUrl),
+        })),
+      gitRemoteUrl: async (repoId, remote) => forPage(await readerOf(getRepo(repoId, conn)).remoteUrl(remote)),
       gitConfig: async (repoId, key) => readerOf(getRepo(repoId, conn)).config(key),
       gitIdentity: async (repoId) => {
         const entry = getRepo(repoId, conn);

@@ -238,15 +238,298 @@ origin or reach a site off the relay's allow-list. Fixed in the relay:
   second ClientHello after a HelloRetryRequest then passed unchecked. Warning alerts are skipped now, and after a
   fatal alert nothing more of the client's goes to the server.
 
+Fixed in the git engine and the sign-in (round 3):
+
+- **A tree entry with an empty name (low; needs a git host that serves such a tree, which github.com and gitlab.com
+  refuse).** git refuses a tree with an empty entry name and no git program writes one; isomorphic-git reads it.
+  Joined into a path it stands for another file: `docs//x.md` was left out of the checkout by the clone (index only),
+  then written or deleted as `docs/x.md` by a switch or a pull, past the check for uncommitted changes, so the user's
+  own uncommitted page was lost. Every walk over a tree's entries that reads a version or leads to a write (clone,
+  switch, pull, merge, set-aside changes, the history and diffs) now refuses such a tree (`GIT_FAILED`,
+  `empty-tree-name`), as git does; the status only reads and walks with isomorphic-git's own walker. Behind that: the
+  clone and the writer ask one checkout rule (`inWebCheckout` refuses every path that is not canonical), removing a
+  file skips such a path, and the file system client refuses to write, create or delete a path with an empty or `.`
+  part.
+- **A file where the index says none is checked out (found by the review of these fixes).** What made the empty name
+  harmful was a pair of conditions: the check for uncommitted changes skipped an entry marked skip-worktree, the write
+  asked only the checkout rule. Two more ways to make them disagree: in a folder of the computer, a file the user
+  marked with `git update-index --skip-worktree` and changed (git refuses to overwrite it; the web app switched and
+  replaced it); in a web clone, a file the user makes where the clone left one out. The second is reachable today: a
+  page or picture that alone is over the pack limit is left out with a marked entry, and the user can put a smaller
+  one there under the same name. What holds now, each with a test that fails when the condition is put back
+  (`web-writer.test.ts`): a switch, a merge or pull, cancelling a merge and putting set-aside changes back write and
+  remove by the checkout rule alone; inside the rule their checks look at the file whatever the mark says (no file,
+  or the file the index has: nothing is lost), outside it they neither look nor write nor remove (a merge and
+  cancelling one deleted a file there unchecked before the second review); setting changes aside goes by the mark and
+  leaves the place of a marked entry alone; a folder where a file is to be deleted is "in the way". A folder of the
+  computer with a file marked skip-worktree or assume-unchanged keeps git read-only, like a sparse checkout (the
+  browser's git showed and staged a file marked assume-unchanged, and took the mark off every file when it wrote the
+  index). Left open: in a web clone such a file is refused by a switch, merge or pull but not shown as a change, so
+  the message's "commit them or undo them first" has nothing to act on and deleting or renaming the file is the way
+  out (`apps/web/README.md`, TODO); the same will hold for more files the day the checkout rule grows.
+- **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
+  decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
+  after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
+  nobody ended the sign-in. Now the page that finds the session new says when, and its tab removes every such sign-in
+  saved before that moment even when it is not the first tab; the record carries the time it was saved. The first tab
+  of a new session removes it without asking the clock, and a sign-in whose time has not come yet (the clock was set
+  back) is removed too. The worker reads the sign-ins when it starts, not when the page first asks, so what the first
+  tab ends is what was stored when it started: asked late, it took a sign-in another tab had made in the new session
+  meanwhile (second review). Left as it is: the page marks the session when it loads, so a first page that is closed,
+  reloaded or left before its worker has started and read the sign-ins leaves the sign-in until its 8 hours are over
+  (a moment when the app comes from the service worker's cache, as long as the load on a slow first load after an
+  update); a tab the browser brings back with its `sessionStorage` but without the session cookie continues the
+  session; a browser set to restore its last session with its session cookies ends the sign-in only with its 8 hours;
+  and clearing the cookie while the app is open ends the sign-in in every tab when the next tab opens.
+  This is no barrier against somebody who uses the browser's developer tools on the same profile (the sign-in is
+  stored until a tab removes it, and the cookie can be set by hand): it keeps the next person who simply opens the app
+  from being signed in.
+- **A token in a local folder's git settings (low).** `https://user:token@host/…` as a remote's address reached the
+  page through the folder's inspection and the list of remotes, and as a branch's remote (`git push -u <address>`)
+  through the branch's upstream. Remote addresses now leave the repo worker without a password, and for http(s)
+  without the user name (other schemes keep it: `ssh://git@host/…`), through one function with the desktop's host
+  (`withoutUrlCredentials` in `@gitedit/git/hosts`). It reads the user info as git does and as a browser does,
+  whichever finds more: a backslash in the user name or password (`https://CORP\maria:password@host/…`, which the
+  first version of the shared function left whole: the second review's blocker), any number of slashes after
+  `http:` or `https:` including none, and helper prefixes (`hg::https://…`); its tests compare with
+  `git credential fill`. A branch whose remote is an address that is not one of the remotes has no upstream, as in
+  git, in the web engine and for a branch without a commit in the desktop engine. The desktop's display name of a
+  folder is made from the stripped address (it was made from the raw one, so a token before a one-part path became
+  the window's title), and a pull's merge message names the stripped address. Not covered: a password written with a
+  bare `?` or `#` (git reads no credentials there either, and the address never worked), a token in the query
+  (`?private_token=…`), and a remote whose name is itself an address (written by hand; `git remote add` refuses it).
+  An address longer than 4,096 characters is not handed on at all: reading one took time that grows with the square
+  of its length, minutes for a megabyte in a folder's git settings.
+  This keeps the token out of what the page is handed and shows; the page itself holds the folder's handle, so script
+  running in the page could still read the folder's files.
+- **Two readings of one address (hardening).** `https://github.com\@gitlab.com/…` is github.com to `new URL` and
+  gitlab.com to isomorphic-git, which would then send the GitHub token there. No stored address could be one (clone
+  addresses are normalised), and the web engine's own requests use `new URL`. A token now goes only to an address
+  that names its host as written, without `\`, spaces or control characters.
+
+Fixed in what a repository's own files can cost, and in the build (round 3):
+
+- **A pattern that freezes a worker (low; the repository's own files, so whoever can push to it; no data leaves).** A
+  repository holds patterns in four files, and each was compiled into a regular expression that can take minutes or
+  longer for one file name: `ignore` and `overrides[].files` in `.gitedit/checks.json` (the checks worker),
+  `include` and `exclude` in `.gitedit/config.yml` (the workspace worker, in the desktop app as well: the page tree
+  does not appear), `.gitattributes` in a folder of the computer and `.gitignore` in every web repository (the repo
+  worker, which every tab of the repository shares: twelve `*?` and a new file with a 40-character name took 24 s,
+  three characters more over a minute). No pattern of a repository's file is made into a regular expression any
+  more; each is read into steps that are walked over the path, in time bounded by pattern length times path length:
+  - `.gitattributes` and `.gitignore` are read by a matcher that follows git's `wildmatch.c` and `dir.c`
+    (`packages/git/src/web/wildmatch.ts`, `path-pattern.ts`, `ignore.ts`), compared with `git check-attr` and
+    `git check-ignore` over generated patterns and paths, with and without `core.ignorecase`, saved with CRLF and a
+    byte order mark. This also closed differences from git that mattered: the regular expression read `(`, `)`, `+`
+    and `{}` as operators, so `secret(s)/* filter=git-crypt` did not match the files git encrypts and the web app saw
+    no filter and stayed writable there; a pattern in double quotes was skipped, and a line with an attribute name
+    git does not take was used where git drops it whole (the lines are read as `attr.c` reads them now).
+    isomorphic-git's own ignore reader is no longer run (`force` on its `add`; the engine asks its own reader, and
+    refuses a path in a git folder itself).
+  - Where git versions give different answers, the attributes reader says "not known" and the file is neither staged
+    nor written: a pattern with `**` right after a plain start (`/secrets** filter=git-crypt`: git before late 2025,
+    2.43 among them, reads "any folders" and encrypts `secrets/api.key`; git since reads a `*`), and a line that
+    names a `builtin_` attribute. The first version of this fix took the newer reading alone, which hid the filter
+    from the web app for every older git (second review). `.gitignore` keeps the newer reading: it lists a file
+    more, never one fewer.
+  - Bounds git does not have: an ignore or attributes file is read up to a megabyte, a line of `.gitignore` up to
+    4,096 bytes, a run of `**/` counts once, a set is a table of bits, and a line without a wildcard is compared as
+    bytes. A megabyte of `**/` in one line cost a second for every new file, 50,000 lines 43 ms each. The ignore
+    reader fails open (what it does not use ignores nothing); below an attributes file over the limit every path is
+    "not known".
+  - The globs of `checks.json` and `config.yml` are matched by a matcher of our own too (`compileGlobs` in
+    `@gitedit/platform`). The first version of this fix kept picomatch behind a list of slow shapes; two shapes the
+    list let through still froze it (a glob ending in four backslashes never finished compiling; `++?` repeated
+    took seconds to minutes for a file named with plus signs), and the list refused globs people write (`v*.*.*/**`):
+    no list can be complete for a parser we do not control (second review's blocker). For `*`, `?`, `**`, `[]`, `{}`,
+    `!` and `\` the matcher answers as picomatch did (a generated comparison over 6,000 globs holds that, and a table
+    holds each deliberate difference); other punctuation stands for itself, and the file's problems say so for round
+    brackets written as a group. A glob of more than 1,024 characters, and the patterns after the first 16,384
+    characters of patterns in one file, only match a path written exactly like them, with a warning. picomatch only
+    sees globs the app wrote itself.
+- **The settings files had no size limit, and their lists none (low).** `.gitedit/checks.json` and
+  `.gitedit/dictionary.txt` were read and parsed in full before every check, the checks while typing included, and
+  `.gitedit/config.yml` whenever a repository opens. Each is now used up to a megabyte (a larger one is not used; for
+  the checks files the app says so after a run and in Settings > Checks, measured as the file is stored, and its own
+  writers refuse a change that would take a file over the limit), and the checks files are parsed again only when
+  their bytes changed. Under the megabyte the lists have limits: in `checks.json` 10,000 `ignore` entries, 1,000
+  `overrides` with 100 `files`, 2,000 `terminology` entries with 100 spellings of 100 characters, and at most 100
+  problems and 100 notes said about the file; in `config.yml` 1,000 entries per list. The globs of a file are
+  compiled once per parsed file (31,814 overrides cost 3.7 s per page before), terminology is found in one walk
+  over the text without a regular expression per spelling (36,201 entries stopped the checks worker for 43 s), and
+  `config.yml` is read as YAML in time that grows with the file (the library's check for a key written twice and
+  the lookup of each diagnostic's line took the square of the number of keys: 7 minutes for 80,000 keys under the
+  megabyte; more than 100 aliases is an error). Left open: no screen shows the diagnostics of `config.yml`, so a
+  config that is not used or a list that was cut changes the page tree without a message
+  (`packages/workspace/README.md`, TODO).
+- **The start of a page could hold up the page tree, and one page could stop search (low, R3-14; needs write access
+  to the repository; found while fixing the settings files above).** The page tree reads the first 64 KB of every
+  page when a repository opens, in the released desktop app as well, and four things there took the square of what
+  one page can hold. (1) Regular expressions over one line: a front matter value or a heading with 64,000 spaces
+  between two letters took 0.8 to 3.4 s (`/[ \t]+$/`, a lazy `(.*?)` before `[ \t]*$`). They are loops now that give
+  what the expressions gave for every line. (2) A heading went to the Markdown parser whole to lose its markup:
+  32,000 characters of `*_` in a heading took 8 s. The tree hands the parser at most 256 characters of a heading
+  (and shows `…` when text was left out) and asks it about at most 32 headings of a page; in a longer heading the
+  address of a link or image becomes `#` and HTML tags `<b>` first, so a README whose first heading holds badges
+  keeps its title (that pass decides what is a link or a tag by the parser's own rules, and a test holds the two
+  against each other for generated headings). (3) Front matter that is more
+  than flat `key: value` lines went to the YAML library with its check for a key written twice, which holds every
+  key against all keys before it: the 12,000 short keys that fit into 64 KB took a second per page, 30,000 keys 7 s
+  in the full parse and the editor, and a `yaml` example of that size 9 s on every check of its page. Every YAML text
+  of a repository is read by one reader now (`packages/markdown/src/yaml.ts`, the one written for `config.yml` above)
+  that makes the check with an index per mapping and refuses a text of more than 100 aliases. The separate review of
+  these fixes found three more squares in the library, which the reader now avoids: its guard against aliases that
+  multiply walks the document for every alias inside an anchored value (100 aliases, inside the limit: 5 to 7 s for
+  one page), so the reader makes that count itself in one walk, and refuses an alias inside the value it stands for;
+  `!!omap` holds every key against all before it and `%YAML 1.1` turns merge keys on, so every text is read as plain
+  YAML 1.2; and an error object for each of 32,000 doubled keys cost more than the check, so 100 are made. A second
+  review found two more, both far inside the 8 KB below. A key that is itself a mapping or a sequence is printed as
+  YAML text to become a property name, again for every such key inside it and with a list of every anchor before
+  it: keys inside keys 300 deep (`? ? ? … a`, 600 characters) took 2 s for one page, 500 deep 17 s, a kilobyte more
+  than a minute, and half a megabyte of `&a [b]: 1` lines in `config.yml` 11 s. And the library calls itself for
+  every mapping or sequence inside another: thousands of levels (`[[[[…`, 2 KB) used up the stack, an exception in
+  the best case and the end of the process without one in Node when a regular expression first ran that deep (shown
+  with the page tree's reader in Node 22 for two such pages read one after the other; in the app the same engine
+  would end the renderer process or the browser tab, which was not tried). The
+  reader refuses a text with more than 64 levels of mappings and sequences inside one another (it counts them on
+  the tokens, which it makes without the library's recursion, and builds no document of a deeper text) and, when
+  values are made, a key of more than 4 such levels or behind more than 100 anchors. What is
+  left is the library's own time, 0.5 to 11 ms per KB for the texts measured (the slowest is a key of tagged values
+  inside three more keys, which the review of the R3-17 fix found; up to 17 ms per KB for a text with a mistake
+  every two characters, until R3-16 below, and far more for a text with `%TAG` lines written for it, until R3-17
+  below). The page tree therefore hands the reader at most 8 KB of front matter (about 50 ms for the worst such
+  page found without a `%` line and 0.1 s with such lines inside their limits; about 140 ms for `k: [-,-,-,…`
+  before R3-16, which the third separate review measured; lines of `key: value` are read by the tree's own scanner
+  at any length), and `config.yml` stays bounded by its megabyte (up to 11 s, once per read of the file; R3-16 and
+  R3-17 below). (4) Two ways one page stopped more than itself: a literal web address of
+  some 16,000 characters made `parse()` throw (a regular expression built from the address, which the engine refuses
+  to compile), and a page the parser throws on ended the search index's pass and the link index's pass, so search
+  never found a page after it and the worker waited 30 s for the link index. The address is found by a search of
+  our own now, and the indexes hold a throwing page apart, report it and do not parse the same bytes again. That
+  search reads the source as the parser does, character references included: the review found that an address
+  written `me&#64;example.org` had no place in the source, and that typing next to such addresses in the editor
+  rewrote them with `@` (two in one paragraph were enough, on the released app as well; more than about 87 took the
+  links behind them along after the first fix). The second review found that an address which stands twice in a
+  text, the first time where the parser makes no link of it (`docs/me@example.org, me@example.org`), was placed at
+  the first, and typing in that paragraph printed the line anew: the text that the parser split is read once as a
+  whole now, and each link gets the place where it stands in it. What the parser itself takes for a whole page is
+  the open point below (R3-15).
+- **A settings file of mistakes could use up the worker's memory (low, R3-16; needs write access to the
+  repository; found by the last separate review of the R3-14 fix, older than it).** The `yaml` library makes an
+  object for every mistake it finds, with the call stack of the place that found it, and a text can be made of
+  mistakes alone: a megabyte of `k: [-,-,-,…` as `.gitedit/config.yml` was 1.5 million errors, 13 s and more than
+  2 GB of memory in the workspace worker each time the repository opened (out of memory with a heap of 2 GB), and
+  before R3-14 every one of them went to the window as a diagnostic. The reader makes 100 error objects and 100
+  warnings for one text now. At one error more it ends the reading: the text is one empty document with the errors
+  so far and one that says so (`… has more than 100 YAML errors and is not read to its end`), and a page or a
+  config with such a text is refused for its first error as before. A megabyte takes 0.5 to 11 s and up to 1.1 GB
+  now for the texts measured, with mistakes or without: what the library takes for a megabyte without a mistake
+  (the slowest and largest text found is valid YAML: a key of tagged values inside three more keys, 8 to 11 s,
+  which the library prints once for each of them; `k: [:,:,:,…]` takes 4.5 s and 0.9 GB). The same file could have a
+  note said for each of a hundred thousand keys that no setting has, and a warning for each of 200,000 tags; all
+  went to the window. The first 100 of each are said, and one more tells of the rest. What is said had no bound on
+  its length either (found by the separate review of this fix): a message quoted a value whole, and a file may name
+  one value in a hundred places with aliases, so a megabyte text as the root of 99 spaces gave 101 diagnostics of
+  583 MB, and 2.5 GB at the worker's peak when they were sent to the window. A message quotes the first 80
+  characters of a value now and names a list or a mapping by what it is; a line of the YAML reader and a pointer
+  have at most 200 characters. Not changed: the megabyte
+  itself (`MAX_CONFIG_FILE_BYTES`; a real config has a few hundred bytes, and a smaller limit would cut what is
+  left in proportion), the config's own size (it keeps the value of a key that no setting has, so a value that the
+  file names in a hundred places goes to the window a hundred times: 97 MB for a megabyte, bounded by the limit of
+  100 aliases), and the number of documents a YAML example in a page may have, which belongs to what one
+  page may cost (R3-15).
+- **`%TAG` lines made a small YAML text take minutes (low, R3-17; needs write access to the repository; found by
+  the separate review of the R3-16 fix, older than it).** A `%TAG` line gives a handle a prefix, and the `yaml`
+  library made the text pay for such a line many times over, in four ways. (1) *A long prefix* (found by the
+  review). The library makes the name of every tag written with the handle from the prefix: the whole prefix and
+  what follows the handle, as a text of its own for every value. Eight characters of a file became a name as long
+  as that line, with no mistake in the file. That cost memory: a megabyte `.gitedit/config.yml` with a prefix of
+  16,000 characters and 129,000 tags took 11 s and 2.1 GB of heap and ended Node with a heap of 2 GB, which is what
+  R3-16 was reported with, reached another way. And it cost time: the library looks each name up as a property,
+  and the engine (V8 in Node 22) tells names of more than 16,383 characters apart by their length alone, so names
+  of one length are compared with each other. With a third of the text as the prefix, 48 KB took 21 to 29 s, 64 KB
+  one to two minutes and 96 KB seven minutes (a megabyte was not run). (2) *Many handles before a key that is a
+  list or a mapping* (found while fixing the first, by reading every place where the library uses the handles).
+  The library prints such a key to make a name of it, and for every tagged value in the key it looks through all
+  handles and their prefixes: 3,000 `%TAG` lines before a key of 3,000 tagged values (51 KB) took 2 s, 6,000 and
+  6,000 (104 KB) 9 s, and with prefixes of 1,000 characters 100 lines were enough for 40 s in a megabyte. (3)
+  *Many handles before many documents* (found the same way). Every document gets its own copy of the handles in
+  force, and after a `%YAML 1.1` line they stay in force for every document that follows: 3,000 `%TAG` lines
+  before 3,000 documents (49 KB) took 3.5 s and 0.6 GB, 6,000 and 6,000 (98 KB) 15 s and 2.3 GB. (4) *A handle
+  written out for every tag of a key* (found by the separate review of the fix for the first three, which had
+  bounded the characters of the lines and not how often they are used). Where the library prints a key that is a
+  list or a mapping, it writes the handle out for every tag in the key, and it asks for no form of a handle: behind
+  one `%TAG` line with a handle of 1,010 characters, a megabyte `.gitedit/config.yml` of `[!,!,…]` as a key became
+  a name of 533 million characters (6 to 14 s and 2.6 to 5.5 GB at the peak, the end of Node with a heap of 2 GB,
+  and a key of 508 MB for the window, which gets the config); keys of 17 tags, each printed with 17,294
+  characters, were told apart by their length alone and so held against each other (a config of 256 KB: one
+  minute, of 512 KB: five, of a megabyte: 20 minutes); and behind the 128 lines of 8 characters that fit into
+  1,024, a megabyte of tags in a key inside three more keys took 55 s. What each reached: the config is read when
+  a repository opens (ways 1, 2 and 4); a page's front matter in the full parse (ways 1, 2 and 4; 64 KB of front
+  matter took 4 s the second way) and in the front matter form (all four; 5 s and 1.2 GB for 64 KB the third way,
+  25 s and 6.5 GB for a megabyte the fourth); a YAML example in the checks (ways 1 and 3; its values are never
+  made). The page tree hands over 8 KB at most: under a tenth of a second for the first three ways, 0.3 s for the
+  fourth. Two limits in the one reader now. The directives (lines that start with `%`) of one document may have
+  1,024 characters together (`MAX_YAML_DIRECTIVES`; a real document has one or two, of a few dozen characters).
+  And counted once for every document they are in force for and once for every tag in it, the directives of a
+  text may have a million (`MAX_YAML_DIRECTIVES_IN_FORCE`; the tags are counted on the tokens, before a document
+  is made of them). That count is what the library pays: a copy of the handles for every document (directives of
+  1,021 characters took 7 s and 1.9 GB before a megabyte of `---` lines) and, for every tag, a name with the
+  prefix and in a key the walk of all handles and the handle written out. Past either limit the text is one empty
+  document with the errors up to there and one more, at the directive or the document that is one too many, so a
+  config with such lines gives the defaults and a page with such front matter is refused for it. The second count
+  is what the library keeps at most (a directive for every document behind it, up to the first document that
+  another directive follows, and every tag, also outside a key), so a stream of more than 111,111 documents
+  behind one `%YAML 1.2` line is refused although the library would drop that line at the second document, and so
+  is a document with more than 111,110 tags behind such a line, or with more than 33,000 behind a `%TAG` line of
+  30 characters; a text without a `%` line is not counted. Inside the limits the lines add up to 0.1 s to a text
+  of any length (128 `%TAG` lines before 975 tags in a key inside three more keys: 0.1 s for 8 KB of front matter
+  in the page tree, against 50 ms without the lines), and a megabyte takes what it takes without them. The
+  texts of the fourth way are refused in 0.2 to 0.4 s at 64 to 128 KB and in 3 s at a megabyte (the time of the
+  tokens). The reader also says the version of YAML itself now: with the library's `next`, which no caller
+  passed, no handle is ever dropped. Not shown: other engines than V8 (Firefox, Safari), and whether a worker of
+  the app ends at the sizes above (measured in Node with its default heap and with 2 GB). The library's uses of
+  the handles were all read for this (the name of a tag, the printing of a key, the copy for a document; printing
+  a whole document and copying one also walk them, and nothing in the product does either), but that nothing
+  else in YAML multiplies a text is not shown, and the fourth way was missed by that reading once; the time limit
+  of R3-15 below would cover what is left.
+- **The built-in English dictionary of the web build (low; needs write access to the build machine's files or its
+  cache).** The web build checked the 29 served dictionaries against their pinned size and SHA-256 but bundled
+  `packages/spell/vendor/en-US` as it lay there, and CI restores that folder from a cache. The build now checks these
+  two files as well before it reads them, as the desktop build always did.
+- **`action` and `usemap` (hardening).** The sanitizer's default list lets both through on every element without a
+  look at the URL. Neither did anything (no `<form>`, no `<map>`, and the second pass removed a `javascript:` value),
+  but `action="javascript:…"` no longer stays in the HTML.
+
 Open, as follow-ups (low or hardening; none blocks the beta):
 
-- Round 3, fixes to follow in their own pull requests: a tree entry with an empty name (`docs//x.md`) is written to and
-  deleted as `docs/x.md` by a pull or a switch, past the check for uncommitted changes (a git host that serves such a
-  tree; github.com and gitlab.com refuse it); with "Stay signed in" off, a token can outlive the browser session when
-  two tabs are open; a local folder's remote address with a token in it reaches the page; a pattern in
-  `.gitedit/checks.json` can hang the checks worker; `.gitedit/dictionary.txt` has no size limit; the web build does
-  not verify the built-in English dictionary against its pinned hash. Hardening: the relay has no handler for
-  unexpected errors (Railway stops restarting after 5 failures); `#/gallery` ships in the production web app.
+- Round 3, hardening: the relay has no handler for unexpected errors (Railway stops restarting after 5 failures);
+  `#/gallery` ships in the production web app (mock data only).
+- Round 3, low (R3-15; found while fixing R3-14 above; to be built as its own piece of work after the beta, the
+  owner's decision of 2026-12-18): **the Markdown parser itself takes seconds to hours on a small page of certain
+  characters, and throws on some.** micromark's time for one run of inline text, and for some block shapes, grows with
+  the square of its length or faster. Measured for `parse()` and the source map on one page: 8,000 times `]` 5.4 s;
+  16 KB of `](` 5.2 s; 32 KB of `[a](b (` 14 s; 16 KB of `http://a.b/&a;&a;…` that ends inside a reference 24 s;
+  8 KB of `www._` 5.2 s; 32 KB of `*_` 8.3 s; a quote followed by 16,000 lines without `>` 6.7 s; 10,000 nested list
+  markers did not end within two minutes; `>` 20,000 times throws (out of stack). R3-14 bounds what the page tree
+  hands the parser (256 characters of a heading, 32 headings of a page) and holds a throwing page apart in the
+  indexes, but every reader of a whole page still calls the parser on it: the search index parses every page of a
+  repository in the workspace worker (which also answers the page tree, quick open and file reads), and so does the
+  list of page templates for their titles (`edits/templates.ts`); the editor parses the open page on the main
+  thread, and so do the titles of pages that are not in the tree (deleted pages and other revisions in the changes
+  list, the comparison and the merge: `markdownTitle` in `services/real/gitHost.ts`) and the front matter the checks
+  service reads there (`readFrontMatter` in `services/real/checks.ts`). So one page
+  somebody pushed can hold the workspace worker for as long as the parser takes, when the repository opens and
+  after every change of that page, in the released desktop app as well. It needs write access to the repository;
+  the work ends (or the page throws) and no data leaves. The fix that fits is to parse for the indexes in a worker
+  of its own that is ended when one page takes longer than a time limit, with that page left out and named; a limit
+  on nesting and on a page's size for the parser belongs to it. No list of slow shapes can be complete for a parser
+  we do not control (the lesson of the glob matcher above). The YAML library is such a parser too: its time grows
+  with the text, up to 11 s and 1.1 GB for a megabyte of the texts measured (with mistakes or without since
+  R3-16, and with `%TAG` lines or without since R3-17), which is what a megabyte of `.gitedit/config.yml` costs
+  the workspace worker each time the file is read, and a page's front matter costs the full parse as much
+  (`parse()` hands it to the YAML reader whole: up to 0.7 s for 64 KB; only the page tree bounds what it hands
+  over, to 8 KB). The same time limit would cover both.
 
 - Git: a downloaded pack's trailing checksum is not verified before it is stored, and a pack file of the same name can
   be written over; there is no limit on the size objects unpack to (a small pack can inflate to a large one; the pack
@@ -254,9 +537,9 @@ Open, as follow-ups (low or hardening; none blocks the beta):
 - Rendering: the Trusted Types policy for sanitized HTML passes strings through (sanitizing happens before it); all
   repositories share one sandbox origin and the Office viewer's frames are pooled (frames per repository would
   separate them); the read-only editor's link `href` (a hardening note, not checked further).
-- Deploy: the Docker base images are pinned by tag, not by digest; the relay image on GHCR has no provenance
-  attestation and its tags can be moved; the reproducibility check builds without the channel's variables and pinned
-  toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
+- Deploy: the Docker base images are pinned by tag, not by digest; the relay image's tags on GHCR can be moved (since
+  the review, each version's digest has a signed build provenance attestation); the reproducibility check builds
+  without the channel's variables and pinned toolchain versions; the relay's test certificate authority has no name constraints (test builds only).
 - Storage: removing a repository does not clear the sandbox origin's storage (what draw.io keeps there is not checked
   yet); nothing checks that the sandbox origin differs from the app's own.
 - Since the review: the sandbox origin has a service worker of its own (`apps/web-sandbox/src/sw.ts`), so Mermaid, the

@@ -61,10 +61,27 @@ export async function readCommit(s: ObjectStore, oid: string): Promise<iso.Commi
   return (await iso.readCommit({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).commit;
 }
 
+/**
+ * A tree's entries as isomorphic-git read them, refused when one has an empty name (round 3 review, R3-11). git
+ * refuses such a tree ("empty filename in tree entry") and no git program writes one, but isomorphic-git's check of
+ * entry names lets it through. Joined into a path, the entry stands for another file: `docs//x.md` is read, written
+ * and deleted as `docs/x.md`, and an empty name at the root is the root itself. A commit from a git host could so
+ * change or delete a file it does not name, past the check for uncommitted changes. Every walk over a tree's entries
+ * that reads a version or leads to a write goes through here (the status and the index's modes walk with
+ * isomorphic-git's own walker: they follow HEAD, which no clone, switch or pull sets to such a commit).
+ */
+export function checkedTreeEntries<T extends { readonly path: string }>(entries: T[], oid: string): T[] {
+  if (entries.some((e) => e.path === ''))
+    throw new GitEditError('GIT_FAILED', 'This commit has a file or folder with an empty name, which git does not allow. It cannot be used here.', {
+      details: { reason: 'empty-tree-name', tree: oid },
+    });
+  return entries;
+}
+
 /** The entries of a tree object; `null` (no tree) has none. */
 export async function readTreeEntries(s: ObjectStore, oid: string | null): Promise<iso.TreeEntry[]> {
   if (oid === null || oid === EMPTY_TREE) return [];
-  return (await iso.readTree({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).tree;
+  return checkedTreeEntries((await iso.readTree({ fs: s.fs, dir: DIR, gitdir: GITDIR, cache: s.cache, oid })).tree, oid);
 }
 
 /** The tree of a commit, or `null` for none (an unborn branch). */
@@ -326,6 +343,18 @@ export async function isAncestor(s: ObjectStore, ancestor: string, oid: string):
   if (ancestor === oid) return true;
   if (!(await hasObject(s, ancestor))) return false;
   return (await commitsBetween(s, [ancestor], [oid])).length === 0;
+}
+
+/**
+ * The repository's remotes (name and fetch address), for the reader and the writer alike. isomorphic-git lists every
+ * `[remote …]` section of the settings, also the one without a name, where git keeps `remote.pushDefault`
+ * (`git config remote.pushDefault origin`, the setting for working with a fork). That one is no remote: it has no
+ * name and no branches, and asking for them failed the whole branch list of such a folder (P7 of the review of the
+ * round 3 follow-up commits).
+ */
+export async function listRemotes(fs: IsoGitFs): Promise<{ remote: string; url: string }[]> {
+  const all: { remote?: string; url: string }[] = await iso.listRemotes({ fs, dir: DIR, gitdir: GITDIR });
+  return all.flatMap((r) => (typeof r.remote === 'string' && r.remote !== '' ? [{ remote: r.remote, url: r.url }] : []));
 }
 
 /** A ref's commit, or `null` when it does not exist. */

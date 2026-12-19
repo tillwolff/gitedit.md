@@ -10,10 +10,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import { WORKTREE_REV } from '@gitedit/git';
 import { applyEdits, type TextEdit } from '@gitedit/text';
-import { parseWordList } from '@gitedit/checks';
+import { MAX_CHECKS_FILE_BYTES, parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
 import { runProblemAction } from '../../src/screens/page/problems';
 import { LIVE_DELAY_MS } from '../../src/services/checksLive';
+import { describeError } from '../../src/services/errors';
 import { quoteHash } from '../../src/workers/checksIgnore';
 import { REPO_ID, ROOT, createHarness, eventually, type Harness } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
@@ -1086,6 +1087,15 @@ describe('ignore, rules and words (FR-CHECK-08, FR-CHECK-15, FR-CHECK-19)', () =
     expect(toasts.map((t) => t.message)).toEqual(['.gitedit/checks.json is not UTF-8 text, so its settings were not used.']);
   });
 
+  it('a project dictionary of more than a megabyte is reported as that file, and its words are not used (R3-9)', async () => {
+    const h = await open({ ...FILES, '.gitedit/dictionary.txt': `teh\n# ${'x'.repeat(MAX_CHECKS_FILE_BYTES)}\n` });
+    const toasts = notes(h);
+    await runAll(h);
+    expect(toasts.map((t) => t.message)).toEqual(['.gitedit/dictionary.txt is larger than 1 MB, so its words were not used.']);
+    expect(toasts[0]!.kind).toBe('warning');
+    expect(listed(h, DEPLOY, 'spelling/misspelled').map((p) => p.quote.exact)).toContain('teh');
+  });
+
   it('two quick "Add to my dictionary" both stay, also while the first one is still being saved', async () => {
     const h = await open();
     await runAll(h);
@@ -1201,6 +1211,66 @@ describe('the checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19)', () 
     await eventually(() => expect(inChanges(h, DICT_PATH) && inChanges(h, CONFIG_PATH)).toBe(true));
     w.off();
     expect(h.errors).toEqual([]);
+  });
+
+  // P11 of the review of the round 3 fixes. The app's own writers did not know the megabyte: "Add to project
+  // dictionary" on a list just under it saved a file the checks then left out, so the word stayed marked and every
+  // other project word was marked too, without a message until the next full run.
+  it('refuses a change that would take a checks file over a megabyte, and a change to one that is over it', async () => {
+    // Comment lines of 16 bytes, two bytes short of the megabyte: one more word takes the file over it.
+    const under = `${`# ${'x'.repeat(13)}\n`.repeat(MAX_CHECKS_FILE_BYTES / 16 - 1)}# ${'x'.repeat(11)}\n`;
+    expect(under).toHaveLength(MAX_CHECKS_FILE_BYTES - 2);
+    const h = await open({ ...FILES, [DICT_PATH]: under });
+    const w = watch(h);
+    await runAll(h);
+    const teh = one(h, DEPLOY, 'spelling/misspelled', 'teh');
+    await expect(svc(h).addWord(teh.id, 'project')).rejects.toMatchObject({
+      code: 'TOO_LARGE',
+      message:
+        'This would make .gitedit/dictionary.txt larger than 1 MB, and the checks do not use a file of that size. Take out entries that are no longer needed first.',
+      details: { path: DICT_PATH, reason: 'checks-file-too-large' },
+    });
+    expect(h.host.fs.readText(DICT_PATH)).toBe(under);
+    expect(inChanges(h, DICT_PATH)).toBe(false);
+    expect(describeError(new GitEditError('TOO_LARGE', 'The sentence.', { details: { reason: 'checks-file-too-large' } }))).toMatchObject({
+      title: 'Too large for the checks',
+      message: 'The sentence.',
+    });
+
+    // Over the limit already: nothing is worked out (the change would parse the file) and nothing is saved.
+    const over = `{ "version": 1 }\n// ${'x'.repeat(MAX_CHECKS_FILE_BYTES)}\n`;
+    h.host.fs.writeText(CONFIG_PATH, over);
+    const link = one(h, DEPLOY, 'link/broken-internal');
+    for (const how of ['rule-page', 'rule-repo'] as const)
+      await expect(svc(h).ignore(link.id, how)).rejects.toMatchObject({
+        code: 'TOO_LARGE',
+        message: '.gitedit/checks.json is larger than 1 MB, so the checks do not use it and it is not changed here. Make the file smaller first.',
+        details: { path: CONFIG_PATH, reason: 'checks-file-too-large' },
+      });
+    await expect(svc(h).setCommitBlock(true)).rejects.toMatchObject({ code: 'TOO_LARGE', details: { path: CONFIG_PATH } });
+    expect(h.host.fs.readText(CONFIG_PATH)).toBe(over);
+    w.off();
+  });
+
+  // The same measure in Settings as in the checks: a word list saved with CRLF is over a megabyte as it is stored and
+  // under it as text.
+  it('says in Settings that a word list is not used which is over a megabyte only as it is stored (CRLF)', async () => {
+    const line = `${'w'.repeat(14)}\r\n`;
+    const stored = line.repeat(MAX_CHECKS_FILE_BYTES / line.length + 1);
+    expect(stored.length).toBeGreaterThan(MAX_CHECKS_FILE_BYTES);
+    expect(stored.replaceAll('\r\n', '\n').length).toBeLessThan(MAX_CHECKS_FILE_BYTES);
+    const h = await open({ ...FILES, [DICT_PATH]: stored });
+    const w = watch(h);
+    await eventually(() =>
+      expect(files(h)?.dictionary).toMatchObject({
+        problems: [{ message: 'The file is larger than 1 MB, so the checks do not use its words.', line: null }],
+        words: 0,
+      }),
+    );
+    const toasts = notes(h);
+    await runAll(h);
+    expect(toasts.map((t) => t.message)).toEqual(['.gitedit/dictionary.txt is larger than 1 MB, so its words were not used.']);
+    w.off();
   });
 
   it('"Create file" saves the starter text (listed in Changes), then the shell opens it; "Open file" leaves the file alone', async () => {

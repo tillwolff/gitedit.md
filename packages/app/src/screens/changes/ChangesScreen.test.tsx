@@ -512,8 +512,12 @@ describe('ChangesScreen (Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15)', () => {
     const user = userEvent.setup();
     mount(createMockServices({ startWithRepository: true, notRun: { hooks: true, signing: true } }));
     const form = screen.getByRole('form', { name: 'Commit' });
+    // One sentence per line (Changes board, notRun="both").
     await waitFor(() =>
-      expect(within(form).getByRole('note').textContent).toBe('This repository’s git hooks don’t run in the browser. Commits made here are not signed.'),
+      expect([...within(form).getByRole('note').querySelectorAll('.ge-chg-commit__not-run-lines > span')].map((l) => l.textContent)).toEqual([
+        'This repository’s git hooks don’t run in the browser.',
+        'Commits made here are not signed.',
+      ]),
     );
     expect(within(form).getByText('As Maria Keller')).toBeTruthy();
     // No hook runs: the commit shows no hook step and no hook output.
