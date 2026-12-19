@@ -186,9 +186,26 @@ async function lockServedWorker(): Promise<() => Promise<void>> {
   }
 }
 
-/** Replaces the served `sw.js` in one step (a parallel test never reads half a file). */
+/**
+ * Replaces the served `sw.js` in one step (a parallel test never reads half a file). On Windows a rename over a file
+ * that another process has open (the preview server sending it to another browser's test) fails with EPERM, EACCES
+ * or EBUSY until that read ends: it is tried again for up to 10 s. Beta PR 172 failed here, and with the original not
+ * swapped back, the next Firefox test found the changed version.
+ */
 async function swapIn(content: string): Promise<void> {
   const temp = `${SW_FILE}.${process.pid}.${Date.now()}.tmp`;
   await writeFile(temp, content);
-  await rename(temp, SW_FILE);
+  for (let tries = 0; ; tries++) {
+    try {
+      await rename(temp, SW_FILE);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (!(code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') || tries >= 100) {
+        await rm(temp, { force: true });
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
 }
