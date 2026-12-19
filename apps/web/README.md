@@ -47,6 +47,7 @@ the shared app's real services.
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
   Azure DevOps and Codeberg with a **personal access token**, "Other server" says that it needs a relay of your own.
+  Opened from Open repository, the sign-in goes back there with the address kept, and once signed in opens it.
   The tokens live only in the repo worker (`src/repo/accounts.ts`), encrypted with a non-extractable AES-GCM key in
   IndexedDB (`@gitedit/platform-web` `openSecretStore`); the page sees the login and the expiry, never a token. GitHub's
   refresh token is kept only with "Stay signed in" (then the token is renewed 5 minutes before it runs out, by one tab

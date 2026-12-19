@@ -199,6 +199,10 @@
   flex: none;
   margin-top: 2px;
 }
+.ge-chg-commit__not-run-lines {
+  display: flex;
+  flex-direction: column;
+}
 /* The web app's Name and Email fields while git knows neither (WebIdentityForm). */
 .ge-chg-identity {
   display: flex;
