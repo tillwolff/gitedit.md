@@ -216,6 +216,17 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
       ['https://e.x/\\<?a?> and', 'https://e.x/\\ and'],
       ['[x https://e.x/[a](b) c](d) and', '[x https://e.x/a c](d) and'],
       ['\\https://e.x/[a](b) and', '\\https://e.x/[a](b) and'],
+      // Third review of pull request 160: in math, a tag and an address are part of the formula. From a $ on that
+      // may open math, the heading is kept as written; a $ in a code span, an address or a tag opens none.
+      ['Solving $x<y>z$ fast', 'Solving x<y>z fast'],
+      ['The map $f[i](x)$ and', 'The map f[i](x) and'],
+      ['Types $`Map<K, V>`$ in', 'Types Map<K, V> in'],
+      ['a $$[x](y)$$ <i>c</i> and', 'a [x](y) c and'],
+      ['Price $5 for [docs](u) and $6 for <i>more</i> and', 'Price $5 for docs and $6 for more and'],
+      ['\\$[x](y)$ <i>c</i> and', '$x$ c and'],
+      ['`$` [x](y) $ <i>c</i> and', '$ x $ c and'],
+      ['[a](b$c) <i>d</i> $e<i>$ and', 'a d e<i> and'],
+      ['<a t="$">x</a> [l](m) $<i>$ and', 'x l <i> and'],
     ] as const) {
       expect([start, findH1(`# ${start} z\n`)]).toEqual([start, `${title} z`]);
       const long = findH1(`# ${start} ${tail}\n`);
@@ -224,7 +235,8 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
   });
 
   it('reads the start of any long heading as the parser reads it in a short one (R3-14)', { timeout: 60_000 }, () => {
-    // Pieces that open, close and break links, images, tags, comments, addresses in < > and code spans, and whole ones.
+    // Pieces that open, close and break links, images, tags, comments, addresses in < >, code spans and math, and
+    // whole ones.
     const pieces = [
       '[a]',
       '[',
@@ -280,6 +292,8 @@ describe('page metadata (FR-TREE-03 titles, FR-TREE-04 order, FR-TREE-14 drafts)
       ['<![CDATA[', ']]>', '?>', '#', '~~', '**', '&amp;', 'www.e.x', 'https://e.x/', 'WWW.', 'x.y', '\\h', 'ttp://', '~'],
       ['[a](b)', '[a](b "t")', '<i x="y">', "<i x='>'>", '`c`', '![a](b)', '<a:b>', '[a](<b c>)', '<!-- c -->', '</i>', '](b)', '(<i>)', '<?a?>', '<i x='],
       ['"t")', ' "', '](b ('],
+      // Math: all of it is the formula, whatever stands in it.
+      ['$', '$', '$$', '$x$', '$`', '`$', '\\$', '$ ', ' $', '$$$', '$a', 'b$'],
     );
     const tail = 'a'.repeat(300);
     fc.assert(

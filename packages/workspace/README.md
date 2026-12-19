@@ -95,7 +95,8 @@ there is bounded:
   link), so `Map<String, List<Integer>>`, `[1](see below)` and `a <b, c> d` keep their text. Where the parser
   tried a `<` or a `](` and gave up, a link or tag that starts before the character it gave up at is kept as
   written, and so is the rest of a heading behind a web address that is written out with a `[`, `]`, backtick or
-  backslash in it: the parser reads in the shortened heading what it reads in the heading itself
+  backslash in it and from a `$` on that may open math (in `$a<b>c$` and `$f[i](x)$` all is the formula): the
+  parser reads in the shortened heading what it reads in the heading itself
   (`test/tree-meta.test.ts` holds the two against each other for generated headings). A cut can still end inside
   markup (`**bold` without its end), which then shows as written, and a heading without any text is no title (the
   next heading is). The front matter

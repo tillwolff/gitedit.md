@@ -681,7 +681,9 @@ const ADDRESS_ROOM = 2 * SHORT_ADDRESS.length;
  *   was the end of the heading, all the rest is kept as written. (Backticks without their pair need no such care:
  *   nothing that is put in adds a backtick.)
  * - Where this pass cannot know what the parser reads, the rest is kept as written as well: behind a web address
- *   that is written out with a `[`, a `]`, a backtick or a backslash in it, which may or may not belong to it.
+ *   that is written out with a `[`, a `]`, a backtick or a backslash in it, which may or may not belong to it, and
+ *   from the first `$` on that is not in a code span, an address or a tag and has no backslash before it, which may
+ *   open math (`$a<b>c$`, `$f[i](x)$`: all of it is the formula).
  *
  * One pass over the text: each search for the end of an address, of HTML or of a code span either finds it and goes
  * on behind it, or fails at a character near it, or fails at the end of the heading, once for all of them but code
@@ -728,6 +730,9 @@ function shortenTitleSource(src: string): { head: string; cut: boolean } {
       next = i + 2;
     } else if (asWritten) {
       // Kept as it is written.
+    } else if (c === 36) {
+      // Math, when the parser reads it so: a `<`, a `](` and a backtick in it are text.
+      asWritten = true;
     } else if (c === 96) {
       // The span as written, or the whole run of backticks when it opens none.
       const span = codeSpanEnd(src, i);
