@@ -41,6 +41,7 @@
     {
       "files": [
         "packages/platform/src/**",
+        "packages/rpc/src/**",
         "packages/text/src/**",
         "packages/markdown/src/**",
         "packages/md-bridge/src/**",
