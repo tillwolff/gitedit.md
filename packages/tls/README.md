@@ -54,5 +54,5 @@ reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
   slices, one timeout for the relay's answer and the handshake, one read at a time and reads after our own close cancelled, interim 1xx answers
   skipped, header values with control characters refused, error bodies read (up to 1 MiB) and their connections closed
 - [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
-- [ ] Fuzz the HTTP/1.1 parser; an outside review of the TLS glue before the public relay opens
+- [ ] Fuzz the HTTP/1.1 parser (an outside review of the TLS glue is not planned: the owner, 2026-12-19)
 - [x] `check:wasm` in CI on a runner with Rust (Tests workflow, Ubuntu 24.04, F58)

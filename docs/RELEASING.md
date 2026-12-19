@@ -202,12 +202,15 @@ Each channel has its own origin, so the beta keeps its own browser storage, and 
 carries production traffic. `pnpm ship:web` (`scripts/ship-web.mjs`) deploys all three; the Beta release and
 Release workflows run it in their job "Deploy the web app and the relay", after the publish job, from the same commit.
 
-- **Off until the owner turns it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
-  (Settings › Secrets and variables › Actions › Variables). The first public relay waits for the deep internal
-  security review and then the outside review of the release candidate (D-60, F58; the brief for the reviewers is
-  [docs/security/web-review-brief.md](security/web-review-brief.md)). Until then `pnpm ship` still creates the six services when it applies `.railway/railway.ts`, but
-  they stay empty: no deployment and no domain.
-- **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. The relay
+- **On while the owner has it on.** The job runs only while the repository variable `WEB_DEPLOY` is `true`
+  (Settings › Secrets and variables › Actions › Variables). The public web app and relay open with 0.17.0 after the
+  deep internal security review (three rounds, [docs/security/web-review-brief.md](security/web-review-brief.md));
+  the owner decided on 2026-12-19 not to commission an outside review. While it is off, `pnpm ship` still creates the
+  six services when it applies `.railway/railway.ts`, but they stay empty: no deployment and no domain.
+- **Domains.** `pnpm ship:web` gives each service a generated `*.up.railway.app` domain when it has none. For the
+  website to link the web app from its first release, the web service's domain was made first (`railway domain
+  --service web`) and `WEB_APP_URL` and `WEB_DEMO_URL` set to it; every deploy saves the references between the services
+  again, so they name domains made that way too. The relay
   accepts only pages of its channel's web app: its `RELAY_ALLOWED_ORIGINS` references the web service's domain
   (`${{web.RAILWAY_PUBLIC_DOMAIN}}`). For a custom domain (such as `app.gitedit.md`), add it to the web service in
   Railway, to the relay's `origins` in `RELAYS` and to the sandbox's `origins` in `SANDBOXES` in `.railway/railway.ts`
@@ -215,8 +218,7 @@ Release workflows run it in their job "Deploy the web app and the relay", after 
   `WEB_DEMO_URL` so the website links to it. A custom domain for the sandbox must be on another registrable domain
   than the web app's (not `sandbox.gitedit.md` next to `app.gitedit.md`), or draw.io shares the app's process.
 - **The web app knows its relay** twice: built with `VITE_RELAY_URL`, and its CSP's `connect-src` reads the web
-  service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` when it creates the
-  relay's domain). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it
+  service's `RELAY_ORIGIN` (`${{relay.RAILWAY_PUBLIC_DOMAIN}}`, saved again by `pnpm ship:web` on every deploy). `pnpm ship:web` refuses to run while `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` is set and never passes it
   to the build.
 - **The web app and its sandbox know each other.** The app is built with `VITE_SANDBOX_ORIGIN`, and its CSP's
   `frame-src` reads the web service's `SANDBOX_ORIGIN` (`${{web-sandbox.RAILWAY_PUBLIC_DOMAIN}}`). The sandbox is built
@@ -375,7 +377,9 @@ Trusted People and install the package; uninstall it before installing from the 
   `https://app.gitedit.md/`) and `WEB_DEMO_URL` (such as `https://app.gitedit.md/demo`), the website's links to the
   web app and its demo. Both release workflows pass them to the website build (`VITE_WEB_APP_URL`,
   `VITE_WEB_DEMO_URL`); while one is not set, the website says "Web version coming soon" or leaves the demo out. Set
-  them once the web app (and its demo) is deployed; the next beta or release deploys the website with the links.
+  them to the web service's domain (made by hand before its first deploy, see "Domains") just before the release
+  that deploys it: the release deploys the website first, so the links lead nowhere for the few minutes until the web
+  app is up, and a beta released in between would publish them early.
   `WEB_DEPLOY`: `true` deploys the web app and the relay in both release workflows
   ([The web app and the relay](#the-web-app-and-the-relay)); unset, they are not deployed.
 - **Rulesets** (Settings › Rules, D-50):

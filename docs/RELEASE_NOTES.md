@@ -19,6 +19,17 @@ How to keep it (CLAUDE.md "Release notes"):
 
 ## Next
 
+### New
+
+- GitEdit.md now also runs in your browser, with nothing to install: open the web version from the website, open a
+  repository from GitHub by its address, edit and commit, and push once you sign in. It keeps working offline after
+  one visit. To look around first, the demo opens a sample repository without signing in.
+
+### Fixed
+
+- AI tools such as Claude Code no longer say GitEdit.md is not running when they start while your computer is busy:
+  they wait for the app a little longer and find your open repository.
+
 ## 0.16.0 (2026-12-19)
 
 ### New

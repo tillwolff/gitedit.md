@@ -1,6 +1,6 @@
 # Security review of GitEdit.md on the web: brief
 
-Status: open · Written: 2026-12-14 (F58) · Gates: the public relay and `WEB_DEPLOY` (docs/RELEASING.md "The web app and
+Status: internal review done, no outside review (the owner, 2026-12-19) · Written: 2026-12-14 (F58) · Gates: the public relay and `WEB_DEPLOY` (docs/RELEASING.md "The web app and
 the relay") · Decisions: D-60 (encrypted relay, TLS in the browser), D-46 (AGPL-3.0)
 
 GitEdit.md on the web keeps people's repositories and git host tokens in their browser and reaches git hosts through
@@ -16,6 +16,11 @@ our servers." Before the public relay opens, two reviews check that promise and 
    recorded, using this brief.
 
 Nothing is deployed for the public until both are done and their findings are fixed or accepted in writing.
+
+**Update 2026-12-19:** the internal review ran in three rounds and its findings are fixed, except the open follow-up
+at the end of the findings (R3-15). The owner decided not to commission an outside review, so
+the public web app and relay open with 0.17.0 on the internal review alone. The questions below stay as a brief for
+anyone who reviews it later.
 
 ## What is in scope
 
@@ -500,11 +505,15 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
 - **`action` and `usemap` (hardening).** The sanitizer's default list lets both through on every element without a
   look at the URL. Neither did anything (no `<form>`, no `<map>`, and the second pass removed a `javascript:` value),
   but `action="javascript:…"` no longer stays in the HTML.
+- **An error nothing handled stopped the relay for good (hardening).** Node ended the process with the error's
+  message in the log, and Railway restarted it at most 5 times. The relay now writes only the error's kind and stack
+  frames, never its message, which can hold an address (`apps/relay/src/crash.ts`), exits, and is restarted every
+  time (`restartPolicyType: 'ALWAYS'` in `.railway/railway.ts`).
+- **`#/gallery` in the web app (hardening).** Every designed state on the mock services' sample data opened on the
+  public origin. The web app now passes `gallery={false}`: the address leads to the start page.
 
-Open, as follow-ups (low or hardening; none blocks the beta):
+Open, as a follow-up (low; does not block the beta):
 
-- Round 3, hardening: the relay has no handler for unexpected errors (Railway stops restarting after 5 failures);
-  `#/gallery` ships in the production web app (mock data only).
 - Round 3, low (R3-15; found while fixing R3-14 above; to be built as its own piece of work after the beta, the
   owner's decision of 2026-12-18): **the Markdown parser itself takes seconds to hours on a small page of certain
   characters, and throws on some.** micromark's time for one run of inline text, and for some block shapes, grows with

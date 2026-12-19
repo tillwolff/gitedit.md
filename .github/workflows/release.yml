@@ -271,8 +271,8 @@ jobs:
   web:
     name: Deploy the web app and the relay
     needs: [commit, publish]
-    # Off until the owner turns it on (repository variable WEB_DEPLOY = true): the first public relay waits for the
-    # outside review (D-60, docs/RELEASING.md "The web app and the relay").
+    # Only while the owner has it on (repository variable WEB_DEPLOY = true; docs/RELEASING.md "The web app and the
+    # relay").
     if: vars.WEB_DEPLOY == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30

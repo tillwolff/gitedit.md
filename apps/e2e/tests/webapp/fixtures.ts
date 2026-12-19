@@ -176,9 +176,11 @@ export function expectKeepsNoFilesHere(browserName: string): void {
 
 /**
  * How long the demo may take to show its first page: it unpacks a git repository into memory and opens it first
- * (about 3 s on a fast machine, apps/web/src/repo/demo.ts).
+ * (about 3 s on a fast machine, apps/web/src/repo/demo.ts). Firefox's first two demo tests on the Windows CI runner,
+ * started beside the other browsers' tests, took 47 and 55 s once (Beta PR 172; 19 s in the run before), so a first
+ * load gets 45 s.
  */
-export const DEMO_START = { timeout: 20_000 } as const;
+export const DEMO_START = { timeout: 45_000 } as const;
 
 /**
  * How long a first visit may take to show the start page: the browser parses the app's bundle and opens its file storage
