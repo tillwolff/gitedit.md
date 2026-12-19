@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 GitEdit.md is a git-native documentation editor (open source, AGPL-3.0, D-46): a WYSIWYG editor
 over plain GitHub Flavored Markdown, with git workflows (branches, commits, diffs, merges) simplified for non-technical
-users. The MVP is an Electron desktop app; the web app (`apps/web`) is being built (on mock services so far), the
-backend is deferred.
+users. It ships as an Electron desktop app (`apps/desktop`) and a web app (`apps/web`) that runs git in the browser
+through an encrypted relay (`apps/relay`, D-60).
 
 ## Where things are specified
 
@@ -13,8 +13,11 @@ backend is deferred.
   D-01 to D-20). New decisions go in `docs/decisions/` as `D-xx-title.md` (template in its README).
 - `CONTRIBUTING.md`: commands, package ownership table, layering diagram and coding conventions. Read it before
   non-trivial changes; this file only summarizes it.
-- Every package has a README with responsibilities, layering rules, owned requirement IDs and a TODO checklist.
-  Keep the README's status and TODO list in sync when you finish work in a package.
+- **Planned work lives in GitHub issues** (the `1.0` milestone for version 1.0), not in the repository: READMEs,
+  specs and docs describe what exists and why, never a todo list or a "deferred" list. When an issue is done, close it
+  from the pull request (`Fixes #123`).
+- Every package has a README with responsibilities, layering rules and owned requirement IDs. Keep it in sync with
+  the code when you finish work in a package.
 - Requirement IDs (`FR-TREE-05`, `NFR-07`), decision IDs (`D-xx`), spikes (`S-x`) and questions (`Q-xx`) are
   stable; reference them in code comments (TSDoc on public exports), tests and commit messages.
 - Screens are built against design boards whose specs (`design-specs/<Board>.md`) the maintainer hands out per task;
@@ -146,8 +149,8 @@ the commit message. Install scripts are blocked except for the allow-list in `pn
 
 ## Architecture
 
-Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/website`, `apps/e2e`;
-later `apps/backend`), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
+Repository layout (D-21): `apps/` holds what is run or shipped (`apps/desktop`, `apps/web`, `apps/relay`,
+`apps/website`, `apps/e2e`, ...), `packages/` the reusable `@gitedit/*` libraries, `docs/` specs and decisions, `tools/` and
 `scripts/` dev helpers that are not workspace packages. Backends and websites ship as Docker images run on Railway
 (D-22, D-23): each has `apps/<app>/Dockerfile` (listening on `$PORT`; the website's serves its prebuilt `dist/`) and a
 `service()` in `.railway/railway.ts` (Infrastructure as Code, D-24; its own pnpm root). `scripts/ship.mjs` (`pnpm ship`,

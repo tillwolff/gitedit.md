@@ -40,19 +40,3 @@ ends up in the panic messages. The Tests workflow rebuilds it and compares (job 
 
 FR-REPO-03 (sign-in and clone on the web), NFR-07 (tokens never leave the browser unencrypted), NFR-08 (no server
 reads documents). D-60, spike S-8 (IMPLEMENTATION 7.1).
-
-## TODO
-
-- [x] rustls in WebAssembly, relay protocol, flow control, HTTP/1.1 client, isomorphic-git plugin, sign-in fetch
-- [x] Tests: HTTP parser properties (`test/http1.test.ts`); clone, push, bad certificates and flow control through the
-      relay (`apps/relay/test/relay.test.ts`)
-- [x] Live spike on the maintainer's PC: github.com clone, badssl.com, device code (2026-12-13)
-- [ ] A completed device flow sign-in and a push to github.com through the relay
-- [ ] Browsers: the same flow in Chromium, Firefox and WebKit (Playwright), memory on a 5,000-page repository
-- [ ] HTTP keep-alive (one TLS handshake per request today)
-- [x] Internal security review, part 1 (F58): request bodies in 64 KiB frames (pushes over 1 MiB), 16 KiB plaintext
-  slices, one timeout for the relay's answer and the handshake, one read at a time and reads after our own close cancelled, interim 1xx answers
-  skipped, header values with control characters refused, error bodies read (up to 1 MiB) and their connections closed
-- [ ] Post-quantum key exchange (X25519MLKEM768 on ring with RustCrypto's `ml-kem`)
-- [ ] Fuzz the HTTP/1.1 parser (an outside review of the TLS glue is not planned: the owner, 2026-12-19)
-- [x] `check:wasm` in CI on a runner with Rust (Tests workflow, Ubuntu 24.04, F58)

@@ -876,7 +876,7 @@ describe('a file of the user where the index says none is checked out', () => {
         });
       expect(read(s.dir, 'docs/big.png')).toBe('MY OWN picture\n');
       expect(git(s.dir, ['log', '-1', '--format=%s'])).toBe('first');
-      // Left open (apps/web/README.md, TODO): the changes list does not show the file, so the refusal's "commit them or
+      // Left open: the changes list does not show the file, so the refusal's "commit them or
       // undo them" has nothing to act on; deleting or renaming the file is the way out.
       expect(await webStatus({ fs: s.fs, dir: '/', execBit: false })).toEqual([]);
     },

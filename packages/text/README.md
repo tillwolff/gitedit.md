@@ -31,12 +31,6 @@ Depends on `@gitedit/platform` only. No DOM, no Node (uses `TextDecoder`, `TextE
 FR-EDIT-02 (byte-identical round trip), FR-EDIT-16 (line endings, trailing newline, encoding, BOM), NFR-10.
 IMPLEMENTATION 2.5 "Text codec and offsets".
 
-## TODO
-
-- [x] Codec, edits, offsets, hashes
-- [x] Property tests (`test/codec.test.ts`, `test/edits.test.ts`, `test/strings.test.ts`)
-- [ ] Add legacy charsets only if the fidelity corpus (NFR-01) shows a need; today they are `ENCODING_UNSUPPORTED`
-
 ## Tests
 
 `pnpm --filter @gitedit/text test` or `pnpm vitest --project text`.

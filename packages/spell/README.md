@@ -232,27 +232,6 @@ compounds went from 130-195 ms to 60-95 ms, the de-DE quick max of the corpus fr
 123 to 68 ms (`test/bench.test.ts` asserts < 50 ms for the six, with the usual slack). Typical words pay a little for
 it: the de-DE quick median of the corpus rose by about 1.5 ms (16 -> 17.5 ms in the container), en-US by about 0.5 ms.
 
-## TODO
-
-- [x] `.aff` / `.dic` parser (all flag types, AF, counted tables, BOM, morphology, escapes, homonyms)
-- [x] `spell()`: affixes, compounds, case classes, CHECKSHARPS, KEEPCASE, FORBIDDENWORD, BREAK, ICONV, IGNORE
-- [x] `tokenize()`, `createSpellerSet()`, runtime words, `decodeDictionary()`
-- [x] Catalogue (30 dictionaries), `scripts/fetch.mjs`, `scripts/dictionaries.mjs`, root postinstall
-- [x] Diacritic folding for the English dictionaries (`foldDiacritics`; `test/fold.test.ts`)
-- [x] Golden verdicts (`test/fixtures/testwords.json`, 215), unmunch property, mutation sanity, per-directive fixtures,
-      benchmark
-- [x] Suggestions: REP, MAP, KEY neighbours (QWERTZ for German), swaps, extra/missing/wrong/doubled characters,
-      two-word splits, compounds of any length, n-gram within `timeBudgetMs`, `ph:`, OCONV, input case kept, final
-      ranking; quick mode; golden tests `recieve`, `seperate`, `Rythmus`, `Addresse`, `Strasse`, `Wohnungschlüssel`,
-      `definately`, `alot`; quality corpus (493 pairs) and benchmark
-- [x] Suggestions for German compounds with two letters forgotten at a joint (`Geburtag` -> `Geburtstag`, F35)
-- [x] Faster compound pass for misspelled compounds of 20+ letters (`PartIndex` and the base-aware `CompoundFilter`,
-      B11)
-- [ ] PHONE table (`phonet`) if a catalogue dictionary ever ships one
-- [ ] Compact word store for the largest dictionaries (el 830k entries, tr 370k) if memory becomes a problem
-- [x] Swiss mode (`ss` for `ß` in de-CH and de-LI): built on top of this package, in `@gitedit/checks`'
-      `createSpellingEngine` (Q-45)
-
 ## Tests
 
 `pnpm --filter @gitedit/spell test` or `pnpm vitest run --project spell` (`--silent=false` prints the unmunch,

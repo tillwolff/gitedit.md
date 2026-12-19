@@ -590,7 +590,7 @@ bytes -> codec -> micromark / mdast (cached by OID)
 - Math wins over emphasis.
 - Math renders inside lists and link text.
 
-A lint rule is to warn when GitHub will render a page differently (planned; not one of the Checks rules yet). The printer always keeps the delimiter form the author used.
+No Checks rule warns when GitHub will render a page differently. The printer always keeps the delimiter form the author used.
 
 **Extension point (FR-MD-12).** A `RendererExtension` bundles:
 - a micromark syntax extension
@@ -1789,11 +1789,9 @@ files.
 | A pinned GitHub Copilot or Codex runtime is compromised, or a new version changes its protocol (both are marked experimental and change often) | Vendor code runs with the user's rights and does its own networking; chats break after an update | Downloaded only on sign-in, never shipped; exact pins with npm's `sha512` checked before unpacking, no links extracted; updates only through a reviewed change of `ai-runtimes.json` together with the GitHub Copilot SDK version or `CODEX_VERSION` in `ai-runtimes.mjs`, with the bridge and adapter tests against fakes of both protocols and D-42's manual checks; a scrubbed environment and the runtimes' own tools off, so they act only through GitEdit's tools (section 3.11) |
 | A repository's links make the opt-in link check contact this computer, the local network or a cloud metadata service (request forgery) | Requests to routers and local services from the user's machine | Off until the user turns it on per repository; only `HEAD`/`GET` without credentials; public addresses only, checked for the link and every redirect before the request (section 3.13). DNS rebinding remains open, since `net.request` does not expose the address it connects to |
 
-## 7. Phase 0 spikes and delivery plan
+## 7. Phase 0 spikes
 
-### 7.1 Spikes
-
-Run these before Phase 1 is committed. S-1 and S-2 are the critical path and can run in parallel.
+The spikes that proved the design before Phase 1. S-1 and S-2 were the critical path.
 
 | ID | Spike | Scope | Exit criteria | Size |
 | --- | --- | --- | --- | --- |
@@ -1806,50 +1804,7 @@ Run these before Phase 1 is committed. S-1 and S-2 are the critical path and can
 | S-7 | draw.io integration | Prune script + manifest; `gitedit.html` entry page and shim; `DrawioHost` with warm editor and render instances, in **Electron** (`gitedit-drawio://` from `app.asar`, `webRequest` and permission filters, navigation blocking) and on a second web origin with our own service worker; `DrawioNormalizer` for all three formats; overlay UX with `passThroughKeys` and focus handling | Warm open < 100 ms; no-op save writes nothing, and a one-shape edit changes only that shape's lines in `.drawio` and `.drawio.svg`; zero requests to other origins; the 404 tour passes; blank-PNG guard works; the draw.io frame runs in its own renderer process in Electron; the partitioned third-party service worker works in Chrome, Safari and Firefox | 1–2 weeks (before Phase 2) |
 | S-8 | Encrypted relay (D-60) | rustls in WebAssembly as isomorphic-git's transport through our WebSocket relay: clone and push, bad certificates, flow control, relay hardening; github.com, badssl.com and the device flow live | Clone and push pass through the relay; every bad certificate refused; the relay refuses private addresses, other hosts and origins | 1 week (started 2026-12-13) |
 
-### 7.2 Mapping to the requirement phases
-
-| Phase (REQUIREMENTS.md section 14) | What gets built |
-| --- | --- |
-| 1. Core MVP (desktop) | `apps/desktop`, `platform-node`/`-electron`, `text`, `markdown`, `md-bridge`, `editor` (WYSIWYG + Source), `render` (without Mermaid zoom polish), `git` CLI driver, `workspace` (tree, config, links, assets, `WorkspaceEdit`, watch, drafts), quick open, source diff, fidelity corpus in CI. Checks (section 3.13): `spell`, `checks`, the checks worker, host dictionary downloads and the opt-in external link check, the Problems panel and the Settings screen. The web PAL stays compiling and tested at unit level so the abstraction stays honest. |
-| 2. Review and diagrams | Rendered diff (`diff`), image diff, `drawio` (host, editor and render instances, normalizer, bundled webapp, update bot and CI gates), provider-github (PRs, protected branches), history and time travel, search (FTS5) |
-| 3. Web shell | `apps/web`, `platform-web`, web git engine with the sparse layer, `apps/backend` (auth, proxy), sandbox domain, PWA offline, local-folder mode |
-| 4. AI and quality | `llms.txt` generator, schema-driven front matter forms, AI-readability checks beyond Checks, templates, grammar for languages other than English (English: D-56), reading existing markdownlint and cspell configs into Checks |
-| 5. Later | CRDT co-editing (the canonical `ChangeSet` model maps well onto Yjs), publishing, GitLab/Bitbucket providers. The AI assistant and the MCP server came forward (D-34, section 3.14) |
-
-## 8. Feedback on the requirements
-
-The research surfaced points where REQUIREMENTS.md could be sharper. These are suggestions only; REQUIREMENTS.md itself has not been changed.
-
-1. **State web limits explicitly.**
-   - FR-GIT-15 (hooks, credential helpers, global config) cannot be met in a browser.
-   - FR-GIT-02 signing on web is at most a GitHub-signed commit.
-   - There is no SSH on web.
-   - Local-folder mode may need read-only git for some repository formats.
-   
-   A "platform capabilities" table in section 2 would turn these into accepted limits rather than open defects.
-2. **Sparse clone and link maintenance interact.** On web, FR-LINK-02 can only rewrite links inside the fetched cones. The spec should say that the app warns, rather than guaranteeing repo-wide rewrites.
-3. **FR-MD-05 math.** GitHub renders with MathJax and has quirks, e.g. it drops backslash escapes inside `$…$`. Suggested wording: "Use GitHub's delimiter rules; where GitHub is known to be buggy, render what the author meant and show a lint warning."
-4. **FR-MD-04 Mermaid version.** Add a policy: follow the version GitHub runs.
-5. **NFR-09.** macOS 13 support depends on Chromium's support, likely ending in 2027. GitHub-hosted CI no longer has macOS 13 or Windows 10 images.
-6. **Secrets on web** (section 12, NFR-07). "Encrypted browser storage" does not protect against XSS. Add short-lived tokens and state the threat model honestly.
-7. **NFR-02 on web.** Clarify that a cold tree may first show file names, with titles filling in, or accept the checkout-time extraction as the measurement point.
-8. **Round-trip edge cases for FR-EDIT-02,** worth writing down as rules:
-   - A cell edit in a padded table leaves the other rows unaligned.
-   - Files with mixed line endings keep them per line.
-   - Some rare edits need a whole-block reprint.
-   
-   See Q-06 to Q-09.
-9. **Web upload limits.** Pushes over 100 MB and LFS writes on web should be a Should or Could, not implicitly Must.
-10. **Unspecified details:**
-    - the `.order` format (the Azure DevOps Wiki format is proposed)
-    - where page assets go after FR-TREE-07 converts a leaf page to a folder page
-    - what "Rename" means in title-label mode
-11. **FR-AI-02.** `llms-full.txt` is a convention, not part of the llmstxt.org spec. Keeping it optional is right.
-12. **Add a fidelity requirement for diagrams.** Suggested wording: "Saving an unedited diagram writes nothing. Editing one shape changes only that shape's XML. Exports are deterministic (stable ids, uncompressed XML by default)." Section 8 of the requirements currently guarantees only that files stay editable (FR-DIO-02). draw.io's raw output would otherwise make every save a noisy diff.
-13. **FR-DIO-01 / NFR-11.** The draw.io canvas is a third-party component, and its WCAG 2.2 AA conformance cannot be guaranteed. The requirement should exempt the canvas: GitEdit's chrome meets AA, and editing the diagram XML is the keyboard fallback.
-14. **FR-DIO-05.** Specify the placement: a full-window overlay by default, optionally a tab, with inline editing out of scope for v1 (Q-43).
-
-## 9. Open questions
+## 8. Questions
 
 Each question has a recommended default, so none of them blocks the spikes. "Needed by" is the latest point at which a decision is required.
 

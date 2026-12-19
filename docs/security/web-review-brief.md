@@ -271,7 +271,7 @@ Fixed in the git engine and the sign-in (round 3):
   browser's git showed and staged a file marked assume-unchanged, and took the mark off every file when it wrote the
   index). Left open: in a web clone such a file is refused by a switch, merge or pull but not shown as a change, so
   the message's "commit them or undo them first" has nothing to act on and deleting or renaming the file is the way
-  out (`apps/web/README.md`, TODO); the same will hold for more files the day the checkout rule grows.
+  out; the same will hold for more files the day the checkout rule grows.
 - **"Stay signed in" off, and two tabs (low).** The sign-in is meant to end with the browser. Which tab ends it was
   decided by a lock (the first tab) and by what that tab's page saw (no session cookie). When two tabs opened together
   after a restart, the first page set the cookie, the second saw it, and if the second tab's worker took the lock,
@@ -365,8 +365,7 @@ Fixed in what a repository's own files can cost, and in the build (round 3):
   `config.yml` is read as YAML in time that grows with the file (the library's check for a key written twice and
   the lookup of each diagnostic's line took the square of the number of keys: 7 minutes for 80,000 keys under the
   megabyte; more than 100 aliases is an error). Left open: no screen shows the diagnostics of `config.yml`, so a
-  config that is not used or a list that was cut changes the page tree without a message
-  (`packages/workspace/README.md`, TODO).
+  config that is not used or a list that was cut changes the page tree without a message.
 - **The start of a page could hold up the page tree, and one page could stop search (low, R3-14; needs write access
   to the repository; found while fixing the settings files above).** The page tree reads the first 64 KB of every
   page when a repository opens, in the released desktop app as well, and four things there took the square of what

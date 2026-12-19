@@ -91,11 +91,3 @@ cast `globalThis` locally, since the desktop renderer exposes more (`host`, `wor
 
 Browsers: Playwright's Chromium must be installed once per machine (`pnpm --filter @gitedit/e2e exec playwright
 install chromium`); this downloads a browser, not npm packages.
-
-## TODO
-
-- [ ] One suite per designed screen (states from each board's section 8) against dev:web
-- [x] Tree, edit, commit and diff flows against the Electron app with `tools/fixture-repo` repositories
-- [ ] Electron flows not covered yet: clone, `git init`, spaces, credential prompts, the packaged app (node-inspect fuse off), downloading a dictionary (needs the network), the external link check on a page (the smoke spec checks the host part against a local server)
-- [ ] axe accessibility checks (NFR-11), performance budgets (NFR-02, NFR-03, NFR-04)
-- [ ] CI matrix: Windows, macOS, Linux

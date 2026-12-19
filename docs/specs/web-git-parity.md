@@ -141,7 +141,7 @@ The write phase (D-61), tested against git in `packages/git/test/web-local-write
 | Symlinks and executable files | | Not written where `core.symlinks` or `core.filemode` is on (default outside Windows): `local-file-mode`. |
 | Locks left behind | | Recorded in app data while held; the next git write removes those still empty with the time the browser made them. |
 
-Still to do: fetch, pull and push in local folders, filtered files, writing an index of version 4, and our own index refresh so a desktop index does not hash every
+Not supported: fetch, pull and push in local folders, filtered files, writing an index of version 4, and our own index refresh so a desktop index does not hash every
 file on each status.
 
 ## Measurements

@@ -92,27 +92,3 @@ A server app: `node:*`, `ws` and `@gitedit/tls/protocol`. The live spike also bo
 ## Requirements
 
 NFR-07, NFR-08 (no server reads documents or tokens). D-60, spike S-8.
-
-## TODO
-
-- [x] Relay with hardening, flow control and drain; tests
-- [x] Live spike results from the maintainer's PC (D-60)
-- [x] Dockerfile and Railway services in `.railway/railway.ts`, web deploys in the beta and release workflows (`pnpm ship:web`, behind `WEB_DEPLOY`)
-- [x] Optional proof of work before a connection against scripted abuse; a coarser second rate-limit level (IPv6 /48)
-- [x] Internal security review, part 1 (F58): ClientHello must name the opened host, IPv4 /24 level, proof of work while
-  busy, clients gone while paused noticed, `X-Forwarded-For` with ports, private hosts never reach loopback or
-  link-local, 256 KiB messages (the client sends at most 64 KiB frames), text frames counted, acks checked
-- [x] Refused connections cut after a second and capped; close-delimited bodies cut without close_notify tested
-- [x] Internal security review, round 3: the client address from the header the proxy sets (`RELAY_CLIENT_ADDRESS_HEADER`,
-  `x-real-ip` on Railway), an answer delivered to its end on a slow connection (the relay waits for the client's
-  acknowledgements after the git host closed, at most the idle timeout), warning alerts no longer open the ClientHello
-  check, a byte budget per address and hour
-- [x] Hardening after round 3: exits with a report without addresses on an error nothing handled, restarted every time
-- [ ] On the first beta deployment, with a script: 13 connections from one machine (the 13th is refused), also when
-  each sends its own `X-Real-IP`, `CF-Connecting-IP` and `X-Forwarded-For` (a client must not choose its address),
-  while a second network still gets in; and a clone with the browser throttled to 1 Mbit/s
-- [ ] The first public deployment (owner's go-ahead on 2026-12-19, with 0.17.0; no outside review)
-- [x] Publish the image (GitHub Container Registry) so self-hosting needs no checkout (release.yml, F58; the owner makes the package public once)
-- [x] Signed build provenance attestation for the published image (`actions/attest`, pushed to GHCR next to it)
-- [ ] LFS storage hosts in the default allow-list (with the LFS work)
-- [ ] Tell GitHub about the relay (the outside security review is not planned: the owner, 2026-12-19)

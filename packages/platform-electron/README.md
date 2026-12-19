@@ -130,17 +130,6 @@ NFR-07 (sandbox, CSP, hardening, validated IPC), NFR-08 (no network from the ren
 (external links through the allow-list), FR-MD-08 (`gitedit-asset://` images, any revision), FR-MD-04 / NFR-07
 (`gitedit-render://` Mermaid sandbox), FR-ASSET-12 / NFR-07 (`gitedit-render://office/` Word and PowerPoint viewer), FR-DIO-08 / NFR-07 (`gitedit-drawio://` draw.io sandbox), FR-REPO-12 (one window per repository), FR-REPO-03 (askpass prompts), FR-CHECK-11 / FR-CHECK-13 (the Checks host calls and the checks worker's port), FR-CHECK-15 / FR-CHECK-19 (`openRepositoryFile`).
 
-## TODO
-
-- [x] Bridge, `HostApi`, `MainApi` contracts with TSDoc (HostApi v6, MainApi v8; additive up to HostApi v5 and MainApi v7, the AI key methods changed in v6 / v8)
-- [x] CSP builder + tests, Trusted Types policy list checked against the bundle
-- [x] `app://`, `gitedit-asset://` (working tree + revisions, containment, MIME, SVG as image, ranges), `gitedit-render://` (built Mermaid sandbox; the Word and PowerPoint viewer on `office/`, D-40)
-- [x] Hardening, permission denial, network restriction (sandbox frames have none)
-- [x] `createHostFileSystem`, `createHostWatcher`, `createHostAppDataStore`, `createHostRepo`
-- [x] Credential storage via `safeStorage` (the OS keychain): the GitHub token and the AI keys, kept by the desktop
-      main process (`apps/desktop/src/main/github-account.ts`, `ai-key.ts`), not in this package
-- [x] draw.io scheme handler (`gitedit-drawio://app/<version>/`, the pinned webapp, sandbox CSP; FR-DIO-08, D-27)
-
 ## Tests
 
 `pnpm vitest run --project platform-electron` (CSP, protocol handlers, URL parsing, network policy). The proxies are
