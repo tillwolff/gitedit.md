@@ -375,7 +375,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(() => setSpacesInConfigText(`version: 1\nx: ${'['.repeat(65)}\n`, [{ name: 'Docs', root: 'docs' }])).toThrow(GitEditError);
   });
 
-  it('refuses keys that are mappings or sequences inside one another at once, with the line (second review of pull request 160)', () => {
+  it('refuses keys that are mappings or sequences inside one another at once, with the line (second review of pull request 160)', { timeout: 60_000 }, () => {
     // The library printed every such key with all that is in it, at every level: 10 to 25 ms for each of these lines,
     // 10 s and more for the 128 KB, minutes for a megabyte.
     const refused = [

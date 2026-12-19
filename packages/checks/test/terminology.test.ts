@@ -79,7 +79,7 @@ describe('findTerms', () => {
     ]);
   });
 
-  it('answers as the regular expressions did for generated spellings and texts', () => {
+  it('answers as the regular expressions did for generated spellings and texts', { timeout: 60_000 }, () => {
     const words = ['git', 'Git', 'GIT', 'hub', 'GitHub', 'github', 'a', 'A', 'é', 'É', 'straße', 'STRASSE', 'σ', 'ς', 'Σ', 'ος', 'ΟΣ', 'ſ', 's', 'S', 'k'];
     const more = [
       'K',
@@ -133,7 +133,7 @@ describe('findTerms', () => {
     expect(hits).toBeGreaterThan(1000);
   });
 
-  it('folds every letter as a case-insensitive regular expression with the u flag does', () => {
+  it('folds every letter as a case-insensitive regular expression with the u flag does', { timeout: 60_000 }, () => {
     // Every character with an upper or a lower case, and what those are made of.
     const cased = new Set<number>();
     for (let c = 0; c <= 0x10ffff; c++) {

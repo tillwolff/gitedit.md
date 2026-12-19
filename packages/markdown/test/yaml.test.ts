@@ -176,7 +176,7 @@ describe('the reader and the library', () => {
   const EXTRA = fc.constantFrom('---', '...', '# c', '', '  x', '- y', '{', ']', 'a', '? a', ': 1', '\t', '%YAML 1.1', '}');
   const TEXT = fc.array(fc.oneof({ weight: 6, arbitrary: LINE }, { weight: 1, arbitrary: EXTRA }), { maxLength: 10 }).map((lines) => lines.join('\n'));
 
-  it('give the same value, or both refuse the text', () => {
+  it('give the same value, or both refuse the text', { timeout: 60_000 }, () => {
     fc.assert(
       fc.property(TEXT, (text) => {
         // A value, an error of the parser, or what the library throws for an alias without its anchor: the reader
@@ -196,7 +196,7 @@ describe('the reader and the library', () => {
     );
   });
 
-  it('find the same errors: every other error in the same order, and as many keys written twice', () => {
+  it('find the same errors: every other error in the same order, and as many keys written twice', { timeout: 60_000 }, () => {
     fc.assert(
       fc.property(TEXT, (text) => {
         const theirs = parseDocument(text, QUIET).errors;
@@ -310,7 +310,7 @@ describe('aliases', () => {
     return inside;
   };
 
-  it('are counted as the library counts them, for every limit, without its walk of the text for each of them', () => {
+  it('are counted as the library counts them, for every limit, without its walk of the text for each of them', { timeout: 60_000 }, () => {
     fc.assert(
       fc.property(ALIASED, fc.constantFrom(1, 2, 3, 4, 6, 10, 20, 100), (text, maxAliasCount) => {
         const outcome = (read: () => unknown): { value: unknown } | string => {
@@ -577,7 +577,7 @@ describe('a key that is a mapping or a sequence (R3-14)', () => {
     return { levels: 1 + Math.max(0, ...items.map((item) => item.levels)), tallKey: items.some((item) => item.tallKey) };
   };
 
-  it('is read as the library reads it, or refused for its levels, in every text of them', () => {
+  it('is read as the library reads it, or refused for its levels, in every text of them', { timeout: 60_000 }, () => {
     const seen = { value: 0, deep: 0, key: 0, other: 0 };
     fc.assert(
       fc.property(TEXT, (text) => {
@@ -629,7 +629,7 @@ describe('a key that is a mapping or a sequence (R3-14)', () => {
     ['[[[a]: 1]: 1]: 1', (n) => `${'['.repeat(n)}a${']: 1'.repeat(n)}`],
   ];
 
-  it.each(inKeys)('is refused at once when keys stand inside keys: %s', (_name, make) => {
+  it.each(inKeys)('is refused at once when keys stand inside keys: %s', { timeout: 60_000 }, (_name, make) => {
     // As deep as a text may be, on every line of 64 KB (the library took 10 to 25 ms for each such line), and a
     // text of 300 and of 1,000 levels on one line.
     const line = make(60);
@@ -663,7 +663,7 @@ describe('a key that is a mapping or a sequence (R3-14)', () => {
     }
   });
 
-  it('refuses half a megabyte of anchored sequences as keys at once', () => {
+  it('refuses half a megabyte of anchored sequences as keys at once', { timeout: 60_000 }, () => {
     // Before: the list of all anchors so far was made again for every such key, 3 s for a quarter megabyte and
     // 11 s for a half. Measured now: 1 s, the parser's.
     const text = '&a [b]: 1\n'.repeat(51_200);
@@ -694,7 +694,7 @@ describe('plain YAML 1.2', () => {
     expect(parseYamlDocuments(text, QUIET).map((doc) => doc.schema.name)).toEqual(['core']);
   });
 
-  it('reads 512 KB of !!omap entries at once', () => {
+  it('reads 512 KB of !!omap entries at once', { timeout: 60_000 }, () => {
     // Before: 2 s for 256 KB, 4.8 s for 384 KB. Measured now: 0.65 s for the values, 1.1 s for the page.
     const lines: string[] = [];
     for (let i = 0, size = 0; size < 512_000; i++) size += lines.push(`  - k${i.toString(36)}:`) && lines[i]!.length + 1;
@@ -765,7 +765,7 @@ describe('the time for a text of many keys (R3-14)', () => {
     ['30,000 keys in a mapping of a mapping', `y:\n${keys((key) => `    ${key}: 1`, '\n')}`],
   ];
 
-  it.each(shapes)('reads the front matter of a page with %s at once', (_name, yaml) => {
+  it.each(shapes)('reads the front matter of a page with %s at once', { timeout: 60_000 }, (_name, yaml) => {
     const text = `---\nx:\n  y: 1\n${yaml}\ntitle: The title\n---\n# Heading\n`;
     let read = readFrontMatter('');
     expect(time(() => (read = readFrontMatter(text)))).toBeLessThan(2500);

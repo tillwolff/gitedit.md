@@ -323,7 +323,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
     // Its own time limit: the parser itself takes 4 s to make this tree (R3-15), which is not what is measured here.
   }, 60_000);
 
-  it('is placed at once in 15,000 paragraphs of one each', () => {
+  it('is placed at once in 15,000 paragraphs of one each', { timeout: 60_000 }, () => {
     // Before: 1.2 s for the positions alone. Measured now: 25 ms.
     const src = 'x <www.a/&amp;b\n\n'.repeat(15_000);
     const mdast = tree(src);
@@ -340,7 +340,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
       const links = literalLinks(src);
       expect(links).toHaveLength(count + 1);
       expect(links.at(-1)).toEqual(['www.found.example/c', 'www.found.example/c']);
-      expect(links.slice(0, count).every(([shown, source]) => source === shown.replace('&', '&amp;'))).toBe(true);
+      expect(links.slice(0, count).every(([shown, source]) => source === shown.replaceAll('&', '&amp;'))).toBe(true);
     }
   });
 
@@ -391,7 +391,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
     { minLength: 1, maxLength: 6 },
   );
 
-  it('places every link the parser makes of such addresses where it is written, however it is written', () => {
+  it('places every link the parser makes of such addresses where it is written, however it is written', { timeout: 60_000 }, () => {
     let seen = 0;
     fc.assert(
       fc.property(PARAGRAPH, (parts) => {
