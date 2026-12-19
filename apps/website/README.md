@@ -405,8 +405,8 @@ Minimal SEO, kept static so the site loads nothing from other servers:
 - [x] Bundle Geist and Geist Mono (`@fontsource-variable/geist`, `geist-mono`; `font-src 'self'`)
 - [x] Web app link and demo (T22, F48): `VITE_WEB_APP_URL` and `VITE_WEB_DEMO_URL`, passed by the release workflows
       from the repository variables `WEB_APP_URL` and `WEB_DEMO_URL`
-- [ ] Set the repository variables `WEB_APP_URL` and `WEB_DEMO_URL` once `apps/web` and its `/demo` are deployed,
-      after `/privacy` describes the web app (what it keeps in the browser's storage, the relay, api.github.com)
+- [ ] Set the repository variables `WEB_APP_URL` and `WEB_DEMO_URL` to the production web app's domain before the
+      release that deploys it (`/privacy` describes the web app: the browser's storage, the relay, api.github.com)
 - [x] Playwright smoke test and axe check (NFR-11): `pnpm e2e:website`, in `pnpm test:all`
 - [x] `404.html` served by nginx for unknown paths
 - [x] Release notes page built from `docs/RELEASE_NOTES.md` (D-29)

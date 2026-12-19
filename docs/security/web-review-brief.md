@@ -17,10 +17,10 @@ our servers." Before the public relay opens, two reviews check that promise and 
 
 Nothing is deployed for the public until both are done and their findings are fixed or accepted in writing.
 
-**Update 2026-12-19:** the internal review ran in three rounds and its findings are fixed, except R3-15 (low), which
-is planned as its own piece of work. The owner decided not to commission an outside review, so the public web app and
-relay open with 0.17.0 on the internal review alone. The questions below stay as a brief for anyone who reviews it
-later.
+**Update 2026-12-19:** the internal review ran in three rounds and its findings are fixed, except the open follow-ups
+at the end of the findings (R3-15 and two hardening items). The owner decided not to commission an outside review, so
+the public web app and relay open with 0.17.0 on the internal review alone. The questions below stay as a brief for
+anyone who reviews it later.
 
 ## What is in scope
 
