@@ -166,7 +166,14 @@ describe('local folder paths', () => {
   });
 });
 
-describe('opening a folder of the computer', () => {
+/**
+ * These tests make git repositories with the git CLI and run it again to check what the browser wrote: about 0.5 to
+ * 1 s each, and up to seven times that on a busy Windows runner, where one of them ran out of the default 5 s (Release
+ * PR 169). Each has 30 s.
+ */
+const GIT_CLI = { timeout: 30_000 } as const;
+
+describe('opening a folder of the computer', GIT_CLI, () => {
   it('inspects and opens it, read-only where the browser may only read it: pages, status and history as git sees them', async () => {
     const dir = gitRepo({ 'docs/index.md': '# Handbook\n', 'docs/guides/setup.md': '# Setup\n', 'src/app.ts': 'export {};\n' });
     git(dir, ['remote', 'add', 'origin', 'https://github.com/acme/handbook.git']);
@@ -373,7 +380,7 @@ describe('opening a folder of the computer', () => {
   });
 });
 
-describe('editing and committing in a folder of the computer (D-61)', () => {
+describe('editing and committing in a folder of the computer (D-61)', GIT_CLI, () => {
   const identity = { name: 'Maria Example', email: 'maria@example.com' };
   const web = (remote: AppGitHostApi) => remote as unknown as Required<Pick<AppGitHostApi, 'gitSaveIdentity' | 'gitUnpushed'>>;
 
