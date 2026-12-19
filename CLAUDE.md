@@ -9,8 +9,8 @@ through an encrypted relay (`apps/relay`, D-60).
 
 ## Where things are specified
 
-- Decisions are in `docs/decisions/` (D-01 to D-20 in one record, then one file each). New decisions go there as
-  `D-xx-title.md` (template in its README). How the docs folder is organised is being reworked (#189).
+- Decisions are in `docs/decisions/`, one file each from D-21 (D-01 to D-20 are in git history, before #190). New
+  decisions go there as `D-xx-title.md` (template in its README). How the docs folder is organised is being reworked (#189).
 - `CONTRIBUTING.md`: commands, package ownership table, layering diagram and coding conventions. Read it before
   non-trivial changes; this file only summarizes it.
 - **Planned work lives in GitHub issues** (the `1.0` milestone for version 1.0), not in the repository: READMEs

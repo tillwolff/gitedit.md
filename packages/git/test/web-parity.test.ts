@@ -4,7 +4,7 @@
  * tools/fixture-repo repositories. The network is a plain in-process HTTP transport (`git http-backend`, no relay).
  *
  * Tests named "gap:" pin down where isomorphic-git differs from git today, so that a fix in the web engine (or in
- * isomorphic-git) shows up as a failing test to update. The findings are summarised in packages/git/web-git-parity.md.
+ * isomorphic-git) shows up as a failing test to update.
  */
 import { chmodSync, readFileSync, rmSync } from 'node:fs';
 import * as nodePath from 'node:path';

@@ -1,5 +1,5 @@
 /**
- * The web engine's merges, conflicts and set-aside changes (F57; packages/git/web-git-parity.md "Merges"), checked
+ * The web engine's merges, conflicts and set-aside changes (F57), checked
  * against real git on copies of the same repository: `git merge --no-ff --no-commit` in one, the writer's `merge` in
  * the other, then the index (`ls-files -s`), every file, `MERGE_MSG` and `git status` must be the same; likewise for
  * finishing (the same tree and parents), cancelling (`merge --abort`), resolving, and `git stash push` / `apply` /

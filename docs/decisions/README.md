@@ -1,7 +1,8 @@
 # Decisions
 
-Architecture decision records (ADRs). Decisions D-01 to D-20 were made together with the first architecture and are
-listed together in [D-01 to D-20](D-01-to-D-20-key-decisions.md); every later decision gets its own file here.
+Architecture decision records (ADRs). Decisions D-01 to D-20 were made together with the first architecture and were
+listed together in the former specs (`docs/specs`, removed in #190; see git history); every later decision gets its
+own file here.
 
 ## Adding a decision
 
@@ -29,7 +30,7 @@ What gets easier, what gets harder, what we must now keep true.
 
 | ID | Title | Status |
 | --- | --- | --- |
-| [D-01 to D-20](D-01-to-D-20-key-decisions.md) | Key decisions (language, shells, UI, editor, rendering, diff, git, auth, backend, sandboxing, draw.io, workspace, search, tooling) | Accepted; some refined or superseded by later records |
+| D-01 to D-20 (in git history, before #190) | Key decisions (language, shells, UI, editor, rendering, diff, git, auth, backend, sandboxing, draw.io, workspace, search, tooling) | Accepted; some refined or superseded by later records |
 | [D-21](D-21-repository-layout.md) | Repository layout: `docs/`, `apps/`, `packages/` | Accepted |
 | [D-22](D-22-docker-hosting.md) | Docker images for hosting backends and websites (supersedes the hosting part of D-15) | Accepted; website image build superseded by D-26 |
 | [D-23](D-23-railway.md) | Railway runs the Docker images | Accepted; config-as-code part superseded by D-24, push deploys by D-26 |

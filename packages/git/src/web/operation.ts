@@ -1,5 +1,5 @@
 /**
- * The web engine's view of a merge or rebase in progress (FR-GIT-14; packages/git/web-git-parity.md "Merges"): read from
+ * The web engine's view of a merge or rebase in progress (FR-GIT-14): read from
  * git's own state files, as the CLI engine's `operation()` and `conflicts()` read them, so that a merge the browser
  * started, or one desktop git left in a local folder (F59), looks the same to the app.
  */

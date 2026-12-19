@@ -2,7 +2,7 @@
  * Web git spike measurements (D-12, IMPLEMENTATION 3.7): isomorphic-git through the FileSystem port against the CLI
  * engine on the `--pages 5000` fixture, and isomorphic-git's memory on large packs. Opt-in, like perf.test.ts (fixture
  * and pack creation take a while): `GITEDIT_PERF=1 pnpm vitest run --project git test/web-perf.test.ts`. The numbers
- * are printed, not asserted; packages/git/web-git-parity.md records them.
+ * are printed, not asserted.
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
