@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   prepareSandboxOffline,
   resetSandboxOfflineForTests,
+  SANDBOX_OFFLINE_DELAY_MS,
   SANDBOX_OFFLINE_TIMEOUT_MS,
   sandboxOfflineAnswer,
   type SandboxOfflineEnv,
+  whenSandboxIdle,
 } from '../src/sandbox-offline';
 
 const SANDBOX = 'https://sandbox.example';
@@ -105,5 +107,24 @@ describe('offline support of the sandbox origin (D-60)', () => {
     expect(sandboxOfflineAnswer({ type: 'gitedit-sandbox-offline', state: 'failed' })).toBe('failed');
     for (const data of [null, 'ready', { type: 'gitedit-sandbox-offline', state: 'done' }, { state: 'ready' }])
       expect({ data, answer: sandboxOfflineAnswer(data) }).toEqual({ data, answer: null });
+  });
+
+  it('frames the page only once the tab is idle, a few seconds after a repository opens (Firefox, beta checks)', () => {
+    vi.useFakeTimers();
+    try {
+      const started: string[] = [];
+      const idle: (() => void)[] = [];
+      whenSandboxIdle(() => started.push('idle'), { setTimeout: globalThis.setTimeout.bind(globalThis), requestIdleCallback: (cb) => idle.push(cb) });
+      whenSandboxIdle(() => started.push('no idle callback'), { setTimeout: globalThis.setTimeout.bind(globalThis) });
+      vi.advanceTimersByTime(SANDBOX_OFFLINE_DELAY_MS - 1);
+      expect(started).toEqual([]);
+      expect(idle).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      expect(started).toEqual(['no idle callback']);
+      idle[0]!();
+      expect(started).toEqual(['no idle callback', 'idle']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

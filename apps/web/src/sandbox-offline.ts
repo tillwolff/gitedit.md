@@ -69,6 +69,23 @@ export function prepareSandboxOffline(origin: string | null, env: SandboxOffline
   });
 }
 
+/** How long after a repository opens the page is framed at the earliest: the screen's own loading goes first. */
+export const SANDBOX_OFFLINE_DELAY_MS = 5_000;
+
+/**
+ * Runs `start` once the tab is idle, at least {@link SANDBOX_OFFLINE_DELAY_MS} after the call (at most 10 s more where
+ * the browser has `requestIdleCallback`), so the worker's install does not compete with what the user opened first.
+ */
+export function whenSandboxIdle(
+  start: () => void,
+  win: Pick<Window, 'setTimeout'> & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number },
+): void {
+  win.setTimeout(() => {
+    if (typeof win.requestIdleCallback === 'function') win.requestIdleCallback(start, { timeout: 10_000 });
+    else start();
+  }, SANDBOX_OFFLINE_DELAY_MS);
+}
+
 /** Forgets that this tab framed the page (tests only). */
 export function resetSandboxOfflineForTests(): void {
   prepared = false;

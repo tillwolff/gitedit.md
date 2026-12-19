@@ -17,8 +17,9 @@
  *   with `/drawio/x.png?1`, `?2`, … or `/drawio//x.png` (as apps/web, F58 review W1).
  *
  * A new deployment changes `sw.js` (the precache list and a hash of the files are in it). Unlike the app's worker, the
- * new one takes over at once: the frames run whatever the server has, as they did before there was a worker. The cache
- * of the version before it stays, so a frame of an older app tab still finds that version's hashed chunks; files kept
+ * new one is active at once, for every frame opened after it: the frames run whatever the server has, as they did
+ * before there was a worker. It takes no frame over that is already open (`clients.claim()` stalled draw.io's loading
+ * frame in Firefox). The cache of the version before it stays, so a frame of an older app tab still finds that version's hashed chunks; files kept
  * under names that do not change (the pages, draw.io's) come only from the current version's cache, so offline a page
  * never runs with another version's scripts.
  */
@@ -96,4 +97,38 @@ export function staleSandboxCaches(names: readonly string[], current: string): s
 export function keepable(response: { readonly status: number; readonly type: string; readonly redirected: boolean }): boolean {
   // A redirected answer would fail a navigation that later gets it from the cache.
   return response.status === 200 && response.type === 'basic' && !response.redirected;
+}
+
+/**
+ * How many files the install fetches at once. `cache.addAll()` asks for every file at the same moment (over 100 for
+ * Mermaid and the viewer), which takes every connection the browser keeps to this origin: a frame opened meanwhile, such
+ * as draw.io's while the user edits a diagram, waited behind them (Firefox, beta checks of 2026-12-16). A few at a time
+ * leaves room for the frames.
+ */
+export const PRECACHE_CONCURRENCY = 2;
+
+/**
+ * Caches `paths` with at most `concurrency` requests at a time, as `cache.addAll()` would (every answer must be
+ * {@link keepable}, else it rejects and the install fails, to be tried again on the next visit).
+ */
+export async function precacheGently(
+  paths: readonly string[],
+  fetchOne: (path: string) => Promise<Response>,
+  put: (path: string, response: Response) => Promise<void>,
+  concurrency = PRECACHE_CONCURRENCY,
+): Promise<void> {
+  const queue = [...paths];
+  const worker = async () => {
+    try {
+      for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+        const response = await fetchOne(path);
+        if (!keepable(response)) throw new TypeError(`${path}: ${response.status}`);
+        await put(path, response);
+      }
+    } catch (err) {
+      queue.length = 0; // the other requests stop too: the install failed
+      throw err;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, paths.length)) }, worker));
 }
