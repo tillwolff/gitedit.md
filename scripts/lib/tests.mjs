@@ -36,8 +36,8 @@ export const SUITES = [
   { name: 'format', steps: [{ phase: 'checks', args: ['format:check'] }] },
   { name: 'typecheck', steps: [{ phase: 'checks', args: ['typecheck'] }] },
   { name: 'lint', steps: [{ phase: 'checks', args: ['lint'] }] },
-  { name: 'test', steps: [{ phase: 'tests', lane: 'unit', args: ['test:unit'], workers: 'vitest' }] },
-  { name: 'bench', steps: [{ phase: 'timed', lane: 'timed', args: ['exec', 'vitest', 'run', '--no-allowOnly', 'bench.test', '--maxWorkers=1'] }] },
+  { name: 'test', steps: [{ phase: 'tests', lane: 'unit', args: ['test'], workers: 'vitest' }] },
+  { name: 'bench', steps: [{ phase: 'timed', lane: 'timed', args: ['test:bench'] }] },
   {
     name: 'e2e',
     steps: [

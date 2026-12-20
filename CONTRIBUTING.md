@@ -32,8 +32,8 @@ no build step between packages.
 | `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |
 | `pnpm build` | `turbo run build` (desktop: `apps/desktop/dist/{main,preload,host,renderer}`) |
 | `pnpm typecheck` | `turbo run typecheck` (`tsc` per package; desktop checks main and renderer configs) |
-| `pnpm test` | all Vitest projects once (`vitest run`) |
-| `pnpm test:unit` | Vitest without timing benchmarks or tests that need a desktop build. The Windows unit jobs shard this command. |
+| `pnpm test` | every Vitest project once, without the timing benchmarks and the checks that need a desktop build (#188). The Windows unit jobs shard this command. |
+| `pnpm test:bench` | the timing benchmarks (`*bench.test.ts`), one file at a time so their budgets measure the code and not a busy machine |
 | `pnpm test:built` | Checks the built renderer's Trusted Types policies and the MCP relay. Run `pnpm --filter @gitedit/desktop build` first. |
 | `pnpm --filter @gitedit/<pkg> test` | one package's tests |
 | `pnpm vitest --project <pkg>` | the same through the root workspace (watch mode; add `run` for once), e.g. `pnpm vitest run --project text` |
