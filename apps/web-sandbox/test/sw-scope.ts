@@ -43,7 +43,12 @@ export class FakeCaches {
 
   /** The URLs kept in cache `name` (paths of this origin), sorted. */
   paths(cacheName: string): string[] {
-    return [...(this.stores.get(cacheName)?.keys() ?? [])].map((u) => (u.startsWith(ORIGIN) ? u.slice(ORIGIN.length) : u)).sort();
+    return [...(this.stores.get(cacheName)?.keys() ?? [])]
+      .map((u) => {
+        const url = new URL(u);
+        return url.origin === ORIGIN ? url.href.slice(url.origin.length) : u;
+      })
+      .sort();
   }
 
   /** Waits for the puts the worker started without waiting for them (`keep`). */
