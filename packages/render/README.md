@@ -201,7 +201,7 @@ FR-MD-13 (print and export). Design: design-specs/Main.md, PipelineDiagram.md, S
 
 ## Performance (NFR-03)
 
-`test/cache.test.ts` benchmark on the prototype's 1,000-line page (270 units: 25 TypeScript blocks, 110 formulas,
+`test/bench.test.ts` benchmark on the prototype's 1,000-line page (270 units: 25 TypeScript blocks, 110 formulas,
 tables, 100 footnotes), Node 22, medians of 5, run alone (2026-10-01):
 
 | Case | Total | of which parse (`@gitedit/markdown`) | of which this pipeline |

@@ -8,11 +8,12 @@
  *
  * git runs with an isolated global config and no system config, in short temp folders (Windows path limits).
  */
-import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { afterAll } from 'vitest';
 import { createLoopbackPair, createRpc, type Rpc, type RpcEndpoint } from '@gitedit/rpc';
 import type { AppHostApi, AppHostClient, AppHostEvents } from '../../src/workers/host';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '../../src/workers/api';
@@ -78,10 +79,78 @@ export function currentBranch(repo: string): string {
   return git(repo, ['branch', '--show-current']).trim();
 }
 
-export async function createFixture(dest: string, state: 'changes' | 'clean' | 'merge-ready' | 'merging'): Promise<FixtureManifest> {
+type FixtureState = 'changes' | 'clean' | 'merge-ready' | 'merging';
+
+export async function createFixture(dest: string, state: FixtureState): Promise<FixtureManifest> {
   const url = pathToFileURL(join(root, 'tools/fixture-repo/create.mjs')).href;
   const mod = (await import(/* @vite-ignore */ url)) as { createFixture(dest: string, o: object): Promise<FixtureManifest> };
   return mod.createFixture(dest, { quiet: true, force: true, state });
+}
+
+/**
+ * One fixture per state and test file, which every harness of that file copies (#188): creating a fixture runs about
+ * a hundred git commands, 1–2 s per test on Windows; a copy takes a fraction of that. Template paths in the copy (the
+ * remote's URL, reflog and FETCH_HEAD lines, the manifest) are rewritten to the copy, and git refreshes the copied
+ * index, so each test still starts from a fixture of its own as `createFixture` makes it.
+ */
+const templates = new Map<FixtureState, Promise<{ readonly root: string; readonly manifest: FixtureManifest }>>();
+const templateCleanups: (() => Promise<void>)[] = [];
+afterAll(async () => {
+  templates.clear();
+  for (const cleanup of templateCleanups.splice(0)) await cleanup();
+});
+
+/** Copies the folder `from` to `to`, many files at a time (the fixture has no links). */
+async function copyTree(from: string, to: string): Promise<void> {
+  const entries = (await readdir(from, { recursive: true, withFileTypes: true })).map((e) => ({ e, rel: relative(from, join(e.parentPath, e.name)) }));
+  await mkdir(to, { recursive: true });
+  for (const { e, rel } of entries) if (e.isDirectory()) await mkdir(join(to, rel), { recursive: true });
+  const files = entries.filter(({ e }) => e.isFile());
+  if (files.length + entries.filter(({ e }) => e.isDirectory()).length !== entries.length) throw new Error(`${from} holds more than files and folders`);
+  for (let i = 0; i < files.length; i += 32) await Promise.all(files.slice(i, i + 32).map(({ rel }) => copyFile(join(from, rel), join(to, rel))));
+}
+
+async function copyFixture(dest: string, state: FixtureState): Promise<FixtureManifest> {
+  let template = templates.get(state);
+  if (!template) {
+    template = (async () => {
+      const { dir, cleanup } = await tempDir();
+      templateCleanups.push(cleanup);
+      const at = join(dir, 'f');
+      return { root: at, manifest: await createFixture(at, state) };
+    })();
+    templates.set(state, template);
+  }
+  const { root: from, manifest } = await template;
+  await copyTree(from, dest);
+  // The template's path as git and the fixture script wrote it (forward slashes on Windows) and as Node joins it. Only
+  // git's own files (the remote's URL, reflogs, FETCH_HEAD) and the manifest hold it; objects never name it.
+  const forms = [...new Set([from, from.replaceAll('\\', '/')])].map((f) => [f, f === from ? dest : dest.replaceAll('\\', '/')] as const);
+  const rewrite = (text: string) => forms.reduce((t, [a, b]) => t.replaceAll(a, b), text);
+  const inGit = (rel: string) => {
+    const parts = rel.split(sep);
+    const gitDir = parts.findIndex((p) => p === '.git' || p.endsWith('.git'));
+    return gitDir >= 0 && parts[gitDir + 1] !== 'objects';
+  };
+  for (const entry of await readdir(dest, { recursive: true, withFileTypes: true })) {
+    const file = join(entry.parentPath, entry.name);
+    const rel = relative(dest, file);
+    if (!entry.isFile() || (rel !== 'manifest.json' && !inGit(rel))) continue;
+    const bytes = await readFile(file);
+    if (bytes.includes(0)) continue;
+    const text = bytes.toString('utf8');
+    const next = rewrite(text);
+    if (next !== text) await writeFile(file, next);
+  }
+  const copied = JSON.parse(
+    rewrite(JSON.stringify(manifest)).replaceAll(JSON.stringify(from).slice(1, -1), JSON.stringify(dest).slice(1, -1)),
+  ) as FixtureManifest;
+  // The copied files are new to the index (other inode and change time): refresh it as `git status` would, so the
+  // copy starts as clean as the template (exit status 1 only says that some files are modified, as fixtures have).
+  const refreshed = spawnSync('git', ['update-index', '-q', '--refresh'], { cwd: copied.layout.repo, env: process.env, windowsHide: true, stdio: 'ignore' });
+  if (refreshed.error || (refreshed.status !== 0 && refreshed.status !== 1))
+    throw refreshed.error ?? new Error(`git update-index --refresh failed (${refreshed.status})`);
+  return copied;
 }
 
 export interface GitHarness extends RealServicesComposition {
@@ -134,7 +203,7 @@ function withHostCalls(client: AppHostClient, calls: Partial<AppHostApi>): AppHo
 export async function createGitHarness(state: 'changes' | 'clean' | 'merge-ready' | 'merging', options: GitHarnessOptions = {}): Promise<GitHarness> {
   const { dir, cleanup } = await tempDir();
   await isolateGit(dir);
-  const manifest = await createFixture(join(dir, 'f'), state);
+  const manifest = await copyFixture(join(dir, 'f'), state);
   const repo = manifest.layout.repo;
   const trashDir = join(dir, 'trash');
   await mkdir(trashDir, { recursive: true });

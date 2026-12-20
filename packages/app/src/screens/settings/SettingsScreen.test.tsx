@@ -927,7 +927,7 @@ describe('Settings: Updates (D-35)', () => {
     const s = mount({ route: updates, mock: { updates: 'ready' } });
     expect(status()).toBe('Version 0.9.0 is ready to install.');
     const install = vi.spyOn(s.app.updates!, 'install');
-    const open = vi.spyOn(s.system, 'openExternal');
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
     await user.click(screen.getByRole('button', { name: 'What’s new in 0.9.0' }));
     expect(open).toHaveBeenCalledWith('https://website-production-1a7d.up.railway.app/release-notes#v0.9.0');
     await user.click(screen.getByRole('button', { name: 'Restart to update' }));
@@ -973,7 +973,7 @@ describe('Settings: Updates (D-35)', () => {
       'Version 0.9.0 could not be downloaded. More data arrived than the update has, so the network (a firewall or proxy) probably changes the download. Download it from the website and install it yourself.',
     );
     expect(document.querySelector('.ge-settings-update__status--warning')).toBeTruthy();
-    const open = vi.spyOn(s.system, 'openExternal');
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
     await user.click(screen.getByRole('button', { name: 'Download version 0.9.0 from the website' }));
     expect(open).toHaveBeenCalledWith('https://website-production-1a7d.up.railway.app/download/windows/0.9.0');
     cleanup();

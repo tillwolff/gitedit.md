@@ -114,6 +114,8 @@ export class DrawioClient {
     (doc.defaultView ?? window).addEventListener('message', this.#onMessage);
     this.#ready = new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
+        // A late `init` finds nothing waiting: the client stays crashed (a crashed client is never reused).
+        if (this.#pending?.timer === timer) this.#pending = null;
         this.#setState('crashed');
         reject(new GitEditError('TIMEOUT', 'The diagram editor did not start.', { retryable: true }));
       }, o.bootTimeoutMs ?? 30_000);

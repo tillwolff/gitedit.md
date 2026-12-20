@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitEditError } from '@gitedit/platform';
 import { createLoopbackPair, createRpc, createSwitchableRpc, type Rpc } from '../src/index';
 
@@ -6,7 +6,7 @@ import { createLoopbackPair, createRpc, createSwitchableRpc, type Rpc } from '..
 
 interface ServerApi {
   whoAmI(): string;
-  slow(ms: number): Promise<string>;
+  recordWithoutReply(value: string): Promise<never>;
   record(value: string): void;
 }
 type ServerEvents = { tick: { n: number } };
@@ -26,7 +26,10 @@ function server(name: string): Server {
   const calls: string[] = [];
   const local: ServerApi = {
     whoAmI: () => name,
-    slow: (ms) => new Promise((r) => setTimeout(() => r(name), ms)),
+    recordWithoutReply(value) {
+      calls.push(value);
+      return new Promise(() => {}); // The process dies after applying the write, before acknowledging it.
+    },
     record(value) {
       calls.push(value);
     },
@@ -44,6 +47,7 @@ const settle = <T>(p: Promise<T>) =>
   );
 
 afterEach(() => {
+  vi.useRealTimers();
   for (const r of opened.splice(0)) r.close();
 });
 
@@ -93,18 +97,18 @@ describe('createSwitchableRpc (B3)', () => {
     expect(late).toEqual([3]);
   });
 
-  it('a call that was running when the connection went away rejects and is not sent again', async () => {
+  it('does not replay a write when the connection drops before its reply', async () => {
     const sw = createSwitchableRpc<ServerApi, ServerEvents>({ name: 'test' });
     const first = server('first');
     sw.attach(first.client);
-    const running = settle(sw.remote.slow(50));
-    await new Promise((r) => setTimeout(r, 5));
+    const running = settle(sw.remote.recordWithoutReply('before'));
+    await sw.remote.whoAmI();
+    expect(first.calls).toEqual(['before']);
     first.client.close();
     const second = server('second');
     sw.attach(second.client);
     expect(await running).toEqual({ code: 'RPC_CLOSED' });
     await sw.remote.record('after');
-    expect(first.calls).toEqual([]);
     expect(second.calls).toEqual(['after']);
   });
 
@@ -114,8 +118,9 @@ describe('createSwitchableRpc (B3)', () => {
     sw.attach(first.client);
     const disconnects: string[] = [];
     sw.onDisconnect((reason) => disconnects.push(reason.code));
-    const running = settle(sw.remote.slow(50));
-    await new Promise((r) => setTimeout(r, 5));
+    const running = settle(sw.remote.recordWithoutReply('before'));
+    await sw.remote.whoAmI();
+    expect(first.calls).toEqual(['before']);
     sw.attach(server('second').client);
     expect(first.client.closed).toBe(true);
     expect(await running).toEqual({ code: 'RPC_CLOSED' });
@@ -123,9 +128,19 @@ describe('createSwitchableRpc (B3)', () => {
     expect(disconnects).toEqual([]);
   });
 
-  it('a waiting call gives up after waitMs with RPC_CLOSED', async () => {
+  it('times out each waiting call separately and clears the remaining deadline on attach', async () => {
+    vi.useFakeTimers();
     const sw = createSwitchableRpc<ServerApi, ServerEvents>({ name: 'test', waitMs: 20 });
-    expect(await settle(sw.remote.whoAmI())).toEqual({ code: 'RPC_CLOSED' });
+    const expired = settle(sw.remote.record('expired'));
+    vi.advanceTimersByTime(1);
+    const live = sw.remote.record('live');
+    vi.advanceTimersByTime(19);
+    const first = server('first');
+    sw.attach(first.client);
+    expect(await expired).toEqual({ code: 'RPC_CLOSED' });
+    await live;
+    expect(first.calls).toEqual(['live']);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('fail() rejects the waiting calls and later ones until the next connection', async () => {

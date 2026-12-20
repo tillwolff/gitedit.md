@@ -1,4 +1,4 @@
-import { basename, isInside, type RelPath } from '@gitedit/platform';
+import { basename, hasGitSegment, isInside, type RelPath } from '@gitedit/platform';
 
 /**
  * What AI may read and write in a repository (FR-AI-09, FR-AI-10, FR-AI-11). Pure decisions over repository-relative
@@ -81,10 +81,11 @@ export function isAgentFile(path: RelPath, o: { readonly anyCase?: boolean } = {
 
 /**
  * `true` for `.git` and everything inside a `.git` folder at any depth (submodules, nested repositories), in any case
- * and under the names Windows also accepts for it (`.git.`, the short name `GIT~1`).
+ * and under every name Windows or macOS also resolve to it (`.git.`, `.git `, `.git::$INDEX_ALLOCATION`, the short name
+ * `GIT~1`, `.g\u200Cit`): the same segments as {@link hasGitSegment}, which guards the working tree (FR-GIT-11).
  */
 export function isGitInternal(path: RelPath): boolean {
-  return path.split('/').some((seg) => /^\.git\.*$/i.test(seg) || /^git~\d+$/i.test(seg));
+  return hasGitSegment(path);
 }
 
 /** `.gitedit` or a path inside it, in any case. */

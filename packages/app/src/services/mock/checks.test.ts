@@ -1,10 +1,10 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeDictionary } from '@gitedit/spell';
 import { ensureDictionaries, readDictionary } from '@gitedit/spell/dictionaries';
 import type { AppNotification, ChecksState, ProblemView } from '../types';
 import { createMockServices, MOCK_REPO, type MockAppServices } from './index';
 import { DEPLOY_MD_WITH_PROBLEMS } from './data/problems';
-import { LIVE_DELAY_MS } from '../checksLive';
+import { checksTiming } from '../checksLive';
 
 /**
  * The mock ChecksService (D-33; FR-CHECK-01..20) over the real `@gitedit/checks` rules and the real `@gitedit/spell`
@@ -263,12 +263,20 @@ describe('mock ChecksService: runs and the state machine (FR-CHECK-01, FR-CHECK-
   });
 
   it('honours latency: progress shows while the run goes on', async () => {
-    const s = services({ seedProblems: true, latencyMs: 15 });
-    const task = s.checks.run({ kind: 'page', path: CLI });
-    await new Promise((r) => setTimeout(r, 5));
-    expect(s.checks.state.get()).toMatchObject({ status: 'running', progress: { done: 0, total: 1 } });
-    await task.result;
-    expect(s.checks.state.get().status).toBe('done');
+    // Fake timers (#188): a real 5 ms wait could outlast the 15 ms page on a busy machine (Windows timers tick ~15 ms).
+    vi.useFakeTimers();
+    try {
+      const s = services({ seedProblems: true, latencyMs: 15 });
+      const task = s.checks.run({ kind: 'page', path: CLI });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(s.checks.state.get()).toMatchObject({ status: 'running', progress: { done: 0, total: 1 } });
+      // The rest of the service call's latency (15 ms), then one page (a third of it, at least 5 ms).
+      await vi.advanceTimersByTimeAsync(15);
+      await task.result;
+      expect(s.checks.state.get().status).toBe('done');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('spelling off: no spelling problems, the other rules run', async () => {
@@ -306,8 +314,12 @@ describe('mock ChecksService: grammar (FR-CHECK-22)', () => {
 });
 
 describe('mock ChecksService: checks while typing (F31, FR-CHECK-23, D-57)', () => {
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  const afterPause = () => sleep(LIVE_DELAY_MS + 50);
+  // Fake timers (#188): the pause in typing is exactly `checksTiming.liveDelayMs`, without waiting for it in real time.
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  /** Lets `ms` pass: due timers fire, and the promises they start settle. */
+  const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const afterPause = () => sleep(checksTiming.liveDelayMs);
   const words = (s: MockAppServices, page: string) => of(s, page, 'spelling/misspelled').map((p) => p.quote.exact);
 
   it('is off by default; on, the open page is checked with the live rules when it opens and after each pause in typing', async () => {
@@ -339,9 +351,9 @@ describe('mock ChecksService: checks while typing (F31, FR-CHECK-23, D-57)', () 
     const at = text.indexOf('pipline');
     const next = `${text.slice(0, at)}quikly ${text.slice(at)}`;
     session.update({ edits: [{ from: at, to: at, insert: 'quikly ' }], text: next });
-    await sleep(LIVE_DELAY_MS / 3);
+    await sleep(checksTiming.liveDelayMs - 1);
     expect(words(s, DEPLOY)).toEqual(['pipline']);
-    await afterPause();
+    await sleep(1);
     expect(words(s, DEPLOY)).toEqual(['quikly', 'pipline']);
     for (const p of before) expect(of(s, DEPLOY).find((q) => q.id === p.id)).toMatchObject({ status: 'open', quote: { exact: p.quote.exact } });
     for (const p of of(s, DEPLOY)) expect(next.slice(p.from, p.to)).toBe(p.quote.exact);

@@ -51,7 +51,7 @@ pnpm build                 # turbo build
 pnpm typecheck             # tsc per package
 pnpm lint                  # oxlint (layering rules + import/no-cycle)
 pnpm format                # oxfmt (format:check before hand-in)
-pnpm test                  # all Vitest projects (build @gitedit/desktop first or csp-policies/mcp-relay skip or read stale dist)
+pnpm test                  # all Vitest projects without benchmarks (pnpm test:bench) and desktop-build checks (pnpm test:built)
 pnpm e2e                   # builds desktop + Playwright web (mock) & electron (also: pnpm e2e:web, pnpm e2e:electron)
 pnpm e2e:webapp            # builds web + web-sandbox; vite preview with nginx.conf CSP + local relay/git (GITEDIT_WEBAPP_BROWSERS=chromium)
 pnpm e2e:website           # builds website; vite preview with nginx.conf CSP + axe WCAG 2.2 AA

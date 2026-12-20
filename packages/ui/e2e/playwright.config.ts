@@ -9,6 +9,7 @@ const PORT = Number(process.env['GITEDIT_WEB_PORT'] ?? 5317);
  * the boards (not compared against baselines: pixel output differs per OS).
  */
 export default defineConfig({
+  forbidOnly: true,
   testDir: '.',
   testMatch: '*.spec.ts',
   timeout: 120_000,

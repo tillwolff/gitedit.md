@@ -382,7 +382,7 @@ describe('AboutDialog (credits)', () => {
   it('says where the license texts are and links the privacy policy', async () => {
     const user = userEvent.setup();
     const mock = createMockServices();
-    const open = vi.spyOn(mock.system, 'openExternal');
+    const open = vi.spyOn(mock.system, 'openExternal').mockResolvedValue();
     renderWith(mock, <AboutDialog onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
     expect(within(dialog).getByText(/license texts of the open source software/).textContent).toContain('resources/licenses');
@@ -395,7 +395,7 @@ describe('AboutDialog (credits)', () => {
   it('shows the license (AGPL-3.0 section 5(d), D-46) and links the source code and the license text', async () => {
     const user = userEvent.setup();
     const mock = createMockServices();
-    const open = vi.spyOn(mock.system, 'openExternal');
+    const open = vi.spyOn(mock.system, 'openExternal').mockResolvedValue();
     renderWith(mock, <AboutDialog onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
     const license = within(dialog).getByRole('region', { name: 'License' });
@@ -422,7 +422,7 @@ describe('AboutDialog (credits)', () => {
       sourceCommit: commit,
     };
     const mock = createMockServices({ web });
-    const open = vi.spyOn(mock.system, 'openExternal');
+    const open = vi.spyOn(mock.system, 'openExternal').mockResolvedValue();
     renderWith(mock, <AboutDialog onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'About GitEdit.md' });
     expect(within(dialog).getByText('0123456789ab')).toBeTruthy();

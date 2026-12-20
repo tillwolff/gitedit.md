@@ -32,7 +32,9 @@ no build step between packages.
 | `pnpm dev:web` | The shared app in a browser with mock services on **http://127.0.0.1:5317** (fixed port, `strictPort`). `?repo=1` opens the demo repository, `?latency=0` removes the artificial delay, `#/gallery` lists every designed state. |
 | `pnpm build` | `turbo run build` (desktop: `apps/desktop/dist/{main,preload,host,renderer}`) |
 | `pnpm typecheck` | `turbo run typecheck` (`tsc` per package; desktop checks main and renderer configs) |
-| `pnpm test` | all Vitest projects once (`vitest run`) |
+| `pnpm test` | every Vitest project once, without the timing benchmarks and the checks that need a desktop build (#188). The Windows unit jobs shard this command. |
+| `pnpm test:bench` | the timing benchmarks (`*bench.test.ts`), one file at a time so their budgets measure the code and not a busy machine |
+| `pnpm test:built` | Checks the built renderer's Trusted Types policies and the MCP relay. Run `pnpm --filter @gitedit/desktop build` first. |
 | `pnpm --filter @gitedit/<pkg> test` | one package's tests |
 | `pnpm vitest --project <pkg>` | the same through the root workspace (watch mode; add `run` for once), e.g. `pnpm vitest run --project text` |
 | `pnpm lint` | oxlint (correctness errors fail; layering rules via `no-restricted-imports`; `import/no-cycle`) |
@@ -183,8 +185,17 @@ TSDoc with the requirement IDs they serve.
 
 ## Testing
 
-- Unit tests live in `<package>/test/*.test.ts(x)` and run with Vitest 5 (`pnpm vitest --project <pkg>`).
+- Unit tests live in `<package>/test/` or alongside the source as `*.test.ts(x)` and run with Vitest 5 (`pnpm vitest --project <pkg>`).
   Environments: Node for domain packages, happy-dom for `app` and `ui`, jsdom for `editor`.
+- Use `pnpm vitest run --project rpc --coverage.enabled --coverage.include "src/**/*.ts" --coverage.reporter=text`
+  to find untested branches in one package. The glob is relative to that project's root. Check integration and
+  Playwright coverage too, especially for code that crosses workers or runs in a browser.
+- Keep timing budgets in `*bench.test.ts`. The release suite runs them one file at a time with `pnpm test:all --only bench`.
+  Tests that need desktop artifacts live in `apps/desktop/test/built/`. The `e2e` suite of `pnpm test:all` runs them after
+  a fresh build. Plain `pnpm test` uses the existing build when present.
+- Wait for a reply or an observable state change instead of sleeping. Use a fake clock for deadlines.
+  Stub external actions in UI tests (`vi.spyOn(services.system, 'openExternal').mockResolvedValue()`), since
+  a spy alone still opens the site in happy-dom. Use a file filter or `-t` to focus a test locally.
 - Property tests with `fast-check` for anything with invariants (codec, edits, printer, planner).
 - Every automated test behaves the same on every run, so a failure can be reproduced from the commit alone (running in
   parallel is fine). No random inputs, seeds or orders that change between runs: fast-check draws from one fixed seed

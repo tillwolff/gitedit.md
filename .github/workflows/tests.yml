@@ -38,16 +38,17 @@ jobs:
             run: pnpm test:all --serial --only format,typecheck,lint,e2e:ui,e2e:editor,e2e:website,e2e:webapp,bench
           - id: unit-1
             name: Unit tests 1/3
-            run: pnpm vitest run --shard=1/3 --exclude '**/*bench.test.ts'
+            run: pnpm test --shard=1/3
           - id: unit-2
             name: Unit tests 2/3
-            run: pnpm vitest run --shard=2/3 --exclude '**/*bench.test.ts'
+            run: pnpm test --shard=2/3
           - id: unit-3
             name: Unit tests 3/3
-            run: pnpm vitest run --shard=3/3 --exclude '**/*bench.test.ts'
+            run: pnpm test --shard=3/3
+          # Run the built renderer and MCP checks once on a runner with a fresh desktop build (#188).
           - id: app-1
             name: App tests 1/2
-            run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --project=web --project=electron --shard=1/2
+            run: pnpm --filter @gitedit/desktop build && pnpm test:built && pnpm --filter @gitedit/e2e exec playwright test --project=web --project=electron --shard=1/2
           - id: app-2
             name: App tests 2/2
             run: pnpm --filter @gitedit/desktop build && pnpm --filter @gitedit/e2e exec playwright test --project=web --project=electron --shard=2/2

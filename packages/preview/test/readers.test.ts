@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import {
   buildFilePreview,
   compareTables,
@@ -12,6 +12,7 @@ import {
   formatExcelNumber,
   parseCellRef,
   parseDelimited,
+  PREVIEW_LIMITS,
   readPptx,
   readXlsx,
   sanitizeDocumentHtml,
@@ -156,11 +157,68 @@ describe('Excel workbooks', () => {
     expect(parseCellRef('nope')).toBeNull();
   });
 
-  it('refuses packages that unpack to too much (zip bombs) and files that are not workbooks', async () => {
-    const bomb = zipSync({ 'xl/workbook.xml': [new Uint8Array(170 * 1024 * 1024), { level: 9 }] } as never);
-    await expect(buildFilePreview('a.xlsx', bomb)).resolves.toMatchObject({ kind: 'none', reason: 'too-large' });
+  it('refuses files that are not workbooks', async () => {
     await expect(buildFilePreview('a.xlsx', enc('not a zip'))).resolves.toMatchObject({ kind: 'none', reason: 'unreadable' });
     await expect(buildFilePreview('a.xlsx', zipSync({ 'a.txt': strToU8('x') }))).resolves.toMatchObject({ kind: 'none', reason: 'unreadable' });
+  });
+});
+
+/**
+ * A copy of `zip` whose directory claims that part `name` unpacks to `size` bytes, as a zip bomb's does, without making
+ * the file any bigger. Office readers refuse on these claims before inflating anything, so a hand-edited directory
+ * proves the refusal without compressing 160 MiB on every run (#188: that took seconds and timed out under coverage).
+ */
+function claimUnpackedSize(zip: Uint8Array, name: string, size: number): Uint8Array {
+  const out = zip.slice();
+  const view = new DataView(out.buffer);
+  let eocd = out.byteLength - 22;
+  while (eocd >= 0 && view.getUint32(eocd, true) !== 0x06054b50) eocd--;
+  const entries = view.getUint16(eocd + 10, true);
+  let at = view.getUint32(eocd + 16, true);
+  for (let i = 0; i < entries; i++) {
+    const nameLength = view.getUint16(at + 28, true);
+    const entryName = new TextDecoder().decode(out.subarray(at + 46, at + 46 + nameLength));
+    if (entryName === name) {
+      view.setUint32(at + 24, size, true); // central directory: uncompressed size
+      view.setUint32(view.getUint32(at + 42, true) + 22, size, true); // local header: uncompressed size
+      return out;
+    }
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  throw new Error(`no part ${name}`);
+}
+
+describe('Office packages that unpack to too much (zip bombs, #188)', () => {
+  const limit = PREVIEW_LIMITS.officeUnpackedBytes;
+  const workbook = () => sampleXlsx([{ name: 'S', rows: [['a', 1]] }]);
+  const withPart = (zip: Uint8Array, name: string) => zipSync({ ...unzipSync(zip), [name]: strToU8('<x/>') });
+
+  it('refuses a workbook part that claims to unpack to more than the limit, before inflating it', async () => {
+    // The part's real bytes are tiny, so the refusal can only come from the size its directory entry claims.
+    const bomb = claimUnpackedSize(workbook(), 'xl/workbook.xml', limit + 1);
+    await expect(buildFilePreview('a.xlsx', bomb)).resolves.toMatchObject({ kind: 'none', reason: 'too-large' });
+  });
+
+  it('refuses parts that are each under the limit but add up to more', async () => {
+    let deck: Uint8Array = withPart(withPart(samplePptx([{ title: 'One' }]), 'ppt/slides/extra1.xml'), 'ppt/slides/extra2.xml');
+    for (const part of ['ppt/slides/extra1.xml', 'ppt/slides/extra2.xml']) deck = claimUnpackedSize(deck, part, Math.ceil(limit / 2) + 1);
+    await expect(buildFilePreview('a.pptx', deck)).resolves.toMatchObject({ kind: 'none', reason: 'too-large' });
+    expect(() => readPptx(deck)).toThrow(expect.objectContaining({ code: 'TOO_LARGE' }));
+  });
+
+  it('does not count parts the preview never reads, such as embedded media', async () => {
+    const book = claimUnpackedSize(withPart(workbook(), 'xl/media/image1.png'), 'xl/media/image1.png', limit * 2);
+    await expect(buildFilePreview('a.xlsx', book)).resolves.toMatchObject({ kind: 'table', sheets: [{ name: 'S' }] });
+  });
+
+  it('refuses Word documents on the whole package, media included, before mammoth reads them', async () => {
+    const doc = claimUnpackedSize(withPart(sampleDocx([{ paragraph: 'Hello' }]), 'word/media/image1.png'), 'word/media/image1.png', limit + 1);
+    await expect(buildFilePreview('a.docx', doc)).resolves.toMatchObject({ kind: 'none', reason: 'too-large' });
+    await expect(buildFilePreview('a.docx', sampleDocx([{ paragraph: 'Hello' }]))).resolves.toMatchObject({ kind: 'document' });
+  });
+
+  it('refuses Office files that are too large to read at all', async () => {
+    await expect(buildFilePreview('a.xlsx', new Uint8Array(PREVIEW_LIMITS.officeBytes + 1))).resolves.toMatchObject({ kind: 'none', reason: 'too-large' });
   });
 });
 

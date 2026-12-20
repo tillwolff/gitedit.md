@@ -96,7 +96,10 @@ export async function extractPdfText(bytes: Uint8Array, maxChars = 200_000): Pro
     const dict = raw.slice(Math.max(0, raw.lastIndexOf('<<', m.index)), m.index);
     let data = bytes.subarray(start, end);
     if (/\/FlateDecode/.test(dict)) {
-      const inflated = await inflate(data);
+      // The line break before `endstream` is not part of the data (PDF 32000-1, 7.3.8.1), and browsers refuse bytes after
+      // the end of the compressed data; the data as it is when there is no line break or it belongs to the data.
+      const trimmed = data.subarray(0, data.length - (data.at(-1) === 0x0a ? (data.at(-2) === 0x0d ? 2 : 1) : data.at(-1) === 0x0d ? 1 : 0));
+      const inflated = (await inflate(trimmed)) ?? (trimmed.length < data.length ? await inflate(data) : null);
       if (!inflated) continue;
       data = inflated;
     } else if (/\/Filter/.test(dict)) continue;

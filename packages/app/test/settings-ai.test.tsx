@@ -171,6 +171,7 @@ describe('Settings > AI: an account provider (D-42)', () => {
   });
 
   it('signs in to GitHub Copilot with a fine-grained token, shows its hint, and Remove signs out (D-42)', async () => {
+    const user = userEvent.setup();
     const s = mount();
     await turn(s, 'copilot', true);
     await until(() => !view(s, 'copilot').checking);
@@ -178,22 +179,23 @@ describe('Settings > AI: an account provider (D-42)', () => {
     // The sign-in's note says what GitHub asks for, and that a token needs one permission.
     expect(row('copilot').textContent).toContain('repositories, gists, organizations and codespaces');
     expect(row('copilot').textContent).toContain('only the Copilot Requests permission');
-    await userEvent.click(r().getByRole('button', { name: 'Use a token instead…' }));
+    await user.click(r().getByRole('button', { name: 'Use a token instead…' }));
     const dialog = screen.getByRole('dialog', { name: 'GitHub token' });
     expect(within(dialog).getByRole('heading', { name: 'Use a GitHub token' })).toBeTruthy();
     expect(dialog.textContent).toContain('Copilot Requests');
     const opened = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create a token on GitHub' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create a token on GitHub' }));
     expect(opened).toHaveBeenCalledWith('https://github.com/settings/personal-access-tokens/new');
     // A classic token is refused in the dialog; nothing is stored.
     const field = within(dialog).getByLabelText(/Fine-grained token/);
-    await userEvent.type(field, 'ghp_16C7e42F292c6912E7710c838347Ae178B4a');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }));
+    await user.click(field);
+    await user.paste('ghp_16C7e42F292c6912E7710c838347Ae178B4a');
+    await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
     expect(dialog.textContent).toContain('Classic tokens don’t work with GitHub Copilot');
     expect(view(s, 'copilot').token?.status).toBe('none');
-    await userEvent.clear(field);
-    await userEvent.type(field, 'github_pat_11ABCDEFG0123456789_tokenvalue9z9z');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in' }));
+    await user.clear(field);
+    await user.paste('github_pat_11ABCDEFG0123456789_tokenvalue9z9z');
+    await user.click(within(dialog).getByRole('button', { name: 'Sign in' }));
     expect(screen.queryByRole('dialog', { name: 'GitHub token' })).toBeNull();
     await until(() => view(s, 'copilot').account?.status === 'signed-in');
     expect(screen.getByTestId('ai-token-hint-copilot').textContent).toBe('github…9z9z');
@@ -201,7 +203,7 @@ describe('Settings > AI: an account provider (D-42)', () => {
     // Signed in with the token: Remove on its line signs out, so the account line has no Sign out.
     expect(r().queryByRole('button', { name: 'Sign out' })).toBeNull();
     expect(r().queryByRole('button', { name: 'Use a token instead…' })).toBeNull();
-    await userEvent.click(screen.getByTestId('ai-remove-token-copilot'));
+    await user.click(screen.getByTestId('ai-remove-token-copilot'));
     await until(() => view(s, 'copilot').account?.status === 'signed-out');
     expect(screen.queryByTestId('ai-token-hint-copilot')).toBeNull();
     expect(r().getByRole('button', { name: 'Sign in with GitHub…' })).toBeTruthy();
@@ -366,7 +368,7 @@ describe('Settings > AI: the Claude plan through Claude Code (F45, D-58)', () =>
     await until(() => view(s, 'claude').account?.status === 'unavailable');
     const r = row('claude');
     expect(within(r).getByTestId('ai-claude-missing').textContent).toContain('Claude Code isn’t installed on this computer.');
-    const open = vi.spyOn(s.system, 'openExternal');
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
     await userEvent.click(within(r).getByRole('button', { name: 'How to install Claude Code' }));
     expect(open).toHaveBeenCalledWith('https://code.claude.com/docs/en/setup');
     act(() => s.mock.ai.setClaude('signed-in'));

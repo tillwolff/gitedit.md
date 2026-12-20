@@ -10,20 +10,18 @@ import { testsPassedOn, writeTestStamp } from './release.mjs';
 import { gitState, pnpmCommand, root, stepper } from './run.mjs';
 
 const PLAYWRIGHT = ['--filter', '@gitedit/e2e', 'exec', 'playwright', 'test'];
-const BENCH_FILES = '**/*bench.test.ts';
 
 /**
  * Every suite, in the order `--serial` runs them, the quick ones first so a typo fails in seconds, not after the e2e
  * build: format:check (oxfmt), typecheck (tsc per package), lint (oxlint with the layering rules), test (every Vitest
- * project but the timed benchmarks), bench (the timed benchmarks, `*bench.test.ts`, one file at a time), e2e (builds the
- * desktop app, then Playwright web + electron), the package-level Playwright suites of @gitedit/ui and @gitedit/editor,
+ * project except benchmarks and built-app tests), bench (the timed benchmarks, `*bench.test.ts`, one file at a time),
+ * e2e (desktop build, built-app Vitest checks, Playwright web + electron), the Playwright suites of @gitedit/ui and @gitedit/editor,
  * e2e:website (the website's smoke test and axe check, apps/e2e/website.config.ts) and e2e:webapp (the web app's smoke test
  * under its CSP, apps/e2e/webapp.config.ts).
  *
  * A suite is one or more steps, each a pnpm command. By default (no `--serial`) the steps run in four phases, the steps
  * of a phase at the same time on one machine (see {@link planPhases}):
- * 1. `checks`: the quick checks and the desktop build, so the Vitest files that read the built app (the MCP relay, the
- *    Trusted Types policies of the renderer bundle) test this build, never a half-written one.
+ * 1. `checks`: the quick checks and the desktop build. Only the app lane reads the build, even with --serial (#188).
  * 2. `tests`, in lanes side by side: Vitest (`unit`), the desktop app's Playwright suites (`app`) and the website's and
  *    the UI kit's (`pages`). Each Playwright suite gets a dev server on a port of its own ({@link freePort}).
  * 3. `browsers`: the web app's suite, alone: it runs Chromium, Firefox and WebKit at once, and beside Vitest and the
@@ -38,12 +36,13 @@ export const SUITES = [
   { name: 'format', steps: [{ phase: 'checks', args: ['format:check'] }] },
   { name: 'typecheck', steps: [{ phase: 'checks', args: ['typecheck'] }] },
   { name: 'lint', steps: [{ phase: 'checks', args: ['lint'] }] },
-  { name: 'test', steps: [{ phase: 'tests', lane: 'unit', args: ['exec', 'vitest', 'run', '--exclude', BENCH_FILES], workers: 'vitest' }] },
-  { name: 'bench', steps: [{ phase: 'timed', lane: 'timed', args: ['exec', 'vitest', 'run', 'bench.test', '--maxWorkers=1'] }] },
+  { name: 'test', steps: [{ phase: 'tests', lane: 'unit', args: ['test'], workers: 'vitest' }] },
+  { name: 'bench', steps: [{ phase: 'timed', lane: 'timed', args: ['test:bench'] }] },
   {
     name: 'e2e',
     steps: [
       { label: 'e2e build', phase: 'checks', args: ['--filter', '@gitedit/desktop', 'build'] },
+      { label: 'desktop checks', phase: 'tests', lane: 'app', args: ['test:built'] },
       // Not the live-ai project: it calls real models (and costs money) whenever a GITEDIT_LIVE_* key is in the environment.
       { phase: 'tests', lane: 'app', args: [...PLAYWRIGHT, '--project=web', '--project=electron'], workers: 'app', ports: ['GITEDIT_WEB_PORT'] },
     ],

@@ -1,5 +1,6 @@
+import { getEventListeners } from 'node:events';
 import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import {
   createLoopbackPair,
@@ -17,8 +18,8 @@ interface HostApi extends PingApi {
   add(a: number, b: number): number;
   fail(code: 'LOCKED' | 'NOT_FOUND'): void;
   crash(): void;
-  wait(o: { ms: number; signal?: AbortSignal }): Promise<'done'>;
-  waitSignal(signal: AbortSignal): Promise<'done'>;
+  wait(o: { signal: AbortSignal }): Promise<never>;
+  waitSignal(signal: AbortSignal): Promise<never>;
   byteLength(data: Uint8Array): number;
   makeBytes(n: number): Uint8Array;
   echoOptions(o: { path: string; signal?: AbortSignal }): { path: string; hadSignal: boolean };
@@ -30,18 +31,14 @@ interface ClientApi {
 
 type HostEvents = { progress: { done: number } };
 
-function waitFor(signal: AbortSignal, ms: number): Promise<'done'> {
-  return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(new GitEditError('CANCELLED', 'cancelled early'));
-    const t = setTimeout(() => resolve('done'), ms);
-    signal.addEventListener('abort', () => {
-      clearTimeout(t);
-      reject(new GitEditError('CANCELLED', 'cancelled'));
+function hostImpl(getClient: () => Rpc<ClientApi, never, HostEvents>, received: AbortSignal[]): HostApi {
+  function waitSignal(signal: AbortSignal): Promise<never> {
+    received.push(signal);
+    return new Promise((_, reject) => {
+      signal.throwIfAborted();
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
     });
-  });
-}
-
-function hostImpl(getClient: () => Rpc<ClientApi, never, HostEvents>): HostApi {
+  }
   return {
     ...createPingHandler('host'),
     add: (a, b) => a + b,
@@ -51,8 +48,8 @@ function hostImpl(getClient: () => Rpc<ClientApi, never, HostEvents>): HostApi {
     crash() {
       throw new TypeError('boom');
     },
-    wait: ({ ms, signal }) => waitFor(signal ?? new AbortController().signal, ms),
-    waitSignal: (signal) => waitFor(signal, 10_000),
+    wait: ({ signal }) => waitSignal(signal),
+    waitSignal,
     byteLength: (d) => d.byteLength,
     makeBytes(n) {
       const b = new Uint8Array(n).fill(7);
@@ -83,14 +80,15 @@ function connect(kind: 'dom' | 'node' | 'loopback') {
     b = fromNodePort(ch.port2);
   }
   let hostSide!: Rpc<ClientApi, never, HostEvents>;
+  const received: AbortSignal[] = [];
   hostSide = createRpc<ClientApi, HostApi, never, HostEvents>(
     b,
-    hostImpl(() => hostSide),
+    hostImpl(() => hostSide, received),
     { name: 'host' },
   );
   const client = createRpc<HostApi, ClientApi, HostEvents>(a, { whoAmI: () => 'renderer' }, { name: 'client' });
   opened.push(client as Rpc<unknown>, hostSide as Rpc<unknown>);
-  return { client, hostSide };
+  return { client, hostSide, received };
 }
 
 describe.each(['dom', 'node', 'loopback'] as const)('rpc over %s', (kind) => {
@@ -118,23 +116,30 @@ describe.each(['dom', 'node', 'loopback'] as const)('rpc over %s', (kind) => {
     expect(err).toMatchObject({ code: 'UNSUPPORTED' });
   });
 
-  it('bridges AbortSignal as argument and inside an options object', async () => {
-    const { client } = connect(kind);
+  it('cancels concurrent calls independently with a direct signal or an options object', async () => {
+    const { client, received } = connect(kind);
     const c1 = new AbortController();
-    const p1 = client.remote.waitSignal(c1.signal);
-    setTimeout(() => c1.abort(), 20);
-    await expect(p1).rejects.toMatchObject({ code: 'CANCELLED' });
-
     const c2 = new AbortController();
-    const p2 = client.remote.wait({ ms: 10_000, signal: c2.signal });
-    setTimeout(() => c2.abort(), 20);
+    const p1 = client.remote.waitSignal(c1.signal);
+    const p2 = client.remote.wait({ signal: c2.signal });
+    // Messages arrive in order, so a ping reply proves both calls reached the host.
+    await client.remote.ping();
+    expect(received.map((s) => s.aborted)).toEqual([false, false]);
+
+    c2.abort();
     await expect(p2).rejects.toMatchObject({ code: 'CANCELLED' });
+    expect(received.map((s) => s.aborted)).toEqual([false, true]);
+    c1.abort();
+    await expect(p1).rejects.toMatchObject({ code: 'CANCELLED' });
+  });
 
-    const c3 = new AbortController();
-    c3.abort();
-    await expect(client.remote.waitSignal(c3.signal)).rejects.toMatchObject({ code: 'CANCELLED' });
+  it('revives a signal already aborted by the caller', async () => {
+    const { client } = connect(kind);
+    await expect(client.remote.waitSignal(AbortSignal.abort())).rejects.toMatchObject({ code: 'CANCELLED' });
+  });
 
-    await expect(client.remote.wait({ ms: 5 })).resolves.toBe('done');
+  it('preserves other options alongside a signal', async () => {
+    const { client } = connect(kind);
     await expect(client.remote.echoOptions({ path: 'x', signal: new AbortController().signal })).resolves.toEqual({ path: 'x', hadSignal: true });
   });
 
@@ -145,15 +150,16 @@ describe.each(['dom', 'node', 'loopback'] as const)('rpc over %s', (kind) => {
     const bytes = await client.remote.makeBytes(16);
     expect(bytes).toBeInstanceOf(Uint8Array);
     expect(bytes.byteLength).toBe(16);
-    await new Promise((r) => setTimeout(r, 10));
     expect(got).toEqual([16]);
   });
 
   it('rejects pending calls when closed', async () => {
     const { client } = connect(kind);
-    const pending = client.remote.waitSignal(new AbortController().signal);
+    const controller = new AbortController();
+    const pending = client.remote.waitSignal(controller.signal);
     client.close();
     await expect(pending).rejects.toMatchObject({ code: 'RPC_CLOSED' });
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
     await expect(client.remote.add(1, 1)).rejects.toMatchObject({ code: 'RPC_CLOSED' });
   });
 });
@@ -168,44 +174,44 @@ describe('transferables', () => {
     await expect(client.remote.byteLength(copy)).resolves.toBe(3);
     expect(copy.byteLength).toBe(3);
   });
+});
 
-  it('aborts remote signals when the connection goes away', async () => {
-    const ch = new NodeMessageChannel();
-    let observed: AbortSignal | undefined;
-    const host = createRpc<Record<string, never>, { hold(s: AbortSignal): Promise<void> }>(
-      fromNodePort(ch.port2),
-      {
-        hold: (s) =>
-          new Promise<void>((resolve) => {
-            observed = s;
-            s.addEventListener('abort', () => resolve());
-          }),
-      },
-      { name: 'host' },
-    );
-    const client = createRpc<{ hold(s: AbortSignal): Promise<void> }>(fromNodePort(ch.port1), {}, { name: 'client' });
-    void client.remote.hold(new AbortController().signal).catch(() => {});
-    await new Promise((r) => setTimeout(r, 20));
-    expect(observed?.aborted).toBe(false);
-    client.close(); // closes port1 -> port2 receives 'close'
-    await new Promise((r) => setTimeout(r, 50));
-    expect(host.closed).toBe(true);
-    expect(observed?.aborted).toBe(true);
+describe('signal lifetime', () => {
+  it('aborts in-flight host work when the client port closes', async () => {
+    const { client, hostSide, received } = connect('node');
+    const closed = new Promise<GitEditError>((resolve) => hostSide.onClose(resolve));
+    const pending = client.remote.waitSignal(new AbortController().signal);
+    await client.remote.ping();
+    expect(received[0]?.aborted).toBe(false);
+    client.close();
+    await expect(pending).rejects.toMatchObject({ code: 'RPC_CLOSED' });
+    await expect(closed).resolves.toMatchObject({ code: 'RPC_CLOSED' });
+    expect(hostSide.closed).toBe(true);
+    expect(received[0]?.reason).toMatchObject({ code: 'RPC_CLOSED' });
   });
 
-  it('runs the validate hook before local functions', async () => {
+  it('validates before invoking the handler and releases both signal bridges even on rejection', async () => {
     const [a, b] = createLoopbackPair();
-    createRpc(
+    const read = vi.fn((path: string, _signal: AbortSignal) => path);
+    const received: AbortSignal[] = [];
+    const host = createRpc(
       b,
-      { read: (p: string) => p },
+      { read },
       {
         validate(method, args) {
+          received.push(args[1] as AbortSignal);
           if (method === 'read' && String(args[0]).startsWith('..')) throw new GitEditError('OUTSIDE_WORKSPACE', 'nope');
         },
       },
     );
-    const client = createRpc<{ read(p: string): string }>(a, {});
-    await expect(client.remote.read('docs/a.md')).resolves.toBe('docs/a.md');
-    await expect(client.remote.read('../etc')).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    const client = createRpc<{ read(path: string, signal: AbortSignal): string }>(a, {});
+    opened.push(client, host);
+    const { signal } = new AbortController();
+    await expect(client.remote.read('docs/a.md', signal)).resolves.toBe('docs/a.md');
+    await expect(client.remote.read('../etc', signal)).rejects.toMatchObject({ code: 'OUTSIDE_WORKSPACE' });
+    expect(read).toHaveBeenCalledExactlyOnceWith('docs/a.md', received[0]);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+    host.close();
+    expect(received.map((s) => s.aborted)).toEqual([false, false]);
   });
 });

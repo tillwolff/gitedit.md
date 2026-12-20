@@ -140,23 +140,41 @@ describe('state, changes and diffs (Changes, StatusBar boards)', () => {
   );
 
   it(
-    'stages and unstages a file and all files',
+    'stages and unstages one page without touching the other staged files',
     async () => {
-      await h.services.git.stage(['docs/architecture/backend.md']);
-      let c = await changes((x) => paths(x, 'staged').includes('docs/architecture/backend.md'));
-      expect(paths(c, 'unstaged')).not.toContain('docs/architecture/backend.md');
-      expect(git(h.repo, ['diff', '--cached', '--name-only'])).toContain('docs/architecture/backend.md');
-      await h.services.git.unstage(['docs/architecture/backend.md']);
-      c = await changes((x) => paths(x, 'unstaged').includes('docs/architecture/backend.md'));
-      await h.services.git.stageAll();
-      c = await changes((x) => x.groups.unstaged.length === 0);
-      expect(paths(c, 'staged')).toHaveLength(4);
-      await h.services.git.unstageAll();
-      c = await changes((x) => x.groups.staged.length === 0);
-      expect(paths(c, 'unstaged')).toHaveLength(4);
-      // Back to the board state.
-      await h.services.git.stage(['docs/guides/deploy.md', 'docs/guides/deploy.assets/pipeline.png']);
-      await changes((x) => x.groups.staged.length === 2 && x.groups.unstaged.length === 2);
+      const page = 'docs/architecture/backend.md';
+      const before = await changes((x) => paths(x, 'unstaged').includes(page));
+      await h.services.git.stage([page]);
+      try {
+        const staged = await changes((x) => paths(x, 'staged').includes(page));
+        expect(paths(staged, 'unstaged')).not.toContain(page);
+        expect(paths(staged, 'staged').sort()).toEqual([...paths(before, 'staged'), page].sort());
+        expect(git(h.repo, ['diff', '--cached', '--name-only'])).toContain(page);
+      } finally {
+        await h.services.git.unstage([page]);
+      }
+      const restored = await changes((x) => paths(x, 'unstaged').includes(page));
+      expect(paths(restored, 'staged')).toEqual(paths(before, 'staged'));
+    },
+    T,
+  );
+
+  it(
+    'stages and unstages every change, including the untracked page',
+    async () => {
+      const before = await changes((x) => x.groups.staged.length === 2 && x.groups.unstaged.length === 2);
+      const all = [...paths(before, 'staged'), ...paths(before, 'unstaged')].sort();
+      try {
+        await h.services.git.stageAll();
+        const staged = await changes((x) => x.groups.unstaged.length === 0);
+        await h.services.git.unstageAll();
+        const unstaged = await changes((x) => x.groups.staged.length === 0);
+        expect(paths(staged, 'staged').sort()).toEqual(all);
+        expect(paths(unstaged, 'unstaged').sort()).toEqual(all);
+      } finally {
+        await h.services.git.stage(paths(before, 'staged'));
+        await changes((x) => x.groups.staged.length === 2 && x.groups.unstaged.length === 2);
+      }
     },
     T,
   );

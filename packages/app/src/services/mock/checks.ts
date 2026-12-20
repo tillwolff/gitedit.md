@@ -32,7 +32,7 @@ import { MAX_KEPT_FIXES, mapLost, moveKeptFixes, reanchorThrough, type KeptFix }
 import type { IgnoredKey } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate } from '../../workers/checksIgnore';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
-import { LIVE_DELAY_MS, LIVE_RULE_SET, isLiveRule } from '../checksLive';
+import { LIVE_RULE_SET, checksTiming, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import { mockTitle } from './render';
 import { mockGrammarResults } from './data/grammar';
@@ -57,7 +57,7 @@ export interface MockChecks {
   /**
    * Pages may have changed (`paths`, or every checked page and the file list when absent): re-anchors their problems
    * and updates `stale`; with "Check while typing" on, open pages whose text changed are checked again after the pause
-   * (`LIVE_DELAY_MS`). Cheap when nothing changed; the mock services call it after every mutation and setting change.
+   * (`checksTiming.liveDelayMs`). Cheap when nothing changed; the mock services call it after every mutation and setting change.
    */
   sync(paths?: readonly string[]): void;
   /** The open repository changed (or closed): a new repository session starts with status `none`. */
@@ -500,7 +500,7 @@ export function createMockChecks(host: MockChecksHost): MockChecks {
           liveDue.delete(path);
           if (liveCheck(path)) publish();
         },
-        liveChecked.has(path) ? LIVE_DELAY_MS : 0,
+        liveChecked.has(path) ? checksTiming.liveDelayMs : 0,
       );
       liveDue.set(path, { text, timer });
     }

@@ -19,6 +19,15 @@ How to keep it (AGENTS.md "Release notes"):
 
 ## Next
 
+### Fixed
+
+- The AI assistant now reads the text of PDF files in your repository. Before, it often said a PDF had no readable
+  text.
+- When the AI assistant cannot find the place on a page for a picture or diagram, it no longer leaves the file behind
+  in your repository.
+- In the web version in Firefox and Safari, a Word, Excel or PowerPoint file no longer stays loading for ever when the
+  document viewer does not start again after the page layout changes: it says the viewer did not start.
+
 ## 0.17.0 (2026-12-19)
 
 ### New

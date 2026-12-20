@@ -19,6 +19,7 @@ if (process.env['GITEDIT_E2E_SHOW'] !== '1') process.env['GITEDIT_TEST_HIDDEN_WI
  * Later: electron-{win,mac,linux} on CI, firefox/webkit for the web shell, axe checks of the app, performance budgets.
  */
 export default defineConfig({
+  forbidOnly: true,
   testDir: 'tests',
   timeout: 60_000,
   fullyParallel: false,

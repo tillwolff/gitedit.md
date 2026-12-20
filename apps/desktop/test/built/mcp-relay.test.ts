@@ -1,10 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createMcpHub, type HubRequest } from '../src/host/mcp-hub';
-import { tempDir, waitFor } from './helpers';
+import { createMcpHub, type HubRequest } from '../../src/host/mcp-hub';
+import { tempDir, waitFor } from '../helpers';
+import { appDir, skipWithoutBuild } from './artifacts';
 
 /**
  * The `--mcp` relay end to end (FR-AI-35, FR-AI-37, FR-AI-38): Electron with the built `dist/mcp` bundle, an MCP client
@@ -14,9 +15,7 @@ import { tempDir, waitFor } from './helpers';
  * installer's per-user and all-users installs on Windows x64 and arm64, the packaged macOS and Linux builds; the live
  * AI checks workflow). Its fuses and app.asar are the shipped ones, so this checks what AI tools really start.
  */
-const appDir = resolve(import.meta.dirname, '..');
 const packaged = process.env['GITEDIT_PACKAGED_APP']?.trim() || null;
-const built = packaged !== null || (existsSync(join(appDir, 'dist/mcp/index.mjs')) && existsSync(join(appDir, 'dist/main/index.mjs')));
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -53,7 +52,7 @@ function mcpClient(child: ChildProcessWithoutNullStreams) {
   return { request, notify, notifications };
 }
 
-describe.skipIf(!built)('MCP relay (built app)', () => {
+describe.skipIf(!packaged && skipWithoutBuild('main/index.mjs', 'mcp/index.mjs'))('MCP relay (built app)', () => {
   it('offers the open repository’s tools and answers a tool call through the window', { timeout: 60_000 }, async () => {
     const t = await tempDir('grel-');
     cleanups.push(t.cleanup);
@@ -109,9 +108,9 @@ describe.skipIf(!built)('MCP relay (built app)', () => {
       approvals: ['relay-test'],
     });
     await waitFor(() => listChanged() > before, 20_000);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(listChanged() - before).toBe(1);
+    // The reply follows the catalog update on the same stdio stream.
     const after = await client.request<{ tools: { name: string }[] }>('tools/list');
     expect(after.tools.map((x) => x.name)).toContain('edit_page');
+    expect(listChanged() - before).toBe(1);
   });
 });

@@ -536,3 +536,64 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nMine.\n');
   });
 });
+
+describe('repo worker moves and folders (git mv in the browser, #188)', { timeout: 30_000 }, () => {
+  it('moves a page as git mv does: never over another file, into a new folder, telling the watches', async () => {
+    const origin = newOrigin();
+    const { remote, fsEvents } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.watchStart(repoId, { ignore: [] });
+    await expect(remote.gitMove(repoId, rel('docs/missing.md'), rel('docs/x.md'))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(remote.gitMove(repoId, rel('docs/guides/setup.md'), rel('docs/guides/deploy.md'))).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nRun the pipeline.\n');
+    expect(fsEvents).toEqual([]);
+
+    await remote.gitMove(repoId, rel('docs/guides/deploy.md'), rel('docs/ops/deploy.md'));
+    expect(dec(await remote.fsReadFile(repoId, rel('docs/ops/deploy.md')))).toBe('# Deploy\n\nRun the pipeline.\n');
+    expect(await remote.fsStat(repoId, rel('docs/guides/deploy.md'))).toBeNull();
+    await vi.waitFor(() =>
+      expect(fsEvents).toEqual([
+        { type: 'delete', path: 'docs/guides/deploy.md' },
+        { type: 'create', path: 'docs/ops/deploy.md' },
+      ]),
+    );
+    // Recorded in the index as git mv records it: a rename, nothing left untracked.
+    expect((await remote.gitStatus(repoId)).map((e) => `${e.kind} ${e.origPath} -> ${e.path} ${e.index}`)).toEqual([
+      'tracked docs/guides/deploy.md -> docs/ops/deploy.md renamed',
+    ]);
+
+    // A file git does not know moves on disk only; a change of case only is the same file.
+    await remote.fsWriteFile(repoId, rel('notes.md'), enc('n\n'));
+    await remote.gitMove(repoId, rel('notes.md'), rel('Notes.md'));
+    expect(dec(await remote.fsReadFile(repoId, rel('Notes.md')))).toBe('n\n');
+    expect((await remote.gitStatus(repoId)).filter((e) => e.kind === 'untracked').map((e) => e.path)).toEqual(['Notes.md']);
+
+    // A whole folder: its files are not known one by one.
+    fsEvents.length = 0;
+    await remote.gitMove(repoId, rel('docs/ops'), rel('ops'));
+    await vi.waitFor(() => expect(fsEvents).toEqual([{ type: 'overflow' }]));
+  });
+
+  it('records moves made on disk, and tells the watches about new folders only', async () => {
+    const origin = newOrigin();
+    const { remote, fsEvents } = await tab(origin);
+    await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
+    const { repoId } = await remote.openRepository('/repos/p');
+    await remote.watchStart(repoId, { ignore: [] });
+    await remote.fsMkdir(repoId, rel('docs/new'), { recursive: true });
+    await remote.fsMkdir(repoId, rel('docs/new'), { recursive: true });
+    await vi.waitFor(() => expect(fsEvents).toEqual([{ type: 'create', path: 'docs/new' }]));
+
+    await remote.fsRename(repoId, rel('README.md'), rel('docs/new/README.md'));
+    await remote.gitRecordMoves(repoId, [{ from: rel('README.md'), to: rel('docs/new/README.md') }]);
+    expect((await remote.gitStatus(repoId)).map((e) => `${e.kind} ${e.origPath} -> ${e.path} ${e.index}`)).toEqual([
+      'tracked README.md -> docs/new/README.md renamed',
+    ]);
+    // Put back from HEAD, index and files, as the desktop's `git restore --worktree --staged` does: the move is undone.
+    await remote.gitRestore(repoId, [rel('README.md'), rel('docs/new/README.md')], { source: 'HEAD', staged: true });
+    expect(dec(await remote.fsReadFile(repoId, rel('README.md')))).toBe('# Platform\n');
+    expect(await remote.fsStat(repoId, rel('docs/new/README.md'))).toBeNull();
+    expect(await remote.gitStatus(repoId)).toEqual([]);
+  });
+});
