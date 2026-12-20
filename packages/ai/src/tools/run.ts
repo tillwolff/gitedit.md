@@ -275,6 +275,15 @@ function insertionPoint(current: string, after: string | null): number {
   return at + after.length;
 }
 
+/**
+ * Checks that a block can be inserted into `pagePath` (after the quoted text, or at the end) before add_asset or
+ * create_diagram stores its file, so a call that fails there leaves the repository as it was (#188). The page is read
+ * again for the insertion itself: the user may type while the file is stored.
+ */
+async function checkInsertion(ctx: ToolRunContext, pagePath: RelPath, after: string | null): Promise<void> {
+  insertionPoint((await ctx.host.readPage(pagePath, { revision: null })).text, after);
+}
+
 /** The text to insert a block at `at` (blank lines around it, as Markdown needs). */
 function blockInsert(current: string, at: number, block: string): { from: number; to: number; insert: string } {
   const before = current.slice(0, at);
@@ -747,6 +756,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
     const name = str(input, 'name')!;
     if (name.includes('/') || name.includes('\\')) throw new GitEditError('INVALID_ARGUMENT', 'name is a file name, without folders.');
     const bytes = decodeBase64(str(input, 'data')!);
+    if (input['insert'] !== false) await checkInsertion(ctx, pagePath, str(input, 'after'));
     // Where the asset settings put the file is checked before it is stored (FR-AI-10).
     const r = await ctx.host.addAsset(pagePath, { name, bytes }, { caller: ctx.caller, allow: (path) => void writable(path, ctx) });
     writable(r.path, ctx);
@@ -836,6 +846,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
       target = { path: p };
     } else target = { page: writable(relPath(pagePath), ctx), name: str(input, 'name') };
     const layout = diagramLayout(input);
+    if ('page' in target && input['insert'] !== false) await checkInsertion(ctx, target.page, str(input, 'after'));
     const r = await ctx.host.createDiagram(target, source, { caller: ctx.caller, allow: (path) => void writable(path, ctx), ...(layout ? { layout } : {}) });
     writable(r.path, ctx);
     act.changed.push(r.path);

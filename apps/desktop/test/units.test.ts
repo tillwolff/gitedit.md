@@ -115,6 +115,60 @@ describe('validateHostCall (schema-validated IPC, NFR-07)', () => {
     ['a bad credential answer', 'answerCredentialRequest', ['r1', { value: 1 }], 'INVALID_ARGUMENT'],
     ['a marker-size path outside the worktree', 'gitConflictMarkerSizes', ['abc', ['docs/a.md', '../b.md']], 'OUTSIDE_WORKSPACE'],
     ['marker-size paths that are no list', 'gitConflictMarkerSizes', ['abc', 'docs/a.md'], 'INVALID_ARGUMENT'],
+    // #188: each argument shape the schema claims to check.
+    ['a flag that is not true or false', 'fsMkdir', ['abc', 'docs', { recursive: 'yes' }], 'INVALID_ARGUMENT'],
+    ['a negative byte limit', 'fsReadMany', ['abc', ['a.md'], { maxBytes: -1 }], 'INVALID_ARGUMENT'],
+    ['a fractional page size', 'fsWalk', ['abc', '', { cursor: null, limit: 1.5 }], 'INVALID_ARGUMENT'],
+    ['a page cursor that is no text', 'fsWalk', ['abc', '', { cursor: 42 }], 'INVALID_ARGUMENT'],
+    ['a walk without its cursor', 'fsWalk', ['abc', '', {}], 'INVALID_ARGUMENT'],
+    ['options that are a list', 'fsRemove', ['abc', 'a.md', [true]], 'INVALID_ARGUMENT'],
+    ['a string with a NUL', 'gitStashPush', ['abc', 'Before\0pull'], 'INVALID_ARGUMENT'],
+    ['app data over 16 MB', 'appDataSet', ['k', 'x'.repeat(16 * 1024 * 1024 + 1)], 'INVALID_ARGUMENT'],
+    ['a stash that is no object id', 'gitStashPop', ['abc', 'HEAD~1'], 'INVALID_ARGUMENT'],
+    ['an option-like object id', 'gitReadBlobs', ['abc', ['--all']], 'INVALID_ARGUMENT'],
+    ['an option-like revision to merge', 'gitMerge', ['abc', 't1', '-X theirs'], 'INVALID_ARGUMENT'],
+    ['a revision with a newline', 'gitResolve', ['abc', 'HEAD\nrm -rf'], 'INVALID_ARGUMENT'],
+    ['an empty branch name', 'gitCreateBranch', ['abc', ''], 'INVALID_ARGUMENT'],
+    ['a pull strategy git does not know', 'gitPull', ['abc', 't1', { strategy: 'octopus' }], 'INVALID_ARGUMENT'],
+    ['an AbortSignal look-alike', 'fsReadFile', ['abc', 'a.md', { signal: { aborted: false } }], 'INVALID_ARGUMENT'],
+    ['a task id over 256 characters', 'taskCancel', ['t'.repeat(257)], 'INVALID_ARGUMENT'],
+    ['a git config key that can hold secrets', 'gitConfig', ['abc', 'http.extraHeader'], 'INVALID_ARGUMENT'],
+    ['an image address that is no URL', 'downloadImage', ['https://'], 'INVALID_ARGUMENT'],
+    ['an image address with a user name', 'downloadImage', ['https://user:pw@img.example/a.png'], 'INVALID_ARGUMENT'],
+    ['an image address on the disk', 'downloadImage', ['file:///etc/passwd'], 'INVALID_ARGUMENT'],
+    ['an image address with a space', 'downloadImage', ['https://img.example/a b.png'], 'INVALID_ARGUMENT'],
+    ['a conflict resolution that is no object', 'gitResolve3', ['abc', 'a.md', 'ours'], 'INVALID_ARGUMENT'],
+    ['a conflict resolution with text instead of bytes', 'gitResolve3', ['abc', 'a.md', { content: 'text' }], 'INVALID_ARGUMENT'],
+    ['a conflict resolution that keeps the file deleted "false"', 'gitResolve3', ['abc', 'a.md', { delete: false }], 'INVALID_ARGUMENT'],
+    ['a conflict resolution taking two sides', 'gitResolve3', ['abc', 'a.md', { take: 'ours', content: new Uint8Array() }], 'INVALID_ARGUMENT'],
+    ['a credential answer that is no object', 'answerCredentialRequest', ['r1', null], 'INVALID_ARGUMENT'],
+    ['a credential answer that both answers and cancels', 'answerCredentialRequest', ['r1', { value: 'pw', cancel: true }], 'INVALID_ARGUMENT'],
+    ['a draft with a base that is no object id', 'draftPut', [{ repoId: 'abc', path: 'a.md', baseBlobOid: 'HEAD', text: '', savedAt: 1 }], 'INVALID_ARGUMENT'],
+    ['a draft whose text is no text', 'draftPut', [{ repoId: 'abc', path: 'a.md', baseBlobOid: null, text: 42, savedAt: 1 }], 'INVALID_ARGUMENT'],
+    ['a draft inside the git dir', 'draftPut', [{ repoId: 'abc', path: '.git/config', baseBlobOid: null, text: '', savedAt: 1 }], 'OUTSIDE_WORKSPACE'],
+    ['a draft without its time', 'draftPut', [{ repoId: 'abc', path: 'a.md', baseBlobOid: null, text: '' }], 'INVALID_ARGUMENT'],
+    ['a signing setting that is neither a flag nor "config"', 'gitCommit', ['abc', 't1', { message: 'x', sign: 'always' }], 'INVALID_ARGUMENT'],
+    ['a commit of a path inside the git dir', 'gitCommit', ['abc', 't1', { message: 'x', only: ['.git/HEAD'] }], 'OUTSIDE_WORKSPACE'],
+    ['a recorded move into the git dir', 'gitRecordMoves', ['abc', [{ from: 'a.md', to: '.git/a.md' }]], 'OUTSIDE_WORKSPACE'],
+    ['a picked file named by a relative path', 'readPickedFile', [{ path: 'photo.png' }], 'INVALID_ARGUMENT'],
+    ['a dictionary outside the catalogue', 'dictionaryInstall', ['xx-EVIL', 't1'], 'INVALID_ARGUMENT'],
+    ['an AI file search outside the repository', 'aiSearchFiles', ['abc', 'deploy', { folder: '../x', limit: 10 }], 'OUTSIDE_WORKSPACE'],
+    ['an AI file search over 1000 results', 'aiSearchFiles', ['abc', 'deploy', { folder: null, limit: 1001 }], 'INVALID_ARGUMENT'],
+    [
+      'an MCP window state with a relative repository path',
+      'mcpPublish',
+      [{ repository: { name: 'r', absPath: 'r', docsRoots: [] }, access: 'read', wholeRepository: false, approvals: [] }],
+      'INVALID_ARGUMENT',
+    ],
+    [
+      'an MCP access level the app does not offer',
+      'mcpPublish',
+      [{ repository: { name: 'r', absPath: '/r', docsRoots: [] }, access: 'admin', wholeRepository: false, approvals: [] }],
+      'INVALID_ARGUMENT',
+    ],
+    ['an MCP answer that is no object', 'mcpRespond', ['k', 'ok'], 'INVALID_ARGUMENT'],
+    ['an MCP answer with a list as result', 'mcpRespond', ['k', { ok: [] }], 'INVALID_ARGUMENT'],
+    ['an MCP answer that is both a result and an error', 'mcpRespond', ['k', { ok: {}, error: 'x' }], 'INVALID_ARGUMENT'],
   ])('rejects %s', (_name, method, args, code) => {
     expect(() => validateHostCall(method as string, args as unknown[])).toThrowError(expect.objectContaining({ code }));
   });
@@ -130,6 +184,30 @@ describe('validateHostCall (schema-validated IPC, NFR-07)', () => {
     for (const bad of [['git'], ['bin/git'], [''], [42], ['/usr/bin/git\0'], ['/usr/bin/git', 'extra'], []]) {
       expect(() => validateHostCall('setGitProgram', bad, { fromMain: true })).toThrowError(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
     }
+  });
+
+  it('accepts every other shape the schema allows (#188)', () => {
+    const ok = (method: string, args: unknown[], o?: { fromMain?: boolean }) => expect(() => validateHostCall(method, args, o)).not.toThrow();
+    ok('gitResolve3', ['abc', 'a.md', { content: new Uint8Array([1]) }]);
+    ok('gitResolve3', ['abc', 'a.md', { delete: true }]);
+    ok('answerCredentialRequest', ['r1', { value: 'pw' }]);
+    ok('answerCredentialRequest', ['r1', { cancel: true }]);
+    ok('gitCommit', ['abc', 't1', { message: 'x', sign: true, signal: new AbortController().signal }]);
+    ok('fsWriteFile', ['abc', 'a.md', new Uint8Array(), { ifMtime: null }]);
+    ok('draftPut', [{ repoId: 'abc', path: 'a.md', baseBlobOid: 'a'.repeat(40), text: 'x', savedAt: 1, mode: 'source', history: '[]' }]);
+    ok('downloadImage', ['https://img.example/a.png?size=2']);
+    ok('aiSearchFiles', ['abc', 'deploy', { folder: null, limit: 10 }]);
+    ok('aiSearchFiles', ['abc', 'deploy', { folder: 'docs', limit: 10 }]);
+    ok('mcpPublish', [null]);
+    ok('mcpPublish', [{ repository: { name: 'r', absPath: 'C:\\r', docsRoots: ['docs'] }, access: 'edit', wholeRepository: true, approvals: ['write'] }]);
+    ok('mcpRespond', ['k', { ok: { content: [] } }]);
+    ok('mcpRespond', ['k', { error: 'Refused' }]);
+    // Main signs in to GitHub and out again (FR-REPO-03): a token with its login, or nothing.
+    ok('githubUseAccount', [{ token: 'ghp_x', login: 'octo' }], { fromMain: true });
+    ok('githubUseAccount', [null], { fromMain: true });
+    for (const bad of [[{ token: 'ghp_x' }], [{ token: 'ghp_x', login: 'octo', scope: 'repo' }], ['ghp_x'], [{ token: '', login: 'octo' }]])
+      expect(() => validateHostCall('githubUseAccount', bad, { fromMain: true })).toThrowError(expect.objectContaining({ code: 'INVALID_ARGUMENT' }));
+    expect(() => validateHostCall('githubUseAccount', [null])).toThrowError(expect.objectContaining({ code: 'PERMISSION_DENIED' }));
   });
 
   it('lets every connection read the git program and go back to the git found automatically', () => {

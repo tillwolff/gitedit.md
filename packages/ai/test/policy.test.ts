@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowedTools, canRead, canWrite, isAgentFile, isNeverRead, patternToRegExp, TOOL_DEFINITIONS, validate, type AiScope } from '../src';
+import { allowedTools, canRead, canWrite, isAgentFile, isGitInternal, isNeverRead, patternToRegExp, TOOL_DEFINITIONS, validate, type AiScope } from '../src';
 
 const scope: AiScope = { docsRoots: ['docs'], wholeRepository: false, neverRead: [] };
 
@@ -58,6 +58,50 @@ describe('scope policy (FR-AI-10, FR-AI-11)', () => {
     expect(isNeverRead('a/b/.env.production')).toBe(true);
     expect(patternToRegExp('*.key').test('docs/x.key')).toBe(true);
     expect(patternToRegExp('*.key').test('docs/x.keynote')).toBe(false);
+  });
+});
+
+describe('.git under every name the file system resolves to it (FR-AI-10, FR-AI-11, FR-GIT-11, #188)', () => {
+  const root: AiScope = { docsRoots: [''], wholeRepository: true, neverRead: [] };
+  // Regression: `.git `, `.git::$INDEX_ALLOCATION` and `.g\u200Cit` passed the policy, and on Windows or macOS they are
+  // the git folder itself; only the hosts' own checks kept them out.
+  it.each([
+    ['.git', 'the folder itself'],
+    ['.git/config', 'a file in it'],
+    ['docs/sub/.git/HEAD', 'a nested repository'],
+    ['.GIT/hooks/pre-commit', 'another letter case'],
+    ['.Git/config', 'mixed case'],
+    ['.git./config', 'a trailing dot (Win32)'],
+    ['.git.../config', 'trailing dots'],
+    ['.git /config', 'a trailing space (Win32)'],
+    ['.git. ./config', 'trailing dots and spaces'],
+    ['.git::$INDEX_ALLOCATION/config', 'an NTFS stream name'],
+    ['docs/.git:x/HEAD', 'another NTFS stream'],
+    ['GIT~1/config', 'the 8.3 short name'],
+    ['git~12/HEAD', 'a later 8.3 short name'],
+    ['.git~1/config', 'a short name with a dot'],
+    ['.g\u200Cit/config', 'a zero-width non-joiner (HFS+)'],
+    ['.git\uFEFF/config', 'a byte order mark (HFS+)'],
+    ['\u200E.GIT./config', 'a direction mark, case and a trailing dot'],
+  ])('%s (%s) is never read or written', (path) => {
+    expect(isGitInternal(path)).toBe(true);
+    expect(canRead(path, root)).toEqual({ ok: false, reason: 'Files inside .git are never read.' });
+    expect(canWrite(path, root)).toEqual({ ok: false, reason: 'Files inside .git are never changed by AI.' });
+  });
+
+  it.each([
+    '.gitignore',
+    '.github/workflows/ci.yml',
+    '.gitattributes',
+    '.gitkeep',
+    'docs/.git-blame-ignore-revs',
+    'git/notes.md',
+    'docs/gitlab.md',
+    'docs/git~x.md',
+    'docs/my.git/a.md',
+  ])('%s is not the git folder', (path) => {
+    expect(isGitInternal(path)).toBe(false);
+    expect(canRead(path, root).ok).toBe(true);
   });
 });
 

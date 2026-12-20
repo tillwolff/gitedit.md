@@ -358,7 +358,13 @@ export function createHostRepo(host: HostConnection, repoId: RepoId, init: { loc
       ),
     pull: (o) =>
       withTask(
-        (taskId) => r.gitPull(repoId, taskId, { strategy: o.strategy, ...(o.remote ? { remote: o.remote } : {}), ...sig(o.signal) }),
+        (taskId) =>
+          r.gitPull(repoId, taskId, {
+            strategy: o.strategy,
+            ...(o.remote ? { remote: o.remote } : {}),
+            ...(o.override !== undefined ? { override: o.override } : {}),
+            ...sig(o.signal),
+          }),
         o.onProgress ? { progress: o.onProgress } : {},
       ),
     push: (o) =>

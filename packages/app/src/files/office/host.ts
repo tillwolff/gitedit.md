@@ -151,6 +151,15 @@ export function createOfficeViewerHost(url: string): OfficeViewerHost {
     f.el.contentWindow?.postMessage({ type: OFFICE_VIEWER_CONNECT }, origin, [channel.port2]);
   };
 
+  /** Starts (again) the time the frame has to say `ready`; a `ready` clears it. */
+  const armStart = (f: Frame) => {
+    if (f.startTimer) clearTimeout(f.startTimer);
+    f.startTimer = setTimeout(() => {
+      f.startTimer = null;
+      if (!f.port) f.handlers?.onFailed('The document viewer did not start.');
+    }, START_TIMEOUT_MS);
+  };
+
   const create = (): Frame => {
     const el = document.createElement('iframe');
     el.title = 'Document viewer';
@@ -162,10 +171,7 @@ export function createOfficeViewerHost(url: string): OfficeViewerHost {
     el.addEventListener('load', () => {
       if (!disposed) connect(f);
     });
-    f.startTimer = setTimeout(() => {
-      f.startTimer = null;
-      if (!f.port) f.handlers?.onFailed('The document viewer did not start.');
-    }, START_TIMEOUT_MS);
+    armStart(f);
     el.src = url;
     park().append(el);
     frames.push(f);
@@ -183,10 +189,12 @@ export function createOfficeViewerHost(url: string): OfficeViewerHost {
         /* falls back to a plain insert below */
       }
     }
-    // A plain insert reloads the frame: it reconnects on load and has kept nothing.
+    // A plain insert reloads the frame: it reconnects on load and has kept nothing, and has the start time again to say
+    // `ready` (a reload that never does would leave the view starting for ever).
     f.port?.close();
     f.port = null;
     f.kept = new Set();
+    armStart(f);
     parent.append(f.el);
   };
 
