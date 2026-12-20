@@ -2,15 +2,14 @@
 
 This repository is a pnpm + Turborepo monorepo. Decisions are recorded in [docs/decisions](docs/decisions/README.md),
 planned work in [GitHub issues](https://github.com/tillwolff/gitedit.md/issues), and each package's README describes
-what it does. The screens are specified by the GitEdit MVP design boards and their written specs
-(`design-specs/<Board>.md`), which the maintainer keeps privately and hands out with each task. Without them, follow
-the existing screens and the gallery of designed states (`pnpm dev:web`, then `#/gallery`). Decision IDs (`D-xx`) and
-issue numbers are stable: reference them in code comments, tests and commit messages.
+what it does. For UI work, follow the existing screens and the gallery of designed states (`pnpm dev:web`, then
+`#/gallery`). Decision IDs (`D-xx`) and issue numbers are stable: reference them in code comments, tests and commit
+messages.
 
 ## Setup
 
 Requirements: Node 22.18 or newer (the desktop build scripts import `.ts` configs, which needs Node's type stripping
-on by default; Babel 8 for the React Compiler needs it too), pnpm 11 (Corepack: `corepack enable`), git 2.40 or newer.
+on by default; Babel 8 for the React Compiler needs it too), pnpm 11 (Corepack: `corepack enable`), git 2.39 or newer.
 
 ```sh
 pnpm install          # once; installs every dependency of every package, downloads the Electron binary and the spelling dictionaries
@@ -26,7 +25,7 @@ no build step between packages.
 
 | Command | What it does |
 | --- | --- |
-| `pnpm dev` | Desktop app: renderer Vite dev server on **http://127.0.0.1:5318** + Electron. Renderer hot-reloads; restart for main/preload/host changes. |
+| `pnpm dev` | Desktop app: renderer Vite dev server on **http://localhost:5318** + Electron. Renderer hot-reloads; restart for main/preload/host/mcp changes. |
 | `pnpm dev:webapp` | The web app (`apps/web`) on **http://127.0.0.1:5320**, `/demo` opens the sample repository. It first builds the sandbox origin (Mermaid, Office viewer, draw.io) for it and serves it on **http://localhost:5321** (`GITEDIT_DEV_SANDBOX=reuse` skips the build when the last one fits, `=off` runs without). No CSP and no service worker in dev; `pnpm --filter @gitedit/web preview` serves the build with them. |
 | `pnpm dev:website` | The landing page (`apps/website`) on **http://127.0.0.1:5319**. Docker image: see `apps/website/README.md`. |
 | `node tools/website-screenshots.mjs` | Regenerates the landing page's screenshots (`apps/website/public/screenshots/`) from the running `pnpm dev:web`, light and dark. See `apps/website/README.md` "Screenshots". |
@@ -44,7 +43,7 @@ no build step between packages.
 | `pnpm e2e:webapp` | the web app's smoke test: builds `apps/web` and serves it with nginx.conf's security headers (Welcome, `/demo`, offline after one visit, Trusted Types enforced) |
 | `pnpm --filter @gitedit/desktop package` | installers into `apps/desktop/release/` for the current OS |
 | `pnpm test:all` | every suite: `format:check`, `typecheck`, `lint`, `test` (Vitest), `bench` (the timed benchmarks), `e2e` and the Playwright suites of `@gitedit/ui`, `@gitedit/editor`, the website and the web app; lists every failure (`--bail`, `--only lint,test`). Runs them in phases, several at once (the checks with the desktop build; Vitest beside the Playwright suites; the web app's browsers alone; the timed suites alone), each with its own dev-server port and a log in `node_modules/.cache/gitedit/test-all/`; `--serial` runs one after the other. `GITEDIT_TEST_WORKERS=vitest:12,app:6,pages:3` sets the workers |
-| `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); needs `GITEDIT_LIVE_ANTHROPIC_API_KEY`, skips without it. Run it after changing an AI prompt or tool description |
+| `pnpm test:live-ai` | the AI checks against real models (`apps/desktop/live-ai/README.md`); uses `GITEDIT_LIVE_ANTHROPIC_API_KEY`, `GITEDIT_LIVE_OPENAI_API_KEY` + `GITEDIT_LIVE_OPENAI_MODEL`, or `GITEDIT_LIVE_OLLAMA_MODEL`, and skips without any. Run it after changing an AI prompt or tool description |
 | `pnpm build:installer` | the installers of a release channel for this OS (`--channel beta`: GitEdit.md Beta), without deploying (D-41) |
 | `pnpm build:store` | GitEdit.md's Microsoft Store packages (AppX, x64 and arm64, unsigned), on Windows (D-53) |
 | `pnpm ship:beta` / `pnpm ship:production` | releases a channel (D-26, D-41, D-47): every test suite, Railway IaC, the channel's installers for this OS uploaded to the bucket, website, smoke test, tag. Releases normally run on GitHub Actions, which call it in two halves (`--build-only`, `--from`); from a maintainer's machine it is the fallback, in the same two halves with the installers signed in between (it refuses to publish unsigned Windows installers). `--dry-run` changes nothing on Railway. The process around it: [docs/RELEASING.md](docs/RELEASING.md); setup and details: `apps/website/README.md` "Deploy". |
@@ -59,7 +58,7 @@ de-DE, de-AT and de-CH for the spell and checks tests. Offline, the postinstall 
 missing dictionary fail with the fetch command in the message; `GITEDIT_SKIP_DICTIONARIES=1` skips the postinstall.
 
 Sample data: `node tools/fixture-repo/create.mjs <dest> [--state changes|clean|merge-ready|merging] [--pages N]`
-creates a git repository that matches the design boards (see `tools/fixture-repo/README.md`; output in
+creates a git repository that matches the gallery states (see `tools/fixture-repo/README.md`; output in
 `tools/fixture-repo/out/` is git-ignored).
 
 ## Repository layout and ownership
@@ -97,7 +96,7 @@ Each package has a README with its responsibilities, layering rules and owned re
 | `packages/ui` | tokens (light/dark), Geist fonts, icons, accessible primitives and components | FR-UX-03, NFR-11 |
 | `packages/app` | `AppServices` contract + mock + real, router, shell, screens, overlays, gallery, workers | all screen-level FRs (see its README), FR-UX-03, NFR-11 |
 | `apps/desktop` | Electron composition root: main (also the git program's file dialog and opening the checks files), preload, host utilityProcess (including the chosen git program, dictionary downloads and external link checks), renderer entry, packaging | NFR-07, NFR-08, NFR-09, FR-REPO-12, FR-CHECK-11, 13 |
-| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; on the mock services; the repo worker (`src/repo/`: the app's host API over `platform-web`, files only so far) | NFR-07, NFR-08 |
+| `apps/web` | the web app's shell: Vite entry, routes (`/demo`), manifest, service worker (offline after one visit), CSP with Trusted Types as HTTP headers, Docker image; real `AppServices` over the repo worker (`src/repo/`: `HostApi` over `platform-web`, `@gitedit/git/web`, and `@gitedit/tls` -> `apps/relay`) | NFR-07, NFR-08 |
 | `apps/website` | landing page: pitch, product screenshots, what is coming soon, desktop downloads (OS detection), web app link; static site served from a Docker image (D-22) | NFR-07, NFR-08, NFR-11 |
 | `apps/relay` | the encrypted relay for the web app (D-60): WebSocket to TCP for allow-listed git hosts on public addresses, origin check, rate limits, caps, flow control, drain on deploy; logs and stores nothing; the live spike (`spike:live`) | NFR-07, NFR-08 |
 | `apps/web-sandbox` | the web app's sandbox origin (D-60): the Mermaid sandbox, the Word and PowerPoint viewer and draw.io on another site than the app, with the desktop's sandbox CSPs, framed only by the web app; static, served from a Docker image (D-22) | FR-MD-04, FR-DIO-08, NFR-07 |
@@ -175,8 +174,7 @@ call (`validateHostCall`). Tokens never cross into the renderer.
 **UI.** Black and white and very clean; colour only for diffs, git status, warnings, errors and syntax highlighting
 in code blocks (D-39) (`--ge-*` tokens in `@gitedit/ui/tokens.css`). There is **no navigation rail**: entry points are contextual (status bar, page header,
 tree context menu, page menu). Icon buttons and ghost buttons have hover hints phrased "Press to ...". Light and dark
-follow the OS. Fonts are bundled (Geist, Geist Mono); no Google Fonts or other network fonts. For maintainer tasks,
-build against the board: each design spec's section 7 has sizes, tokens and icon paths, section 8 the data (the mock uses it).
+follow the OS. Fonts are bundled (Geist, Geist Mono); no Google Fonts or other network fonts.
 
 **Code style.** TypeScript strict (`noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `exactOptionalPropertyTypes`
 off). Use `import type` for types. React 19 with the React Compiler: no manual `useMemo`/`useCallback` unless a
@@ -194,11 +192,11 @@ TSDoc with the requirement IDs they serve.
   default. `FC_SEED=<n> pnpm test` tries other inputs by hand, and a failure it finds becomes a regression test.
 - Every package keeps at least one test; every fixed bug gets a regression test.
 - The mock services (`@gitedit/app/services/mock`) are the shared test double for UI work; the screens must render
-  every state from their board against it.
+  every gallery state against it.
 - End to end: `pnpm e2e:web` (dev:web in Chromium) and `pnpm e2e:electron` (built app; pings every process,
   checks the security posture). Git integration tests use `tools/fixture-repo`.
-- Before you hand in work: `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm e2e` if you touched the shell,
-  the app or the services.
+- Before you hand in work: `pnpm format:check`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm e2e` if you
+  touched the shell, the app or the services.
 
 ## License and sign-off
 
@@ -238,7 +236,8 @@ Name every branch `increment/<topic>` (lowercase, words joined by `-`, such as `
 it from `develop` and open its pull request against `develop` (git flow, D-41, D-48). Only `develop`, `beta` and
 `stable` have other names; a ruleset rejects pushes that create any other branch in this repository, and the
 maintainer's hotfixes are `increment/hotfix/<topic>`. Please use the same names in your fork. Pull requests into
-`develop` run no GitHub Actions: run `pnpm typecheck`, `pnpm lint` and `pnpm test` (or `pnpm test:all`) yourself
+`develop` run no GitHub Actions: run `pnpm format:check`, `pnpm typecheck`, `pnpm lint` and `pnpm test` (or
+`pnpm test:all`) yourself
 before you open one; the maintainer's release pull requests run every suite. The release branches `beta` and `stable` only
 receive the maintainer's release pull requests (`develop` into `beta`, `beta` into `stable`); a pull request into
 either from anyone else is closed automatically. Releases run on GitHub

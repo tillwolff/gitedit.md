@@ -183,7 +183,7 @@ the part that shows the point (`--focus` per image in `src/styles.css`).
 `/release-notes` (`release-notes.html`, linked from the header of every page and the download footnote) lists what
 changed in each released desktop version, newest first, the newest marked "Latest". It is built from
 `docs/RELEASE_NOTES.md`, which every pull request with a user-visible change extends under `## Next` and the release
-commit moves into the version (D-29, CLAUDE.md "Release notes"). `## Next` is not shown.
+commit moves into the version (D-29, AGENTS.md "Release notes"). `## Next` is not shown.
 
 - Each version ends with "Download": a link per build of that version in the bucket manifest, with its size
   (`/download/<platform>/<version>`, D-31). Without a manifest (`pnpm dev:website`) there are no links.

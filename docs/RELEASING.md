@@ -71,7 +71,7 @@ production release.
    hold up a hotfix) and the release check: `pnpm release:commit apply` makes the release commit's change in its checkout (the version from
    `## Next`, the newest published version read from the website's `/updates/latest.yml`) and the website's tests and
    build run on it. "Ready to release" turns green when all of them passed. Read `## Next` once more as a user would
-   (CLAUDE.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
+   (AGENTS.md "Release notes"); fixes go into `develop` through their own pull requests and reach `beta` with the next
    beta, and the release pull request picks them up.
 2. **Merge.** Once "Ready to release" is green, the owner merges with Merge pull request. The Release
    workflow (`release.yml`) then:

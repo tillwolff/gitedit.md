@@ -4,7 +4,7 @@ What changed in each version of the GitEdit.md desktop app, newest first. The we
 [release notes page](../apps/website/README.md#release-notes) is built from this file (D-29), so it is written for the
 people who use the app, not for developers.
 
-How to keep it (CLAUDE.md "Release notes"):
+How to keep it (AGENTS.md "Release notes"):
 
 - Every pull request with a change users notice adds a bullet under `## Next`, in the group that fits:
   `### New`, `### Improved`, `### Fixed` or `### Security`. Changes users do not notice (refactoring, tests,
