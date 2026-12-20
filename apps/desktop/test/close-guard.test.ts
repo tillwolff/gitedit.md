@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SAVING_CHANGES_BOX,
   UNSAVED_CHANGES_BOX,
@@ -8,7 +8,6 @@ import {
   type CloseGuard,
   type CloseGuardDeps,
 } from '../src/main/close-guard';
-import { waitFor } from './helpers';
 
 /**
  * The close guard (NFR-05, D-36): before a window closes, the app quits or an update installs, the renderer writes its
@@ -18,7 +17,30 @@ import { waitFor } from './helpers';
  */
 
 const FLUSH_MS = 80;
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Fake timers (#188): the guard's waits are timers and `Date.now()`, so time passes exactly as each test says, without
+// waiting for it in real time or depending on how busy the machine is.
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+/** Lets `ms` pass: due timers fire, and the promises they start settle. */
+const sleep = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+/** Lets time pass a millisecond at a time until `done`, failing after `maxMs`. */
+async function waitFor(done: () => boolean, maxMs = 5000): Promise<void> {
+  for (let waited = 0; !done(); waited++) {
+    if (waited >= maxMs) throw new Error(`not done after ${maxMs} ms`);
+    await vi.advanceTimersByTimeAsync(1);
+  }
+}
+/** What `promise` settles to, letting time pass until it does. */
+async function settled<T>(promise: Promise<T>): Promise<T> {
+  let done = false;
+  promise.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  await waitFor(() => done);
+  return promise;
+}
 
 interface FakeWindow {
   readonly id: number;
@@ -224,7 +246,7 @@ describe('quitting and installing an update (writeAll)', () => {
     const { guard, window, asked } = setup();
     const a = window();
     const b = window({ reply: null });
-    expect(await guard.writeAll([a, b])).toBe(true);
+    expect(await settled(guard.writeAll([a, b]))).toBe(true);
     expect(asked).toEqual([a.id, b.id]);
     expect(guard.holds(a) || guard.holds(b)).toBe(false);
     // The quit closes them without asking again.
@@ -238,18 +260,18 @@ describe('quitting and installing an update (writeAll)', () => {
     const { guard, window, boxes } = setup();
     const a = window();
     const b = window({ reply: true, choice: false });
-    expect(await guard.writeAll([a, b])).toBe(false);
+    expect(await settled(guard.writeAll([a, b]))).toBe(false);
     expect(boxes).toEqual([b.id]);
     expect(guard.holds(a) && guard.holds(b)).toBe(true);
     // "Close without saving" lets the quit go on.
     b.choice = true;
-    expect(await guard.writeAll([a, b])).toBe(true);
+    expect(await settled(guard.writeAll([a, b]))).toBe(true);
   });
 
   it('an update that did not install holds the windows again', async () => {
     const { guard, window } = setup();
     const a = window();
-    expect(await guard.writeAll([a])).toBe(true);
+    expect(await settled(guard.writeAll([a]))).toBe(true);
     expect(guard.holds(a)).toBe(false);
     guard.holdAgain();
     expect(guard.holds(a)).toBe(true);
@@ -377,7 +399,7 @@ describe('stopping the host at the end of a quit (stopHostForQuit)', () => {
   it('kills a host whose writes never end after the longest wait', async () => {
     const started = Date.now();
     const { log } = quitSetup({ inFlight: 1 });
-    await waitFor(() => log.includes('quit'), 5000, 10);
+    await waitFor(() => log.includes('quit'));
     expect(Date.now() - started).toBeGreaterThanOrEqual(400);
     expect(log.filter((e) => e === 'quit')).toHaveLength(1);
   });

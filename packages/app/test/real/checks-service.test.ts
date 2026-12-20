@@ -13,12 +13,20 @@ import { applyEdits, type TextEdit } from '@gitedit/text';
 import { MAX_CHECKS_FILE_BYTES, parseWordList } from '@gitedit/checks';
 import type { AppNotification, ChecksState, PageEditSession, ProblemView } from '../../src/services/types';
 import { runProblemAction } from '../../src/screens/page/problems';
-import { LIVE_DELAY_MS } from '../../src/services/checksLive';
+import { checksTiming } from '../../src/services/checksLive';
 import { describeError } from '../../src/services/errors';
 import { quoteHash } from '../../src/workers/checksIgnore';
 import { REPO_ID, ROOT, createHarness, eventually, type Harness } from './harness';
 import { bundledEnglish, vendorDictionary } from './dictionaries';
 import { createGitHarness, git, until, type GitHarness } from './gitHarness';
+
+// The service's waits are shorter here than in the app (#188): these tests are about what the checks find after a pause
+// in typing and after a batch of editor changes, not how long those take. The pause (600 ms in the app) stays longer
+// than the batching (120 ms in the app), so the two still happen in the app's order.
+const APP_TIMING = { ...checksTiming };
+const LIVE_DELAY_MS = 150;
+beforeAll(() => Object.assign(checksTiming, { liveDelayMs: LIVE_DELAY_MS, flushMs: 40 }));
+afterAll(() => Object.assign(checksTiming, APP_TIMING));
 
 const CONFIG = 'version: 1\nspaces:\n  - name: Docs\n    root: docs\n';
 const DEPLOY = 'docs/guides/deploy.md';
@@ -90,8 +98,11 @@ const anchoredIn = (problems: readonly ProblemView[], text: string) => {
   for (const p of problems) if (p.status === 'open') expect(text.slice(p.from, p.to), `${p.rule} ${p.id}`).toBe(p.quote.exact);
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** Longer than the service's batching of editor changes and the watcher's debounce. */
-const FLUSH_WAIT = 300;
+/**
+ * Longer than the service's batching of editor changes (`checksTiming.flushMs`) and the harness watcher's longest wait
+ * (40 ms), with room for the re-anchoring that follows; for checks that nothing changes after those.
+ */
+const FLUSH_WAIT = 150;
 /** The text of the open edit session of `path` (what the editor shows). */
 const bufferOf = (h: Harness, path: RelPath) => h.pages.sessions.get(path)!.text;
 
@@ -1108,15 +1119,20 @@ describe('ignore, rules and words (FR-CHECK-08, FR-CHECK-15, FR-CHECK-19)', () =
     // A slow save (the host's disk): the next add starts while it is going on.
     const appData = h.host.appData as { set(key: string, value: unknown): Promise<void> };
     const set = appData.set.bind(appData);
+    let saving = 0;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
     appData.set = async (key, value) => {
-      await sleep(60);
+      saving++;
+      await slow;
       await set(key, value);
     };
     const github = one(h, DEPLOY, 'spelling/misspelled', 'Github');
     const first = svc(h).setPersonalWords(['recieve', 'teh', 'Acme']);
-    await sleep(20);
-    await svc(h).addWord(github.id, 'personal');
-    await first;
+    await eventually(() => expect(saving).toBe(1));
+    const second = svc(h).addWord(github.id, 'personal');
+    release();
+    await Promise.all([first, second]);
     appData.set = set;
     expect(svc(h).personalWords.get()).toEqual(['Acme', 'Github', 'recieve', 'teh']);
     expect(await h.host.appData.get('spelling/user-words')).toEqual(['Acme', 'Github', 'recieve', 'teh']);

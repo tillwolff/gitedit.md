@@ -39,6 +39,11 @@ interface FakeData {
   files?: File[];
 }
 
+/**
+ * Waits until `check` passes. Pasted files land a few microtasks after their write resolves, so this polls every 1 ms
+ * rather than `vi.waitFor`'s 50 ms, which cost 50 ms per wait for nothing (#188).
+ */
+const settled = (check: () => void) => vi.waitFor(check, { interval: 1 });
 const png = (name: string) => new File([new Uint8Array([137, 80, 78, 71])], name, { type: 'image/png' });
 const image = (name: string) => `![${name}](assets/${name})`;
 
@@ -284,7 +289,7 @@ describe('paste into the editor', () => {
     caretAt(e.view, 'Start');
     const file = new File([new Uint8Array([137, 80, 78, 71])], 'screenshot.png', { type: 'image/png' });
     expect(paste(e, { files: [file] })).toBe(true);
-    await new Promise((r) => setTimeout(r, 20));
+    await settled(() => expect(e!.doc.text).toContain('screenshot.png'));
     expect(e.host.inserted).toEqual(['screenshot.png']);
     expect(e.doc.text).toBe('Start![screenshot.png](assets/screenshot.png)\n');
   });
@@ -340,12 +345,12 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     const { written } = openHeld('First paragraph.\n\nSecond paragraph.\n');
     caretAt(e!.view, 'First');
     expect(paste(e!, { files: [png('a.png')] })).toBe(true);
-    await vi.waitFor(() => expect(written).toHaveLength(1));
+    await settled(() => expect(written).toHaveLength(1));
     // While the file is written: the user types on at the caret, then selects other text.
     type(e!.view, ' typed');
     selectText(e!.view, 'Second');
     written[0]!();
-    await vi.waitFor(() => expect(e!.doc.text).toContain('a.png'));
+    await settled(() => expect(e!.doc.text).toContain('a.png'));
     // Before what was typed after the paste; the selection is neither replaced nor moved.
     expect(e!.doc.text).toBe('First![a.png](assets/a.png) typed paragraph.\n\nSecond paragraph.\n');
     expect(selected(e!)).toBe('Second');
@@ -356,12 +361,12 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     const { written } = openHeld('First paragraph.\n\nSecond paragraph here.\n');
     caretAt(e!.view, 'Second para');
     paste(e!, { files: [png('b.png')] });
-    await vi.waitFor(() => expect(written).toHaveLength(1));
+    await settled(() => expect(written).toHaveLength(1));
     selectText(e!.view, 'paragraph here');
     e!.view.dispatch(e!.view.state.tr.deleteSelection());
     caretAt(e!.view, 'First');
     written[0]!();
-    await vi.waitFor(() => expect(e!.doc.text).toContain('b.png'));
+    await settled(() => expect(e!.doc.text).toContain('b.png'));
     expect(e!.doc.text).toBe('First paragraph.\n\nSecond ![b.png](assets/b.png).\n');
   });
 
@@ -369,17 +374,17 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     const { written } = openHeld('First paragraph.\n\nSecond paragraph.\n');
     selectText(e!.view, 'paragraph');
     paste(e!, { files: [png('a.png'), png('b.png')] });
-    await vi.waitFor(() => expect(written).toHaveLength(1));
+    await settled(() => expect(written).toHaveLength(1));
     // A change outside this view above the paste (an AI edit, a change on disk), and the user typing elsewhere.
     e!.doc.apply([{ from: 0, to: 0, insert: 'Intro.\n\n' }]);
     caretAt(e!.view, 'Second paragraph');
     type(e!.view, ' typed');
     written[0]!();
-    await vi.waitFor(() => expect(written).toHaveLength(2));
+    await settled(() => expect(written).toHaveLength(2));
     expect(e!.doc.text).toBe('Intro.\n\nFirst ![a.png](assets/a.png).\n\nSecond paragraph typed.\n');
     type(e!.view, ' more');
     written[1]!();
-    await vi.waitFor(() => expect(e!.doc.text).toContain('b.png'));
+    await settled(() => expect(e!.doc.text).toContain('b.png'));
     expect(e!.doc.text).toBe('Intro.\n\nFirst ![a.png](assets/a.png)![b.png](assets/b.png).\n\nSecond paragraph typed more.\n');
     // The caret stayed where the user typed.
     type(e!.view, '!');
@@ -391,12 +396,12 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     const { written } = openHeld('First paragraph.\n\nSecond paragraph.\n');
     caretAt(e!.view, 'First');
     paste(e!, { files: [png('a.png')] });
-    await vi.waitFor(() => expect(written).toHaveLength(1));
+    await settled(() => expect(written).toHaveLength(1));
     e!.editor.setMode('source');
     const cm = e!.ctl.cmView!;
     cm.dispatch({ changes: { from: 0, insert: 'Intro. ' }, selection: { anchor: 7 }, userEvent: 'input.type' });
     written[0]!();
-    await vi.waitFor(() => expect(e!.doc.text).toContain('a.png'));
+    await settled(() => expect(e!.doc.text).toContain('a.png'));
     expect(e!.doc.text).toBe('Intro. First![a.png](assets/a.png) paragraph.\n\nSecond paragraph.\n');
     expect(cm.state.doc.toString()).toBe(e!.doc.text);
     e!.editor.setMode('wysiwyg');
@@ -406,9 +411,9 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
 
   /** Lets the write of `name` finish and waits until its image is in the page. */
   async function land(held: { written: (() => void)[]; names: string[] }, name: string): Promise<void> {
-    await vi.waitFor(() => expect(held.names).toContain(name));
+    await settled(() => expect(held.names).toContain(name));
     held.written[held.names.indexOf(name)]!();
-    await vi.waitFor(() => expect(e!.doc.text).toContain(name));
+    await settled(() => expect(e!.doc.text).toContain(name));
   }
 
   it('two pastes at the same caret, written in order, keep their order', async () => {
@@ -613,12 +618,12 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     try {
       caretAt(e!.view, 'First');
       paste(e!, { files: [png('a.png')] });
-      await vi.waitFor(() => expect(held.written).toHaveLength(1));
+      await settled(() => expect(held.written).toHaveLength(1));
       // The user leaves Edit: the editor goes, the page's document (and its writes) stay.
       e!.editor.destroy();
       e!.doc.apply([{ from: 0, to: 0, insert: 'Intro. ' }], { userEvent: 'input.type' });
       held.written[0]!();
-      await vi.waitFor(() => expect(e!.doc.text).toContain('a.png'));
+      await settled(() => expect(e!.doc.text).toContain('a.png'));
       expect(e!.doc.text).toBe(`Intro. First${image('a.png')} paragraph.\n\nSecond paragraph.\n`);
       expect(errors).not.toHaveBeenCalled();
       // Nothing of the editor listens to the document any more.
@@ -862,7 +867,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     selectCells(e);
     paste(e, { files: [png('a.png')] });
     paste(e, { files: [png('b.png')] });
-    await vi.waitFor(() => expect(e!.doc.text).toContain('b.png'));
+    await settled(() => expect(e!.doc.text).toContain('b.png'));
     const fast = e.doc.text;
     expect(fast).not.toContain('| 1 |');
     for (const order of [
@@ -1028,7 +1033,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
       const held = openHeld('First paragraph.\n');
       caretAt(e!.view, 'First');
       paste(e!, { files: [png('a.png')] });
-      await vi.waitFor(() => expect(held.names).toContain('a.png'));
+      await settled(() => expect(held.names).toContain('a.png'));
       e!.editor.destroy();
       // The page opens in Edit again: a new editor on the same document, whose writes are slow too.
       const second = openAnother(held);
@@ -1050,7 +1055,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     e = open(text);
     gapAt(e, 0);
     paste(e, { files: [png('a.png')] });
-    await vi.waitFor(() => expect(e!.doc.text).toContain('a.png'));
+    await settled(() => expect(e!.doc.text).toContain('a.png'));
     expect(e.doc.text).toBe(expected);
     for (const how of ['away', 'source'] as const) {
       e.destroy();
@@ -1081,7 +1086,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
       e = open(c.text);
       e.view.dispatch(e.view.state.tr.setSelection(NodeSelection.create(e.view.state.doc, c.at(e.view.state.doc))));
       paste(e, { files: [png('a.png'), png('b.png')] });
-      await vi.waitFor(() => expect(e!.doc.text).toContain('b.png'));
+      await settled(() => expect(e!.doc.text).toContain('b.png'));
       expect(e.doc.text, `${JSON.stringify(c.text)}`).toBe(c.expected);
       assertProjectionInSync(e.doc.text, e.doc.projection);
     }
@@ -1103,7 +1108,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
         expected: `---\ntitle: x\n---\n\n${image('a.png')}${image('b.png')}\n\nBody.\n`,
       },
     ];
-    const shown = (name: string) => vi.waitFor(() => expect(e!.doc.text).toContain(name));
+    const shown = (name: string) => settled(() => expect(e!.doc.text).toContain(name));
     for (const c of cases)
       for (const how of ['in one paste', 'one after another', 'written the other way round'] as const) {
         e?.destroy();
@@ -1302,7 +1307,7 @@ describe('pasted files at a gap between blocks (FR-EDIT-12)', () => {
       e = open(c.text);
       gapAt(e, c.gap(e.view.state.doc));
       expect(paste(e, { files: [png('a.png'), png('b.png')] })).toBe(true);
-      await vi.waitFor(() => expect(e!.doc.text).toContain('b.png'));
+      await settled(() => expect(e!.doc.text).toContain('b.png'));
       expect(e.doc.text).toBe(expected);
       assertProjectionInSync(e.doc.text, e.doc.projection);
     });

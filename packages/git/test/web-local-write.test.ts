@@ -177,13 +177,14 @@ describe('line endings of files written back, against git', () => {
   it('checkout: the bytes git writes for every file, setting and attribute set', async () => {
     for (const attrs of attributeSets) {
       const src = source(attrs);
+      // Every clone checks out these blobs: read them once per attribute set, not once per clone (#188).
+      const blobs = new Map(Object.keys(files).map((p) => [p, gitBytes(src, ['cat-file', 'blob', `HEAD:${p}`])]));
       for (const c of configs) {
         const dir = nodePath.join(tempDir('gelocal-eol-'), 'wt');
         git(src, [...flags(c), 'clone', '-q', src, dir]);
         const read = attributesOf(dir);
         for (const p of Object.keys(files)) {
-          const blob = gitBytes(dir, ['cat-file', 'blob', `HEAD:${p}`]);
-          const mine = toWorktreeEol(blob, await read(p), settingsOf(c));
+          const mine = toWorktreeEol(blobs.get(p)!, await read(p), settingsOf(c));
           expect({ attrs, c, p, file: text(mine) }).toEqual({ attrs, c, p, file: text(fileBytes(dir, p)) });
         }
       }
@@ -192,18 +193,22 @@ describe('line endings of files written back, against git', () => {
 
   it('add: the blob git makes of a file saved with LF, CRLF or both', async () => {
     const variants: Record<string, string> = { lf: 'one\ntwo\n', crlf: 'one\r\ntwo\r\n', mixed: 'one\r\ntwo\n', bin: 'one\0\r\ntwo\r\n', cr: 'one\rtwo\r\n' };
+    // The saved files, written once; git hashes all of them as if at one path in one call (#188: one call per file
+    // made this test run 1,400 git processes).
+    const saved = tempDir('gelocal-add-');
+    writeFiles(saved, variants);
+    const names = Object.keys(variants);
     for (const attrs of attributeSets) {
       const dir = source(attrs);
       const read = attributesOf(dir);
       for (const c of configs)
-        for (const p of Object.keys(files))
-          for (const [name, content] of Object.entries(variants)) {
-            const tmp = nodePath.join(tempDir('gelocal-add-'), 'file');
-            writeFiles(nodePath.dirname(tmp), { file: content });
-            const expected = git(dir, [...flags(c), 'hash-object', `--path=${p}`, tmp]);
-            const { oid } = await iso.hashBlob({ object: fromWorktreeEol(fileBytes(nodePath.dirname(tmp), 'file'), await read(p), settingsOf(c)) });
-            expect({ attrs, c, p, name, oid }).toEqual({ attrs, c, p, name, oid: expected });
+        for (const p of Object.keys(files)) {
+          const expected = git(dir, [...flags(c), 'hash-object', `--path=${p}`, '--', ...names.map((name) => nodePath.join(saved, name))]).split('\n');
+          for (const [i, name] of names.entries()) {
+            const { oid } = await iso.hashBlob({ object: fromWorktreeEol(fileBytes(saved, name), await read(p), settingsOf(c)) });
+            expect({ attrs, c, p, name, oid }).toEqual({ attrs, c, p, name, oid: expected[i] });
           }
+        }
     }
   });
 

@@ -25,7 +25,7 @@ import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
 import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
-import { LIVE_DELAY_MS, isLiveRule } from '../checksLive';
+import { checksTiming, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
 import type {
   CheckScope,
@@ -56,7 +56,7 @@ import type { RealPageSession } from './session';
  *   last edits are not written yet (D-36). Open editor buffers are checked instead of the files. A run started while another runs cancels it; a
  *   cancelled or failed run goes back to the state it started from.
  * - **Re-anchoring** (FR-CHECK-03): problems follow every change of a checked page through their text quotes: open
- *   editors' edits (batched, at most every {@link FLUSH_MS}), files changed on disk (re-read), workspace edits and
+ *   editors' edits (batched, at most every `checksTiming.flushMs`), files changed on disk (re-read), workspace edits and
  *   undo. A problem whose text is gone is `outdated` (and opens again when its text comes back); a changed page or file
  *   list makes the list `stale`. Fixes applied here never make a page stale.
  * - **Fixes** (FR-CHECK-08/09): an open page gets one undoable editor change (`incoming`, reason `fix`); closed pages
@@ -80,8 +80,6 @@ export interface ChecksServiceDeps {
   readonly defaultBranch: () => string;
 }
 
-/** Open editors' changes are re-anchored in batches at most this often (keeps the typing path cheap, NFR-03). */
-const FLUSH_MS = 120;
 /** "Ignore once" keys kept per repository (oldest dropped first). */
 const MAX_IGNORED = 5000;
 /** Suggestions offered for a spelling problem ("More suggestions…"). */
@@ -311,7 +309,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     sameState,
   );
   const pageStores = new Map<string, ValueStore<readonly ProblemView[]>>();
-  /** Open-editor changes not re-anchored yet (see {@link FLUSH_MS}). */
+  /** Open-editor changes not re-anchored yet (see `checksTiming.flushMs`). */
   const pending = new Map<RelPath, Step[]>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** Checks while typing (F31, D-57): Settings › Spelling "Check while typing". */
@@ -547,7 +545,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     flushTimer = setTimeout(() => {
       flushTimer = null;
       if (flushPending()) publish();
-    }, FLUSH_MS);
+    }, checksTiming.flushMs);
   };
 
   /** Queues a change of `path` from its anchor text to `text` (`edits` from `prev` when known). */
@@ -988,7 +986,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   deps.pages.sessionChanges.subscribe((ev: SessionChange) => {
     // Checks while typing (F31, D-57): when the page opens, then after each pause in typing.
     if (ev.kind === 'closed') stopLive(ev.path);
-    else scheduleLive(ev.path, ev.kind === 'opened' ? 0 : LIVE_DELAY_MS);
+    else scheduleLive(ev.path, ev.kind === 'opened' ? 0 : checksTiming.liveDelayMs);
     const t = tracked.get(ev.path);
     if (!t) return;
     switch (ev.kind) {
@@ -1724,7 +1722,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
    * Checks the page `delay` ms from now (each change starts the wait again), when it is open in an editor. At most one
    * live check per page runs at a time; changes meanwhile start the next one.
    */
-  const scheduleLive = (path: RelPath, delay = LIVE_DELAY_MS) => {
+  const scheduleLive = (path: RelPath, delay = checksTiming.liveDelayMs) => {
     if (!liveOn || !sessionOf(path) || !ctx.repo.get()) return;
     let e = live.get(path);
     if (!e) live.set(path, (e = { timer: null, running: false, again: false }));

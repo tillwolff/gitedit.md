@@ -15,7 +15,7 @@ cost of checking the page again and again.
 - **A setting, off by default.** Settings › Spelling "Check while typing" (`UserSettings.checksWhileTyping`). It is
   a user setting on this computer, like "Check spelling", not a repository setting.
 - **The page open in the editor, nothing else.** When a page opens in Edit or Source, and about 600 ms after each
-  pause in typing (`LIVE_DELAY_MS`), the ChecksService asks the checks worker to check the page's text
+  pause in typing (`checksTiming.liveDelayMs`), the ChecksService asks the checks worker to check the page's text
   (`checkText` with `live`). Pages without an editor are not checked.
 - **Only the cheap rules that read the page alone** (`LIVE_RULES` of `@gitedit/checks`): misspelled and repeated
   words, the glossary, missing dictionaries, conflict markers and possible secrets. `CheckContext.rules` turns every

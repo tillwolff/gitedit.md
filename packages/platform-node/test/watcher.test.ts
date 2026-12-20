@@ -233,8 +233,9 @@ describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
     handles.push(await createNodeWatcher(root, base).watch({ ignore: [], gitDir: false }, c.cb));
     await fsp.rename(staging, nodePath.join(root, 'api'));
     await waitFor(() => c.has('create', 'api/v1'), 3000);
-    // Long enough for a Linux cover on `api` to take over from the tree subscription.
-    await new Promise((r) => setTimeout(r, 1200));
+    // Long enough for a Linux cover on `api` to take over from the tree subscription. Only inotify watches new folders
+    // with covers (`scanNewFolders: 'cover'`); elsewhere there is nothing to wait for (#188).
+    if (process.platform === 'linux') await new Promise((r) => setTimeout(r, 1200));
     await fsp.rm(nodePath.join(root, 'api'), { recursive: true });
     await fsp.mkdir(nodePath.join(root, 'api', 'v2'), { recursive: true });
     await fsp.writeFile(nodePath.join(root, 'api', 'README.md'), '# API');

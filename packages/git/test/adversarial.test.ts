@@ -608,14 +608,14 @@ describe('many paths at once (Windows command lines are limited to 32,767 charac
 describe('the long-lived cat-file child', () => {
   it('recovers when the child dies and keeps answers in order under concurrent reads', async () => {
     const dir = initRepo(Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`p${i}.md`, `page ${i}\n`.repeat(i + 1)])));
-    const handles: { kill(): void; args: readonly string[] }[] = [];
+    const handles: { kill(): void; exited: Promise<unknown>; args: readonly string[] }[] = [];
     const inner = createTestRunner();
     const runner: ProcessRunner = {
       ...inner,
       run: (c, a, o) => inner.run(c, a, o),
       spawn: (c, a, o) => {
         const h = inner.spawn(c, a, o);
-        handles.push({ kill: () => h.kill(), args: a });
+        handles.push({ kill: () => h.kill(), exited: h.exited, args: a });
         return h;
       },
     };
@@ -626,7 +626,9 @@ describe('the long-lived cat-file child', () => {
     const cat = handles.filter((h) => h.args.includes('cat-file'));
     expect(cat).toHaveLength(1);
     cat[0]!.kill();
-    await new Promise((r) => setTimeout(r, 500));
+    // The child is gone (#188: waits for its exit, not for a fixed 500 ms), and its pipes' close events have run.
+    await cat[0]!.exited;
+    await new Promise((r) => setTimeout(r, 0));
     expect(dec((await repo.readBlob('HEAD', 'p7.md')).bytes)).toBe(expected(7));
     const oids = all.map((b) => b.oid);
     const [batch, single] = await Promise.all([collect(repo.readBlobs(oids)), repo.readBlob('HEAD', 'p3.md')]);
