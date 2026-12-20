@@ -28,7 +28,7 @@ export interface CspOptions {
  *   filtered by the editor's schema; nothing is inserted as HTML),
  * - `dompurify`: DOMPurify's fallback policy, only used when a caller does not pass `gitedit-html` (its output is
  *   sanitized).
- * Keep in sync with the bundle: `apps/desktop/test/csp-policies.test.ts` scans the built renderer for `createPolicy`.
+ * Keep in sync with the bundle: `apps/desktop/test/built/csp-policies.test.ts` scans the built renderer for `createPolicy`.
  */
 export const TRUSTED_TYPES_POLICIES: readonly string[] = ['gitedit-html', 'gitedit-worker', 'ProseMirrorClipboard', 'dompurify'];
 

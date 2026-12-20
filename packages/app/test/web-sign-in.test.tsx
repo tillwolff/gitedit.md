@@ -228,7 +228,7 @@ describe('Open repository explains missing GitHub App access (an organization wi
     cleanup();
     // The mock keeps the account in a ValueStore: signed in through the app, as after Sign in by code.
     (s.accounts.github as ValueStore<GitHubAccountState>).set(signedIn);
-    const open = vi.spyOn(s.system, 'openExternal');
+    const open = vi.spyOn(s.system, 'openExternal').mockResolvedValue();
     vi.spyOn(s.repositories, 'clone').mockImplementation(() =>
       runTask<OpenResult>('Clone', async () =>
         Promise.reject(new GitEditError('AUTH_FAILED', 'github.com did not accept your sign-in for this repository.', { details: { status: 403 } })),

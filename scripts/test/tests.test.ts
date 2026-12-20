@@ -13,7 +13,7 @@ describe('planPhases', () => {
   it("builds the desktop app with the quick checks, runs the test lanes side by side, then the web app's browsers alone, and the timed suites alone at the end", () => {
     expect(labels(planPhases(stepsOf()))).toEqual([
       [['format'], ['typecheck'], ['lint'], ['e2e build']],
-      [['test'], ['e2e'], ['e2e:ui', 'e2e:website']],
+      [['test'], ['desktop checks', 'e2e'], ['e2e:ui', 'e2e:website']],
       [['e2e:webapp']],
       [['bench', 'e2e:editor']],
     ]);
@@ -21,7 +21,7 @@ describe('planPhases', () => {
 
   it('runs every step one after the other in suite order with serial', () => {
     expect(labels(planPhases(stepsOf(), { serial: true }))).toEqual([
-      [['format', 'typecheck', 'lint', 'test', 'bench', 'e2e build', 'e2e', 'e2e:ui', 'e2e:editor', 'e2e:website', 'e2e:webapp']],
+      [['format', 'typecheck', 'lint', 'test', 'bench', 'e2e build', 'desktop checks', 'e2e', 'e2e:ui', 'e2e:editor', 'e2e:website', 'e2e:webapp']],
     ]);
   });
 
@@ -61,14 +61,15 @@ describe('runPlan', () => {
   it('runs every step and reports each one', async () => {
     const { ran, runStep } = runner();
     const results = await runPlan(planPhases(stepsOf()), runStep, { now: () => 0 });
-    expect(ran).toHaveLength(11);
-    expect(results.map((result) => result.status)).toEqual(Array(11).fill('passed'));
+    expect(ran).toHaveLength(12);
+    expect(results.map((result) => result.status)).toEqual(Array(12).fill('passed'));
     expect(results.map((result) => result.label)).toEqual([
       'format',
       'typecheck',
       'lint',
       'e2e build',
       'test',
+      'desktop checks',
       'e2e',
       'e2e:ui',
       'e2e:website',
@@ -86,6 +87,7 @@ describe('runPlan', () => {
     expect(Object.fromEntries(results.map((result) => [result.label, result.status]))).toMatchObject({
       lint: 'failed',
       'e2e build': 'failed',
+      'desktop checks': 'skipped',
       e2e: 'skipped',
       test: 'passed',
       'e2e:editor': 'passed',

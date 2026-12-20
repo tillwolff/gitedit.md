@@ -75,6 +75,7 @@ const BROWSERS = (process.env['GITEDIT_WEBAPP_BROWSERS'] ?? ALL_BROWSERS.join(',
  * (`VITE_GITEDIT_TEST_ONLY_GITHUB_ORIGIN`). `globalSetup` starts both.
  */
 export default defineConfig({
+  forbidOnly: true,
   testDir: 'tests/webapp',
   globalSetup: './tests/webapp/git-host.setup.ts',
   // A test may wait up to 45 s for its first demo page (DEMO_START, tests/webapp/fixtures.ts) and then do its work.

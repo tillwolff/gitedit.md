@@ -57,7 +57,8 @@ The web app (`apps/web`) has its own config too, `webapp.config.ts` (`pnpm e2e:w
 builds the app and serves it with `vite preview` and nginx.conf's security headers, then checks Welcome and `/demo`
 with no CSP violation, that Trusted Types are enforced, that the app opens offline after one visit (service worker)
 and the manifest. Like the website's, it builds afresh on a free port (`GITEDIT_WEBAPP_TEST_PORT` sets one) and is not
-part of `pnpm e2e`.
+part of `pnpm e2e`. In `tests/webapp/demo.spec.ts`, Chromium, Firefox and WebKit review staged and unstaged
+changes in the sample repository, switch between rendered and source diffs, commit and reload the demo.
 
 The Playwright config (`playwright.config.ts`) starts dev:web automatically for the `web` project
 (`reuseExistingServer: true`, so a running `pnpm dev:web` is reused; `GITEDIT_WEB_PORT` picks another port than 5317,

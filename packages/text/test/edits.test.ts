@@ -19,19 +19,7 @@ import {
 } from '../src/index';
 
 /** Arbitrary: a text plus a valid batch of edits on it. */
-const textAndEdits = fc.string({ maxLength: 40 }).chain((text) =>
-  fc.array(fc.tuple(fc.nat({ max: text.length }), fc.nat({ max: 4 }), fc.string({ maxLength: 5 })), { maxLength: 6 }).map((raw) => {
-    const sorted = raw.map(([from, len, insert]) => ({ from, to: Math.min(text.length, from + len), insert })).sort((a, b) => a.from - b.from);
-    const edits: TextEdit[] = [];
-    let prevTo = 0;
-    for (const e of sorted) {
-      if (e.from < prevTo) continue;
-      edits.push(e);
-      prevTo = e.to;
-    }
-    return { text, edits };
-  }),
-);
+const textAndEdits = fc.string({ maxLength: 40 }).chain((text) => textAndEditsOn(text).map((edits) => ({ text, edits })));
 
 describe('edits', () => {
   it('applies, validates and inverts', () => {
@@ -101,6 +89,11 @@ describe('edits', () => {
         expect(applyEdits(a, diffToEdit(a, b))).toBe(b);
       }),
     );
+  });
+
+  it('diffToEdit keeps both halves of a surrogate pair together when one half changes (#188)', () => {
+    expect(diffToEdit('a🔍b', 'a🔎b')).toEqual([{ from: 1, to: 3, insert: '🔎' }]); // Same high surrogate.
+    expect(diffToEdit('a🔍b', 'a🤍b')).toEqual([{ from: 1, to: 3, insert: '🤍' }]); // Same low surrogate.
   });
 });
 

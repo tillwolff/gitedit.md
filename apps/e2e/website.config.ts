@@ -37,6 +37,7 @@ export const WEBSITE_DOWNLOADS = {
  * Every run builds afresh on a free port (`reuseExistingServer: false`); `GITEDIT_WEBSITE_PORT` sets the port.
  */
 export default defineConfig({
+  forbidOnly: true,
   testDir: 'tests/website',
   timeout: 60_000,
   fullyParallel: true,

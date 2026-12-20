@@ -8,6 +8,7 @@ const PORT = Number(process.env['EDITOR_DEV_PORT'] ?? 5328);
  * Run: `pnpm --filter @gitedit/e2e exec playwright test -c ../../packages/editor/e2e/playwright.config.ts`.
  */
 export default defineConfig({
+  forbidOnly: true,
   testDir: '.',
   testMatch: '*.spec.ts',
   timeout: 120_000,

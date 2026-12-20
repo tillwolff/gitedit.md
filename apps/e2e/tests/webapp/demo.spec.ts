@@ -7,6 +7,25 @@ import { watchProblems } from './problems';
  * Windows, fixtures.ts). It commits like the app, never reaches a remote, and starts over on every load.
  */
 
+test('Changes compares the staged page with HEAD and the unstaged page with the index (#188)', async ({ page }) => {
+  const problems = watchProblems(page);
+  await page.goto('/demo#/changes');
+  const panel = page.getByTestId('diff-panel');
+  const staged = page.getByRole('region', { name: 'Staged', exact: true });
+  await expect(staged.getByRole('link', { name: /Deploy to production/ })).toBeVisible(DEMO_START);
+  await expect(panel.getByTestId('rendered-diff')).toContainText('Every tag runs through the same pipeline.');
+
+  const unstaged = page.getByRole('region', { name: 'Unstaged', exact: true });
+  await unstaged.getByRole('link', { name: /Backend services/ }).click();
+  await expect(panel.getByTestId('rendered-diff')).toContainText('acknowledge each job');
+  await panel.getByRole('button', { name: 'Source', exact: true }).click();
+  const source = panel.getByTestId('source-diff').or(panel.getByTestId('source-diff-codemirror'));
+  await expect(source).toContainText('Workers pull jobs from the queue. We size the pool with:');
+  await expect(source).toContainText('acknowledge each job once it is');
+  await expect(source).not.toContainText('Every tag runs through the same pipeline.');
+  problems.check();
+});
+
 test('the demo commits in the browser, has nowhere to sync, and starts over when it reloads', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/demo#/changes');
