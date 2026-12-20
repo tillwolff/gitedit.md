@@ -53,15 +53,27 @@ ignoredOptionalDependencies:
   - '@github/copilot-sdk-win32-x64'
 
 # Security fixes in packages that other packages pin (`pnpm audit`, Dependabot alerts; security review 2026-12-06).
-# Each entry lifts only the vulnerable versions of one major to a fixed release, of the same major where one exists.
-# tar has no fixed 7.x, so electron-builder gets tar 8, which it uses to unpack its NSIS and 7-Zip tools. Drop an entry
-# once the packages that pull it in require a fixed version themselves. All of them are build or test tools
-# (electron-builder, Vitest, jsdom) except zod: the GitHub Copilot SDK declares zod 4.3.6 but never imports it, and the
-# app's own zod (MCP SDK, Anthropic SDK) is already 4.6.7. pnpm applies the zod entry to peer ranges too, so drop it
-# before the MCP SDK needs zod 4.7 or later.
+# Each entry's selector is the advisory's vulnerable range, and pnpm applies it to every dependency whose declared range
+# overlaps it. The target is a fixed release of the same major where one exists; where none exists (tar 7, minimatch 7
+# to 10, katex 0.11 to 0.18) it is the first fixed major, checked against what the package that pulls it in calls:
+# tar 8 for electron-builder, which uses it to unpack its NSIS and 7-Zip tools; minimatch 11 for electron-builder's file
+# patterns (Minimatch's match(), negate and set, all kept in 11) and @electron/universal (minimatch() with matchBase);
+# katex 0.19, the version @gitedit/render uses itself, for Mermaid 11, which calls only katex.renderToString() for $$
+# math in labels. Drop an entry once the packages that pull it in require a fixed version themselves. All of them are
+# build or test tools (electron-builder, Vitest, jsdom) except katex (Mermaid, in the render sandbox), semver 7
+# (electron-updater declares ~7.7.3, in the desktop main process) and zod: the GitHub Copilot SDK declares zod 4.3.6
+# but never imports it, and the app's own zod (MCP SDK, Anthropic SDK) is already 4.6.7. pnpm applies the zod entry to
+# peer ranges too, so drop it before the MCP SDK needs zod 4.7 or later.
+# glob 7 (electron-builder's @electron/asar 3 and electron-winstaller's rimraf 2) has no fixed 7.x and its callback API
+# is gone in the fixed glob 14, so it stays; neither passes the absolute `ignore` patterns the advisory is about.
 overrides:
   'cross-spawn@>=7 <7.1.2': 7.1.2
   'fast-uri@>=3 <3.1.9': 3.1.9
+  'katex@>=0.11 <0.18.2': 0.19.1
+  'minimatch@>=7 <11.0.8': 11.0.10
+  'semver@<5.7.3': 5.7.3
+  'semver@>=6 <6.3.2': 6.3.2
+  'semver@>=7 <7.8.6': 7.8.6
   'source-map-js@>=1 <1.2.4': 1.2.4
   'tar@>=7 <8.1.3': 8.1.3
   'undici@>=6 <6.29.2': 6.29.2
