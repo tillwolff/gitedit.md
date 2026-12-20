@@ -172,6 +172,13 @@ Desktop.ini
 !.claude/commands/
 !.claude/skills/
 
+# Other coding agents: local state and personal overrides
+.gemini/*
+!.gemini/settings.json
+.codex/
+CLAUDE.local.md
+AGENTS.override.md
+
 # draw.io webapp: fetched and pruned by packages/drawio/scripts/fetch.mjs (D-17), never committed
 packages/drawio/vendor/
 # The git that ships with the app (apps/desktop/scripts/bundled-git.mjs)
