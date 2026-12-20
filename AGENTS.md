@@ -72,11 +72,13 @@ pnpm --filter @gitedit/ui e2e                        # package Playwright suites
 - **Port & Playwright traps:** `e2e:web` sets `reuseExistingServer: true` on port 5317—set `GITEDIT_WEB_PORT` if another
   worktree runs `dev:web`. Always pass `--project` when invoking Playwright directly so `live-ai` does not hit paid
   models when `GITEDIT_LIVE_*` keys are set.
-- **Before handing in:** PRs into `develop` run **no GitHub Actions**—local checks are the only gate before beta. Run
-  `pnpm format:check`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`, plus targeted E2E: `pnpm e2e` (desktop/app/services),
-  `pnpm e2e:webapp` + `pnpm check:web-reproducible` (`apps/web`/`web-sandbox`/`relay`), `pnpm e2e:website` (`apps/website`),
-  `pnpm --filter @gitedit/ui e2e` (`packages/ui`), `pnpm --filter @gitedit/editor e2e` (`packages/editor`/`md-bridge`), or
-  `pnpm test:all`. Report any skipped checks.
+- **Before handing in:** PRs into `develop` run **no GitHub Actions**—local checks are the only gate before beta.
+  While working, run `pnpm format:check`, `pnpm typecheck`, `pnpm lint`, and `pnpm test`, plus targeted E2E:
+  `pnpm e2e` (desktop/app/services), `pnpm e2e:webapp` + `pnpm check:web-reproducible` (`apps/web`/`web-sandbox`/
+  `relay`), `pnpm e2e:website` (`apps/website`), `pnpm --filter @gitedit/ui e2e` (`packages/ui`),
+  `pnpm --filter @gitedit/editor e2e` (`packages/editor`/`md-bridge`). Report any skipped checks.
+- **Before opening a PR:** Run `pnpm test:all` on the commit you open the PR from and open it only when every suite
+  passed (none failing, none left out with `--only`). Say so in the PR's "How it was tested".
 
 ## Git, release notes & releases
 
