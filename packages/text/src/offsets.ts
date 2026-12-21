@@ -74,19 +74,6 @@ export function positionAt(text: string, offset: number): Position {
   return new LineIndex(text).positionAt(offset);
 }
 
-/** Formats a position like the status bar: `Ln 47, Col 2`. */
-export function formatPosition(pos: Position): string {
-  return `Ln ${pos.line}, Col ${pos.column}`;
-}
-
-/** Number of lines as git counts them: a final `\n` does not start another line (`"a\n"` → 1, `"a"` → 1, `""` → 0). */
-export function gitLineCount(text: string): number {
-  if (text.length === 0) return 0;
-  let n = 0;
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) n++;
-  return text.endsWith('\n') ? n : n + 1;
-}
-
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }

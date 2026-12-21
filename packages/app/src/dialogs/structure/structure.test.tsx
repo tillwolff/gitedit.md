@@ -27,7 +27,7 @@ const nodeOf = (services: ReturnType<typeof mount>, id: string) => {
   return { tree, node: tree.nodes.get(id)! };
 };
 
-describe('Structural dialogs and the WorkspaceEdit flow (FR-TREE-05..09, IMPLEMENTATION 3.8)', () => {
+describe('Structural dialogs and the WorkspaceEdit flow (FR-TREE-05..09)', () => {
   beforeEach(() => {
     location.hash = '#/page?path=docs%2Fguides%2Fdeploy.md&mode=read';
     useStructureStore.setState({ dialog: null });

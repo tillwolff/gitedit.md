@@ -4,11 +4,11 @@ import type { ProcessRunner } from './process';
 import type { AccountService, Dialogs, OpenExternal, ShellIntegration } from './shell';
 
 /**
- * The composite platform (IMPLEMENTATION 2.6). The shared app is written against these interfaces only;
+ * The composite platform. The shared app is written against these interfaces only;
  * each shell supplies implementations. **Capabilities, not platform checks:** code branches on
  * {@link PlatformCapabilities} flags, never on `id` or `os` (the only exception is shortcut labels: Ctrl vs Cmd).
  *
- * Deviation from IMPLEMENTATION 2.6: `open()` returns the raw ports ({@link WorkspacePorts}) and the git engine
+ * `open()` returns the raw ports ({@link WorkspacePorts}) and the git engine
  * is composed from them by the shell (`@gitedit/git` depends on this package, not the other way round).
  */
 
@@ -58,8 +58,8 @@ export interface Platform {
   readonly appData: AppDataStore;
 }
 
-/** Allowed schemes for {@link OpenExternal} (IMPLEMENTATION 3.1 hardening). */
-export const EXTERNAL_URL_SCHEMES: readonly string[] = ['https:', 'mailto:'];
+/** Allowed schemes for {@link OpenExternal}. */
+const EXTERNAL_URL_SCHEMES: readonly string[] = ['https:', 'mailto:'];
 
 /** `true` if `url` may be opened in the system browser / mail client. */
 export function isAllowedExternalUrl(url: string): boolean {

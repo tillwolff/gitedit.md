@@ -17,9 +17,9 @@ export function sourceUrl(commit: string | undefined): string {
   return commit && /^[0-9a-f]{40}$/.test(commit) ? `${SOURCE_URL}/tree/${commit}` : SOURCE_URL;
 }
 /** The licence text on gnu.org; the desktop app also ships it (resources/licenses/LICENSE.txt). */
-export const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
+const LICENSE_URL = 'https://www.gnu.org/licenses/agpl-3.0.html';
 /**
- * Where the web app serves the licence texts of what it includes (apps/web/third-party.ts writes them, F58), on its own
+ * Where the web app serves the licence texts of what it includes (apps/web/third-party.ts writes them), on its own
  * origin: a link, not `openExternal`, so it also opens from a local preview.
  */
 export const WEB_NOTICES_PATH = '/licenses/THIRD-PARTY-NOTICES.txt';

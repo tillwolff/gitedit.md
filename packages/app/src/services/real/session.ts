@@ -40,7 +40,7 @@ export interface SessionDeps {
   readonly onTextChange?: (session: RealPageSession, prev: string, edits: readonly TextEdit[]) => void;
 }
 
-export interface SessionOpenInput {
+interface SessionOpenInput {
   readonly path: RelPath;
   /** The file (the base of the first write). */
   readonly disk: PageFile;
@@ -82,7 +82,7 @@ type Incoming = {
 };
 
 /** Who changed a range marked `external` (FR-AI-27, D-36). */
-export const OUTSIDE_GITEDIT = 'outside GitEdit.md';
+const OUTSIDE_GITEDIT = 'outside GitEdit.md';
 
 /** Idle time after the last change before the page is written (D-36). */
 export const WRITE_DELAY_MS = 500;

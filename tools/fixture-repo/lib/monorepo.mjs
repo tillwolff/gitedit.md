@@ -4,8 +4,6 @@
 
 import { F, md, encodeText } from './util.mjs';
 
-export const REPO_NAME = 'acme/platform';
-
 export const gitEditConfig = md`
   # GitEdit.md repository settings. See REQUIREMENTS.md section 12.
   version: 1
@@ -76,7 +74,7 @@ export const frontMatterSchema =
     2,
   ) + '\n';
 
-export const agentsMd = md`
+const agentsMd = md`
   # AGENTS.md
 
   Instructions for AI coding agents working in this repository.

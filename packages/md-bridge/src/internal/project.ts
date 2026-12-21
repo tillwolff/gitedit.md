@@ -39,17 +39,17 @@ import {
 import { CONFLICT_DETECTOR, endOf, startOf } from './parser';
 
 /**
- * Block projection: mdast → ProseMirror nodes plus the {@link SrcNode} source tree (IMPLEMENTATION 3.4 "Open",
- * step 5). Works on any parse (whole documents, block windows, standalone verification fragments): positions are
+ * Block projection: mdast → ProseMirror nodes plus the {@link SrcNode} source tree.
+ * Works on any parse (whole documents, block windows, standalone verification fragments): positions are
  * offsets into `ctx.text`.
  */
 
-export interface ProjectCtx extends InlineCtx {
+interface ProjectCtx extends InlineCtx {
   /** Style facts collected for the current top-level block. */
   style: MutableStyle;
 }
 
-export type MutableStyle = { -readonly [K in keyof BlockStyle]: BlockStyle[K] };
+type MutableStyle = { -readonly [K in keyof BlockStyle]: BlockStyle[K] };
 
 export interface Projected {
   readonly src: SrcNode;
@@ -145,7 +145,7 @@ function nodeStart(ctx: ProjectCtx, n: Nodes, top: boolean): number {
   return ls;
 }
 
-export function projectNode(ctx: ProjectCtx, n: RootContent, parentFrom: number, chain: readonly PrefixPart[], top: boolean): Projected {
+function projectNode(ctx: ProjectCtx, n: RootContent, parentFrom: number, chain: readonly PrefixPart[], top: boolean): Projected {
   switch (n.type) {
     case 'paragraph':
       return projectParagraph(ctx, n, parentFrom, chain, top);
@@ -188,7 +188,7 @@ export function projectNode(ctx: ProjectCtx, n: RootContent, parentFrom: number,
 }
 
 /** Source of `[from, to)` with the container prefixes of continuation lines removed. */
-export function strippedSource(text: string, from: number, to: number, chain: readonly PrefixPart[]): string {
+function strippedSource(text: string, from: number, to: number, chain: readonly PrefixPart[]): string {
   if (chain.length === 0) return text.slice(from, to);
   let out = '';
   let pos = from;
@@ -950,7 +950,7 @@ function projectRow(
 }
 
 /** Converts a projected node's style accumulator into a frozen style. */
-export function freezeStyle(st: MutableStyle): BlockStyle {
+function freezeStyle(st: MutableStyle): BlockStyle {
   return { ...st };
 }
 

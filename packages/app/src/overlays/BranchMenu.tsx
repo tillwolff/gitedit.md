@@ -10,7 +10,7 @@ import { GIT_OP_PROGRESS, openBranchDialog, pushPullDisabled, runGitOperation, s
 import { operationNoun } from '../screens/merge/model';
 import './branch-overlays.css';
 
-/** Icon stroke widths of the Branch board (Branch.md §7); all icons render at 14 px. */
+/** Icon stroke widths of the Branch board; all icons render at 14 px. */
 const STROKE: Partial<Record<IconName, number>> = { 'git-compare': 1.9, 'git-merge': 1.9, refresh: 1.9 };
 
 function Lead({ name }: { readonly name: IconName }) {
@@ -18,7 +18,7 @@ function Lead({ name }: { readonly name: IconName }) {
 }
 
 /**
- * Branch menu (design-specs/Branch.md; FR-GIT-03, FR-GIT-04, FR-GIT-05, FR-DIFF-02, FR-GIT-07, FR-GIT-13, FR-GIT-14).
+ * Branch menu (FR-GIT-03, FR-GIT-04, FR-GIT-05, FR-DIFF-02, FR-GIT-07, FR-GIT-13, FR-GIT-14).
  * Opens upward from the status bar's branch pill (`overlay=branch-menu`): left edge 2 px left of the pill, bottom
  * 6 px above the status bar, 280 wide, header density (34 px items, 14 px icons).
  *
@@ -84,7 +84,7 @@ export function BranchMenu() {
         {...(m.meta !== undefined ? { meta: m.meta } : {})}
         {...(extra.shortcut ? { shortcut: extra.shortcut } : {})}
         textValue={m.label}
-        // Push, pull and fetch run in place and keep the menu open (Branch.md §4 "Running push / pull / fetch").
+        // Push, pull and fetch run in place and keep the menu open.
         shouldCloseOnSelect={!(id === 'push' || id === 'pull' || id === 'fetch')}
       >
         <span title={extra.hint}>{m.label}</span>
@@ -134,7 +134,7 @@ export function BranchMenu() {
 
 type MenuKey = 'open' | 'new' | 'delete' | 'compare' | 'merge' | 'push' | 'pull' | 'fetch';
 
-export interface BranchMenuItem {
+interface BranchMenuItem {
   readonly id: MenuKey;
   readonly icon: IconName;
   readonly label: string;
@@ -143,7 +143,7 @@ export interface BranchMenuItem {
 }
 
 /**
- * The Branch menu's items for a git state (pure; Branch.md §4/§6 copy plus the inferred states):
+ * The Branch menu's items for a git state (pure; the board's copy plus the inferred states):
  * `Push 2 commits` / `Push 1 commit` / `Push` + `Up to date` / `Publish branch` (no upstream) / `Publish again` (the
  * branch was deleted on the remote, Pull meta `Deleted on the remote`); Pull meta `Up to date` / `↓3`; Fetch meta `4 min ago` / `Never`; the running operation shows its progress word; while a merge or rebase
  * runs (FR-GIT-14) Merge… reads `Open merge` (`Open pull` for a rebase GitEdit's pull left at conflicts, `Open rebase`

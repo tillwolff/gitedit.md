@@ -10,7 +10,6 @@
     "./services/mock": "./src/services/mock/index.ts",
     "./services/real": "./src/services/real/index.ts",
     "./styles.css": "./src/styles/app.css",
-    "./workers": "./src/workers/spawn.ts",
     "./workers/api": "./src/workers/api.ts",
     "./workers/core": "./src/workers/core.ts"
   },
@@ -22,8 +21,6 @@
     "preview:web": "vite preview --config vite.web.config.ts"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.0",
-    "@fontsource-variable/geist-mono": "^5.3.0",
     "@gitedit/ai": "workspace:*",
     "@gitedit/checks": "workspace:*",
     "@gitedit/diff": "workspace:*",

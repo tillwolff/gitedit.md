@@ -64,14 +64,6 @@ export function decodeFlag(raw: string | undefined, mode: FlagMode): Flag | unde
   return decodeFlags(raw, mode)[0];
 }
 
-/** Human-readable form of a flag (tests and diagnostics). */
-export function flagToString(flag: Flag, mode: FlagMode): string {
-  if (flag === ONLYUPCASE) return '<onlyupcase>';
-  if (mode === 'num') return String(flag);
-  if (mode === 'long') return String.fromCodePoint(Math.floor(flag / LONG_BASE), flag % LONG_BASE);
-  return String.fromCodePoint(flag);
-}
-
 /** `true` when `flag` is defined and in `set`. */
 export function hasFlag(set: FlagSet, flag: Flag | undefined): boolean {
   return flag !== undefined && set.has(flag);

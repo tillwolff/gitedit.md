@@ -62,6 +62,7 @@ export function lockedError(e: unknown, rel: string, action: string): GitEditErr
   });
 }
 
+/** The error for an aborted operation (`signal.reason` as its cause). */
 export function cancelled(signal: AbortSignal | undefined): GitEditError {
   return new GitEditError('CANCELLED', 'The operation was cancelled.', { cause: signal?.reason });
 }

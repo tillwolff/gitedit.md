@@ -11,7 +11,7 @@ import { CandidateChecker } from '../src/suggest-check';
 import { realSpeller, requireDictionaries } from './helpers';
 
 /**
- * Suggestion quality with the real dictionaries (FR-CHECK-12, D-33): the CONTRACTS 2.3 goldens come first, and on a
+ * Suggestion quality with the real dictionaries (FR-CHECK-12, D-33): the golden suggestions come first, and on a
  * corpus of realistic misspellings (`fixtures/suggestions.json`) the expected word is first in at least 80 % (en-US) /
  * 70 % (de-DE) of the cases and among the first three in at least 92 % / 88 %. Run with `--silent=false` to see the
  * numbers and the misses.
@@ -40,7 +40,7 @@ beforeAll(async () => {
 
 const sp = (lang: 'en-US' | 'de-DE') => spellers[lang]!;
 
-describe('golden suggestions (CONTRACTS 2.3): the expected word first, in full and quick mode', () => {
+describe('golden suggestions: the expected word first, in full and quick mode', () => {
   const golden: readonly (readonly ['en-US' | 'de-DE', string, string])[] = [
     ['en-US', 'recieve', 'receive'],
     ['en-US', 'seperate', 'separate'],
@@ -50,7 +50,7 @@ describe('golden suggestions (CONTRACTS 2.3): the expected word first, in full a
     ['de-DE', 'Addresse', 'Adresse'],
     ['de-DE', 'Strasse', 'Straße'],
     ['de-DE', 'Wohnungschlüssel', 'Wohnungsschlüssel'],
-    // two letters dropped at a compound joint (F35)
+    // two letters dropped at a compound joint
     ['de-DE', 'Geburtag', 'Geburtstag'],
     ['de-DE', 'geburtag', 'Geburtstag'],
     ['de-DE', 'Hochzeitag', 'Hochzeitstag'],
@@ -275,7 +275,7 @@ describe('compound candidates (de-DE)', () => {
             base.slice(0, i) + base.slice(i + 1),
             base.slice(0, i) + ch + base.slice(i + 1),
             base,
-            // two letters (the forgotten-pair phase, F35) and a two-letter deletion
+            // two letters (the forgotten-pair phase) and a two-letter deletion
             base.slice(0, i) + ch + ch2 + base.slice(i),
             base.slice(0, i) + base.slice(i + 2),
           ][op]!;
@@ -291,7 +291,7 @@ describe('compound candidates (de-DE)', () => {
     );
   });
 
-  it('the length bound of the candidate checks never rejects a dictionary form (property, en-US and de-DE, B11)', () => {
+  it('the length bound of the candidate checks never rejects a dictionary form (property, en-US and de-DE)', () => {
     // (at least 10 code units: shorter strings are not bounded)
     const words = {
       'en-US': [

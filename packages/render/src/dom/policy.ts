@@ -1,5 +1,5 @@
 /**
- * The one Trusted Types policy for rendered HTML (IMPLEMENTATION 3.11, NFR-07): `gitedit-html`. The production CSP
+ * The one Trusted Types policy for rendered HTML (NFR-07): `gitedit-html`. The production CSP
  * allows each policy name once (`trusted-types gitedit-html gitedit-worker`, no `'allow-duplicates'`), so this module
  * is the only place that creates it; `@gitedit/app`'s `trustedHtml()` delegates here. The policy is the identity: it
  * must only receive sanitized pipeline output (the HTML of `RenderedBlock`s, DOMPurify output) or static markup.

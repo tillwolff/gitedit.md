@@ -7,7 +7,7 @@ import { createNodeProcessRunner } from '@gitedit/platform-node';
 import { connect, connectMain, git, isolateGit, makeCore, tempDir, type Client, type MainClient } from './helpers';
 
 /**
- * The GitHub sign-in and Git Credential Manager (FR-REPO-03, IMPLEMENTATION 3.7, NFR-07). GCM, the default helper of
+ * The GitHub sign-in and Git Credential Manager (FR-REPO-03, NFR-07). GCM, the default helper of
  * Git for Windows, erases by host and user name only: `git credential reject` with any password removes the entry of
  * that login (`ICredentialStore.Remove(service, account)` takes no password). The host erases GitEdit.md's token from
  * git's helpers; it must never erase the user's own GCM sign-in for the same login, which git (GitEdit.md's, the

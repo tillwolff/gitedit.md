@@ -8,6 +8,7 @@ import { createCodexAdapter } from './ai-codex';
 import { createCopilotAdapter } from './ai-copilot';
 import { createRuntimeBridge, type RuntimeBridge } from './ai-runtime-bridge';
 import { createRuntimeInstaller } from './ai-runtime-install';
+import { cancelled } from './ai-runtime-update';
 import type { RuntimeAccount, RuntimeAdapter, RuntimeInstaller, RuntimeKind } from './ai-runtime-types';
 
 /**
@@ -48,12 +49,12 @@ export interface AccountProviders {
  * How long sign-out waits for the provider's sessions to end before it runs the logout anyway (D-42): a runtime that
  * stopped answering would otherwise hold the sign-out at an interrupt.
  */
-export const END_SESSIONS_MS = 3000;
+const END_SESSIONS_MS = 3000;
 /**
  * How long a whole sign-out may take (D-42): long enough for a runtime that must start first on a slow computer
  * (security software scanning the program), short enough that a runtime that stopped answering ends in a message.
  */
-export const SIGN_OUT_MS = 30_000;
+const SIGN_OUT_MS = 30_000;
 
 export function createAccountProviders(o: {
   /** `<userData>/ai`. */
@@ -263,9 +264,9 @@ function within<T>(p: Promise<T>, ms: number, rejects = false): Promise<{ readon
 /** `p`, or `CANCELLED` as soon as `signal` aborts (what `p` waits for goes on). */
 function orCancelled<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return p;
-  if (signal.aborted) return Promise.reject(stopped());
+  if (signal.aborted) return Promise.reject(cancelled());
   return new Promise((resolve, reject) => {
-    const abort = () => reject(stopped());
+    const abort = () => reject(cancelled());
     signal.addEventListener('abort', abort, { once: true });
     p.then(
       (value) => {
@@ -278,10 +279,6 @@ function orCancelled<T>(p: Promise<T>, signal: AbortSignal | undefined): Promise
       },
     );
   });
-}
-
-function stopped(): GitEditError {
-  return new GitEditError('CANCELLED', 'Stopped.');
 }
 
 function signOutTimeout(kind: RuntimeKind): GitEditError {

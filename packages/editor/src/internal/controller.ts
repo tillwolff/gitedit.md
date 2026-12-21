@@ -1300,7 +1300,7 @@ class FindImpl implements FindController {
  * Creates the editor surface in `parent`. WYSIWYG uses `prosemirror-view` with node views (code blocks and Mermaid
  * with embedded CodeMirror + live preview, math popover, raw blocks as CodeMirror boxes, tables via
  * `prosemirror-tables`); Source uses `@codemirror/view` with `lang-markdown` (Lezer for highlighting only, always
- * LF text) and the monochrome token styles of Source.md §2.4. Both are views of `options.document`.
+ * LF text) and monochrome token styles. Both are views of `options.document`.
  */
 export function createEditor(options: EditorOptions): EditorController {
   return new Controller(options);

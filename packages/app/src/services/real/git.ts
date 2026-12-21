@@ -1,6 +1,6 @@
 import { basename, GitEditError, isAtomicTempName, isGitEditError, runTask, type RelPath, type Task, type TaskContext } from '@gitedit/platform';
 import { INDEX_REV, branchNameProblem, type ConflictEntry, type PullResult, type PushResult, type StatusEntry } from '@gitedit/git';
-import { sniffCharset, tryDecode } from '@gitedit/text';
+import { sniffCharset, tryDecode, shortOid } from '@gitedit/text';
 import type {
   ChangeEntry,
   CheckoutOutcomeView,
@@ -15,7 +15,9 @@ import type {
 import { toAppErrorView } from '../errors';
 import { buildPageDiff, type DiffSide } from './gitDiff';
 import { branchList, listCommits, recordCheckout, revisionBranches, searchRevisions } from './gitBranches';
-import { plural, withHostProgress } from './gitHost';
+import { commitsSomething } from '../changes';
+import { plural } from '../format';
+import { withHostProgress } from './gitHost';
 import type { GitCore } from './gitState';
 import type { OverlapStashes } from './overlapStashes';
 import { gitGraph } from './graph';
@@ -113,14 +115,6 @@ function atLineStart(bytes: Uint8Array, p: number, from: number): boolean {
 }
 
 /**
- * Whether staging an unstaged row puts something in this repository's commit: a linked repository (submodule) with only
- * edits inside it, at the commit it points at, has nothing (the edits are its own repository's), so Commit all, Stage
- * all and the suggested message leave it out (FR-GIT-01, FR-GIT-02). One whose folder was deleted (`D`) changes this
- * repository.
- */
-const commitsSomething = (e: ChangeEntry): boolean => !e.linkedRepository || e.linkedRepository.newCommits || e.status === 'D';
-
-/**
  * Both sides of a linked repository's (submodule's) diff, as text: the commit it points at (`Commit <oid>`), staged =
  * HEAD vs index, unstaged = index vs its checkout, plus a line when it has edits that are not committed in it.
  */
@@ -182,7 +176,7 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         });
         return;
       }
-      // Back in the files, but another app kept git busy, so the index may not show what was staged (B13).
+      // Back in the files, but another app kept git busy, so the index may not show what was staged.
       if (isGitEditError(err) && err.details?.['reason'] === 'staging-not-recorded') {
         ctx.notifications.emit({
           id: ctx.nextId('n'),
@@ -641,7 +635,7 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
         const { file: _preview, ...view } = await buildPageDiff(core, {
           path,
           ...linkedRepoSides(linked, staged),
-          left: staged ? { label: 'HEAD', detail: snap?.head.oid ? snap.head.oid.slice(0, 7) : 'no commits' } : { label: 'Index', detail: 'staged' },
+          left: staged ? { label: 'HEAD', detail: snap?.head.oid ? shortOid(snap.head.oid) : 'no commits' } : { label: 'Index', detail: 'staged' },
           right: staged ? { label: 'Staged', detail: 'index' } : { label: 'Working tree', detail: 'on disk' },
           chip: staged ? 'Staged' : 'Unstaged',
           displayPath,
@@ -657,7 +651,7 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
           oldPath,
           old: snap?.head.oid ? { kind: 'rev', rev: snap.head.oid, path: oldPath } : { kind: 'none' },
           new: { kind: 'rev', rev: INDEX_REV, path },
-          left: { label: 'HEAD', detail: snap?.head.oid ? snap.head.oid.slice(0, 7) : 'no commits' },
+          left: { label: 'HEAD', detail: snap?.head.oid ? shortOid(snap.head.oid) : 'no commits' },
           right: { label: 'Staged', detail: 'index' },
           chip: 'Staged',
           displayPath,
@@ -791,10 +785,10 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
           // uncommitted change any more. A file staged and changed again keeps its marks, so does an edit made meanwhile.
           await core.afterWrite(['all']);
         }
-        const pushed = request.push ? await pushAfterCommit(t, result.branch, `Committed ${result.oid.slice(0, 7)}`, 'it') : false;
+        const pushed = request.push ? await pushAfterCommit(t, result.branch, `Committed ${shortOid(result.oid)}`, 'it') : false;
         return {
           sha: result.oid,
-          shortSha: result.oid.slice(0, 7),
+          shortSha: shortOid(result.oid),
           branch: result.branch,
           files: result.summary.files,
           pushed,
@@ -1023,8 +1017,8 @@ export function createGitService(core: GitCore, kept: OverlapStashes): GitServic
       return gitGraph(core, o ?? {});
     },
     async applyFix(fix) {
-      // Q-19: these fixes change the user's git configuration, so GitEdit only explains them until the consent flow
-      // exists (deferred). The guided action shows this message.
+      // Q-19: these fixes change the user's git configuration, so GitEdit only explains them. The guided action shows
+      // this message.
       const root = ctx.repo.get()?.rootPath ?? 'this folder';
       const how =
         fix === 'safe-directory'

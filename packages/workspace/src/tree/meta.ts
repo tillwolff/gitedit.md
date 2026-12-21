@@ -1,5 +1,4 @@
-import { isGitEditError } from '@gitedit/platform';
-import { tryDecode } from '@gitedit/text';
+import { isHighSurrogate, tryDecode } from '@gitedit/text';
 import { extractTitle as mdExtractTitle, FRONT_MATTER_YAML, PARSER_VERSION, readYamlValue, scanFrontMatter as mdScanFrontMatter } from '@gitedit/markdown';
 import type { TitleSource } from '../config';
 import type { PageMeta } from '../tree';
@@ -7,11 +6,11 @@ import type { PageMeta } from '../tree';
 /**
  * Page metadata extraction for the tree (FR-TREE-03 titles, FR-TREE-04 `order`, FR-TREE-14 drafts, folder index
  * descriptions). Fast path: a flat front matter scan plus a line scanner for the first H1; `yaml.parse` only when a
- * wanted key has a complex value (IMPLEMENTATION 3.8 "Front matter fast path").
+ * wanted key has a complex value.
  *
- * `@gitedit/markdown` helpers are used when they are implemented: `scanFrontMatter` for the front matter, and
- * `extractTitle` on the *heading line only* (inline markup stripping), so the cost stays bounded for 5,000 pages.
- * Until they are, the minimal extraction here is used.
+ * Uses `@gitedit/markdown`'s `scanFrontMatter` for the front matter and `extractTitle` on the *heading line only*
+ * (inline markup stripping), so the cost stays bounded for 5,000 pages. The local scanners here take over when a
+ * parser call fails or the page's heading budget runs out.
  */
 
 /** Part of every metadata cache key; bump when extraction results change. */
@@ -31,7 +30,7 @@ export function metaProfileKey(p: MetaProfile): string {
 export const META_HEAD_BYTES = 64 * 1024;
 
 /**
- * The most characters (UTF-16 units) of a heading's source text that become a title in the tree (R3-14). The text
+ * The most characters (UTF-16 units) of a heading's source text that become a title in the tree. The text
  * goes to the Markdown parser to lose its inline markup, and the parser's time for one run of inline text grows with
  * the square of its length for some texts (32,000 characters of `*_`: 8 s; under 10 ms at this length). Nobody reads
  * a longer title in a tree: a heading with more text shows its first characters and `…`. What makes a real heading
@@ -41,15 +40,15 @@ export const META_HEAD_BYTES = 64 * 1024;
 export const MAX_TITLE_SOURCE = 256;
 
 /**
- * The most characters (UTF-16 units) of front matter that the tree hands to the YAML reader (R3-14). Lines of
+ * The most characters (UTF-16 units) of front matter that the tree hands to the YAML reader. Lines of
  * `key: value` are read by the scanner at any length; only front matter with more than that (a nested mapping, a
  * block scalar, an alias) goes to the YAML library, and only when the title, description, status, draft or order
  * key is not among the scanned lines. The library's time grows with the text: up to 11 ms per KB for the texts
  * measured (64 KB: 0.7 s, for one page), which is about 50 ms at this length for the worst text found without a
  * directive (a key of tagged values inside three more keys, `{{{{[!,!,…]: 1}: 1}: 1}: 1}`; `k: [:,:,:,…` takes
- * under 30 ms). Mistakes cost no more since the reader ends at the hundred and first (R3-16; `k: [-,-,-,…` took
+ * under 30 ms). Mistakes cost no more since the reader ends at the hundred and first (`k: [-,-,-,…` took
  * 17 ms per KB before). Directives (lines that start with `%`) end the reading where they have more than 1,024
- * characters for a document, or a million when counted for every document and every tag they apply to (R3-17);
+ * characters for a document, or a million when counted for every document and every tag they apply to;
  * inside those limits they add up to 0.1 s to a text of any length (measured for 8 KB: 128 `%TAG` lines before the
  * 975 tags they may stand before, in such a key). Longer front matter of that kind gives the tree the values of
  * its scanned lines alone.
@@ -57,7 +56,7 @@ export const MAX_TITLE_SOURCE = 256;
 export const MAX_FULL_PARSED_FRONT_MATTER = 8 * 1024;
 
 /**
- * The most headings of one page that go to the Markdown parser while the tree looks for the page's title (R3-14).
+ * The most headings of one page that go to the Markdown parser while the tree looks for the page's title.
  * A call costs about 40 µs however short the heading is, and only a heading without any text is followed by
  * another: the first 64 KB of a page hold 10,000 headings of markup alone (`# <a>`), half a second for that page.
  * Headings after these lose their markup by the expressions of this file, as every heading the parser reads as
@@ -124,25 +123,19 @@ interface FrontScan {
   readonly bodyStart: number;
 }
 
-let mdScanState: 'unknown' | 'ok' | 'missing' = 'unknown';
-
 function scanFront(text: string, wanted: readonly string[]): FrontScan {
   const block = frontMatterBlock(text);
   if (!block) return { values: {}, bodyStart: 0 };
-  if (mdScanState !== 'missing') {
-    try {
-      const r = mdScanFrontMatter(text);
-      mdScanState = 'ok';
-      if (r.present) {
-        let values = r.values as Record<string, FmValue>;
-        if (r.needsFullParse && wanted.some((k) => !(k in values))) values = { ...fullParse(r.raw), ...values };
-        return { values, bodyStart: r.range?.to ?? block.end };
-      }
-      return { values: {}, bodyStart: block.end };
-    } catch (err) {
-      if (isGitEditError(err, 'NOT_IMPLEMENTED')) mdScanState = 'missing';
-      // Any other failure: fall through to the local scanner for this file.
+  try {
+    const r = mdScanFrontMatter(text);
+    if (r.present) {
+      let values = r.values as Record<string, FmValue>;
+      if (r.needsFullParse && wanted.some((k) => !(k in values))) values = { ...fullParse(r.raw), ...values };
+      return { values, bodyStart: r.range?.to ?? block.end };
     }
+    return { values: {}, bodyStart: block.end };
+  } catch {
+    // Fall through to the local scanner for this file.
   }
   const raw = text.slice(block.valueStart, block.valueEnd);
   const flat = scanFlat(raw, wanted);
@@ -165,7 +158,7 @@ function frontMatterBlock(text: string): { valueStart: number; valueEnd: number;
   return null;
 }
 
-// --- one line, without regular expressions that take the square of its length (R3-14) ---------------------------
+// --- one line, without regular expressions that take the square of its length -----------------------------------
 //
 // The tree reads the start of every page of a repository, which is text somebody else may have written. Five
 // expressions here took the square of a line's length (a heading of `a`, 64,000 spaces and `b`: 3.4 s), two of them
@@ -452,7 +445,6 @@ interface ParseBudget {
   left: number;
 }
 
-let mdTitleState: 'unknown' | 'ok' | 'missing' = 'unknown';
 const SENTINEL = '\u0000';
 
 /** The most `(` inside one another in the address of a link: more are no link for the Markdown parser either. */
@@ -799,19 +791,18 @@ function shortenTitleSource(src: string): { head: string; cut: boolean } {
 
 /** `s` without the first half of a surrogate pair at its end. */
 function wholePairs(s: string): string {
-  const last = s.charCodeAt(s.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? s.slice(0, -1) : s;
+  return isHighSurrogate(s.charCodeAt(s.length - 1)) ? s.slice(0, -1) : s;
 }
 
 /**
- * A heading's source text as a title: without inline Markdown (via `@gitedit/markdown` when implemented). The
+ * A heading's source text as a title: without inline Markdown (via `@gitedit/markdown`). The
  * parser reads at most {@link MAX_TITLE_SOURCE} characters of a heading: a longer one is shortened first
  * ({@link shortenTitleSource}: the address of a link or image counts as `#`, HTML tags as `<b>`), and its title ends
  * in `…` when text was left out. A cut can end inside markup (`**bold` without its end), which then shows as written. `''`
  * when those characters hold no text. `budget` counts the calls of the parser for one page: with none left, the
  * expressions of this file strip the markup.
  */
-export function stripInline(src: string, budget: ParseBudget = { left: 1 }): string {
+function stripInline(src: string, budget: ParseBudget = { left: 1 }): string {
   if (src.length <= MAX_TITLE_SOURCE) return stripInlineOf(src, budget);
   const { head, cut } = shortenTitleSource(src);
   const title = stripInlineOf(head, budget);
@@ -820,14 +811,13 @@ export function stripInline(src: string, budget: ParseBudget = { left: 1 }): str
 
 function stripInlineOf(src: string, budget: ParseBudget): string {
   if (!/[*_`[\]<>\\&!~]/.test(src)) return collapse(src);
-  if (mdTitleState !== 'missing' && budget.left > 0) {
+  if (budget.left > 0) {
     budget.left--;
     try {
       const t = mdExtractTitle(`# ${src}\n`, `${SENTINEL}.md`, 'h1-filename');
-      mdTitleState = 'ok';
       if (t !== SENTINEL) return collapse(t);
-    } catch (err) {
-      if (isGitEditError(err, 'NOT_IMPLEMENTED')) mdTitleState = 'missing';
+    } catch {
+      // Strip the markup locally below.
     }
   }
   return collapse(stripInlineLocal(src));

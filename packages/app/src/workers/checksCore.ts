@@ -12,6 +12,7 @@ import {
   createSpellingEngine,
   effectiveSeverity,
   externalUrlsOf,
+  extraAnchors,
   grammarInputsOf,
   grammarKey,
   grammarResults,
@@ -30,14 +31,13 @@ import {
   type SpellingEngine,
 } from '@gitedit/checks';
 import { createSpeller, decodeDictionary, dictionaryFor, normalizeLang, type Speller } from '@gitedit/spell';
-import type { Nodes } from 'mdast';
 import type { ChecksRepository, ChecksRunRequest, ChecksRunResult, ChecksWorkerApi, ChecksWorkerEvents, CheckScopeResolved } from './api';
 import type { AppHostApi, AppHostClient, AppHostEvents } from './host';
 import { ignoredPredicate } from './checksIgnore';
 import { LIVE_RULE_SET } from '../services/checksLive';
 
 /**
- * The checks worker (IMPLEMENTATION 2.3, D-33; FR-CHECK-01..20): runs `@gitedit/checks` over pages read through the
+ * The checks worker (D-33; FR-CHECK-01..20): runs `@gitedit/checks` over pages read through the
  * worker's own host port and wires the `@gitedit/spell` engine into it as the {@link SpellingEngine}. Kept free of
  * worker globals so tests run it in-process (`test/real/checks-worker.test.ts`).
  *
@@ -143,7 +143,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
   const progressEvery = o.progressIntervalMs ?? 100;
   const yieldNow = createYielder();
   let host: AppHostClient | null = o.host ?? null;
-  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  /** The host connection over every port `attachHost` hands in (a new port after the host process restarted). */
   let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   let repo: RepoState | null = null;
   let files: FileState = EMPTY_FILES;
@@ -254,7 +254,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
 
   /**
    * The settings read last and the bytes they were made of. Every check reads the two files (they may have changed),
-   * but files that did not change are not parsed again (R3-9): a large word list cost every check while typing its
+   * but files that did not change are not parsed again: a large word list cost every check while typing its
    * whole parse, and the spelling engine a comparison of every word.
    */
   let lastSettings: { readonly repoId: RepoId; readonly config: Uint8Array | null; readonly words: Uint8Array | null; readonly settings: RepoSettings } | null =
@@ -410,7 +410,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
             if (!d) missing.add(engine.resolve(tag) ?? (normalizeLang(tag) || tag));
             return d;
           },
-          // languages a paragraph may be in (F33): never reported missing
+          // languages a paragraph may be in: never reported missing
           installed: (tag) => engine.installed(tag),
         }
       : null;
@@ -789,7 +789,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
         {},
         { name: 'checks-worker->host' },
       );
-      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (NFR-05).
       if (!hostConn) {
         hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'checks-worker->host' });
         host = hostConn as unknown as AppHostClient;
@@ -855,7 +855,7 @@ export function createChecksWorkerApi(o: ChecksWorkerOptions): ChecksWorkerApi &
       const doc = parse(req.text);
       const texts = textSource(r, new Map([[path, req.text]]), undefined);
       const slugs = slugCache(texts);
-      // The checks while typing (F31, D-57) look at no other page: the headings of linked pages are not read.
+      // The checks while typing (D-57) look at no other page: the headings of linked pages are not read.
       if (!live) {
         const sm = buildSourceMap(doc);
         slugs.remember(path, doc, sm);
@@ -960,21 +960,7 @@ function fileState(version: number, paths: readonly RelPath[]): FileState {
 
 /** Anchors a page offers: heading slugs, HTML `id`/`name` attributes and footnote anchors (as the link rules use them). */
 function anchorsOf(doc: ParsedDocument, sm: SourceMap): string[] {
-  const out = sm.headings.map((h) => h.slug);
-  const visit = (n: Nodes): void => {
-    if (n.type === 'html') {
-      const re = /\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-      for (let m = re.exec(n.value); m; m = re.exec(n.value)) out.push(m[1] ?? m[2] ?? m[3] ?? '');
-      return;
-    }
-    if (n.type === 'footnoteDefinition' || n.type === 'footnoteReference') {
-      const id = n.identifier.toLowerCase();
-      out.push(`fn-${id}`, `fnref-${id}`, `fn${id}`, `fnref${id}`);
-    }
-    if ('children' in n) for (const c of n.children as Nodes[]) visit(c);
-  };
-  visit(doc.mdast);
-  return [...new Set(out.filter(Boolean))];
+  return [...new Set([...sm.headings.map((h) => h.slug), ...extraAnchors(doc.mdast)].filter(Boolean))];
 }
 
 /** Limits of the host's `checkExternalLinks` (validated there; a call breaking them would fail as a whole). */

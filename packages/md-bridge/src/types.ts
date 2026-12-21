@@ -4,7 +4,7 @@ import type { FileEncoding, TextEdit } from '@gitedit/text';
 import type { BlockKind, Range } from '@gitedit/markdown';
 
 /**
- * Types of the source-anchored projection (IMPLEMENTATION 3.4 "The round-trip algorithm").
+ * Types of the source-anchored projection (the round-trip algorithm).
  *
  * The canonical Markdown text is the single source of truth (D-05). ProseMirror shows a projection of it (D-07).
  * Every WYSIWYG transaction is printed back as a **minimal** text splice; unchanged blocks and unchanged inline
@@ -58,7 +58,7 @@ export interface BlockStyle {
   readonly hardBreak?: 'backslash' | 'spaces';
 }
 
-/** The repo style for new content (FR-EDIT-03): `.gitedit/config.yml` → `.markdownlint.json` → dominant style. */
+/** The repo style for new content (FR-EDIT-03): the `markdown` section of `.gitedit/config.yml` over the defaults. */
 export interface RepoStyle {
   readonly bullet: '-' | '*' | '+';
   readonly emphasis: '_' | '*';
@@ -157,7 +157,7 @@ export interface PrintResult {
   readonly offsetOfAfter: (pos: number) => number | null;
 }
 
-/** Headless document state as described in IMPLEMENTATION 3.4 (`state` is a CodeMirror `EditorState`). */
+/** Headless document state (`state` is a CodeMirror `EditorState`). */
 export interface CanonicalDocSnapshot {
   readonly text: string;
   readonly encoding: FileEncoding;

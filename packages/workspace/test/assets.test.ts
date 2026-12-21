@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { buildSourceMap, parse } from '@gitedit/markdown';
 import {
   DEFAULT_REPO_CONFIG,
-  assetFileName,
-  assetsLosingLastReference,
   createLinkIndex,
   assetFolderFor,
   buildTreeSnapshotFromSpec,
@@ -33,8 +31,10 @@ const input = (o: Partial<AssetNameInput> = {}): AssetNameInput => ({
   ...o,
 });
 const none = () => false;
+/** The file name {@link planAssetPath} picks. */
+const assetFileName = (a: Assets, i: AssetNameInput, exists: (p: string) => boolean) => planAssetPath(a, i, 0, '', exists).path.split('/').pop();
 
-describe('asset strategies (REQUIREMENTS §9 table)', () => {
+describe('asset strategies', () => {
   it.each<[AssetStrategy, string]>([
     ['same-folder', 'docs/guides/screenshot.png'],
     ['page-assets-folder', 'docs/guides/deploy.assets/screenshot.png'],
@@ -144,28 +144,6 @@ describe('page-local assets travel with their page (FR-ASSET-07)', () => {
     ).toEqual([{ from: 'docs/guides/own.png', to: 'docs/runbooks/own.png', folder: false, files: ['docs/guides/own.png'] }]);
     expect(pageLocalAssets('docs/guides/deploy.md', t, cfg('root-assets'), (a) => refs[a] ?? [])).toEqual([]);
     expect(pageLocalAssets('docs/guides/deploy.md', t, cfg('root-assets-mirrored'), (a) => refs[a] ?? [])).toEqual([]);
-  });
-});
-
-describe('removing the last reference offers to delete the asset (FR-ASSET-08)', () => {
-  it('lists assets no other page references any more', () => {
-    const map = (t: string) => buildSourceMap(parse(t, { rawSyntax: 'none' }));
-    const ix = createLinkIndex();
-    ix.update('docs/guides/deploy.md', map('![a](deploy.assets/a.png) ![b](deploy.assets/b.png) <img src="shared.png"> [p](setup.md)\n'));
-    ix.update('docs/guides/setup.md', map('![s](shared.png)\n'));
-    ix.setFiles([
-      'docs/guides/deploy.md',
-      'docs/guides/setup.md',
-      'docs/guides/deploy.assets/a.png',
-      'docs/guides/deploy.assets/b.png',
-      'docs/guides/shared.png',
-    ]);
-    ix.setComplete(true);
-    expect(assetsLosingLastReference(ix, 'docs/guides/deploy.md', map('![b](deploy.assets/b.png)\n'))).toEqual(['docs/guides/deploy.assets/a.png']);
-    expect(assetsLosingLastReference(ix, 'docs/guides/deploy.md', map('nothing\n'))).toEqual([
-      'docs/guides/deploy.assets/a.png',
-      'docs/guides/deploy.assets/b.png',
-    ]);
   });
 });
 

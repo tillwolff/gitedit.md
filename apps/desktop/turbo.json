@@ -3,7 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/third-party.mjs", "$TURBO_ROOT$/LICENSE"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/lib/third-party.mjs", "$TURBO_ROOT$/scripts/lib/vite-worker-exports.mjs", "$TURBO_ROOT$/LICENSE"]
     }
   }
 }

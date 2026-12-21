@@ -52,7 +52,7 @@ export async function docxToHtml(bytes: Uint8Array): Promise<string> {
   } catch (err) {
     throw new GitEditError('PARSE_ERROR', 'This file could not be read: it is damaged or not a Word document.', { cause: err });
   }
-  return toHtml(sanitizeDocumentTree(html));
+  return sanitizeDocumentHtml(html);
 }
 
 /** The document's text, one paragraph per line (for the text diff, FR-ASSET-14). */

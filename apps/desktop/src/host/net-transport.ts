@@ -34,7 +34,7 @@ export interface NetRequestLike {
   end(): void;
 }
 
-export interface NetResponseLike {
+interface NetResponseLike {
   readonly statusCode: number;
   readonly headers: Record<string, string | string[]>;
   on(event: 'data' | 'end' | 'error' | 'aborted', listener: (...args: unknown[]) => void): unknown;
@@ -106,7 +106,8 @@ export function classifyNetError(err: Error): LinkRequestError {
   return new LinkRequestError('network', m);
 }
 
-function headerValue(v: string | string[] | undefined): string | null {
+/** The first value of a response header of Electron's `net` (`null`: not sent). */
+export function headerValue(v: string | string[] | undefined): string | null {
   if (v === undefined) return null;
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }

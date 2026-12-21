@@ -23,7 +23,7 @@ describe("the sandbox origin's service worker (D-60, offline)", () => {
     for (const path of ['/sw.js', '/offline/index.html', '/offline/register.js', '/healthz', '/', '/assets/x.js', '/mermaidx/index.html'])
       expect({ path, plan: planSandboxFetch(get(path), ORIGIN) }).toEqual({ path, plan: 'passthrough' });
     // Other spellings of a file the server answers the same (nginx merges slashes and decodes): one key per file, so
-    // none of them is kept, and a document cannot fill the cache with them (F58 review W1).
+    // none of them is kept, and a document cannot fill the cache with them.
     for (const path of [
       '/drawio/%2e%2e/sw.js',
       '/drawio/..%2fsw.js',

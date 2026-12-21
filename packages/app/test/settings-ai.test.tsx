@@ -340,7 +340,7 @@ describe('Settings > AI: Report an AI answer (Microsoft Store policy 11.16, D-53
   });
 });
 
-describe('Settings > AI: the Claude plan through Claude Code (F45, D-58)', () => {
+describe('Settings > AI: the Claude plan through Claude Code (D-58)', () => {
   it('offers no sign-in of its own: it says what Claude Code needs, and Check again finds the sign-in made there', async () => {
     const s = mount({ claude: 'signed-out' });
     await until(() => view(s, 'claude').account?.status === 'signed-out' && !view(s, 'claude').checking);

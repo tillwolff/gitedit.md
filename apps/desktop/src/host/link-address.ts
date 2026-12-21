@@ -1,3 +1,4 @@
+import { lookup } from 'node:dns/promises';
 import { isIPv4, isIPv6 } from 'node:net';
 
 /**
@@ -15,6 +16,11 @@ import { isIPv4, isIPv6 } from 'node:net';
  *   `::ffff:a.b.c.d`, NAT64 `64:ff9b::a.b.c.d`, 6to4 `2002:aabb:ccdd::`) are judged by that IPv4 address.
  * - The names `localhost` and `*.localhost` (RFC 6761), with or without trailing dots.
  */
+
+/** Every address of `hostname` from Node's `dns.lookup` (the system resolver Node's `fetch` connects with). */
+export async function lookupAddresses(hostname: string): Promise<readonly string[]> {
+  return (await lookup(hostname, { all: true, verbatim: true })).map((a) => a.address);
+}
 
 /** `localhost` and its subdomains (RFC 6761: always this computer), with or without trailing dots. */
 export function isLocalhostName(hostname: string): boolean {

@@ -33,7 +33,7 @@ function hasUtf8Bom(b: Uint8Array): boolean {
 }
 
 /** The `SET` value of an `.aff` file, read without knowing the charset (directive names are ASCII). */
-export function affCharset(aff: Uint8Array): string | undefined {
+function affCharset(aff: Uint8Array): string | undefined {
   const head = latin1(aff.subarray(0, Math.min(aff.length, 1 << 16)));
   const m = /^[ \t]*SET[ \t]+(\S+)/m.exec(head.charCodeAt(0) === 0xef ? head.slice(3) : head);
   return m?.[1];

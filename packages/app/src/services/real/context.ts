@@ -61,8 +61,8 @@ export interface RealContext {
   readonly config: ValueStore<ResolvedConfig | null>;
   readonly tree: ValueStore<TreeSnapshot | null>;
   /**
-   * Announces a workspace worker call whose reply carries a new tree snapshot (`open`, `reload`; IMPLEMENTATION 4
-   * "Open a repository") and returns what takes that snapshot into {@link RealContext.tree} (`null`: the call failed).
+   * Announces a workspace worker call whose reply carries a new tree snapshot (`open`, `reload`)
+   * and returns what takes that snapshot into {@link RealContext.tree} (`null`: the call failed).
    * The worker posts a call's reply once the call settled but an event at once, so tree patches the worker sent after
    * the snapshot can arrive before it, and patches of the workspace it replaces can arrive after the call was made.
    * Until the snapshot is taken no patch is applied; when one announced a newer version than the snapshot, the tree is
@@ -474,7 +474,7 @@ export function createRealContext(deps: RealServicesDeps): RealContext {
 }
 
 /** Home-abbreviated display path. Without a known home folder, the usual user-folder prefixes are abbreviated. */
-export function abbreviatePath(absPath: string, home: string | null): string {
+function abbreviatePath(absPath: string, home: string | null): string {
   const norm = (s: string) => trimTrailing(s.replace(/\\/g, '/'), '/');
   const p = norm(absPath);
   let h = home ? norm(home) : null;

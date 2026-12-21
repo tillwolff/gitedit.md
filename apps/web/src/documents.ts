@@ -3,7 +3,7 @@ import type { DocumentOutputService, ExportFileTarget } from '@gitedit/app/servi
 import { GitEditError } from '@gitedit/platform';
 
 /**
- * Print and export in the browser (FR-MD-13; the web plan's phase 4, F57): the web app's `system.documents`.
+ * Print and export in the browser (FR-MD-13): the web app's `system.documents`.
  *
  * - **Export as HTML** downloads the self-contained document (`<a download>` on a `blob:` URL) under the suggested
  *   name; the browser decides where it goes (its downloads folder, or its own Save dialog), so there is no dialog

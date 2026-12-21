@@ -5,9 +5,9 @@ import { compileGlob, compileGlobs } from '@gitedit/platform';
 
 /**
  * The matcher for the globs of a repository's settings (`@gitedit/platform`, `src/glob.ts`) against picomatch 4 with
- * `{ dot: true, windows: false }`, which read `ignore` and `overrides[].files` of `.gitedit/checks.json` until review
- * round 3 (R3-8; P2 of the review of its fixes). picomatch froze on some globs, so no text of a repository reaches it
- * any more; it is only imported here, to hold that the globs people write still mean what they meant.
+ * `{ dot: true, windows: false }`, which used to read `ignore` and `overrides[].files` of `.gitedit/checks.json`.
+ * picomatch froze on some globs, so no text of a repository reaches it any more; it is only imported here, to hold
+ * that the globs people write still mean what they meant.
  *
  * Compared, pair by pair, for generated globs and paths (the seed is fixed, `scripts/vitest-deterministic.ts`):
  * plain characters, `/`, `?`, `*`, `**`, sets (`[ab]`, `[a-c]`, `[^a]`, a `]` first, a `\` in a set), `{}` groups

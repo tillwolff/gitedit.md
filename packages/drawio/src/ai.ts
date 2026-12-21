@@ -12,9 +12,9 @@ import { attr, childElements, escapeAttr, parseXml, serializeXml, textOf, type X
  */
 
 /** Most characters of one page's model XML an AI may send. */
-export const MAX_MODEL_CHARS = 2_000_000;
+const MAX_MODEL_CHARS = 2_000_000;
 /** Most cells of one page. */
-export const MAX_MODEL_CELLS = 20_000;
+const MAX_MODEL_CELLS = 20_000;
 
 export interface DiagramModelPage {
   readonly id: string;

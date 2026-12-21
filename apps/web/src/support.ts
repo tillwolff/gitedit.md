@@ -2,7 +2,7 @@
  * Whether this browser can run the web app (WebUnsupportedBrowser and WebUnsupported boards), decided before the app
  * starts:
  * - Phones and tablets get "Open GitEdit.md on a computer" (decided 13 Dec 2026: computer browsers only), the demo too.
- * - The app itself needs Trusted Types (the CSP's protection of the sign-in, IMPLEMENTATION 3.11) and OPFS with
+ * - The app itself needs Trusted Types (the CSP's protection of the sign-in) and OPFS with
  *   `createWritable()` (repositories in the browser); without them it asks to update the browser. The demo runs
  *   anyway: on the mock services where the app could not.
  */

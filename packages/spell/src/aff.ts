@@ -32,7 +32,7 @@ export interface RepEntry {
 }
 
 /** COMPOUNDRULE element: a flag with an optional `*` or `?` quantifier. */
-export interface CompoundRuleItem {
+interface CompoundRuleItem {
   readonly flag: Flag;
   readonly q: '' | '*' | '?';
 }
@@ -48,7 +48,7 @@ export interface CompoundPattern {
   readonly replacement: string | undefined;
 }
 
-export interface AffFlags {
+interface AffFlags {
   readonly forbidden: Flag | undefined;
   readonly needAffix: Flag | undefined;
   readonly onlyInCompound: Flag | undefined;
@@ -123,8 +123,8 @@ export interface AffData {
   readonly warnings: readonly string[];
 }
 
-export const DEFAULT_KEY = 'qwertyuiop|asdfghjkl|zxcvbnm';
-export const DEFAULT_BREAK: readonly string[] = ['-', '^-', '-$'];
+const DEFAULT_KEY = 'qwertyuiop|asdfghjkl|zxcvbnm';
+const DEFAULT_BREAK: readonly string[] = ['-', '^-', '-$'];
 
 const TABLES = new Set(['REP', 'MAP', 'PHONE', 'BREAK', 'ICONV', 'OCONV', 'COMPOUNDRULE', 'CHECKCOMPOUNDPATTERN', 'AF', 'AM']);
 

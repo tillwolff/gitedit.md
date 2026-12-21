@@ -590,7 +590,7 @@ describe('Settings: Checks', () => {
     expect(screen.getByText('This computer')).toBeTruthy();
   });
 
-  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (F32, D-55)', async () => {
+  it('"Stop commits with a possible secret" writes commit.block of the repository settings file (D-55)', async () => {
     const user = userEvent.setup();
     const s = mount({ route: { screen: 'settings', section: 'checks' }, mock: { startWithRepository: true } });
     const name = 'Stop commits with a possible secret';
@@ -1076,7 +1076,7 @@ describe('Settings: Accounts', () => {
     expect(screen.getByText('Not signed in. Sign in to push and open pull requests without typing a password.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Sign in to GitHub' }));
     const dialog = await screen.findByRole('dialog', { name: 'Sign in to GitHub' });
-    // The browser sign-in shows its code (F3); the user takes a token instead.
+    // The browser sign-in shows its code; the user takes a token instead.
     expect(await within(dialog).findByLabelText('Code WDJB-MJHT')).toBeTruthy();
     await user.click(within(dialog).getByRole('button', { name: 'Use a token' }));
     const token = await within(dialog).findByLabelText('Personal access token');

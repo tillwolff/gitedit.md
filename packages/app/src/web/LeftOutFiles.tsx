@@ -7,7 +7,7 @@ import { DESKTOP_DOWNLOAD_URL } from './invites';
 import './web.css';
 
 /** `2 files left out` (the tree's footer card). */
-export function leftOutTitle(n: number): string {
+function leftOutTitle(n: number): string {
   return `${n} ${n === 1 ? 'file' : 'files'} left out`;
 }
 
@@ -44,7 +44,7 @@ export function LeftOutCard({ files }: { readonly files: readonly RepoPath[] }) 
 }
 
 /** The list behind {@link LeftOutCard} (480 wide). */
-export function LeftOutDialog({ files, onClose }: { readonly files: readonly RepoPath[]; readonly onClose: () => void }) {
+function LeftOutDialog({ files, onClose }: { readonly files: readonly RepoPath[]; readonly onClose: () => void }) {
   const services = useServices();
   return (
     <Modal

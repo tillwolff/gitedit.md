@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GitEditError } from '@gitedit/platform';
 import { createLoopbackPair, createRpc, createSwitchableRpc, type Rpc } from '../src/index';
 
-/** B3 (NFR-05): a connection that survives a restart of the process on the other side. */
+/** NFR-05: a connection that survives a restart of the process on the other side. */
 
 interface ServerApi {
   whoAmI(): string;
@@ -51,7 +51,7 @@ afterEach(() => {
   for (const r of opened.splice(0)) r.close();
 });
 
-describe('createSwitchableRpc (B3)', () => {
+describe('createSwitchableRpc', () => {
   it('calls made before the first connection wait for it', async () => {
     const sw = createSwitchableRpc<ServerApi, ServerEvents>({ name: 'test' });
     const early = sw.remote.whoAmI();

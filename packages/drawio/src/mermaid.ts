@@ -9,7 +9,7 @@
  * The first words of the Mermaid diagram types draw.io converts, lowercased as {@link mermaidDiagramType} returns them
  * (drawio-mcp's `MERMAID_DIAGRAM_TYPES`).
  */
-export const MERMAID_DIAGRAM_TYPES: ReadonlySet<string> = new Set([
+const MERMAID_DIAGRAM_TYPES: ReadonlySet<string> = new Set([
   'flowchart',
   'graph',
   'sequencediagram',

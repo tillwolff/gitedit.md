@@ -97,7 +97,7 @@ export const GRAMMAR_PLACEHOLDER = 'x';
 const GRAMMAR_BLOCKS: ReadonlySet<ProseBlock['kind']> = new Set(['paragraph', 'heading', 'table-cell', 'front-matter']);
 
 /** Longest block text that is linted; longer ones (a generated table cell, a pasted log) are skipped. */
-export const MAX_GRAMMAR_TEXT = 20_000;
+const MAX_GRAMMAR_TEXT = 20_000;
 
 /** A run's place in a {@link GrammarText}. */
 interface Piece {

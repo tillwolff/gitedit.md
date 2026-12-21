@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { findInPage, findInText, foldQuery, pdfPageText, runAt } from '../src';
 
-describe('pdfPageText (F37)', () => {
+describe('pdfPageText', () => {
   it('joins the runs, a line break after each run that ends a line', () => {
     const page = pdfPageText([
       { str: 'Q3 ', hasEOL: false },
@@ -34,7 +34,7 @@ describe('pdfPageText (F37)', () => {
   });
 });
 
-describe('findInText (F37)', () => {
+describe('findInText', () => {
   it('ignores case, and any run of whitespace matches any other', () => {
     const text = 'Revenue grew.\nREVENUE  fell;  revenue\nheld';
     expect(findInText(text, 'revenue').map((m) => text.slice(m.from, m.to))).toEqual(['Revenue', 'REVENUE', 'revenue']);

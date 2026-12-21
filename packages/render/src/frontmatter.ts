@@ -2,7 +2,7 @@ import type { FrontMatter } from '@gitedit/markdown';
 import type { FrontMatterView, PropertyKind, PropertyView } from './types';
 
 /**
- * Front matter as a properties view (FR-MD-03, Main.md §2.4 item 1): every key in source order; `title` and
+ * Front matter as a properties view (FR-MD-03): every key in source order; `title` and
  * `description` are not pills (the title is the H1, the description is page metadata).
  */
 const NOT_PILLS = new Set(['title', 'description']);

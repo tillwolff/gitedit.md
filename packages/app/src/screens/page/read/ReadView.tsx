@@ -14,7 +14,7 @@ import { useScrollSpy } from './scrollSpy';
 import './read.css';
 
 /**
- * Read mode body (Main.md §2.3-2.5; FR-EDIT-01 Read, FR-MD-01..10): the scrolling content column with the 680px
+ * Read mode body (FR-EDIT-01 Read, FR-MD-01..10): the scrolling content column with the 680px
  * article (properties row + rendered blocks; width and size follow the FR-UX-03 settings through
  * `--ge-content-width` / `--ge-content-zoom`) and the fixed 232px "On this page" panel, which does not scroll with
  * the content. Below ~1000px of main width the panel hides. Dragging the article's edges changes the page width (#180,
@@ -26,7 +26,7 @@ import './read.css';
  * - `rev`: images resolve at that revision;
  * - `reveal`: a checks problem to scroll to and highlight (FR-CHECK-06/07, the page screen's "go to problem").
  *
- * Mod+F finds text on the page (F49, `ReadFind`), here and in History's old versions.
+ * Mod+F finds text on the page (`ReadFind`), here and in History's old versions.
  */
 export interface ReadLayoutProps {
   readonly result: RenderResult;

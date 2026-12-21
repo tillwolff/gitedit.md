@@ -6,7 +6,7 @@ import { DESKTOP_DOWNLOAD_URL, DESKTOP_INVITES, type DesktopFeature } from './in
 import './web.css';
 
 /** The invitation itself (WebDesktopInvite board, 360 wide): what the desktop app does here, and how to get it. */
-export function DesktopInviteCard({ feature }: { readonly feature: DesktopFeature }) {
+function DesktopInviteCard({ feature }: { readonly feature: DesktopFeature }) {
   const services = useServices();
   const copy = DESKTOP_INVITES[feature];
   const titleId = `ge-invite-${feature}-title`;

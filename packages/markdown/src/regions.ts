@@ -1,8 +1,8 @@
 import type { Nodes, Root, RootContent } from 'mdast';
-import type { Point } from 'unist';
 import { normalizeEdits, type TextEdit } from '@gitedit/text';
 import { PARSER_VERSION } from './extensions';
 import { reparse, reparseWindow, type BlockWindow } from './incremental';
+import { endPoint, shiftClone, shiftInPlace } from './positions';
 import { buildFrontMatter, classify, rangeOf, withRawSyntax } from './parse';
 import type { BlockEntry, FrontMatter, ParseDiagnostic, ParseOptions, ParsedDocument } from './types';
 
@@ -66,7 +66,7 @@ export function reparseRegions(previous: ParsedDocument, edits: readonly TextEdi
 }
 
 /** More groups than this: one window (each group copies the page once to compute its window). */
-export const MAX_REGIONS = 64;
+const MAX_REGIONS = 64;
 
 /** Edits closer than this many blocks share a window anyway (a neighbour on each side plus a block between). */
 const NEAR_BLOCKS = 3;
@@ -169,28 +169,4 @@ function compose(previous: ParsedDocument, windows: readonly BlockWindow[], next
   }
   const mdast: Root = { type: 'root', children, position: { start: { line: 1, column: 1, offset: 0 }, end: endPoint(nextText) } };
   return withRawSyntax({ text: nextText, mdast, frontMatter, blocks, diagnostics, parserVersion: PARSER_VERSION }, options);
-}
-
-function endPoint(text: string): Point {
-  let lines = 0;
-  for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) lines++;
-  const lastStart = text.lastIndexOf('\n') + 1;
-  return { line: lines + 1, column: text.length - lastStart + 1, offset: text.length };
-}
-
-function shiftPoint(p: Point, offset: number, lines: number): Point {
-  return { line: p.line + lines, column: p.column, offset: (p.offset ?? 0) + offset };
-}
-
-function shiftInPlace(node: Nodes, offset: number, lines: number): void {
-  if (node.position) node.position = { start: shiftPoint(node.position.start, offset, lines), end: shiftPoint(node.position.end, offset, lines) };
-  if ('children' in node) for (const c of node.children as Nodes[]) shiftInPlace(c, offset, lines);
-}
-
-/** Copy of a subtree with shifted positions (`data` objects are shared: they hold no absolute offsets). */
-function shiftClone(node: Nodes, offset: number, lines: number): Nodes {
-  const copy = { ...node } as Nodes;
-  if (node.position) copy.position = { start: shiftPoint(node.position.start, offset, lines), end: shiftPoint(node.position.end, offset, lines) };
-  if ('children' in node) (copy as { children: Nodes[] }).children = (node.children as Nodes[]).map((c) => shiftClone(c, offset, lines));
-  return copy;
 }

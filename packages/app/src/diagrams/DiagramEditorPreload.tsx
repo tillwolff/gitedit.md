@@ -7,7 +7,7 @@ import { treeHasDiagrams } from './useWarmDiagramEditor';
 const PRELOAD_DELAY_MS = 1500;
 
 /**
- * Boots the draw.io editor in the background (IMPLEMENTATION 3.9 "Start-up", D-30), so the first "Edit diagram" does
+ * Boots the draw.io editor in the background (D-30), so the first "Edit diagram" does
  * not wait 2–3 s for it. Mounted once next to the overlays; renders nothing.
  *
  * - Only in the desktop app, where the editor's frame runs in a process of its own (`diagrams.editorIsolated`), with the user
@@ -22,8 +22,8 @@ const PRELOAD_DELAY_MS = 1500;
  */
 export function DiagramEditorPreload() {
   const services = useServices();
-  // The web app loads draw.io on first use only (F58's first-load budget): a diagram in a page or an "Edit diagram"
-  // action warms it up when the pointer reaches it (T26, {@link warmDiagramEditorOnIntent}), never on idle.
+  // The web app loads draw.io on first use only (the first-load budget): a diagram in a page or an "Edit diagram"
+  // action warms it up when the pointer reaches it ({@link warmDiagramEditorOnIntent}), never on idle.
   const isolated = services.diagrams.editorIsolated && !services.app.web;
   const enabled = useObservable(services.settings.value).diagramEditorPreload;
   const dark = useObservable(services.app.theme) === 'dark';

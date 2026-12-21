@@ -1,5 +1,5 @@
 /**
- * Desktop checks worker (IMPLEMENTATION 2.3, D-33): `@gitedit/checks` with the `@gitedit/spell` engine over the
+ * Desktop checks worker (D-33): `@gitedit/checks` with the `@gitedit/spell` engine over the
  * worker's own host port (`host:checks-worker`, handed in with `attachHost`): pages, repo config, downloaded
  * dictionaries and the opt-in external link check. English (US) ships with the app: the pinned files of
  * `packages/spell/vendor/en-US` become static assets of the renderer build (`app://gitedit/assets/…`), fetched here

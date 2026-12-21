@@ -5,7 +5,7 @@ import { useObservable, useServices } from '../services/context';
 import type { RepoPath, UnusedFile, UnusedFilesView } from '../services/types';
 import { describeError } from '../services/errors';
 import { plural, sizeLabel } from '../services/format';
-import { navigate, setOverlay } from '../router';
+import { navigate } from '../router';
 import { applyPlan, continueWithPlan } from '../dialogs/structure/flow';
 import './UnusedFiles.css';
 

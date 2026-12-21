@@ -36,7 +36,7 @@ const steps = (el: HTMLElement) => Array.from(el.querySelectorAll('.ge-mg-after 
 beforeEach(() => history.replaceState(null, '', '#/merge'));
 afterEach(() => cleanup());
 
-describe('Merge · resolve conflicts (Merge.md; FR-GIT-07, FR-GIT-14, FR-EDIT-15)', () => {
+describe('Merge · resolve conflicts (FR-GIT-07, FR-GIT-14, FR-EDIT-15)', () => {
   it('builds a second tick on the first one while the first is still on its way (Use mine, Use theirs = both)', async () => {
     const services = createMockServices({ startWithRepository: true, latencyMs: 150 });
     services.mock.startMergeSession();

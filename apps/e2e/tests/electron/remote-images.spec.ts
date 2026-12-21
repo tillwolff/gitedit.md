@@ -82,7 +82,7 @@ test('Edit shows the loaded image and a placeholder for the other; pressing it l
   expect(unexpectedErrors(l.errors)).toEqual([]);
 });
 
-test('main blocks an image the page code let through by mistake, and lets a pressed host through (B7)', async () => {
+test('main blocks an image the page code let through by mistake, and lets a pressed host through', async () => {
   const { win } = l;
   // A bug in the app's own code: an image from a host nobody pressed an image of gets its URL directly.
   const ROGUE = 'https://rogue.gitedit-e2e.test/pixel.png';

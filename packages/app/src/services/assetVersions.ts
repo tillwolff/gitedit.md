@@ -17,7 +17,7 @@ const FULL_OID = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 export const NO_ASSET_VERSIONS: AssetVersions = Object.freeze({ files: new Map<string, string>(), worktree: null, revs: null });
 
 /** The key of a working-tree file in {@link AssetVersions.files}. */
-export function assetKey(path: RepoPath): string {
+function assetKey(path: RepoPath): string {
   return path.toLowerCase();
 }
 

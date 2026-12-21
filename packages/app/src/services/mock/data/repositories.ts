@@ -1,4 +1,4 @@
-/** Welcome and Setup fixtures (design-specs/Welcome.md §8, Setup.md §8). */
+/** Welcome and Setup fixtures. */
 import type { DocsRootCandidate, DocsRootPreview } from '@gitedit/workspace';
 import type { RecentRepository } from '../../types';
 

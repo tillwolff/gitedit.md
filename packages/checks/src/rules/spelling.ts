@@ -19,7 +19,7 @@ import { capitalize, DEFAULT_ACTIONS, languageName, rangeSet } from './util';
 
 const SPELLING_ACTIONS: readonly ProblemAction[] = ['add-word-project', 'add-word-personal', 'ignore-once'];
 /** Distinct misspelled words per page that get quick suggestions (more via "More suggestions…" on demand). */
-export const MAX_SUGGESTED_WORDS = 100;
+const MAX_SUGGESTED_WORDS = 100;
 const MAX_FIXES = 3;
 
 /**
@@ -44,7 +44,7 @@ function pageLanguages(pc: PageContext): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Which tokens are words to check (CONTRACTS 3.3)
+// Which tokens are words to check
 
 /** Characters that make a whitespace-delimited chunk code, a path, an address, a key combination or markup
  *  (`foo_bar`, `a/b`, `@x`, `#1`, `%APPDATA%`, `Ctrl+K`). */
@@ -191,16 +191,6 @@ function checkable(runText: string, t: WordToken, p: TokenParts, o: TokenOptions
   return true;
 }
 
-/**
- * `true` when a token should be spell-checked: not a single letter, number, acronym, identifier (camelCase,
- * `snake_case`, `kebab-case-2`, `dotted.name`, `dev:web`, a language tag, `--option`), path, address, file name or
- * unit after a number. Identifiers are recognised on the whole whitespace-delimited text around the token, since the
- * tokenizer splits `foo_bar`, `user@example.com`, `src/app.ts`, `#123` and `@mention` into words.
- */
-export function isCheckableWord(runText: string, t: WordToken, o: TokenOptions): boolean {
-  return checkable(runText, t, partsOf(t, new Set(CLITICS['*'])), o);
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // spelling/misspelled and spelling/dictionary-missing
 
@@ -234,7 +224,7 @@ function projectMatcher(words: ReadonlySet<string>): (w: string) => boolean {
 }
 
 /**
- * A case-only fix is safe for Autofix (CONTRACTS 3.2 ¹) when the dictionary spelling has mixed case (`github` →
+ * A case-only fix is safe for Autofix when the dictionary spelling has mixed case (`github` →
  * `GitHub`, `javascript` → `JavaScript`, `macos` → `macOS`) and the word stands on its own. Plain capitalisation
  * (`grey` → `Grey`, `dir` → `Dir`: names and abbreviations) and capitals (`uk` → `UK`) are offered, not applied:
  * the lower-case word is often a different word the dictionary lacks. Inside `github-slugger` or `github.io` the word
@@ -329,7 +319,7 @@ export function checkSpelling(pc: PageContext, glossaryRanges: readonly { from: 
   const opts: TokenOptions = pc.config.spelling;
   const budget = { suggested: 0 };
   const page = spellingSet(pc, langs, dicts, budget);
-  // F33: other installed languages a paragraph may be written in (the user's languages, the repository's language)
+  // other installed languages a paragraph may be written in (the user's languages, the repository's language)
   const alternates = alternateDictionaries(pc, engine, langs, dicts);
   const alone = new Map<SpellingDictionary, SpellingSet>();
   const unions = new Map<SpellingDictionary, SpellingSet>();
@@ -402,11 +392,11 @@ export function checkSpelling(pc: PageContext, glossaryRanges: readonly { from: 
   return out;
 }
 
-/** Words of a paragraph the page's languages must reject before another language is considered for it (F33). */
+/** Words of a paragraph the page's languages must reject before another language is considered for it. */
 const MIN_DETECTED = 2;
 
 /**
- * Languages a paragraph of a page may be written in besides the page's own (F33, Q-46): the user's Settings languages
+ * Languages a paragraph of a page may be written in besides the page's own (Q-46): the user's Settings languages
  * and the repository's `language`, when the page's languages do not include them. Only installed dictionaries are
  * used, and a missing one is never reported; the worker loads them with the page's (`prepare`).
  */
@@ -671,18 +661,15 @@ export function checkRepeatedWords(pc: PageContext): Finding[] {
 /** Heading anchors are lower-cased slugs: a change of letter case only keeps the anchor (and links to it). */
 const sameAnchor = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/**
- * Where the spellings to avoid stand in a text (review round 3, P3 of the review of its fixes).
+/*
+ * Where the spellings to avoid stand in a text. `terminology` is the repository's text, so a config's spellings are
+ * sorted once and a text is walked once: at every place a spelling may begin, the spellings that go on like the text
+ * are narrowed down character by character with a binary search. The time for a text grows only with the logarithm of
+ * the number of spellings, not with the number (as one regular expression per spelling would).
  *
- * `terminology` is the repository's text. Each spelling used to become a regular expression of its own (about a
- * millisecond to compile, and each ran over every page), so a file of 36,000 spellings stopped the checks for 43 s in
- * one piece. Now the spellings of a config are sorted once, and a text is walked once: at every place a spelling may
- * begin, the spellings that go on like the text are narrowed down character by character with a binary search. The
- * time for a text does not grow with the number of spellings (only with its logarithm).
- *
- * What matches is what the regular expressions matched: a spelling in lower case in any letter case (the letters a
- * case-insensitive regular expression with the `u` flag takes as the same, {@link foldCase}), another one exactly;
- * any white space where the spelling has some; and no letter, mark, digit or `_` right before or after it.
+ * A spelling in lower case matches in any letter case (the letters a case-insensitive regular expression with the `u`
+ * flag takes as the same, `foldCase`), another one exactly; any white space matches where the spelling has some; and
+ * no letter, mark, digit or `_` may stand right before or after it.
  */
 
 /** A spelling to avoid, as it is looked for: its words joined by one space, folded when it matches in any letter case. */
@@ -700,7 +687,7 @@ interface TermIndex {
 }
 
 /** A spelling found in a text. */
-export interface TermHit {
+interface TermHit {
   readonly at: number;
   readonly len: number;
   /** The text as written. */

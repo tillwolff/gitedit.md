@@ -16,7 +16,7 @@ function rootLabelOf(c: DocsRootCandidate | undefined): string {
 }
 
 /**
- * Open repository · choose docs root (design-specs/Setup.md), "Step 2 of 2" after the folder dialog or a clone.
+ * Open repository · choose docs root, "Step 2 of 2" after the folder dialog or a clone.
  * - Docs-root radio cards with Markdown counts and the Suggested badge (FR-REPO-05, FR-REPO-08 counts honour
  *   `.gitignore`); the suggested root is preselected.
  * - Preview card: the top level of the page tree the root produces (FR-TREE-01/02/03/04), or the dashed placeholder

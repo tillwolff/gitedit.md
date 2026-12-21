@@ -1,7 +1,7 @@
 import type { RelPath } from './paths';
 
 /**
- * App data and drafts (IMPLEMENTATION 2.6, 3.8 "Drafts and user state"; NFR-05).
+ * App data and drafts (NFR-05).
  * Desktop: JSON files and drafts under Electron `userData` (written by the host). Web: IndexedDB + OPFS.
  * Nothing here is ever written inside a repository (FR-GIT-11).
  */
@@ -23,7 +23,7 @@ export interface AppDataStore {
   readonly drafts: DraftStore;
 }
 
-/** A crash-recovery draft (IMPLEMENTATION 3.4 "Recovery drafts"). */
+/** A crash-recovery draft. */
 export interface Draft {
   readonly repoId: RepoId;
   readonly path: RelPath;

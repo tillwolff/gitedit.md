@@ -1,7 +1,7 @@
 import { GitEditError } from './errors';
 
 /**
- * Repository-relative paths (IMPLEMENTATION 2.5 "Paths").
+ * Repository-relative paths.
  *
  * A {@link RelPath} is:
  * - relative to the repository root (never to the docs root, never absolute),
@@ -56,7 +56,7 @@ function resolvedSegment(segment: string): string {
 /**
  * `.git` as a path segment, also in the spellings that reach the git folder on Windows or macOS (`.git.`, `.git `,
  * `.git::$INDEX_ALLOCATION`, `GIT~1`, `.g\u200Cit`): only git may change it (FR-GIT-11; git's own
- * `verify_path` with `core.protectNTFS` and `core.protectHFS`; F58 security review, S7).
+ * `verify_path` with `core.protectNTFS` and `core.protectHFS`).
  */
 export function hasGitSegment(path: string): boolean {
   return path.split('/').some((s) => {
@@ -161,7 +161,8 @@ export type NameProblem =
   | 'too-long'
   | 'not-nfc';
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
+/** Windows device names (`con`, `nul.tar`, `com1`, …), with or without further extensions. */
+export const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
 // eslint-disable-next-line no-control-regex
 const INVALID_CHARS = /[<>:"/\\|?*\u0000-\u001f]/;
 
@@ -172,7 +173,7 @@ const INVALID_CHARS = /[<>:"/\\|?*\u0000-\u001f]/;
 export function validateFileName(name: string, maxLength = 255): NameProblem[] {
   const problems: NameProblem[] = [];
   if (name.length === 0) return ['empty'];
-  if (WINDOWS_RESERVED.test(name)) problems.push('reserved-windows-name');
+  if (WINDOWS_DEVICE_NAME.test(name)) problems.push('reserved-windows-name');
   if (INVALID_CHARS.test(name)) problems.push('invalid-character');
   if (/[. ]$/.test(name)) problems.push('trailing-dot-or-space');
   if (/^\s|\s$/.test(name) && !problems.includes('trailing-dot-or-space')) problems.push('leading-or-trailing-whitespace');

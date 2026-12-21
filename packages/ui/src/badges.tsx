@@ -16,7 +16,7 @@ import { cx, MINUS } from './util';
  * U Conflicted `#CF222E`; C Copied is not designed and uses the renamed blue.
  */
 export type StatusLetterValue = 'M' | 'A' | 'D' | 'R' | 'U' | 'C';
-export const STATUS_NAMES: Readonly<Record<StatusLetterValue, string>> = {
+const STATUS_NAMES: Readonly<Record<StatusLetterValue, string>> = {
   M: 'Modified',
   A: 'Added',
   D: 'Deleted',
@@ -34,9 +34,6 @@ export function StatusLetter({ status, width = 14 }: { readonly status: StatusLe
     </span>
   );
 }
-
-/** Alias of {@link StatusLetter} under the inventory name. */
-export const GitStatusBadge = StatusLetter;
 
 // ---------------------------------------------------------------------------------------------------- chips and badges
 

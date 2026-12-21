@@ -12,7 +12,7 @@ import { languageInUse, licenseLabel } from './model';
  * a filter, each row with its download size and licence and one of: "✓ Built in" / "✓ Installed" (in use), "Installed"
  * + "Add" (downloaded, not in use), "Download" (downloads once, then adds it), the download's progress with Cancel, or
  * the download's error with Retry. Adding writes `settings.spellcheck.languages` at once. The web app downloads them
- * into the browser's storage (F57).
+ * into the browser's storage.
  */
 export function AddLanguageDialog({ onClose }: { readonly onClose: () => void }) {
   const services = useServices();

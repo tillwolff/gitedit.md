@@ -3,6 +3,7 @@ import { Button as AriaButton } from 'react-aria-components';
 import { Button, DialogFooter, Icon, Menu, MenuItem, MenuSection, MenuSeparator, MenuTrigger, Modal, withHint } from '@gitedit/ui';
 import { navigate } from '../router';
 import { useObservable, useServices } from '../services/context';
+import { timeOfDay } from '../services/format';
 import type { AiAccess, AiMcpApprovalRequest, AiMcpClientView } from '../services/types';
 import './ai.css';
 
@@ -14,17 +15,12 @@ import './ai.css';
  */
 
 /** What a connected tool may do, in the menu's words. */
-export function accessDescription(access: AiAccess): string {
+function accessDescription(access: AiAccess): string {
   return access === 'edit' ? 'Reads and edits the docs' : access === 'read' ? 'Reads the docs' : 'No access';
 }
 
-function timeOf(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 /** "Controlled by Claude Code" (one tool) or "Controlled by 2 AI tools". */
-export function controlledLabel(clients: readonly AiMcpClientView[]): string {
+function controlledLabel(clients: readonly AiMcpClientView[]): string {
   const first = clients[0];
   return clients.length === 1 && first ? `Controlled by ${first.name}` : `Controlled by ${clients.length} AI tools`;
 }
@@ -76,7 +72,7 @@ export function McpStatusEntry() {
               aria-label={`Disconnect ${c.name}`}
               description={[
                 accessDescription(availability.mcpAccess),
-                c.connectedAt ? `since ${timeOf(c.connectedAt)}` : null,
+                c.connectedAt ? `since ${timeOfDay(c.connectedAt)}` : null,
                 `${c.changes} ${c.changes === 1 ? 'change' : 'changes'}`,
               ]
                 .filter(Boolean)

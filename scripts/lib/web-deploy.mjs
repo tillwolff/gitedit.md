@@ -1,4 +1,4 @@
-// The web app, its encrypted relay and its sandbox origin on Railway (D-60, F54, F55): which services each channel
+// The web app, its encrypted relay and its sandbox origin on Railway (D-60): which services each channel
 // deploys, and the smoke tests `pnpm ship:web` runs against a new deployment. No Railway calls here, so the checks are tested against a local
 // relay (scripts/test/web-deploy.test.ts).
 
@@ -11,7 +11,7 @@ export const WEB_SERVICES = {
 };
 
 /** The git host the relay smoke test connects to: the one every web user needs. */
-export const SMOKE_HOST = 'github.com';
+const SMOKE_HOST = 'github.com';
 
 /**
  * Opens a relay connection as the web app would (protocol v1, `@gitedit/tls/protocol`) with the page origin `origin`
@@ -78,7 +78,7 @@ export async function checkRelay(WebSocket, relayUrl, webOrigin, options = {}) {
     );
   }
   if (allowed === 'bad-request') {
-    // The request is well-formed, so what the relay could not read is the connection's address (round 3 review, R3-1).
+    // The request is well-formed, so what the relay could not read is the connection's address.
     throw new Error(
       'The relay answered bad-request: most likely it does not get the client address. It reads it from the header named by its ' +
         'RELAY_CLIENT_ADDRESS_HEADER (x-real-ip in .railway/railway.ts), which must reach it once with one IP address. Check which header ' +
@@ -166,24 +166,6 @@ export function sandboxFrameSource(value) {
 /** The relay a build without `VITE_RELAY_URL` uses (apps/web/src/repo/relay-url.ts `DEFAULT_RELAY_URL`; a test compares them). */
 export const DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
 
-/** The `add_header NAME "value" always;` lines of an nginx block, as `[name, value]`. */
-function addHeaders(block) {
-  return [...block.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name, value]);
-}
-
-/** `conf` with `${NAME}` filled from `env` as the image's entrypoint does (unknown names stay). */
-const filled = (conf, env) => conf.replace(/\$\{([A-Z_]+)\}/g, (all, name) => env[name] ?? all);
-
-/**
- * The security headers apps/web/nginx.conf sends on every answer (the `add_header ... always;` lines before the first
- * `location`), with `${NAME}` filled from `env` as the image does: the same as apps/web/vite.config.ts
- * `nginxSecurityHeaders` (a test compares them), for `pnpm verify:web`, which runs without Vite.
- */
-export function nginxSecurityHeaders(conf, env = {}) {
-  const firstLocation = conf.search(/^\s*location\b/m);
-  return addHeaders(filled(firstLocation < 0 ? conf : conf.slice(0, firstLocation), env));
-}
-
 const JAVASCRIPT = ['text/javascript', 'application/javascript'];
 
 /** The media types a file may be served as, by extension (nginx's mime.types and the web app's own `types`). */
@@ -206,7 +188,7 @@ const MEDIA_TYPES = {
 const isDocumentType = (type) => type === 'text/html' || type === 'text/xml' || type === 'application/xml' || type.endsWith('+xml');
 
 /**
- * What is wrong with the `Content-Type` a file at `path` was served with, or `null` (F58 review part 2): a script
+ * What is wrong with the `Content-Type` a file at `path` was served with, or `null`: a script
  * served as anything but JavaScript, or any file served as a document type its name does not say, would be another app.
  */
 export function contentTypeProblem(path, contentType) {

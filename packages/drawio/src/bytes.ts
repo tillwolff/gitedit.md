@@ -4,14 +4,14 @@
  * and Node 22, so no compression library is needed.
  */
 
-export function base64ToBytes(b64: string): Uint8Array {
+function base64ToBytes(b64: string): Uint8Array {
   const bin = atob(b64.replace(/\s+/g, ''));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
 
-export function bytesToBase64(bytes: Uint8Array): string {
+function bytesToBase64(bytes: Uint8Array): string {
   let s = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) s += String.fromCharCode(...bytes.subarray(i, i + chunk));
@@ -43,8 +43,8 @@ async function transform(bytes: Uint8Array, stream: CompressionStream | Decompre
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
-export const inflateRaw = (bytes: Uint8Array): Promise<Uint8Array> => transform(bytes, new DecompressionStream('deflate-raw'));
-export const deflateRaw = (bytes: Uint8Array): Promise<Uint8Array> => transform(bytes, new CompressionStream('deflate-raw'));
+const inflateRaw = (bytes: Uint8Array): Promise<Uint8Array> => transform(bytes, new DecompressionStream('deflate-raw'));
+const deflateRaw = (bytes: Uint8Array): Promise<Uint8Array> => transform(bytes, new CompressionStream('deflate-raw'));
 export const inflateZlib = (bytes: Uint8Array): Promise<Uint8Array> => transform(bytes, new DecompressionStream('deflate'));
 
 /** draw.io's `Graph.decompress`: base64 → raw inflate → URI-decoded XML. */

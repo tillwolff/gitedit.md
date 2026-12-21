@@ -17,7 +17,7 @@ import type { AiChatView } from '@gitedit/app/services';
 import { createAiProvider } from '../src/host/ai-provider';
 
 /**
- * The live AI checks (T13, NFR-13): the app's AI service over the mock repository, with the desktop host's real
+ * The live AI checks (NFR-13): the app's AI service over the mock repository, with the desktop host's real
  * provider code in place of the scripted model. What runs is what the chat runs in the app (system prompt, tool
  * definitions, `runTool`, the scope policy, the agent loop, compaction, the provider formats); only the repository is
  * the in-memory sample one, so a scenario can change it at will and nothing touches a real folder.
@@ -40,7 +40,7 @@ export interface LiveModel {
   readonly key: string | null;
 }
 
-export const OPENAI_ENDPOINT = 'https://api.openai.com/v1';
+const OPENAI_ENDPOINT = 'https://api.openai.com/v1';
 const OLLAMA_ENDPOINT = 'http://localhost:11434/v1';
 
 /** The models the environment has keys (or a local server) for. */
@@ -74,7 +74,7 @@ export interface LiveBackend extends MockAiModel {
   readonly tokens: () => number;
 }
 
-export function liveBackend(model: LiveModel): LiveBackend {
+function liveBackend(model: LiveModel): LiveBackend {
   const provider = createAiProvider({
     fetch: (url, init) => fetch(url, init),
     key: (p) => (p === model.provider ? model.key : null),

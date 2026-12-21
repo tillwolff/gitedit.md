@@ -13,11 +13,12 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/math/` | `micromark-extension-github-math`: `githubMath()` (micromark), `githubMathFromMarkdown()` / `githubMathToMarkdown()` (mdast-util-math compatible nodes, delimiter form in `data.math`), `mathOf(node)` |
 | `src/syntax.ts` | records exact link/image/reference/definition sub-ranges (`data.syntax`, offsets relative to the node start) |
 | `src/parse.ts` | `parse(text, { rawSyntax })` → `ParsedDocument` (mdast + block index + front matter + raw ranges), `parseTree`, `classify`, `rangeOf` |
+| `src/uri.ts`, `src/autolink.ts` | `normalizeUri` (`micromark-util-sanitize-uri`'s URL encoding, shared by the renderer and the editor), `URI_AUTOLINK` / `EMAIL_AUTOLINK` (CommonMark autolinks, shared by md-bridge, the editor and Checks) |
 | `src/normalize.ts` | position quirk normalization (definition/setext overlaps, position-less autolink literals, placed by reading their text once: `placeRun`, no regular expression) |
 | `src/alerts.ts` | `detectAlert` / `alertTypeOf` (GitHub semantics: the marker alone on its line) |
 | `src/tasklist.ts` | guard for task checks outside a list item's first paragraph (`-⏎[ ] x` stays the paragraph `[ ] x`; never asserts in development builds) |
 | `src/text.ts` | `plainText`, `headingText`, `headingSlugText`, `slugify`, `createSlugger` (github-slugger, `-1`/`-2` dedupe) |
-| `src/emoji.ts` | shortcode helpers with an injected table (`scanEmojiShortcodes`, `replaceEmojiShortcodes`, `findEmojiShortcodes`, `transformEmoji`) |
+| `src/emoji.ts` | shortcode helpers with an injected table (`scanEmojiShortcodes`, `replaceEmojiShortcodes`, `findEmojiShortcodes`) |
 | `src/sourcemap.ts` | `buildSourceMap` (links, images, definitions, autolinks, HTML `href`/`src`/`srcset`, headings, footnotes), `extractHeadings`, `normalizeLabel`, `percentDecode`, `decodeCharacterReferences` |
 | `src/rawsyntax.ts` | detectors (MkDocs, Docusaurus, Hugo, Liquid, MDX, wiki links, HTML comments, DocFX), `RAW_SYNTAX_PROFILES`, `resolveRawSyntaxDetectors`, `detectRawSyntax` |
 | `src/fence.ts`, `src/frontmatter.ts` | `locateFrontMatter`, `scanFrontMatter` (flat-key fast path), `readFrontMatter` (yaml fallback), `extractTitle`, `titleFromDocument`, `fileNameTitle` |
@@ -25,11 +26,12 @@ goes through this package, so the editor, renderer, diff, link index and tree al
 | `src/yaml.ts` | the one reader for the YAML of a repository (front matter, YAML examples, `.gitedit/config.yml`): `readYamlValue` and `yamlDocumentValue` (a value or a problem, never thrown), `parseYamlDocument`, `parseYamlDocuments`, `checkYamlDocument`, `firstYamlError`, `pairWithKey`, `REPOSITORY_YAML`, `MAX_YAML_ALIASES`, `MAX_YAML_DEPTH`, `MAX_YAML_KEY_LEVELS`, `MAX_YAML_ERRORS`, `MAX_YAML_DIRECTIVES`, `MAX_YAML_DIRECTIVES_IN_FORCE`, `MAX_DUPLICATE_KEY_ERRORS` |
 | `src/incremental.ts` | `reparse` (block-window incremental parse, identical to `parse()`), `reparseWindow` (the window only, for md-bridge) |
 | `src/regions.ts` | `reparseRegions` (one window per group of separate edits, the blocks between them reused; identical to `parse()`; the page diff of long pages) |
+| `src/positions.ts` | position shifting shared by `reparse` and `reparseRegions` |
 
 Conventions: offsets are UTF-16 offsets into canonical LF text from `@gitedit/text`. `parse()` never throws;
 problems become `diagnostics` (e.g. `frontmatter-invalid-yaml`).
 
-### Math (FR-MD-05, IMPLEMENTATION 3.5, Q-29)
+### Math (FR-MD-05, Q-29)
 
 GitHub's rules: `$` opens when not followed by whitespace and not preceded by an alphanumeric, closes when not
 preceded by whitespace and not followed by an alphanumeric (the first `$` after the opener decides); same line;
@@ -60,12 +62,12 @@ copied the whole event list on every container close and lazy line (patched: `pa
 `pnpm-workspace.yaml`; drop the patch once a release fixes it), and `mdast-util-from-markdown` before 2.1 spliced
 every list item into the document's events (hence `^2.1.0`).
 
-### What somebody else's page can cost (R3-14)
+### What somebody else's page can cost
 
 `scanFrontMatter`, `readFrontMatter` and `extractTitle` read the start of every page of a repository (the page tree,
 quick open, the folder listings), and a page is text somebody else may have written. The first two points are about
 that start, the last two about every reader of a page (`parse()` as well). What the Markdown parser itself takes for
-a whole page of certain characters is not bounded here (R3-15, open: `docs/security/web-review-brief.md`).
+a whole page of certain characters is not bounded here (`docs/security/web-review-brief.md` records what it costs).
 
 - **Lines.** The front matter scanner trims a value with a loop (`trimEndBlank` in `src/linescan.ts`), not with
   `/[ \t]+$/`: from every space of a run that does not reach the end of the value, that expression walked to the end
@@ -84,8 +86,8 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   every alias (20,000 of each: 6 s). **Nothing else imports the library's `parse`, `parseDocument` or
   `parseAllDocuments` for a text of a repository**; `@gitedit/workspace` (the page tree, `.gitedit/config.yml`) and
   `@gitedit/checks` (YAML examples) read through this file, and `doc.toJS()` is called in it alone.
-  Seven more things in the library cost more than the length of a text, or end the program (two reviews of pull
-  request 160; the last two are R3-16 and R3-17):
+  Seven more things in the library cost more than the length of a text, or end the program (found in the reviews of #160
+  and of the web app):
   - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
     anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. Values are
     made with the guard off, after the same count in one walk (`valueProblem`; `test/yaml.test.ts` holds its answer
@@ -131,7 +133,7 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
     for every value. So a few characters become a name as long as that line, without any mistake: a megabyte with a
     prefix of 16,000 characters took 11 s and more than 2 GB. And names of more than 16,383 characters are looked
     up in time that grows with the square of their number (the engine tells such names apart by their length
-    alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven (R3-17). The handles cost
+    alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven. The handles cost
     as well, each one, in two more ways. Where the library prints a key that is a mapping or a sequence (above), it
     looks through all handles and their prefixes for every tagged value in the key: 6,000 `%TAG` lines before a key
     of 6,000 tagged values (104 KB) took 9 s, and 100 lines with prefixes of 1,000 characters 40 s in a megabyte.
@@ -169,7 +171,7 @@ a whole page of certain characters is not bounded here (R3-15, open: `docs/secur
   (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
   key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for bound what they hand over: the
   page tree 8 KB of front matter, the config file a megabyte. `parse()` hands the reader a page's front matter
-  whole, like the rest of the page to the Markdown parser: what one page may cost a full parse is R3-15.
+  whole, like the rest of the page to the Markdown parser, whose cost for one page is not bounded here (above).
   Another package reads through `readYamlValue` or `yamlDocumentValue`, which return the value or a problem
   (message and place); `parseYamlValue`, which throws the library's errors, is for this package and not exported.
   Two things differ from the library. The place of a key written twice is the key itself; the library names the end
@@ -212,7 +214,7 @@ and tests. Emoji tables are injected (gemoji's `nameToEmoji` lives in `@gitedit/
 FR-MD-01 (CommonMark + GFM), FR-MD-02 (alerts, footnotes, heading anchors, emoji helpers), FR-MD-03 (front matter),
 FR-MD-05 (math syntax, GitHub rules), FR-MD-11 (unknown syntax kept), FR-MD-12 (custom raw detectors), FR-EDIT-13
 (front matter edits), FR-EDIT-14 (raw blocks), FR-LINK-02, FR-LINK-03 (source maps for link rewriting and checking),
-FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03. IMPLEMENTATION 3.4, 3.5, 3.8.
+FR-TREE-03 (titles), NFR-01 (fidelity corpus), NFR-03.
 
 ## Tests
 

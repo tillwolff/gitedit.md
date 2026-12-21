@@ -1,4 +1,4 @@
-import type { TreeNode, TreeSnapshot } from '@gitedit/workspace';
+import { isMarkdownPath, type TreeNode, type TreeSnapshot } from '@gitedit/workspace';
 import type { AppServices } from '../../services/types';
 import { navigate } from '../../router';
 import { folderLabel, isChildlessFolderPage, isDiagramNode } from '../../tree/model';
@@ -138,7 +138,7 @@ export function openNewDiagram(tree: TreeSnapshot, folder: string): void {
 
 function currentPagePath(): string | null {
   const p = currentRoutePath();
-  return p && /\.(md|markdown)$/i.test(p) ? p : null;
+  return p && isMarkdownPath(p) ? p : null;
 }
 
 function parentFolder(tree: TreeSnapshot, n: TreeNode): string {

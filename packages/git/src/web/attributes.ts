@@ -1,6 +1,6 @@
 /**
  * `.gitattributes` and line endings for the web engine's writes in a local folder (the local folder mode's write phase,
- * F59, D-61): desktop git checked the folder out with its line-ending rules, so a file the browser writes back into it
+ * D-61): desktop git checked the folder out with its line-ending rules, so a file the browser writes back into it
  * (discard, restore, switching branches) has to get the same line endings git would give it, and a file it compares
  * with the index has to be read the way git reads it. Only what that needs is here:
  *
@@ -8,8 +8,8 @@
  *   it, and `.git/info/attributes`, in git's order (`attr.c`: `info/attributes` first, then the deeper file before the
  *   one above it, in a file the later line first; what a line sets stays, and a macro that is set brings its
  *   attributes in at that point). Lines are read as `parse_attr_line` reads them ({@link parseAttributes}) and
- *   patterns matched as git matches them, in a time a pattern cannot stretch (`path-pattern.ts`, `wildmatch.ts`,
- *   review R3-8).
+ *   patterns matched as git matches them, in a time a pattern cannot stretch (`path-pattern.ts`,
+ *   `wildmatch.ts`).
  * - {@link toWorktreeEol} and {@link fromWorktreeEol}: git's `convert.c` rules for `text`, `eol`, `core.autocrlf` and
  *   `core.eol` on checkout and on add.
  * - {@link needsFilter}: what the browser cannot convert at all (`filter` drivers such as Git LFS or git-crypt,
@@ -17,7 +17,7 @@
  * - {@link lfsPointerMatches}: whether a file is the one a Git LFS pointer names (desktop git checks out the large file
  *   itself, the index holds the pointer).
  *
- * **The reader never answers "no filter" where it does not know** (the review of the round 3 fixes, P1, P5, P6): a file
+ * **The reader never answers "no filter" where it does not know**: a file
  * that git encrypts or keeps in Git LFS and the browser takes for an ordinary one is staged as it lies in the folder,
  * the secret in clear. So where it cannot say what git does with a path, the path's attributes carry
  * {@link PathAttributes.unknown}, {@link needsFilter} answers `'unknown'`, and the local folder mode refuses to stage
@@ -536,9 +536,4 @@ export function needsFilter(a: PathAttributes): 'lfs' | 'filter' | 'encoding' | 
   if (a.encoding !== undefined && !/^utf-?8$/i.test(a.encoding)) return 'encoding';
   if (a.ident) return 'ident';
   return null;
-}
-
-/** Whether git converts line endings on this path at all (`text`, `eol`, `core.autocrlf`); `false` for binary ones. */
-export function convertsEol(a: PathAttributes, s: EolSettings): boolean {
-  return actionOf(a, s) !== 'binary';
 }

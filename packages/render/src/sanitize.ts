@@ -2,11 +2,11 @@ import { defaultSchema, sanitize, type Schema } from 'hast-util-sanitize';
 import type { Nodes as HastNodes, Root as HastRoot } from 'hast';
 
 /**
- * The GitHub-like sanitize schema (FR-MD-09, IMPLEMENTATION 3.5 "Sanitizing"): `hast-util-sanitize`'s default
+ * The GitHub-like sanitize schema (FR-MD-09): `hast-util-sanitize`'s default
  * (itself modelled on GitHub) plus `picture`/`source`, `img[width,height,align]`, `[align]`, `details`/`summary`,
  * `kbd`, `sub`, `sup`, `br`; minus `style`, and minus `action` and `usemap`, which the default list lets through on
  * every element without a check of their URL: they only do something on `<form>` and with `<map>`, which are not
- * allowed, so nothing is lost and no `action="javascript:…"` stays in the HTML (review round 3). `id`s and `name`s
+ * allowed, so nothing is lost and no `action="javascript:…"` stays in the HTML. `id`s and `name`s
  * get the `user-content-` prefix exactly once (the
  * pipeline converts mdast with an empty clobber prefix, so only this pass adds it). Tag-filtered tags (`<script>`,
  * `<iframe>`, `<style>`, ...) are shown as escaped text, as GitHub does (the GFM tagfilter runs before sanitize).

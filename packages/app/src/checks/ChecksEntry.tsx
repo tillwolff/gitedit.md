@@ -10,7 +10,7 @@ import { SEVERITY_ICON } from './panel/ProblemsList';
 import { runAnnouncements } from './runAnnouncements';
 
 /** What the entry shows (ProblemsFooter board); the board's fifth state, out of date, is the `stale` flag on `count` or `clean`. */
-export type ChecksEntryMode = 'none' | 'running' | 'count' | 'clean';
+type ChecksEntryMode = 'none' | 'running' | 'count' | 'clean';
 
 /** Props of {@link ChecksEntryView}: everything it shows and the actions it offers. */
 export interface ChecksEntryViewProps {

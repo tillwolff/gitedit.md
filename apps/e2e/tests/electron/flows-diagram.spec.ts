@@ -5,7 +5,7 @@ import { expect, test, type FrameLocator, type Locator } from '@playwright/test'
 import { NOT_BUILT, built, clickCanvas, eventually, go, launch, openFolder, pageRoute, repoRoot, unexpectedErrors, type Launched } from './support';
 
 /**
- * draw.io diagrams in the built app (FR-DIO-01..05, 08; IMPLEMENTATION 3.9; D-36), on `--state clean`:
+ * draw.io diagrams in the built app (FR-DIO-01..05, 08; D-36), on `--state clean`:
  * - Edit mode: a click on the embedded `overview.drawio.svg` opens the diagram editor (bundled webapp on
  *   `gitedit-drawio://app/<version>/`); there is no Save: an edit is written to the diagram file about 1 s later
  *   ("Saved to working tree"; normalized: the baseline's `host`/`agent` kept, uncompressed XML), only that file
@@ -24,7 +24,7 @@ import { NOT_BUILT, built, clickCanvas, eventually, go, launch, openFolder, page
  * - Plain `.drawio` files (FR-DIO-06): a page shows the picture rendered by the hidden render instance, and the
  *   notice's "Convert to .drawio.png" renames and rewrites the file and updates the link; a `.drawio` opened from the
  *   tree shows the diagram viewer.
- * - The warm editor instance (IMPLEMENTATION 3.9 "Lifecycle"/"Start-up"): draw.io boots in the background after start-up
+ * - The warm editor instance: draw.io boots in the background after start-up
  *   (setting `diagramEditorPreload`, on by default) in a renderer process of its own (what makes the idle boot safe,
  *   D-30), the first open takes that frame, and after closing the same frame (never reloaded) opens the next diagram.
  * No console errors (CSP violations of the sandbox included).
@@ -150,7 +150,7 @@ test('Edit mode: click the diagram and edit: the change is written to the diagra
   const after = readFileSync(diagramFile(), 'utf8');
   expect(after).not.toBe(before);
   expect(cells(after)).toBeGreaterThan(cells(before));
-  // Normalized (IMPLEMENTATION 3.9): the fixture's prolog, host and agent survive; the XML stays uncompressed.
+  // Normalized: the fixture's prolog, host and agent survive; the XML stays uncompressed.
   expect(after.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE svg')).toBe(true);
   expect(after).toContain('content="&lt;mxfile host=&quot;Electron&quot;');
   expect(after).toContain('agent=&quot;GitEdit.md fixture&quot;');
@@ -333,7 +333,7 @@ test('multi-page: a write with page 2 open still writes an image of page 1, and 
       expect({ width: saved.readUInt32BE(16), height: saved.readUInt32BE(20) }).toEqual({ width: 202, height: 102 });
     }
     // Both pages are in the file: page 1 untouched (spliced back verbatim, compressed if draw.io wrote it compressed),
-    // page 2 with the edit (a duplicate of "Beta"), compressed only where draw.io wrote it compressed (Q-37, B5: the .svg
+    // page 2 with the edit (a duplicate of "Beta"), compressed only where draw.io wrote it compressed (Q-37: the .svg
     // fixture has compressed pages, the .png one plain XML).
     const xml = diagramXml(saved, format);
     const before = diagramXml(readFileSync(join(fixtures, `export-twopage-p2.${format}`)), format);

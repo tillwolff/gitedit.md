@@ -1,5 +1,5 @@
 /**
- * The web app's first-load budget (F58, the web plan's phase 5): what a first visit downloads, checked on every build
+ * The web app's first-load budget: what a first visit downloads, checked on every build
  * (`vite.config.ts` `serviceWorkerPlugin`), so the app stays quick to open and the large optional parts stay optional.
  *
  * - **Start page**: what the browser downloads for the start page (`/`): `index.html`, the entry chunk and everything it
@@ -25,7 +25,7 @@ import { FIRST_USE, firstUsePart, OWN_WORKER, type AssetInfo, type ChunkInfo } f
  * the repo worker; 2,130 KB before KaTeX and the demo's mock services left it and the other workers started with the
  * first repository), precache 2,769 KB.
  */
-export const FIRST_LOAD_BUDGET = { startPage: 1_100 * 1024, precache: 3_000 * 1024 } as const;
+const FIRST_LOAD_BUDGET = { startPage: 1_100 * 1024, precache: 3_000 * 1024 } as const;
 
 /** A built file that is not a chunk, with its content when the budget needs to read it (our workers' bundles). */
 export interface BudgetAsset extends AssetInfo {
@@ -53,7 +53,7 @@ export function gzipSize(bytes: string | Uint8Array): number {
  * Parts the start page must not load although they are precached (they are needed offline): KaTeX's JavaScript, which
  * only pages with math use (the page editor and the markdown worker load it). Its stylesheet stays in the app's CSS.
  */
-export const NOT_ON_START_PAGE: readonly { readonly name: string; readonly module: RegExp }[] = [{ name: 'KaTeX', module: /[\\/]node_modules[\\/]katex[\\/]/ }];
+const NOT_ON_START_PAGE: readonly { readonly name: string; readonly module: RegExp }[] = [{ name: 'KaTeX', module: /[\\/]node_modules[\\/]katex[\\/]/ }];
 /** The one worker the start page runs: the repo worker. The others start when a repository opens (`src/lazy-workers.ts`). */
 const START_WORKER = /^assets\/repo\.worker-[\w-]+\.js$/;
 /** The Geist files a Latin page loads (the other subsets load only for text that needs them; all are precached). */

@@ -1,5 +1,5 @@
 /**
- * Typo tolerance for the full-text index (F36, FR-SRCH-01): a bounded optimal-string-alignment distance (Levenshtein
+ * Typo tolerance for the full-text index (FR-SRCH-01): a bounded optimal-string-alignment distance (Levenshtein
  * plus swapped neighbours, `documnet` → `document`), for whole words and for word starts (`documnt` → `documentation`
  * while it is still typed). DOM-free, no dependencies.
  */
@@ -9,7 +9,7 @@ export function maxTypos(length: number): number {
   return length < 4 ? 0 : length < 8 ? 1 : 2;
 }
 
-export interface TypoMatch {
+interface TypoMatch {
   /** Edits between the query word and the whole key, or `-1` when more than allowed. */
   readonly word: number;
   /** Edits between the query word and the closest start of the key (`word` or less), or `-1`. */

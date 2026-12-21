@@ -9,7 +9,7 @@ import { hasGitSegment } from './validate';
  * `.git`, and never through a symbolic link that leaves the repository. Listing and search use git itself
  * (`git ls-files`, `git grep`), so ignore rules are git's.
  */
-export interface AiFilesOptions {
+interface AiFilesOptions {
   /** Runs git in `root`; resolves with stdout, stderr and the exit code (never rejects on a non-zero exit). */
   readonly git: (
     root: string,
@@ -19,9 +19,9 @@ export interface AiFilesOptions {
 }
 
 /** Biggest file AI may read (images are scaled down by the renderer afterwards). */
-export const MAX_AI_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_AI_FILE_BYTES = 20 * 1024 * 1024;
 /** Most files one listing returns (the tool pages them further). */
-export const MAX_AI_LIST = 20_000;
+const MAX_AI_LIST = 20_000;
 
 /**
  * Git for Windows opens no file beyond MAX_PATH (260 characters) unless `core.longpaths` is on, which is not the

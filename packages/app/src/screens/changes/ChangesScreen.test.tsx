@@ -35,7 +35,7 @@ const group = (name: string) => within(panel()).getByRole('region', { name });
 const treeLabel = (row: HTMLElement) => row.querySelector('.ge-tree-row__label')?.textContent;
 const commitButton = () => within(screen.getByRole('form', { name: 'Commit' })).getByRole('button', { name: /^Commit( all)?( \d+ files?)?$/ });
 
-describe('ChangesScreen (Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15)', () => {
+describe('ChangesScreen (FR-GIT-01, FR-GIT-02, FR-GIT-15)', () => {
   beforeEach(() => {
     location.hash = '#/changes';
   });

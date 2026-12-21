@@ -4,7 +4,7 @@ import { DICTIONARY_CATALOGUE } from '@gitedit/spell/catalogue';
 import { endpointOrigin } from '@gitedit/ai';
 
 /**
- * Schema validation of every host call (IMPLEMENTATION 3.1 "schema-validated IPC with workspace path containment",
+ * Schema validation of every host call (schema-validated IPC with workspace path containment,
  * NFR-07). Runs as the rpc `validate` hook before a method executes:
  * - unknown methods are rejected (`UNSUPPORTED`), main-only methods are rejected on renderer/worker connections,
  * - every argument is checked against its schema (types, sizes, RelPaths are canonical and never inside `.git`),
@@ -53,7 +53,7 @@ export { hasGitSegment };
 const relPath: Check = (v, w) => {
   if (typeof v !== 'string' || !isRelPath(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${String(v)}" is not a repository-relative path.`, { path: String(v) });
   if (hasGitSegment(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${v}" is inside the git directory, which only git may change.`, { path: v });
-  // `docs/.. ` is `docs/..` on Windows (F58 security review, S7).
+  // `docs/.. ` is `docs/..` on Windows.
   if (hasDotSegment(v)) fail('OUTSIDE_WORKSPACE', `${w}: "${v}" has a name Windows reads as "." or "..".`, { path: v });
 };
 const repoId: Check = (v, w) => {
@@ -112,29 +112,22 @@ function hasSpaceOrControl(s: string): boolean {
   }
   return /\s/.test(s);
 }
-/** An absolute http(s) URL without credentials, whitespace or control characters. */
-const httpUrl: Check = (v, w) => {
-  if (typeof v !== 'string' || v.length > MAX_LINK_URL_LENGTH || hasSpaceOrControl(v)) fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-  let u: URL;
-  try {
-    u = new URL(v as string);
-  } catch {
-    fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-  }
-  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-};
-export const MAX_IMAGE_URL_LENGTH = 8192;
+/** An absolute http(s) URL of at most `maxLength` characters without credentials, whitespace or control characters. */
+const httpUrlOf =
+  (maxLength: number): Check =>
+  (v, w) => {
+    if (typeof v !== 'string' || v.length > maxLength || hasSpaceOrControl(v)) fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+    let u: URL;
+    try {
+      u = new URL(v as string);
+    } catch {
+      fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+    }
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
+  };
+const httpUrl = httpUrlOf(MAX_LINK_URL_LENGTH);
 /** The address of an image to download (`downloadImage`): an http(s) URL without user info, at most 8192 characters. */
-const imageUrl: Check = (v, w) => {
-  if (typeof v !== 'string' || v.length > MAX_IMAGE_URL_LENGTH || hasSpaceOrControl(v)) fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-  let u: URL;
-  try {
-    u = new URL(v as string);
-  } catch {
-    fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-  }
-  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username !== '' || u.password !== '') fail('INVALID_ARGUMENT', `${w} must be an http(s) URL.`);
-};
+const imageUrl = httpUrlOf(8192);
 /** `scheme://host[:port]` of an http(s) URL, as `URL.origin` writes it (the server an API key is for). */
 const origin: Check = (v, w) => {
   if (typeof v !== 'string' || v.length > 2048 || endpointOrigin(v) !== v) fail('INVALID_ARGUMENT', `${w} must be the origin of an http(s) URL.`);
@@ -251,7 +244,7 @@ const logOptions = obj({
  * The git config keys a renderer may read (`gitConfig`). Repository and user config can hold secrets (an
  * `http.extraHeader` with a token, credentials in URLs), and the app needs only these.
  */
-export const RENDERER_CONFIG_KEYS: readonly string[] = ['merge.conflictStyle'];
+const RENDERER_CONFIG_KEYS: readonly string[] = ['merge.conflictStyle'];
 
 /** Argument schemas per method (`HostMainApi` = `HostApi` + main-only methods). */
 export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] } = {
@@ -360,7 +353,6 @@ export const HOST_SCHEMA: { readonly [K in keyof HostMainApi]: readonly Check[] 
   aiStream: [taskId, aiConfig, plainObject, opt(signal)],
   aiModels: [aiConfig],
   aiTest: [aiConfig],
-  aiKeyState: [aiKeyProvider],
   aiAccount: [aiAccountProvider],
   aiSignIn: [taskId, aiAccountProvider, opt(signal)],
   aiSignOut: [aiAccountProvider],

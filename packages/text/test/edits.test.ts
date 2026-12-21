@@ -5,9 +5,7 @@ import {
   applyEdits,
   composeEdits,
   diffToEdit,
-  formatPosition,
   gitBlobOid,
-  gitLineCount,
   invertEdits,
   lengthDelta,
   mapOffset,
@@ -122,10 +120,6 @@ describe('offsets', () => {
     expect(idx.offsetAt({ line: 5, column: 3 })).toBe(text.indexOf('Deploy'));
     expect(idx.offsetAt({ line: 2, column: 999 })).toBe(12);
     expect(idx.line(99)).toEqual({ number: 5, from: 18, to: text.length });
-    expect(formatPosition({ line: 47, column: 2 })).toBe('Ln 47, Col 2');
-    expect(gitLineCount('a\nb\n')).toBe(2);
-    expect(gitLineCount('a\nb')).toBe(2);
-    expect(gitLineCount('')).toBe(0);
   });
 
   it('positionAt and offsetAt are inverse (property)', () => {

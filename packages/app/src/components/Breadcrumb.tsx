@@ -3,7 +3,7 @@ import type { BreadcrumbItem } from '../services/types';
 import { formatLocation, navigate, type Route } from '../router';
 
 /**
- * Page header breadcrumb (FR-TREE-13, Main.md §2.2 item 1): `<nav aria-label="Breadcrumb">`, 13px `#595959`, gap 8,
+ * Page header breadcrumb (FR-TREE-13): `<nav aria-label="Breadcrumb">`, 13px `#595959`, gap 8,
  * "/" separators `#BDBDBD` (`aria-hidden`), the current item `#0A0A0A` 500 with `aria-current="page"`. Long trails
  * truncate with an ellipsis; the full label is in the tooltip.
  *
@@ -50,7 +50,7 @@ export function Breadcrumb({ items, onNavigate }: { readonly items: readonly Bre
 }
 
 /** The route a crumb opens. Folder crumbs may carry a trailing slash (`docs/guides/`); the folder route has none. */
-export function crumbRoute(b: BreadcrumbItem): Route {
+function crumbRoute(b: BreadcrumbItem): Route {
   if (b.kind === 'folder') return { screen: 'folder', path: b.path.replace(/\/+$/, '') };
   return { screen: 'page', path: b.path };
 }

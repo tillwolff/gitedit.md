@@ -1,9 +1,8 @@
 /**
- * Git on a folder of the user's own computer (the web plan's "local folder mode", experimental, Chromium only; F59):
+ * Git on a folder of the user's own computer (the "local folder mode", experimental, Chromium only):
  * the web engine reads a repository that desktop git made and still changes, through the File System Access API.
- * The plan lists what can go wrong there and asks to check each problem again against real git before building on it;
- * the results are in `test/web-local.test.ts`. This module is
- * what came out of it:
+ * What can go wrong there is checked against real git in `test/web-local.test.ts`; this module is what came out
+ * of it:
  *
  * - {@link inspectLocalRepository}: what in the repository the web engine cannot read (SHA-256 objects, reftable, a
  *   split or sparse index, a linked worktree whose git folder is elsewhere, packs too large for the tab's memory) and
@@ -64,7 +63,7 @@ export interface LocalRepoInspection {
   /**
    * An index entry is marked skip-worktree without a sparse checkout (`git update-index --skip-worktree`, commonly
    * for a settings file changed on this computer only): git neither shows nor commits that file's changes, and refuses
-   * to overwrite them. The browser's git writes every file (review of the round 3 fixes).
+   * to overwrite them. The browser's git writes every file.
    */
   readonly skipWorktree: boolean;
   /**
@@ -72,7 +71,7 @@ export interface LocalRepoInspection {
    * for a file changed on this computer only; git sets the mark itself with `core.ignoreStat`): git does not look at
    * that file, so it neither shows nor commits its changes, and refuses a switch that would overwrite them. The
    * browser's git looks at every file, would stage and commit that one with the others, and takes the mark off every
-   * entry when it writes the index (P4 of the review of the round 3 follow-up commits).
+   * entry when it writes the index.
    */
   readonly assumeUnchanged: boolean;
   /** An operation another git program started and has not finished, or `null`. */

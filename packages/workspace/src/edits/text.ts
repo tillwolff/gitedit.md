@@ -1,5 +1,5 @@
 import { GitEditError, isRelPath } from '@gitedit/platform';
-import { normalizeEdits, type TextEdit } from '@gitedit/text';
+import { isHighSurrogate, isLowSurrogate, normalizeEdits, type TextEdit } from '@gitedit/text';
 import type { EditRequest, WorkspaceEdit } from '../edits';
 import { EditBuilder, finishEdit, type PlanState } from './plan';
 
@@ -11,12 +11,9 @@ import { EditBuilder, finishEdit, type PlanState } from './plan';
 
 type Req = Extract<EditRequest, { kind: 'textEdits' }>;
 
-const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
-const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
-
 /** `true` when `at` falls between the two halves of a surrogate pair of `text`. */
 function splitsPair(text: string, at: number): boolean {
-  return at > 0 && at < text.length && isHigh(text.charCodeAt(at - 1)) && isLow(text.charCodeAt(at));
+  return at > 0 && at < text.length && isHighSurrogate(text.charCodeAt(at - 1)) && isLowSurrogate(text.charCodeAt(at));
 }
 
 function invalid(message: string, details: Record<string, unknown>): GitEditError {

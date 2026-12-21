@@ -166,7 +166,7 @@ function mergeEnv(env?: Readonly<Record<string, string | undefined>>): NodeJS.Pr
   return out;
 }
 
-export function createRunner(): ProcessRunner {
+function createRunner(): ProcessRunner {
   return {
     run(command, args, o) {
       return new Promise<ProcessResult>((resolve, reject) => {

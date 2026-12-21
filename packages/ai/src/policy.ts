@@ -52,10 +52,10 @@ export const BUILT_IN_NEVER_READ_LABELS: readonly string[] = ['.env*', '*.pem', 
 /** Agent instruction files (FR-AI-03): read as the repository's conventions, never written by AI (FR-AI-10). */
 export const AGENT_FILES: readonly string[] = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', '.cursorrules', '.github/copilot-instructions.md'];
 /** Folders whose files are agent instructions (`.cursor/rules/*.mdc`). */
-export const AGENT_FOLDERS: readonly RelPath[] = ['.cursor/rules'];
+const AGENT_FOLDERS: readonly RelPath[] = ['.cursor/rules'];
 
 /** The repository's GitEdit configuration folder: readable, never writable by AI (FR-AI-10). */
-export const CONFIG_FOLDER: RelPath = '.gitedit';
+const CONFIG_FOLDER: RelPath = '.gitedit';
 
 /**
  * `folder` itself or a path inside it, in any letter case: on Windows and macOS `.GitEdit/x` and `docs/claude.md` are
@@ -89,7 +89,7 @@ export function isGitInternal(path: RelPath): boolean {
 }
 
 /** `.gitedit` or a path inside it, in any case. */
-export function isConfigPath(path: RelPath): boolean {
+function isConfigPath(path: RelPath): boolean {
   return insideAnyCase(path, CONFIG_FOLDER);
 }
 
@@ -129,7 +129,7 @@ export function isNeverRead(path: RelPath, userPatterns: readonly string[] = [])
 }
 
 /** `true` when `path` lies in one of the docs roots (a root of `''` is the whole repository). */
-export function inDocsRoots(path: RelPath, docsRoots: readonly RelPath[]): boolean {
+function inDocsRoots(path: RelPath, docsRoots: readonly RelPath[]): boolean {
   return docsRoots.some((root) => root === '' || isInside(path, root));
 }
 

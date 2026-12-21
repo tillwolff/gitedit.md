@@ -12,7 +12,7 @@ import { LeftOutCard } from '../web/LeftOutFiles';
 import './repo-menu.css';
 
 /**
- * The page tree panel (design-specs/PageTree.md; FR-TREE-01..15, FR-REPO-04, FR-LINK-01, FR-GIT-01): 280 wide, left
+ * The page tree panel (FR-TREE-01..15, FR-REPO-04, FR-LINK-01, FR-GIT-01): 280 wide, left
  * edge of every page screen.
  * - Repo header: Git mark + repository menu (PageTree board: "Switch repository…" and "Close repository" close it and
  *   go to Welcome, "Settings" opens Settings; "Find unused files" opens that report, FR-ASSET-09), quick open (Ctrl/⌘ P).

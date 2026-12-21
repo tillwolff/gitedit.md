@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { mapObservable } from '@gitedit/platform';
 import type { AppServices, PageDraftView, RepoPath } from '../../services/types';
 import { navigate } from '../../router';
+import { stripDocsRoot } from '../../services/format';
 import { recoveryKey, registerRecoverySource, type RecoveryItem, type RecoverySource } from './items';
 
 /** The comparison pulls in the diff views; it loads with the dialog, not with the app. */
@@ -13,7 +14,7 @@ const PageDraftCompare = lazy(() => import('./PageDraftCompare').then((m) => ({ 
  * file (`pages.restoreDraft`: through the open editor as one undoable change when the page is open) and opens the
  * page in Edit.
  */
-export const pageRecoverySource: RecoverySource = {
+const pageRecoverySource: RecoverySource = {
   kind: 'page',
   items: (services) => mapObservable(services.pages.drafts, (list) => list.map((d) => pageItem(services, d))),
   pending: async (services) => (await services.pages.listDrafts()).length,
@@ -42,6 +43,5 @@ function pageItem(services: AppServices, d: PageDraftView): RecoveryItem {
 }
 
 function docsRelative(services: AppServices, path: RepoPath): string {
-  const root = services.repositories.current.get()?.docsRoot ?? '';
-  return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+  return stripDocsRoot(path, services.repositories.current.get()?.docsRoot ?? '');
 }

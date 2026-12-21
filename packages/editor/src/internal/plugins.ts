@@ -1,6 +1,7 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
 import { Plugin, PluginKey, type Transaction } from 'prosemirror-state';
 import { ReplaceAroundStep, ReplaceStep } from 'prosemirror-transform';
+import { EMAIL_AUTOLINK, URI_AUTOLINK } from '@gitedit/markdown';
 import { BLOCK_ID_ATTR, BRIDGE_META, MARK, NODE } from '@gitedit/md-bridge';
 
 /**
@@ -73,10 +74,6 @@ export function uniqueBlockIds(): Plugin {
     },
   });
 }
-
-/** CommonMark autolinks (spec 6.5): `<scheme:…>` without spaces, controls or angle brackets, and `<email>`. */
-const URI_AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\p{Cc}]*$/u;
-const EMAIL_AUTOLINK = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 
 /** The target `<text>` links to, or `null` when `text` is no autolink. */
 function autolinkTarget(text: string): string | null {

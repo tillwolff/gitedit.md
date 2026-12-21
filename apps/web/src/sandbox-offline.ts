@@ -2,7 +2,7 @@
  * Offline support of the sandbox origin (D-60; apps/web-sandbox `src/sw.ts`): Mermaid, the Word and PowerPoint viewer
  * and draw.io run in frames of another origin, which the app's own service worker cannot answer for. That origin has a
  * worker of its own, registered by its page `offline/index.html`; this frames that page, hidden, once per tab when a
- * repository or the demo opens (not on the start page: the first visit's budget, F58), so the frames work offline after
+ * repository or the demo opens (not on the start page: the first visit's budget), so the frames work offline after
  * one online visit as the app does. The page answers with one message, `ready`, `failed` or `unsupported`
  * (browsers that give another site's frame no service worker), and the frame is removed.
  *
@@ -16,7 +16,7 @@ export const SANDBOX_OFFLINE_PAGE = 'offline/index.html';
 /** How long the page may take (the worker's install downloads Mermaid and the viewer, a few MB) before the frame goes. */
 export const SANDBOX_OFFLINE_TIMEOUT_MS = 120_000;
 
-export type SandboxOfflineState = 'ready' | 'failed' | 'unsupported';
+type SandboxOfflineState = 'ready' | 'failed' | 'unsupported';
 
 /** The page's answer in `data`, or `null` for any other message. */
 export function sandboxOfflineAnswer(data: unknown): SandboxOfflineState | null {

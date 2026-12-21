@@ -4,8 +4,9 @@ import type { EditRequest, WorkspaceEdit } from '../edits';
 import type { TreeNode } from '../tree';
 import { pageAssetFolder, pageAssetMoves, pageLocalAssets, assetTravel } from '../assets';
 import { linkEditsForFile } from '../links/rewrite';
-import { addLinkRewrites, EditBuilder, finishEdit, folderLabel, isUnderPath, joinPath, assertValidName, type PlanState } from './plan';
-import { displayedOrder, freeName, isTracked, markdownExt, newPage, nodeLabel, slugFileStem, stemOf, titleEdits, updateOrderFile } from './common';
+import { isMarkdownFile, isUnder, pageStem } from '../core/paths';
+import { addLinkRewrites, EditBuilder, finishEdit, folderLabel, joinPath, assertValidName, type PlanState } from './plan';
+import { displayedOrder, freeName, isTracked, markdownExt, newPage, nodeLabel, slugFileStem, titleEdits, updateOrderFile } from './common';
 import { orderEntryName } from './order';
 import { planFrontMatterOrderForMove, planReorder } from './misc';
 
@@ -17,7 +18,7 @@ const isFolderKind = (n: TreeNode) => n.kind === 'folderPage' || n.kind === 'pla
 
 function countAssets(st: PlanState, folder: RelPath): number {
   let n = 0;
-  for (const node of st.tree.nodes.values()) if (node.kind === 'asset' && isUnderPath(node.path, folder)) n++;
+  for (const node of st.tree.nodes.values()) if (node.kind === 'asset' && isUnder(node.path, folder)) n++;
   return n;
 }
 
@@ -53,7 +54,7 @@ export async function planCreatePage(st: PlanState, req: Req<'createPage'>): Pro
  */
 async function addFolderPageConversion(st: PlanState, b: EditBuilder, pageNode: TreeNode): Promise<{ folder: RelPath; readme: RelPath }> {
   const page = pageNode.path;
-  const folder = joinPath(dirname(page), stemOf(basename(page)));
+  const folder = joinPath(dirname(page), pageStem(basename(page)));
   const readme = joinPath(folder, st.config.pages.folderPageFiles[0] ?? 'README.md');
   const existing = st.tree.nodes.get(`${folder}/`);
   if (existing?.kind === 'folderPage') {
@@ -229,9 +230,9 @@ export async function planRename(st: PlanState, req: Req<'rename'>): Promise<Wor
     // A plain folder's label is its name: keep what was typed. Pages get a slug (Q-14).
     else if (newTitle !== undefined) newName = node.kind === 'plainFolder' || node.kind === 'assetFolder' ? newTitle : slugFileStem(newTitle);
     else throw new GitEditError('INVALID_ARGUMENT', 'Enter a new name.');
-    if (node.kind === 'page' && !/\.(md|markdown)$/i.test(newName)) newName += markdownExt(oldPath);
+    if (node.kind === 'page' && !isMarkdownFile(newName)) newName += markdownExt(oldPath);
     // A folder page keeps its README; "ops.md" names the folder `ops` (a folder `ops.md/` would read as a page).
-    if (node.kind === 'folderPage') newName = stemOf(newName);
+    if (node.kind === 'folderPage') newName = pageStem(newName);
     if (node.kind === 'asset' && extname(newName) === '' && extname(oldPath) !== '') newName += extname(oldPath);
     assertValidName(newName);
     const newPath = joinPath(dirname(oldPath), newName);
@@ -287,9 +288,9 @@ export async function planMove(st: PlanState, req: Req<'move'>): Promise<Workspa
   let targetFolder = req.targetFolder;
   const tnode = st.node(targetFolder);
   if (tnode && !st.isRoot(tnode) && tnode.kind === 'asset') throw new GitEditError('INVALID_ARGUMENT', `"${tnode.name}" is not a folder.`);
-  if (!isUnderPath(targetFolder, st.docsRoot))
+  if (!isUnder(targetFolder, st.docsRoot))
     throw new GitEditError('INVALID_ARGUMENT', `"${targetFolder}" is outside the docs root.`, { details: { targetFolder } });
-  if (srcIsFolder && isUnderPath(targetFolder, srcPath)) {
+  if (srcIsFolder && isUnder(targetFolder, srcPath)) {
     throw new GitEditError('INVALID_ARGUMENT', `"${src.title}" cannot be moved into itself.`, { details: { source: srcPath, targetFolder } });
   }
   if (tnode && (tnode.kind === 'folderPage' || tnode.kind === 'plainFolder' || tnode.kind === 'assetFolder' || st.isRoot(tnode))) {
@@ -364,7 +365,7 @@ export async function planDuplicate(st: PlanState, req: Req<'duplicate'>): Promi
   const file = await st.requireText(src);
   const folderPage = node.kind === 'folderPage' && !st.isRoot(node);
   const dir = folderPage ? dirname(node.path) : dirname(src);
-  const baseStem = folderPage ? basename(node.path) : stemOf(basename(src));
+  const baseStem = folderPage ? basename(node.path) : pageStem(basename(src));
   const b = new EditBuilder();
   const name = await freeName(st, b, dir, `${baseStem}-copy`, markdownExt(src));
   const newPath = joinPath(dir, name);
@@ -401,7 +402,7 @@ export async function planDelete(st: PlanState, req: Req<'delete'>): Promise<Wor
   const sorted = [...nodes].sort((a, c) => a.path.length - c.path.length);
   for (const n of sorted) {
     const folder = isFolderKind(n);
-    if (deletedFolders.some((f) => isUnderPath(n.path, f))) continue;
+    if (deletedFolders.some((f) => isUnder(n.path, f))) continue;
     if (folder) {
       deletedFolders.push(n.path);
       for (const f of st.filesUnder(n.path)) deletedFiles.add(f);
@@ -448,7 +449,7 @@ export async function planDelete(st: PlanState, req: Req<'delete'>): Promise<Wor
   // .order entries of deleted children (FR-TREE-04).
   for (const t of targets) {
     const parent = dirname(t.path);
-    if (deletedFolders.some((f) => isUnderPath(parent, f))) continue;
+    if (deletedFolders.some((f) => isUnder(parent, f))) continue;
     await updateOrderFile(st, b, parent, { remove: orderEntryName(basename(t.path)) });
   }
   // Incoming links that will break (FR-LINK-03).

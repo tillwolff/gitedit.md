@@ -56,7 +56,7 @@ type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 type ApplyOptions = NonNullable<Parameters<CanonicalDocument['apply']>[1]>;
 
 /** A fix the editor's problem card asked to apply, held back for the Checks service (see the module doc). */
-export interface HeldFix {
+interface HeldFix {
   readonly edits: readonly TextEdit[];
   readonly options: ApplyOptions;
   /** The canonical text the edits apply to. */
@@ -80,17 +80,17 @@ interface Internal extends Mutable<SharedEditor> {
 const editors = new WeakMap<PageEditSession, Internal>();
 
 /** The user event of fixes (`ProblemsController.applyFix`, and fixes the service applies through `incoming`). */
-export const FIX_USER_EVENT = 'input.fix';
+const FIX_USER_EVENT = 'input.fix';
 
 /** The user event of AI edits (FR-AI-22): their own undo step, never joined with the user's typing (md-bridge history). */
-export const AI_USER_EVENT = 'input.ai';
+const AI_USER_EVENT = 'input.ai';
 
 /**
  * git's conflict regions for the editor (FR-GIT-03, FR-GIT-07): the regions Read shows, found by the same finder (the
  * checks' `scanConflicts` with the page's marker length, and lone or unclosed marker lines while git reports the file as
  * conflicted) and kept by render's `shownConflicts`, so each becomes one atomic block in Edit.
  */
-export function conflictOptions(markers: NonNullable<PageEditSession['conflictMarkers']>): ConflictOptions {
+function conflictOptions(markers: NonNullable<PageEditSession['conflictMarkers']>): ConflictOptions {
   const o = { conflicted: markers.conflicted };
   return {
     markerSize: markers.size ?? GIT_MARKER_SIZE,

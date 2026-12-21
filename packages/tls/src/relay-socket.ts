@@ -44,7 +44,7 @@ export interface RelayConnectOptions {
 
 const SEND_HIGH_WATER = 256 * 1024;
 /**
- * The largest WebSocket frame sent to the relay (F58 review): the relay refuses frames over its `maxPayload` (256 KiB),
+ * The largest WebSocket frame sent to the relay: the relay refuses frames over its `maxPayload` (256 KiB),
  * so a large request body (a push) goes out in frames of this size.
  */
 export const MAX_FRAME = 64 * 1024;

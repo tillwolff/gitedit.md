@@ -1,6 +1,6 @@
 import { DisposableStore, GitEditError, isGitEditError, type Disposable, type RelPath, type RepoId } from '@gitedit/platform';
 import { createPingHandler, createRpc, createSwitchableRpc, fromMessagePort, type DomPortLike, type PingResult, type SwitchableRpc } from '@gitedit/rpc';
-import { DEFAULT_ENCODING, diffToEdit, encode, gitBlobOid, tryDecode } from '@gitedit/text';
+import { DEFAULT_ENCODING, diffToEdit, encode, gitBlobOid, tryDecode, shortOid } from '@gitedit/text';
 import { diagramFormatOf, extractDiagramXml, normalizeDiagramSave, type DiagramFormat } from '@gitedit/drawio';
 import { buildSourceMap, parse as parseMarkdown, reparse, type HeadingRef, type ParsedDocument } from '@gitedit/markdown';
 import { createFullTextIndex, createQuickOpenIndex, type FullTextIndex, type QuickOpenIndex } from '@gitedit/search';
@@ -15,6 +15,7 @@ import {
   listRepository,
   openWorkspace,
   previewDocsRoot,
+  isUnder,
   readConfigText,
   setSpacesInConfigText,
   unusedAssets as findUnusedAssets,
@@ -56,10 +57,10 @@ import {
 import { searchDocument } from './searchDocument';
 
 /**
- * The workspace worker (IMPLEMENTATION 2.3, 3.8): `@gitedit/workspace` over host ports, plus the quick-open and
+ * The workspace worker: `@gitedit/workspace` over host ports, plus the quick-open and
  * full-text indexes (`@gitedit/search`). Kept free of the worker global so tests run it in-process over a loopback RPC.
  *
- * Integration duties the facade leaves to its host (wfB review of workspace-edits):
+ * Integration duties the facade leaves to its host:
  * - `applier.recover()` runs on open, and recovered changes stay undoable;
  * - the link index gets `setFiles` (assets and other files), page updates after saves and external edits, and
  *   `setComplete(true)` once every page is indexed, so link checks, unused assets and plans run on full data.
@@ -108,10 +109,10 @@ interface OpenWorkspace {
   /**
    * Per indexed page: the blob oid its text came from, or `null` when it was read from disk or saved by us (dirty and
    * untracked pages; the watcher and saves keep those current). Pages loaded from the snapshot keep the oid they were
-   * saved with, `''` for none: the next sync reads them again unless the listing has that very oid (F36).
+   * saved with, `''` for none: the next sync reads them again unless the listing has that very oid.
    */
   readonly fullTextOids: Map<RelPath, string | null>;
-  /** Loading the snapshot of the last session (F36); searches and the sync wait for it. */
+  /** Loading the snapshot of the last session; searches and the sync wait for it. */
   fullTextRestore: Promise<void> | null;
   /** The index changed since the snapshot was last written. */
   fullTextDirty: boolean;
@@ -125,7 +126,7 @@ interface OpenWorkspace {
   /** Re-read pages without an oid on the next sync too (after a rescan, when the watcher may have missed edits). */
   fullTextForce: boolean;
   /**
-   * Pages the full-text sync could not index, by the blob oid of the bytes the Markdown parser threw on (R3-14): such
+   * Pages the full-text sync could not index, by the blob oid of the bytes the Markdown parser threw on: such
    * a page is not parsed again until its bytes change, and it does not end the pass for the pages after it.
    */
   readonly fullTextFailed: Map<RelPath, string>;
@@ -182,7 +183,7 @@ const recentPagesKey = (repoId: RepoId) => `repo/${repoId}/recent-pages`;
 const FULL_TEXT_RESTORE_BATCH = 200;
 /** Quiet time before a changed full-text index is written to its snapshot (also written on close and after the cold sync). */
 const FULL_TEXT_SAVE_DELAY_MS = 30_000;
-/** `searchDocument` of a fixed page: a snapshot made by code that extracted pages differently is dropped (F36). */
+/** `searchDocument` of a fixed page: a snapshot made by code that extracted pages differently is dropped. */
 let probe: string | null = null;
 const fullTextProbe = () =>
   (probe ??= JSON.stringify(
@@ -195,7 +196,7 @@ const fullTextProbe = () =>
 export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWorkerApi & { dispose(): void } {
   const onError = o.onError ?? ((err: unknown) => console.error('[gitedit] workspace worker', err));
   let host: AppHostClient | null = o.host ?? null;
-  /** The host connection over every port `attachHost` hands in (B3: a new port after the host process restarted). */
+  /** The host connection over every port `attachHost` hands in (a new port after the host process restarted). */
   let hostConn: SwitchableRpc<AppHostApi, AppHostEvents> | null = null;
   const repos = new Map<RepoId, Registered>();
   let cur: OpenWorkspace | null = null;
@@ -247,7 +248,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       // Readable now: the blob the parser threw on is no longer what is known of the page.
       w.fullTextFailed.delete(path);
     } catch (err) {
-      // A text the Markdown parser cannot read (R3-15): the page keeps nothing of its text before in the indexes,
+      // A text the Markdown parser cannot read: the page keeps nothing of its text before in the indexes,
       // which would answer with links, headings and words it no longer has. The caller reports the error.
       w.parsedOpen.delete(path);
       w.links.update(path, buildSourceMap(parseMarkdown('')));
@@ -325,7 +326,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
     if (oid !== null || typeof before === 'string') fullTextChanged(w);
   };
 
-  // --- full-text snapshot (F36): the index of the last session, so the first search after a start answers at once --
+  // --- full-text snapshot: the index of the last session, so the first search after a start answers at once --
   const fullTextChanged = (w: OpenWorkspace) => {
     w.fullTextDirty = true;
     if (w.fullTextSaveTimer === null && !w.closed) w.fullTextSaveTimer = setTimeout(() => void saveFullText(w), FULL_TEXT_SAVE_DELAY_MS);
@@ -466,15 +467,15 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         // threw on are not parsed again, and the index has nothing of them.
         if (w.fullTextFailed.get(p) === blobOid) return removeFullText(w, p);
         // The listing's oid only when the bytes read are that blob: a page edited since the listing was taken keeps
-        // none, so the snapshot never pairs newer text with an older oid (F36).
+        // none, so the snapshot never pairs newer text with an older oid.
         const oid = wanted.get(p) ?? null;
         try {
           indexFullText(w, p, t, parseMarkdown(t, { rawSyntax: 'none' }), oid !== null && blobOid === oid ? oid : null);
           w.fullTextFailed.delete(p);
         } catch (err) {
-          // One page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes, R3-15)
+          // One page the Markdown parser cannot read (it runs out of stack on thousands of nested quotes)
           // ended the pass before: no page after it was indexed, in this pass and in every later one, and search
-          // did not find them (R3-14). It is left out, with what the index had of it, and the pass goes on.
+          // did not find them. It is left out, with what the index had of it, and the pass goes on.
           removeFullText(w, p);
           w.fullTextFailed.set(p, blobOid);
           onError(err);
@@ -505,7 +506,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
       const pages = () => (w.files.paths ?? []).filter(isMarkdownPath);
       // The facade indexes the docs root in the background; give it time, then index the rest ourselves.
       const deadline = Date.now() + 30_000;
-      while (!w.closed && Date.now() < deadline && pages().some((p) => isUnderRoot(p, w.ws.config.get().space.root) && !w.links.has(p))) {
+      while (!w.closed && Date.now() < deadline && pages().some((p) => isUnder(p, w.ws.config.get().space.root) && !w.links.has(p))) {
         await sleep(100);
       }
       for (const p of pages()) {
@@ -686,7 +687,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         {},
         { name: 'workspace-worker->host' },
       );
-      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (B3, NFR-05).
+      // One connection for good: the ports, watchers and listeners built over it follow a restarted host (NFR-05).
       if (!hostConn) {
         hostConn = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'workspace-worker->host' });
         host = hostConn as unknown as AppHostClient;
@@ -853,7 +854,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         encoding: f.encoding,
         oid: f.oid,
         mtimeMs: f.stat.mtimeMs,
-        // A repository the shell shows read-only (the web app until it writes, D-60) makes every page read-only.
+        // A file-specific reason comes first; a read-only repository (D-60) makes every page read-only.
         readOnlyReason: f.readOnlyReason ?? w.ports.git.caps.readOnlyReason ?? null,
         undecodable,
       };
@@ -1159,7 +1160,7 @@ export function createWorkspaceWorkerApi(o: WorkspaceWorkerOptions): WorkspaceWo
         }
       }
       if (!found) for await (const c of w.ports.git.log({ rev: sha, limit: 1 })) found = c;
-      if (!found) throw new GitEditError('INVALID_REF', `There is no commit ${sha.slice(0, 7)}.`, { details: { sha } });
+      if (!found) throw new GitEditError('INVALID_REF', `There is no commit ${shortOid(sha)}.`, { details: { sha } });
       const pathAtRevision = found.pathAtCommit ?? path;
       const { bytes } = await w.ports.git.readBlob(found.oid, pathAtRevision);
       const d = tryDecode(bytes);
@@ -1221,10 +1222,6 @@ function changesQuickOpen(built: TreeSnapshot | null, patch: TreePatch): boolean
 
 function sameHeadings(a: readonly HeadingRef[], b: readonly HeadingRef[]): boolean {
   return a.length === b.length && a.every((h, i) => h.text === b[i]!.text && h.slug === b[i]!.slug && h.depth === b[i]!.depth);
-}
-
-function isUnderRoot(path: RelPath, root: RelPath): boolean {
-  return root === '' || path === root || path.startsWith(`${root}/`);
 }
 
 function sleep(ms: number): Promise<void> {

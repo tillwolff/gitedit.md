@@ -5,6 +5,7 @@ import { defineConfig, loadEnv, normalizePath, type Plugin } from 'vite';
 import { DOWNLOAD_IDS, isDownloadId, type DownloadId } from './src/platform';
 import { checkUrl, resolveWebLinks } from './src/site-urls';
 import { compareVersions, parseReleaseNotes, renderReleaseNotesHtml, type ReleaseDownload } from './src/release-notes';
+import { nginxSecurityHeaders } from '../../scripts/lib/nginx-headers.mjs';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer). */
 const WEBSITE_PORT = 5319;
@@ -42,7 +43,7 @@ export interface SiteConfig {
   /** The web app; `''` means "not available yet" and the page says so instead of linking (`VITE_WEB_APP_URL`). */
   readonly webAppUrl: string;
   /**
-   * The demo of the web app (F48): it opens GitEdit.md in the browser with a demo repository it brings along, kept in
+   * The demo of the web app: it opens GitEdit.md in the browser with a demo repository it brings along, kept in
    * the browser's storage, with no sign-in and nothing to install (`VITE_WEB_DEMO_URL`, such as
    * `https://app.gitedit.md/demo`). `''` leaves the demo off the page. Set separately from {@link webAppUrl}, so either
    * can go live first.
@@ -218,8 +219,8 @@ function keepBlocks(html: string, name: string, available: boolean): string {
 
 /**
  * Fills the `%GITEDIT_*%` placeholders in index.html, keeps exactly one of the `<!-- web-demo:available -->` /
- * `<!-- web-demo:unavailable -->` blocks (F48) and then of the `<!-- web-app:available -->` /
- * `<!-- web-app:unavailable -->` blocks (T22), marks the published downloads and fills the Beta box (D-41), so the page
+ * `<!-- web-demo:unavailable -->` blocks and then of the `<!-- web-app:available -->` /
+ * `<!-- web-app:unavailable -->` blocks, marks the published downloads and fills the Beta box (D-41), so the page
  * needs no script for its links. `%GITEDIT_PUBLISHED_DOWNLOADS%` lists the published ids for `src/main.ts`, which points
  * the download buttons of every page at the visitor's build.
  */
@@ -303,18 +304,8 @@ function siteConfigPlugin(config: SiteConfig): Plugin {
 }
 
 /**
- * The headers nginx.conf adds to every response with a fixed value (`add_header <Name> "<value>" always;` at server
- * level): the CSP, HSTS and the other security headers. Headers with an nginx variable (Cache-Control) are left out.
- */
-export function nginxSecurityHeaders(conf: string): [name: string, value: string][] {
-  const firstLocation = conf.search(/^\s*location\b/m);
-  const server = firstLocation < 0 ? conf : conf.slice(0, firstLocation);
-  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"([^"$]*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
-}
-
-/**
  * `vite preview` serves `dist/` as the image's nginx does: with the production security headers of nginx.conf, so what
- * runs there (the website's Playwright smoke test, T20) runs under the CSP and Trusted Types the image enforces, and
+ * runs there (the website's Playwright smoke test) runs under the CSP and Trusted Types the image enforces, and
  * with the 404 page and status for unknown paths (`error_page 404`). The dev server sends no CSP: Vite's client injects
  * styles, which `style-src 'self'` refuses.
  */

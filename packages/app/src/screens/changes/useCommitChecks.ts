@@ -5,9 +5,9 @@ import { describeError } from '../../services/errors';
 import type { CommitCheckRequest, CommitChecksView } from '../../services/types';
 
 /** How long the summary waits after the last change of the files to commit before it checks them again. */
-export const COMMIT_CHECKS_DELAY_MS = 400;
+const COMMIT_CHECKS_DELAY_MS = 400;
 
-/** The summary before a commit as the form shows it (F32, D-55). */
+/** The summary before a commit as the form shows it (D-55). */
 export type CommitChecksState =
   /** Nothing to check (no page among the files to commit). */
   | { readonly status: 'idle' }
@@ -21,7 +21,7 @@ export type CommitChecksState =
  * How one check ended, for Commit: `done` with its view; `none` (nothing to check) and `failed` let the commit go on;
  * `cancelled` (the form went away, the files to commit or the repository changed) stops it.
  */
-export type CommitCheckOutcome =
+type CommitCheckOutcome =
   | { readonly kind: 'done'; readonly view: CommitChecksView }
   | { readonly kind: 'none' }
   | { readonly kind: 'failed' }
@@ -38,7 +38,7 @@ const NONE: CommitCheckOutcome = { kind: 'none' };
 const CANCELLED: CommitCheckOutcome = { kind: 'cancelled' };
 
 /**
- * Keeps the summary before a commit up to date (F32, D-55): checks the pages `request` names through
+ * Keeps the summary before a commit up to date (D-55): checks the pages `request` names through
  * `checks.checkCommit` {@link COMMIT_CHECKS_DELAY_MS} after the request or `version` (the Changes view) last changed; a
  * newer check cancels the older one, and whoever waits for the older one gets the newer one's outcome. `checkNow()`
  * is Commit's: it always checks the files as they are now (a page can change without a new Changes view, when its line

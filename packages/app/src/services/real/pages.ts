@@ -1,5 +1,5 @@
 import { basename, comparePathKey, Emitter, GitEditError, ValueStore, isGitEditError, type EventSource, type RelPath } from '@gitedit/platform';
-import { DEFAULT_ENCODING, diffToEdit, mapEncoding, type TextEdit } from '@gitedit/text';
+import { DEFAULT_ENCODING, diffToEdit, mapEncoding, type TextEdit, shortOid } from '@gitedit/text';
 import type { MermaidRenderer, MermaidRenderRequest, MermaidRenderResult } from '@gitedit/render';
 import { createMermaidHost } from '@gitedit/render/dom';
 import { nodeIdForPath, type LinkTarget } from '@gitedit/workspace';
@@ -26,10 +26,9 @@ export interface PagesModule {
   /** The HEAD commit as the git state sees it (set once the git module exists); keys the "Last change" cache. */
   setHeadSource(head: () => string | null): void;
   /**
-   * The files git reports as conflicted (unmerged paths, set once the git module exists): Read, the preview and the
-   * editor count their lone or unclosed marker lines as git's (FR-GIT-03, FR-GIT-07).
+   * git's conflicted files now (unmerged paths, set once the git module exists) and a subscription to their changes:
+   * Read, the preview and the open editors count their lone or unclosed marker lines as git's (FR-GIT-03, FR-GIT-07).
    */
-  /** git's conflicted files now, and a subscription to their changes (the open editors follow, FR-GIT-03). */
   setConflictedSource(conflicted: () => readonly RelPath[], changes: (listener: () => void) => () => void): void;
 }
 
@@ -372,7 +371,7 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         breadcrumbs: crumbsOf(tree, path),
         gitStatus: node?.status ?? null,
         lastCommit: last
-          ? { kind: 'commit', date: last.date, sha: last.sha, shortSha: last.sha.slice(0, 7), subject: last.subject, authorName: last.authorName }
+          ? { kind: 'commit', date: last.date, sha: last.sha, shortSha: shortOid(last.sha), subject: last.subject, authorName: last.authorName }
           : null,
         hasPreviousVersion: last !== null,
         fileInfo: fileInfoOf(file.encoding),
@@ -479,7 +478,7 @@ export function createPagesModule(ctx: RealContext): PagesModule {
         path,
         pathAtRevision: rev.pathAtRevision,
         sha: rev.commit.sha,
-        shortSha: rev.commit.sha.slice(0, 7),
+        shortSha: shortOid(rev.commit.sha),
         date: rev.commit.date,
         subject: rev.commit.subject,
         authorName: rev.commit.authorName,
@@ -490,12 +489,12 @@ export function createPagesModule(ctx: RealContext): PagesModule {
       };
     },
     async downloadImage() {
-      // Composed in index.ts: needs the workspace service's asset plan (F15).
-      throw new GitEditError('INTERNAL', 'downloadImage is wired by createRealServices.');
+      // Composed in index.ts: needs the workspace service's asset plan.
+      throw new GitEditError('INTERNAL', 'downloadImage is wired by composeRealServices.');
     },
     async restoreRevision() {
-      // Replaced in createRealServices: restore is a planned WorkspaceEdit (preview, undo) through the workspace service.
-      throw new GitEditError('INTERNAL', 'restoreRevision is wired by createRealServices.');
+      // Replaced in composeRealServices: restore is a planned WorkspaceEdit (preview, undo) through the workspace service.
+      throw new GitEditError('INTERNAL', 'restoreRevision is wired by composeRealServices.');
     },
     drafts: draftViews,
     async listDrafts() {

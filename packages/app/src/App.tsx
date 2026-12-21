@@ -50,8 +50,7 @@ function preloadPageScreen(): () => void {
 /**
  * The one shared app (D-04). Services are injected; the desktop shell and dev:web pass different implementations.
  * `gallery`: whether `#/gallery` (every designed state, on the mock services' sample data) opens; the web app turns it
- * off, so its public site has no page of made-up data (F58 security review, round 3 hardening). Off, the address
- * leads to the start page.
+ * off, so its public site has no page of made-up data. Off, the address leads to the start page.
  */
 export function App({ services, gallery = true }: { readonly services: AppServices; readonly gallery?: boolean }) {
   return (

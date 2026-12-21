@@ -5,7 +5,7 @@
 //   await build(viewerViteConfig({ outDir: resolve(root, 'dist/office-viewer'), appOrigins: ['app://gitedit'] }));
 //   handleRenderProtocol(ses, { ..., officeDir: join(here, '../office-viewer'), appOrigins });
 //
-// and the app creates its frames on `OFFICE_VIEWER_URL` (`gitedit-render://office/index.html`). Output: `index.html`
+// and the app creates its frames on `gitedit-render://office/index.html`. Output: `index.html`
 // (one external module script: the page's CSP is `script-src 'self'`) and `assets/*` (docx-preview, pptx-renderer
 // with JSZip and ECharts, each loaded when the first file of its kind is shown).
 import { dirname, resolve } from 'node:path';

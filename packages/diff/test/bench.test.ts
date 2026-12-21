@@ -1,5 +1,5 @@
 /**
- * NFR-04 benchmark: a single-page rendered diff in under 1 s. The engine budget (IMPLEMENTATION 3.6) is a 1,000-line
+ * NFR-04 benchmark: a single-page rendered diff in under 1 s. The engine budget is a 1,000-line
  * page with 30 modified blocks in well under 300 ms before DOM work. The page mirrors the spike generator
  * (`render/gen.mjs`): sections with headings, paragraphs with marks/links/math/code, task lists, tables, code
  * blocks, math blocks, alerts and footnotes.

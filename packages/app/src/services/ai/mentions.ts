@@ -9,7 +9,7 @@ import type { AiMention, AiMentionCandidate, RepoPath } from '../types';
  */
 
 /** A section of a page: its heading and the text up to the next heading of the same or a higher level. */
-export interface PageSection {
+interface PageSection {
   readonly heading: string;
   /** 1 to 6. */
   readonly level: number;
@@ -72,7 +72,7 @@ function textHash(text: string): string {
 }
 
 /** What a section mention keeps of the section it names, to find it again in the page as it is now. */
-export type SectionTarget = Pick<AiMention, 'line' | 'occurrence' | 'twins' | 'parents' | 'hash'> & { readonly heading: string };
+type SectionTarget = Pick<AiMention, 'line' | 'occurrence' | 'twins' | 'parents' | 'hash'> & { readonly heading: string };
 
 /**
  * The section a mention names among the headings with its text. Of two or more: the `occurrence`-th, while it is still

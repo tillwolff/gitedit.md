@@ -11,15 +11,16 @@ paste) and FR-ASSET-11 (strategy migration).**
 
 | File | What it holds |
 | --- | --- |
-| `src/config.ts` | `RepoConfig` (REQUIREMENTS section 12), `DEFAULT_REPO_CONFIG`, `REPO_CONFIG_PATH` (`.gitedit/config.yml`), `UserRepoOverrides`, `mergeWithDefaults`, `resolveConfig`, `parseRepoConfig`, `resolveConfigText`, `setSpacesInConfigText` (keeps comments). The limits of the file (below): `MAX_CONFIG_FILE_BYTES`, `MAX_CONFIG_LIST_ENTRIES`, `configFileTooLarge`, `resolveOversizedConfig`. `src/config/io.ts` reads the file (`readConfigText`, `loadResolvedConfig`), `src/config/yaml.ts` parses it as YAML in time that grows with its size, `src/config/limits.ts` holds the two numbers without any import, for the hosts |
-| `src/tree.ts` | `TreeNode` (`page`, `folderPage`, `plainFolder`, `assetFolder`, `asset`), `TreeSnapshot`, `TreePatch`, `applyTreePatch`, `labelCollator`, `parseOrderFile`, `buildTree`/`diffTrees`, `TreeRow`, `flattenTree` (rows exactly as design-specs/PageTree.md), `isShownInTree` (diagram files show while assets are hidden, FR-DIO-01) |
+| `src/config.ts` | `RepoConfig`, `DEFAULT_REPO_CONFIG`, `REPO_CONFIG_PATH` (`.gitedit/config.yml`), `UserRepoOverrides`, `mergeWithDefaults`, `resolveConfig`, `parseRepoConfig`, `resolveConfigText`, `setSpacesInConfigText` (keeps comments). The limits of the file (below): `MAX_CONFIG_FILE_BYTES`, `MAX_CONFIG_LIST_ENTRIES`, `configFileTooLarge`, `resolveOversizedConfig`. `src/config/io.ts` reads the file (`readConfigText`, `loadResolvedConfig`), `src/config/yaml.ts` parses it as YAML in time that grows with its size, `src/config/limits.ts` holds the two numbers without any import, for the hosts |
+| `src/tree.ts` | `TreeNode` (`page`, `folderPage`, `plainFolder`, `assetFolder`, `asset`), `TreeSnapshot`, `TreePatch`, `applyTreePatch`, `labelCollator`, `parseOrderFile`, `buildTree`/`diffTrees`, `TreeRow`, `flattenTree` (the rows the page tree shows), `displayPath` (a page's file or `folder/`, for tooltips and the filter), `isShownInTree` (diagram files show while assets are hidden, FR-DIO-01) |
 | `src/edits.ts` | `FileOp`, `EditCause`, `EditRequest` (create, createChild, rename, move, reorder, duplicate, delete, convert, asset insert, `createFile` for "New diagram" FR-DIO-03, `convertDiagram` for FR-DIO-06, config, restore, `textEdits` for the fixes of the checks in several files, FR-CHECK-08/09), `WorkspaceEdit` (all file ops + link rewrites as one change set), `PlannerContext`, `planEdit`/`invertEdit`, `PreflightResult`, `AppliedEdit`, `EditApplier`; `diffTextEdits` (edits between two texts, one per changed region: a Myers line diff narrowed to the characters, so text between two changes keeps its offsets; used for `write` ops' `openDocumentEdits` and by the app wherever a change is known only as texts, FR-CHECK-03) |
-| `src/links.ts` | `LinkTarget`, `Backlink`, `BrokenLink`, `resolveHref`, `LinkIndex`, `createLinkIndex`, `rewriteDestination` |
-| `src/assets.ts` | `assetFolderFor`, `assetFileName`, `planAssetPath`, `pageLocalAssets`, `pastedImageName` |
+| `src/links.ts` | `LinkTarget`, `Backlink`, `BrokenLink`, `resolveHref`, `LinkIndex`, `createLinkIndex`, `relativeLinkTo`, `brokenLinkFix` |
+| `src/assets.ts` | `assetFolderFor`, `planAssetPath`, `pageLocalAssets`, `pastedImageName` |
 | `src/watch.ts` | `WorkspaceChange`, `createEchoRegistry` (suppresses our own writes: a page write's entry lives while the write runs and 5 s after it, and an apply's or undo's entries until it ended (`hold`), however slow the disk), `createWatchPipeline`, `decideOpenFileReaction` (an open file `changed` on disk, with its blob OID, or `deleted`; the app takes the change, D-36; a file another program holds for a moment is not deleted) |
 | `src/drafts.ts` | `DraftService`, `DraftRecovery`, `createDraftService`: the drafts earlier versions kept (nothing writes drafts since D-36, and writing a page leaves them alone): 3-way `reconcile`, `discard`, `list` with each draft's base blob for the recovery review (D-28) |
 | `src/workspace.ts` | `Workspace` (the worker-side facade), `GitPort`, `WorkspacePorts`, `OpenedFile`, `SaveResult`, `FolderIndexData`, `QuickOpenItem`, `DocsRootCandidate`, `DocsRootPreview`, `openWorkspace`, `listDocsRootCandidates`, `previewDocsRoot` |
 | `src/testing.ts` | `buildTreeSnapshotFromSpec` (tests and mocks) |
+| `src/tree/public.ts` | The helpers of the workspace core the package root re-exports beyond the files above: tree navigation, listing, loading, page metadata, folder index, config file I/O, user state, `merge3`, and the path helpers `isMarkdownPath`, `isAssetPath` and `isUnder` |
 
 Invariants: every file write goes through `@gitedit/text` `encode()` (except the `write` op, which replaces a file's
 bytes exactly: FR-GIT-09 restores whose line endings, BOM or encoding differ, and binary files; a restore reads the
@@ -34,8 +35,7 @@ they go to the OS trash: smallest files first, the rest is reported in `AppliedE
 trash"); without a trash every byte is kept. Plans warn with `unreadable-pages` when pages that are not UTF-8 text
 could not be checked or rewritten.
 
-**`.gitedit/config.yml` is the repository's own text**, read without being asked, so what it can cost is bounded
-(review round 3: R3-8, and P2, P4 and P8 of the review of its fixes):
+**`.gitedit/config.yml` is the repository's own text**, read without being asked, so what it can cost is bounded:
 
 - **Size.** A file of more than a megabyte (`MAX_CONFIG_FILE_BYTES`) is not used. `loadResolvedConfig` reads it with
   `readMany` and `maxBytes` of the limit and one byte, so no host hands over more; `resolveConfigText` applies the same
@@ -62,7 +62,7 @@ could not be checked or rewritten.
   used up the stack in the library), and a key that is itself a mapping or sequence of more than 4 levels or that
   stands behind more than 100 anchors (half a megabyte of `&a [b]: 1` lines took 11 s). For the texts measured, a
   megabyte takes between 0.5 s and 11 s and up to 1.1 GB of memory (the slowest found is a key of tagged values
-  inside three more keys, which the library prints once for each of them), with mistakes or without (R3-16): the
+  inside three more keys, which the library prints once for each of them), with mistakes or without: the
   library made an error object for each mistake, 13 s and more than 2 GB for a megabyte of them, which ends a
   worker. The
   reader ends at the mistake after the hundredth, with one error that says so, and makes a hundred warnings and
@@ -77,21 +77,21 @@ could not be checked or rewritten.
   that the file names in a hundred places goes to the window a hundred times: 97 MB for a megabyte, which the
   limit of 100 aliases bounds.) And the reader ends where the `%TAG` and `%YAML` lines before the document have
   more than 1,024 characters together, or a million when counted once for the document and once for every tag in
-  it (R3-17): the prefix of a `%TAG` line became the name of every tag written with its handle, so that 64 KB with
+  it: the prefix of a `%TAG` line became the name of every tag written with its handle, so that 64 KB with
   a third of it as the prefix took one to two minutes and a megabyte with a prefix of 16,000 characters 11 s and
   more than 2 GB, and every such line was looked at for every tagged value in a key that is a list or a mapping
   (6,000 lines and as many values, 104 KB: 9 s) and its handle written out for each (behind a handle of 1,010
   characters, a megabyte of tags in one key: 7 s, 2.8 GB and a key of 508 MB for the window; 256 KB of keys of 17
   tags: one minute, a megabyte of them: 20 minutes), without a mistake in the file.
   The reader itself is `@gitedit/markdown`'s (`src/yaml.ts` there), which reads a
-  page's front matter in the same way (R3-14).
+  page's front matter in the same way.
 - **Folder pages.** The tree build looks a file's name up in the order of `pages.folderPageFiles` once per file,
   instead of trying every name on every folder; a name listed twice counts once.
 
 The diagnostics of `config.yml` (`ResolvedConfig.diagnostics`) reach the app's `WorkspaceService` config, but no
 screen shows them yet: a config that is not used, or a list that was cut, changes the page tree without a message.
 
-**The start of every page is somebody else's text too** (R3-14). The tree reads the first 64 KB of every page of a
+**The start of every page is somebody else's text too**. The tree reads the first 64 KB of every page of a
 repository when it opens (`META_HEAD_BYTES`, `extractPageMeta` in `src/tree/meta.ts`), so what one page can cost
 there is bounded:
 
@@ -136,10 +136,10 @@ there is bounded:
   one another (thousands of levels, which fit into 2 KB, used up the stack and could end the process) and a key
   that is itself a mapping or sequence of more than 4 levels (keys inside keys 300 deep, 600 characters: 2 s for
   one page). The library's own time is left: 0.5 to 11 ms per KB for the texts measured, with mistakes or without
-  (the reader ends at the hundred and first, R3-16; front matter with a mistake every two characters took 17 ms
+  (the reader ends at the hundred and first; front matter with a mistake every two characters took 17 ms
   per KB before), and without `%TAG` lines that multiply what every tag costs (the reader ends where the
   directives of one document have more than 1,024 characters, or a million when counted for every document and
-  every tag they apply to, R3-17). So the tree hands the reader at most 8 KB (`MAX_FULL_PARSED_FRONT_MATTER`;
+  every tag they apply to). So the tree hands the reader at most 8 KB (`MAX_FULL_PARSED_FRONT_MATTER`;
   about 50 ms for the worst such page found without a directive, a key of tagged values inside three more keys,
   and 0.1 s with 128 `%TAG` lines before the 975 tags they may stand before): lines of `key: value` are read by
   the tree's scanner at any length, and **longer front matter that is more than such lines gives the tree the
@@ -147,14 +147,14 @@ there is bounded:
   lines before the first other line**. A refused front matter gives the tree no values, as an invalid one always
   did, so the page is listed by its heading or file name.
 - **The link index** (`indexLinks` in `src/core/workspaceImpl.ts`) reads whole pages. A page the Markdown parser
-  throws on (it runs out of stack on thousands of nested quotes, R3-15) is in the index without links and headings,
+  throws on (it runs out of stack on thousands of nested quotes) is in the index without links and headings,
   and the pages after it are indexed all the same: one such page ended the pass before, and the app's worker waited
   30 s for the pages the pass had not reached.
 
 ## Layering
 
 Depends on `@gitedit/platform`, `@gitedit/text`, `@gitedit/markdown`, `@gitedit/git` (types and `GitPort` only),
-`ignore`, `picomatch`, `yaml`, `github-slugger`. DOM-free and Node-free: all I/O goes through `WorkspacePorts`.
+`ignore`, `picomatch`, `yaml`. DOM-free and Node-free: all I/O goes through `WorkspacePorts`.
 
 ## Requirements
 
@@ -162,8 +162,7 @@ FR-REPO-04 (recent data), FR-REPO-05, FR-REPO-06 (docs root in config + local ov
 FR-REPO-08 (gitignore, include/exclude), FR-REPO-09 (reload, open-file reactions), FR-TREE-01 to FR-TREE-15,
 FR-LINK-01 (quick-open data), FR-LINK-02 (link rewriting), FR-LINK-03 (broken links), FR-ASSET-01 to FR-ASSET-11,
 FR-GIT-09 (restore as an edit), FR-CHECK-08/09 (`textEdits`: fixes in closed pages), FR-UX-02 (templates),
-NFR-02 (5,000-page tree < 2 s), NFR-05 (drafts), NFR-13. Design: design-specs/PageTree.md, Folder.md, Setup.md,
-PageMenu.md, QuickOpen.md.
+NFR-02 (5,000-page tree < 2 s), NFR-05 (drafts), NFR-13.
 
 Spike material: `<scratchpad>/workspace/` (`links.mjs`, `fuzzy.mjs`, `gittree.mjs`, `igcheck.mjs`, corpus).
 Fixture repository: `node tools/fixture-repo/create.mjs <dest>`.

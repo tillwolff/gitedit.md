@@ -8,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { zlibSync, zipSync, type Zippable } from 'fflate';
 
 /**
- * The demo's sample repository (`/demo`, F48): `tools/fixture-repo` (acme/platform on `docs/deploy-guide` with the
+ * The demo's sample repository (`/demo`): `tools/fixture-repo` (acme/platform on `docs/deploy-guide` with the
  * Changes board's uncommitted changes, the repository every design board shows) made with git at build time and zipped
  * with its `.git`, so the browser unpacks a real repository into its storage (`src/repo/demo.ts`) and the demo runs on
  * the real services, offline, with nothing sent anywhere.
  *
- * The web build is reproducible (F58, `pnpm check:web-reproducible`, `pnpm verify:web`), so the zip's bytes depend only
+ * The web build is reproducible (`pnpm check:web-reproducible`, `pnpm verify:web`), so the zip's bytes depend only
  * on the fixture and this file: not on the machine, its time zone, its git config or its git version. git makes the
  * fixture (its object ids are fixed); this file writes the `.git` the browser gets: one pack without deltas compressed
  * with fflate, `packed-refs`, a version 2 index without file times (git and the browser compare the files' contents once),
@@ -26,10 +26,10 @@ import { zlibSync, zipSync, type Zippable } from 'fflate';
 const WEB_DIR = fileURLToPath(new URL('.', import.meta.url));
 const FIXTURE_DIR = fileURLToPath(new URL('../../tools/fixture-repo/', import.meta.url));
 const THIS_FILE = fileURLToPath(import.meta.url);
-export const DEMO_DIR = join(WEB_DIR, '.demo');
-export const DEMO_ZIP = join(DEMO_DIR, 'demo-platform.zip');
+const DEMO_DIR = join(WEB_DIR, '.demo');
+const DEMO_ZIP = join(DEMO_DIR, 'demo-platform.zip');
 /** The folder the zip holds: the repository's name. */
-export const DEMO_REPO_FOLDER = 'platform';
+const DEMO_REPO_FOLDER = 'platform';
 /** The remote the demo shows (never contacted: the demo's repo worker refuses every remote operation). */
 export const DEMO_ORIGIN_URL = 'https://github.com/acme/platform.git';
 /**

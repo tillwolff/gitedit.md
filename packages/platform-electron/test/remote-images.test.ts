@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createRemoteImageBackstop, isRemoteImageRequest, REMOTE_IMAGE_WAIT_MS, remoteImageHostKey } from '../src/main/index';
 
 /**
- * B7: the network-level backstop of "Images from other websites: Click to load" (Q-28, NFR-08). Main lets an `https:`
+ * The network-level backstop of "Images from other websites: Click to load" (Q-28, NFR-08). Main lets an `https:`
  * image of the app through only with the setting "Load", from a host the user loaded an image from, or as the
  * redirect of an allowed request; anything else waits for the app's word and is cancelled after a while.
  */
@@ -33,7 +33,7 @@ function harness() {
   return { backstop, answers, ask, elapse, timers };
 }
 
-describe('remote image backstop (B7)', () => {
+describe('remote image backstop', () => {
   it('lets every image through with "Load"', () => {
     const h = harness();
     h.backstop.setMode(1, 'load');

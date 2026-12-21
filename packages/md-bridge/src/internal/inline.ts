@@ -27,7 +27,7 @@ export interface InlineCtx {
   readonly raw: readonly RawRange[];
 }
 
-export interface InlineResult {
+interface InlineResult {
   readonly atoms: Atom[];
   /** Content region relative to `base`. */
   readonly cFrom: number;

@@ -12,7 +12,7 @@ import type { LiveProblem, ProblemStore } from './problems';
  * projection (`BRIDGE_META`: undo/redo, Source edits, fixes, reloads, corrective prints) and plugin-state resets
  * rebuild it, because `syncTransaction` replaces whole blocks and mapping would lose their decorations. Inline
  * decorations underline text, also inside code, Mermaid and math blocks, whose nested editors draw them at their spot
- * (F34, `codeProblemMarks`); node decorations mark the blocks whose node views show no text to underline (raw blocks,
+ * (`codeProblemMarks`); node decorations mark the blocks whose node views show no text to underline (raw blocks,
  * front matter, rules) and problems that cover a code block's fences. Source: a
  * CodeMirror `StateField` of mark decorations mapped through every change (Source mirrors every canonical change).
  * The active problem (card open or just revealed) gets a second, highlighted decoration.
@@ -32,7 +32,7 @@ interface ActiveSpec {
 
 // ------------------------------------------------------------------------------------------------ WYSIWYG
 
-export interface PMProblemsState {
+interface PMProblemsState {
   readonly set: DecorationSet;
   readonly active: string | null;
   readonly activeSet: DecorationSet;
@@ -40,7 +40,7 @@ export interface PMProblemsState {
   readonly version: number;
 }
 
-export type PMProblemsMeta =
+type PMProblemsMeta =
   | { readonly rebuild: true; readonly active?: string | null }
   | { readonly patch: { readonly remove: ReadonlySet<string>; readonly add: readonly LiveProblem[] } }
   | { readonly active: string | null };
@@ -50,7 +50,7 @@ export const problemsKey = new PluginKey<PMProblemsState>('gitedit-problems');
 const problemSpec = (p: LiveProblem, block: boolean): ProblemSpec => ({ problem: p.id, severity: p.severity, block });
 
 /** The decoration that shows `p` in `doc` (the projection's document, or one equal to it). */
-export function pmDecoration(doc: PMNode, projection: Projection, p: LiveProblem): Decoration | null {
+function pmDecoration(doc: PMNode, projection: Projection, p: LiveProblem): Decoration | null {
   let r: { from: number; to: number; node: boolean };
   try {
     r = offsetRangeToPm(projection, p.from, p.to);
@@ -77,7 +77,7 @@ export function pmDecoration(doc: PMNode, projection: Projection, p: LiveProblem
 
 /**
  * The text range inside code block `n` (at `pos`) that shows `p`, when `p` lies within the block's code (not on a
- * fence line): an inline decoration there reaches the block's nested editor as an inner decoration (F34).
+ * fence line): an inline decoration there reaches the block's nested editor as an inner decoration.
  */
 function codeRange(projection: Projection, pos: number, n: PMNode, p: LiveProblem): { from: number; to: number } | null {
   const start = pos + 1;
@@ -90,7 +90,7 @@ function codeRange(projection: Projection, pos: number, n: PMNode, p: LiveProble
 }
 
 /**
- * The problem marks of a code, Mermaid or math block's nested editor (F34): the inline decorations ProseMirror gives
+ * The problem marks of a code, Mermaid or math block's nested editor: the inline decorations ProseMirror gives
  * its node view (`innerDecorations`, offsets in the block's text), as CodeMirror mark decorations with the same classes
  * and `data-problem` attributes as in the text (underline, active highlight, hover card).
  */

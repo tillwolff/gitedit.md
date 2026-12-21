@@ -2,8 +2,8 @@ import { MAX_YAML_ALIASES, parseYamlDocument, yamlDocumentValue, type YamlCheckO
 import type { Document } from 'yaml';
 
 /**
- * `.gitedit/config.yml` read as YAML in time that grows with the size of the file, not with its square (P4 of the
- * review of the round 3 fixes). The file is the repository's own text and is read without being asked. Three things
+ * `.gitedit/config.yml` read as YAML in time that grows with the size of the file, not with its square. The
+ * file is the repository's own text and is read without being asked. Three things
  * took the square of what a file under the megabyte can hold:
  *
  * - The parser's check for a key written twice holds every key against all keys before it (20,000 keys: 3 s; a
@@ -15,15 +15,15 @@ import type { Document } from 'yaml';
  *   them. A document with more than {@link MAX_CONFIG_ALIASES} aliases is an error, and {@link configYamlValue}
  *   makes the values without the library's own count of aliases, which walks the document for every alias.
  *
- * The reader itself is `@gitedit/markdown`'s (`src/yaml.ts`), which a page's front matter is read with as well
- * (R3-14): one reader for every YAML text of a repository. Its other limits hold for the config too: a file with more
+ * The reader itself is `@gitedit/markdown`'s (`src/yaml.ts`), which a page's front matter is read with as well:
+ * one reader for every YAML text of a repository. Its other limits hold for the config too: a file with more
  * than 64 levels of mappings and sequences inside one another is an error and gives an empty document, and
  * {@link configYamlValue} refuses a key that is itself a mapping or sequence of more than 4 levels or that stands
  * behind more than 100 anchors (the library prints such a key for every key in it and with every anchor).
  */
 
 /** The most aliases (`*name`) a config may have. A config has no use for them; a few do no harm. */
-export const MAX_CONFIG_ALIASES = MAX_YAML_ALIASES;
+const MAX_CONFIG_ALIASES = MAX_YAML_ALIASES;
 
 export { pairWithKey } from '@gitedit/markdown';
 
@@ -43,7 +43,7 @@ const CONFIG_YAML: YamlCheckOptions = { subject: 'The file', maxAliases: MAX_CON
  * multiply, an alias inside the value it stands for, an alias without its anchor, a mapping or sequence as a key
  * with more than 4 levels or behind more than 100 anchors). Not the library's `doc.toJS()`,
  * whose guard against aliases that multiply walks the document for every alias: a megabyte with 100 aliases took
- * over a minute (review of pull request 160).
+ * over a minute.
  */
 export function configYamlValue(doc: Document.Parsed): YamlValue {
   return yamlDocumentValue(doc, { maxAliasCount: 100 }, CONFIG_YAML);

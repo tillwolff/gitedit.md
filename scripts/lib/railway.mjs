@@ -53,7 +53,7 @@ let railwayCli;
 export const railwayPath = () => (railwayCli ??= findRailway());
 // railway/iac checks the CLI version by running `process.env._`, which shells set to whatever they started last.
 export const railway = (args, opts = {}) => run(railwayPath(), args, { env: { ...process.env, _: railwayPath() }, ...opts });
-export const railwayJson = async (args) => JSON.parse((await railway(args, { capture: true })).stdout);
+const railwayJson = async (args) => JSON.parse((await railway(args, { capture: true })).stdout);
 
 /**
  * Fails unless the Railway CLI can reach the project; returns the project's status. On a maintainer's machine that is
@@ -77,7 +77,7 @@ export async function railwayProject() {
  * Creates the bucket when it is missing (not in .railway/railway.ts: the IaC engine creates buckets without deploying
  * them into the environment). `railway bucket create` picks its own name, so the new bucket is renamed.
  */
-export async function ensureBucket(dryRun) {
+async function ensureBucket(dryRun) {
   if ((await railwayJson(['bucket', 'list', '--json'])).some((entry) => entry.name === BUCKET)) return true;
   if (dryRun) {
     console.log(`[ship] would create the bucket "${BUCKET}" (${BUCKET_REGION})`);

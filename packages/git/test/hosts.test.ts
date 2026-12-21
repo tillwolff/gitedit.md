@@ -113,7 +113,7 @@ describe('token hosts (WebSignIn)', () => {
     expect(tokenHostOfUrl('https://github.com/acme/private.git', { github: 'valid.test:4443' })).toBeNull();
   });
 
-  it('gives no token to an address that two readers could take for different hosts (round 3 review, R3-7)', async () => {
+  it('gives no token to an address that two readers could take for different hosts', async () => {
     // `new URL` reads a backslash as a slash: github.com with the path /@gitlab.com/...
     const twoHosts = 'https://github.com\\@gitlab.com/somebody/repo';
     expect(new URL(twoHosts).host).toBe('github.com');
@@ -202,7 +202,7 @@ describe('a remote address for the window or page that shows it (NFR-07)', () =>
     expect(withoutUrlCredentials('git+ssh://git@host/docs.git')).toBe('git+ssh://git@host/docs.git');
   });
 
-  it('reads an address as git and a browser would, whichever finds credentials (review of the round 3 fixes)', () => {
+  it('reads an address as git and a browser would, whichever finds credentials', () => {
     // A remote helper in front, and space before the address.
     expect(withoutUrlCredentials('hg::https://maria:secret@host.example/repo')).toBe('hg::https://host.example/repo');
     expect(withoutUrlCredentials('  https://maria:secret@host.example/repo')).toBe('  https://host.example/repo');
@@ -273,7 +273,7 @@ describe('a remote address for the window or page that shows it (NFR-07)', () =>
     return found;
   }
 
-  it('takes out a user name or password with a backslash in it, wherever git finds one (P1 of the review of the follow-up commits)', () => {
+  it('takes out a user name or password with a backslash in it, wherever git finds one', () => {
     // A Windows domain account (`DOMAIN\user`, as an on-premises Azure DevOps Server takes it), or a `\` in a password:
     // git connects with these, and the helper of the first follow-up read the `\` as the end of the user info.
     const cases: [address: string, shown: string][] = [

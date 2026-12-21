@@ -6,11 +6,11 @@ import { htmlPolicy } from './policy';
 import { attachDiagramZoom, formatZoom, type DiagramZoom } from './zoom';
 
 /**
- * The Mermaid figure (Main.md §2.4 item 7, PipelineDiagram.md): bordered figure, zoom toolbar top right
+ * The Mermaid figure: bordered figure, zoom toolbar top right
  * (Zoom out, readout "100%", Zoom in, divider, Fit to width, Open full screen; hover hints "Press to ..."), the
  * diagram in a shadow root (its `<style>` cannot leak into the page) inside a pan/zoom viewport, the caption
  * "mermaid · drag to pan · Ctrl + scroll to zoom" bottom left. Errors replace the diagram with the source and
- * "Line N: message" in the error colour (FR-MD-04; error state proposed in PipelineDiagram.md §4). Full screen is
+ * "Line N: message" in the error colour (FR-MD-04). Full screen is
  * an in-app overlay with the same toolbar plus Close (Escape closes).
  */
 export interface MermaidFigure extends Disposable {

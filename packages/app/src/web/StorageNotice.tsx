@@ -5,7 +5,7 @@ import { useObservable, useServices } from '../services/context';
 import type { AppServices, WebStorageView, WebShellService } from '../services/types';
 
 /**
- * The web app's storage notices (NFR-05, F58): the browser's storage for the site is nearly full (writes fail when it
+ * The web app's storage notices (NFR-05): the browser's storage for the site is nearly full (writes fail when it
  * is full, and the browser may clear the site's data, unpushed commits with it), and Safari clears the data of a site
  * not visited for 7 days. `WebShellService.storage` says which; the demo has none.
  */
@@ -18,7 +18,7 @@ export function storageSizeLabel(bytes: number): string {
 }
 
 /** "9.1 GB of 10.0 GB used", or `null` when the browser does not say. */
-export function storageUsedLabel(view: WebStorageView): string | null {
+function storageUsedLabel(view: WebStorageView): string | null {
   return view.usage !== null && view.quota !== null ? `${storageSizeLabel(view.usage)} of ${storageSizeLabel(view.quota)} used` : null;
 }
 

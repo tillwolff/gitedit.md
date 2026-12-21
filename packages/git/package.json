@@ -2,7 +2,7 @@
   "name": "@gitedit/git",
   "version": "0.0.0",
   "private": true,
-  "description": "GitEngine / Repo interfaces, result types, CLI driver on a ProcessRunner port, GitProvider types; web engine building blocks on isomorphic-git (./web); signing in to git hosts (./hosts: GitHub's device flow, token hosts).",
+  "description": "GitEngine / Repo interfaces, result types, CLI driver on a ProcessRunner port, GitHub remote parsing; web engine building blocks on isomorphic-git (./web); signing in to git hosts (./hosts: GitHub's device flow, token hosts).",
   "type": "module",
   "sideEffects": false,
   "exports": {

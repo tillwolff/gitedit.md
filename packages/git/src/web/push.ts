@@ -1,6 +1,6 @@
 /**
- * Pushing for the web engine (D-12, D-60; IMPLEMENTATION 3.7 "Push: our own receive-pack request containing only the
- * new objects"): isomorphic-git's `push` walks whole trees to find what to send and fails on a sparse partial clone,
+ * Pushing for the web engine (D-12, D-60): our own receive-pack request with only
+ * the new objects. isomorphic-git's `push` walks whole trees to find what to send and fails on a sparse partial clone,
  * whose blobs outside the checkout were never downloaded. Here the pack holds only the commits the remote lacks and,
  * per commit, the trees and files that differ from its parents, which this repository always has: it made them.
  *
@@ -17,10 +17,9 @@
 import * as iso from 'isomorphic-git';
 import { GitEditError } from '@gitedit/platform';
 import { commitsBetween, DIR, GITDIR, hasObject, isAncestor, newObjectsOfTree, readCommit, ZERO_OID, type ObjectStore } from './objects';
-import { cappedAnswer, FLUSH, httpFailure, pkt, readPkts, type RemoteOptions } from './remote';
+import { AGENT, cappedAnswer, FLUSH, httpFailure, pkt, readPkts, type RemoteOptions } from './remote';
 
 const dec = new TextDecoder();
-const AGENT = 'git/gitedit.md';
 
 /** What the remote has: its refs and what its `git-receive-pack` can do. */
 export interface ReceivePackAdvertisement {

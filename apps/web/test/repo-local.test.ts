@@ -1,5 +1,5 @@
 /**
- * The local folder mode in the repo worker (the web plan's "Local folder mode", experimental, Chromium only; F59,
+ * The local folder mode in the repo worker (experimental, Chromium only;
  * D-61): a folder of the computer that desktop git made, opened as `/local/<id>`, edited and committed in place. The
  * folder is a git repository made with real git on disk and copied into the in-memory stand-in of a
  * `FileSystemDirectoryHandle`; what the browser wrote is copied back to disk and checked with real git.
@@ -208,7 +208,7 @@ describe('opening a folder of the computer', GIT_CLI, () => {
     expect(readFileSync(join(dir, 'docs', 'page-0.md'), 'utf8')).toContain('\r\n');
     const { remote } = await tab({ [ID]: await handleOf(dir) });
     const { repoId } = await remote.openRepository(ROOT);
-    // Two statuses at once: both wait for the look at the line endings (review of PR 123).
+    // Two statuses at once: both wait for the look at the line endings (#123).
     expect(await Promise.all([remote.gitStatus(repoId), remote.gitStatus(repoId, { pathspec: [rel('docs')] })])).toEqual([[], []]);
     expect(await remote.gitStatus(repoId)).toEqual([]);
     // A real edit still shows.
@@ -218,7 +218,7 @@ describe('opening a folder of the computer', GIT_CLI, () => {
     expect((await again.remote.gitStatus(reopened.repoId)).map((e) => e.path)).toEqual(['docs/page-2.md']);
   });
 
-  it('keeps a token in the remote address of the folder away from the page (round 3 review, R3-6)', async () => {
+  it('keeps a token in the remote address of the folder away from the page', async () => {
     // Regression: `https://user:token@host/…` in the folder's git settings (a common way to give desktop git a token)
     // reached the page whole, through the folder's inspection and the list of remotes. Tokens stay in the repo worker.
     const secret = 'glpat-NOT-FOR-THE-PAGE';
@@ -237,7 +237,7 @@ describe('opening a folder of the computer', GIT_CLI, () => {
     expect(JSON.stringify([inspection, await remote.gitSnapshot(repoId)])).not.toContain(secret);
   });
 
-  it('a branch pushed to an address with a token has no upstream, and nothing the page reads holds the token (review of the round 3 fixes)', async () => {
+  it('a branch pushed to an address with a token has no upstream, and nothing the page reads holds the token', async () => {
     // Regression: `git push -u https://user:token@host/… main` writes the address itself as the branch's remote, and
     // the branch's upstream carried it to the page. git names no upstream for such a branch either.
     const secret = 'glpat-NOT-FOR-THE-PAGE';
@@ -278,7 +278,7 @@ describe('opening a folder of the computer', GIT_CLI, () => {
     expect(JSON.stringify(read)).toContain('https://gitlab.com/acme/handbook.git');
   });
 
-  it('lists the branches of a folder with remote.pushDefault set (P7 of the review of the follow-up commits)', async () => {
+  it('lists the branches of a folder with remote.pushDefault set', async () => {
     // Regression: git keeps `remote.pushDefault` (the setting for working with a fork) in a `[remote]` section without
     // a name. It was listed as a remote without a name, the branch list asked for `refs/remotes/undefined/main` and
     // failed as a whole, and the list of remotes had an empty entry.
@@ -358,7 +358,7 @@ describe('opening a folder of the computer', GIT_CLI, () => {
     emit([{ type: 'update', path: rel('.git/HEAD') }]);
     await new Promise((r) => setTimeout(r, 300));
     expect(t.repoChanges).toHaveLength(1);
-    // A snapshot the app reads between the change and the event does not swallow it (review of PR 123).
+    // A snapshot the app reads between the change and the event does not swallow it (#123).
     await fs.writeFile(rel('.git/HEAD'), enc('ref: refs/heads/main\n'));
     emit([{ type: 'update', path: rel('.git/HEAD') }]);
     expect((await t.remote.gitSnapshot(repoId)).head.branch).toBe('main');
@@ -478,7 +478,7 @@ describe('editing and committing in a folder of the computer (D-61)', GIT_CLI, (
     });
   });
 
-  it('a file marked skip-worktree keeps git read-only: a switch does not replace its changes (review of the round 3 fixes)', async () => {
+  it('a file marked skip-worktree keeps git read-only: a switch does not replace its changes', async () => {
     // Regression: `git update-index --skip-worktree` (a settings file changed on this computer only) hides the file's
     // changes from status, and git refuses a switch that would overwrite them. Here the switch went through and the
     // file held the other branch's text.
@@ -506,7 +506,7 @@ describe('editing and committing in a folder of the computer (D-61)', GIT_CLI, (
     await remote.fsWriteFile(repoId, rel('docs/a.md'), enc('# A, edited\n'));
   });
 
-  it('a file marked assume-unchanged keeps git read-only, and the mark stays (P4 of the review of the follow-up commits)', async () => {
+  it('a file marked assume-unchanged keeps git read-only, and the mark stays', async () => {
     // Regression: `git update-index --assume-unchanged` (the other mark for a file changed on this computer only) tells
     // git not to look at the file. The browser staged and committed its changes with the others, and its next write of
     // the index (an unstage, a switch) took the mark off every file, so that desktop git showed and committed them too.

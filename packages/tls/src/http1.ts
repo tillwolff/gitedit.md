@@ -2,10 +2,9 @@ import { GitEditError } from '@gitedit/platform';
 
 /**
  * A small HTTP/1.1 client over one {@link ByteStream} (a TLS connection through the relay, D-60). One request per
- * connection (`Connection: close`): git's smart HTTP makes two requests per fetch or push, so keeping connections
- * alive would save one TLS handshake each and is left for later. The response parser is incremental and strict
- * (header size and chunk-size limits, no obsolete line folding); `test/http1.test.ts` checks it against arbitrary splits
- * of its input with fast-check.
+ * connection (`Connection: close`; git's smart HTTP makes two requests per fetch or push, so this costs one extra TLS
+ * handshake each). The response parser is incremental and strict (header size and chunk-size limits, no obsolete line
+ * folding); `test/http1.test.ts` checks it against arbitrary splits of its input with fast-check.
  */
 
 /** A bidirectional byte stream: what {@link connectTls} returns. */
@@ -212,7 +211,7 @@ export async function sendRequest(stream: ByteStream, request: HttpRequest): Pro
 
 /**
  * A body that closes its connection when it is given up (`return()`), even before it was read: a caller that throws on
- * an error status without reading the body must not leave the connection (and a relay slot) open (F58 review).
+ * an error status without reading the body must not leave the connection (and a relay slot) open.
  */
 function closingBody(stream: ByteStream, body: AsyncIterableIterator<Uint8Array>): AsyncIterableIterator<Uint8Array> {
   return {

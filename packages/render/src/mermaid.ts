@@ -1,7 +1,7 @@
 import type { Theme } from './types';
 
 /**
- * Mermaid policy (FR-MD-04, IMPLEMENTATION 3.5, Q-30): pinned to **GitHub's version** (11.17.2 on 2026-09-29, read
+ * Mermaid policy (FR-MD-04, Q-30): pinned to **GitHub's version** (11.17.2 on 2026-09-29, read
  * from GitHub's `mermaidMarkdown` bundle; 12.0 changes default layout and look). A test asserts that the installed
  * package matches {@link MERMAID_VERSION}. Rendering happens in the sandbox iframe (`gitedit-render://`), the SVG
  * returns over a MessageChannel, goes through DOMPurify and into a shadow root, cached by hash of code + theme +
@@ -9,10 +9,10 @@ import type { Theme } from './types';
  *
  * Config: GitHub's layout settings (`flowchart.diagramPadding`, `gantt/pie.useWidth`, `sequence.diagramMarginY`;
  * GitHub runs `securityLevel: 'antiscript'`, we run the stricter `'strict'`) combined with the board's monochrome
- * theme (PipelineDiagram.md §2.3): 1.5 px ink strokes, Geist labels 12.5/500, edge labels 10.5 `#595959` without label
- * boxes, node radius 8, dashed `-.->` (`3 3`). The theme follows light/dark; dark inverts (proposed in the spec).
+ * theme: 1.5 px ink strokes, Geist labels 12.5/500, edge labels 10.5 `#595959` without label
+ * boxes, node radius 8, dashed `-.->` (`3 3`). The theme follows light/dark; dark inverts.
  *
- * Open design question (flagged in the spec): the board shows a filled "Production" node without a `style` line in
+ * Open design question: the board shows a filled "Production" node without a `style` line in
  * the source. We do NOT auto-emphasize sink nodes; authors can add `style prod fill:#0A0A0A,color:#fff`.
  */
 export const MERMAID_MAJOR = 11;
@@ -90,7 +90,7 @@ export function mermaidConfig(theme: Theme): Record<string, unknown> {
 }
 
 /** Extra CSS inside the SVG: edge label boxes off, 1.5 px strokes, dashed dotted links, rounded nodes (board). */
-export function mermaidThemeCss(theme: Theme): string {
+function mermaidThemeCss(theme: Theme): string {
   const ink = theme === 'light' ? '#0A0A0A' : '#FAFAFA';
   const paper = theme === 'light' ? '#FFFFFF' : '#0A0A0A';
   const muted = theme === 'light' ? '#595959' : '#A3A3A3';

@@ -7,7 +7,7 @@ import { FRONT_MATTER_YAML, firstYamlError, parseYamlDocuments, yamlDocumentValu
 
 /**
  * Front matter with source positions and byte-exact edits (FR-EDIT-13 properties panel, FR-TREE-03 title
- * renames; IMPLEMENTATION 3.4 "Front matter: yaml 2.9 CST API. Edits change only the affected lines").
+ * renames) on the yaml CST API: edits change only the affected lines.
  *
  * The yaml CST (parsed with `keepSourceTokens`) gives every key and value node's exact source range. An edit
  * splices only the value's characters (keeping the key, the spacing, the trailing comment and the quoting style
@@ -58,9 +58,9 @@ export interface FrontMatterDocument {
 
 /**
  * The first YAML document of `raw` with its source tokens, or `undefined` for a text without one. Read like every
- * YAML text of a repository (`./yaml`, R3-14): as plain YAML 1.2, not deeper than a text may be nested, and with the
+ * YAML text of a repository (`./yaml`): as plain YAML 1.2, not deeper than a text may be nested, and with the
  * checks for a key written twice and for too many aliases made in one walk. A text that is nested too deep, or that
- * has more than a hundred errors in all its documents (R3-16), is one empty document with its errors.
+ * has more than a hundred errors in all its documents, is one empty document with its errors.
  */
 function composeDocument(raw: string): Document.Parsed | undefined {
   return parseYamlDocuments(raw, { keepSourceTokens: true }, FRONT_MATTER_YAML)[0];
@@ -111,7 +111,7 @@ export function parseFrontMatter(text: string): FrontMatterDocument | null {
     if (first) {
       error = { message: first.message, line: lineOf(raw, first.pos[0]) };
     } else {
-      // Not `doc.toJS()`: its guard against aliases that multiply walks the document for every alias (R3-14).
+      // Not `doc.toJS()`: its guard against aliases that multiply walks the document for every alias.
       const made = yamlDocumentValue(doc, {}, FRONT_MATTER_YAML);
       if (!made.ok) error = { message: made.problem.message, line: made.problem.pos ? lineOf(raw, made.problem.pos[0]) : 1 };
       else if (made.value !== null && typeof made.value === 'object' && !Array.isArray(made.value)) data = made.value as Record<string, unknown>;

@@ -2,7 +2,7 @@ import type { RepoId } from '@gitedit/platform';
 import type { FullTextDocument, FullTextHeading } from '@gitedit/search';
 
 /**
- * The full-text index kept between sessions (F36, FR-SRCH-01, D-32): every indexed page as the index got it, with the
+ * The full-text index kept between sessions (FR-SRCH-01, D-32): every indexed page as the index got it, with the
  * blob oid its text came from, in app data (`repo/<RepoId>/search-index`, never the repository, FR-GIT-11). On open
  * the workspace worker loads it before the first search, then reads again only the pages whose oid changed or that
  * had none (changed in the working tree), so the first search after a start answers at once.

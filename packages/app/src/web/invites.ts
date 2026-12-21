@@ -12,7 +12,7 @@ export const DESKTOP_DOWNLOAD_URL = 'https://gitedit.md/#download';
 /** What AI does in the desktop app (the website's AI page). */
 export const AI_PAGE_URL = 'https://gitedit.md/ai';
 
-export interface DesktopInviteCopy {
+interface DesktopInviteCopy {
   readonly title: string;
   readonly body: string;
   readonly more: string;

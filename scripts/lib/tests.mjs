@@ -237,7 +237,7 @@ function startStep(args, { env, prefix, log, running }) {
   });
 }
 
-export const LOG_DIR = join(root, 'node_modules/.cache/gitedit/test-all');
+const LOG_DIR = join(root, 'node_modules/.cache/gitedit/test-all');
 
 /**
  * Runs the suites (all, or the names in `only`) and returns the names of those that failed; with `bail` it stops at the

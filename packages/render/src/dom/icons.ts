@@ -1,5 +1,5 @@
 /**
- * Toolbar icons from the Main board (design-specs/Main.md §7): 24 × 24 view box, stroke `currentColor`, drawn at
+ * Toolbar icons from the Main board: 24 × 24 view box, stroke `currentColor`, drawn at
  * 15 px. Built with `createElementNS` (no HTML parsing, no Trusted Types sink).
  */
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -53,7 +53,7 @@ export const ICONS = {
     ],
   },
   check: { stroke: '2.2', join: true, shapes: [['path', { d: 'M20 6 9 17l-5-5' }]] },
-  /** The editor's "image" glyph (Edit.md §7), on the placeholder of an image from another website. */
+  /** The editor's "image" glyph, on the placeholder of an image from another website. */
   image: {
     stroke: '2',
     join: true,

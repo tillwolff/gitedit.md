@@ -20,7 +20,7 @@ import { Schema, type AttributeSpec, type DOMOutputSpec, type MarkSpec, type Nod
  *   as one atom (a code span). Inline math, footnote references, images and raw inline spans are inline atoms.
  * - Edits without a Markdown encoding are normalized by the printer, not rejected: leading/trailing whitespace in
  *   paragraphs and table cells, empty paragraphs (printed as nothing), whitespace at emphasis edges (moved
- *   outside the delimiters). About 0.5% of random edits hit such a case (IMPLEMENTATION 3.4).
+ *   outside the delimiters). About 0.5% of random edits hit such a case.
  */
 export const NODE = {
   doc: 'doc',
@@ -86,9 +86,6 @@ export const MARK = {
   /** attrs `{ href, title, kind, ref }`; `kind`: `inline`, `full`, `collapsed`, `shortcut`, `autolink`, `literal`, `null` (new). */
   link: 'link',
 } as const;
-
-export type NodeName = (typeof NODE)[keyof typeof NODE];
-export type MarkName = (typeof MARK)[keyof typeof MARK];
 
 /** Attribute every block node has. */
 export const BLOCK_ID_ATTR = 'blockId';

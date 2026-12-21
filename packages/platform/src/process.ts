@@ -48,6 +48,6 @@ export interface ProcessRunner {
   run(command: string, args: readonly string[], options: SpawnOptions): Promise<ProcessResult>;
   /** Starts a streaming child. The caller must `kill()` or `endInput()` it. */
   spawn(command: string, args: readonly string[], options: Omit<SpawnOptions, 'stdin' | 'maxBuffer'>): ProcessHandle;
-  /** Resolves an executable on PATH (login-shell PATH on macOS/Linux, see IMPLEMENTATION 3.7). `null` if missing. */
+  /** Resolves an executable on PATH (login-shell PATH on macOS/Linux). `null` if missing. */
   which(command: string): Promise<string | null>;
 }

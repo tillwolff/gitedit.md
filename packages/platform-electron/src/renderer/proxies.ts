@@ -16,8 +16,8 @@ import type { BlameRange, CommitInfo, GitCapabilities, LogOptions, Oid, Repo, Re
 import type { HostApi, HostEvents } from '../host-api';
 
 /**
- * PAL proxies over {@link HostApi} (IMPLEMENTATION 2.3: "the workspace worker gets a MessagePort that connects it
- * directly to the host"). They work in any realm that has a host connection: the renderer main thread, the
+ * PAL proxies over {@link HostApi} (the workspace worker gets a MessagePort that connects it directly to the host).
+ * They work in any realm that has a host connection: the renderer main thread, the
  * workspace worker and the markdown worker. Nothing here touches the DOM or Electron.
  *
  * - {@link createHostFileSystem}: the repository-scoped `FileSystem` (paths are RelPaths of that repository).
@@ -29,7 +29,7 @@ import type { HostApi, HostEvents } from '../host-api';
 
 /**
  * Any RPC client whose remote is the HostApi (renderer `HostClient`, a worker's host connection). `onReconnect`: the
- * connection reached a restarted host (B3, `@gitedit/rpc`'s `SwitchableRpc`), which has none of the old one's watches.
+ * connection reached a restarted host (`@gitedit/rpc`'s `SwitchableRpc`), which has none of the old one's watches.
  */
 export type HostConnection = Pick<Rpc<HostApi, HostEvents>, 'remote' | 'on'> & { onReconnect?(listener: () => void): () => void };
 
@@ -114,7 +114,7 @@ export function createHostFileSystem(host: HostConnection, repoId: RepoId, caps:
 
 /**
  * PAL `Watcher` for one repository over `watchStart`/`watchStop`; batches arrive through `fs-events`. After the
- * connection reached a restarted host (B3) it watches again and reports an `overflow`, so the workspace rescans what
+ * connection reached a restarted host it watches again and reports an `overflow`, so the workspace rescans what
  * changed while nothing watched.
  */
 export function createHostWatcher(host: HostConnection, repoId: RepoId): Watcher {

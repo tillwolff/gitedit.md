@@ -39,7 +39,7 @@ beforeEach(() => {
 });
 afterEach(() => cleanup());
 
-describe('Branch menu (Branch.md)', () => {
+describe('Branch menu', () => {
   it('lists the board items with their shortcut and meta', () => {
     const menu = renderMenu(createMockServices({ startWithRepository: true }));
     expect(items(menu)).toEqual([
@@ -148,7 +148,7 @@ const git = (extra: Partial<GitStateView> = {}): GitStateView => ({
   ...extra,
 });
 
-describe('menuModel (inferred states, Branch.md §4)', () => {
+describe('menuModel (inferred states)', () => {
   const pick = (m: ReturnType<typeof menuModel>, id: string) => m.find((i) => i.id === id)!;
 
   it('pluralises push and shows the pull count', () => {

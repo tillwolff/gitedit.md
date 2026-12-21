@@ -14,7 +14,7 @@ import type { MockFileVersions } from './data/files';
  * viewer frame at `viewerUrl`, dev:web serves it at `/__office/`; their simple views without one). Files the mock knows
  * only by name and size (the boards' images) preview as their placeholder picture.
  */
-export interface MockFiles {
+interface MockFiles {
   has(path: string): boolean;
   /** The bytes of `path` at `rev` (`null` = working tree; `HEAD`, `:` and commits = the last commit; `MERGE_HEAD` = main). */
   bytesAt(path: string, rev: string | null): Uint8Array | null;

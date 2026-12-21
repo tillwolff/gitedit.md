@@ -3,7 +3,7 @@ import { GitEditError } from '@gitedit/platform';
 import { createMockServices, type MockAppServices } from '../services/mock';
 import { buildContextBundle, bundleScope, formatContextBundle } from './contextBundle';
 
-/** "Copy pages as Markdown" (FR-AI-04, F14): the context bundle of a page or folder for AI tools outside the app. */
+/** "Copy pages as Markdown" (FR-AI-04): the context bundle of a page or folder for AI tools outside the app. */
 let services: MockAppServices | null = null;
 afterEach(() => {
   services?.dispose();

@@ -4,7 +4,7 @@
  * conservative (escaping too much only costs a backslash in the inserted text, never in kept bytes).
  */
 
-export interface EscapeCtx {
+interface EscapeCtx {
   /** Character before the text in the output (`''` at the start of the content). */
   readonly prev: string;
   /** Character after the text in the output (`''` at the end of the content). */

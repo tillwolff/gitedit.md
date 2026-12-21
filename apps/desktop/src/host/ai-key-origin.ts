@@ -20,9 +20,9 @@ import { tokenId } from './github-handed';
 export const AI_KEY_ORIGINS_KEY = 'ai-key-origins';
 
 /** The providers whose key goes to a server the user names (Anthropic's goes only to Anthropic's own API). */
-export type BoundKeyProvider = 'openai';
+type BoundKeyProvider = 'openai';
 
-export interface KeyOrigin {
+interface KeyOrigin {
   /** SHA-256 (hex) of the key. */
   readonly id: string;
   /** `scheme://host[:port]` of the endpoint the key is for. */
@@ -41,7 +41,7 @@ export function readBindings(value: unknown): Bindings {
   return { openai: { id, origin: origin as string } };
 }
 
-export interface KeyOrigins {
+interface KeyOrigins {
   /** Reads the stored bindings (host start); calls before it resolve once it did. */
   load(): Promise<void>;
   /** The user saved `key` for the endpoint at `origin` (`null`: no usable endpoint yet, bound on first use). */

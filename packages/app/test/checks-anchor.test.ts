@@ -3,7 +3,7 @@ import { quoteAt, type Problem } from '@gitedit/checks';
 import { applyEdits, type TextEdit } from '@gitedit/text';
 import { moveKeptFixes, type KeptFix } from '../src/services/checksAnchor';
 
-/** Fixed problems kept for an undo of their fix (B8, FR-CHECK-03): `moveKeptFixes` of `services/checksAnchor.ts`. */
+/** Fixed problems kept for an undo of their fix (FR-CHECK-03): `moveKeptFixes` of `services/checksAnchor.ts`. */
 
 function problem(text: string, from: number, to: number, id = 'p1'): Problem {
   return {
@@ -23,7 +23,7 @@ function problem(text: string, from: number, to: number, id = 'p1'): Problem {
   } as Problem;
 }
 
-describe('moveKeptFixes (B8)', () => {
+describe('moveKeptFixes', () => {
   /** Applies `edit` to `text` and moves `kept` through it; returns the new text and what came back. */
   const step = (kept: KeptFix<Problem>[], text: string, edit: TextEdit) => {
     const next = applyEdits(text, [edit]);
@@ -43,7 +43,7 @@ describe('moveKeptFixes (B8)', () => {
     expect(kept).toEqual([]);
   });
 
-  it('the same word next to it is not the fixed problem (review finding)', () => {
+  it('the same word next to it is not the fixed problem', () => {
     const text = 'I recieve and recieve it.';
     const kept: KeptFix<Problem>[] = [{ cur: problem(text, 2, 9), lost: false }];
     const fixed = step(kept, text, { from: 2, to: 9, insert: 'receive' });

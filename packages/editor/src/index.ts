@@ -9,4 +9,4 @@ export * from './editor';
 export * from './paste';
 export * from './host';
 export { mdastToSlice } from './internal/mdast-pm';
-export { EDITOR_CSS, ensureStyles } from './internal/styles';
+export { ensureStyles } from './internal/styles';

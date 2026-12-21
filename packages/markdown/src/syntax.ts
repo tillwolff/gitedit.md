@@ -4,7 +4,7 @@ import type { Token } from 'micromark-util-types';
 
 /**
  * Exact syntax sub-ranges of links, images, reference links and definitions, recorded from the micromark tokens
- * while the tree is built (IMPLEMENTATION 3.8 "Source map": mdast has no destination sub-ranges). Stored in
+ * while the tree is built (mdast has no destination sub-ranges). Stored in
  * `node.data.syntax` with offsets **relative to `node.position.start.offset`**, so the data is position
  * independent (shifting a block does not change it) and survives structured cloning to workers.
  *

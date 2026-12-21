@@ -1,10 +1,9 @@
 import { Emitter, formatShortcut, type Disposable, type EventSource, type OsId } from '@gitedit/platform';
 
 /**
- * The command registry (IMPLEMENTATION 3.3 "One command registry drives the palette, native menus and keybindings";
- * FR-UX-01 later, FR-EDIT-18 keyboard operation). Framework-free: React code registers through `useCommand`
- * (`CommandLayer.tsx`), the desktop shell can run commands from native menus with {@link CommandRegistry.execute},
- * and a command palette can list them with {@link CommandRegistry.list}.
+ * The command registry (FR-UX-01, FR-EDIT-18 keyboard operation). Framework-free: React code registers through
+ * `useCommand` (`CommandLayer.tsx`); the registry dispatches the shortcuts, runs a command by id
+ * ({@link CommandRegistry.execute}) and lists them ({@link CommandRegistry.list}).
  *
  * Key chords are written like `Mod+S`, `Mod+Shift+P`, `Mod+/`, `Escape`, `F2`. `Mod` is Ctrl on Windows and Linux and
  * Cmd on macOS. Dispatch rules (one window `keydown` listener, see {@link installKeyboardShortcuts}):
@@ -18,7 +17,7 @@ import { Emitter, formatShortcut, type Disposable, type EventSource, type OsId }
  */
 
 /** A chord such as `Mod+S`, `Mod+Shift+P`, `Mod+/`, `Escape`. */
-export type KeyChord = string;
+type KeyChord = string;
 
 export interface CommandSpec {
   /** Stable id, namespaced: `app.quickOpen`, `page.write`, `page.toggleSource`. */

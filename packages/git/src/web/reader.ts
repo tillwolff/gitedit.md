@@ -1,21 +1,22 @@
 /**
- * The web engine's reads (D-12; the web plan's phase 2, "read-only web app"): what the shared app asks the host for while
- * it shows a repository (snapshot, status, index, revisions, blobs, history, tree diffs, branches, tags, remotes,
- * config), on isomorphic-git over the repository's {@link IsoGitFs}, in the shapes the CLI engine returns them, so the
- * app cannot tell the engines apart. The parity tests compare both on the same repositories (`test/web-reader.test.ts`).
+ * The web engine's reads (D-12, D-60): what the shared app asks the host for while it shows a repository (snapshot,
+ * status, index, revisions, blobs, history, tree diffs, branches, tags, remotes, config), on isomorphic-git over the
+ * repository's {@link IsoGitFs}, in the shapes the CLI engine returns them, so the app cannot tell the engines apart.
+ * The parity tests compare both on the same repositories (`test/web-reader.test.ts`).
  *
  * The repository is usually a sparse partial clone ({@link sparseClone}): blobs that were not downloaded (older
  * versions, files outside the checkout) are fetched on first read through `fetchMissing` when the shell gives one
  * (online); offline such a read fails with `NOT_FOUND` (`details.reason: 'not-downloaded'`).
  *
  * Operations in progress, conflicts and stashes are read from git's own files (`operation.ts`, `stash.ts`); `mergeTree`
- * previews a merge without writing anything, and `diffTrees({ numstat })` adds line counts (F57).
+ * previews a merge without writing anything, and `diffTrees({ numstat })` adds line counts.
  *
- * Not covered yet (the web plan's later phases): blame. History follows renames of one path (`follow`) as
+ * No blame (`GitCapabilities.blame` is `'provider'` on the web). History follows renames of one path (`follow`) as
  * `git log --follow` does.
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, type RelPath } from '@gitedit/platform';
+import { looksBinary } from '@gitedit/text';
 import type { LogOptions } from '../repo';
 import {
   INDEX_REV,
@@ -40,8 +41,8 @@ import {
 import type { IsoGitFs } from './fs';
 import { readIndexEntries, type IndexEntry } from './index-file';
 import { isoDate } from './dates';
-import { looksBinary, mergeTreesFull } from './merge';
-import { checkedTreeEntries, listRemotes } from './objects';
+import { mergeTreesFull } from './merge';
+import { checkedTreeEntries, DIR, GITDIR, isNotFound, listRemotes } from './objects';
 import { conflictsOf, operationFingerprint, readOperation } from './operation';
 import { readStashes } from './stash';
 import { lineStat } from './linestat';
@@ -93,9 +94,6 @@ export interface WebRepoReader {
   identity(): Promise<GitIdentity>;
 }
 
-const DIR = '/';
-const GITDIR = '/.git';
-
 interface TreeEntry {
   readonly oid: string;
   readonly mode: string;
@@ -115,8 +113,6 @@ function splitMessage(message: string): { subject: string; body: string } {
   const rest = blank < 0 ? '' : text.slice(blank).replace(/^\s*\n/, '');
   return { subject: first.trim().replace(/\s*\n\s*/g, ' '), body: rest.replace(/\n+$/, rest === '' ? '' : '\n') };
 }
-
-const isNotFound = (e: unknown) => e instanceof iso.Errors.NotFoundError || (e as { code?: unknown } | null)?.code === 'NotFoundError';
 
 function underPathspec(path: string, pathspec: readonly string[] | undefined): boolean {
   if (!pathspec || pathspec.length === 0) return true;
@@ -598,7 +594,7 @@ export function createWebRepoReader(o: WebRepoReaderOptions): WebRepoReader {
     if (!remote || !merge || remote === '.') return null;
     // An address in place of a remote's name (`git push -u https://user:token@host/… main` writes it there): no
     // remote-tracking branch belongs to it, and git names no upstream for such a branch either. The address would
-    // reach the page with whatever user name and password it holds (review of the round 3 fixes).
+    // reach the page with whatever user name and password it holds.
     if (!(await listRemotes(fs)).some((r) => r.remote === remote)) return null;
     const short = merge.replace(/^refs\/heads\//, '');
     const name = `${remote}/${short}`;

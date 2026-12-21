@@ -5,17 +5,17 @@ import type { TreeNodeId, TreeSnapshot } from '../tree';
 import { migrateCollapsed } from '../tree/nav';
 
 /**
- * Per-user state in app data (IMPLEMENTATION 3.8 "Drafts and user state"; never in the repo, FR-GIT-11):
+ * Per-user state in app data (never in the repo, FR-GIT-11):
  * - `repo/<RepoId>/tree-state`: collapsed flags, "Show assets", label override (FR-TREE-03/11/13),
- * - `repo/<RepoId>/overrides`: docs root ("Only for me"), active space, tree labels (FR-REPO-06/07, §12),
+ * - `repo/<RepoId>/overrides`: docs root ("Only for me"), active space, tree labels (FR-REPO-06/07),
  * - `recent-repositories`: Welcome's list (FR-REPO-04).
  */
 
-export function treeStateKey(repoId: RepoId): string {
+function treeStateKey(repoId: RepoId): string {
   return `repo/${repoId}/tree-state`;
 }
 
-export function overridesKey(repoId: RepoId): string {
+function overridesKey(repoId: RepoId): string {
   return `repo/${repoId}/overrides`;
 }
 
@@ -171,7 +171,7 @@ export async function saveUserOverrides(
   return cur as UserRepoOverrides;
 }
 
-// --- recent repositories (FR-REPO-04; design-specs/Welcome.md) -----------------------------------------------
+// --- recent repositories (FR-REPO-04) ------------------------------------------------------------------------
 
 export interface RecentRepositoryRecord {
   /** Stable key (RepoId: absolute path hash on desktop). */
@@ -280,13 +280,6 @@ function isRecord(v: unknown): v is RecentRepositoryRecord {
   return typeof r === 'object' && r !== null && typeof r.id === 'string' && typeof r.absPath === 'string' && typeof r.lastOpenedAt === 'string';
 }
 
-/** Welcome's filter: name and path, case-insensitive substring (design-specs/Welcome.md §4). */
-export function filterRecentRepositories<T extends { displayName: string; absPath: string; displayPath?: string }>(list: readonly T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [...list];
-  return list.filter((r) => r.displayName.toLowerCase().includes(q) || r.absPath.toLowerCase().includes(q) || (r.displayPath ?? '').toLowerCase().includes(q));
-}
-
 /** Chip label of a recent repository's docs root: `docs/`, `docs/adr/`, `repo root`. */
 export function recentDocsRootLabel(docsRoot: string | null): string {
   return docsRootLabel(docsRoot ?? '');
@@ -294,7 +287,7 @@ export function recentDocsRootLabel(docsRoot: string | null): string {
 
 /**
  * Display name of a repository: `owner/name` from the origin remote URL (HTTPS, SSH or scp-like), else the folder
- * name (design-specs/Welcome.md §5).
+ * name.
  */
 export function repositoryDisplayName(originUrl: string | null | undefined, absPath: string): string {
   if (originUrl) {
@@ -304,15 +297,4 @@ export function repositoryDisplayName(originUrl: string | null | undefined, absP
   }
   const segs = absPath.replace(/[\\/]+$/, '').split(/[\\/]/);
   return segs[segs.length - 1] || absPath;
-}
-
-/** Home-abbreviated display path: `/Users/maria/src/platform` → `~/src/platform`. */
-export function abbreviateHome(absPath: string, home: string | null | undefined): string {
-  if (!home) return absPath;
-  const norm = (s: string) => s.replace(/\\/g, '/').replace(/\/+$/, '');
-  const p = norm(absPath);
-  const h = norm(home);
-  const ci = /^[a-z]:\//i.test(h); // Windows paths compare case-insensitively
-  const starts = ci ? p.toLowerCase().startsWith(`${h.toLowerCase()}/`) || p.toLowerCase() === h.toLowerCase() : p.startsWith(`${h}/`) || p === h;
-  return starts ? `~${p.slice(h.length)}` : absPath;
 }

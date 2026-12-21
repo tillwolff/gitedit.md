@@ -13,7 +13,7 @@ import './welcome.css';
 type WelcomeDialog = 'clone' | 'sign-in' | 'about';
 
 /**
- * Welcome · recent repositories (design-specs/Welcome.md). The start screen while no repository is open.
+ * Welcome · recent repositories. The start screen while no repository is open.
  * - Open folder… (Ctrl/⌘ O): native dialog → open; not a repository → git init prompt (FR-REPO-01); no docs root →
  *   Setup (FR-REPO-05); otherwise the page view at the stored docs root and branch.
  * - Clone repository… (FR-REPO-02), Sign in to GitHub (FR-REPO-03), Settings, Help (About with the logo credit).

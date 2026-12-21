@@ -4,7 +4,7 @@ import { PAGES_REPO_PATH } from './git-host.setup';
 import { watchProblems } from './problems';
 
 /**
- * The local folder mode (experimental, Chromium only; F59, D-61) in a real Chromium under the enforced CSP (the
+ * The local folder mode (experimental, Chromium only, D-61) in a real Chromium under the enforced CSP (the
  * Chromium project only, `webapp.config.ts`; `smoke.spec.ts` checks that other browsers do not offer it): Open local
  * folder… opens a folder in place, to edit and commit there. Playwright cannot answer the browser's folder picker (it cancels
  * `showDirectoryPicker` once it intercepts file choosers), so it is replaced by one that hands back a folder of the
@@ -14,8 +14,8 @@ import { watchProblems } from './problems';
  *
  * That repository holds pages and assets only (`acme/pages.git`), so the download checks out every file, as git does in
  * a folder of the computer. A download of a repository with code leaves the code on the git host and marks it
- * skip-worktree in the index, and a folder with such a file keeps git read-only (`localGitWriteBlocker`; the review
- * of the round 3 fixes): it would not stand in for a folder git made.
+ * skip-worktree in the index, and a folder with such a file keeps git read-only
+ * (`localGitWriteBlocker`): it would not stand in for a folder git made.
  */
 
 const REPO_URL = `https://valid.test:${process.env['GITEDIT_WEBAPP_GIT_PORT']}/${PAGES_REPO_PATH}`;

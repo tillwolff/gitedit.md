@@ -1,5 +1,5 @@
 /**
- * The text of PDF pages for search (FR-ASSET-12, F37): pdf.js reports a page's text as runs (`TextItem`: a string
+ * The text of PDF pages for search (FR-ASSET-12): pdf.js reports a page's text as runs (`TextItem`: a string
  * and whether a line ends after it); the text layer draws one element per run, so a match in the joined text maps
  * back to run offsets ({@link runAt}). DOM-free: the File screen's PDF view (`./dom`) feeds it pdf.js's runs.
  */

@@ -12,7 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runTool } from '@gitedit/ai';
 import type { RelPath } from '@gitedit/platform';
 import { createToolHost } from '../../src/services/ai/toolHost';
-import { createRealAiEnvironment, type RealDiagramAi } from '../../src/services/real/ai';
+import type { AiDrawio } from '../../src/services/ai/env';
+import { createRealAiEnvironment } from '../../src/services/real/ai';
 import { createGitHarness, until, type GitHarness } from './gitHarness';
 
 const T = 90_000;
@@ -40,7 +41,7 @@ describe('delete_page and the files git ignores (FR-AI-11)', () => {
       // The tutorial's example app keeps its token in a .env that git ignores (the usual .gitignore line).
       appendFileSync(join(h.repo, '.gitignore'), '\n.env\n');
       await section('docs/quickstart', { 'README.md': '# Quickstart\n\nPut your token into the env file.\n', '.env': 'API_TOKEN=sk-live-123\n' });
-      const env = createRealAiEnvironment(h.ctx, { workspace: h.services.workspace, diagrams: {} as RealDiagramAi });
+      const env = createRealAiEnvironment(h.ctx, { workspace: h.services.workspace, diagrams: {} as AiDrawio });
       // The listing does not show it.
       expect((await env.files.listFiles('docs/quickstart')).map((f) => f.path)).toEqual(['docs/quickstart/README.md']);
       const host = createToolHost({

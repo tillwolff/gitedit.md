@@ -375,7 +375,7 @@ export async function createHarness(
     },
     accounts: {
       status: async () => ({ provider: 'github', state: 'signed-out' }),
-      // F3: the browser sign-in succeeds at once (main's device flow); a token only when it is `ghp_valid`.
+      // The browser sign-in succeeds at once (main's device flow); a token only when it is `ghp_valid`.
       signIn: async (_p, so) =>
         so?.method === 'device'
           ? {

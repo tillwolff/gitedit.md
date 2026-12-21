@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from '@gitedit/markdown';
 import { alignValue, extractProse, isVerbatim, runSourceRange, type ProseBlock, type ProseRun } from '../src/index';
 
-/** Markdown-aware prose extraction (CONTRACTS 3.3, FR-CHECK-12). */
+/** Markdown-aware prose extraction (FR-CHECK-12). */
 
 const blocks = (md: string, o?: Parameters<typeof extractProse>[1]): ProseBlock[] => extractProse(parse(md), o);
 /** Run texts, trimmed (runs keep the spaces around excluded content). */

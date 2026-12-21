@@ -14,7 +14,7 @@ import { localFolderIdOf, localRootPath } from './repo/paths';
 export const LOCAL_FOLDER_LABEL = 'Folder on this computer';
 
 /**
- * The local folder mode on the page (experimental, Chromium only; F59): "Open local folder…" shows the browser's
+ * The local folder mode on the page (experimental, Chromium only): "Open local folder…" shows the browser's
  * folder picker and keeps the folder in the store of picked folders, which names it `/local/<id>` for the app. The
  * browser asks for its permission again after a reload, and only a window may ask, right after the user pressed
  * something: so before the repo worker opens a local folder, this asks (the press on the start page's row or button

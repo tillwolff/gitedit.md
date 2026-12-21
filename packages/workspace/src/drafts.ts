@@ -2,8 +2,7 @@ import type { Draft, DraftStore, RelPath, RepoId } from '@gitedit/platform';
 import { merge3 } from './core/merge3';
 
 /**
- * Recovery drafts (NFR-05, FR-EDIT-15, D-28, D-36; IMPLEMENTATION 3.4 "Recovery drafts", 3.8 "Drafts and user
- * state"). Drafts live in app data, never in the repo, keyed by repo, path and base blob OID. Since D-36 every edit is
+ * Recovery drafts (NFR-05, FR-EDIT-15, D-28, D-36). Drafts live in app data, never in the repo, keyed by repo, path and base blob OID. Since D-36 every edit is
  * written to the file as it is made and nothing writes drafts any more: this service only lists, reconciles and
  * deletes the drafts that earlier versions of GitEdit.md kept. Writing a page leaves them alone (a kept draft is older
  * than the file, so its base must stay the version it was typed on for `reconcile` to merge it correctly).
@@ -25,7 +24,7 @@ export interface DraftService {
   /** Reconciles a draft with the current disk content (`baseText` is read from git by the draft's base oid). */
   reconcile(path: RelPath, disk: { text: string; oid: string } | null, readBase: (oid: string) => Promise<string | null>): Promise<DraftRecovery>;
   /**
-   * Kept drafts, newest first; `baseBlobOid` tells whether the disk moved on since (NFR-05 recovery review),
+   * Kept drafts, newest first; `baseBlobOid` tells whether the disk moved on since for the recovery dialog (NFR-05, D-28),
    * `lastEditBy` who made the last edit (FR-AI-27).
    */
   list(): Promise<readonly { path: RelPath; savedAt: number; baseBlobOid: string | null; lastEditBy?: 'you' | 'ai' }[]>;

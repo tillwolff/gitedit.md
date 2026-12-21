@@ -64,7 +64,7 @@ export interface RelayOptions {
   readonly trustProxy?: boolean;
   /**
    * Take the client address from this request header (such as `x-real-ip`): behind a proxy that sets the address it
-   * saw in a header of its own (Railway: `X-Real-IP`; round 3 review, R3-1). Only safe when the proxy overwrites what
+   * saw in a header of its own (Railway: `X-Real-IP`). Only safe when the proxy overwrites what
    * the client sent under that name; otherwise clients choose their address. The header must be there once and hold
    * one IP address; any other connection is refused, so connections never share one limit (the proxy's address).
    */
@@ -83,8 +83,8 @@ export interface RelayOptions {
   /** Open connections per client key. */
   readonly maxConcurrent?: number;
   /**
-   * Bytes per client key per hour, both directions and all its connections together (default 10 GiB; round 3 review,
-   * R3-4). Over it, each of the key's connections ends with `rate-limited` at its next byte and new ones are refused
+   * Bytes per client key per hour, both directions and all its connections together (default 10 GiB).
+   * Over it, each of the key's connections ends with `rate-limited` at its next byte and new ones are refused
    * until the hour has passed.
    */
   readonly bytesPerHour?: number;
@@ -161,7 +161,7 @@ export interface Relay {
 
 /**
  * Resolves `host`. A public host is looked up as an absolute name (`github.com.`), so the resolver's search domains
- * never apply (F58 review, R9). A private host is looked up as written, because an absolute name skips the hosts file
+ * never apply. A private host is looked up as written, because an absolute name skips the hosts file
  * (`/etc/hosts`, Docker's `--add-host`, Kubernetes' `hostAliases`), where a company's git server is often named. Its
  * search domains then apply too (Kubernetes: `ndots:5`): whoever controls that DNS can point it elsewhere, but only to
  * an address a private host may have (`isPrivateHostAddress()`).
@@ -174,7 +174,7 @@ async function systemLookup(host: string, isPrivate: boolean): Promise<readonly 
 /**
  * How long a client may take for a proof of work of `bits`: 10 s plus eight times the average solving time in a
  * browser (about 50,000 hashes a second; a slow phone manages less), so an unsolved challenge cannot hold a slot for
- * long (F58 review, R5).
+ * long.
  */
 export function proofTimeoutMs(bits: number): number {
   return 10_000 + Math.ceil((8 * 1000 * 2 ** bits) / 50_000);
@@ -419,7 +419,7 @@ export function createRelay(options: RelayOptions): Relay {
       if (state === 'hello' && challenge !== undefined && t - challengedAt > proofTimeoutMs(challengeBits)) return finish('bad-request');
       if (t - started > maxDurationMs) return finish('limit-exceeded');
       if (t - lastActivity > idleTimeoutMs) return finish('limit-exceeded');
-      // A paused socket reads nothing, so it does not notice the client going away; writing does (F58 review, R3).
+      // A paused socket reads nothing, so it does not notice the client going away; writing does.
       if (paused && ws.readyState === ws.OPEN) ws.ping();
     }, 1_000);
     timer.unref();
@@ -438,7 +438,7 @@ export function createRelay(options: RelayOptions): Relay {
         finish('limit-exceeded');
         return false;
       }
-      // The address's budget for the hour, over all its connections (R3-4).
+      // The address's budget for the hour, over all its connections.
       if (!slot.addBytes(n)) {
         finish('rate-limited');
         return false;
@@ -447,7 +447,7 @@ export function createRelay(options: RelayOptions): Relay {
     };
 
     /**
-     * The git host sent everything and closed (round 3 review, R3-2). Up to a window of its answer may still be on
+     * The git host sent everything and closed. Up to a window of its answer may still be on
      * its way to the client, and cutting the socket after the close timeout lost the end of it on a slow connection.
      * So the relay says `end` behind those bytes and keeps the connection, counted, until the client closes it (the
      * app does when it reads `end`) or has acknowledged every byte. It has the idle timeout for that, from this moment
@@ -477,7 +477,7 @@ export function createRelay(options: RelayOptions): Relay {
     ws.on('error', () => finish());
     ws.on('close', () => finish());
     // While the WebSocket is paused (the git host is not reading), it reads nothing and does not see the client go
-    // away: the timer's pings fail and close the raw socket, and the connection ends with it (F58 review, R3), instead
+    // away: the timer's pings fail and close the raw socket, and the connection ends with it, instead
     // of staying until the idle timeout.
     socket.once('close', () => finish());
 

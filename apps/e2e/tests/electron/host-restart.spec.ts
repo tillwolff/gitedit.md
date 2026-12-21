@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, pageRoute, statusBar, unexpectedErrors, type Launched } from './support';
 
 /**
- * B3 (NFR-05): when the host process (files, watcher, git) crashes, main starts a new one and the open window
+ * NFR-05: when the host process (files, watcher, git) crashes, main starts a new one and the open window
  * reconnects to it (built app, `--state clean`): typing goes on being written to the file, a page added on disk shows in
  * the tree (the watcher watches again), and a branch switched outside GitEdit.md shows in the status bar (git events
  * reach the window). Nothing has to be reloaded.

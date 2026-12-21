@@ -17,7 +17,7 @@ import { posToOffset } from './selection';
 import { effectiveStyle } from './style';
 
 /**
- * ProseMirror transaction → minimal text edits (IMPLEMENTATION 3.4 step 2):
+ * ProseMirror transaction → minimal text edits:
  * 0. the window: identical leading and trailing top-level nodes are clean and skipped (one clean neighbour on each
  *    side stays as context), so a keystroke costs O(changed blocks), not O(document);
  * 1. dirty blocks = top-level nodes whose identity changed (pointer compare; ids, then position pair the rest);
@@ -55,14 +55,14 @@ export function setCorrectionListener(listener: ((sample: CorrectionSample) => v
   correctionListener = listener;
 }
 
-export interface PrintArgs {
+interface PrintArgs {
   readonly state: ProjState;
   readonly after: PMNode;
   readonly style: RepoStyle;
   readonly schema: Schema;
 }
 
-export interface PrintOutcome {
+interface PrintOutcome {
   readonly edits: TextEdit[];
   readonly state: ProjState;
   readonly blocks: PrintedBlock[];

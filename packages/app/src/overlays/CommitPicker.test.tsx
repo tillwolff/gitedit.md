@@ -14,7 +14,7 @@ const view = (
 ) => pickerView(MOCK_PICKER_BRANCHES, state, q);
 const names = (v: ReturnType<typeof view>) => v.groups.flatMap((g) => g.branches.map((b) => b.name));
 
-describe('pickerView: the board example table (CommitPicker.md §4)', () => {
+describe('pickerView: the board example table', () => {
   it('default: all branches, 5 commits of main, 2e9c0aa selected', () => {
     const v = view('');
     expect(v.groups.map((g) => g.title)).toEqual(['Local branches', 'Remote branches']);

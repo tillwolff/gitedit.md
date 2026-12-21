@@ -1,6 +1,6 @@
 /**
- * Keeping the browser from evicting the repositories (web plan: "Unpushed work lives only in the browser"): browsers may
- * delete an origin's storage under pressure unless it is persistent. Chromium grants it silently to sites in use,
+ * Keeping the browser from evicting the repositories (unpushed work exists only there): browsers may delete an origin's
+ * storage under pressure unless it is persistent. Chromium grants it silently to sites in use,
  * Firefox asks the user, Safari deletes storage after 7 days without use unless the app is installed.
  */
 

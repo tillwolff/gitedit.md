@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { compileGlob, compileGlobs, GLOB_OVER_BUDGET, globBudget, globWarning, MAX_GLOB_CHARACTERS, MAX_GLOB_LENGTH } from '../src/index';
 
 /**
- * What a glob of a repository's settings means, and how long a match takes (review round 3: R3-8, and P2 and P8 of the
- * review of its fixes). The rows follow the list at the top of `src/glob.ts`, one group per rule;
+ * What a glob of a repository's settings means, and how long a match takes. The rows follow the list at the top of `src/glob.ts`, one group per rule;
  * `packages/checks/test/glob-picomatch.test.ts` compares generated globs with picomatch.
  */
 
@@ -223,8 +222,7 @@ describe('compileGlob: what a glob means', () => {
 });
 
 /**
- * Globs a documentation repository plausibly has (P8: the list of the review, `plausible.mts`; 15 of them were refused
- * before): each is taken and matches what a person expects.
+ * Globs a documentation repository plausibly has (15 of them were refused before): each is taken and matches what a person expects.
  */
 const endings =
   'png,jpg,jpeg,gif,svg,webp,avif,bmp,ico,tif,tiff,pdf,zip,gz,tar,mp4,mov,webm,mp3,wav,ogg,woff,woff2,ttf,otf,eot,psd,ai,sketch,fig,xd,drawio,drawio.svg';
@@ -283,7 +281,7 @@ const plausible: readonly (readonly [glob: string, match: string, other: string]
 ];
 
 describe('compileGlob: globs a documentation repository plausibly has', () => {
-  it('holds the 51 globs of the review', () => {
+  it('holds the 51 plausible globs', () => {
     expect(plausible).toHaveLength(51);
     expect(new Set(plausible.map(([glob]) => glob)).size).toBe(51);
   });
@@ -483,7 +481,7 @@ describe('compileGlobs', () => {
 });
 
 /**
- * Time (P2): the shapes that froze picomatch, and the worst this matcher has. A match walks the path once, so the
+ * Time: the shapes that froze picomatch, and the worst this matcher has. A match walks the path once, so the
  * limits are far above what was measured (in the comments, on a busy machine). The sizes are chosen so that a matcher
  * that took `steps × path × path` or `steps × steps × path` operations would need seconds, not hours: these tests
  * then fail, they do not hang.
@@ -508,7 +506,7 @@ describe('compileGlob: time', () => {
   });
 
   it('answers the globs that took picomatch seconds and more, in less than a millisecond each', () => {
-    // picomatch: 170 ms for a name of 40 plus signs, 2 s for 60, 8 s for 70 (P2 of the review).
+    // picomatch: 170 ms for a name of 40 plus signs, 2 s for 60, 8 s for 70.
     const plus = Array.from({ length: 60 }, (_, i) => `${'+'.repeat(i + 1)}.md`);
     expect(time(`${'++?'.repeat(8)}x`, plus)).toBeLessThan(100);
     expect(compileGlob(`${'++?'.repeat(8)}x`)(`${'++a'.repeat(8)}x`)).toBe(true);

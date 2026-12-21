@@ -42,45 +42,22 @@ import { toggleChat, useAiUiStore } from '../ai/store';
 import './DiagramEditor.css';
 
 /**
- * The diagram editor overlay (`overlay=diagram`; FR-DIO-01..05, IMPLEMENTATION 3.9 "UX inside GitEdit"): an almost
- * full-window modal dialog with a GitEdit header (file, write state, Close) above the bundled draw.io editor in its
- * sandboxed frame ({@link DrawioClient}).
+ * The diagram editor overlay (`overlay=diagram`; FR-DIO-01..05): an almost full-window modal dialog with a GitEdit
+ * header (file, write state, Rename, Close) above the bundled draw.io editor in its sandboxed frame
+ * ({@link DrawioClient}).
  *
- * Every change is written to the file (D-36, Q-39), never to the page: diagram undo and writes are independent of the
- * Markdown editor.
- * - A write runs {@link diagramWriteTiming}`.idleMs` (1 s) after draw.io's last change (`autosave`), one at a time
- *   ({@link DiagramWriteQueue}), and writes the XML of that change when its canonical form differs from the file (the
- *   comparison runs once per write, not per change). Nothing is asked of draw.io for it: the image of a `.drawio.svg` /
- *   `.drawio.png` (the export page, FR-DIO-07) is rendered from that XML by the service in the hidden render instance,
- *   in its own process, so the open editor never stalls after a pause (slow-disk audit). `expectOid` is the blob last
- *   loaded or written. The pending write goes out at once on Ctrl/Cmd+S (draw.io passes the key through as `save`),
- *   when the editor goes (Close, Escape, Ctrl/Cmd+W, history back, a link: what draw.io shows is taken, the overlay
- *   closes at once and the write runs on, registered with `diagrams.flushWrites`; if it fails, the diagram is kept for
- *   this run with a notification, {@link keepUnsavedDiagram}; an editor opened on that file meanwhile loads it once that
- *   write is done, and the page's picture of it renders once, after it), and through `diagrams.flushWrites` (git operations,
- *   window close, quit), which tries a failed write again once and rejects when the diagram is still not written.
- *   There is no unsaved state and no Save button; "Saving…" shows once a write takes longer than `slowMs` and stays
- *   until nothing is left to write; a failed write shows "Not saved." with Try again, and the next change tries again.
- * - A new diagram (slash menu, tree "New diagram") is created by its first write: stored per the asset strategy with
- *   its Markdown inserted into the page, or at the tree's path. Closing an untouched new diagram creates nothing.
- * - Changes on disk while it is open (FR-REPO-09; `diagrams.track`, own writes echo-suppressed) load at once through
- *   draw.io's `merge` (the open page stays; else `load`) with the note "Reloaded: changed outside GitEdit.md". Changes
- *   not written yet are combined with them shape by shape (`mergeDiagrams`, D-38; the note says "Combined with a change
- *   made outside GitEdit.md") and written; where both changed the same shapes, connectors or page settings, nothing is
- *   written and the Two versions window asks which to keep ({@link DiagramConflictDialog}), again when the file changes
- *   once more at the chosen shapes. A write that finds a newer version (`CONFLICT`, also one written during its own slow
- *   write) takes it the same way. A version on disk that is not a readable diagram is not taken: the change stays and
- *   the header says "Not saved." with the reason. A file deleted on disk stops the writes until "Put it back". What the
- *   editor showed when it went is never written over a newer file: it is kept with "Open again", which combines both.
- * - Live AI edits (FR-AI-41) arrive as draw.io changes and are written like the user's; the header says "Changed by …"
- *   until the user's next edit (FR-AI-27).
- * - A recovery draft an earlier version kept (D-28) is restored by opening the editor with `request.draft`: the editor
- *   loads it, writes it at once and drops the draft after that write. Nothing writes drafts any more. A diagram kept
- *   after its last write failed (`request.xml`, "Open again") is loaded and written the same way.
- * - "Rename…" next to the file name renames the file while it is open ({@link DiagramRenameDialog}): what is not written
- *   yet is written first, then the workspace's `rename` edit moves the file and rewrites every link to it; writes wait
- *   for it and go to the new name, the editor's address and the watch follow the file, and its own move is no change on
- *   disk. Undo of the rename (its toast) moves the file back, and the editor follows it there.
+ * Every change is written to the file (D-36, Q-39): no Save button and no unsaved state, and diagram undo is
+ * independent of the Markdown editor's.
+ * - Writes go one at a time through {@link DiagramWriteQueue} after a pause ({@link diagramWriteTiming}), and at once on
+ *   Ctrl/Cmd+S, on close and on `diagrams.flushWrites` (git operations, window close, quit). The image of a
+ *   `.drawio.svg` / `.drawio.png` is rendered by the service in the hidden render instance, so the open editor never
+ *   stalls. A write that fails after the editor closed keeps the diagram for this run ({@link keepUnsavedDiagram}).
+ * - Changes on disk (FR-REPO-09) load at once; changes not written yet are combined with them shape by shape (D-38),
+ *   and {@link DiagramConflictDialog} asks only where both changed the same shapes. What the editor showed is never
+ *   written over a newer file. A version on disk that is not a readable diagram is not taken, and a file deleted on
+ *   disk stops the writes until "Put it back".
+ * - New diagrams are created by their first write (closing an untouched one creates nothing); live AI edits (FR-AI-41)
+ *   are written like the user's; a recovery draft of an earlier version (D-28) is loaded and written at once.
  * - The rest of the app is inert while it is open; links in diagrams open in the browser only when allow-listed.
  */
 export function DiagramEditorOverlay() {
@@ -134,7 +111,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
   /** Index of the page open at draw.io's last change (the image's page with the `current` setting, FR-DIO-07). */
   const lastPage = useRef(0);
   /**
-   * F22: the page chosen for this file's image (`gitedit-image-page`) as the user wants it now, and as the file on disk
+   * The page chosen for this file's image (`gitedit-image-page`) as the user wants it now, and as the file on disk
    * has it (a difference is a change to write). `null`: none chosen, the settings' export page.
    */
   const imagePageId = useRef<string | null>(null);
@@ -165,7 +142,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
     setWriteState(w);
   };
   /**
-   * The last write's PNG is smaller than the diagram (B6): over the browser's canvas limit (64 megapixels, 16,384 px
+   * The last write's PNG is smaller than the diagram: over the browser's canvas limit (64 megapixels, 16,384 px
    * per side), draw.io drew it at a lower scale. The header warns until a write fits again.
    */
   const [downscaled, setDownscaled] = useState(false);
@@ -330,7 +307,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
           const changed = from !== null && (await canonicalDiagramXml(from).catch(() => null)) !== baseline.current;
           if (keptCanonical === baseline.current) {
             if (kept.id !== null) void services.diagrams.discardDraft(kept.id).catch(() => {});
-            // Only the page chosen for the image was not written (F22).
+            // Only the page chosen for the image was not written.
             if (imagePageId.current !== diskImagePageId.current) void q.writeNow();
           } else if (changed && file) {
             baseXml.current = from;
@@ -396,7 +373,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
   // D-36: `diagrams.flushWrites` (git operations, window close, quit) writes what is pending now.
   useEffect(() => services.diagrams.registerWriter(() => handlers.current?.flushWrites() ?? Promise.resolve()), [services]);
 
-  // The app switched between light and dark while the editor is open: draw.io follows at once (Q-36, F24), keeping the
+  // The app switched between light and dark while the editor is open: draw.io follows at once (Q-36), keeping the
   // diagram, its undo history and the open page. Where it cannot, the theme applies on the next open as before.
   useEffect(() => {
     const c = client.current;
@@ -470,7 +447,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
   /**
    * draw.io changed the diagram (the user, or a live AI edit): write it shortly. Nothing here grows with the diagram
    * (no parse, no canonical form: the write compares once), so a large diagram costs nothing per change (slow-disk
-   * audit, finding 25).
+   * audit).
    */
   const onChange = (xml: string, page: number | undefined) => {
     // draw.io's report of the version on disk it is taking (a reload): no edit of the user's.
@@ -973,7 +950,7 @@ function DiagramEditor(props: { readonly request: DiagramRequest }) {
       {request.kind === 'new' ? 'Saved and added to the page' : 'Saved to working tree'}
     </span>
   ) : null;
-  // B6: shown next to "Saved to working tree" (the file is written; only its picture is smaller).
+  // Shown next to "Saved to working tree" (the file is written; only its picture is smaller).
   const smaller =
     downscaled && !deleted ? (
       <span
@@ -1122,7 +1099,7 @@ function imagePageOf(setting: number | 'current', openPage: number): number {
 }
 
 /**
- * F22 (FR-DIO-07): which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows, for this file. Choosing
+ * FR-DIO-07: which page the image of a multi-page `.drawio.svg` / `.drawio.png` shows, for this file. Choosing
  * writes the file at once (the image of that page, the choice stored in it, `gitedit-image-page`); "Like other
  * diagrams" goes back to the settings' export page (the repo's `diagrams.exportPage`, or the page open when saving).
  */
@@ -1183,7 +1160,7 @@ function ImagePageMenu(props: {
 }
 
 /**
- * The index of the page chosen for the image (F22) in `xml`; `null` when none is chosen or the page is gone (the
+ * The index of the page chosen for the image in `xml`; `null` when none is chosen or the page is gone (the
  * settings' export page then). Parses only when a page is chosen.
  */
 function chosenPageIndex(xml: string, id: string | null): number | null {

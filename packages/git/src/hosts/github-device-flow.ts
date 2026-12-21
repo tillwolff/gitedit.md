@@ -1,7 +1,7 @@
 import { GitEditError, isGitEditError, throwIfAborted } from '@gitedit/platform';
 
 /**
- * GitHub's OAuth device flow for the GitEdit.md GitHub App (FR-REPO-03, D-14, D-60, IMPLEMENTATION 3.10): no server and
+ * GitHub's OAuth device flow for the GitEdit.md GitHub App (FR-REPO-03, D-14, D-60): no server and
  * no client secret. The app asks `github.com/login/device/code` for a user code, the user enters it at
  * `github.com/login/device`, and the app polls `github.com/login/oauth/access_token` until GitHub hands out the token,
  * honouring `interval` and `slow_down`. The desktop runs it in Electron's main process over `net.fetch`, the web app in

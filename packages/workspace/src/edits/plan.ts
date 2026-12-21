@@ -1,13 +1,14 @@
-import { GitEditError, basename, dirname, extname, validateFileName, type RelPath } from '@gitedit/platform';
+import { GitEditError, basename, extname, validateFileName, type RelPath } from '@gitedit/platform';
 import { buildSourceMap, parse, type SourceMap } from '@gitedit/markdown';
 import { normalizeEdits, type FileEncoding, type TextEdit } from '@gitedit/text';
 import type { EditCause, EditRequest, EditWarning, FileOp, Hash, PlannedFileChange, PlannerContext, WorkspaceEdit } from '../edits';
 import type { TreeNode, TreeSnapshot } from '../tree';
+import { isMarkdownFile, isUnder, pageStem } from '../core/paths';
 import { isWritableLinkIndex } from '../links';
 import { linkEditsForFile, mapPrefix } from '../links/rewrite';
 
 /**
- * Shared planner machinery (IMPLEMENTATION 3.8 "WorkspaceEdit"): cached reads, tree lookups, the op builder and the
+ * Shared planner machinery: cached reads, tree lookups, the op builder and the
  * link-rewrite pass that every structural planner uses (FR-TREE-09, FR-LINK-02, FR-ASSET-07).
  */
 
@@ -17,7 +18,7 @@ export interface TextFile {
   readonly hash: Hash;
 }
 
-export interface PlannedMove {
+interface PlannedMove {
   readonly from: RelPath;
   readonly to: RelPath;
   readonly folder: boolean;
@@ -27,10 +28,7 @@ export interface PlannedMove {
   readonly tracked: boolean;
 }
 
-const MARKDOWN_RE = /\.(md|markdown)$/i;
-export const isMarkdownFile = (p: RelPath): boolean => MARKDOWN_RE.test(p);
 export const joinPath = (...parts: string[]): RelPath => parts.filter((p) => p !== '').join('/');
-export const isUnderPath = (p: RelPath, folder: RelPath): boolean => folder === '' || p === folder || p.startsWith(`${folder}/`);
 
 /** Caches reads and tree lookups for one planning run. */
 export class PlanState {
@@ -107,16 +105,16 @@ export class PlanState {
   /** Every page file at or below `folder` (tree pages; plus indexed pages when the index knows more). */
   pagesUnder(folder: RelPath): RelPath[] {
     const out = new Set<RelPath>();
-    for (const n of this.tree.nodes.values()) if (n.pagePath && isUnderPath(n.pagePath, folder)) out.add(n.pagePath);
+    for (const n of this.tree.nodes.values()) if (n.pagePath && isUnder(n.pagePath, folder)) out.add(n.pagePath);
     const links = this.ctx.links;
-    if (isWritableLinkIndex(links)) for (const p of links.indexedPaths()) if (isUnderPath(p, folder)) out.add(p);
+    if (isWritableLinkIndex(links)) for (const p of links.indexedPaths()) if (isUnder(p, folder)) out.add(p);
     return [...out].sort();
   }
 
   /** Every known file (pages and assets) at or below `folder`. */
   filesUnder(folder: RelPath): RelPath[] {
     const out = new Set<RelPath>(this.pagesUnder(folder));
-    for (const n of this.tree.nodes.values()) if (n.kind === 'asset' && isUnderPath(n.path, folder)) out.add(n.path);
+    for (const n of this.tree.nodes.values()) if (n.kind === 'asset' && isUnder(n.path, folder)) out.add(n.path);
     return [...out].sort();
   }
 
@@ -192,7 +190,7 @@ export function assertValidName(name: string): void {
 }
 
 /** Paths near Windows MAX_PATH once the repository root is added (NFR-10). */
-export const LONG_PATH_WARNING = 200;
+const LONG_PATH_WARNING = 200;
 
 /** Sequential path mapping of the moves of one edit (later moves see the result of earlier ones). */
 export function mapThrough(moves: readonly { from: RelPath; to: RelPath }[], p: RelPath): RelPath {
@@ -322,18 +320,18 @@ export class EditBuilder {
 }
 
 let editCounter = 0;
-export function newEditId(now: Date): string {
+function newEditId(now: Date): string {
   editCounter = (editCounter + 1) % 1_000_000;
   return `edit-${now.getTime().toString(36)}-${editCounter.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** `12 links in 9 files` / `1 link in 1 file` / `''`. */
-export function linksPhrase(links: number, files: number): string {
+function linksPhrase(links: number, files: number): string {
   if (links === 0) return '';
   return `${links} ${links === 1 ? 'link' : 'links'} in ${files} ${files === 1 ? 'file' : 'files'}`;
 }
 
-export interface FinishOptions {
+interface FinishOptions {
   readonly id?: string;
   readonly label: string;
   /** Past tense toast text without the link phrase (`Moved "Deploy"`). */
@@ -381,7 +379,7 @@ export function finishEdit(st: PlanState, b: EditBuilder, o: FinishOptions): Wor
  */
 export async function addLinkRewrites(st: PlanState, b: EditBuilder, o: { skip?: ReadonlySet<RelPath> } = {}): Promise<void> {
   if (b.moves.length === 0) return;
-  const top = b.moves.filter((m, i) => !b.moves.slice(0, i).some((p) => isUnderPath(m.from, p.to)));
+  const top = b.moves.filter((m, i) => !b.moves.slice(0, i).some((p) => isUnder(m.from, p.to)));
   const candidates = new Set<RelPath>();
   const scanned = new Set<RelPath>();
   // Pages that are not UTF-8 text: their links can be neither checked nor rewritten, which the preview must say.
@@ -454,7 +452,7 @@ export async function addLinkRewrites(st: PlanState, b: EditBuilder, o: { skip?:
 export function titleOf(st: PlanState, path: RelPath): string {
   const n = st.node(path);
   if (n) return n.title;
-  return basename(path).replace(MARKDOWN_RE, '');
+  return pageStem(basename(path));
 }
 
 /** Folder label relative to the docs root (`runbooks/`, `docs root`). */
@@ -463,8 +461,4 @@ export function folderLabel(st: PlanState, folder: RelPath): string {
   if (folder === root) return 'the docs root';
   const rel = root !== '' && folder.startsWith(`${root}/`) ? folder.slice(root.length + 1) : folder;
   return `${rel}/`;
-}
-
-export function parentFolder(p: RelPath): RelPath {
-  return dirname(p);
 }

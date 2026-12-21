@@ -12,7 +12,7 @@ import {
 import { validateHostCall } from '../src/host/validate';
 
 /**
- * "Download into repo" (F15, FR-ASSET-01): the host fetches an image a page shows by web address, from public
+ * "Download into repo" (FR-ASSET-01): the host fetches an image a page shows by web address, from public
  * websites only (like the external link check), and checks that the bytes are an image.
  */
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);

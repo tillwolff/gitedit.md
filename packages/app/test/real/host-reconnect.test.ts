@@ -1,5 +1,5 @@
 /**
- * B3 (NFR-05): the desktop host process was restarted after a crash and the window reconnects
+ * NFR-05: the desktop host process was restarted after a crash and the window reconnects
  * (`RealServicesComposition.reconnectHost`, driven by `apps/desktop/src/renderer/main.tsx`). Over the in-memory host:
  * the window's repository is opened on the new connection before anything uses it, the git state is read again, and a
  * page write that failed while the host was gone is written without the user typing again.
@@ -20,7 +20,7 @@ afterEach(async () => {
   current = null;
 });
 
-describe('reconnecting to a restarted host (B3)', () => {
+describe('reconnecting to a restarted host', () => {
   it('opens the repository on the new connection first, then writes what failed while the host was gone', async () => {
     // The window's main-thread connection is a switchable one, as on the desktop.
     const sw = createSwitchableRpc<AppHostApi, AppHostEvents>({ name: 'test-window' });

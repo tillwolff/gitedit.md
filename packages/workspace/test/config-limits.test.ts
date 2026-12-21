@@ -23,8 +23,7 @@ import {
 } from '../src/index';
 
 /**
- * What `.gitedit/config.yml` can cost (P4 of the review of the round 3 fixes; the files and sizes are the review's
- * where it had some). The file is the repository's own and is read without being asked: by the workspace worker for
+ * What `.gitedit/config.yml` can cost. The file is the repository's own and is read without being asked: by the workspace worker for
  * the page tree, and its lists by the checks worker. It had no limit on its size or on its lists, and the way it was
  * read as YAML took the square of the number of keys.
  *
@@ -61,8 +60,8 @@ function fill(head: string, make: (i: number) => string, bytes: number): { text:
 
 const what = (config: ResolvedConfig) => config.diagnostics.map((d) => [d.pointer, d.severity, d.message, d.line]);
 
-describe('a .gitedit/config.yml of more than a megabyte (P4)', () => {
-  it("is not parsed: the defaults and one diagnostic, for the review's file of 8 MB", () => {
+describe('a .gitedit/config.yml of more than a megabyte', () => {
+  it('is not parsed: the defaults and one diagnostic, for a file of 8 MB', () => {
     // `exclude` globs up to 8 MB: 3.2 s to read as YAML, then the worker ran out of memory.
     const { text, count } = fill('version: 1\nspaces:\n  - docs\nexclude:\n', (i) => `  - "d${i}/*.md"`, 8 * MEGABYTE);
     expect(count).toBeGreaterThan(400_000);
@@ -151,8 +150,8 @@ describe('a .gitedit/config.yml of more than a megabyte (P4)', () => {
   });
 });
 
-describe('the lists of .gitedit/config.yml (P4)', () => {
-  it("uses the first 1,000 globs of the review's `exclude` of a megabyte, says so, and filters files at once", () => {
+describe('the lists of .gitedit/config.yml', () => {
+  it('uses the first 1,000 globs of an `exclude` of a megabyte, says so, and filters files at once', () => {
     // 41 ms for every file of the repository with picomatch: 3.5 minutes of the workspace worker for 5,000 files.
     const { text, count } = fill('version: 1\nexclude:\n', (i) => `  - "d${i}/*.md"`, MEGABYTE);
     expect(count).toBeGreaterThan(50_000);
@@ -242,7 +241,7 @@ describe('the lists of .gitedit/config.yml (P4)', () => {
   });
 });
 
-describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)', () => {
+describe('.gitedit/config.yml read as YAML in time that grows with the file', () => {
   const keys = (n: number) => Array.from({ length: n }, (_, i) => `k${i}: 0`).join('\n');
 
   it('says an unknown key with its line, for 8,000 of them', () => {
@@ -253,7 +252,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     // Measured: 0.1 s.
     expect(time(() => (config = resolveConfigText(text)))).toBeLessThan(1500);
     expect(config.space.root).toBe('docs');
-    // The first hundred of them, each with its line, and how many more there are (R3-16).
+    // The first hundred of them, each with its line, and how many more there are.
     expect(config.diagnostics).toHaveLength(MAX_CONFIG_NOTES + 1);
     expect([what(config)[0], what(config)[99], what(config)[100]]).toEqual([
       ['/k0', 'info', 'Unknown key (kept).', 2],
@@ -315,7 +314,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(what(config)).toEqual(refused);
   });
 
-  it('counts aliases inside anchored values in one walk: 50 nested ones in 128 KB (review of pull request 160)', () => {
+  it('counts aliases inside anchored values in one walk: 50 nested ones in 128 KB', () => {
     // 50 anchored sequences, each inside the one before, and an alias of each at the end: 100 aliases, inside the
     // limit above. The library's guard against aliases that multiply walked the whole file for every alias inside an
     // anchored value: 10.8 s for these 128 KB, over a minute for a megabyte.
@@ -357,7 +356,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     ]);
   });
 
-  it('refuses a megabyte that is nested without end at once, with the line (second review of pull request 160)', () => {
+  it('refuses a megabyte that is nested without end at once, with the line', () => {
     // The library calls itself for every level: an exception at best, and in Node the end of the process for the
     // second such text. A file of more than 64 levels is not handed to that part of the library.
     const refused = (line: number) => [
@@ -383,7 +382,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(() => setSpacesInConfigText(`version: 1\nx: ${'['.repeat(65)}\n`, [{ name: 'Docs', root: 'docs' }])).toThrow(GitEditError);
   });
 
-  it('refuses keys that are mappings or sequences inside one another at once, with the line (second review of pull request 160)', { timeout: 60_000 }, () => {
+  it('refuses keys that are mappings or sequences inside one another at once, with the line', { timeout: 60_000 }, () => {
     // The library printed every such key with all that is in it, at every level: 10 to 25 ms for each of these lines,
     // 10 s and more for the 128 KB, minutes for a megabyte.
     const refused = [
@@ -426,7 +425,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
       true,
       '',
     ]);
-    // 64 KB of them. The reader ends at the mistake after the hundredth (R3-16: it made an error for each before, and
+    // 64 KB of them. The reader ends at the mistake after the hundredth (it made an error for each before, and
     // a megabyte of the worst of them took 13 s and 2 GB), and its last error says so, with the line it stopped at.
     const TOO_MANY = 'YAML error: The file has more than 100 YAML errors and is not read to its end. The defaults are used.';
     const many = resolveConfigText(mistakes(32_000));
@@ -482,7 +481,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(what(many)[101]).toEqual(['', 'info', '4,901 more notes of this file are not listed.', undefined]);
   });
 
-  it('refuses a file with a long %TAG line at that line, at once (R3-17)', () => {
+  it('refuses a file with a long %TAG line at that line, at once', () => {
     // Every tag written with the handle gets the whole prefix as its name: 64 KB with a third of it as the prefix
     // took one to two minutes, a megabyte with a prefix of 16,000 characters 11 s and more than 2 GB.
     const size = 48 * 1024;
@@ -503,7 +502,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(config.repo).toEqual(DEFAULT_REPO_CONFIG);
   });
 
-  it('refuses a file with thousands of %TAG lines at the one that is too many, at once (R3-17)', () => {
+  it('refuses a file with thousands of %TAG lines at the one that is too many, at once', () => {
     // Where the YAML library prints a key that is a sequence, it looks through all handles for every tagged value
     // in the key. Before: 9 s for these 100 KB, and four times that for twice the file. Measured now: 0.1 s.
     const handles = Array.from({ length: 6000 }, (_, i) => `%TAG !${i.toString(36).padStart(2, '0')}! p\n`).join('');
@@ -525,7 +524,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
     expect(what(resolveConfigText(fits)).map(([, severity]) => severity)).not.toContain('error');
   });
 
-  it('refuses a file whose %TAG line stands before thousands of tags in keys, at once (review of R3-17)', { timeout: 60_000 }, () => {
+  it('refuses a file whose %TAG line stands before thousands of tags in keys, at once', { timeout: 60_000 }, () => {
     // Where the YAML library prints a key that is a sequence, it writes the handle out for every tag in the key, and
     // the engine tells names of more than 16,383 characters apart by their length alone: behind a handle of 1,010
     // characters these 3,000 keys of 17 tags, each printed with 17,294 characters, took 8 s (256 KB: one minute, a
@@ -572,7 +571,7 @@ describe('.gitedit/config.yml read as YAML in time that grows with the file (P4)
   });
 });
 
-describe('how long what is said about .gitedit/config.yml can be (R3-16)', () => {
+describe('how long what is said about .gitedit/config.yml can be', () => {
   // A message quoted a value whole, and a file may name one value in a hundred places: a megabyte text as the root
   // of 99 spaces gave 101 diagnostics of 583 MB, which go to the window with the config.
   const lengths = (config: ResolvedConfig): number[] => config.diagnostics.map((d) => d.message.length + d.pointer.length);
@@ -665,7 +664,7 @@ describe('how long what is said about .gitedit/config.yml can be (R3-16)', () =>
   });
 });
 
-describe('pages.folderPageFiles in the page tree (P4)', () => {
+describe('pages.folderPageFiles in the page tree', () => {
   const file = (path: string): TreeInputFile => ({ path: path as RelPath, oid: null, status: null });
   const withNames = (folderPageFiles: readonly string[]): ResolvedConfig => {
     const base = resolveConfigText(null);

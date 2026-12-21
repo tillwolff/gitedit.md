@@ -1,4 +1,4 @@
-# electron-builder 26 configuration (IMPLEMENTATION 3.1 "Packaging", Q-03). Built by `pnpm ship` (D-26) on a
+# electron-builder 26 configuration (Q-03). Built by `pnpm ship` (D-26) on a
 # GitHub-hosted Windows runner (D-47), which uploads the installers to the installers bucket. The artifact names are version-free and equal the
 # bucket keys (OBJECTS in apps/website/nginx/download.js), so the upload needs no renaming.
 # appId is also the Windows AppUserModelID of the shortcuts the installer creates; main sets the same ID (APP_ID in
@@ -106,7 +106,7 @@ mac:
   hardenedRuntime: true
   notarize: false
 linux:
-  # Not the package name (`@giteditdesktop`): the command people and AI tools' MCP settings run (T16).
+  # Not the package name (`@giteditdesktop`): the command people and AI tools' MCP settings run.
   executableName: gitedit-md
   icon: build/icons
   category: Development

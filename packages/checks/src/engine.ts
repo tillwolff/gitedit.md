@@ -2,7 +2,7 @@ import { createSpellerSet, DEFAULT_MAX_SUGGESTIONS, dictionaryFor, normalizeLang
 import type { SpellingDictionary, SpellingEngine } from './context';
 
 /**
- * The spelling engine over `@gitedit/spell` (CONTRACTS 3.6, FR-CHECK-12..15, D-33): the one implementation of
+ * The spelling engine over `@gitedit/spell` (FR-CHECK-12..15, D-33): the one implementation of
  * {@link SpellingEngine} the checks worker, the mock services and the tests use.
  *
  * - **Languages.** A page language resolves through the dictionary catalogue (`dictionaryFor`): `de` → de-DE,
@@ -55,7 +55,7 @@ export interface EngineDictionary extends SpellingDictionary {
 
 export interface ManagedSpellingEngine extends SpellingEngine {
   forLanguage(lang: string): EngineDictionary | null;
-  /** {@link forLanguage} without adding to {@link missing} (language detection, F33). */
+  /** {@link forLanguage} without adding to {@link missing} (language detection). */
   installed(lang: string): EngineDictionary | null;
   /** The catalogue tag a page language resolves to (`de` → `'de-DE'`), `null` for an empty or invalid tag. */
   resolve(lang: string): string | null;
@@ -369,7 +369,7 @@ export function createSpellingEngine(o: SpellingEngineOptions): ManagedSpellingE
     },
     forLanguage,
     installed(lang) {
-      // a lookup for language detection (F33): a language that is not installed is not reported missing
+      // a lookup for language detection: a language that is not installed is not reported missing
       const before = new Set(missing);
       const d = forLanguage(lang);
       for (const t of missing) if (!before.has(t)) missing.delete(t);
@@ -379,7 +379,7 @@ export function createSpellingEngine(o: SpellingEngineOptions): ManagedSpellingE
     update(u) {
       if (disposed) return;
       if (u.defaultLanguages) defaults = Object.freeze([...u.defaultLanguages]);
-      // The very same lists as before (the worker keeps them while the files did not change, review R3-9): nothing
+      // The very same lists as before (the worker keeps them while the files did not change): nothing
       // to compare, however long they are.
       if ((!u.projectWords || u.projectWords === projectWords) && (!u.personalWords || u.personalWords === personalWords)) return;
       if (u.projectWords) projectWords = u.projectWords;

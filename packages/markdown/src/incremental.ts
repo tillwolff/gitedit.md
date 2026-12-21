@@ -1,14 +1,14 @@
 import type { Nodes, Root, RootContent } from 'mdast';
-import type { Point } from 'unist';
 import { normalizeEdits, type TextEdit } from '@gitedit/text';
 import { PARSER_VERSION } from './extensions';
 import { locateFrontMatter } from './fence';
 import { buildFrontMatter, classify, parse, parseTree, rangeOf, withRawSyntax } from './parse';
+import { endPoint, shiftClone, shiftInPlace } from './positions';
 import type { BlockEntry, FrontMatter, ParseDiagnostic, ParseOptions, ParsedDocument, Range } from './types';
 
 /**
- * Incremental re-parse (IMPLEMENTATION 3.4 "Text -> ProseMirror": "Re-parse a block window around each changed
- * range"). Used on the typing path and by the Read preview.
+ * Incremental re-parse: re-parse a block window around each changed range. Used on the typing path and by the Read
+ * preview.
  *
  * Contract:
  * - `edits` are relative to `previous.text`; `nextText === applyEdits(previous.text, edits)`.
@@ -332,28 +332,4 @@ function lineEnd(text: string, offset: number): number {
 
 function lineNumberAt(text: string, offset: number): number {
   return countNewlines(text.slice(0, offset)) + 1;
-}
-
-function endPoint(text: string): Point {
-  const lines = countNewlines(text);
-  const lastStart = text.lastIndexOf('\n') + 1;
-  return { line: lines + 1, column: text.length - lastStart + 1, offset: text.length };
-}
-
-function shiftPoint(p: Point, offset: number, lines: number): Point {
-  return { line: p.line + lines, column: p.column, offset: (p.offset ?? 0) + offset };
-}
-
-/** Moves a freshly parsed window subtree (positions relative to the slice) to absolute positions, in place. */
-function shiftInPlace(node: Nodes, offset: number, lines: number): void {
-  if (node.position) node.position = { start: shiftPoint(node.position.start, offset, lines), end: shiftPoint(node.position.end, offset, lines) };
-  if ('children' in node) for (const c of node.children as Nodes[]) shiftInPlace(c, offset, lines);
-}
-
-/** Copy of a subtree with shifted positions (`data` objects are shared: they hold no absolute offsets). */
-function shiftClone(node: Nodes, offset: number, lines: number): Nodes {
-  const copy = { ...node } as Nodes;
-  if (node.position) copy.position = { start: shiftPoint(node.position.start, offset, lines), end: shiftPoint(node.position.end, offset, lines) };
-  if ('children' in node) (copy as { children: Nodes[] }).children = (node.children as Nodes[]).map((c) => shiftClone(c, offset, lines));
-  return copy;
 }

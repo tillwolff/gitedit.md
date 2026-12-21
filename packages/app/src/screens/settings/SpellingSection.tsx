@@ -11,7 +11,7 @@ import { Code, SettingRow, SettingsSectionFrame, SwitchRow, useUserSettings } fr
  * languages as chips (`settings.spellcheck.languages`, names from the dictionary catalogue) with "Add language…",
  * "My dictionary" (the personal words, `checks.personalWords`) with "Edit words…", and the "Check grammar and style"
  * switch (`settings.grammar.enabled`, FR-CHECK-22, off by default) and the "Check while typing" switch
- * (`settings.checksWhileTyping`, F31, off by default). The two dialogs have addresses
+ * (`settings.checksWhileTyping`, off by default). The two dialogs have addresses
  * (`#/settings?section=spelling&dialog=add-language|words`); the screen renders them.
  */
 export function SpellingSection() {

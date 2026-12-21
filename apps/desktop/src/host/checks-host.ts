@@ -1,12 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { DICTIONARY_CATALOGUE, type DictionaryFile, type DictionaryInfo } from '@gitedit/spell/catalogue';
 import type { DictionaryState, ExternalLinkCheck, HostEvents } from '@gitedit/platform-electron';
-import { addressLiteral, isLocalhostName, isPublicAddress } from './link-address';
+import { addressLiteral, isLocalhostName, isPublicAddress, lookupAddresses } from './link-address';
 
 /**
  * The host side of Checks (D-33): dictionary downloads (FR-CHECK-13) and the opt-in external link check
@@ -62,7 +61,7 @@ export class LinkRequestError extends Error {
   }
 }
 
-export type ChecksProgress = (p: Omit<HostEvents['task-progress'], 'taskId'>) => void;
+type ChecksProgress = (p: Omit<HostEvents['task-progress'], 'taskId'>) => void;
 
 export interface ChecksHostOptions {
   /** `<userData>/dictionaries`. */
@@ -95,7 +94,7 @@ export interface ChecksHostOptions {
   readonly allowPrivateAddresses?: boolean | readonly string[];
 }
 
-export interface ChecksHost {
+interface ChecksHost {
   dictionaryList(): Promise<DictionaryState[]>;
   dictionaryInstall(lang: string, signal: AbortSignal, progress: ChecksProgress): Promise<void>;
   dictionaryRemove(lang: string): Promise<void>;
@@ -307,7 +306,7 @@ export function createChecksHost(o: ChecksHostOptions): ChecksHost {
     if (address !== null) return !isPublicAddress(address);
     return isLocalhostName(u.hostname) || matchKey(u.hostname) === '';
   };
-  const resolveAddresses = o.links.resolve ? o.links.resolve.bind(o.links) : lookupAddresses;
+  const resolveAddresses = o.links.resolve ? o.links.resolve.bind(o.links) : lookupLinkAddresses;
 
   const checkLinks: ChecksHost['checkExternalLinks'] = async (urls, opts, signal, progress) => {
     if (signal.aborted) throw new GitEditError('CANCELLED', 'The link check was cancelled.');
@@ -687,10 +686,10 @@ function domainKey(domain: string): string {
   return (key.includes(':') ? '' : domainToASCII(key)) || key;
 }
 
-/** The default resolver: Node's `dns.lookup` (the system resolver Node's `fetch` connects with), every address. */
-async function lookupAddresses(hostname: string): Promise<readonly string[]> {
+/** The default resolver: {@link lookupAddresses}, its failures classified like `fetch`'s. */
+async function lookupLinkAddresses(hostname: string): Promise<readonly string[]> {
   try {
-    return (await lookup(hostname, { all: true, verbatim: true })).map((a) => a.address);
+    return await lookupAddresses(hostname);
   } catch (err) {
     throw classifyFetchError({ cause: err });
   }

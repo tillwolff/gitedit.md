@@ -1,6 +1,6 @@
 /*
- * Page screen: Edit (WYSIWYG) body (owner: editor team, screens/page/edit). Values from design-specs/Edit.md §2.1 and
- * §2.4. The editor surface itself (680px article, block handle, toolbar, slash menu, node views) is styled by
+ * Page screen: Edit (WYSIWYG) body (owner: editor team, screens/page/edit). The editor
+ * surface itself (680px article, block handle, toolbar, slash menu, node views) is styled by
  * @gitedit/editor (EDITOR_CSS, --ge-* tokens). Tokens only.
  */
 
@@ -31,7 +31,7 @@
   flex-grow: 1;
 }
 
-/* ---------------------------------------------------------------- Edit layout (Edit.md §2.1: 928px column + 232px panel) */
+/* ---------------------------------------------------------------- Edit layout (928px column + 232px panel) */
 .ge-pageedit {
   flex-grow: 1;
   min-height: 0;
@@ -48,7 +48,7 @@
   display: flex;
   flex-direction: column;
 }
-/* Edit.md §2.4: no Last change box and no gap in the edit variant of the panel. */
+/* No Last change box and no gap in the edit variant of the panel. */
 .ge-pageedit > .ge-read__aside {
   padding: 40px 24px 0 8px;
 }

@@ -2,7 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 import { inflateZlib, latin1, utf8 } from './bytes';
 
 /**
- * PNG chunks for `.drawio.png` (IMPLEMENTATION 3.9 rule 5): draw.io stores the diagram as a `tEXt` chunk named
+ * PNG chunks for `.drawio.png`: draw.io stores the diagram as a `tEXt` chunk named
  * `mxfile` holding URI-encoded XML. The reader also accepts `zTXt` and `iTXt` (image optimizers rewrite chunks) and
  * the legacy keyword `mxGraphModel`. The writer replaces the payload and fixes the CRC; image data is never touched.
  */
@@ -136,7 +136,7 @@ export function crc32(bytes: Uint8Array): number {
 export const MAX_CANVAS_SIDE = 16_384;
 
 /**
- * Whether draw.io drew a PNG export smaller than asked (B6, IMPLEMENTATION 3.9 "Known bugs"): browsers cannot draw
+ * Whether draw.io drew a PNG export smaller than asked: browsers cannot draw
  * canvases over 64 megapixels or `maxSide` pixels per side, so draw.io lowers the scale on its own and says nothing.
  * `used` is the scale draw.io reports for the export (lowered for the area limit); an image as long as `maxSide` was cut
  * to the side limit.

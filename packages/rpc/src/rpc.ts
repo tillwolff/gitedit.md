@@ -1,9 +1,10 @@
 import { createBirpc } from 'birpc';
 import { GitEditError, deserializeError, isSerializedError, serializeError, toGitEditError, type Unsubscribe } from '@gitedit/platform';
 import type { RpcEndpoint } from './endpoints';
+import { isAbortSignal } from './abort';
 
 /**
- * Typed, bidirectional RPC over any {@link RpcEndpoint} (IMPLEMENTATION 2.3, 3.3: "birpc 4 over MessagePort").
+ * Typed, bidirectional RPC over any {@link RpcEndpoint} (birpc 4 over MessagePort).
  *
  * Semantics
  * - Every remote method returns a Promise. Arguments and results are structured-cloned (no functions, no class
@@ -26,8 +27,6 @@ import type { RpcEndpoint } from './endpoints';
  *   channels where a hang must surface (e.g. `ping`).
  */
 
-export type AnyFunction = (...args: never[]) => unknown;
-
 /** The remote proxy type: every method returns a Promise of its awaited result. */
 export type RemoteApi<T> = {
   readonly [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
@@ -43,7 +42,7 @@ export interface RpcOptions {
   /**
    * Called before a local function runs, with the method name and the revived arguments. Throw (ideally a
    * `GitEditError('INVALID_ARGUMENT' | 'OUTSIDE_WORKSPACE')`) to reject the call. The host uses this for
-   * schema validation and path containment (IMPLEMENTATION 3.1 hardening).
+   * schema validation and path containment.
    */
   validate?(method: string, args: unknown[]): void;
 }
@@ -323,10 +322,6 @@ function isTransferMarker(v: unknown): v is TransferMarker<unknown> {
 
 function isSignalMarker(v: unknown): v is SignalMarker {
   return typeof v === 'object' && v !== null && typeof (v as Record<string, unknown>)[SIGNAL] === 'string';
-}
-
-function isAbortSignal(v: unknown): v is AbortSignal {
-  return typeof AbortSignal !== 'undefined' && v instanceof AbortSignal;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

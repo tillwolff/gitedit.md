@@ -4,7 +4,7 @@ import type { FrontMatterView, PropertyView } from '@gitedit/render';
 import { Icon, PropertyPill, withHint } from '@gitedit/ui';
 
 /**
- * Front matter as properties (FR-MD-03, FR-AI-01; Main.md §2.4 item 1).
+ * Front matter as properties (FR-MD-03, FR-AI-01).
  *
  * Collapsed (the board): the ghost toggle "Properties" (chevron right), the first three pills (title and description
  * are not pills: the title is the H1) and "+n more".

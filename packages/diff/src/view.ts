@@ -12,13 +12,13 @@ import type {
 } from './types';
 
 /**
- * UI view models for the Changes and Compare screens (design-specs/Changes.md §2.2, Compare.md §2.2), produced
+ * UI view models for the Changes and Compare screens, produced
  * from {@link PageDiff} / {@link SourceDiffModel}. These are what `AppServices` returns; the React diff components
  * render them without further diffing (FR-DIFF-04..08, FR-DIFF-11, NFR-11).
  */
 
 /**
- * Split pairing for rendered blocks (Changes.md "Split pairing rule"): a fold is one full-width cell; a `del` block
+ * Split pairing for rendered blocks: a fold is one full-width cell; a `del` block
  * followed by an `add` block of the same type is one row [old = del, new = add]; an `add` is [null, block], a `del`
  * is [block, null]; anything else shows the same block on both sides.
  */
@@ -40,7 +40,7 @@ export function pairRenderedForSplit(blocks: readonly RenderedDiffBlock[]): Spli
 }
 
 /**
- * Split pairing for source rows (Changes.md §2.2.2): hunks and folds pass through; a ctx line pairs with itself; a
+ * Split pairing for source rows: hunks and folds pass through; a ctx line pairs with itself; a
  * run of `del` lines followed by `add` lines is zipped row by row, the shorter side padded with fillers.
  */
 export function pairSourceForSplit(rows: readonly SourceDiffRow[]): SplitSourceRow[] {
@@ -90,11 +90,6 @@ export function parseWordDiff(markup: string): { op: '' | 'add' | 'del'; text: s
   }
   if (last < markup.length) out.push({ op: '', text: markup.slice(last) });
   return out;
-}
-
-/** Inverse of {@link parseWordDiff} (tests, logs): `[-x-]` / `{+x+}` markup of runs. */
-export function formatWordDiff(runs: readonly { readonly op: '' | 'add' | 'del'; readonly text: string }[]): string {
-  return runs.map((r) => (r.op === 'del' ? `[-${r.text}-]` : r.op === 'add' ? `{+${r.text}+}` : r.text)).join('');
 }
 
 export interface RenderedViewOptions {

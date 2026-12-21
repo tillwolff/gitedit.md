@@ -10,11 +10,12 @@ import {
   type RepoSnapshot,
 } from '@gitedit/git';
 import { UndoStack, type MergeDocument, type Resolution } from '@gitedit/diff';
-import { encode, tryDecode, type FileEncoding } from '@gitedit/text';
-import { isMarkdownPath } from '@gitedit/workspace';
+import { encode, tryDecode, type FileEncoding, shortOid } from '@gitedit/text';
+import { isMarkdownPath, isUnder } from '@gitedit/workspace';
 import { toAppErrorView } from '../errors';
 import type { CommitOutcomeView, ConflictedPageView, FileConflictView, MergePreviewView, MergeService, MergeSessionView, WorkInProgressView } from '../types';
-import { docsRel, isUnder, markdownTitle, ownerPageOf, plural, treeTitle, withHostProgress } from './gitHost';
+import { plural } from '../format';
+import { docsRel, markdownTitle, ownerPageOf, treeTitle, withHostProgress } from './gitHost';
 import type { GitCore } from './gitState';
 import type { OverlapStashes } from './overlapStashes';
 
@@ -37,12 +38,12 @@ import type { OverlapStashes } from './overlapStashes';
  *   back (`stash apply <sha>`, then drop). **Cancel** runs `merge --abort` and puts the work back the same way. A
  *   merge that ends in another tool also gets its set-aside work back, on the branch it was set aside on.
  * - **A rebase stopped at conflicts** (a Pull or Sync with the pull strategy `rebase`, or a rebase started in another
- *   tool; IMPLEMENTATION 3.7 "In-progress operations") is a session too, one replayed commit at a time: Mine is the
- *   user's commit (git's "theirs" during a rebase), Theirs the branch it goes onto; Finish writes the results and runs
- *   `rebase --continue` (the commit keeps its message), which may stop at the next commit (a new session); Cancel runs
- *   `rebase --abort`. git puts back what the pull set aside itself (`--autostash`), and `continueOperation` /
- *   `abortOperation` put its staging back as the user left it (from git's own autostash commit, so also after a
- *   restart). A pull that stopped at a merge (the user's merges) is the same with `MERGE_AUTOSTASH`.
+ *   tool) is a session too, one replayed commit at a time: Mine is the user's commit (git's "theirs" during a rebase),
+ *   Theirs the branch it goes onto; Finish writes the results and runs `rebase --continue` (the commit keeps its
+ *   message), which may stop at the next commit (a new session); Cancel runs `rebase --abort`. git puts back what the
+ *   pull set aside itself (`--autostash`), and `continueOperation` / `abortOperation` put its staging back as the user
+ *   left it (from git's own autostash commit, so also after a restart). A pull that stopped at a merge (the user's
+ *   merges) is the same with `MERGE_AUTOSTASH`.
  */
 const FILE_REGION = 'file';
 const kindOf = (path: RelPath): 'page' | 'asset' => (isMarkdownPath(path) ? 'page' : 'asset');
@@ -271,7 +272,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
     const tree = ctx.tree.get();
     // Assets are listed too, also while the page tree hides them: the merge commit brings them all the same.
     const cleanPages = staged
-      .filter((c) => c.status !== 'U' && isUnder(docsRoot, c.path) && !conflictedSet.has(c.path))
+      .filter((c) => c.status !== 'U' && isUnder(c.path, docsRoot) && !conflictedSet.has(c.path))
       .map((c) => ({
         path: c.path,
         ...cleanEntry(docsRoot, c.path),
@@ -331,8 +332,8 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
     const conflicts = await host().gitConflicts(core.repoId());
     const rebase = op.kind === 'rebase';
     // A rebase replays the commits of git's "theirs" (the branch being rebased) onto git's "ours".
-    const from = rebase ? op.oursLabel || (op.onto ?? '').slice(0, 7) : op.theirsLabel || (op.incoming ? op.incoming.slice(0, 7) : 'incoming');
-    const into = rebase ? op.theirsLabel : op.oursLabel || snap.head.branch || (snap.head.oid ?? '').slice(0, 7);
+    const from = rebase ? op.oursLabel || shortOid(op.onto ?? '') : op.theirsLabel || (op.incoming ? shortOid(op.incoming) : 'incoming');
+    const into = rebase ? op.theirsLabel : op.oursLabel || snap.head.branch || shortOid(snap.head.oid ?? '');
     return {
       v: 1,
       ...(rebase ? { kind: 'rebase' as const, step: op.step ?? null, operationId: operationId(op) } : {}),
@@ -380,7 +381,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
         return false;
       }
       const e = toAppErrorView(err);
-      // Back in the files, but another app kept git busy, so the index may not show what was staged (B13): putting them
+      // Back in the files, but another app kept git busy, so the index may not show what was staged: putting them
       // back again would fail. git's entry stays as a copy under another name; the message says which.
       if (e.details?.['reason'] === 'staging-not-recorded') {
         ctx.notifications.emit({
@@ -578,7 +579,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
       const summary = (name: string, sha: string) => ({
         name,
         sha,
-        shortSha: sha.slice(0, 7),
+        shortSha: shortOid(sha),
         isCurrent: name === snap.head.branch,
         isProtected: core.isProtected(name),
       });
@@ -614,7 +615,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
       // Assets merge with the pages (also while the page tree hides them), so the preview names them too.
       const clean = await Promise.all(
         mt.changes
-          .filter((c) => isUnder(docsRoot, c.path))
+          .filter((c) => isUnder(c.path, docsRoot))
           .map(async (c) => ({
             title: await title(c.path),
             path: c.path,
@@ -842,7 +843,7 @@ export function createMergeService(core: GitCore, kept: OverlapStashes): MergeSe
             const sha = commit?.oid ?? after.head.oid ?? '';
             return {
               sha,
-              shortSha: sha.slice(0, 7),
+              shortSha: shortOid(sha),
               branch: commit?.branch ?? after.head.branch,
               files: commit?.summary.files ?? 0,
               pushed: false,

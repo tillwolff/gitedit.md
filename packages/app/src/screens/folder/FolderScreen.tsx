@@ -30,7 +30,7 @@ const SORT_OPTIONS = [
 ] as const;
 
 /**
- * Plain folder index (design-specs/Folder.md; FR-TREE-02, FR-TREE-04, FR-TREE-06, FR-TREE-11, FR-UX-02): what a folder
+ * Plain folder index (FR-TREE-02, FR-TREE-04, FR-TREE-06, FR-TREE-11, FR-UX-02): what a folder
  * without README.md / index.md shows. Kind line, title, the call to action "Create README for this folder" (the folder
  * becomes a folder page and shows its README; no links change), the pages with description, file name and last change
  * ("Edited today" with the status letter for uncommitted pages) and the folders without README.md with their page

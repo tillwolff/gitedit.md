@@ -484,7 +484,7 @@ describe('problems follow edits (FR-CHECK-03)', () => {
   });
 });
 
-describe('checks while typing (F31, FR-CHECK-23, D-57)', () => {
+describe('checks while typing (FR-CHECK-23, D-57)', () => {
   const liveOn = (h: Harness, on = true) => h.services.settings.update({ checksWhileTyping: on });
   const words = (h: Harness, page: RelPath) => listed(h, page, 'spelling/misspelled').map((p) => p.quote.exact);
 
@@ -670,12 +670,12 @@ describe('fixes (FR-CHECK-08, FR-CHECK-09)', () => {
     await h.services.workspace.undo(toasts.filter((n) => n.action?.kind === 'undo-edit').at(-1)!.action!.targetId);
     expect(h.host.fs.readText(SETUP)).toBe('# Setup\n\nRun the installer from github.\n');
     await eventually(() => expect(svc(h).state.get().stale).toBe(true));
-    // The undone fix's problem is listed again (B8).
+    // The undone fix's problem is listed again.
     await eventually(() => expect(listed(h, SETUP).map((v) => `${v.id} ${v.status} ${v.from}`)).toEqual([`${github.id} open ${github.from - 4}`]));
     expect(h.errors).toEqual([]);
   });
 
-  it('open page: an undo of a fix lists the problem again where it was, a redo removes it again (B8)', async () => {
+  it('open page: an undo of a fix lists the problem again where it was, a redo removes it again', async () => {
     const h = await open();
     await runAll(h);
     const s = await h.services.pages.openEditor(DEPLOY);
@@ -1098,7 +1098,7 @@ describe('ignore, rules and words (FR-CHECK-08, FR-CHECK-15, FR-CHECK-19)', () =
     expect(toasts.map((t) => t.message)).toEqual(['.gitedit/checks.json is not UTF-8 text, so its settings were not used.']);
   });
 
-  it('a project dictionary of more than a megabyte is reported as that file, and its words are not used (R3-9)', async () => {
+  it('a project dictionary of more than a megabyte is reported as that file, and its words are not used', async () => {
     const h = await open({ ...FILES, '.gitedit/dictionary.txt': `teh\n# ${'x'.repeat(MAX_CHECKS_FILE_BYTES)}\n` });
     const toasts = notes(h);
     await runAll(h);
@@ -1229,7 +1229,7 @@ describe('the checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19)', () 
     expect(h.errors).toEqual([]);
   });
 
-  // P11 of the review of the round 3 fixes. The app's own writers did not know the megabyte: "Add to project
+  // Regression: the app's own writers did not know the megabyte: "Add to project
   // dictionary" on a list just under it saved a file the checks then left out, so the word stayed marked and every
   // other project word was marked too, without a message until the next full run.
   it('refuses a change that would take a checks file over a megabyte, and a change to one that is over it', async () => {
@@ -1435,7 +1435,7 @@ describe('dictionaries and links to other websites (FR-CHECK-11, FR-CHECK-13)', 
     await expect(svc(h).installDictionary('de-DE').result).rejects.toMatchObject({ code: 'NETWORK' });
   });
 
-  it('a lang: de-LI page asks for the Swiss German dictionary, and installing it from the problem fixes the page (B2)', async () => {
+  it('a lang: de-LI page asks for the Swiss German dictionary, and installing it from the problem fixes the page', async () => {
     const LIECHTENSTEIN = 'docs/de/vaduz.md';
     const h = await open({ ...FILES, [LIECHTENSTEIN]: '---\nlang: de-LI\n---\n# Einleitung\n\nDie Strasse ist gross. Der Rythmus der Stadt.\n' });
     await runAll(h);
@@ -1454,7 +1454,7 @@ describe('dictionaries and links to other websites (FR-CHECK-11, FR-CHECK-13)', 
     expect(svc(h).state.get().languagesMissing).toEqual(['de-DE']);
   });
 
-  it('checks an English paragraph on a German page with English too, the user’s language (F33)', async () => {
+  it('checks an English paragraph on a German page with English too, the user’s language', async () => {
     const MIXED = 'docs/de/gemischt.md';
     const h = await open({
       ...FILES,
@@ -1585,7 +1585,7 @@ describe('pages changed on this branch (real git, design fixture)', () => {
   }, 60_000);
 });
 
-describe('the summary before a commit (F32, D-55; real git)', () => {
+describe('the summary before a commit (D-55; real git)', () => {
   let g: GitHarness;
   beforeAll(async () => {
     g = await createGitHarness('clean');
@@ -1654,7 +1654,7 @@ describe('the summary before a commit (F32, D-55; real git)', () => {
   }, 60_000);
 });
 
-describe('the worker before a repository opens (F58: the web app starts its workers with the first repository)', () => {
+describe('the worker before a repository opens (the web app starts its workers with the first repository)', () => {
   it('tells the checks worker the languages only once a repository is open, also after a settings change', async () => {
     const calls: string[] = [];
     current = await createHarness(FILES, {

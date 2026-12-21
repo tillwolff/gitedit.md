@@ -11,8 +11,8 @@ export const diagramWriteTiming = { idleMs: 1000, slowMs: 400 };
  * (Ctrl/Cmd+S, Close, window close, quit, git operations). What a write does is the editor's business (`write`); it
  * reports its own failures, so a failed write only ends the run: the next change (or Try again) writes again.
  *
- * The idle time is the debounce the docToolchain experience asked for (IMPLEMENTATION 3.9: writing on every autosave
- * caused problems); the normalizer writes only when the canonical XML changed.
+ * The idle time is the debounce the docToolchain experience asked for (writing on every
+ * autosave caused problems); the normalizer writes only when the canonical XML changed.
  */
 export class DiagramWriteQueue {
   readonly #idleMs: number;

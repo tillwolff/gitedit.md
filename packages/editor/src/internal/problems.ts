@@ -9,21 +9,21 @@ import type { EditorProblem, EditorProblemAction, ProblemSeverity } from '../typ
  * adjacent edits included) removes it. Fix edits are mapped too, each on its own: a change that touches one makes
  * that fix stale (it is refused), while the problem stays shown.
  *
- * Removed problems are kept with the text they were removed from (B8, FR-CHECK-03): when a later change brings the
+ * Removed problems are kept with the text they were removed from (FR-CHECK-03): when a later change brings the
  * text back exactly (an undo, a redo, or typing that ends where it started), they come back at their places. A kept
  * state is a hash and the length of that text, never a copy of it; a problem comes back only when its quote is there
  * again and no shown problem has its id or its rule and range.
  */
 
 /** A fix edit at its current position, with the text it replaces (verified before the fix is applied). */
-export interface LiveEdit {
+interface LiveEdit {
   from: number;
   to: number;
   readonly insert: string;
   readonly expect: string;
 }
 
-export interface LiveFix {
+interface LiveFix {
   readonly label: string;
   readonly hint: string | undefined;
   readonly edits: LiveEdit[];
@@ -47,7 +47,7 @@ export interface LiveProblem {
 }
 
 /** What a change did to the shown problems. */
-export interface MapResult {
+interface MapResult {
   /** Problems the change touched (removed). */
   readonly removed: string[];
   /** Problems that came back because the change restored a text they were removed from. */
@@ -121,7 +121,7 @@ export class ProblemStore {
   readonly #byId = new Map<string, LiveProblem>();
   /** The text the offsets refer to. */
   #text = '';
-  /** Problems removed by changes, newest last, with the texts they were removed from (B8). */
+  /** Problems removed by changes, newest last, with the texts they were removed from. */
   #removedStates: RemovedState[] = [];
   /** Bumped whenever the shown set changes (set, removal); views compare it to know they are current. */
   version = 0;

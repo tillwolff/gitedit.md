@@ -15,7 +15,7 @@ import './files.css';
 /** pdf.js and its view are their own chunk: only loaded when a PDF is shown. */
 const PdfView = lazy(() => import('./PdfView').then((m) => ({ default: m.PdfView })));
 
-export type FileViewVariant = 'page' | 'pane';
+type FileViewVariant = 'page' | 'pane';
 
 /** The icon of a kind of file (lists, the File screen's kind line). */
 export function fileIcon(kind: FileKind): IconName {
@@ -120,7 +120,7 @@ export function FileView({
 export { Loading } from './Loading';
 
 /** What a table or text preview says when the file is not UTF-8 and was read in the Windows code page (FR-ASSET-12). */
-export function charsetNote(charset: PreviewCharset | undefined): string | null {
+function charsetNote(charset: PreviewCharset | undefined): string | null {
   return charset === 'windows-1252' ? 'This file is not saved as UTF-8, so it is shown as Windows-1252 (Western European).' : null;
 }
 
@@ -178,7 +178,7 @@ function SimpleOffice({
   );
 }
 
-export function NoPreview({ icon, message }: { readonly icon: IconName; readonly message: string }) {
+function NoPreview({ icon, message }: { readonly icon: IconName; readonly message: string }) {
   return (
     <div className="ge-fp-none" data-testid="file-no-preview">
       <Icon name={icon} size={22} strokeWidth={1.5} />
@@ -296,7 +296,7 @@ function SlidesView({ slides }: { readonly slides: readonly SlideText[] }) {
 }
 
 /** Rows of one sheet for a {@link TableGrid}; CSV and TSV files use their first row as the header. */
-export function sheetRows(sheet: TableSheet, csvHeader: boolean): { readonly header: readonly string[] | 'letters'; readonly rows: GridRow[] } {
+function sheetRows(sheet: TableSheet, csvHeader: boolean): { readonly header: readonly string[] | 'letters'; readonly rows: GridRow[] } {
   const start = csvHeader && sheet.rows.length > 1 ? 1 : 0;
   const rows: GridRow[] = sheet.rows.slice(start).map((cells, i) => ({ key: String(i + start), cells, number: i + start + 1 }));
   return { header: start === 1 ? sheet.rows[0]! : 'letters', rows };

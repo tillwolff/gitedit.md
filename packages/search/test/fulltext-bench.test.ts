@@ -4,10 +4,10 @@ import { syntheticFullTextCorpus } from './fixtures';
 
 /**
  * FR-SRCH-01 / NFR-02 benchmark (D-32): 5,000 pages of about 700 words (24.6 M characters, 3.5 M tokens). A query,
- * ranking and the snippets of the top 50 hits included, has to stay under 10 ms (IMPLEMENTATION 3.8 measured 11 ms for
- * FTS5). Run with `--silent=false` to see the numbers. Each query is timed as the median of five runs (best of up to
- * three attempts). Like the other benchmarks, the bounds are loose so that a loaded machine (the whole suite running in
- * parallel) does not fail the suite: medians under twice the budget, the 90th percentile under three times it;
+ * ranking and the snippets of the top 50 hits included, has to stay under 10 ms (SQLite FTS5 measured 11 ms). Run with
+ * `--silent=false` to see the numbers. Each query is timed as the median of five runs (best of up to three attempts).
+ * Like the other benchmarks, the bounds are loose so that a loaded machine (the whole suite running in parallel) does
+ * not fail the suite: medians under twice the budget, the 90th percentile under three times it;
  * `GITEDIT_BENCH_STRICT=1` holds the medians to the budget itself.
  */
 

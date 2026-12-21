@@ -4,7 +4,7 @@ export { hasGitSegment };
 
 /**
  * Where repositories live in the Origin Private File System: each one is a folder `repos/<name>/` holding its working
- * tree and its `.git` folder (web plan: "Files"). The web shell names a repository by the path `/repos/<name>`, which
+ * tree and its `.git` folder. The web shell names a repository by the path `/repos/<name>`, which
  * is what the shared app sees as a repository root ("host path"); nothing outside `/repos/` can be opened.
  */
 export const REPOS_DIR = 'repos';
@@ -26,7 +26,7 @@ export function repoNameOf(absPath: string): string | null {
   return isRepoName(name) ? name : null;
 }
 
-export function isRepoName(name: string): boolean {
+function isRepoName(name: string): boolean {
   return (
     name.length > 0 &&
     name.length <= 255 &&
@@ -58,11 +58,11 @@ export async function repoIdOf(root: string): Promise<string> {
 }
 
 /**
- * Folders of the user's computer (the local folder mode, F59; `local.ts`): `/local/<id>`, where `id` names the folder
+ * Folders of the user's computer (the local folder mode; `local.ts`): `/local/<id>`, where `id` names the folder
  * in the page's store of picked folders (`openLocalFolderStore`). Kept here, apart from the worker's git, because the
  * page uses these too.
  */
-export const LOCAL_DIR = 'local';
+const LOCAL_DIR = 'local';
 
 /** The repository root of the local folder `id`. */
 export const localRootPath = (id: string): string => `/${LOCAL_DIR}/${id}`;

@@ -313,7 +313,7 @@ describe('mock ChecksService: grammar (FR-CHECK-22)', () => {
   });
 });
 
-describe('mock ChecksService: checks while typing (F31, FR-CHECK-23, D-57)', () => {
+describe('mock ChecksService: checks while typing (FR-CHECK-23, D-57)', () => {
   // Fake timers (#188): the pause in typing is exactly `checksTiming.liveDelayMs`, without waiting for it in real time.
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -544,7 +544,7 @@ describe('mock ChecksService: ignore and words (FR-CHECK-08, FR-CHECK-15, FR-CHE
     expect(s.mock.repoFile('.gitedit/checks.json')).not.toContain('terms/glossary');
   });
 
-  it('"Ignore once" matches by the quote, not the id: the same word typed above the ignored one is reported (B1)', async () => {
+  it('"Ignore once" matches by the quote, not the id: the same word typed above the ignored one is reported', async () => {
     const s = services({ seedProblems: true });
     const pipline = () => of(s, DEPLOY, 'spelling/misspelled').filter((p) => p.quote.exact === 'pipline');
     await s.checks.ignore(one(s, DEPLOY, 'spelling/misspelled', 'pipline').id, 'once');
@@ -556,7 +556,7 @@ describe('mock ChecksService: ignore and words (FR-CHECK-08, FR-CHECK-15, FR-CHE
     expect(pipline().map((p) => p.from)).toEqual([next.indexOf('pipline')]);
   });
 
-  it('an undo of a fix lists its problem again where it was, a redo takes it away again (B8)', async () => {
+  it('an undo of a fix lists its problem again where it was, a redo takes it away again', async () => {
     const s = services({ seedProblems: true });
     const toasts = notificationsOf(s);
     const repeated = one(s, DEPLOY, 'spelling/repeated-word');
@@ -577,7 +577,7 @@ describe('mock ChecksService: ignore and words (FR-CHECK-08, FR-CHECK-15, FR-CHE
     expect(s.mock.pageText(DEPLOY)).toBe(fixed);
   });
 
-  it('an undo of a fix does not bring back a problem whose rule was turned off meanwhile (B8)', async () => {
+  it('an undo of a fix does not bring back a problem whose rule was turned off meanwhile', async () => {
     const s = services({ seedProblems: true });
     const toasts = notificationsOf(s);
     const [first, second] = of(s, DEPLOY, 'terms/glossary');

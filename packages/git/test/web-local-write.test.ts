@@ -1,5 +1,5 @@
 /**
- * The local folder mode's write phase (F59, D-61), checked against real git: the attributes and line endings files get
+ * The local folder mode's write phase (D-61), checked against real git: the attributes and line endings files get
  * when the browser writes them back into a folder desktop git checked out, commits and branch changes made there by
  * the web engine, the guard every write in the git folder passes, and what keeps git in the browser read-only.
  */
@@ -433,7 +433,7 @@ describe('what keeps git in the browser read-only in a local folder', () => {
     expect(await blockerOf(sparse)).toMatchObject({ code: 'READ_ONLY', details: { problem: 'sparse-checkout' } });
   });
 
-  it('a file marked skip-worktree, in an index of version 3 or 4 (review of the round 3 fixes)', async () => {
+  it('a file marked skip-worktree, in an index of version 3 or 4', async () => {
     // git neither shows nor commits such a file's changes and refuses to overwrite them; the browser's git writes every
     // file, and a switch replaced the changed file without a word.
     for (const version of ['3', '4']) {
@@ -452,7 +452,7 @@ describe('what keeps git in the browser read-only in a local folder', () => {
     }
   });
 
-  it('a file marked assume-unchanged, in an index of version 2, 3 or 4 (P4 of the review of the follow-up commits)', async () => {
+  it('a file marked assume-unchanged, in an index of version 2, 3 or 4', async () => {
     // The other mark for a file changed on this computer only: git does not look at the file, so it neither shows nor
     // commits its changes. The browser's git showed and staged them, and its next write of the index took the mark off.
     const inspect = async (dir: string) => inspectLocalRepository(createIsoGitFs(await createTestFileSystem(dir)), { maxPackBytes: 1e9 });

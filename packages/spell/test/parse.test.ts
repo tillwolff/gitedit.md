@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createSpeller, decodeDictionary } from '../src/index';
 import { parseAff, parseCompoundRule } from '../src/aff';
 import { ConvTable } from '../src/conv';
-import { decodeFlags, flagToString } from '../src/flags';
-import { mini, wrongVerdicts } from './helpers';
+import { decodeFlags } from '../src/flags';
+import { flagToString, mini, wrongVerdicts } from './helpers';
 
 /** FR-CHECK-12 / D-33: `.aff` and `.dic` parsing, flag types, aliases and charsets (hand-written mini fixtures). */
 

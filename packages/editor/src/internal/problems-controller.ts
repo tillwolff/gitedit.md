@@ -1,7 +1,7 @@
 import { ValueStore, type Observable } from '@gitedit/platform';
 import type { CanonicalDocument } from '@gitedit/md-bridge';
 import { mapOffset, type TextEdit } from '@gitedit/text';
-import type { EditorEvent, EditorMode, EditorProblem, ProblemsController, ProblemsState } from '../types';
+import type { EditorEvent, EditorMode, EditorProblem, ProblemsController, ProblemsState, Rect } from '../types';
 import type { EditorContext } from './context';
 import { ProblemCard, type CardVia } from './problem-card';
 import { cmProblemEffects, pmProblemRange, pmProblemsAt, problemsKey, problemsMeta } from './problem-decorations';
@@ -16,12 +16,10 @@ import type { Wysiwyg } from './wysiwyg';
  * Mapping happens eagerly on every canonical change ({@link ProblemsImpl.onChange}, so a corrective projection adopted
  * in the middle of a WYSIWYG dispatch is decorated at the right offsets); removals are reported and the WYSIWYG
  * decorations cleaned up once the dispatch is done ({@link ProblemsImpl.flush}). Problems a change brings back (an
- * undo restored the text they were removed from, B8) are decorated by rebuilding both views at that point.
+ * undo restored the text they were removed from) are decorated by rebuilding both views at that point.
  */
 
-type Rect = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
-
-export interface ProblemsHost {
+interface ProblemsHost {
   readonly doc: CanonicalDocument;
   readonly ctx: EditorContext;
   readonly store: ProblemStore;
@@ -167,7 +165,7 @@ export class ProblemsImpl implements ProblemsController {
     const selTo = Math.max(sel.anchor, sel.head);
     // A caret or selection at the problem goes to the end of the fixed text; elsewhere it just follows the edit.
     const atProblem = selTo >= p.from && selFrom <= p.to;
-    // An undo of the fix brings the problem back (B8): kept with the text before the fix.
+    // An undo of the fix brings the problem back: kept with the text before the fix.
     const kept = { problem: store.snapshot(id)!, before: doc.text };
     this.#fixing = id;
     try {
@@ -202,7 +200,7 @@ export class ProblemsImpl implements ProblemsController {
     if (this.#basis !== post) {
       const r = this.#h.store.map(edits, this.#h.doc.text);
       if (r.removed.length) this.#pendingRemoved.push(...r.removed);
-      // Problems an undo brought back (B8): both views are rebuilt once they took the change.
+      // Problems an undo brought back: both views are rebuilt once they took the change.
       if (r.restored.length) this.#restored = true;
     }
     this.#basis = post;

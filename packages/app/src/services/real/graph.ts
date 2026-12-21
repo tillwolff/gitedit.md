@@ -1,6 +1,8 @@
+import { shortOid } from '@gitedit/text';
 import { GitEditError, throwIfAborted } from '@gitedit/platform';
 import type { BranchInfo, CommitInfo, TagInfo } from '@gitedit/git';
 import type { GitGraphView, GraphBranchView, GraphCommitView, GraphRefView } from '../types';
+import { isRemoteHead, shortBranchName } from './gitHost';
 import type { GitCore } from './gitState';
 
 /**
@@ -10,9 +12,7 @@ import type { GitCore } from './gitState';
  * label when they point at the same commit ("Local and origin/main"). The lanes are the screen's job
  * (`screens/graph/layout.ts`); a commit's changed files come from the compare service (parent against commit).
  */
-export const GRAPH_PAGE = 300;
-
-const isRemoteHead = (b: BranchInfo) => b.kind === 'remote' && b.name.endsWith('/HEAD');
+const GRAPH_PAGE = 300;
 
 export async function gitGraph(
   core: GitCore,
@@ -40,14 +40,13 @@ export async function gitGraph(
   const headSha = head?.oid ?? null;
   const list = branches.filter((b) => !isRemoteHead(b));
   const remoteNames = new Set(list.flatMap((b) => (b.kind === 'remote' && b.remote ? [b.remote] : [])));
-  const shortOf = (b: BranchInfo) => (b.kind === 'remote' && b.remote ? b.name.slice(b.remote.length + 1) : b.name);
   // With one remote its branches are shown without the remote's name, like the local ones.
-  const remoteLabel = (b: BranchInfo) => (remoteNames.size > 1 ? b.name : shortOf(b));
+  const remoteLabel = (b: BranchInfo) => (remoteNames.size > 1 ? b.name : shortBranchName(b));
 
-  const refs = refsByCommit(list, tags, { current, headSha, remoteLabel, shortOf });
+  const refs = refsByCommit(list, tags, { current, headSha, remoteLabel, shortOf: shortBranchName });
   const commits: GraphCommitView[] = log.items.map((c: CommitInfo) => ({
     sha: c.oid,
-    shortSha: c.oid.slice(0, 7),
+    shortSha: shortOid(c.oid),
     parents: c.parents,
     subject: c.subject,
     body: c.body.trim(),
@@ -77,13 +76,13 @@ export async function gitGraph(
       ...(b.upstream && !b.upstream.gone ? { ahead: b.upstream.ahead, behind: b.upstream.behind } : {}),
     })),
     ...remotes.map((b): GraphBranchView => ({
-      name: shortOf(b),
+      name: shortBranchName(b),
       ref: b.name,
       kind: 'remote',
       ...(b.remote ? { remote: b.remote } : {}),
       tipSha: b.oid,
       isCurrent: false,
-      ...(localNames.has(shortOf(b)) ? {} : { remoteOnly: true }),
+      ...(localNames.has(shortBranchName(b)) ? {} : { remoteOnly: true }),
     })),
     ...[...tags]
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.name.localeCompare(b.name)))
@@ -138,7 +137,7 @@ export function refsByCommit(
     add(r.oid, { name: o.remoteLabel(r), kind: 'branch', local: false, remote: r.remote ?? null, current: false, ...twin });
   }
   for (const t of tags) add(t.target, { name: t.name, kind: 'tag', local: false, remote: null, current: false });
-  if (o.current === null && o.headSha) add(o.headSha, { name: o.headSha.slice(0, 7), kind: 'head', local: false, remote: null, current: true });
+  if (o.current === null && o.headSha) add(o.headSha, { name: shortOid(o.headSha), kind: 'head', local: false, remote: null, current: true });
   const rank = (r: GraphRefView) => (r.current ? 0 : r.kind === 'head' ? 1 : r.kind === 'branch' && r.local ? 2 : r.kind === 'branch' ? 3 : 4);
   for (const l of out.values()) l.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   return out;

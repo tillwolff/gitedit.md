@@ -122,7 +122,7 @@ export function useRepositoryOpener(
     run(
       () => services.repositories.openRecent(repo.id),
       (err) => (isGitEditError(err, 'NOT_FOUND') ? [removeFromList(repo)] : []),
-      // Only the web app's own folders (`/repos/…`): a local folder (F59) is still on the disk when the browser loses access.
+      // Only the web app's own folders (`/repos/…`): a local folder is still on the disk when the browser loses access.
       (err) =>
         isGitEditError(err, 'NOT_FOUND') && services.app.web && webRepoHost(repo.absPath) !== null
           ? deletedByBrowser(repo, o.onDownloadAgain, removeFromList(repo))
@@ -141,7 +141,7 @@ export function useRepositoryOpener(
  * storage when the disk runs full, Safari after 7 days without a visit. Usually the list of repositories goes with
  * it; when it does not, the row says what happened and offers to download the repository again.
  */
-export function deletedByBrowser(repo: RecentRepository, downloadAgain: ((url: string) => void) | undefined, remove: RepoNoticeAction): RepoNoticeState {
+function deletedByBrowser(repo: RecentRepository, downloadAgain: ((url: string) => void) | undefined, remove: RepoNoticeAction): RepoNoticeState {
   const url = webRepoUrl(repo.absPath);
   return {
     tone: 'warning',

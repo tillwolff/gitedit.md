@@ -4,7 +4,7 @@ import type { BlockEntry, ParsedDocument, Range, RawRange } from './types';
 export type { RawRange } from './types';
 
 /**
- * Raw-syntax detectors (IMPLEMENTATION 3.4 "Open" step 4; FR-MD-11, FR-EDIT-14, Q-10).
+ * Raw-syntax detectors (FR-MD-11, FR-EDIT-14, Q-10).
  *
  * Unknown dialect syntax renders as literal text (like GitHub) but must never be reprinted by the WYSIWYG
  * printer. Detectors mark source ranges as **raw**: the editor shows them as editable raw-source blocks
@@ -28,7 +28,7 @@ export type { RawRange } from './types';
  */
 export type RawSyntaxDetectorId = 'mkdocs-admonition' | 'docusaurus-directive' | 'hugo-shortcode' | 'liquid' | 'mdx' | 'wiki-link' | 'html-comment' | 'docfx';
 
-export const BUILT_IN_RAW_DETECTORS: readonly RawSyntaxDetectorId[] = [
+const BUILT_IN_RAW_DETECTORS: readonly RawSyntaxDetectorId[] = [
   'mkdocs-admonition',
   'docusaurus-directive',
   'hugo-shortcode',
@@ -505,7 +505,7 @@ const docfx: RawSyntaxDetector = {
 };
 
 /** The built-in detectors by id. */
-export const RAW_SYNTAX_DETECTORS: Readonly<Record<RawSyntaxDetectorId, RawSyntaxDetector>> = {
+const RAW_SYNTAX_DETECTORS: Readonly<Record<RawSyntaxDetectorId, RawSyntaxDetector>> = {
   'mkdocs-admonition': mkdocsAdmonition,
   'docusaurus-directive': docusaurusDirective,
   'hugo-shortcode': hugoShortcode,

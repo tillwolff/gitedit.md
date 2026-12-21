@@ -17,10 +17,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const webDir = resolve(here, '..');
 
 /** Where the dev build of the sandbox goes: below node_modules, so git, the linters and the formatter ignore it. */
-export const DEV_SANDBOX_DIR = resolve(webDir, 'node_modules/.cache/gitedit-dev-sandbox');
+const DEV_SANDBOX_DIR = resolve(webDir, 'node_modules/.cache/gitedit-dev-sandbox');
 
 /** The sandbox's port in dev (the app's is apps/web/vite.config.ts `WEBAPP_PORT`, 5320). */
-export const DEV_SANDBOX_PORT = 5321;
+const DEV_SANDBOX_PORT = 5321;
 
 /**
  * What `pnpm dev:webapp` does about the sandbox for `env`: `none` (GITEDIT_DEV_SANDBOX=off), `external` (the developer's

@@ -1,5 +1,5 @@
 /**
- * Desktop workspace worker (IMPLEMENTATION 2.3): the shared worker logic of `@gitedit/app` with the host proxies of
+ * Desktop workspace worker: the shared worker logic of `@gitedit/app` with the host proxies of
  * `@gitedit/platform-electron` (file system, watcher, git `Repo`, app data) over the worker's own host MessagePort,
  * which the renderer hands in with `attachHost` (file bytes never cross the renderer main thread).
  */

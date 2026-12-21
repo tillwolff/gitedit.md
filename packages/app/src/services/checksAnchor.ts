@@ -28,12 +28,13 @@ export function reanchorThrough<P extends Problem>(p: P, batch: readonly TextEdi
   return related ? { ...moved, related } : moved;
 }
 
-function shiftFixes(fixes: readonly Fix[], delta: number): readonly Fix[] {
+/** Fix edits moved by `delta` (they keep their place relative to the problem's range). */
+export function shiftFixes(fixes: readonly Fix[], delta: number): readonly Fix[] {
   return delta === 0 ? fixes : fixes.map((f) => ({ ...f, edits: f.edits.map((e) => ({ from: e.from + delta, to: e.to + delta, insert: e.insert })) }));
 }
 
 /**
- * A fixed problem a ChecksService keeps after its fix (B8, FR-CHECK-03), at its place in the text the page's problems
+ * A fixed problem a ChecksService keeps after its fix (FR-CHECK-03), at its place in the text the page's problems
  * are anchored to, so that an undo of the fix brings it back. `lost`: its quote was gone after some change (the fix).
  */
 export interface KeptFix<P extends Problem> {

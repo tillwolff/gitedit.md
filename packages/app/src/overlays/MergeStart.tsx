@@ -13,7 +13,7 @@ import { BranchPicker } from './BranchPicker';
 import './MergeStart.css';
 
 /**
- * Merge branches (design-specs/MergeStart.md; FR-GIT-07 entry, FR-GIT-06 pull request, FR-GIT-04 set aside, FR-GIT-14).
+ * Merge branches (FR-GIT-07 entry, FR-GIT-06 pull request, FR-GIT-04 set aside, FR-GIT-14).
  * A 580 px modal over the current page: From and Into cards (each opens the BranchPicker in its `choose` mode, "Use …";
  * Cancel there returns here), the swap button, then either the dry-run preview ("What will happen": clean pages and
  * pages that need a decision) or, when Into is protected, the boxed alert that a pull request opens on GitHub
@@ -186,7 +186,7 @@ export function fromNote(p: MergePreviewView | null, name: string, current: stri
 }
 
 /** Into note: "The branch you're on", "Protected branch". */
-export function intoNote(p: MergePreviewView | null, name: string, current: string): string | null {
+function intoNote(p: MergePreviewView | null, name: string, current: string): string | null {
   if (name === current) return "The branch you're on";
   if (p?.into.isProtected) return 'Protected branch';
   return null;

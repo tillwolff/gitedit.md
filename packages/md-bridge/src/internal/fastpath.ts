@@ -1,3 +1,4 @@
+import { isHighSurrogate } from '@gitedit/text';
 import { Mark, type Node as PMNode, type Schema } from 'prosemirror-model';
 import type { Nodes, PhrasingContent } from 'mdast';
 import { definitionsSuffix, type Defs } from './defs';
@@ -25,7 +26,7 @@ import type { Style } from './style';
  * The typing fast path: exactly one textblock of a top-level block changed its inline content (same node types
  * and attributes everywhere else). It is printed in place and validated by parsing only that textblock (with its
  * wrapper syntax and the referenced definitions) instead of the whole top-level block, which keeps the per-keystroke
- * cost at "patch + block re-parse + verify" (IMPLEMENTATION 3.4: < 1 ms on a 1,000-line page).
+ * cost at "patch + block re-parse + verify" (< 1 ms on a 1,000-line page).
  */
 
 interface PathStep {
@@ -35,7 +36,7 @@ interface PathStep {
   readonly index: number;
 }
 
-export interface FastPathHit {
+interface FastPathHit {
   /** Edit relative to the original text. */
   readonly from: number;
   readonly to: number;
@@ -172,7 +173,7 @@ function remapAtoms(atoms: readonly Atom[], map: (x: number) => number, shift: n
   });
 }
 
-export interface FastCtx {
+interface FastCtx {
   readonly text: string;
   readonly schema: Schema;
   readonly defs: Defs;
@@ -369,7 +370,7 @@ function codeSplice(pm: PMNode, src: LeafSrc, recFrom: number, text: string): Fa
   let s = 0;
   while (s < L - p && s < M - p && before.charCodeAt(L - 1 - s) === after.charCodeAt(M - 1 - s)) s++;
   // Never split a surrogate pair.
-  while (p > 0 && before.charCodeAt(p - 1) >= 0xd800 && before.charCodeAt(p - 1) <= 0xdbff) p--;
+  while (p > 0 && isHighSurrogate(before.charCodeAt(p - 1))) p--;
   const removed = L - s - p;
   const inserted = after.slice(p, M - s);
   // Canonical text has `\n` line endings only; the parser reads NUL as U+FFFD.
@@ -503,8 +504,6 @@ function quickSplice(tsrc: TextSrc, orig: string, out: string, defs: Defs, singl
   while (p > 0 && isHighSurrogate(orig.charCodeAt(p - 1))) p--;
   return checkedSplice(tsrc, orig, out, p, s, defs, singleLine, false);
 }
-
-const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
 
 /**
  * The rules of {@link quickSplice} for the splice that keeps the first `p` and the last `s` characters of `orig` (`out`

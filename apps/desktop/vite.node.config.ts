@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type InlineConfig } from 'vite';
 
 /**
- * Library builds for the Node-side bundles (electron-vite does not support Vite 8; IMPLEMENTATION 3.12):
+ * Library builds for the Node-side bundles (electron-vite does not support Vite 8):
  * - main: ESM `dist/main/index.mjs`
  * - preload: CommonJS `dist/preload/index.cjs` (sandboxed preloads cannot be ESM)
  * - host: ESM `dist/host/index.mjs` (utilityProcess)

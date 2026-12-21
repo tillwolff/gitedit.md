@@ -1,13 +1,14 @@
+import { shortOid } from '@gitedit/text';
 import { isGitEditError, throwIfAborted } from '@gitedit/platform';
 import type { BranchInfo, CommitInfo } from '@gitedit/git';
 import type { BranchListItem, BranchListView, CommitSummary, PickerBranch } from '../types';
-import { firstName } from './gitHost';
+import { firstName, isRemoteHead, shortBranchName } from './gitHost';
 import type { GitCore } from './gitState';
 
 /**
  * Branch data (FR-GIT-04, FR-DIFF-01): the branch picker's Recent / Local / Remote sections and the commit picker's
  * branches, tags and commit pages, with history search (`git log --grep`, sha prefixes) that is not limited to the
- * rows already loaded (CommitPicker.md §5).
+ * rows already loaded.
  *
  * "Recent" is the most-recently-used list of branches switched to in GitEdit (app data, per repository), filled up
  * with the most recently committed local branches; the host API has no reflog reader.
@@ -27,8 +28,6 @@ export async function recordCheckout(core: GitCore, branch: string): Promise<voi
   }
 }
 
-const isRemoteHead = (b: BranchInfo) => b.kind === 'remote' && b.name.endsWith('/HEAD');
-const shortOf = (b: BranchInfo) => (b.kind === 'remote' && b.remote ? b.name.slice(b.remote.length + 1) : b.name);
 const byActivity = (a: BranchListItem, b: BranchListItem) =>
   a.lastActivity < b.lastActivity ? 1 : a.lastActivity > b.lastActivity ? -1 : a.name.localeCompare(b.name);
 
@@ -69,7 +68,7 @@ export async function branchList(core: GitCore): Promise<BranchListView> {
   const localNames = new Set(locals.map((b) => b.name));
   const local = locals.map(item).sort((a, b) => (a.isCurrent !== b.isCurrent ? (a.isCurrent ? -1 : 1) : byActivity(a, b)));
   const remote = list
-    .filter((b) => b.kind === 'remote' && !isRemoteHead(b) && !localNames.has(shortOf(b)))
+    .filter((b) => b.kind === 'remote' && !isRemoteHead(b) && !localNames.has(shortBranchName(b)))
     .map(item)
     .sort(byActivity);
   const r = core.ctx.repo.get();
@@ -90,7 +89,7 @@ export async function branchList(core: GitCore): Promise<BranchListView> {
 
 const summary = (c: CommitInfo): CommitSummary => ({
   sha: c.oid,
-  shortSha: c.oid.slice(0, 7),
+  shortSha: shortOid(c.oid),
   subject: c.subject,
   authorName: c.author.name,
   date: c.author.date,

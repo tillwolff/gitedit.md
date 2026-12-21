@@ -1,5 +1,5 @@
 /**
- * Typed errors shared by every package (IMPLEMENTATION 2.5 "Tasks and errors").
+ * Typed errors shared by every package.
  *
  * Rules:
  * - Every error that crosses a package boundary is a {@link GitEditError} with a stable {@link ErrorCode}.

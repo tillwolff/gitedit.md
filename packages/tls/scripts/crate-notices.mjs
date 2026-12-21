@@ -1,4 +1,4 @@
-// The notices of the Rust code compiled into the WebAssembly build (wasm/THIRD-PARTY-NOTICES.txt, F58): rustls, ring,
+// The notices of the Rust code compiled into the WebAssembly build (wasm/THIRD-PARTY-NOTICES.txt): rustls, ring,
 // webpki-roots and what they use, and the Rust standard library (core, alloc, std and what they bring, such as dlmalloc
 // and hashbrown), whose notices the pinned toolchain ships. MIT, BSD, ISC and Apache-2.0 ask for their notice in every copy, and the web app serves
 // this file with its own notices (apps/web/third-party.ts). Only the crates of the wasm32 build's normal dependencies

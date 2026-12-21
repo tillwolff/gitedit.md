@@ -1,14 +1,15 @@
 import { GitEditError, isGitEditError } from '@gitedit/platform';
 import { requestWriterLock, type LockManagerLike, type OpfsDirectoryHandle } from '@gitedit/platform-web';
 import { DICTIONARY_CATALOGUE, type DictionaryFile, type DictionaryInfo } from '@gitedit/spell/catalogue';
+import { sha256Hex } from '@gitedit/text';
 import { hostedDictionaryPath } from './hosted-dictionaries';
 
 /**
- * Spelling dictionaries in the browser (FR-CHECK-13, D-33; the web plan's phase 4, F57): the repo worker's side of
- * Settings > Checks > Languages, as `apps/desktop/src/host/checks-host.ts` is the desktop's. English (US) ships with the
- * app (the checks worker loads it itself); every other language of the pinned catalogue is downloaded on demand from the
- * app's own origin (`hosted-dictionaries.ts`: no third party sees who adds which language), checked against the
- * catalogue's size and SHA-256, and kept in OPFS under `dictionaries/<lang>/` next to `repos/`.
+ * Spelling dictionaries in the browser (FR-CHECK-13, D-33): the repo worker's side of Settings > Checks >
+ * Languages, as `apps/desktop/src/host/checks-host.ts` is the desktop's. English (US) ships with the app (the checks
+ * worker loads it itself); every other language of the pinned catalogue is downloaded on demand from the app's own
+ * origin (`hosted-dictionaries.ts`: no third party sees who adds which language), checked against the catalogue's size
+ * and SHA-256, and kept in OPFS under `dictionaries/<lang>/` next to `repos/`.
  *
  * - `meta.json` is removed first and written last, so a language whose files are half written reads as not installed.
  * - `read` checks size and hash again, so a damaged copy is never used ("Install it again in Settings").
@@ -33,7 +34,7 @@ export interface WebDictionaries {
   read(lang: string): Promise<{ aff: Uint8Array; dic: Uint8Array }>;
 }
 
-export interface WebDictionariesOptions {
+interface WebDictionariesOptions {
   /** The origin's OPFS root; dictionaries live in its `dictionaries/` folder. */
   readonly root: OpfsDirectoryHandle;
   /** Default `fetch`. */
@@ -59,13 +60,6 @@ interface Meta {
   readonly aff: { readonly bytes: number; readonly sha256: string };
   readonly dic: { readonly bytes: number; readonly sha256: string };
   readonly installedAt: string;
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
-  let out = '';
-  for (const b of digest) out += b.toString(16).padStart(2, '0');
-  return out;
 }
 
 const isNotFound = (e: unknown) => (e as { name?: string } | null)?.name === 'NotFoundError' || (e as { name?: string } | null)?.name === 'TypeMismatchError';

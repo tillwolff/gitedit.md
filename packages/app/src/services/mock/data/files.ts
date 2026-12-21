@@ -8,7 +8,7 @@ import type { MockPage } from './pages';
  * versions; the workbook also changed on `main` (`theirs`), for a whole-file merge choice with `?merge-assets=1`.
  */
 
-export const SAMPLE_PAGE_PATH = 'docs/reports/q3-review.md';
+const SAMPLE_PAGE_PATH = 'docs/reports/q3-review.md';
 const ASSETS = 'docs/reports/q3-review.assets';
 
 export interface MockFileVersions {

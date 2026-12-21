@@ -116,7 +116,7 @@ with every hunk's text and its line in the mine and theirs files.
 
 ### Page tree and edge cases
 
-The tree follows REQUIREMENTS sections 3 and 5: `docs/README.md` is the home page, `architecture/` and
+The tree covers every kind of page and folder: `docs/README.md` is the home page, `architecture/` and
 `runbooks/` are folder pages, and `guides/` and `adr/` are plain folders. `architecture/diagrams/`
 (`overview.drawio.svg`) and `guides/deploy.assets/` are asset folders. `backend.md` has no front matter,
 so its title comes from the H1. Without `--no-edge-cases` there is one more top-level folder page, **Style guide**, with:

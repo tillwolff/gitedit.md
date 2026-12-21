@@ -1,5 +1,5 @@
 /**
- * Rename detection for the web engine (D-12, IMPLEMENTATION 3.7 "History and renames", FR-DIFF-12): isomorphic-git
+ * Rename detection for the web engine (D-12, FR-DIFF-12): isomorphic-git
  * has none, so this is a port of git's own diffcore-rename (git 2.33+, without copies), so that the web engine pairs
  * the same files with the same scores as `git diff -M` and `git status` on desktop. Parity is tested against real git
  * (`test/web-parity.test.ts`).
@@ -11,7 +11,7 @@
  * 3. Everything else, unless there are more than `limit` × `limit` pairs: each destination keeps its 4 best sources,
  *    and all of them are taken best first while both ends are free and the score is at least the minimum (50%).
  */
-import type { RelPath } from '@gitedit/platform';
+import { basename, type RelPath } from '@gitedit/platform';
 import type { Oid } from '../types';
 import { estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SpanHash } from './similarity';
 
@@ -47,7 +47,7 @@ export interface DetectRenamesOptions {
   readonly limit?: number;
   /** Score as git before 2.44 did (see {@link spanHash}); the default matches git 2.44 and later. */
   readonly legacyLastChunk?: boolean;
-  /** Chunk hashes by blob id, shared between calls (IMPLEMENTATION 3.7: "Cache results by OID"). */
+  /** Chunk hashes by blob id, shared between calls. */
   readonly cache?: Map<string, SpanHash>;
 }
 
@@ -82,10 +82,6 @@ function basenameSame(a: string, b: string): boolean {
     if (c1 === '/') return true;
   }
   return (!i || a[i - 1] === '/') && (!j || b[j - 1] === '/');
-}
-
-function basename(p: string): string {
-  return p.slice(p.lastIndexOf('/') + 1);
 }
 
 const isRegular = (mode: string) => mode === '100644' || mode === '100755' || mode === '100664';

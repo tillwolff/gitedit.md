@@ -21,7 +21,7 @@ function fakeWorker() {
   };
 }
 
-describe('handing a picked local folder to the repo worker (F59)', () => {
+describe('handing a picked local folder to the repo worker', () => {
   it('resolves once the worker has the folder, which comes with its handle', async () => {
     const worker = fakeWorker();
     await localFolderSender(worker).share({ id: ID, name: 'handbook', handle });

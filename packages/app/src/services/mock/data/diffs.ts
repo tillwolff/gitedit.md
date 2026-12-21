@@ -1,6 +1,6 @@
 /**
- * Diff fixtures: the Changes board's staged `guides/deploy.md` diff (Changes.md §8) and the Compare board's
- * `architecture/backend.md` diff, file list and tree (Compare.md §8). Other files get a generated diff (mock.ts).
+ * Diff fixtures: the Changes board's staged `guides/deploy.md` diff and the Compare board's
+ * `architecture/backend.md` diff, file list and tree. Other files get a generated diff (mock.ts).
  */
 import { parseWordDiff, type DiffRun, type RenderedDiffBlock, type SourceDiffRow } from '@gitedit/diff';
 import type { ChangedFile, ChangedTreeNode } from '../../types';
@@ -243,7 +243,7 @@ const t = (title: string, path: string, kind: ChangedTreeNode['kind'], extra: Pa
   ...extra,
 });
 
-/** Tree view of the comparison (shared tree sort: `diagrams` after `Backend services`, see Compare.md note). */
+/** Tree view of the comparison (shared tree sort: `diagrams` after `Backend services`). */
 export const COMPARE_TREE: readonly ChangedTreeNode[] = [
   t('Platform docs', 'docs/README.md', 'home'),
   t('adr', 'docs/adr/', 'folder', {

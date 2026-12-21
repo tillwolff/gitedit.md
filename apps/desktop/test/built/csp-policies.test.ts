@@ -5,7 +5,7 @@ import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
 import { appDir, skipWithoutBuild } from './artifacts';
 
 /**
- * The production CSP enforces Trusted Types with an explicit policy list (IMPLEMENTATION 3.11). A library that
+ * The production CSP enforces Trusted Types with an explicit policy list. A library that
  * creates a policy not on the list breaks at runtime only, so this scans the built renderer bundle (after
  * `pnpm --filter @gitedit/desktop build`) for `createPolicy` calls.
  */

@@ -4,12 +4,12 @@ import { htmlPolicy } from './policy';
 import { withoutRemoteUrls } from './svg-urls';
 
 /**
- * DOMPurify 3, the second sanitizing pass (IMPLEMENTATION 3.11): over blocks that contain raw HTML from the document
+ * DOMPurify 3, the second sanitizing pass: over blocks that contain raw HTML from the document
  * and over Mermaid SVG returned by the sandbox. DOMPurify parses through our `gitedit-html` policy
  * (`TRUSTED_TYPES_POLICY`), so it never tries to create its own `dompurify` policy, which the CSP would refuse.
  * The URI allow-list adds the repository asset scheme (`gitedit-asset:`) to DOMPurify's default.
  */
-export const ALLOWED_URI = /^(?:(?:(?:f|ht)tps?|mailto|tel|xmpp|gitedit-asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
+const ALLOWED_URI = /^(?:(?:(?:f|ht)tps?|mailto|tel|xmpp|gitedit-asset):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i;
 
 function baseConfig(): Config {
   const policy = htmlPolicy().trustedTypesPolicy;
@@ -36,7 +36,7 @@ export function purifyToFragment(html: string, doc: Document = document): Docume
 export const SVG_LINK_ATTR = 'data-ge-href';
 
 /**
- * DOMPurify `afterSanitizeAttributes` hook for Mermaid SVG (F58 security review, part 2): a diagram's link (`click A
+ * DOMPurify `afterSanitizeAttributes` hook for Mermaid SVG: a diagram's link (`click A
  * "https://…"`) would navigate the app's own tab, and the click is retargeted out of the shadow root, so the page's
  * link handling never sees it. The address moves to `data-ge-href` when it is an https or mailto link (the rendered
  * page opens it like any other external link, `commit.ts`, focusable as a link) and is dropped otherwise, `#…` too: it

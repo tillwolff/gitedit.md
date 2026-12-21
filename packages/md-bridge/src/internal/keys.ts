@@ -4,8 +4,8 @@ import { normalizeIdentifier } from './defs';
 /**
  * Semantic keys: what a node *means* in GitHub-rendered Markdown, independent of how it is written.
  *
- * Validation compares the key of the ProseMirror node with the key of the projection of the re-parsed bytes
- * (IMPLEMENTATION 3.4 step 2.3). Normalizations (things Markdown cannot encode or that render identically):
+ * Validation compares the key of the ProseMirror node with the key of the projection of the re-parsed bytes.
+ * Normalizations (things Markdown cannot encode or that render identically):
  * - whitespace in text collapses (HTML does too); leading/trailing whitespace of a textblock and around hard
  *   breaks is dropped;
  * - emphasis/strong/strike on whitespace at the edges of a mark run is dropped (printers move it outside); marks

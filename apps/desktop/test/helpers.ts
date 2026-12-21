@@ -66,7 +66,7 @@ export async function createFixture(dest: string, o: { state?: 'changes' | 'clea
 }
 
 /** Two in-memory endpoints (structured clone, async delivery) whose `close()` closes both sides, like a MessagePort. */
-export function createPortPair(): [RpcEndpoint, RpcEndpoint] {
+function createPortPair(): [RpcEndpoint, RpcEndpoint] {
   const listeners = [new Set<(d: unknown) => void>(), new Set<(d: unknown) => void>()] as const;
   const closers = [new Set<() => void>(), new Set<() => void>()] as const;
   let closed = false;

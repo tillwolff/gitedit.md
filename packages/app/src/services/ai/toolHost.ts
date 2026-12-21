@@ -28,6 +28,7 @@ import {
   checkModelXml,
   diagramModelPages,
   diagramImagePageId,
+  isDiagramPath,
   diagramVersion,
   diffModelCells,
   findDiagramPage,
@@ -49,6 +50,8 @@ import {
 } from '@gitedit/drawio';
 import { checksFileTooLarge, parseChecksConfig, type Problem } from '@gitedit/checks';
 import { createSlugger, parseTree } from '@gitedit/markdown';
+import { isMarkdownPath } from '@gitedit/workspace';
+import { extensionOf } from '@gitedit/preview';
 import type { AiDiagramEditorHandle, AiDiagramPage, AppServices, AppliedEditView, EditPlanView, RepoPath, RevisionSpec, TreeSnapshot } from '../types';
 import type { AiEnvironment } from './env';
 
@@ -68,7 +71,7 @@ import type { AiEnvironment } from './env';
  */
 
 /** What the tool host needs besides the services. */
-export interface ToolHostDeps {
+interface ToolHostDeps {
   readonly services: () => Omit<AppServices, 'ai'>;
   readonly env: AiEnvironment;
   /** What the user has on screen (FR-AI-21). */
@@ -157,7 +160,7 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
     if (t) for (const n of t.nodes.values()) if (n.pagePath === path) return n.title;
     return basename(path).replace(/\.(md|markdown)$/i, '');
   };
-  const isPage = (path: RelPath) => /\.(md|markdown)$/i.test(path);
+  const isPage = isMarkdownPath;
   /**
    * The folder whose page `path` is (`docs/runbooks/README.md`, FR-TREE-07), with the other pages and files in it, or
    * `null` for any other path. The workspace edits read a folder page's file as its folder: deleting or moving it deletes
@@ -612,7 +615,7 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
         if (text !== null) agentFiles.push({ path: f.path, text });
       }
       const checksJson = await readText(env, '.gitedit/checks.json').catch(() => null);
-      // A file of more than a megabyte is not used by the checks (R3-9), and is not parsed here either.
+      // A file of more than a megabyte is not used by the checks, and is not parsed here either.
       const terminology = checksJson !== null && !checksFileTooLarge(checksJson) ? parseChecksConfig(checksJson).config.terminology : [];
       const schema = await readText(env, '.gitedit/frontmatter.schema.json').catch(() => null);
       return {
@@ -635,7 +638,7 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
 
     async readAsset(path, { render }): Promise<AssetContent> {
       const lower = path.toLowerCase();
-      if (/\.drawio(\.(svg|png))?$/.test(lower)) {
+      if (isDiagramPath(lower)) {
         const file = await diagramFor(path);
         const pages = await diagramModelPages(file.xml);
         const version = remember(pages);
@@ -817,7 +820,7 @@ export function createToolHost(deps: ToolHostDeps): AiToolHost {
       const xml = await preparedPage(inputPageFor(input, page), before, null, input);
       const counts = before.diff(xml);
       const next = replaceDiagramPage(file.xml, page.id, xml);
-      // The page chosen for this file's image (F22) when it has one, else the export page.
+      // The page chosen for this file's image when it has one, else the export page.
       const chosen = diagramImagePageId(file.xml);
       const chosenIndex = chosen === null ? -1 : pages.findIndex((p) => p.id === chosen);
       const imagePage = chosenIndex >= 0 ? chosenIndex : imagePageOf(svc(), pages.length);
@@ -950,15 +953,9 @@ export function decodeText(bytes: Uint8Array): string | null {
   }
 }
 
-function extensionOf(path: string): string {
-  const name = basename(path);
-  const dot = name.lastIndexOf('.');
-  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
-}
-
 function assetType(path: string): AssetEntry['type'] {
   const lower = path.toLowerCase();
-  if (/\.drawio(\.(svg|png))?$/.test(lower)) return 'diagram';
+  if (isDiagramPath(lower)) return 'diagram';
   if (imageMime(lower) || lower.endsWith('.svg')) return 'image';
   if (lower.endsWith('.pdf')) return 'pdf';
   return 'other';

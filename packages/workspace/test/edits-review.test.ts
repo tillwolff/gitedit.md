@@ -253,7 +253,7 @@ describe('the applier never loses concurrent changes (NFR-05)', () => {
   });
 });
 
-describe('regressions found in review', () => {
+describe('regressions', () => {
   it('keeps a relative link that still reaches its target after the containing folder moved (minimal rewrite)', async () => {
     const { h } = await setup({
       '.gitedit/config.yml': 'version: 1\nspaces:\n  - name: Docs\n    root: docs\n',
@@ -407,7 +407,7 @@ describe('crash at any step, then recovery and undo (NFR-05)', () => {
   }
 });
 
-describe('more regressions found in review', () => {
+describe('more regressions', () => {
   it('refuses a case-only rename onto an existing twin on a case-sensitive volume', async () => {
     const { h } = await setup({ ...BASE, 'docs/guides/Setup.md': '# Other setup\n' });
     await expect(h.plan({ kind: 'rename', target: 'docs/guides/setup.md', newFileName: 'Setup' })).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });

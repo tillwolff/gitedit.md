@@ -1,7 +1,7 @@
 import { htmlPolicy } from '@gitedit/render/dom';
 
 /**
- * Trusted Types policies (IMPLEMENTATION 3.11: "HTML reaches the DOM only through one Trusted Types policy"). The
+ * Trusted Types policies (HTML reaches the DOM only through one Trusted Types policy). The
  * production CSP enforces `require-trusted-types-for 'script'` with the policy names `gitedit-html` and
  * `gitedit-worker`, each allowed once. `gitedit-html` is created by `@gitedit/render/dom` (`htmlPolicy()`, also used
  * by the DOM commit and DOMPurify); this module only delegates to it. In browsers without Trusted Types the

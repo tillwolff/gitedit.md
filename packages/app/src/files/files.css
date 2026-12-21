@@ -86,7 +86,7 @@
   margin: 0 4px;
   background: var(--ge-border-subtle);
 }
-/* Find in a PDF (F37): the field, "3 of 12", previous and next. */
+/* Find in a PDF: the field, "3 of 12", previous and next. */
 .ge-fp-find {
   display: flex;
   align-items: center;
@@ -248,7 +248,7 @@
   display: block;
 }
 /*
- * pdf.js's text layer (F37), after its viewer's `.textLayer` rules (pdf_viewer.css): the page's text as transparent
+ * pdf.js's text layer, after its viewer's `.textLayer` rules (pdf_viewer.css): the page's text as transparent
  * runs over the canvas, positioned and scaled by pdf.js through `--total-scale-factor`, `--font-height`, `--scale-x`
  * and `--rotate`. Selected text and matches tint the paper (it stays white in dark mode, so the light tokens apply).
  */

@@ -224,7 +224,7 @@ describe.each(BACKENDS)('createNodeWatcher (%s)', (_name, base) => {
     expect(c.has('overflow')).toBe(false);
   });
 
-  it('keeps reporting a folder that is deleted and created again at once (review: inotify merged it into one update)', async () => {
+  it('keeps reporting a folder that is deleted and created again at once (inotify merged it into one update)', async () => {
     const root = nodePath.join(dir, 'ws');
     await fsp.mkdir(root);
     const staging = nodePath.join(dir, 'staging', 'api');

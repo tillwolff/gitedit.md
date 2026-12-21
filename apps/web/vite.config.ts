@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join, relative } from 'node:path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -12,6 +11,8 @@ import { ensureDemoRepoZip } from './demo-repo';
 import { precacheList } from './precache';
 import { thirdPartyNoticesPlugin, workerModulesPlugin } from './third-party';
 import { hostedDictionariesPlugin } from './hosted-dictionaries-build';
+import { nginxSecurityHeaders } from '../../scripts/lib/nginx-headers.mjs';
+import { domFreeAliases, workerExportCondition } from '../../scripts/lib/vite-worker-exports.mjs';
 
 /** Dev and preview port (5317 is dev:web, 5318 the desktop renderer, 5319 the website). `GITEDIT_WEBAPP_PORT` sets another. */
 export const WEBAPP_PORT = Number(process.env['GITEDIT_WEBAPP_PORT'] ?? 5320);
@@ -23,17 +24,6 @@ export const PREVIEW_DEFAULT_RELAY_URL = 'wss://relay.gitedit.md';
 export const NGINX_CONF_PATH = fileURLToPath(new URL('./nginx.conf', import.meta.url));
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
-
-/**
- * The security headers nginx.conf sends on every answer (the `add_header ... always;` lines before the first
- * `location`): the CSP with Trusted Types, HSTS and the others. `${NAME}` is replaced from `env` as the image does at
- * start (Dockerfile `NGINX_ENVSUBST_FILTER`); headers with an nginx variable are left out.
- */
-export function nginxSecurityHeaders(conf: string, env: Readonly<Record<string, string>> = {}): [name: string, value: string][] {
-  const firstLocation = conf.search(/^\s*location\b/m);
-  const server = (firstLocation < 0 ? conf : conf.slice(0, firstLocation)).replace(/\$\{([A-Z_]+)\}/g, (all, name: string) => env[name] ?? all);
-  return [...server.matchAll(/^\s*add_header\s+([A-Za-z-]+)\s+"((?:[^"$]|\$\{[A-Z_]+\})*)"\s+always;/gm)].map(([, name, value]) => [name!, value!]);
-}
 
 /**
  * `vite preview` serves `dist/` with nginx.conf's security headers, so the Playwright suite (apps/e2e webapp.config.ts)
@@ -77,7 +67,7 @@ function filesBelow(dir: string): string[] {
  * Builds the service worker (`src/sw.ts`) as `sw.js` at the root (its scope is the whole origin) and writes into it the
  * files to cache at install (`__GITEDIT_PRECACHE__`, see `precache.ts`) and a version (`__GITEDIT_SW_VERSION__`: a hash
  * of the names of every built file and of `index.html`, `public/` and the worker's own code), so every deployment that changes a file changes `sw.js` and
- * browsers install the new worker. Then measures the build against the first-load budget (`first-load.ts`, F58) and
+ * browsers install the new worker. Then measures the build against the first-load budget (`first-load.ts`) and
  * fails it when the start page or the precache is over budget or a first-use part (Harper, draw.io, MathJax, pdf.js)
  * would load on the first visit.
  */
@@ -131,64 +121,6 @@ function demoRepoPlugin(): Plugin {
   };
 }
 
-/**
- * The same as apps/desktop's vite.renderer.config.ts (config files do not import each other). Worker bundles resolve packages with the `browser` condition like the page, but workers have no `document`:
- * packages that ship a DOM build under `browser` and a DOM-free one under `worker` (micromark's
- * `decode-named-character-reference` uses `document.createElement` in its browser build) must use the `worker`
- * entry. This plugin swaps the resolved file for the package's `worker` export when there is one.
- */
-function workerExportCondition(): Plugin {
-  const cache = new Map<string, Record<string, unknown> | null>();
-  const exportsOf = (pkgDir: string) => {
-    if (!cache.has(pkgDir)) {
-      try {
-        cache.set(pkgDir, (JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8')) as { exports?: Record<string, unknown> }).exports ?? null);
-      } catch {
-        cache.set(pkgDir, null);
-      }
-    }
-    return cache.get(pkgDir) ?? null;
-  };
-  return {
-    name: 'gitedit:worker-export-condition',
-    enforce: 'pre',
-    async resolveId(id, importer, opts) {
-      if (!/^(@[\w.-]+\/)?[\w.-]+(\/.*)?$/.test(id) || id.startsWith('@gitedit/')) return null;
-      const resolved = await this.resolve(id, importer, { ...opts, skipSelf: true });
-      if (!resolved || resolved.external) return resolved;
-      const name = id.startsWith('@') ? id.split('/').slice(0, 2).join('/') : id.split('/')[0]!;
-      const file = resolved.id.replace(/\\/g, '/');
-      const at = file.lastIndexOf(`/node_modules/${name}/`);
-      if (at < 0) return resolved;
-      const pkgDir = file.slice(0, at + `/node_modules/${name}`.length);
-      const exp = exportsOf(pkgDir);
-      if (!exp) return resolved;
-      const sub = id.slice(name.length);
-      const hasSubpaths = Object.keys(exp).some((k) => k.startsWith('.'));
-      const entry = hasSubpaths ? exp[sub ? `.${sub}` : '.'] : sub ? undefined : exp;
-      const worker = entry && typeof entry === 'object' ? (entry as Record<string, unknown>)['worker'] : undefined;
-      return typeof worker === 'string' ? { ...resolved, id: join(dirname(join(pkgDir, 'package.json')), worker) } : resolved;
-    },
-  };
-}
-
-/**
- * The dev server serves worker modules through the page's pipeline, so `worker.plugins` (build only) does not apply
- * there. Packages whose `browser` build needs `document` are pinned to their DOM-free entry for page and workers
- * alike in dev; the DOM-free build is equivalent, just larger.
- */
-const DOM_FREE_IN_DEV = ['decode-named-character-reference'];
-function domFreeAliases() {
-  const require = createRequire(import.meta.url);
-  return DOM_FREE_IN_DEV.map((name) => {
-    // Resolve from micromark as @gitedit/markdown sees it (micromark is the importer of these packages).
-    const markdownDir = fileURLToPath(new URL('../../packages/markdown/', import.meta.url));
-    const micromark = realpathSync(join(markdownDir, 'node_modules', 'micromark'));
-    // Node's resolution uses the `default` condition, i.e. the DOM-free entry (the same file as `worker`).
-    return { find: new RegExp(`^${name}$`), replacement: require.resolve(name, { paths: [micromark] }) };
-  });
-}
-
 /** Files the React Compiler (Babel) runs on: only the packages with React components and hooks, and this app's entry. */
 const REACT_COMPILER_INCLUDE = [/[\\/]packages[\\/](app|ui)[\\/]src[\\/].*\.tsx?$/, /[\\/]apps[\\/]web[\\/]src[\\/].*\.tsx$/];
 
@@ -229,7 +161,7 @@ const GIT_ENGINE = `isomorphic-git ${
 }`;
 
 /**
- * The commit of GitEdit.md's repository a build is made from (F58): `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
+ * The commit of GitEdit.md's repository a build is made from: `GITEDIT_SOURCE_COMMIT` when set (40 hex digits),
  * else the checkout's `HEAD` when the working tree has no changes, else `null` (changes not committed, or not a git
  * checkout: no commit is the source of such a build). The app links its source tree (AGPL-3.0 section 13) and
  * `/build.json` names it, so anyone can rebuild the version they use and compare (`pnpm verify:web`).
@@ -253,7 +185,7 @@ export function sourceCommit(
 }
 
 /** What `/build.json` says about a build: what it was built from and with, for `pnpm verify:web` (scripts/verify-web.mjs). */
-export interface BuildInfo {
+interface BuildInfo {
   readonly app: 'GitEdit.md';
   readonly version: string;
   readonly commit: string | null;

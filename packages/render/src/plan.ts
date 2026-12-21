@@ -1,11 +1,11 @@
 import GithubSlugger from 'github-slugger';
-import { headingSlugText, type AlertType, type BlockKind, type ParsedDocument } from '@gitedit/markdown';
+import { headingSlugText, normalizeUri, type AlertType, type BlockKind, type ParsedDocument } from '@gitedit/markdown';
 import type { RelPath } from '@gitedit/platform';
 import type { Definition, FootnoteDefinition, FootnoteReference, Heading, Nodes, RootContent } from 'mdast';
 import { insideConflict, type ConflictNote, type ConflictRegion } from './conflicts';
 import { replaceEmoji } from './emoji';
 import { hashString } from './hash';
-import { defaultClassifyLink, normalizeUri, resolveAssetSrc, type ResolvedAsset } from './links';
+import { defaultClassifyLink, resolveAssetSrc, type ResolvedAsset } from './links';
 import { firstWord } from './convert';
 import { GFM_TAGFILTER } from './sanitize';
 import type { OutlineItem, RenderedLinkKind, RenderHooks } from './types';
@@ -15,7 +15,7 @@ import type { OutlineItem, RenderedLinkKind, RenderHooks } from './types';
  * whole document), footnote numbers, link classifications and asset URLs. Everything that influences a unit's HTML is
  * folded into its content key, so a cached unit can be reused exactly when its HTML would be the same (NFR-03).
  */
-export const RENDER_VERSION = 'render-5';
+const RENDER_VERSION = 'render-5';
 
 export interface Unit {
   /** `conflict`: a region between the conflict markers, shown as its lines (`conflicts.ts`). */
@@ -59,7 +59,7 @@ export interface Plan {
   readonly assets: Map<string, ResolvedAsset>;
 }
 
-export interface PlanOptions {
+interface PlanOptions {
   readonly path: RelPath;
   readonly rev: string | null;
   readonly hooks: RenderHooks;

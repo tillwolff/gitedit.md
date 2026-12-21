@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 /**
- * A small Markdown look for the Merge panes and result (Merge.md §2.2: StepLine, InlineCode, bold, word marks).
+ * A small Markdown look for the Merge panes and result (StepLine, InlineCode, bold, word marks).
  * Conflict regions are a few lines of Markdown, and the panes need word-level highlights at exact source offsets
  * (`mineHighlights` / `theirsHighlights` are ranges into the region text), so this renders the common block and
  * inline syntax directly instead of going through the page renderer: headings, list items (number kept as written),
@@ -14,7 +14,7 @@ export interface Span {
   readonly to: number;
 }
 
-export type LiteBlock =
+type LiteBlock =
   | { readonly kind: 'heading'; readonly level: number; readonly spans: readonly Span[] }
   | { readonly kind: 'item'; readonly marker: string; readonly spans: readonly Span[] }
   | { readonly kind: 'para'; readonly spans: readonly Span[] }

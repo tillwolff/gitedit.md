@@ -1,5 +1,5 @@
 /**
- * Pure view logic of the Merge screen (design-specs/Merge.md; FR-GIT-07, FR-GIT-14). Everything here works on the
+ * Pure view logic of the Merge screen (FR-GIT-07, FR-GIT-14). Everything here works on the
  * {@link ConflictedPageView} the service returns: it splits the result into clean text and regions, numbers lines
  * the way the board does, picks the context shown around the active conflict (the section heading above, the
  * paragraph after, folds for the rest) and builds the board's copy. No React, no DOM.
@@ -8,10 +8,10 @@ import type { ConflictedPageView, GitStateView, MergeSessionView, Resolution } f
 import { plural } from '../../services/format';
 
 export type Origin = 'mine' | 'theirs' | 'edited';
-export type RegionState = Resolution['kind'] | 'unresolved';
+type RegionState = Resolution['kind'] | 'unresolved';
 export type PageRegion = ConflictedPageView['regions'][number];
 
-export interface CleanPiece {
+interface CleanPiece {
   readonly kind: 'clean';
   readonly text: string;
 }
@@ -94,7 +94,7 @@ export function resultPieces(page: ConflictedPageView): Piece[] {
 }
 
 /** The merge document before resolutions (pane context): `segments` when the service sends them, else the result. */
-export function panePieces(page: ConflictedPageView): Piece[] {
+function panePieces(page: ConflictedPageView): Piece[] {
   if (!page.segments) return resultPieces(page);
   const state = new Map(page.regions.map((r) => [r.id, r.resolution?.kind ?? 'unresolved'] as const));
   const out: Piece[] = [];
@@ -106,7 +106,7 @@ export function panePieces(page: ConflictedPageView): Piece[] {
 }
 
 /** Lines a region occupies in the result as the board numbers them: an open region counts as one line (`t0`). */
-export function regionLineCount(piece: RegionPiece): number {
+function regionLineCount(piece: RegionPiece): number {
   if (piece.state === 'unresolved') return 1;
   return piece.parts.reduce((n, p) => n + linesOf(p.text).length, 0);
 }
@@ -173,7 +173,7 @@ export function continuationMask(lines: readonly string[]): boolean[] {
 }
 
 /** Context rows for consecutive lines starting at `firstNo`, with continuation runs folded. */
-export function foldRows(lines: readonly string[], firstNo: number): ContextRow[] {
+function foldRows(lines: readonly string[], firstNo: number): ContextRow[] {
   const mask = continuationMask(lines);
   const rows: ContextRow[] = [];
   lines.forEach((text, i) => {
@@ -189,13 +189,13 @@ export function foldRows(lines: readonly string[], firstNo: number): ContextRow[
 }
 
 /** Index of the first context line before a region: the nearest section heading, else the last few lines. */
-export function contextStart(lines: readonly string[]): number {
+function contextStart(lines: readonly string[]): number {
   for (let i = lines.length - 1; i >= Math.max(0, lines.length - MAX_BEFORE); i--) if (HEADING.test(lines[i]!)) return i;
   return Math.max(0, lines.length - NO_HEADING_BEFORE);
 }
 
 /** Number of lines after a region that belong to its following block (leading blank lines included). */
-export function afterLength(lines: readonly string[]): number {
+function afterLength(lines: readonly string[]): number {
   let i = 0;
   while (i < lines.length && lines[i]!.trim() === '') i++;
   let taken = 0;
@@ -209,7 +209,7 @@ export function afterLength(lines: readonly string[]): number {
 }
 
 /**
- * Display renumbering of the list after an open region (Merge.md "Renumbering": unresolved → `2.` / `3.`): the
+ * Display renumbering of the list after an open region (unresolved → `2.` / `3.`): the
  * region holds nothing yet, so the items after it count on from the last item before it.
  */
 export function shiftNumbering(lines: readonly string[], shift: number): string[] {
@@ -228,7 +228,7 @@ export function shiftNumbering(lines: readonly string[], shift: number): string[
 }
 
 /** How many ordered list items a Markdown text starts (board: lines matching `/^\d+\.\s/`). */
-export function numberedItems(text: string): number {
+function numberedItems(text: string): number {
   return linesOf(text).filter((l) => ORDERED.test(l)).length;
 }
 
@@ -324,7 +324,7 @@ export interface ConflictWords {
   readonly keptTheirs: string;
 }
 
-export interface SideWords {
+interface SideWords {
   /** Pane title: "Mine". */
   readonly name: string;
   /** Mono label after the title (the branch); `''`: none. */
@@ -338,10 +338,10 @@ export interface SideWords {
 }
 
 /** The counting words alone (fold bars, chip). */
-export type CountWords = Pick<ConflictWords, 'one' | 'many' | 'done'>;
+type CountWords = Pick<ConflictWords, 'one' | 'many' | 'done'>;
 const GIT_COUNT: CountWords = { one: 'conflict', many: 'conflicts', done: 'resolved' };
 
-/** The Merge screen's words (Merge.md): Mine and Theirs with their branches. */
+/** The Merge screen's words: Mine and Theirs with their branches. */
 export function mergeWords(page: Pick<ConflictedPageView, 'mineLabel' | 'theirsLabel'>): ConflictWords {
   return {
     ...GIT_COUNT,
@@ -497,7 +497,7 @@ export function workPhrase(w: { readonly uncommittedChanges: number }): { readon
   return { text: `Your ${plural(w.uncommittedChanges, 'uncommitted change')}`, plural: w.uncommittedChanges > 1 };
 }
 
-/** The Cancel tooltip's bullets (Merge.md §6). */
+/** The Cancel tooltip's bullets. */
 export function cancelBullets(session: Pick<MergeSessionView, 'into' | 'setAside' | 'startedElsewhere'>): string[] {
   const out = [`${session.into} goes back to how it was before you started.`, 'Your conflict decisions so far are discarded.'];
   const work = session.startedElsewhere ? null : workPhrase(session.setAside);

@@ -53,7 +53,7 @@ const README_ONLY_FILES: readonly ChangedFile[] = [
   { path: 'docs/glossary.md', displayPath: 'glossary.md', kind: 'page', title: 'Glossary', status: 'M', additions: 2 },
 ];
 
-describe('CompareScreen (Compare.md; FR-DIFF-01..05, FR-DIFF-12)', () => {
+describe('CompareScreen (FR-DIFF-01..05, FR-DIFF-12)', () => {
   beforeEach(() => {
     location.hash = '#/compare?base=main&compare=docs%2Fdeploy-guide';
   });

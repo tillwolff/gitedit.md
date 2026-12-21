@@ -5,7 +5,7 @@ import type { Element, ElementContent, Root as HastRoot } from 'hast';
  * GitHub alerts (FR-MD-02): a top-level blockquote whose first line is `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`,
  * `[!WARNING]` or `[!CAUTION]` (case-insensitive) becomes
  * `<div class="markdown-alert markdown-alert-warning ge-alert ge-alert--warning" role="note">` with a title row.
- * Colours follow the board and the colour rule (Main.md §4, proposed): NOTE/TIP/IMPORTANT ink, WARNING `#9A6700`,
+ * Colours follow the board and the colour rule: NOTE/TIP/IMPORTANT ink, WARNING `#9A6700`,
  * CAUTION `#CF222E` (styles.css). Icons are 16 px stroke icons in the style of the board's warning triangle.
  */
 export const ALERT_TITLES: Readonly<Record<AlertType, string>> = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };

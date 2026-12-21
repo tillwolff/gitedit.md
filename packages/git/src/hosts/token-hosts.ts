@@ -85,7 +85,7 @@ export function tokenHost(id: TokenHostId): TokenHost {
  * a host it was not made for.
  *
  * The address must also name that host as it is written, right after `https://` and up to the first `/`, `?` or `#`,
- * and hold no `\`, space or control character (round 3 review, R3-7). Readers of an address disagree on those: to
+ * and hold no `\`, space or control character. Readers of an address disagree on those: to
  * `new URL`, `https://github.com\@gitlab.com/x` is github.com with a path, to isomorphic-git's own reading it is
  * gitlab.com with a user name, and a token for the one would go to the other. What every reader agrees on gets a
  * token; anything else gets none.

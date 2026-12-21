@@ -23,7 +23,7 @@ function mount(path = 'docs/guides') {
 }
 const content = () => screen.findByTestId('screen-folder');
 
-describe('Plain folder index (Folder.md; FR-TREE-02, FR-TREE-04, FR-TREE-06, FR-TREE-11)', () => {
+describe('Plain folder index (FR-TREE-02, FR-TREE-04, FR-TREE-06, FR-TREE-11)', () => {
   beforeEach(() => {
     useStructureStore.setState({ dialog: null });
     for (const t of structureToasts.visibleToasts) structureToasts.close(t.key);

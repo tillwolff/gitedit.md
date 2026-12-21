@@ -1,6 +1,6 @@
 /**
- * In-memory AppServices with the design's sample content. Used by dev:web, unit tests, the UI gallery and (until the
- * real services land) the desktop renderer. Data-driven: extend the fixtures in `./data/*`.
+ * In-memory AppServices with the design's sample content. Used by dev:web, unit tests and the UI gallery. Data-driven:
+ * extend the fixtures in `./data/*`.
  *
  * Every designed state is reachable:
  * - Welcome (4 recent repos), Setup (`repositories.open(MOCK_UNCONFIGURED_FOLDER)`), not-a-repo
@@ -15,12 +15,13 @@
  * - Error states: `mock.failNext('git.push', 'NON_FAST_FORWARD')`.
  */
 import { webRepoFolder } from '../../web/repoFolders';
-import { basename, Emitter, GitEditError, ValueStore, mapObservable, runTask, toRelPath, type ErrorCode, type Task } from '@gitedit/platform';
-import { DEFAULT_ENCODING, applyEdits, describeEncoding, type TextEdit } from '@gitedit/text';
+import { basename, dirname, Emitter, GitEditError, ValueStore, mapObservable, runTask, toRelPath, type ErrorCode, type Task } from '@gitedit/platform';
+import { DEFAULT_ENCODING, applyEdits, describeEncoding, type TextEdit, shortOid } from '@gitedit/text';
 import {
   buildTreeSnapshotFromSpec,
   createLinkIndex,
   diffTextEdits,
+  isMarkdownPath,
   unusedAssets,
   type TreeNode,
   type TreeSnapshot,
@@ -29,7 +30,7 @@ import {
 } from '@gitedit/workspace';
 import { MIN_GIT_VERSION, compareVersions, githubCompareUrl, isGitProgramName, parseGitHubRemote } from '@gitedit/git';
 import { UndoStack, applyResolutions, mergeTexts, type MergeDocument, type MergeSegment, type Resolution } from '@gitedit/diff';
-import { diagramFormatOf } from '@gitedit/drawio';
+import { diagramFormatOf, isDiagramPath } from '@gitedit/drawio';
 import { takeDiskText } from '../../workers/api';
 import { createFullTextIndex } from '@gitedit/search';
 import { buildSourceMap, parse } from '@gitedit/markdown';
@@ -150,9 +151,8 @@ import { createAiService } from '../ai/service';
 import { createMockAiEnvironment, type MockAiControls, type MockAiModel, type MockClaudeState } from './ai';
 import { conflictMarkerSizesFromAttributes } from './attributes';
 
-/** The web app's reason (`apps/web` `WEB_READ_ONLY_REASON`) for the mock's read-only repository. */
-export const MOCK_READ_ONLY_REASON =
-  'The web app shows repositories read-only for now. Editing comes in the next version; until then, use the desktop app to edit.';
+/** The mock's read-only reason: the same text as the web app's `WEB_READ_ONLY_REASON` (`apps/web/src/repo/git.ts`). */
+const MOCK_READ_ONLY_REASON = 'This repository is read-only in the browser.';
 
 export interface MockOptions {
   /**
@@ -172,8 +172,8 @@ export interface MockOptions {
    */
   readonly noGitIdentity?: boolean;
   /**
-   * The repository is read-only, as the web app's are until it writes (D-60; dev:web `&web-read-only=1`): `readOnlyReason`
-   * is set, so the tree, the page menu and the folder page leave out their write actions and pages open read-only.
+   * The repository is read-only (D-60; dev:web `&web-read-only=1`): `readOnlyReason` is set, so the tree, the page menu
+   * and the folder page leave out their write actions and pages open read-only.
    */
   readonly readOnly?: boolean;
   /**
@@ -294,7 +294,7 @@ export interface MockOptions {
     readonly signedIn?: readonly AccountProviderKind[];
     readonly copilotToken?: boolean;
     readonly claude?: MockClaudeState;
-    /** A real provider in place of the scripted model (the live AI checks, T13): {@link MockAiOptions.model}. */
+    /** A real provider in place of the scripted model (the live AI checks): {@link MockAiOptions.model}. */
     readonly model?: MockAiModel;
   };
 }
@@ -356,7 +356,7 @@ export interface MockControls {
 }
 
 /** {@link MockControls.documents}. */
-export type MockDocumentOutput =
+type MockDocumentOutput =
   | { readonly kind: 'saved'; readonly name: string; readonly format: ExportFormat; readonly document: ExportDocumentView }
   | { readonly kind: 'printed'; readonly document: ExportDocumentView };
 
@@ -378,11 +378,10 @@ interface PageState {
 
 const DOCS = MOCK_REPO.docsRoot;
 const rel = (p: string) => (p.startsWith(`${DOCS}/`) ? p.slice(DOCS.length + 1) : p);
-const dirname = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-/** How long "GitHub" takes to confirm the mock's browser sign-in code (F3). */
+/** How long "GitHub" takes to confirm the mock's browser sign-in code. */
 const MOCK_BROWSER_SIGN_IN_MS = 4000;
-/** A 1×1 PNG: the image "Download into repo" stores in the mock (F15). */
+/** A 1×1 PNG: the image "Download into repo" stores in the mock. */
 const MOCK_PNG = new Uint8Array([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06,
   0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0d,
@@ -834,7 +833,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     git.set({
       branch,
       headSha: MOCK_GIT.headSha,
-      headShortSha: MOCK_GIT.headSha.slice(0, 7),
+      headShortSha: shortOid(MOCK_GIT.headSha),
       upstream: { name: `origin/${branch}`, ahead, behind, gone: false },
       lastFetchedAt,
       operation: m ? { kind: 'merge', id: `merge ${m.from}`, oursLabel: m.into, theirsLabel: m.from, startedByGitEdit: !m.startedElsewhere } : null,
@@ -1208,11 +1207,6 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     const d = describeEncoding(DEFAULT_ENCODING);
     return { eolLabel: d.eolLabel, encodingLabel: d.encodingLabel, language: 'Markdown' };
   };
-  /**
-   * `renderMock` of a page's text, remembered for the last few texts. The mock renders on the main thread (the desktop
-   * app in the markdown worker), a second or more for a large page: Edit's outline, Source's preview, Read and the page
-   * view render the same text after a typing pause once, not once each.
-   */
   /** The page's `conflict-marker-size` from the mock repository's `.gitattributes` (what the host asks git for). */
   const markerSizeOf = (path: string) => conflictMarkerSizesFromAttributes([path], (p) => repoFiles.get(p) ?? null).get(path);
   /**
@@ -1223,6 +1217,11 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     const size = markerSizeOf(path);
     return { ...(size !== undefined ? { size } : {}), conflicted: conflicted.has(path) };
   };
+  /**
+   * `renderMock` of a page's text, remembered for the last few texts. The mock renders on the main thread (the desktop
+   * app in the markdown worker), a second or more for a large page: Edit's outline, Source's preview, Read and the page
+   * view render the same text after a typing pause once, not once each.
+   */
   const renders: { readonly path: string; readonly text: string; readonly conflicted: boolean; readonly result: ReturnType<typeof renderMock> }[] = [];
   /** `live`: the working-tree page (not a revision), so a file git reports as conflicted renders as one. */
   const renderOf = (path: string, text: string, live = true) => {
@@ -1264,7 +1263,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           kind: 'commit',
           date: p.lastCommit.date,
           sha: p.lastCommit.sha,
-          shortSha: p.lastCommit.sha.slice(0, 7),
+          shortSha: shortOid(p.lastCommit.sha),
           subject: p.lastCommit.subject,
           authorName: p.lastCommit.authorName,
         }
@@ -1620,7 +1619,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         return {
           view: {
             ...base,
-            label: `Restore ${rel(req.path)} from ${req.rev.slice(0, 7)}`,
+            label: `Restore ${rel(req.path)} from ${shortOid(req.rev)}`,
             files: [{ path: req.path, change: 'edit', isAsset: false }],
             needsConfirmation: true,
             resultPath: req.path,
@@ -1653,7 +1652,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             resultPath: null,
           },
           apply: () => {
-            if (/\.drawio(\.(svg|png))?$/i.test(req.path)) diagrams.put(req.path, req.bytes);
+            if (isDiagramPath(req.path)) diagrams.put(req.path, req.bytes);
             const a = assets.get(req.path);
             if (a) assets.set(req.path, { ...a, sizeBytes: req.bytes.length });
             return null;
@@ -1767,10 +1766,10 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         const c = commitFor(spec.sha);
         return {
           spec,
-          label: spec.branch ?? spec.sha.slice(0, 7),
+          label: spec.branch ?? shortOid(spec.sha),
           branch: spec.branch ?? null,
           sha: spec.sha,
-          shortSha: spec.sha.slice(0, 7),
+          shortSha: shortOid(spec.sha),
           subject: c?.subject ?? null,
           authorName: c?.authorName ?? null,
           date: c?.date ?? null,
@@ -1852,7 +1851,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     label,
     branch: null,
     sha: c?.sha ?? null,
-    shortSha: c ? c.sha.slice(0, 7) : null,
+    shortSha: c ? shortOid(c.sha) : null,
     subject: c?.subject ?? null,
     authorName: c?.authorName ?? null,
     date: c?.date ?? null,
@@ -1874,8 +1873,8 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     });
     const view: CompareSessionView = {
       id: nextId('compare'),
-      base: graphSummary(base, parent, parent ? parent.sha.slice(0, 7) : 'Before the first commit'),
-      compare: graphSummary(compare, c, c.sha.slice(0, 7)),
+      base: graphSummary(base, parent, parent ? shortOid(parent.sha) : 'Before the first commit'),
+      compare: graphSummary(compare, c, shortOid(c.sha)),
       commitCount: 1,
       files,
       tree: [],
@@ -1985,7 +1984,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     ...(options.dictionaries ? { dictionaries: options.dictionaries } : {}),
   });
   checks = mockChecks;
-  // "Check while typing" (F31, D-57) turned on or off.
+  // "Check while typing" (D-57) turned on or off.
   let checksWhileTyping = settings.get().checksWhileTyping;
   settings.subscribe((st) => {
     if (st.checksWhileTyping === checksWhileTyping) return;
@@ -1999,7 +1998,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     {
       latencyMs: latency,
       now,
-      pages: () => new Map([...pages].filter(([p]) => /\.(md|markdown)$/i.test(p)).map(([p, st]) => [p, st.text])),
+      pages: () => new Map([...pages].filter(([p]) => isMarkdownPath(p)).map(([p, st]) => [p, st.text])),
       files: () => [...pages.keys(), ...assets.keys(), ...repoFiles.keys()],
       readFile: (p) => {
         const pg = pages.get(p);
@@ -2007,13 +2006,13 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         const rf = repoFiles.get(p);
         if (rf !== undefined) return encodeText(rf);
         if (!assets.has(p)) return null;
-        if (/\.drawio(\.(svg|png))?$/i.test(p)) return diagrams.bytes(p);
+        if (isDiagramPath(p)) return diagrams.bytes(p);
         return /\.png$/i.test(p) ? Uint8Array.from(atob(MOCK_PNG_BASE64), (c) => c.charCodeAt(0)) : encodeText('');
       },
       headText: (p) => pages.get(p)?.headText ?? null,
       checkText: (p, t) => mockChecks.checkText(p, t),
       replaceFile: (p, bytes) => {
-        if (/\.drawio(\.(svg|png))?$/i.test(p)) diagrams.put(p, bytes);
+        if (isDiagramPath(p)) diagrams.put(p, bytes);
         else if (repoFiles.has(p)) repoFiles.set(p, new TextDecoder().decode(bytes));
         const a = assets.get(p);
         if (a) assets.set(p, { ...a, sizeBytes: bytes.length });
@@ -2250,7 +2249,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
 
     accounts: {
       github,
-      // Browser sign-in (F3): shows a code, and "GitHub" confirms it after a few seconds (dev:web); cancelling ends it.
+      // Browser sign-in: shows a code, and "GitHub" confirms it after a few seconds (dev:web); cancelling ends it.
       signIn: () =>
         track(
           runTask('Sign in to GitHub', async ({ signal }) => {
@@ -2456,7 +2455,6 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
           return '../'.repeat(from.length - i) + to.slice(i).join('/');
         }),
-      absolutePath: (path) => call('workspace.absolutePath', () => `${MOCK_REPO.absPath}/${path}`),
       unusedFiles: (within) =>
         call('workspace.unusedFiles', () => {
           requireRepo();
@@ -2596,7 +2594,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         }),
       downloadImage: (page, url, o = {}) =>
         call('pages.downloadImage', async () => {
-          // F15: no network in the mock; an address with "missing" in it answers 404, any other one a small PNG.
+          // No network in the mock; an address with "missing" in it answers 404, any other one a small PNG.
           if (o.signal?.aborted) throw new GitEditError('CANCELLED', 'The download was cancelled.');
           let parsed: URL;
           try {
@@ -2970,7 +2968,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             enumerable: true,
           });
           sessions.set(path, ms);
-          // Checks while typing (F31, D-57) start with the page.
+          // Checks while typing (D-57) start with the page.
           checks?.sync([path]);
           return ms.session;
         }),
@@ -3052,7 +3050,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             path,
             pathAtRevision: entry?.pathAtCommit ?? path,
             sha: revSha,
-            shortSha: revSha.slice(0, 7),
+            shortSha: shortOid(revSha),
             date: c?.date ?? entry?.date ?? nowIso,
             subject: c?.subject ?? entry?.subject ?? '',
             authorName: c?.authorName ?? entry?.authorName ?? '',
@@ -3147,7 +3145,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
         }),
       fileDiff: (request) =>
         call('git.fileDiff', () => {
-          const left = request.group === 'staged' ? { label: 'HEAD', detail: MOCK_GIT.headSha.slice(0, 7) } : { label: 'Index', detail: 'staged' };
+          const left = request.group === 'staged' ? { label: 'HEAD', detail: shortOid(MOCK_GIT.headSha) } : { label: 'Index', detail: 'staged' };
           const right = request.group === 'staged' ? { label: 'Staged', detail: 'index' } : { label: 'Working tree', detail: 'on disk' };
           const chip = request.group === 'staged' ? 'Staged' : 'Unstaged';
           if (files.has(request.path))
@@ -3411,7 +3409,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
                         {
                           kind: 'commit' as const,
                           sha: p.lastCommit.sha,
-                          shortSha: p.lastCommit.sha.slice(0, 7),
+                          shortSha: shortOid(p.lastCommit.sha),
                           subject: p.lastCommit.subject,
                           authorName: p.lastCommit.authorName,
                           date: p.lastCommit.date,
@@ -3440,7 +3438,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
           return {
             commits: MOCK_GRAPH_COMMITS.map((c) => ({
               sha: c.sha,
-              shortSha: c.sha.slice(0, 7),
+              shortSha: shortOid(c.sha),
               parents: c.parents,
               subject: c.subject,
               body: c.body,
@@ -3529,7 +3527,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             return {
               name,
               sha: b?.tipSha ?? sha('0000000'),
-              shortSha: (b?.tipSha ?? '0000000').slice(0, 7),
+              shortSha: shortOid(b?.tipSha ?? '0000000'),
               isCurrent: name === branch,
               isProtected: (MOCK_GIT.protectedBranches as readonly string[]).includes(name),
             };

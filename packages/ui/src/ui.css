@@ -1,5 +1,5 @@
 /*
- * Styles for the @gitedit/ui components. Values are the board values (design-specs/*.md); colours only via tokens
+ * Styles for the @gitedit/ui components. Values are the board values; colours only via tokens
  * (tokens.css). States use react-aria data attributes ([data-hovered], [data-pressed], [data-focus-visible],
  * [data-selected], [data-focused], [data-disabled], [data-open]); `.is-*` classes force a state (gallery previews).
  */

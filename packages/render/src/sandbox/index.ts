@@ -16,7 +16,7 @@ import { withoutRemoteUrls } from '../dom/svg-urls';
 import type { Theme } from '../types';
 
 /**
- * Entry point of the Mermaid sandbox page served on `gitedit-render://mermaid/index.html` (D-16, IMPLEMENTATION 3.11).
+ * Entry point of the Mermaid sandbox page served on `gitedit-render://mermaid/index.html` (D-16).
  * It has no preload and no IPC; the network is blocked by request filters keyed on the frame origin and by its CSP
  * (`connect-src 'none'`, `frame-ancestors` = app origins). It accepts exactly one kind of window message, a
  * `gitedit:mermaid-connect` from its parent at an allowed origin carrying a MessagePort, and then talks only over
@@ -40,7 +40,7 @@ export interface MermaidApi {
   parse(text: string, o?: { suppressErrors?: boolean }): Promise<unknown>;
 }
 
-export const DEFAULT_APP_ORIGINS: readonly string[] = ['app://gitedit', 'http://localhost:5318', 'http://127.0.0.1:5318'];
+const DEFAULT_APP_ORIGINS: readonly string[] = ['app://gitedit', 'http://localhost:5318', 'http://127.0.0.1:5318'];
 
 declare const __GITEDIT_APP_ORIGINS__: readonly string[] | undefined;
 

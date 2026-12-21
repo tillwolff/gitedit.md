@@ -4,7 +4,7 @@ import type { AgentFileEntry, AgentFileKind } from '../tree';
 import { isUnder } from '../core/paths';
 
 /**
- * Agent instruction files (FR-AI-03, IMPLEMENTATION 3.8 "AI-readiness"): found anywhere in the repository, shown in
+ * Agent instruction files (FR-AI-03): found anywhere in the repository, shown in
  * a dedicated tree section even outside the docs root: `**\/AGENTS.md`, `**\/CLAUDE.md`, `GEMINI.md`,
  * `.cursor/rules/**` (and the legacy `.cursorrules`) and `.github/copilot-instructions.md`.
  */

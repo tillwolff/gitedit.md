@@ -24,7 +24,7 @@ const rowsOf = (t: TreeSnapshot, o: TreeModelOptions) =>
 const flatOf = (t: TreeSnapshot, o: TreeModelOptions) =>
   flattenTree(t, o).map((r) => ({ id: r.id, depth: r.depth, label: r.label, tooltip: r.tooltip, expanded: r.expanded, dot: r.changeDot }));
 
-describe('TreeModel mirrors flattenTree and the PageTree board (PageTree.md §4)', () => {
+describe('TreeModel mirrors flattenTree and the PageTree board', () => {
   const t = mockTree();
   it.each([
     ['titles', opts()],

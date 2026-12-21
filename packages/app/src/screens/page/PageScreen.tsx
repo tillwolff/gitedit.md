@@ -561,7 +561,7 @@ const WRITE_MAX_WAIT_MS = 2000;
 const SLOW_WRITE_MS = 400;
 
 /**
- * The status bar's save state for the open page (StatusBar.md §2, D-36):
+ * The status bar's save state for the open page (D-36):
  * - "Not saved" while a write failed, while the file is deleted on disk (nothing is written until it is put back), and
  *   while the user chooses between their version and a change made on disk (D-37);
  * - "Saving…" once a write keeps the edits off the disk {@link SLOW_WRITE_MS} longer than the write timing allows (the

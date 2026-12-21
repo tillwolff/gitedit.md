@@ -3,16 +3,16 @@ import { LruCache } from './hash';
 import type { MathRenderer } from './types';
 
 /**
- * KaTeX 0.19 (FR-MD-05, IMPLEMENTATION 3.5 "Math"): `trust: false` (no `\href`, `\includegraphics`, `\htmlClass`...),
+ * KaTeX 0.19 (FR-MD-05): `trust: false` (no `\href`, `\includegraphics`, `\htmlClass`...),
  * a `maxExpand` limit against macro bombs, `maxSize` against huge boxes, HTML + MathML output (screen readers read the
  * MathML). Invalid TeX throws; the pipeline turns the error into an inline error and a `math-syntax` diagnostic.
  * Results are memoized per expression (the block cache covers unchanged blocks, this covers repeated formulas).
  *
  * `renderFallback` (unless `fallback: false`) renders a formula KaTeX rejects with MathJax 4, which GitHub uses
- * (`mathjax.ts`, loaded on first use; F26). It rejects when MathJax cannot render the formula either; results and
+ * (`mathjax.ts`, loaded on first use). It rejects when MathJax cannot render the formula either; results and
  * MathJax's rejections are memoized like KaTeX's (other failures, such as a chunk that did not load, are not).
  */
-export const KATEX_OPTIONS = {
+const KATEX_OPTIONS = {
   throwOnError: true,
   trust: false,
   maxExpand: 1000,
@@ -61,7 +61,7 @@ export function createKatexRenderer(o: { cacheSize?: number; fallback?: boolean 
 
 let mathJax: Promise<typeof import('./mathjax')> | null = null;
 
-/** MathJax is only loaded once a formula needs it (F26: KaTeX renders nearly everything; MathJax is large). */
+/** MathJax is only loaded once a formula needs it (KaTeX renders nearly everything; MathJax is large). */
 function loadMathJax(): Promise<typeof import('./mathjax')> {
   mathJax ??= import('./mathjax').catch((err: unknown) => {
     mathJax = null;

@@ -10,8 +10,7 @@ import { VirtualRows, type ScrollRequest } from './VirtualRows';
 /**
  * Rendered diff (FR-DIFF-05 side by side with aligned blocks, FR-DIFF-06 inline with insertions highlighted and
  * deletions struck through, FR-DIFF-07 tables per cell and code per line, FR-DIFF-08 Mermaid/math before and after,
- * FR-DIFF-10 front matter property table, FR-DIFF-11 folds; NFR-11 screen-reader labels). Layout and metrics:
- * Changes.md §2.2.1, Compare.md §2.2 "Rendered view".
+ * FR-DIFF-10 front matter property table, FR-DIFF-11 folds; NFR-11 screen-reader labels).
  *
  * One scroll container holds both sides (rows are grid rows), so the two columns of the split layout always scroll
  * together. Every block cell carries `data-nav-id` (its block id) for change navigation; the current change gets
@@ -381,9 +380,9 @@ const ALERT_TITLE: Readonly<Record<string, string>> = { NOTE: 'Note', TIP: 'Tip'
 /**
  * Word/inline runs with the board's segment styles; the old side drops insertions, the new side deletions. A changed
  * inline code span or image chip (`ge-dv-seg--box`) is tinted as a whole instead of showing the tint only around its
- * edges (FR-DIFF-05, F50).
+ * edges (FR-DIFF-05).
  */
-export function Runs({ runs, side, path }: { readonly runs: readonly DiffRun[]; readonly side: Side; readonly path: RepoPath }) {
+function Runs({ runs, side, path }: { readonly runs: readonly DiffRun[]; readonly side: Side; readonly path: RepoPath }) {
   return (
     <>
       {runsForSide(runs, side).map((r, i) => (
@@ -606,7 +605,7 @@ function TableDiff({ block: b, side, path }: { readonly block: Extract<RenderedD
 // ---------------------------------------------------------------------------------------------------------- properties
 
 /** Front matter as a property table (FR-DIFF-10): key, before, after; changed rows tinted. */
-export function PropertyTable({ rows, current }: { readonly rows: readonly PropertyRow[]; readonly current?: boolean }) {
+function PropertyTable({ rows, current }: { readonly rows: readonly PropertyRow[]; readonly current?: boolean }) {
   return (
     <section aria-label="Properties" className={cx('ge-dv-props', current && 'is-current-change')} data-nav-id={FRONT_MATTER_ID}>
       <h3 className="ge-dv-props__title">Properties</h3>

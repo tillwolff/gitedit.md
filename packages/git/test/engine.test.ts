@@ -33,7 +33,7 @@ async function open(dir: string, o: Parameters<typeof openRepo>[1] = {}) {
   return r;
 }
 
-describe('finding git (IMPLEMENTATION 3.7, Q-02)', () => {
+describe('finding git (Q-02)', () => {
   it('finds the system git on the login-shell PATH and reports capabilities', async () => {
     const { engine } = makeEngine();
     const g = await engine.probe();

@@ -78,7 +78,7 @@ const RFC3161_TIMESTAMP_OID = Buffer.from([0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0
 const COUNTERSIGNATURE_OID = Buffer.from([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x06]);
 
 /**
- * Why the Windows program `bytes` is not signed as a release must be (D-52, T34), read from the file alone, or `null`:
+ * Why the Windows program `bytes` is not signed as a release must be (D-52), read from the file alone, or `null`:
  * a certificate table at the end of the file holding a PKCS #7 Authenticode signature (WIN_CERTIFICATE revision 2.0,
  * type PKCS_SIGNED_DATA) whose certificates name `PUBLISHER` and that carries a timestamp. It does not check the
  * cryptography (whether the signature matches the file and the certificate chain is trusted): that is Windows' check,
@@ -128,7 +128,7 @@ export function authenticode(path) {
 
 /**
  * Why the Windows installers among `installers` (`[{ path }]`, any `.exe`) may not be published, one text per problem
- * (D-52, T34): installed apps refuse an update that is not signed by `PUBLISHER`. Checks the file (`signatureProblem()`)
+ * (D-52): installed apps refuse an update that is not signed by `PUBLISHER`. Checks the file (`signatureProblem()`)
  * and, on Windows, Windows' verdict (`authenticodeProblem()`). The other platforms' installers are not code signed.
  */
 export async function installerSignatureProblems(installers) {

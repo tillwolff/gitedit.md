@@ -3,7 +3,7 @@ import { watchProblems } from './problems';
 
 /**
  * The web app (apps/web) built and served like its Docker image, under nginx.conf's CSP with Trusted Types enforced:
- * the start page at `/` with the repo worker running, the website's demo link `/demo` (F48), and the service worker that keeps
+ * the start page at `/` with the repo worker running, the website's demo link `/demo`, and the service worker that keeps
  * the app working offline after one visit. Every test fails on a CSP violation or an uncaught error.
  */
 
@@ -17,7 +17,7 @@ test('the start page opens at the root under the enforced CSP', async ({ page })
   await expect(page.locator('html')).toHaveAttribute('data-services', 'real');
   // The repo worker started under the CSP (worker-src, the gitedit-worker policy) and opened OPFS and IndexedDB.
   await expect(page.locator('html')).toHaveAttribute('data-repo-worker', 'ready');
-  // F58: the workspace, markdown and checks workers wait for the first repository.
+  // The workspace, markdown and checks workers wait for the first repository.
   await expect(page.locator('html')).toHaveAttribute('data-workers', 'idle');
   problems.check();
   // Trusted Types are enforced: a plain string never becomes HTML (this reports the one violation the test expects).
@@ -42,7 +42,7 @@ test('Open local folder is offered only by a browser with a folder picker (Chrom
   problems.check();
 });
 
-test('#/gallery leads to the start page: the web app has no gallery of sample data (F58 review, round 3)', async ({ page }) => {
+test('#/gallery leads to the start page: the web app has no gallery of sample data', async ({ page }) => {
   const problems = watchProblems(page);
   await page.goto('/#/gallery');
   await expect(page.getByRole('button', { name: /Open repository/ })).toBeVisible(START_PAGE);
@@ -166,7 +166,7 @@ test('the manifest names the app and its icons', async ({ request }) => {
   for (const icon of manifest.icons) expect((await request.get(icon.src)).ok()).toBe(true);
 });
 
-test('serves the licence texts of what the app includes, as About links them (F58)', async ({ request }) => {
+test('serves the licence texts of what the app includes, as About links them', async ({ request }) => {
   const notices = await request.get('/licenses/THIRD-PARTY-NOTICES.txt');
   expect(notices.ok()).toBe(true);
   expect(notices.headers()['content-type']).toMatch(/^text\/plain/);

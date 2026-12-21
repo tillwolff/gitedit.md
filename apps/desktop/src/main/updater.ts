@@ -51,7 +51,7 @@ export interface CheckResultLike {
   readonly downloadPromise?: Promise<unknown> | null;
 }
 
-export interface UpdateInfoLike {
+interface UpdateInfoLike {
   readonly version: string;
   readonly files: readonly { readonly size?: number }[];
 }

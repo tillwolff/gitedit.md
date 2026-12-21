@@ -1,5 +1,5 @@
 // Vite build of the Mermaid sandbox page (`@gitedit/render/sandbox`), served by the desktop main process on
-// `gitedit-render://mermaid/` (IMPLEMENTATION 2.3, 3.11, D-16).
+// `gitedit-render://mermaid/` (D-16).
 //
 //   pnpm --filter @gitedit/render build:sandbox          -> packages/render/dist/sandbox/{index.html,assets/*}
 //

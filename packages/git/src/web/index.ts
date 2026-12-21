@@ -5,14 +5,13 @@
  * never bundles isomorphic-git. Remaining gaps: the `gap:` tests in test/web-parity.test.ts.
  */
 export { createIsoGitFs, type IsoGitFs, type IsoGitStat } from './fs';
-export { conflictKindOfStages, readIndexConflicts, readIndexEntries, type IndexConflict, type IndexEntry } from './index-file';
+export { conflictKindOfStages, readIndexEntries, type IndexEntry } from './index-file';
 export { comparePathBytes, detectRenames, type DetectRenamesOptions, type DetectRenamesResult, type RenameCandidate, type RenamePair } from './renames';
-export { copiedBytes, estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SimilaritySide, type SpanHash } from './similarity';
+export { estimateSimilarity, isBinaryContent, MAX_SCORE, similarityPercent, spanHash, type SimilaritySide, type SpanHash } from './similarity';
 export { restoreIndexModes, webStage, type WebStageOptions } from './stage';
 export { webStatus, type WebStatusOptions } from './status';
 export { writeIndexFile, type IndexEntryToWrite, type IndexStat } from './index-file';
 export {
-  DELIM,
   discoverV2,
   fetchPack,
   FLUSH,
@@ -26,23 +25,13 @@ export {
   type RemoteRef,
   type V2Capabilities,
 } from './remote';
-export {
-  DEFAULT_MAX_PACK_BYTES,
-  fetchBlobs,
-  sparseClone,
-  type FetchBlobsOptions,
-  type SparseCloneOptions,
-  type SparseCloneProgress,
-  type SparseCloneResult,
-} from './sparse-clone';
+export { fetchBlobs, sparseClone, type FetchBlobsOptions, type SparseCloneOptions, type SparseCloneProgress, type SparseCloneResult } from './sparse-clone';
 export { createWebRepoReader, isoDate, type WebRepoReader, type WebRepoReaderOptions } from './reader';
 export {
   commitsBetween,
   diffTreeIds,
-  EMPTY_TREE,
   flatTree,
   isAncestor,
-  objectId,
   serializeTree,
   writeTreeOf,
   ZERO_OID,
@@ -51,7 +40,6 @@ export {
   type TreeFile,
 } from './objects';
 export {
-  looksBinary,
   mergeContent,
   mergeText,
   mergeTrees,
@@ -64,7 +52,7 @@ export {
   type TreeMergeResult,
 } from './merge';
 export { conflictsOf, readOperation } from './operation';
-export { dropStash, readStashes, storeStash, STASH_REF } from './stash';
+export { dropStash, readStashes, storeStash } from './stash';
 export { receivePackAdvertisement, webPush, type RefPushResult, type RefUpdate, type WebPushOptions, type WebPushResult } from './push';
 export { webFetch, type WebFetchOptions, type WebFetchResult } from './fetch';
 export { httpFailure } from './remote';
@@ -84,7 +72,6 @@ export {
   type WorktreeWrite,
 } from './writer';
 export {
-  convertsEol,
   createAttributeReader,
   fromWorktreeEol,
   lfsPointerMatches,

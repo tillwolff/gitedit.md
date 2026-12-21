@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { drawioConfig, drawioEditorUrl, drawioRenderBase, parseDrawioMessage, parseXml, pngFromDataUri, prettyXml, svgFromDataUri } from '../src/index';
 import { drawioRequestTimeoutMs } from '../src/dom/index';
 
-describe('drawioEditorUrl (IMPLEMENTATION 3.9 "URL parameters")', () => {
+describe('drawioEditorUrl', () => {
   it("builds the embed URL that removes draw.io's own Save/Exit buttons and network features", () => {
     const url = new URL(drawioEditorUrl({ base: 'gitedit-drawio://app/31.5.3', dark: true }).replace('gitedit-drawio:', 'https:'));
     expect(url.pathname).toBe('/31.5.3/gitedit.html');

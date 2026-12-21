@@ -1,7 +1,8 @@
 import { GitEditError, isGitEditError, type AppDataStore, type Draft, type DraftStore, type DraftSummary, type RelPath, type RepoId } from '@gitedit/platform';
+import { domName, done, request } from './idb-util';
 
 /**
- * App data and recovery drafts in IndexedDB (IMPLEMENTATION 2.6, 3.8; NFR-05; web plan: "App data, settings"): the
+ * App data and recovery drafts in IndexedDB (NFR-05): the
  * PAL {@link AppDataStore} of the web app. Nothing is ever written into a repository (FR-GIT-11).
  *
  * One database (`gitedit` by default) with two object stores: `appdata` (key → JSON value) and `drafts` (one record per
@@ -9,8 +10,8 @@ import { GitEditError, isGitEditError, type AppDataStore, type Draft, type Draft
  * PAL asks; values are structured clones, so they must be JSON-serializable data (no functions or class instances).
  */
 
-export const IDB_NAME = 'gitedit';
-export const IDB_VERSION = 1;
+const IDB_NAME = 'gitedit';
+const IDB_VERSION = 1;
 const APPDATA = 'appdata';
 const DRAFTS = 'drafts';
 
@@ -19,24 +20,9 @@ const draftKey = (repoId: RepoId, path: RelPath) => `${repoId}\u0000${path}`;
 /** The keys of every draft of `repoId`. */
 const draftRange = (range: typeof IDBKeyRange, repoId: RepoId) => range.bound(`${repoId}\u0000`, `${repoId}\u0000￿`);
 
-function request<T>(r: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
-}
-
-function done(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
-    tx.oncomplete = () => resolve();
-    tx.onabort = () => reject(tx.error ?? new DOMException('The transaction was aborted.', 'AbortError'));
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
 function toStoreError(e: unknown, what: string): GitEditError {
   if (isGitEditError(e)) return e;
-  const name = typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '';
+  const name = domName(e);
   if (name === 'QuotaExceededError')
     return new GitEditError('IO_ERROR', `Could not ${what}: the browser's storage for this site is full.`, { details: { reason: 'quota' }, cause: e });
   if (name === 'DataCloneError') return new GitEditError('INVALID_ARGUMENT', `Could not ${what}: the value cannot be stored.`, { cause: e });

@@ -2,7 +2,7 @@ import { sourceChangeIds, type RenderedDiffBlock, type SourceDiffRow } from '@gi
 import type { PageDiffView } from '../services/types';
 
 /**
- * Pure view-model helpers for the shared diff views (Changes.md §2.2, Compare.md §2.2; FR-DIFF-04..11). No React, no
+ * Pure view-model helpers for the shared diff views (FR-DIFF-04..11). No React, no
  * DOM: everything here is unit-tested directly.
  */
 
@@ -99,7 +99,7 @@ export function hasExpandableFolds(blocks: readonly RenderedDiffBlock[], rows: r
   return blocks.some((b) => b.type === 'fold' && b.blocks !== undefined) || rows.some((r) => r.kind === 'fold' && r.rows !== undefined);
 }
 
-/** `Show 3 unchanged lines` (Changes.md §6 pattern `Show {n} unchanged lines`). */
+/** `Show 3 unchanged lines`. */
 export function foldLabel(hiddenLines: number): string {
   return `Show ${hiddenLines} unchanged ${hiddenLines === 1 ? 'line' : 'lines'}`;
 }

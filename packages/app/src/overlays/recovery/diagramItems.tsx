@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { mapObservable } from '@gitedit/platform';
 import type { AppServices, DiagramDraftView, RepoPath } from '../../services/types';
 import { diagramDraftPath } from '../../services/diagramDrafts';
+import { stripDocsRoot } from '../../services/format';
 import { createDiagramFile, openDiagramEditor, restoreNewDiagram } from '../diagramStore';
 import { recoveryKey, registerRecoverySource, type RecoveryItem, type RecoverySource } from './items';
 
@@ -16,7 +17,7 @@ const DiagramDraftCompare = lazy(() => import('./DiagramDraftCompare').then((m) 
  * by that write), or, for a slash-menu diagram, on the page in Edit, whose editor inserts the diagram once the write
  * stored it. "Discard" deletes the draft. The key is `diagram:<draft id>` ({@link recoveryKey}).
  */
-export const diagramRecoverySource: RecoverySource = {
+const diagramRecoverySource: RecoverySource = {
   kind: 'diagram',
   items: (services) => mapObservable(services.diagrams.drafts, (list) => list.map((d) => diagramItem(services, d))),
   pending: async (services) => (await services.diagrams.listDrafts()).length,
@@ -24,7 +25,7 @@ export const diagramRecoverySource: RecoverySource = {
 
 registerRecoverySource(diagramRecoverySource);
 
-export function diagramItem(services: AppServices, d: DiagramDraftView): RecoveryItem {
+function diagramItem(services: AppServices, d: DiagramDraftView): RecoveryItem {
   const key = recoveryKey('diagram', d.id);
   const t = d.target;
   const path = diagramDraftPath(t);
@@ -48,6 +49,5 @@ export function diagramItem(services: AppServices, d: DiagramDraftView): Recover
 }
 
 function docsRelative(services: AppServices, path: RepoPath): string {
-  const root = services.repositories.current.get()?.docsRoot ?? '';
-  return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+  return stripDocsRoot(path, services.repositories.current.get()?.docsRoot ?? '');
 }

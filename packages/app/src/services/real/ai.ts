@@ -1,9 +1,7 @@
 import { GitEditError, type Bytes, type DirEntry, type RelPath, type RepoId } from '@gitedit/platform';
-import type { ConnectionTest, ModelInfo, ShapeInfo } from '@gitedit/ai';
-import type { DiagramFormat } from '@gitedit/drawio';
-import type { AiBackend, AiEnvironment } from '../ai/env';
+import type { ConnectionTest, ModelInfo } from '@gitedit/ai';
+import type { AiBackend, AiDrawio, AiEnvironment } from '../ai/env';
 import { createBrowserMedia } from '../ai/media';
-import { decodeText } from '../ai/toolHost';
 import type { WorkspaceService } from '../types';
 import type { RealContext } from './context';
 
@@ -24,18 +22,8 @@ export interface AppAiHostApi {
   aiSearchFiles(repoId: RepoId, query: string, o: { folder: RelPath | null; limit: number }): Promise<{ path: RelPath; line: number; text: string }[]>;
 }
 
-/** draw.io for AI in the real shell: the hidden render instance (`diagramRendering.ts`). */
-export interface RealDiagramAi {
-  reference(topic: 'xml' | 'style' | 'mermaid' | 'csv'): Promise<string>;
-  searchShapes(query: string, limit: number): Promise<readonly ShapeInfo[]>;
-  convert(source: { readonly mermaid: string } | { readonly csv: string }): Promise<string>;
-  prepare(modelXml: string, cells: readonly string[] | null): Promise<string>;
-  layout(modelXml: string, specs: readonly string[]): Promise<string>;
-  render(xml: string, format: DiagramFormat, imagePage: number): Promise<{ readonly xml: string; readonly image?: string | Uint8Array }>;
-}
-
 /** A backend for shells without one (web): nothing is sent anywhere; Settings shows AI as not available. */
-export const UNAVAILABLE_AI_BACKEND: AiBackend = {
+const UNAVAILABLE_AI_BACKEND: AiBackend = {
   key: async () => ({ status: 'none', hint: null }),
   setKey: async () => {
     throw new GitEditError('UNSUPPORTED', 'AI is not available in this version of GitEdit.md.');
@@ -51,7 +39,7 @@ export const UNAVAILABLE_AI_BACKEND: AiBackend = {
   mcp: null,
 };
 
-export function createRealAiEnvironment(ctx: RealContext, o: { readonly workspace: WorkspaceService; readonly diagrams: RealDiagramAi }): AiEnvironment {
+export function createRealAiEnvironment(ctx: RealContext, o: { readonly workspace: WorkspaceService; readonly diagrams: AiDrawio }): AiEnvironment {
   const repoId = () => ctx.requireRepo().repoId;
   const host = () => ctx.host.remote as unknown as AppAiHostApi;
   const ws = ctx.workspaceWorker;
@@ -124,6 +112,3 @@ export function createRealAiEnvironment(ctx: RealContext, o: { readonly workspac
     onError: (err) => ctx.onError(err),
   };
 }
-
-/** UTF-8 text of bytes (re-exported for the host side of tests). */
-export { decodeText };

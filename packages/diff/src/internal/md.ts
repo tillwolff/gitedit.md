@@ -22,12 +22,6 @@ export interface MdNode {
   readonly align?: readonly ('left' | 'right' | 'center' | null)[] | null;
 }
 
-export function offsets(n: MdNode): { from: number; to: number } | null {
-  const from = n.position?.start.offset;
-  const to = n.position?.end.offset;
-  return from === undefined || to === undefined ? null : { from, to };
-}
-
 /** Plain text of a subtree (text, code, math values, image alt), like mdast-util-to-string. */
 export function plainText(n: MdNode): string {
   if (n.type === 'image' || n.type === 'imageReference') return n.alt ?? '';

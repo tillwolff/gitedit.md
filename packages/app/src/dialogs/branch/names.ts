@@ -4,7 +4,7 @@ import { plural, shortDate } from '../../services/format';
 /**
  * Pure helpers of the branch flows (FR-GIT-04, FR-GIT-05): display names, the configured prefix, name suggestions,
  * quick local name checks (the authoritative check is `git.branchNameProblem`), relative "when" labels and the
- * local-changes legend of BranchPicker.md §6.
+ * local-changes legend.
  */
 
 /** `origin/feature/search-v2` → `feature/search-v2` (opening a remote branch makes a local copy with this name). */
@@ -91,7 +91,7 @@ export function localNameProblem(name: string, o: { readonly prefix?: string; re
 const DAY = 24 * 60 * 60 * 1000;
 
 /**
- * BranchPicker "when" column (BranchPicker.md §5): local `now` / `{n} hours ago` / `{n} days ago` / `Sep 18`;
+ * BranchPicker "when" column: local `now` / `{n} hours ago` / `{n} days ago` / `Sep 18`;
  * remote `{first name} · Sep 26`.
  */
 export function whenLabel(item: Pick<BranchListItem, 'kind' | 'lastActivity' | 'lastAuthorShortName'>, now: Date): string {

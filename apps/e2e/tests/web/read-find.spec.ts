@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Find on this page in Read mode (F49, FR-EDIT-17) in real Chromium: Ctrl+F opens the find bar over the rendered page,
+ * Find on this page in Read mode (FR-EDIT-17) in real Chromium: Ctrl+F opens the find bar over the rendered page,
  * every match is highlighted with the CSS Custom Highlight API (the diagram's own "Smoke tests" label is not counted),
  * Enter brings the next match into view, Esc closes the bar and removes the highlights.
  * Owner: app (packages/app/src/screens/page/read).
@@ -29,7 +29,7 @@ const currentInView = (page: Page) =>
     return r.height > 0 && r.top >= v.top && r.bottom <= v.bottom;
   });
 
-test('Ctrl+F finds text on the page in Read mode (F49)', async ({ page }) => {
+test('Ctrl+F finds text on the page in Read mode', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`/?latency=0&repo=1#/page?path=${encodeURIComponent(DEPLOY)}&mode=read`);

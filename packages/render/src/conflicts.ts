@@ -199,8 +199,8 @@ export const CONFLICT_LABELS = {
   empty: 'No lines in this version',
 } as const;
 
-/** The note a region shows (exported for tests and the mock renderer). */
-export function conflictNote(region: ConflictRegion, note: ConflictNote): string {
+/** The note a region shows. */
+function conflictNote(region: ConflictRegion, note: ConflictNote): string {
   return CONFLICT_NOTES[note][hasVersions(region) ? 'versions' : 'leftover'];
 }
 

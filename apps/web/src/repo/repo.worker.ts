@@ -25,12 +25,12 @@ import { isAccountsConnect, isRepoConnect, isRepoLocalFolder, isRepoSession } fr
 import { RELAY_URL, TEST_ONLY_GITHUB_ORIGIN, TEST_ONLY_TLS_ROOTS } from './relay-url';
 
 /**
- * The repo worker (web plan: "Files"): one per tab, owns the tab's repositories in OPFS and its app data in IndexedDB,
+ * The repo worker: one per tab, owns the tab's repositories in OPFS and its app data in IndexedDB,
  * and serves every connection the page hands it (`repo-connect` with a `MessagePort`). Asking the browser to keep the
  * storage (`ensurePersistentStorage`) is the page's job (`persist()` exists only in windows); it asks when the first
  * repository is created, not on every start, since Firefox shows a prompt for it.
  *
- * Folders of the user's computer (the local folder mode, F59) come from the page's store of picked folders
+ * Folders of the user's computer (the local folder mode) come from the page's store of picked folders
  * (`openLocalFolderStore`), opened on first use: a handle the page kept there can be read here once the user allowed it.
  * A folder picked in this visit comes straight from the page (`repo-local-folder`), so it is never read back from there.
  *

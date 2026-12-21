@@ -264,7 +264,7 @@ describe('toFsError', () => {
   });
 });
 
-describe('checkOpfsKeepsFiles (F58)', () => {
+describe('checkOpfsKeepsFiles', () => {
   it('passes where files are kept, and leaves nothing behind', async () => {
     const root = new MemDir();
     await checkOpfsKeepsFiles(root);

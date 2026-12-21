@@ -11,7 +11,7 @@ import { appDir, skipWithoutBuild } from './artifacts';
  * The `--mcp` relay end to end (FR-AI-35, FR-AI-37, FR-AI-38): Electron with the built `dist/mcp` bundle, an MCP client
  * on its stdio, and the host's hub in this process. Runs once the desktop app is built (`pnpm e2e` builds it first).
  *
- * `GITEDIT_PACKAGED_APP`: the executable of a packaged or installed app to run as the relay instead (T15, T16: the
+ * `GITEDIT_PACKAGED_APP`: the executable of a packaged or installed app to run as the relay instead (the
  * installer's per-user and all-users installs on Windows x64 and arm64, the packaged macOS and Linux builds; the live
  * AI checks workflow). Its fuses and app.asar are the shipped ones, so this checks what AI tools really start.
  */

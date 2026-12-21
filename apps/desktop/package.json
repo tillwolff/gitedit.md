@@ -34,7 +34,6 @@
     "@gitedit/render": "workspace:*",
     "@gitedit/rpc": "workspace:*",
     "@gitedit/spell": "workspace:*",
-    "@gitedit/text": "workspace:*",
     "@gitedit/ui": "workspace:*",
     "@gitedit/workspace": "workspace:*",
     "@github/copilot-sdk": "1.0.25",

@@ -1,5 +1,5 @@
 /**
- * The web app's workspace worker (IMPLEMENTATION 2.3): the shared worker logic of `@gitedit/app` over the port to the
+ * The web app's workspace worker: the shared worker logic of `@gitedit/app` over the port to the
  * tab's repo worker that the page hands in with `attachHost`, so file bytes go worker to worker.
  */
 import { createRpc, fromWorker, type DomPortLike } from '@gitedit/rpc';

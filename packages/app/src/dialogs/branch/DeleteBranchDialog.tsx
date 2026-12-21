@@ -8,30 +8,15 @@ import type { BranchListItem } from '../../services/types';
 import { branchToasts } from './flow';
 
 /**
- * Delete branch confirmation (FR-GIT-04 delete; NFR-05: destructive actions are confirmed). `role="alertdialog"`,
- * focus on Cancel, red primary button.
- *
- * A local branch, in two steps:
- * 1. `Delete branch “docs/adr-template”?` — removes the local branch; a branch with unpushed commits says so. When it
- *    tracks a branch of the same name on the remote, `Also delete it on origin` (off by default) deletes that one too.
- * 2. When git refuses because its commits are not merged anywhere (`CONFLICT`, `details.reason = 'unmerged'`):
- *    explains that they would be lost and offers `Delete anyway` (force).
- * If the local branch is gone but the remote one could not be deleted (offline, no permission), the dialog stays open
- * with the reason and `Try again` deletes only the remote branch.
- *
- * A branch checked out in another folder of the repository (a git worktree) can only go with that folder: the dialog
- * names it and `Remove folder and delete` removes it (`git.deleteBranch` with `removeWorktree`). git checks the commits
- * first, so `Its commits are not merged anywhere` comes before anything is removed; a folder with uncommitted or
- * untracked files asks again (`Its folder has changes that are not committed`, `Remove anyway`); a folder another
- * window shows, or a locked one, is refused with the reason. A folder that is already gone is not mentioned: deleting
- * the branch forgets it. Cancel stops a delete that is still removing a large folder.
- *
- * With `Also delete it on origin`, the upstream does not count as a merge (`withUpstream`): commits that are only on
- * the branch and its upstream ask first.
- *
- * A remote branch (`kind: 'remote'`, `origin/docs/api-reference`): `Delete “docs/api-reference” on origin?`, deleted for
- * everyone who works on the repository (`git.deleteRemoteBranch`).
- *
+ * Delete branch confirmation (FR-GIT-04; NFR-05: destructive actions are confirmed, focus starts on Cancel).
+ * - A local branch: git refuses one whose commits are not merged anywhere (`CONFLICT`, `details.reason = 'unmerged'`);
+ *   the dialog then says they would be lost and offers to force. Its same-named upstream can go too (off by default);
+ *   that upstream does not count as a merge destination (`withUpstream`). When the local branch is gone but the remote
+ *   one could not be deleted, the dialog stays open and the retry deletes only the remote branch.
+ * - A branch checked out in another worktree goes only with that folder (`removeWorktree`): git checks the commits
+ *   before anything is removed, uncommitted or untracked files ask again, a folder another window shows (or a locked
+ *   one) is refused, and Cancel stops a long removal. A folder that is already gone is not mentioned.
+ * - A remote branch is deleted for everyone who works on the repository (`git.deleteRemoteBranch`).
  * The current branch, protected branches and the remote's default branch never get here (the picker does not offer them).
  */
 export function DeleteBranchDialog({

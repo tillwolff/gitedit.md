@@ -22,7 +22,7 @@ export interface RepoWorker {
   connect(): AppHostClient;
   port(): MessagePort;
   /**
-   * Hands a folder the page just picked to the worker (F59, `local-share.ts`): resolves once the worker has it; rejects
+   * Hands a folder the page just picked to the worker (`local-share.ts`): resolves once the worker has it; rejects
    * when it could not take it, or when the worker failed to start or was terminated.
    */
   shareLocalFolder(folder: SharedLocalFolder): Promise<void>;

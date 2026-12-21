@@ -2,15 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import download from '../nginx/download.js';
 import { DOWNLOAD_IDS } from '../src/platform';
-import {
-  DEFAULT_SITE_CONFIG,
-  describeAvailability,
-  latestDownloads,
-  nginxSecurityHeaders,
-  publishedDownloadIds,
-  renderIndexHtml,
-  resolveSiteConfig,
-} from '../vite.config';
+import { DEFAULT_SITE_CONFIG, describeAvailability, latestDownloads, publishedDownloadIds, renderIndexHtml, resolveSiteConfig } from '../vite.config';
+import { nginxSecurityHeaders } from '../../../scripts/lib/nginx-headers.mjs';
 
 const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 /** Every page of the site (the build inputs in vite.config.ts). */
@@ -175,7 +168,7 @@ describe('renderIndexHtml', () => {
     expect(html).not.toContain('web-app:');
   });
 
-  it('offers the demo in the hero and the download section when it is configured (F48)', () => {
+  it('offers the demo in the hero and the download section when it is configured', () => {
     const demo = 'https://app.example.org/demo';
     const hero = (config: Parameters<typeof renderIndexHtml>[1]) => renderIndexHtml(indexHtml, config).match(/<div class="actions">[\s\S]*?<\/div>/)?.[0] ?? '';
     for (const webAppUrl of ['', 'https://app.example.org/']) {
@@ -318,7 +311,7 @@ describe('renderIndexHtml', () => {
   it('describes a website without cookies, analytics or third-party resources, as the CSP enforces', () => {
     const privacy = pageHtml('../privacy.html');
     expect(privacy).toContain('sets no cookies');
-    // The only usage numbers (T29): daily totals from Cloudflare's request statistics, nothing per visitor.
+    // The only usage numbers: daily totals from Cloudflare's request statistics, nothing per visitor.
     expect(privacy).toContain('daily totals of page views, visits and downloads, taken from Cloudflare’s request statistics');
     expect(privacy).toContain('<h3>Statistics</h3>');
     for (const file of PAGES) {
@@ -501,7 +494,7 @@ describe('search engines and link previews', () => {
 describe('nginxSecurityHeaders', () => {
   const headers = new Map(nginxSecurityHeaders(readFileSync(new URL('../nginx.conf', import.meta.url), 'utf8')));
 
-  it('reads the security headers nginx.conf sends, which vite preview sends too (the smoke test, T20)', () => {
+  it('reads the security headers nginx.conf sends, which vite preview sends too (the smoke test)', () => {
     expect([...headers.keys()]).toEqual(
       expect.arrayContaining(['Content-Security-Policy', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Cross-Origin-Opener-Policy']),
     );
@@ -509,7 +502,7 @@ describe('nginxSecurityHeaders', () => {
     expect(headers.has('Cache-Control')).toBe(false);
   });
 
-  it('lets the page load its bundled fonts and nothing from other servers (T19)', () => {
+  it('lets the page load its bundled fonts and nothing from other servers', () => {
     const csp = headers.get('Content-Security-Policy') ?? '';
     expect(csp).toContain("default-src 'none'");
     expect(csp).toContain("font-src 'self'");

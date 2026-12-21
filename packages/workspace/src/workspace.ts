@@ -36,10 +36,7 @@ export interface OpenWorkspaceOptions {
   readonly signal?: AbortSignal;
   /** Length of the absolute worktree root (desktop), for `path-too-long` warnings. */
   readonly rootPathLength?: number;
-  /**
-   * The `WorkspaceEdit` applier (owned by the edits module). When omitted, an exported `createEditApplier(deps)` of
-   * `./edits` is used if it exists; otherwise `apply`/`undo` reject `NOT_IMPLEMENTED`.
-   */
+  /** The `WorkspaceEdit` applier (default: `createEditApplier(deps)` of `./edits`). */
   readonly createApplier?: (deps: EditApplierDeps) => EditApplier;
   /** Link index to use (default: `createLinkIndex()`, created lazily). */
   readonly linkIndex?: LinkIndex;
@@ -194,7 +191,7 @@ export interface Workspace {
 }
 
 /**
- * Opens the workspace (IMPLEMENTATION 4 "Open a repository"): reads `.gitedit/config.yml` (defaults when missing),
+ * Opens the workspace: reads `.gitedit/config.yml` (defaults when missing),
  * lists files through the git port, builds the tree from cached metadata and resolves as soon as the first snapshot
  * exists (on a cold cache titles patch in afterwards), then starts the watch pipeline.
  */

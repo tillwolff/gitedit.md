@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, relaunch, statusBar, unexpectedErrors, type Launched } from './support';
 
 /**
- * Settings > Git in the built app (IMPLEMENTATION 3.7 "Finding git"): "Choose…" opens main's native file dialog
+ * Settings > Git in the built app: "Choose…" opens main's native file dialog
  * (replaced here, a dialog cannot be scripted), the host checks the picked file and keeps only a supported git, in
  * its own store; the choice applies without a restart (git keeps working in the open repository: the status bar
  * follows a branch switch) and survives one; "Use the git found automatically" goes back. A renderer cannot hand the

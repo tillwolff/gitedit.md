@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { closesFence, trimEndBlank } from '../src/linescan';
 
 /**
- * The loops of `src/linescan.ts` against the regular expressions they stand for (R3-14): the same result for every
+ * The loops of `src/linescan.ts` against the regular expressions they stand for: the same result for every
  * line. The expressions are kept here as the measure; they took the square of a run of spaces.
  */
 

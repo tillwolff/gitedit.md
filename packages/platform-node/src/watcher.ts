@@ -89,12 +89,12 @@ export interface NodeWatcher extends Watcher {
   watch(o: WatchOptions, cb: (batch: WatchEvent[]) => void): Promise<NodeWatchHandle>;
 }
 
-/** Git dir content that never matters for change detection (IMPLEMENTATION 3.7 "never objects/"). */
+/** Git dir content that never matters for change detection. */
 const GIT_DIR_IGNORES = ['objects', 'logs', 'lfs', 'hooks', 'modules', 'fsmonitor--daemon', 'rr-cache'];
 
 /**
  * `@parcel/watcher` (Node's recursive `fs.watch` on Windows, D-49) over the working tree plus the git dir(s) (FR-REPO-09,
- * FR-GIT-13; IMPLEMENTATION 2.6, 3.8):
+ * FR-GIT-13):
  *
  * - Working tree: `ignore` globs (picomatch, relative to the root) are applied natively; `.git` and our atomic-write
  *   temp files are always ignored.

@@ -1158,7 +1158,7 @@ describe('AI providers in parallel (FR-AI-29, D-42)', () => {
   });
 });
 
-describe('a real provider in place of the scripted model (the live AI checks, T13)', () => {
+describe('a real provider in place of the scripted model (the live AI checks)', () => {
   it('sends the chat’s requests, model lists and connection tests to it', async () => {
     const seen: string[] = [];
     const model: MockAiModel = {

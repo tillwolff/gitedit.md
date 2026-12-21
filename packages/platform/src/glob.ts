@@ -1,12 +1,11 @@
 /**
- * The globs of a repository's own settings, matched in bounded time (review round 3, R3-8). What a glob means is
- * written down in the comment below this one.
+ * The globs of a repository's own settings, matched in bounded time. What a glob means is written down in the comment
+ * below this one.
  *
  * `.gitedit/checks.json` (`ignore`, `overrides[].files`) and `.gitedit/config.yml` (`include`, `exclude`) hold globs,
- * and in a repository somebody else wrote they are somebody else's text. They used to go to picomatch, which makes a
- * regular expression of a glob: several `*` in one name took minutes for one path, a glob ending in four backslashes
- * never finished compiling, and `++` became a repeat. No list of "slow shapes" can be complete for a parser we do not
- * control, so no text of a repository file reaches picomatch any more.
+ * and in a repository somebody else wrote they are somebody else's text. A regular expression made from a glob (what
+ * picomatch does) can take minutes for one path or never finish compiling, so no text of a repository file becomes
+ * one.
  *
  * Here a glob becomes a list of steps (a character, a set, a `*`, a fork for `{a,b}`), and a path is matched by walking
  * it once while keeping the set of steps it may be at. No step is entered twice for the same character of the path, and
@@ -52,35 +51,11 @@
 // Where this differs from picomatch, on purpose
 // =============================================
 //
-// picomatch handed parts of a glob to the regular expression unchanged. That was never documented here, and it is
-// where the freezes came from, so these are read as the list above says:
-//
-// - Round brackets and `|` are plain characters: `docs/Guide (old)/**` matches that folder (picomatch read `(old)` as
-//   a group and matched `docs/Guide old`). picomatch also took `(a|b)`, `?(a)`, `*(a)`, `+(a)`, `@(a)` and `!(a)` as
-//   groups; a glob with such a shape is matched as written, and `globWarning` says so.
-// - `+` is a plain character everywhere (picomatch: a repeat after `]`, `}` or `)`, and in `++` where the glob has
-//   no `/`); so are `$`, `^` and `|` (picomatch: plain alone, but `$$` was the end of the path and `x/a|b` matched
-//   `x/a` and `b`) and a `"` (picomatch: quotes around plain text, left out).
-// - `\` before a letter or digit is that letter or digit, and `globWarning` says so (picomatch: `\d` was any digit,
-//   `\b` a word boundary, and in the desktop app on Windows a `\` in `config.yml` separated folders). A `\` at the
-//   end is a backslash (picomatch: did not finish, or matched nothing) and two `\` are always one backslash
-//   (picomatch: three or more in a row were one, two or none, depending on what stood around them). `\/` is a `/`
-//   wherever it stands (picomatch: not after `**`).
-// - `[!a]` is "not a" as in every shell (picomatch: `!` or `a`). A negated set never takes a `/` (picomatch: it did
-//   with a POSIX class in it). A range that runs backwards (`[z-a]`) is empty, and a `[` whose `]` never closes the
-//   set is a plain character (picomatch: the whole glob then matched nothing, or something else).
-// - A `{` that is never closed is a plain character (picomatch: the whole glob matched nothing), and `{a..c}` is the
-//   text `a..c` (picomatch: a range).
-// - In a `{}` group, `**` follows the rule above. picomatch read `{**/a,b}` without the root (`a` did not match),
-//   `{a/**,b}` without `a` itself, `**{a,b}` as folders, and let the part after `/**/` be empty (`a/**/{b,}` matched
-//   `a`); a `*` after a dot in a group wanted one more character there (`{a.*,b}` did not match `a.`).
-// - `*.*` and `**/*.*` match a name that ends in a dot (picomatch: only in other patterns, such as `x/*.*`), and
-//   `!**.md` reads its `**` like `**.md` does (picomatch: as a `*`).
-// - A glob with three or more `*` in a row or with a POSIX class is read like every other (picomatch then put plain
-//   text of the glob into its regular expression as it was: the `.` of `x.[[:alpha:]]` matched any character).
-// - `**` and a negated glob match paths with a line break in them (picomatch: never).
-// - Only paths as described above are compared. For a `/` at the end of a path, an empty name or a name `.` or `..`
-//   picomatch has rules of its own; here they are characters like the others.
+// Everything picomatch hands to its regular expression unchanged is read as the list above says: `(`, `)`, `|`, `+`,
+// `$`, `^` and `"` are plain characters (extglobs such as `+(a)` are matched as written, and `globWarning` says so);
+// `\` before a letter or digit is that character (with a warning), at the end a backslash; `[!a]` is "not a" and a
+// negated set never takes `/`; an unclosed `[` or `{` is a plain character and `{a..c}` is text; `**` inside a `{}`
+// group follows the folder rule; `*.*` matches a name ending in a dot; paths with a line break match like any other.
 
 /** A glob longer than this is not read as a pattern. The entries the app writes itself (a page's path, escaped) stay far below. */
 export const MAX_GLOB_LENGTH = 1024;

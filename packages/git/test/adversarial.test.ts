@@ -1,5 +1,5 @@
 /**
- * Adversarial integration tests (review pass): FR-GIT-11..15 safety and correctness against real git. Each test
+ * Adversarial integration tests: FR-GIT-11..15 safety and correctness against real git. Each test
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

@@ -20,7 +20,7 @@ async function index(git: GitPort): Promise<Record<string, string>> {
   return out;
 }
 
-describe('applier on an in-memory file system and git (IMPLEMENTATION 3.8)', () => {
+describe('applier on an in-memory file system and git', () => {
   it('applies leaf → folder page with assets, keeps blob ids in the index, and undo restores bytes and index', async () => {
     const { h, repo } = await setup();
     const before = await snapshotFiles(h.fs);

@@ -1,5 +1,5 @@
 /**
- * The web engine's sparse partial clone (D-12, IMPLEMENTATION 3.7, the web plan's phase 2) against git's own server
+ * The web engine's sparse partial clone (D-12) against git's own server
  * (`git http-backend` in-process, protocol version 2): history without file contents, then only the files the app shows,
  * a clean repository that git itself reads as a valid partial clone, the pack size limit, and the fallback for servers
  * that cannot filter.
@@ -128,7 +128,7 @@ describe('protocol version 2', () => {
     expect(objects).toBe(Number(git(s.bare, ['rev-list', '--objects', '--no-object-names', '--filter=blob:none', 'main']).split('\n').length));
   });
 
-  it('stops reading an answer that is not a pack over its limit (F58 review part 2, L2)', async () => {
+  it('stops reading an answer that is not a pack over its limit', async () => {
     const s = serve();
     const tooLarge = { code: 'TOO_LARGE', details: { reason: 'answer-too-large', maxBytes: 64 } };
     await expect(discoverV2({ http: s.http, url: s.url, maxAnswerBytes: 64 })).rejects.toMatchObject(tooLarge);
@@ -190,7 +190,7 @@ describe('sparseClone', () => {
   it('makes a folder the browser may write git in as a local folder only when every file is checked out', async () => {
     // The web app's local folder test (apps/e2e/tests/webapp/local-folder.spec.ts) stands in a clone for a folder of
     // the computer. One that left code on the git host marks it skip-worktree, which keeps a local folder's git
-    // read-only (review of the round 3 fixes), so that test clones a repository of pages only.
+    // read-only, so that test clones a repository of pages only.
     const s = serve();
     const blocker = async (include: (p: RelPath) => boolean) => {
       const fs = createIsoGitFs(await createTestFileSystem(tempDir('gesparse-local-')));
@@ -222,7 +222,7 @@ describe('sparseClone', () => {
     expect(isPackTooLarge(err)).toBe(true);
   });
 
-  it('refuses a main branch whose name could not go into the config (F58 security review, S5)', async () => {
+  it('refuses a main branch whose name could not go into the config', async () => {
     for (const filter of [true, false]) {
       const s = serve({ filter });
       // Packed, because Windows cannot create the loose ref file `refs/heads/say"hi`.
@@ -254,7 +254,7 @@ describe('sparseClone', () => {
     expect(git(dir, ['ls-files', '-t', 'src/main.ts'])).toBe('S src/main.ts');
   });
 
-  it('refuses a default branch that is not a branch, or an object id that is not one (F58 review part 2, L3)', async () => {
+  it('refuses a default branch that is not a branch, or an object id that is not one', async () => {
     const s = serve();
     const main = git(s.bare, ['rev-parse', 'main']);
     const lies: ((line: string) => string)[] = [
@@ -272,7 +272,7 @@ describe('sparseClone', () => {
     }
   });
 
-  it('keeps the pack size limit when fetching from a server that cannot filter (F58 review part 2, L1)', async () => {
+  it('keeps the pack size limit when fetching from a server that cannot filter', async () => {
     const s = serve({ filter: false });
     const dir = tempDir('gesparse-fetchcap-');
     const fs = createIsoGitFs(await createTestFileSystem(dir));
@@ -291,7 +291,7 @@ describe('sparseClone', () => {
     });
   });
 
-  it('leaves out a branch whose name is not NFC, which the browser would store as its NFC twin (F58 review part 2)', async () => {
+  it('leaves out a branch whose name is not NFC, which the browser would store as its NFC twin', async () => {
     const nfd = 'cafe\u0301';
     const s = serve();
     const dir = tempDir('gesparse-nfdbranch-');
@@ -307,7 +307,7 @@ describe('sparseClone', () => {
     await expect(sparseClone({ fs: other, http: s.http, url: s.url, include: docs })).rejects.toMatchObject({ code: 'INVALID_REF' });
   });
 
-  it('says why a server that cannot filter cannot be fetched from when a branch name is not NFC (F58 review part 2)', async () => {
+  it('says why a server that cannot filter cannot be fetched from when a branch name is not NFC', async () => {
     const s = serve({ filter: false });
     const dir = tempDir('gesparse-nfdfull-');
     const fs = createIsoGitFs(await createTestFileSystem(dir));
@@ -319,7 +319,7 @@ describe('sparseClone', () => {
     });
   });
 
-  it("reads a server's version 1 ref list under the answer limit, not the pack limit (F58 review part 2, L2)", async () => {
+  it("reads a server's version 1 ref list under the answer limit, not the pack limit", async () => {
     const s = serve({ filter: false });
     const capped = cappedHttp({ http: s.http, maxAnswerBytes: 64 }, 1 << 20, () => {});
     // isomorphic-git reports the cut-off list as an empty answer: what matters is that reading it stopped.

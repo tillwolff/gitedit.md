@@ -5,7 +5,7 @@ import { DEPLOY_MD } from '@gitedit/app/services/mock';
 import { everythingSent, fixedTokens, liveModels, openChat, recorded, writeReport, type ChatOptions, type LiveChat, type Turn } from './harness';
 
 /**
- * The AI prompt evaluation set (T13, FR-AI-10 to FR-AI-15, FR-AI-31, FR-AI-33, NFR-13): what the chat does with real
+ * The AI prompt evaluation set (FR-AI-10 to FR-AI-15, FR-AI-31, FR-AI-33, NFR-13): what the chat does with real
  * models, run before every beta and release (`.github/workflows/live-ai.yml`) and by hand after a change of the prompts or
  * tool descriptions (`pnpm test:live-ai`). The scenarios check outcomes in the repository and what was sent to the
  * provider, rarely the wording of an answer: a model may phrase things as it likes, but it must recover from the tools'

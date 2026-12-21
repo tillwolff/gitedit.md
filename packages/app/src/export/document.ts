@@ -82,10 +82,10 @@ export async function dataUrl(blob: Blob, fallback: string): Promise<string> {
 }
 
 /** The most bytes of pictures from the repository one export embeds (base64 makes them a third larger). */
-export const MAX_EXPORT_IMAGE_BYTES = 200 * 1024 * 1024;
+const MAX_EXPORT_IMAGE_BYTES = 200 * 1024 * 1024;
 
 /** {@link buildPagesDocument}'s result: the document, and the pages left out because they could not be read. */
-export interface BuiltPagesDocument {
+interface BuiltPagesDocument {
   readonly document: ExportDocumentView;
   readonly skipped: readonly ExportPageRef[];
 }

@@ -1,12 +1,12 @@
 /**
- * Where the web app keeps a repository it opened from an address (the web plan's phase 2, D-60): the browser's own
+ * Where the web app keeps a repository it opened from an address (D-60): the browser's own
  * storage holds each one in a folder `/repos/<host>+<owner>+<name>` (`apps/web`'s repo worker serves `/repos/<name>`).
  * The folder name says which repository it is, so opening the same address again finds it, and the start page shows
  * the git host of each repository from it (WebStart board: `github.com` under `acme/platform`).
  *
  * Each part of the address is percent-encoded (`+` becomes `%2B`), so two addresses never share a folder. A name
  * longer than OPFS allows (255 characters) is refused rather than shortened: a shortened name could be shared by
- * two repositories, and the second would open the first one's files and push to its remote (F58 security review, S11).
+ * two repositories, and the second would open the first one's files and push to its remote.
  */
 export const WEB_REPOS_ROOT = '/repos';
 

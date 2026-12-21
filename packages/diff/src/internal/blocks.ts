@@ -1,5 +1,5 @@
 /**
- * Step 2 of the rendered diff (IMPLEMENTATION 3.6): the block tree of one side. Leaves are headings, paragraphs,
+ * Step 2 of the rendered diff: the block tree of one side. Leaves are headings, paragraphs,
  * image paragraphs, code, math, Mermaid, tables, HTML, thematic breaks, definitions and unknown nodes; lists, list
  * items, blockquotes/alerts and footnote definitions are containers whose children are diffed recursively.
  *
@@ -7,14 +7,14 @@
  * list or changing bullet characters does not change items). `normHash` is whitespace-normalized content, so a
  * reflowed paragraph is unchanged with ignore-whitespace on.
  */
-import { alertTypeOf, type ParsedDocument } from '@gitedit/markdown';
+import { alertTypeOf, rangeOf, type ParsedDocument } from '@gitedit/markdown';
 import { LineIndex } from '@gitedit/text';
 import type { BlockAttrs, BlockRef, DiffBlockKind } from '../types';
 import { hashString } from './hash';
-import { collectDefinitions, offsets, plainText, type MdNode } from './md';
+import { collectDefinitions, plainText, type MdNode } from './md';
 import type { Profile } from './similarity';
 
-export interface SideCtx {
+interface SideCtx {
   readonly text: string;
   readonly lines: LineIndex;
   readonly defs: ReadonlyMap<string, string>;
@@ -63,7 +63,7 @@ function isImageParagraph(n: MdNode): MdNode | null {
 }
 
 function build(n: MdNode, blockId: string, side: SideCtx, alertLead: boolean): BNode | null {
-  const r = offsets(n);
+  const r = rangeOf(n);
   if (!r) return null;
   const src = side.text.slice(r.from, r.to);
   const ref = (hash: string, normHash: string): BlockRef => ({

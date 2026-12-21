@@ -130,7 +130,7 @@ describe('Rendered (commitBlocks through Trusted Types, links FR-MD-07)', () => 
     expect(reveal).not.toHaveBeenCalled();
   });
 
-  it('starts the diagram editor when the pointer reaches a diagram of the working tree where it boots on intent (T26)', async () => {
+  it('starts the diagram editor when the pointer reaches a diagram of the working tree where it boots on intent', async () => {
     const services = createMockServices({ startWithRepository: true, latencyMs: 0, drawioBase: '/__drawio/31.5.3/', drawioIsolated: false });
     const pool = diagramEditorPool(services)!;
     const warmUp = vi.spyOn(pool, 'warmUp').mockImplementation(() => {});

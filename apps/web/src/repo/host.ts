@@ -97,25 +97,24 @@ import { DEMO_NO_REMOTE_REASON } from './demo';
 import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPOS_DIR, requireWorkingTreePath } from './paths';
 
 /**
- * The repo worker's host (web plan: "Files"; IMPLEMENTATION 2.3 on the web): the {@link AppHostApi} the shared app
+ * The repo worker's host: the {@link AppHostApi} the shared app
  * talks to, over the Origin Private File System, IndexedDB, Web Locks and BroadcastChannel instead of the desktop's
  * Node host. One per tab, in a dedicated worker, so that file bytes never cross the page's main thread. Every
  * connection (the page, the workspace worker) gets its own RPC endpoint; events go to the connection they belong to,
  * like on the desktop.
  *
  * Repositories under `/repos/<name>` open, their working trees read, write, walk and watch, app data and drafts
- * persist. Git (the web plan's phase 2): `cloneRepository` makes a sparse partial clone over the relay (`./git.ts`), and
- * the git reads come from the web engine's reader (`@gitedit/git/web`), which fetches old versions of files on first
- * read when the tab is online. Git writes fail with `READ_ONLY` in a repository opened read-only; creating a repository
- * fails with `NOT_IMPLEMENTED`, and what the web app will never do (a git program, the system's file dialog, checking
- * links to other sites) with `UNSUPPORTED`. Spelling dictionaries are downloaded into the origin's storage
- * (`./dictionaries.ts`).
+ * persist. Git: `cloneRepository` makes a sparse partial clone over the relay (`./git.ts`), and the git reads come
+ * from the web engine's reader (`@gitedit/git/web`), which fetches old versions of files on first read when the tab is
+ * online. Git writes fail with `READ_ONLY` in a repository opened read-only; creating a repository fails with
+ * `NOT_IMPLEMENTED`, and what the web app will never do (a git program, the system's file dialog, checking links to
+ * other sites) with `UNSUPPORTED`. Spelling dictionaries are downloaded into the origin's storage (`./dictionaries.ts`).
  *
  * Writing:
  * - Only one tab writes a repository: the first write takes the repository's Web Lock (`requestWriterLock`) and keeps
  *   it while the repository is open here. When another tab holds it, writes fail with `LOCKED` (retryable), reads work.
  * - Paths inside `.git` are refused with `OUTSIDE_WORKSPACE` (only git may change it), as on the desktop.
- * - With `readOnly` (the web app until phase 3) every write of the working tree fails with `READ_ONLY`.
+ * - With `readOnly` every write of the working tree fails with `READ_ONLY` (D-60).
  *
  * Cloning: one tab at a time clones into a folder (a Web Lock on its name; `LOCKED` in the others). A folder whose
  * clone has not finished carries a marker (`.incomplete-clones/<name>` next to `repos/`): it is not a repository
@@ -126,7 +125,7 @@ import { hasGitSegment, INCOMPLETE_DIR, repoIdOf, repoNameOf, repoRootPath, REPO
  *   own echoes, as with the desktop's OS watcher) and posts them to the other tabs, whose hosts report them to their
  *   watches. Moving or removing a folder reports `overflow`, so watchers rescan.
  *
- * Local folders (`/local/<id>`, the local folder mode, experimental, F59, D-61; `./local.ts`): a folder of the user's
+ * Local folders (`/local/<id>`, the local folder mode, experimental, D-61; `./local.ts`): a folder of the user's
  * computer the page picked. It opens only when the web engine can read it, with the browser's permission checked
  * first (`PERMISSION_DENIED` when the page has to ask again; read-only when the browser may read but not edit it); a
  * watcher reports what other programs change, the working tree's files to the watches and the git folder's as
@@ -174,7 +173,7 @@ export interface RepoHostOptions {
   readonly online?: () => boolean;
   /**
    * Refuse every write, of the working tree (`fsWriteFile`, `fsMkdir`, `fsRename`, `fsRemove`) and of git, with
-   * `READ_ONLY` (`WEB_READ_ONLY_REASON`). Default: writable (phase 3 of the web plan).
+   * `READ_ONLY` (`WEB_READ_ONLY_REASON`). Default: writable.
    */
   readonly readOnly?: boolean;
   /**
@@ -233,7 +232,7 @@ interface RepoEntry {
   readonly openers: Set<number>;
   readonly watches: Map<string, Watch>;
   lock: WriterLock | null;
-  /** Lets go of the shared `gitedit:repo-open:<id>` lock this tab holds while the entry is open (S1). */
+  /** Lets go of the shared `gitedit:repo-open:<id>` lock this tab holds while the entry is open. */
   openHold?: () => void;
   /** Calls of the start page running on it without a connection opening it (`withRepository`). */
   uses?: number;
@@ -243,7 +242,7 @@ interface RepoEntry {
   /** The web engine's writes, made on the first git write. */
   writer: WebRepoWriter | null;
   /**
-   * The paths that may differ from HEAD (the "dirty-path journal", IMPLEMENTATION 3.7): GitEdit is the only writer of
+   * The paths that may differ from HEAD (the "dirty-path journal"): GitEdit is the only writer of
    * an OPFS repository, so status looks only at these. `null` until the first full status (or after a change of a
    * folder whose files are not known): then status walks everything once.
    */
@@ -368,7 +367,7 @@ const PATH_ARGS: Readonly<Record<string, readonly PathArgs[]>> = {
   fsRename: [one(1), one(2)],
   fsRemove: [one(1)],
   fsTrueCase: [one(1)],
-  // Git calls too (F58 security review, S3): `gitMove('.git/config', …)` must not reach the git folder.
+  // Git calls too: `gitMove('.git/config', …)` must not reach the git folder.
   gitStatus: [option(1, 'pathspec', true)],
   gitStage: [many(1)],
   gitUnstage: [many(1)],
@@ -712,7 +711,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
 
   /**
    * A remote's address as the page may see it: without a password, and for http(s) without the user name (other
-   * schemes keep it: `ssh://git@host/...`; `withoutUrlCredentials` says what is covered; round 3 review, R3-6).
+   * schemes keep it: `ssh://git@host/...`; `withoutUrlCredentials` says what is covered).
    */
   const forPage = (url: string | null): string | null => (url === null ? null : withoutUrlCredentials(url));
 
@@ -791,7 +790,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
     let pending = opening.get(id);
     if (!pending) {
       pending = (async () => {
-        // Held before the folder is looked at (S1): a removal running in any tab finishes first.
+        // Held before the folder is looked at: a removal running in any tab finishes first.
         const openHold = await holdOpen(id);
         const dir = (await isIncomplete(name)) ? null : await repoFolder(name);
         if (!dir || !(await hasGitFolder(dir))) {
@@ -817,7 +816,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
           subscribers: new Set(),
           local: null,
         };
-        // Held while open here: a removal in any tab waits for no one and refuses instead (S1).
+        // Held while open here: a removal in any tab waits for no one and refuses instead.
         entry.openHold = openHold;
         repos.set(id, entry);
         return entry;
@@ -1681,7 +1680,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
       return locationOf(repoRootPath(name));
     } catch (err) {
       // Nothing is kept of a clone that did not finish (the WebOpenRepo board: "Closing it stops the download; nothing is kept").
-      // The mark stays when the folder could not go (F58 security review, S4): the half clone is never opened as a
+      // The mark stays when the folder could not go: the half clone is never opened as a
       // repository, and the next clone into it removes it first.
       if (started && (await removeRepoFolder(repos, name))) await markIncomplete(name, false).catch(() => {});
       throw err;
@@ -1714,7 +1713,7 @@ export function createRepoHost(o: RepoHostOptions): RepoHost {
   }
 
   /**
-   * Removes the repository at `absPath` from this browser (F58 security review, S1): its folder (files and history),
+   * Removes the repository at `absPath` from this browser: its folder (files and history),
    * its drafts and the app's data about it (`repo/<id>/…`: recent branches, search index, merge notes). `LOCKED` while
    * a page of this tab has it open or another tab writes it (holds its writer lock); the lock is held while it goes,
    * so no tab starts writing meanwhile.

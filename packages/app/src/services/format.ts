@@ -57,6 +57,11 @@ export function sizeLabel(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A repository path as the docs show it: relative to the docs root (`guides/deploy.md`); paths outside it stay whole. */
+export function stripDocsRoot(path: string, docsRoot: string): string {
+  return docsRoot && path.startsWith(`${docsRoot}/`) ? path.slice(docsRoot.length + 1) : path;
+}
+
 /** `↑2 ↓0` (U+2191, U+2193). */
 export function syncLabel(ahead: number, behind: number): string {
   return `↑${ahead} ↓${behind}`;
@@ -67,15 +72,14 @@ export function plural(n: number, word: string, pluralWord = `${word}s`): string
   return `${n} ${n === 1 ? word : pluralWord}`;
 }
 
-/** Deletion counts use U+2212, never a hyphen (Compare.md §6). */
-export function minus(n: number): string {
-  return `−${n}`;
+/** `14:32` (local time). */
+export function timeOfDay(iso: string): string {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 /** `saved at 14:32` (local time) for recovery draft notices (NFR-05); deterministic for a given timestamp. */
 export function draftTimeLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'saved earlier';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `saved at ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (Number.isNaN(new Date(iso).getTime())) return 'saved earlier';
+  return `saved at ${timeOfDay(iso)}`;
 }

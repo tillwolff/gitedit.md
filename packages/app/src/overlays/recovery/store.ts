@@ -9,7 +9,7 @@ import { setOverlay } from '../../router';
  * - `promptPending`: such drafts were found when the repository opened; the dialog opens as soon as a repository screen
  *   shows (not over Welcome or Setup).
  */
-export interface RecoveryState {
+interface RecoveryState {
   /** The services instance and repository this state belongs to. */
   readonly owner: object | null;
   readonly repoId: string | null;

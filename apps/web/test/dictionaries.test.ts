@@ -44,7 +44,7 @@ const never = () => new AbortController().signal;
 /** The app's origin, which serves the dictionaries (hosted-dictionaries.ts). */
 const ORIGIN = 'https://app.example';
 
-describe('web dictionaries (F57, FR-CHECK-13)', () => {
+describe('web dictionaries (FR-CHECK-13)', () => {
   it('lists English (US) as built in and the rest as not installed, installs one from its pinned URL, reads and removes it', async () => {
     const root = new MemDir();
     const net = cdn();

@@ -17,14 +17,14 @@ import {
 } from './remote-images';
 
 /**
- * Keyed per-block DOM commit (IMPLEMENTATION 3.5 "Performance", NFR-03):
+ * Keyed per-block DOM commit (NFR-03):
  * - one wrapper `<div class="ge-block" data-block-key data-src-from data-src-to>` per `RenderedBlock`, reconciled by
  *   key, so Mermaid diagrams, KaTeX output, `<details>` state and scroll position survive edits elsewhere; a block
  *   that only moved gets its offsets shifted in place instead of being re-rendered;
  * - blocks in (or near) the viewport are filled synchronously, the rest in idle slices; wrappers use
  *   `content-visibility: auto` with an estimated intrinsic size (styles.css);
  * - HTML enters the DOM only through the `gitedit-html` Trusted Types policy; blocks with raw document HTML go
- *   through DOMPurify first (second pass, IMPLEMENTATION 3.11);
+ *   through DOMPurify first (second pass);
  * - behaviour by event delegation: links (`data-link-kind`: anchors scroll, everything else goes to `onNavigate`),
  *   code "Copy" buttons, Mermaid figures (sandbox renderer + zoom toolbar);
  * - images from other websites (Q-28, NFR-08): block HTML is parsed inert, remote URLs are held back
@@ -114,7 +114,7 @@ export function commitBlocks(container: HTMLElement, result: RenderResult, o: Co
 }
 
 /** Resolved theme of an element: forced `color-scheme` (`data-theme` subtree) or the OS preference. */
-export function detectTheme(el: Element): Theme {
+function detectTheme(el: Element): Theme {
   const view = el.ownerDocument.defaultView;
   const scheme = view?.getComputedStyle?.(el).colorScheme?.trim() ?? '';
   if (scheme === 'dark' || scheme === 'only dark') return 'dark';
@@ -333,7 +333,7 @@ function setGate(state: State, gate: RemoteImageGate | null): boolean {
 /** Whether the image with key `key` (`remoteImageKey`, the same key as the editor's) may load. */
 function remoteAllowed(state: State): (key: string) => boolean {
   const gate = state.gate;
-  // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there, B7).
+  // The gate first: it hears of every image that loads (the desktop's network-level backstop learns its host there).
   return (key) => !gate || gate.isLoaded(key) || state.loadedAll || state.loaded.has(key) || (gate.mode === 'load' && !gate.held?.(key));
 }
 

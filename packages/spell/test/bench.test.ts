@@ -6,7 +6,7 @@ import { readDictionary } from '../scripts/dictionaries.mjs';
 import { realSpeller, requireDictionaries, stats } from './helpers';
 
 /**
- * Performance (D-33, IMPLEMENTATION 3.12): load times and `check` / `suggest` costs with the real dictionaries. Run with
+ * Performance (D-33): load times and `check` / `suggest` costs with the real dictionaries. Run with
  * `--silent=false` to see the numbers. The asserted bounds are generous (3x the targets) because a shared machine adds
  * noise; `GITEDIT_BENCH_STRICT=1` asserts the targets themselves: load en-US < 300 ms, de-DE < 600 ms; check median
  * < 20 µs for dictionary words, < 300 µs for 4-part German compounds; a 40-character unknown German word < 20 ms;
@@ -119,7 +119,7 @@ describe('spell performance (real dictionaries)', () => {
     expect(s.max).toBeLessThan(20 * slack);
   });
 
-  it('suggests for misspelled compounds of 20 and more letters (B11)', () => {
+  it('suggests for misspelled compounds of 20 and more letters', () => {
     const long = [
       'Lebensversicherungsgesellschfat',
       'Fußballweltmeisterschft',

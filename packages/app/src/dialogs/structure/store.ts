@@ -77,7 +77,3 @@ export const useStructureStore = create<StructureState>()((set) => ({
 export function openStructureDialog(d: StructureDialog): void {
   useStructureStore.getState().open(d);
 }
-
-export function closeStructureDialog(d?: StructureDialog): void {
-  useStructureStore.getState().close(d);
-}

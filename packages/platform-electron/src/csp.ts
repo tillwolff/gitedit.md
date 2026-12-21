@@ -1,7 +1,7 @@
 import { SCHEMES } from './bridge';
 
 /**
- * Content Security Policy of the renderer (IMPLEMENTATION 3.11). Production (`app://`):
+ * Content Security Policy of the renderer. Production (`app://`):
  * - no `unsafe-eval` anywhere (Ajv precompiled, Shiki JS regex engine),
  * - `'wasm-unsafe-eval'` for the grammar checker (Harper, in the checks worker; D-56) and future sqlite-wasm / jSquash,
  * - `style-src 'unsafe-inline'` is a documented concession (KaTeX/Shiki style attributes, Mermaid `<style>`),
@@ -98,7 +98,7 @@ export function buildOfficeViewerCsp(appOrigins: readonly string[]): string {
 }
 
 /**
- * CSP of the draw.io sandbox (`gitedit-drawio://`, IMPLEMENTATION 3.9 "Sandbox CSP"). This is what enforces
+ * CSP of the draw.io sandbox (`gitedit-drawio://`). This is what enforces
  * FR-DIO-08: draw.io may load only its own bundled files, `data:` and `blob:`; no remote fonts, export servers or
  * AI endpoints, no `unsafe-eval`, framed only by the app.
  */

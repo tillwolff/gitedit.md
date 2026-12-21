@@ -22,7 +22,7 @@ function repository(): { dir: string; head: string } {
   return { dir, head: git('rev-parse', 'HEAD') };
 }
 
-describe('sourceCommit (the commit /build.json and About name, F58)', () => {
+describe('sourceCommit (the commit /build.json and About name)', () => {
   it('takes GITEDIT_SOURCE_COMMIT and refuses anything but a full commit id', () => {
     expect(sourceCommit({ GITEDIT_SOURCE_COMMIT: 'b'.repeat(40) })).toBe('b'.repeat(40));
     expect(() => sourceCommit({ GITEDIT_SOURCE_COMMIT: 'main' })).toThrow(/full commit id/);
@@ -39,7 +39,7 @@ describe('sourceCommit (the commit /build.json and About name, F58)', () => {
   });
 });
 
-describe('the third-party notices (F58)', () => {
+describe('the third-party notices', () => {
   it('are written where Help / About links them (WEB_NOTICES_PATH of packages/app/src/dialogs/repo/AboutDialog.tsx)', () => {
     expect(NOTICES_PATH).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
   });

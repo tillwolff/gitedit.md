@@ -9,7 +9,7 @@ import { PageScreen } from '../PageScreen';
 import { FIND_HIGHLIGHT_CURRENT, FIND_HIGHLIGHT_MATCH, collectText, findMatches, matchRange } from './findText';
 
 /**
- * Find on this page in Read mode (F49, FR-EDIT-17): what text is searched and how a match maps back to the DOM
+ * Find on this page in Read mode (FR-EDIT-17): what text is searched and how a match maps back to the DOM
  * (`findText.ts`), and the bar itself (Mod+F, Enter / Shift+Enter, Esc) on the mock Deploy page. happy-dom has no
  * CSS Custom Highlight API: a fake registry stands in.
  */
@@ -51,7 +51,7 @@ const found = (root: HTMLElement, query: string) => {
   return findMatches(page, query).map((m) => matchRange(page, m)?.toString() ?? null);
 };
 
-describe('findText: the searchable text (F49)', () => {
+describe('findText: the searchable text', () => {
   afterEach(() => {
     document.body.replaceChildren();
   });
@@ -145,7 +145,7 @@ async function setup(): Promise<void> {
 const count = () => screen.getByTestId('read-find-count').textContent;
 const texts = (registry: Map<string, FakeHighlight>, name: string) => registry.get(name)?.ranges.map((r) => r.toString()) ?? [];
 
-describe('Read mode: find on this page (F49)', { timeout: 20_000 }, () => {
+describe('Read mode: find on this page', { timeout: 20_000 }, () => {
   let registry: Map<string, FakeHighlight>;
   beforeEach(() => {
     registry = installHighlights();

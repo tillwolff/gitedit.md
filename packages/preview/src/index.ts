@@ -6,12 +6,12 @@
  * (`./viewer`). DOM-free and Node-free; `./dom` renders PDF pages with pdf.js, `src/viewer/` is the frame's page.
  */
 export * from './types';
-export { extensionOf, fileTypeOf, isConvertedKind, isMediaKind, isOfficeKind, sniffKind } from './kinds';
+export { extensionOf, fileTypeOf, isMediaKind, isOfficeKind, sniffKind } from './kinds';
 export { detectDelimiter, parseDelimited, toDelimited, type Delimiter, type ParsedDelimited } from './csv';
-export { buildFilePreview, fileText, noPreview, sheetsText, slidesText, type BuildPreviewOptions, type Highlight } from './build';
+export { buildFilePreview, fileText, sheetsText, slidesText, type BuildPreviewOptions, type Highlight } from './build';
 export { compareTables } from './compare';
 export { formatExcelDate, formatExcelNumber, parseCellRef, readXlsx } from './xlsx';
 export { readPptx } from './pptx';
-export { docxToHtml, docxToText, sanitizeDocumentHtml } from './docx';
+export { docxToHtml, docxToText } from './docx';
 export { checkPackageSize } from './ooxml';
 export { findInPage, findInText, foldQuery, pdfPageText, runAt, type PdfPageText, type PdfTextMatch, type PdfTextRun } from './pdfText';

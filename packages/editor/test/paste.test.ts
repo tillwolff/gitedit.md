@@ -479,7 +479,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     assertProjectionInSync(e!.doc.text, e!.doc.projection);
   });
 
-  // Regression tests (review of the first slow-disk version).
+  // Regression tests (first slow-disk version).
 
   it('a file pasted at a gap between blocks lands there in its own paragraph after the caret moved away; no code block is split', async () => {
     const held = openHeld('Intro.\n\n```\none\n```\n\n```\ntwo\n```\n');
@@ -699,7 +699,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     expect(e!.view.state.doc.eq(e!.doc.projection.doc)).toBe(true);
   });
 
-  // Regression tests (review of the second slow-disk version).
+  // Regression tests (second slow-disk version).
 
   it('pastes at the same gap between blocks land in one paragraph in paste order when the mode changes before each write', async () => {
     const orders = [
@@ -829,7 +829,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
       }
   });
 
-  // Regression tests (review of the third slow-disk version).
+  // Regression tests (third slow-disk version).
 
   it('a caret in a table cell never clears the cells the user selected meanwhile: the file goes into that cell', async () => {
     const table = (one: string) => `| a | b |\n| - | - |\n| ${one} | 2 |\n`;
@@ -1092,7 +1092,7 @@ describe('pasted files on a slow disk (FR-EDIT-12, D-36)', () => {
     }
   });
 
-  // Regression tests (review of the fourth slow-disk version).
+  // Regression tests (fourth slow-disk version).
 
   it('select all and paste replaces the whole page, front matter too, as on a fast disk; files pasted one after another stay in order', async () => {
     const text = '---\ntitle: x\n---\n\nBody.\n';

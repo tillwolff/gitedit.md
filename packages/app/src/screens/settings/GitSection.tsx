@@ -10,7 +10,7 @@ import { chosenGitUnusable, gitStatusLine, shortVersion } from './model';
 import { SettingRow, SettingsSectionFrame } from './rows';
 
 /**
- * Git (Settings board; IMPLEMENTATION 3.7 "Finding git"): the git program in use (`app.gitProgram`: path, version,
+ * Git (Settings board): the git program in use (`app.gitProgram`: path, version,
  * found automatically or chosen by you) and the minimum version (`MIN_GIT_VERSION`, D-11). "Choose…" opens the native
  * file dialog in the desktop app; the host checks the file (named git, runs as git, new enough) before it keeps and
  * uses it, and a file it refuses shows why under the row (`GIT_NOT_FOUND` / `GIT_TOO_OLD`). "Use the git found

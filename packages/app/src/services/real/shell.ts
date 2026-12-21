@@ -133,7 +133,7 @@ function createGitProgramService(ctx: RealContext): GitProgramService | undefine
 }
 
 /**
- * User settings (REQUIREMENTS §12 user layer) in app data; the theme also goes to main (`nativeTheme`).
+ * User settings in app data; the theme also goes to main (`nativeTheme`).
  *
  * Several windows share the one stored value, each with its copy in memory: a change is merged into what is stored at
  * the time of writing (never this window's whole copy over another window's change), and a change another window
@@ -158,7 +158,7 @@ export function createSettingsService(ctx: RealContext, updates?: UpdateService)
         })
       : null;
   };
-  /** "Images from other websites" for main's network-level backstop (B7); it waits for this before any remote image. */
+  /** "Images from other websites" for main's network-level backstop; it waits for this before any remote image. */
   const sendRemoteImageMode = (mode: UserSettings['remoteImages']) => {
     ctx.deps.window?.setRemoteImageMode?.(mode).catch(ctx.onError);
   };

@@ -7,7 +7,7 @@ import { RepoNotice, noticeFromError, type RepoNoticeState } from './RepoNotice'
 import './repo-dialogs.css';
 
 /**
- * "Sign in to GitHub" (FR-REPO-03, F3; not designed, built from the dialog styles). Adapts to what the shell supports:
+ * "Sign in to GitHub" (FR-REPO-03; not designed, built from the dialog styles). Adapts to what the shell supports:
  * - signed in: shows the login and offers Sign out; after a browser sign-in through the GitEdit.md GitHub App also
  *   "Choose repositories", the GitHub page where the user gives the app access to repositories (its sign-in works
  *   only there);

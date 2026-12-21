@@ -264,7 +264,7 @@ describe('a merge into another branch that ends in another tool (--state merge-r
   );
 });
 
-describe('set-aside work put back while another app keeps git busy (--state merge-ready, B13, FR-GIT-12)', () => {
+describe('set-aside work put back while another app keeps git busy (--state merge-ready, FR-GIT-12)', () => {
   let h: GitHarness;
   beforeAll(async () => {
     h = await createGitHarness('merge-ready');

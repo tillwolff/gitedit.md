@@ -1,4 +1,4 @@
-/** Repository content matching the design boards (PageTree §8, Folder §8, Setup §8) for the in-memory ports. */
+/** Repository content matching the PageTree, Folder and Setup design boards, for the in-memory ports. */
 
 const page = (title: string, extra = '') => `---\ntitle: ${title}\n${extra}---\n\n# ${title}\n\nText.\n`;
 
@@ -35,7 +35,7 @@ export const BOARD_CHANGES: Readonly<Record<string, string>> = {
   'docs/guides/deploy.assets/pipeline.png': '\u0089PNG',
 };
 
-/** Setup board §8: Markdown files per top-level folder (root total 178). */
+/** Setup board: Markdown files per top-level folder (root total 178). */
 export function setupBoardFiles(): Record<string, string> {
   const out: Record<string, string> = {};
   const add = (folder: string, n: number) => {

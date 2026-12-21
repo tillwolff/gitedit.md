@@ -7,7 +7,7 @@ import type { ParsedDocument, Range } from './types';
 import { FRONT_MATTER_YAML, parseYamlValue } from './yaml';
 
 /**
- * YAML front matter (FR-MD-03, FR-EDIT-13, FR-TREE-03; IMPLEMENTATION 3.8).
+ * YAML front matter (FR-MD-03, FR-EDIT-13, FR-TREE-03).
  *
  * - {@link scanFrontMatter}: the fast path for the tree, quick open and folder listings ("our own flat-key line
  *   scanner, with yaml.parse as fallback": no YAML parser for flat `key: scalar` blocks).
@@ -46,7 +46,7 @@ const NO_FRONT_MATTER: FrontMatterScan = Object.freeze({
 
 // Every regular expression of this file is tried at one start only (it begins with `^`) or matches a fixed number
 // of characters, and none has two neighbouring repeats that take the same characters, so each takes time that grows
-// with the line, not with its square (R3-14). The trims at the end of a text are loops (`./linescan`).
+// with the line, not with its square. The trims at the end of a text are loops (`./linescan`).
 // Here: a word, then groups of spaces and a word. A word never takes a space and a group needs both, so a line
 // splits in one way only; without the colon the groups are given back one by one.
 const KEY_RE = /^([A-Za-z_$][\w$.-]*(?: +[\w$.-]+)*)[ \t]*:(?:[ \t]+|$)/;

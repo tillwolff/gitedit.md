@@ -14,7 +14,7 @@ import type { MermaidRenderer, MermaidRenderRequest, MermaidRenderResult, Theme 
 import { purifySvg } from './purify';
 
 /**
- * The app side of the Mermaid sandbox (FR-MD-04, NFR-07, IMPLEMENTATION 2.3 / 3.11, D-16): a hidden cross-origin
+ * The app side of the Mermaid sandbox (FR-MD-04, NFR-07, D-16): a hidden cross-origin
  * iframe on the render scheme (desktop: `gitedit-render://mermaid/index.html`) that receives one end of a
  * MessageChannel through a single `postMessage` addressed to the frame's exact origin (never `'*'`). Requests and
  * replies are validated; SVG from the frame goes through DOMPurify in this realm before anyone inserts it (into a

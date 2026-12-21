@@ -12,7 +12,6 @@ import {
   cspSources,
   DEFAULT_RELAY_URL,
   headerProblems,
-  nginxSecurityHeaders,
   relayHandshake,
   SANDBOX_PAGES,
   sandboxFrameSource,
@@ -20,10 +19,11 @@ import {
   WEB_SERVICES,
   webHeaderProblems,
 } from '../lib/web-deploy.mjs';
-import { NGINX_CONF_PATH, nginxSecurityHeaders as viteNginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../../apps/web/vite.config';
+import { nginxSecurityHeaders } from '../lib/nginx-headers.mjs';
+import { NGINX_CONF_PATH, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../../apps/web/vite.config';
 
 /**
- * `pnpm ship:web`'s smoke tests (D-60, F54): run here against a local relay, so a deploy cannot pass with a relay that
+ * `pnpm ship:web`'s smoke tests (D-60): run here against a local relay, so a deploy cannot pass with a relay that
  * refuses the web app or accepts every origin.
  */
 
@@ -86,7 +86,7 @@ describe('the relay smoke test of pnpm ship:web', () => {
     });
   });
 
-  it('fails, naming the setting, when the relay does not get the client address (round 3 review, R3-1)', async () => {
+  it('fails, naming the setting, when the relay does not get the client address', async () => {
     // Deployed, the relay takes the address from the proxy's header; here no proxy sets it.
     await withRelay({ clientAddressHeader: 'x-real-ip' }, async (url) => {
       expect(await relayHandshake(WebSocket, url, WEB_ORIGIN, target())).toBe('bad-request');
@@ -182,11 +182,10 @@ describe('the sandbox smoke test', () => {
   });
 });
 
-describe('verify:web reads the same security headers and default relay as the web app (F58)', () => {
-  it('matches apps/web/vite.config.ts', () => {
+describe("verify:web's view of the web app's headers and relay", () => {
+  it("fills the image's env into nginx.conf's headers, and uses the web app's default relay", () => {
     const conf = readFileSync(NGINX_CONF_PATH, 'utf8');
     const env = { RELAY_ORIGIN: 'wss://relay.example', SANDBOX_ORIGIN: 'https://web-sandbox.example' };
-    expect(nginxSecurityHeaders(conf, env)).toEqual(viteNginxSecurityHeaders(conf, env));
     expect(nginxSecurityHeaders(conf, env).length).toBeGreaterThan(3);
     expect(new Map(nginxSecurityHeaders(conf, env)).get('Content-Security-Policy')).toContain('; frame-src https://web-sandbox.example;');
     expect(DEFAULT_RELAY_URL).toBe(PREVIEW_DEFAULT_RELAY_URL);
@@ -207,7 +206,7 @@ describe('verify:web reads the same security headers and default relay as the we
   });
 });
 
-describe('verify:web checks what every answer is served as (F58 review part 2)', () => {
+describe('verify:web checks what every answer is served as', () => {
   it('needs the media type of each kind of file, with or without a charset', () => {
     expect(contentTypeProblem('/index.html', 'text/html; charset=utf-8')).toBeNull();
     expect(contentTypeProblem('/assets/index-abc.js', 'application/javascript')).toBeNull();

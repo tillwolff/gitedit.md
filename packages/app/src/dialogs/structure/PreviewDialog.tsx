@@ -21,7 +21,7 @@ const CONFIRM: Partial<Record<EditPlanView['request']['kind'], string>> = {
 };
 
 /**
- * WorkspaceEdit preview (IMPLEMENTATION 3.8/4): "What will change" with every file, rewritten links and warnings.
+ * WorkspaceEdit preview: "What will change" with every file, rewritten links and warnings.
  * Apply runs the plan (toast with Undo follows); Cancel discards it.
  */
 export function PreviewDialog({ plan, flow, onClose }: { readonly plan: EditPlanView; readonly flow: EditFlowOptions; readonly onClose: () => void }) {

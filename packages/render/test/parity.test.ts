@@ -21,7 +21,7 @@ describe('GitHub parity', () => {
     const ours = canonicalBlocks(await renderHtml(fixture('tricky.md')));
     const github = canonicalBlocks(githubFileHtml());
     const { matched, onlyA, onlyB } = matchBlocks(ours, github);
-    // Documented deliberate differences (IMPLEMENTATION 3.5 "We deliberately differ", Q-29) and GitHub quirks:
+    // Documented deliberate differences (Q-29) and GitHub quirks:
     // - "Price: \$5 and $\$x$ end.": GitHub pairs the escaped `\$` as a math opener and drops escapes; we keep
     //   the author's escapes (`\$` is never a delimiter).
     // - `$$\int_0^1 f(x)\,dx$$`: GitHub's math-renderer text shows `\,` as `,` (escape dropped); KaTeX gets `\,`.

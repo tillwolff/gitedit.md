@@ -11,6 +11,7 @@ import {
   type Watcher,
 } from '@gitedit/platform';
 import type { LogOptions, Repo } from '../repo';
+import { fileList, fromByteString, pushRejectionCode, toByteString } from '../shared';
 import {
   INDEX_REV,
   WORKTREE_REV,
@@ -125,7 +126,7 @@ export interface OperationMarker {
 /**
  * The conflicts GitEdit's own `stash apply` left (a pull's set-aside changes, FR-GIT-03; set-aside work put back,
  * FR-GIT-04), whose markers git labels {@link STASH_MARKER_LABELS}; kept in {@link StashConflictRecords} (in memory,
- * or by the desktop host in its data folder, B4). An entry counts only while the file has the stages recorded
+ * or by the desktop host in its data folder). An entry counts only while the file has the stages recorded
  * (`conflictKey`, the path and both sides' blobs), so a later conflict at the same path that another tool left (`merge
  * --squash`, `checkout -m`) is not taken for it. (`checkout -m` on a file of that same conflict writes markers with
  * other labels over the same blobs: those are taken for the page's text, also before the host kept the records.)
@@ -136,7 +137,7 @@ export interface StashConflictMarker {
 
 /**
  * Where the {@link StashConflictMarker}s are kept, keyed by git dir: a `Map` (in memory), or a store that keeps them
- * across restarts (the desktop host's, in the app's data folder: B4, FR-GIT-07), so the markers of a pull's set-aside
+ * across restarts (the desktop host's, in the app's data folder; FR-GIT-07), so the markers of a pull's set-aside
  * changes keep their labels after the app or its host restarts. {@link CliRepo} gets, sets and deletes whole records only.
  */
 export interface StashConflictRecords {
@@ -165,22 +166,9 @@ interface TreeChange {
 const STASH_MARKER_LABELS = { ours: 'Updated upstream', theirs: 'Stashed changes' } as const;
 /** The message git stores the changes a merge or rebase set aside with when they do not go back cleanly (not translated). */
 const AUTOSTASH_MESSAGE = 'autostash';
-/** `details.reason` of a `stash apply` whose changes are back in the files but not recorded in the index (B13). */
+/** `details.reason` of a `stash apply` whose changes are back in the files but not recorded in the index. */
 const STAGING_NOT_RECORDED = 'staging-not-recorded';
 
-/** Bytes as a string of one char (U+0000 to U+00FF) per byte, so names that are not UTF-8 survive a round trip. */
-function toByteString(b: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-  return s;
-}
-
-/** The bytes of a {@link toByteString} string. */
-function fromByteString(s: string): Uint8Array {
-  const b = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
-  return b;
-}
 const conflictKey = (c: Pick<ConflictEntry, 'path' | 'ours' | 'theirs'>): string => `${nfc(c.path)}\0${c.ours?.oid ?? ''}\0${c.theirs?.oid ?? ''}`;
 
 /**
@@ -326,7 +314,7 @@ interface FingerprintResult {
 }
 
 /**
- * {@link Repo} on the system git CLI (IMPLEMENTATION 3.7). Writes go through one queue per repository; reads run in
+ * {@link Repo} on the system git CLI. Writes go through one queue per repository; reads run in
  * parallel without optional locks. See {@link Repo} for the cross-cutting rules.
  */
 export class CliRepo implements Repo {
@@ -601,7 +589,7 @@ export class CliRepo implements Repo {
    * The configured upstream of an unborn branch (`branch.<name>.remote` / `.merge`): every commit there is to pull.
    * `null` when the remote is not one of the repository's (or `.`): an address in its place has no remote-tracking
    * branch, git names no upstream for it on a branch with commits, and it would reach the renderer with whatever user
-   * name and password it holds (as the web engine's `upstreamOf`; P10.1 of the review of the follow-up commits).
+   * name and password it holds (as the web engine's `upstreamOf`).
    */
   async #unbornUpstream(branch: string): Promise<RepoSnapshot['upstream']> {
     if (branchNameProblem(branch)) return null;
@@ -1056,8 +1044,8 @@ export class CliRepo implements Repo {
   }
 
   /**
-   * Restores files from a revision with git's filters applied (FR-GIT-09 "restore", IMPLEMENTATION 3.7 "restore
-   * --source"). `staged` also updates the index.
+   * Restores files from a revision with git's filters applied (FR-GIT-09 "restore", `restore
+   * --source`). `staged` also updates the index.
    */
   async restore(paths: readonly RelPath[], o: { source: Rev; staged?: boolean }): Promise<void> {
     assertSafePaths(paths);
@@ -1716,7 +1704,7 @@ export class CliRepo implements Repo {
                 () => true,
                 () => true,
               ),
-            // Back in the files with the index not updated (B13): the entry stays as a copy only, under another name.
+            // Back in the files with the index not updated: the entry stays as a copy only, under another name.
             (err: unknown) => isGitEditError(err) && err.details?.['reason'] === STAGING_NOT_RECORDED && err.details['copy'] !== undefined,
           );
           // The switch failed and the changes could not be put back: say where they are (never silently "gone").
@@ -2407,7 +2395,7 @@ export class CliRepo implements Repo {
 
   /**
    * Runs `stash apply` (`args`) on a private copy of the index, then writes the index entries it changed into the
-   * repository's index in one `update-index --index-info` (B13, FR-GIT-12). git's own `stash apply` takes `index.lock`
+   * repository's index in one `update-index --index-info` (FR-GIT-12). git's own `stash apply` takes `index.lock`
    * several times (its refresh, its merge, putting the staging back); when another tool's `git status` held it after
    * the merge, git stopped with every change staged, and running it again took that staging as the user's. On the copy
    * no other tool can hold git's lock, and the one write at the end either happens whole (retried while a lock is
@@ -2997,11 +2985,6 @@ function samePath(a: string, b: string): boolean {
  * The repository has no remote at all (a folder made a repository with `git init`): `NO_UPSTREAM` with
  * `details.reason: 'no-remote'`, which no publishing can fix.
  */
-/** `a.md`, `a.md and b.md`, `a.md and 2 other files`: the files a message names. */
-function fileList(paths: readonly string[]): string {
-  return paths.length <= 2 ? paths.join(' and ') : `${paths[0]} and ${paths.length - 1} other files`;
-}
-
 function noRemote(what: 'fetch from' | 'pull from' | 'push to'): GitEditError {
   return new GitEditError('NO_UPSTREAM', `This repository has no remote to ${what}.`, { details: { reason: 'no-remote' } });
 }
@@ -3016,12 +2999,7 @@ function pushRejected(
   dest: string,
 ): GitEditError {
   const reason = ref.reason ?? ref.summary;
-  const text = `${reason}\n${remoteMessages.join('\n')}`;
-  const code = /protected|GH006|GH013/i.test(text)
-    ? 'PROTECTED_BRANCH'
-    : /non-fast-forward|fetch first|stale info|already exists|updated since checkout/i.test(reason)
-      ? 'NON_FAST_FORWARD'
-      : 'REMOTE_REJECTED';
+  const code = pushRejectionCode(reason, remoteMessages);
   return gitFailure(args, exitCode, stderr, { code, details: { reason, remoteMessages, ref: dest } });
 }
 

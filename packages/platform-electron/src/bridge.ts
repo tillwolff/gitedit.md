@@ -1,5 +1,5 @@
 /**
- * The preload bridge contract (IMPLEMENTATION 3.1 "A minimal preload that only hands over MessagePorts").
+ * The preload bridge contract: a minimal preload whose only outbound request is a MessagePort.
  *
  * The sandboxed renderer (contextIsolation on, nodeIntegration off) gets exactly `window.gitedit`:
  * - `requestPort(purpose, nonce)`: asks main for a new MessagePort. The port arrives in the main world through
@@ -76,13 +76,11 @@ export const RENDER_SANDBOX_URL = `${SCHEMES.render}://${RENDER_SANDBOX_HOST}/in
  * own (its own process), no network, framed only by the app.
  */
 export const OFFICE_VIEWER_HOST = 'office';
-/** Entry page of the Word and PowerPoint viewer (`@gitedit/preview`'s `src/viewer/`). */
-export const OFFICE_VIEWER_URL = `${SCHEMES.render}://${OFFICE_VIEWER_HOST}/index.html`;
 
 /** Host of the draw.io sandbox (`gitedit-drawio://app/<version>/…`). */
 export const DRAWIO_SANDBOX_HOST = 'app';
 /** Origin of the draw.io sandbox: the only origin the diagram editor frame may post from. */
-export const DRAWIO_SANDBOX_ORIGIN = `${SCHEMES.drawio}://${DRAWIO_SANDBOX_HOST}`;
+const DRAWIO_SANDBOX_ORIGIN = `${SCHEMES.drawio}://${DRAWIO_SANDBOX_HOST}`;
 
 /** Base URL of a bundled draw.io version: `gitedit-drawio://app/<version>/` (FR-DIO-08). */
 export function drawioSandboxBase(version: string): string {

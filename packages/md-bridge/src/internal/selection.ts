@@ -4,8 +4,8 @@ import type { Index } from './records';
 import { isRun } from './runs';
 
 /**
- * Source map between canonical offsets and ProseMirror positions (FR-EDIT-01: the cursor survives mode switches;
- * IMPLEMENTATION 3.4 step 3.3). Offsets inside markup (delimiters, markers, container prefixes) snap to the
+ * Source map between canonical offsets and ProseMirror positions (FR-EDIT-01: the cursor survives mode switches).
+ * Offsets inside markup (delimiters, markers, container prefixes) snap to the
  * nearest atom boundary.
  */
 
@@ -315,7 +315,7 @@ export function posToOffset(doc: PMNode, index: Index, pos: number): number {
 // ------------------------------------------------------------------------------------------------ ranges
 
 /** A ProseMirror range for a canonical range; `node`: the range is one whole node (use a node decoration). */
-export interface PosRange {
+interface PosRange {
   readonly from: number;
   readonly to: number;
   readonly node: boolean;

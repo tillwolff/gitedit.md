@@ -11,7 +11,7 @@ import { bundledGitDir } from '../src/host/host-env';
 import { BUNDLED_GIT_TARGETS, bundledGitPin, gitExecutable } from '../scripts/bundled-git.mjs';
 import { isolateGit, tempDir } from './helpers';
 
-/** The git that ships with the app (Q-02, F6): the pin, the packaging and the host's fallback to it. */
+/** The git that ships with the app (Q-02): the pin, the packaging and the host's fallback to it. */
 
 const os: OsId = process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
 const desktop = resolve(import.meta.dirname, '..');

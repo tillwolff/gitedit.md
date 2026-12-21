@@ -14,7 +14,7 @@ import { connect, connectMain, createFixture, dec, enc, externalCommit, isolateG
 /**
  * The renderer-side PAL proxies of `@gitedit/platform-electron` (what the workspace worker uses) over the real host
  * core, and `@gitedit/workspace` running on them against the fixture repository: the desktop wiring of
- * IMPLEMENTATION 4 "Open a repository" without Electron.
+ * opening a repository, without Electron.
  */
 let cleanup: () => Promise<void>;
 let suiteDir: string;
@@ -119,7 +119,7 @@ describe('PAL proxies over the host', () => {
     }
   }, 60_000);
 
-  it('B3: after the host restarted, the workspace goes on over a new connection (watching again, rescanning what changed)', async () => {
+  it('after the host restarted, the workspace goes on over a new connection (watching again, rescanning what changed)', async () => {
     // The window's connections live on across the restart; `core` stands for the host that crashes.
     const window = connect(core, { purpose: 'host', windowId: 7 });
     const sw = createSwitchableRpc<HostApi, HostEvents>({ name: 'test-worker' });

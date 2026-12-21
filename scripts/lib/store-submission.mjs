@@ -11,10 +11,10 @@ import { open, stat } from 'node:fs/promises';
 export const STORE_API = 'https://manage.devcenter.microsoft.com/v1.0/my';
 
 /** The resource the Entra token is asked for. */
-export const STORE_RESOURCE = 'https://manage.devcenter.microsoft.com';
+const STORE_RESOURCE = 'https://manage.devcenter.microsoft.com';
 
 /** Blocks of the ZIP upload (Azure Blob Storage "Put Block"): 64 MiB, well under the service's 4000 MiB limit. */
-export const BLOCK_SIZE = 64 * 1024 * 1024;
+const BLOCK_SIZE = 64 * 1024 * 1024;
 
 /** The Blob Storage REST version the upload asks for (block uploads, 64 MiB blocks). */
 const BLOB_API_VERSION = '2021-08-06';

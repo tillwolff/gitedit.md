@@ -43,7 +43,7 @@ export function signInHostOf(url: string): SignInHost {
 }
 
 /** What the address field holds: an HTTPS address to open, an SSH address (offer the HTTPS one), or neither. */
-export type WebAddressCheck =
+type WebAddressCheck =
   | { readonly kind: 'empty' }
   | { readonly kind: 'ok'; readonly url: string; readonly hint: string; readonly name: string }
   | { readonly kind: 'ssh'; readonly https: string | null }
@@ -70,7 +70,7 @@ export function checkWebAddress(raw: string): WebAddressCheck {
 }
 
 /**
- * The notice for a GitHub repository that the GitEdit.md GitHub App cannot reach (F3, D-60): signed in through the app,
+ * The notice for a GitHub repository that the GitEdit.md GitHub App cannot reach (D-60): signed in through the app,
  * GitHub refuses (401/403) or hides (404) every repository the app is not installed on, such as a private repository of
  * an organization whose owners have not approved the app. Signing in again cannot help; the notice says where access
  * is given ("Choose repositories", the app's install page) and that in an organization only an owner can give it (a

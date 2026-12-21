@@ -1,6 +1,6 @@
 /// <reference types="node" />
 /**
- * F36 (FR-SRCH-01, D-32): the workspace worker keeps its full-text index between sessions. The worker core runs
+ * FR-SRCH-01, D-32: the workspace worker keeps its full-text index between sessions. The worker core runs
  * in-process over the in-memory host; two sessions share the host's app data:
  * - the first session writes the snapshot (`repo/<RepoId>/search-index`) once the cold index is complete;
  * - the next session answers the first search from it, before its own reads finish, and reads again only the pages
@@ -85,7 +85,7 @@ async function session(host: MemoryHost, onReadMany?: (paths: readonly RelPath[]
 
 const stored = (host: MemoryHost) => host.appData.values.get(KEY) as FullTextSnapshot | undefined;
 
-describe('full-text index kept between sessions (F36)', () => {
+describe('full-text index kept between sessions', () => {
   it('writes the snapshot once the cold index is complete', async () => {
     const host = await createMemoryHost(FILES);
     const s = await session(host);

@@ -25,8 +25,8 @@ export function localOnlyText(work: LocalOnlyWorkView): string | null {
 }
 
 /**
- * Removes a repository from this browser (WebRemoveRepo board; F58 security review, S1): its files, history, drafts and
- * the app's data about it. Warns about work that exists only here (S2) and offers a copy first. `LOCKED` while the
+ * Removes a repository from this browser (WebRemoveRepo board): its files, history, drafts and
+ * the app's data about it. Warns about work that exists only here and offers a copy first. `LOCKED` while the
  * repository is open, here or in another tab.
  */
 export function WebRemoveRepoDialog({

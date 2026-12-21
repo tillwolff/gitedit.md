@@ -1,6 +1,5 @@
 /**
- * The GitEdit askpass bridge (FR-REPO-03 SSH/credential-helper part, IMPLEMENTATION 3.7 "Credentials", "SSH and
- * signing").
+ * The GitEdit askpass bridge (FR-REPO-03 SSH/credential-helper part).
  *
  * How it fits together:
  * 1. git always runs its own credential helper chain first (GCM, osxkeychain, libsecret, `credential.helper`).

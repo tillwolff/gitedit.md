@@ -6,7 +6,7 @@ import { join } from '../core/paths';
 import { nodeIdForFolder } from './nav';
 
 /**
- * Plain folder index (FR-TREE-02; design-specs/Folder.md): the folder's pages in tree order with title,
+ * Plain folder index (FR-TREE-02): the folder's pages in tree order with title,
  * description, file name, git status and last change ("Edited today" for uncommitted pages, else the last commit),
  * its folders without README.md with their page counts (each has a folder index of its own), plus the hidden asset
  * folders. One `git log` pass covers every clean page of the folder.

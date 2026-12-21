@@ -1,5 +1,5 @@
 /**
- * Web git parity spike (D-12, IMPLEMENTATION 3.7): isomorphic-git, through the platform FileSystem port
+ * Web git parity spike (D-12): isomorphic-git, through the platform FileSystem port
  * (`createIsoGitFs`, the same adapter the web engine opens on OPFS), against the desktop CLI engine on the same
  * tools/fixture-repo repositories. The network is a plain in-process HTTP transport (`git http-backend`, no relay).
  *
@@ -233,7 +233,7 @@ describe('status', () => {
     expect(actual).toEqual(expected);
   });
 
-  it('lists a file taken out of the index that an ignore rule matches as a staged deletion only, as git does (P7)', async () => {
+  it('lists a file taken out of the index that an ignore rule matches as a staged deletion only, as git does', async () => {
     const dir = tempDir('gestatus-');
     git(dir, ['init', '-q', '-b', 'main']);
     writeFiles(dir, { 'a.log': 'one\n', 'b.md': 'b\n', 'sub/c.log': 'c\n', 'kept.txt': 'k\n' });

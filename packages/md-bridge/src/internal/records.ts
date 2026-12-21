@@ -8,7 +8,7 @@ import { makeProjectCtx, projectChildren, type Projected } from './project';
 import { conflictsUnstable, parseFragment, fragmentNodes } from './parser';
 
 /**
- * Top-level block records and the block index (IMPLEMENTATION 3.4 `BlockRecord`, `BlockIndex`).
+ * Top-level block records and the block index (`BlockRecord`, `BlockIndex`).
  */
 export class Record implements BlockRecord {
   readonly id: BlockId;
@@ -122,11 +122,11 @@ export class Index implements BlockIndex {
   readonly records: readonly Record[];
   /** Definitions the projection resolved references with (fragment parses append them). */
   readonly defs: Defs;
-  /** id → position of its first record (shared between indexes whose ids sit at the same positions). */
   /** git's conflict regions of the page (every parse of it, the document and its block windows, uses them). */
   readonly conflicts: ConflictOptions | null;
   /** A region the finder found is left to Markdown (`conflictsUnstable`): every change re-projects the whole page. */
   readonly conflictsUnstable: boolean;
+  /** id → position of its first record (shared between indexes whose ids sit at the same positions). */
   #idPos: Map<BlockId, number> | undefined;
   #phantoms: number | undefined;
   #hasConflict: boolean | undefined;
@@ -158,12 +158,6 @@ export class Index implements BlockIndex {
     }
     const i = this.#idPos.get(id);
     return i === undefined ? undefined : this.records[i];
-  }
-
-  /** Index of `id`'s first record, or -1. */
-  positionOf(id: BlockId): number {
-    const r = this.byId(id);
-    return r ? (this.#idPos!.get(id) ?? -1) : -1;
   }
 
   /** Some record is a git conflict region (FR-GIT-03). */
@@ -246,7 +240,7 @@ export function phantomRecord(schema: Schema, at: number, id: BlockId, pm?: PMNo
 }
 
 /** A projected document: doc, records and the definitions references were resolved with. */
-export interface DocProjection {
+interface DocProjection {
   readonly doc: PMNode;
   readonly index: Index;
   readonly defs: Defs;

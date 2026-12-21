@@ -1,4 +1,5 @@
 import { GitEditError, isGitEditError, throwIfAborted } from '@gitedit/platform';
+import { escapeHtml } from '@gitedit/render';
 import { normalizeLineBreaks, tryDecode } from '@gitedit/text';
 import { parseDelimited, toDelimited, type Delimiter } from './csv';
 import { docxToHtml, docxToText } from './docx';
@@ -57,7 +58,7 @@ export async function buildFilePreview(path: string, bytes: Uint8Array, o: Build
 }
 
 /** The reason of a failed conversion as a {@link FileContent} of kind `none`. */
-export function noPreview(err: unknown): FileContent {
+function noPreview(err: unknown): FileContent {
   if (isGitEditError(err, 'TOO_LARGE')) return { kind: 'none', reason: 'too-large', message: 'This file is too large to preview.' };
   if (isGitEditError(err, 'ENCODING_UNSUPPORTED')) return { kind: 'none', reason: 'binary', message: 'This file is not text that GitEdit can read.' };
   const message = isGitEditError(err) ? err.message : 'This file could not be read: it is damaged or not in the format its name says.';
@@ -126,10 +127,6 @@ function tableSheet(path: string, text: string, type: FileType): TableSheet {
     truncated: parsed.rowCount > rows.length || parsed.columnCount > PREVIEW_LIMITS.tableColumns,
     merges: [],
   };
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : '&quot;'));
 }
 
 /** Code and text with one `span.line` per line (the view numbers them), highlighted when the language is known. */

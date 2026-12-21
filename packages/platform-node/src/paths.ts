@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import * as nodePath from 'node:path';
-import { GitEditError, type RelPath } from '@gitedit/platform';
+import { GitEditError, WINDOWS_DEVICE_NAME, type RelPath } from '@gitedit/platform';
 
 export const isWindows = process.platform === 'win32';
 export const isMac = process.platform === 'darwin';
@@ -12,12 +12,11 @@ export const isMac = process.platform === 'darwin';
  */
 export const LONG_PATH_THRESHOLD = 240;
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
 // oxlint-disable-next-line no-control-regex
 const WINDOWS_INVALID = /[<>:"|?*\u0000-\u001f]/;
 
 /**
- * Validates a RelPath for use against the host file system (IMPLEMENTATION 2.5 "Paths"): absolute paths and `..`
+ * Validates a RelPath for use against the host file system: absolute paths and `..`
  * segments are `OUTSIDE_WORKSPACE`; empty or `.` segments, backslashes and NUL are `INVALID_PATH`; on Windows also
  * reserved device names, `:` (alternate data streams), `<>"|?*`, control characters and trailing dots or spaces
  * (Win32 would silently strip them). The result is NFC-normalized.
@@ -37,7 +36,7 @@ export function checkRelPath(p: unknown): RelPath {
     if (isWindows) {
       if (WINDOWS_INVALID.test(seg)) bad('INVALID_PATH', `"${seg}" contains a character Windows does not allow`);
       if (/[. ]$/.test(seg)) bad('INVALID_PATH', `"${seg}" ends with a dot or a space`);
-      if (WINDOWS_RESERVED.test(seg)) bad('INVALID_PATH', `"${seg}" is a reserved name on Windows`);
+      if (WINDOWS_DEVICE_NAME.test(seg)) bad('INVALID_PATH', `"${seg}" is a reserved name on Windows`);
     }
   }
   return p.normalize('NFC');

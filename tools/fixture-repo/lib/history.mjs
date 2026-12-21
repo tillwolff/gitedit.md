@@ -19,7 +19,7 @@ import { overviewDrawio } from './assets.mjs';
 import { edgeCaseFiles } from './edge-cases.mjs';
 import { syntheticPages } from './synthetic.mjs';
 
-export const PEOPLE = {
+const PEOPLE = {
   maria: { name: 'Maria Keller', email: 'maria.keller@acme.example', tz: '+0200' },
   jonas: { name: 'Jonas Brandt', email: 'jonas.brandt@acme.example', tz: '+0200' },
   priya: { name: 'Priya Shah', email: 'priya.shah@acme.example', tz: '+0100' },

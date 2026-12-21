@@ -31,7 +31,7 @@ export interface MergeSidePanelProps {
 }
 
 /**
- * Left panel of the Merge screen (Merge.md §2.1): back link, "Merge in progress" with direction and progress, the
+ * Left panel of the Merge screen: back link, "Merge in progress" with direction and progress, the
  * conflicted pages and assets ("Needs your decision", per-page counts and Done) and the clean pages and assets
  * ("Merged cleanly"; assets also while the page tree hides them), and the Finish form (commit message, hint, Cancel
  * with the rich tooltip, Finish merge). Failures of Finish/Cancel (hook, lock, anything else) show above the buttons
@@ -172,7 +172,7 @@ export function MergeSidePanel(p: MergeSidePanelProps) {
 }
 
 /** "Running the pre-commit hook…" for task phases `hook:<name>`, the phase message otherwise. */
-export function phaseLabel(progress: TaskProgress, action: 'finish' | 'cancel'): string {
+function phaseLabel(progress: TaskProgress, action: 'finish' | 'cancel'): string {
   const phase = progress.phase ?? '';
   if (phase.startsWith('hook:')) return `Running the ${phase.slice(5)} hook…`;
   const msg = progress.message ?? phase;

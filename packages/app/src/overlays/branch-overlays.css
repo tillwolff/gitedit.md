@@ -1,7 +1,6 @@
 /*
- * Branch menu (design-specs/Branch.md §2-3) and Branch picker (design-specs/BranchPicker.md §2-3). Surfaces, menu
- * items, rows, the search field, chips and key hints come from @gitedit/ui; this file only lays them out at the board
- * values. Tokens only.
+ * Branch menu and Branch picker. Surfaces, menu items, rows, the search field, chips and key hints come from
+ * @gitedit/ui; this file only lays them out at the board values. Tokens only.
  */
 
 /* ---------------------------------------------------------------- Branch menu */

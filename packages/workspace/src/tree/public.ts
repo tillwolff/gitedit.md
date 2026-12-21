@@ -25,4 +25,4 @@ export { createFileFilter, nodesEqual } from './build';
 export { readConfigText, loadResolvedConfig } from '../config/io';
 export * from '../core/userState';
 export { merge3, type Merge3Result } from '../core/merge3';
-export { isMarkdownPath, isAssetPath, ASSET_EXTENSIONS } from '../core/paths';
+export { isMarkdownPath, isAssetPath, isUnder, ASSET_EXTENSIONS } from '../core/paths';

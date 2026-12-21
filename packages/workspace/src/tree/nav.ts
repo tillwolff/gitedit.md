@@ -1,5 +1,6 @@
 import type { RelPath } from '@gitedit/platform';
 import type { TreeNode, TreeNodeId, TreeSnapshot } from '../tree';
+import { isMarkdownFile, pageStem } from '../core/paths';
 
 /**
  * Navigation helpers over a snapshot (FR-TREE-02 routing, FR-TREE-13 reveal and expand state, breadcrumbs).
@@ -73,7 +74,7 @@ export function migrateCollapsed(collapsed: Readonly<Record<TreeNodeId, boolean>
       out[id] = true;
       continue;
     }
-    const asFolder = /\.(md|markdown)$/i.test(id) ? `${id.replace(/\.(md|markdown)$/i, '')}/` : null;
+    const asFolder = isMarkdownFile(id) ? `${pageStem(id)}/` : null;
     if (asFolder && next.nodes.has(asFolder)) out[asFolder] = true;
   }
   return out;

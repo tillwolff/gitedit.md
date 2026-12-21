@@ -53,7 +53,7 @@ describe('precacheList (what the service worker caches at install)', () => {
     ]);
   });
 
-  it('leaves Harper, draw.io, MathJax and pdf.js to first use, even behind a lazily loaded module of our own (F58)', () => {
+  it('leaves Harper, draw.io, MathJax and pdf.js to first use, even behind a lazily loaded module of our own', () => {
     const withMathJax = bundleOf(
       chunk('assets/index-a.js', { isEntry: true, facadeModuleId: '/repo/apps/web/src/main.tsx' }),
       // packages/render's MathJax wrapper is our own module, but the chunk holds MathJax and imports its fonts.

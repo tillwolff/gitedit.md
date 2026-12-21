@@ -49,12 +49,12 @@ const IPV6_BLOCKED: readonly (readonly [string, number])[] = [
 for (const [net, prefix] of IPV4_BLOCKED) blocked.addSubnet(net, prefix, 'ipv4');
 for (const [net, prefix] of IPV6_BLOCKED) blocked.addSubnet(net, prefix, 'ipv6');
 
-/** Global unicast IPv6 (2000::/3): the only IPv6 range with public hosts; everything outside it is refused (F58 review). */
+/** Global unicast IPv6 (2000::/3): the only IPv6 range with public hosts; everything outside it is refused. */
 const globalUnicast = new BlockList();
 globalUnicast.addSubnet('2000::', 3, 'ipv6');
 
 /**
- * What even a host listed as private never reaches (F58 review, R4): the relay's own machine (loopback, "this
+ * What even a host listed as private never reaches: the relay's own machine (loopback, "this
  * network"), link-local (cloud metadata at 169.254.169.254, fe80::/10), multicast and broadcast, and the IPv6 ranges
  * that embed an IPv4 address. Private ranges (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) stay reachable for them.
  */
@@ -138,7 +138,7 @@ export function clientKey(address: string): string {
 }
 
 /**
- * The second rate-limit level (D-60, F58 review): an IPv6 client's /48, the usual allocation of one site, so a client
+ * The second rate-limit level (D-60): an IPv6 client's /48, the usual allocation of one site, so a client
  * with a whole /48 cannot multiply its limits by 65,536 /64s; an IPv4 client's /24, so a client renting a block of
  * addresses cannot multiply them by 256. `undefined` for anything that is not an IP address.
  */

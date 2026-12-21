@@ -10,7 +10,7 @@ import { invertEditImpl } from './edits/invert';
 import { createEditApplierImpl, type EditApplierOptions } from './edits/applier';
 
 /**
- * `WorkspaceEdit`: every structural change is one planned, previewable transaction (D-18, IMPLEMENTATION 3.8).
+ * `WorkspaceEdit`: every structural change is one planned, previewable transaction (D-18).
  * Flow: `plan(request)` (pure planner) → UI preview (files, links, warnings) → `apply(edit)` (applier) → `undo`.
  *
  * Requirement IDs: FR-TREE-02, FR-TREE-05..09, FR-LINK-02, FR-ASSET-01..03/06/07/10, FR-REPO-06 (config write),
@@ -268,7 +268,7 @@ export interface AppliedEdit {
 }
 
 /**
- * The one applier (IMPLEMENTATION 3.8): preflight (hashes, collisions case-insensitively, `index.lock`, in-progress
+ * The one applier: preflight (hashes, collisions case-insensitively, `index.lock`, in-progress
  * operations) → write-ahead journal in app data → phases (mkdir, moves with temp names for cycles/case-only,
  * creates, edits through the codec with atomic writes, deletes to trash) → index update with git-mv semantics
  * (case-only directory renames rewrite index paths explicitly) → echo registration for the watcher.

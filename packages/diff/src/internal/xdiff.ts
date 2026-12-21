@@ -395,7 +395,7 @@ function buildScript(x1: XdFile, x2: XdFile): XdChange[] {
   return out.toReversed();
 }
 
-export interface XdiffOptions {
+interface XdiffOptions {
   /** `XDF_NEED_MINIMAL` (`--minimal`): no cost heuristics. */
   readonly minimal?: boolean;
 }
@@ -417,7 +417,7 @@ export function xdiff(a: ArrayLike<number>, b: ArrayLike<number>, o: XdiffOption
 }
 
 /** Operations of an alignment, expanded from {@link xdiff} changes. */
-export type AlignStep =
+type AlignStep =
   | { readonly op: 'equal'; readonly a: number; readonly b: number }
   | { readonly op: 'change'; readonly a: number; readonly b: number; readonly chg1: number; readonly chg2: number };
 

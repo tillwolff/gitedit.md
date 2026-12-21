@@ -13,7 +13,7 @@ export interface ChildAskpass {
   dispose(): void;
 }
 
-export interface CredentialRunnerOptions {
+interface CredentialRunnerOptions {
   /**
    * A registration of its own for a child whose environment carries an engine's askpass token, so its prompts are
    * known to be this child's; `null` for a child without the askpass bridge.
@@ -88,7 +88,7 @@ interface Live {
 }
 
 /**
- * The host's process runner for git (FR-REPO-03, IMPLEMENTATION 3.7 "Credentials", NFR-07). git runs its own credential
+ * The host's process runner for git (FR-REPO-03, NFR-07). git runs its own credential
  * helpers first and asks the askpass only when they have nothing; after a request that succeeded it hands the
  * credential to every helper to keep, also one the askpass answered. That would copy the GitHub token GitEdit.md keeps
  * encrypted into the user's keychain, Git Credential Manager or the plain-text `store` file, where git would keep using

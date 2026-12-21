@@ -2,8 +2,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { DEFAULT_ANTHROPIC_MODEL } from '@gitedit/ai';
 
 /**
- * The AI chat of the desktop app against a real provider, for the `live-ai` suites (T14, and the live AI checks of the
- * installed app, T15). Every helper takes only the window's `Page`, so it works on the built app launched by
+ * The AI chat of the desktop app against a real provider, for the `live-ai` suites and the live AI checks of the
+ * installed app. Every helper takes only the window's `Page`, so it works on the built app launched by
  * Playwright (`tests/electron/support.ts`) and on an installed app reached over CDP (`--remote-debugging-port`). They
  * drive the window's services (`window.__gitedit`, set by apps/desktop/src/renderer/main.tsx) the way Settings > AI and
  * the chat panel do; the key goes to main's key store, as from Settings' API key dialog.
@@ -154,7 +154,7 @@ export async function setUpProvider(page: Page, p: LiveProvider): Promise<{ read
 }
 
 /** Lets the chat edit the open repository (Settings > AI "What the chat may do": Edit). */
-export async function allowChatEdits(page: Page): Promise<void> {
+async function allowChatEdits(page: Page): Promise<void> {
   await page.evaluate(() => (globalThis as unknown as Globals)['__gitedit']!.services.ai.setRepoSettings({ chat: 'edit' }));
 }
 

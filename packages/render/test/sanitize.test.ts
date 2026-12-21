@@ -165,7 +165,7 @@ describe('sanitizing (FR-MD-09, NFR-07)', () => {
     expect(details.properties['open']).toBe(true);
   });
 
-  it('drops action and usemap from every element: they belong to form and map, which are not allowed (review round 3)', async () => {
+  it('drops action and usemap from every element: they belong to form and map, which are not allowed', async () => {
     const names = (GITHUB_SANITIZE_SCHEMA.attributes?.['*'] ?? []).map((a) => (typeof a === 'string' ? a : a[0]));
     expect(names).not.toContain('action');
     expect(names).not.toContain('useMap');

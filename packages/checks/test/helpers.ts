@@ -84,7 +84,7 @@ export function fakeDictionary(lang: string, words: readonly string[], wordChars
   };
 }
 
-export const EN_WORDS = [
+const EN_WORDS = [
   'a',
   'about',
   'after',
@@ -272,7 +272,7 @@ export const EN_WORDS = [
   'takes',
 ];
 
-export const DE_WORDS = [
+const DE_WORDS = [
   'Haus',
   'Tür',
   'Haustür',
@@ -389,20 +389,4 @@ export const covered = (text: string, p: Problem) => text.slice(p.from, p.to);
 /** Applies fix `i` of a problem to `text`. */
 export function applyFix(text: string, p: Problem, i = 0): string {
   return applyEdits(text, p.fixes[i]!.edits);
-}
-
-/** Config text with only the given rules on (everything else off), for focused tests. */
-export function onlyRules(...rules: RuleId[]): string {
-  return JSON.stringify({
-    rules: Object.fromEntries([
-      ['links', 'off'],
-      ['spelling', 'off'],
-      ['grammar', 'off'],
-      ['structure', 'off'],
-      ['accessibility', 'off'],
-      ['leftovers', 'off'],
-      ['safety', 'off'],
-      ...rules.map((r) => [r, 'warning']),
-    ]),
-  });
 }

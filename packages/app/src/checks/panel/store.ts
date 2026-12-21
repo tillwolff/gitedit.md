@@ -7,7 +7,7 @@ import { NO_SEVERITY_FILTER, problemRowKey, type CategoryFilter, type RunScope, 
  * renders its own `AppShell` (the panel remounts on screen changes). Whether the panel is open and its height are user
  * settings (`settings.problemsPanel`), not kept here. The problems themselves come from `services.checks.state`.
  */
-export interface ProblemsPanelState {
+interface ProblemsPanelState {
   /** The repository the state belongs to; another repository starts over. */
   readonly repoId: string | null;
   readonly severities: SeverityFilter;

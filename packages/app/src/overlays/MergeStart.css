@@ -1,4 +1,4 @@
-/* Merge branches dialog (design-specs/MergeStart.md §2, §3). Shell, header, footer and buttons come from @gitedit/ui. */
+/* Merge branches dialog. Shell, header, footer and buttons come from @gitedit/ui. */
 
 .ge-ms-grid {
   display: grid;

@@ -6,7 +6,7 @@ import { pdfPageText, runAt, type PdfPageText } from '../pdfText';
  * PDF pages on a canvas with pdf.js (FR-ASSET-12, D-40). The renderer draws the pages itself instead of Chromium's
  * PDF viewer: the app's CSP allows no plugins and no frames for repository files (`object-src 'none'`), and pdf.js
  * needs no `eval` and writes no HTML (Trusted Types stay enforced). The canvas layer is drawn, and over it pdf.js's
- * text layer (F37): the page's text as invisible, selectable elements, built with `createElement` and `textContent`
+ * text layer: the page's text as invisible, selectable elements, built with `createElement` and `textContent`
  * only. No annotations, forms or scripts of the PDF.
  *
  * pdf.js parses in a worker of its own; the app creates it ({@link PdfOptions.createWorker}) so its URL goes through

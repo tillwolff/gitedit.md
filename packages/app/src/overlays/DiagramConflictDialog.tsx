@@ -220,7 +220,7 @@ function gonePage(c: DiagramConflict, side: DiagramChoice): boolean {
 }
 
 /** "Shape “API”", "Connector “Build → Staging”", "Settings of page “Overview”", "Page “Deploy”", "The whole diagram". */
-export function itemName(c: DiagramConflict): string {
+function itemName(c: DiagramConflict): string {
   switch (c.kind) {
     case 'shape':
       return c.label ? `Shape “${c.label}”` : 'A shape without a label';

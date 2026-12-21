@@ -392,7 +392,7 @@ describe('Checks problems in the editor (FR-CHECK-06..08)', { timeout: 20_000 },
     expect(editor.document.text).toBe(original);
   });
 
-  it('the browser spellchecker is on until this page was checked, and off while "Check spelling" is off (CONTRACTS 4.3)', async () => {
+  it('the browser spellchecker is on until this page was checked, and off while "Check spelling" is off', async () => {
     const spell = () => screen.getByRole('textbox', { name: 'Page editor' }).getAttribute('spellcheck');
     const { services } = await setup({ seed: false });
     await waitFor(() => expect(spell()).toBe('true'));
