@@ -16,7 +16,6 @@ import {
   GROUP_TITLES,
   changesTree,
   changesTreeRows,
-  commitsSomething,
   discardCopy,
   linkedRepositoryNote,
   listLabel,
@@ -28,10 +27,11 @@ import {
   type Selection,
 } from './model';
 import { sameAssetPath } from '../../services/assetVersions';
+import { commitsSomething } from '../../services/changes';
 import './changes.css';
 
 /**
- * Changes · review and commit (design-specs/Changes.md; FR-GIT-01, FR-GIT-02, FR-DIFF-02..05, FR-DIFF-11).
+ * Changes · review and commit (FR-GIT-01, FR-GIT-02, FR-DIFF-02..05, FR-DIFF-11).
  *
  * Left: Unstaged (working tree incl. untracked files as `A`, "Stage all"), Staged (index, "Unstage all") — rows
  * grouped by page (assets follow their page), status letters, counts, a row action on the selected/hovered row (Revert

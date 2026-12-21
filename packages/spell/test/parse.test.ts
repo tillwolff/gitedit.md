@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { createSpeller, decodeDictionary } from '../src/index';
-import { parseAff, parseCompoundRule } from '../src/aff';
+import { parseAff, parseCompoundRule, trimBlanks } from '../src/aff';
 import { ConvTable } from '../src/conv';
-import { decodeFlags, flagToString } from '../src/flags';
-import { mini, wrongVerdicts } from './helpers';
+import { decodeFlags } from '../src/flags';
+import { flagToString, mini, wrongVerdicts } from './helpers';
 
 /** FR-CHECK-12 / D-33: `.aff` and `.dic` parsing, flag types, aliases and charsets (hand-written mini fixtures). */
 
@@ -212,5 +213,27 @@ describe('decodeDictionary (SET charsets)', () => {
   it('throws ENCODING_UNSUPPORTED for other sets', () => {
     expect(() => decodeDictionary(enc('SET ISCII-DEVANAGARI\n'), enc('1\n'))).toThrowError(expect.objectContaining({ code: 'ENCODING_UNSUPPORTED' }));
     expect(() => decodeDictionary(enc('SET EBCDIC\n'), enc('1\n'))).toThrowError(expect.objectContaining({ code: 'ENCODING_UNSUPPORTED' }));
+  });
+});
+
+// The parser trimmed every line with `/^[ \t]+|[ \t]+$/g`, which walks from every blank of a run inside the line to
+// the end of the run (CodeQL js/polynomial-redos). `trimBlanks` trims in one pass and gives what it gave.
+describe('trimBlanks', () => {
+  it('takes the spaces and tabs at both ends as the expression did (property)', () => {
+    expect([trimBlanks(' \tSFX A Y 1 \t'), trimBlanks('\u00a0x\u00a0'), trimBlanks(' \t '), trimBlanks('a')]).toEqual(['SFX A Y 1', '\u00a0x\u00a0', '', 'a']);
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(' ', '\t', 'a', '\u00a0', '\u3000'), { maxLength: 14 }), (cs) => {
+        const line = cs.join('');
+        expect(trimBlanks(line)).toBe(line.replace(/^[ \t]+|[ \t]+$/g, ''));
+      }),
+      { numRuns: 4000 },
+    );
+  });
+
+  it('takes linear time on a line of many tabs', () => {
+    const started = performance.now();
+    const aff = parseAff(`TRY a${'\t'.repeat(64_000)}b\nREP 1\nREP a b\n`);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(aff.rep).toHaveLength(1);
   });
 });

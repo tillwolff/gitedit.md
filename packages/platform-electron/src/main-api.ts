@@ -4,10 +4,9 @@ import type { AiKeyProviderWire, AiKeyStateWire, GitProgramState } from './host-
 
 /**
  * The Electron main-process API for one window (renderer main thread → main over the `'main'` port).
- * Window-level things only: dialogs, shell, windows, theme, app info. File and git I/O go to the host.
+ * Window-level things only: dialogs, shell, windows, theme. File and git I/O go to the host.
  */
 export interface MainApi extends PingApi {
-  getAppInfo(): Promise<AppInfo>;
   /** Native folder dialog (FR-REPO-01). Absolute host path or `null`. */
   pickFolder(o?: { title?: string; defaultPath?: string; buttonLabel?: string }): Promise<string | null>;
   /** Picked files carry `path` and `size`; the host can read exactly these paths (`HostApi.readPickedFile`). */
@@ -22,8 +21,6 @@ export interface MainApi extends PingApi {
   pickCloneDestination(o?: { defaultPath?: string }): Promise<string | null>;
   /** (v2) Repositories opened in any window, newest first (persisted under `userData`; also the OS recent list). */
   recentRepositories(): Promise<readonly RecentWindowRepository[]>;
-  /** (v2) Removes one entry from {@link MainApi.recentRepositories}. */
-  forgetRecentRepository(absRoot: string): Promise<void>;
   /**
    * (v2) A folder this window was opened for (command line, second instance, "open in new window"), once; `null`
    * afterwards. Call it at startup; later requests for a running window arrive as the `open-path` event.
@@ -63,7 +60,6 @@ export interface MainApi extends PingApi {
   setDocumentEdited(edited: boolean): Promise<void>;
   /** `nativeTheme.themeSource`. */
   setThemeSource(theme: 'system' | 'light' | 'dark'): Promise<void>;
-  newWindow(): Promise<void>;
   /**
    * (v3) Maximized and focused state of this window, for the window buttons the app draws in its page header (the
    * window has no OS title bar on Windows and Linux). Changes arrive as the `window-state` event.
@@ -99,7 +95,7 @@ export interface MainApi extends PingApi {
   accountStatus(provider: string): Promise<AccountStatus>;
   /**
    * Signs in to GitHub with a personal access token (`pat`), or (v14) in the browser (`device`: GitHub's device flow
-   * in main, IMPLEMENTATION 3.10, F3). The device flow reports `signing-in` with the user code through
+   * in main). The device flow reports `signing-in` with the user code through
    * `account-changed`, and resolves once the user entered it on GitHub; the signal cancels it. `UNSUPPORTED` when the
    * build has no GitHub App.
    */
@@ -123,7 +119,7 @@ export interface MainApi extends PingApi {
    */
   mcpCommand(): Promise<{ path: string; args: string[] } | null>;
   /**
-   * (v13) The user's setting "Images from other websites" for main's network-level backstop (B7, Q-28, NFR-08): with
+   * (v13) The user's setting "Images from other websites" for main's network-level backstop (Q-28, NFR-08): with
    * `click-to-load`, main lets an `https:` image request of the app through only from a host the user loaded an image
    * from ({@link MainApi.allowRemoteImages}). Every window sends it when it reads or changes the setting; until one
    * has, image requests wait for it. `INVALID_ARGUMENT` for another value.
@@ -169,18 +165,6 @@ export interface ExportDocumentWire {
   readonly title: string;
   /** It keeps pictures from other websites (the user lets them load): the PDF renderer may fetch `https:` images. */
   readonly remoteImages: boolean;
-}
-
-export interface AppInfo {
-  readonly name: string;
-  readonly version: string;
-  readonly os: 'win' | 'mac' | 'linux';
-  readonly arch: string;
-  readonly electron: string;
-  readonly chrome: string;
-  readonly node: string;
-  readonly locale: string;
-  readonly dev: boolean;
 }
 
 /**
@@ -276,7 +260,7 @@ export type MainEvents = Record<string, unknown> & {
   'account-changed': AccountStatus;
   /**
    * (v12) The host process ended while the app ran (a crash) and main started a new one with the grants of the old one
-   * (B3, NFR-05). The window reconnects: new host ports for itself and its workers, its repositories opened again.
+   * (NFR-05). The window reconnects: new host ports for itself and its workers, its repositories opened again.
    */
   'host-restarted': Record<string, never>;
 };

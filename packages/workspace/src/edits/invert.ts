@@ -2,7 +2,8 @@ import { GitEditError, type RelPath } from '@gitedit/platform';
 import { applyEdits, decode, encode, invertEdits, mapEncoding, normalizeEdits } from '@gitedit/text';
 import type { FileOp, PlannedFileChange, WorkspaceEdit } from '../edits';
 import { gitBlobOidSync } from './sha1';
-import { isUnderPath, unmapThrough } from './plan';
+import { isUnder } from '../core/paths';
+import { unmapThrough } from './plan';
 
 /** The bytes an edit op writes, from the file's bytes before the edit (codec round trip, FR-EDIT-02). */
 export function editedBytes(before: Uint8Array, edits: readonly import('@gitedit/text').TextEdit[]): { bytes: Uint8Array; text: string; beforeText: string } {
@@ -12,7 +13,7 @@ export function editedBytes(before: Uint8Array, edits: readonly import('@gitedit
   return { bytes: encode(text, mapEncoding(d.encoding, sorted)), text, beforeText: d.text };
 }
 
-export interface InvertOptions {
+interface InvertOptions {
   /** `mkdir` paths that already existed (their inverse does not remove them). */
   readonly existingDirs?: ReadonlySet<RelPath>;
   /** Deleted files whose bytes were deliberately not kept (too large, they went to the OS trash): no restore op. */
@@ -20,7 +21,7 @@ export interface InvertOptions {
 }
 
 /**
- * Inverse edit (IMPLEMENTATION 3.8 "Undo. The applier computes an inverse edit"). Phase order stays mkdir → moves →
+ * Inverse edit, for undo. Phase order stays mkdir → moves →
  * creates → edits → deletes → rmdir, so paths are mapped back through the moves: inverse edits, creates and deletes
  * name the paths as they are after the inverse moves.
  */
@@ -38,9 +39,9 @@ export function invertEditImpl(edit: WorkspaceEdit, preimages: ReadonlyMap<RelPa
   for (const op of edit.ops) {
     if (op.op !== 'delete') continue;
     const own = preimages.get(op.path);
-    const under = [...preimages].filter(([p]) => p !== op.path && isUnderPath(p, op.path));
+    const under = [...preimages].filter(([p]) => p !== op.path && isUnder(p, op.path));
     if (own === undefined && under.length === 0) {
-      if (o.unkept && [...o.unkept].some((p) => p === op.path || isUnderPath(p, op.path))) continue;
+      if (o.unkept && [...o.unkept].some((p) => p === op.path || isUnder(p, op.path))) continue;
       throw new GitEditError('INVALID_ARGUMENT', `Undo needs the content of "${op.path}" before it was deleted.`, { details: { path: op.path } });
     }
     if (own !== undefined) {

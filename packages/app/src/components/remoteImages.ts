@@ -1,4 +1,4 @@
-import { ValueStore, type Observable, type Unsubscribe } from '@gitedit/platform';
+import { ValueStore, type Unsubscribe } from '@gitedit/platform';
 import type { RemoteImageGate } from '@gitedit/render/dom';
 import { useObservable, useServices } from '../services/context';
 import type { AppServices, RepoPath, UserSettings } from '../services/types';
@@ -16,12 +16,12 @@ import type { AppServices, RepoPath, UserSettings } from '../services/types';
  * Every view asks {@link remoteImageGate} for the page's gate: a snapshot that changes identity exactly when the setting
  * or the page's loaded images change, so views re-apply it only then.
  *
- * On desktop, main holds remote images back at the network level too (B7): with "Click to load" it lets an image
+ * On desktop, main holds remote images back at the network level too: with "Click to load" it lets an image
  * request through only from a host the user loaded an image from. The gate tells it (`system.allowRemoteImages`) when
  * an image is pressed and whenever it answers that an image was loaded (so images of a page whose "Load all images on
  * this page" was pressed load too, also ones added later), before the view gives the image its URL.
  */
-export type LoadedRemoteImages = ReadonlySet<string> | 'all';
+type LoadedRemoteImages = ReadonlySet<string> | 'all';
 
 interface Store {
   readonly loaded: ValueStore<ReadonlyMap<string, LoadedRemoteImages>>;
@@ -54,7 +54,7 @@ function keyOf(services: AppServices, page: RepoPath): string {
   return `${services.repositories.current.get()?.id ?? ''}\u0000${page}`;
 }
 
-/** Tells the desktop's network-level backstop (B7) that the user loaded `url`: its host may serve images. */
+/** Tells the desktop's network-level backstop that the user loaded `url`: its host may serve images. */
 function allowHostOf(services: AppServices, url: string): void {
   const allow = services.system.allowRemoteImages;
   if (!allow) return;
@@ -106,7 +106,7 @@ export function remoteImageGate(
   const gate: RemoteImageGate = {
     mode,
     isLoaded: (url) => {
-      // Read now, not from `entry`: a view may still hold this gate right after "Load all" (B7: main must hear of it).
+      // Read now, not from `entry`: a view may still hold this gate right after "Load all" (main must hear of it).
       const now = store.loaded.get().get(key);
       const loaded = now === 'all' || (now?.has(url) ?? false);
       // The view gives the image its URL next: main's backstop must let it through.
@@ -118,11 +118,6 @@ export function remoteImageGate(
   };
   store.gates.set(key, { mode, entry, added, gate });
   return gate;
-}
-
-/** Loaded images of every page (changes when an image is loaded anywhere). */
-export function loadedRemoteImages(services: AppServices): Observable<ReadonlyMap<string, LoadedRemoteImages>> {
-  return storeOf(services).loaded;
 }
 
 /** Calls `listener` whenever the gate of `page` may have changed (the setting, or an image loaded on any page). */

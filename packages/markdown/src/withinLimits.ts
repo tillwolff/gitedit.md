@@ -8,7 +8,7 @@ import { buildSourceMap, type SourceMap } from './sourcemap';
 import type { ParsedDocument, Range } from './types';
 
 /**
- * A page parsed within the limits of `limits.ts` (R3-15, #186). Kept apart from them: the limits and their messages
+ * A page parsed within the limits of `limits.ts` (#186). Kept apart from them: the limits and their messages
  * are read on threads that never parse a page (the main thread, before the parse worker answers), and must not bring
  * the parser along.
  */

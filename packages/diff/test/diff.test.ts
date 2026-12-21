@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  UndoStack,
-  initialEditText,
-  pairRenderedForSplit,
-  pairSourceForSplit,
-  parseWordDiff,
-  runsForSide,
-  type RenderedDiffBlock,
-  type SourceDiffRow,
-} from '../src/index';
+import { UndoStack, pairRenderedForSplit, pairSourceForSplit, parseWordDiff, runsForSide, type RenderedDiffBlock, type SourceDiffRow } from '../src/index';
 
 describe('word diff markup', () => {
   it('parses [-del-] and {+add+}', () => {
@@ -46,7 +37,7 @@ describe('split pairing', () => {
     expect(rows.map((r) => (r.kind === 'full' ? 'full' : `${r.old?.id ?? '_'}|${r.new?.id ?? '_'}`))).toEqual(['a|a', '_|b', 'c|d', 'full', 'e|_']);
   });
 
-  it('zips del/add runs in source rows (Changes.md example)', () => {
+  it('zips del/add runs in source rows', () => {
     const line = (id: string, kind: 'ctx' | 'add' | 'del', o: number | null, n: number | null): SourceDiffRow => ({
       id,
       kind,
@@ -71,24 +62,6 @@ describe('split pairing', () => {
 });
 
 describe('merge helpers', () => {
-  const region = {
-    id: 'c2',
-    index: 2,
-    contextHeading: 'Deploy steps',
-    summaryLabel: null,
-    startLine: 43,
-    base: null,
-    mine: 'M',
-    theirs: 'T',
-    mineHighlights: [],
-    theirsHighlights: [],
-  };
-  it('builds the default edit text', () => {
-    expect(initialEditText(region, null)).toBe('M\nT');
-    expect(initialEditText(region, { kind: 'theirs' })).toBe('T');
-    expect(initialEditText(region, { kind: 'edited', text: 'X' })).toBe('X');
-  });
-
   it('undo/redo snapshots like the Merge board', () => {
     const s = new UndoStack<string | null>(null);
     s.push('mine');

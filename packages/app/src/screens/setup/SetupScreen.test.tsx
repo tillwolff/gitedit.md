@@ -31,8 +31,8 @@ const previewRows = () =>
 beforeEach(() => history.replaceState(null, '', `#/setup?path=${encodeURIComponent(MOCK_UNCONFIGURED_FOLDER)}`));
 afterEach(() => cleanup());
 
-describe('Setup: choose docs root (Setup.md)', () => {
-  it('shows the header, the step, the question and the six candidates with counts (§6, §8)', async () => {
+describe('Setup: choose docs root', () => {
+  it('shows the header, the step, the question and the six candidates with counts', async () => {
     const services = renderSetup();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     await screen.findByText('~/src/platform-fresh');

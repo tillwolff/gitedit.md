@@ -10,7 +10,7 @@ import { SPELL_FORBIDDEN } from './compound';
 import { loadDic, needsHiddenCapitalized, type PhoneticField, WordStore } from './dic';
 import { EMPTY_FLAGS, hasFlag, ONLYUPCASE, type Flag, type FlagSet } from './flags';
 import { foldLatinDiacritics } from './fold';
-import { caseFixes, suggest, SuggestData, type SuggestContext, type SuggestOptions } from './suggest';
+import { caseFixes, suggest, SuggestData, TYPOGRAPHIC_APOSTROPHE, type SuggestContext, type SuggestOptions } from './suggest';
 
 /** Decoded `.aff` and `.dic` text (see `decodeDictionary`). */
 export interface HunspellData {
@@ -73,7 +73,6 @@ export interface Speller {
 export const MAX_WORD_LENGTH = 100;
 
 const SOFT_HYPHEN = '­';
-const TYPOGRAPHIC_APOSTROPHE = '’';
 
 /** One {@link Speller.add} call, in call order. */
 interface RuntimeWord {

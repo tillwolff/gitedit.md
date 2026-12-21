@@ -15,7 +15,7 @@ import {
 } from '../src/browser-session';
 import { createWebAccounts, type WebAccounts } from '../src/repo/accounts';
 
-/** Whether a tab starts a new browser session (F58 security review, T1: "Stay signed in" off ends with the browser). */
+/** Whether a tab starts a new browser session ("Stay signed in" off ends with the browser). */
 describe('browser session', () => {
   const tabStorage = () => {
     const map = new Map<string, string>();
@@ -53,7 +53,7 @@ describe('browser session', () => {
     expect(continuesBrowserSession({ storage: tabStorage(), doc: jar(), secure: true })).toBe(false);
   });
 
-  it('says when a page found the session new by its cookie, and which sign-ins that ends (round 3 review, R3-5)', () => {
+  it('says when a page found the session new by its cookie, and which sign-ins that ends', () => {
     const doc = jar();
     // The first page of the session: the cookie works and was not there.
     expect(readBrowserSession({ storage: tabStorage(), doc, secure: true }, () => 5_000)).toEqual({ continuing: false, startedAt: 5_000 });
@@ -76,7 +76,7 @@ describe('browser session', () => {
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, false)).toBe(false);
     expect(endsSessionSignIns({ continuing: true, startedAt: null }, true)).toBe(false);
     // A read tried again after one that failed (begun at 6000) is no longer the tab's start: "everything" becomes what
-    // was saved before the session began, or before the first try where the cookie cannot tell (P8).
+    // was saved before the session began, or before the first try where the cookie cannot tell.
     expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, true, 6_000)).toEqual({ before: 5_000 });
     expect(endsSessionSignIns({ continuing: false, startedAt: null }, true, 6_000)).toEqual({ before: 6_000 });
     expect(endsSessionSignIns({ continuing: false, startedAt: 5_000 }, false, 6_000)).toEqual({ before: 5_000 });
@@ -137,7 +137,7 @@ describe('browser session', () => {
 /**
  * The page's part (`readBrowserSession`) and the worker's (`firstTabOfBrowserSession`, `endsSessionSignIns`, the
  * sign-ins of `accounts.ts`) together, as `main.tsx` and `repo.worker.ts` put them: "Stay signed in" off ends the
- * GitHub sign-in when the browser closes (F58 review, T1).
+ * GitHub sign-in when the browser closes.
  */
 describe('a sign-in without "Stay signed in" and the browser session', () => {
   const APP = gitHubAppConfig('Iv23liTEST', 'gitedit-md');
@@ -254,7 +254,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
   });
 
   it.each(['second tab first', 'first tab first'] as const)(
-    'two tabs that open together after a restart end it, whichever worker starts first: %s (round 3 review, R3-5)',
+    'two tabs that open together after a restart end it, whichever worker starts first: %s',
     async (order) => {
       const b = browser();
       await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
@@ -281,13 +281,13 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     },
   );
 
-  // Regression of the first R3-5 fix: it compared the time the sign-in was saved with the time the new session began,
+  // Regression of an earlier fix: it compared the time the sign-in was saved with the time the new session began,
   // also for a lone first tab. With the clock set back in between (a computer that starts two operating systems, a
   // change by hand) the old sign-in looked younger than the session and stayed.
   // What this test pins is the outcome, which two rules give, each alone: the first tab ends every sign-in without
   // comparing times (`endsSessionSignIns`), and a sign-in whose time has not come yet is not one of this session
   // (`accounts.ts`). It fails only without both; the next test is the one that needs the first rule.
-  it('ends it in one tab after a restart although the clock was set back (review of the round 3 fixes)', async () => {
+  it('ends it in one tab after a restart although the clock was set back', async () => {
     const b = browser();
     await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
     b.restart({ clock: -10 * 60_000 });
@@ -296,7 +296,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     expect(await b.stored()).toBeNull();
   });
 
-  // The first tab of a new session asks no clock (P9 of the review of the follow-up commits: this is the case that
+  // The first tab of a new session asks no clock (this is the case that
   // tells the two rules apart). The clock was set back a little, and it passes the time the sign-in was saved while
   // the app loads: the sign-in is then neither older than the session nor from a time that has not come.
   it('ends it in one tab although the clock was set back and passed the time of the sign-in before the worker started', async () => {
@@ -310,7 +310,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     expect(await b.stored()).toBeNull();
   });
 
-  it('ends it in two tabs after a restart although the clock was set back, the second tab first (review of the round 3 fixes)', async () => {
+  it('ends it in two tabs after a restart although the clock was set back, the second tab first', async () => {
     const b = browser();
     await (await b.worker(b.page())).api.signIn('github', { method: 'device' });
     b.restart({ clock: -10 * 60_000 });
@@ -348,7 +348,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     expect(await ok()).toBe(true);
   }
 
-  // Regression (P8 of the review of the follow-up commits): the first tab of a new session ends every sign-in made
+  // Regression: the first tab of a new session ends every sign-in made
   // without "Stay signed in", and it read the sign-ins only when first asked. Asked late (here by the other tab's
   // message about its sign-in, the first thing that made it read), "every" took in what that tab had just saved.
   it.each(['no sign-in before', 'a sign-in of the session before'] as const)(
@@ -374,7 +374,7 @@ describe('a sign-in without "Stay signed in" and the browser session', () => {
     },
   );
 
-  // The same end by another way (P8): the first tab's read failed when it started, and the read that was tried again
+  // The same end by another way: the first tab's read failed when it started, and the read that was tried again
   // later answered "every sign-in" once more.
   it.each([
     ['the page found the session new by its cookie', {}],

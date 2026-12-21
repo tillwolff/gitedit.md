@@ -5,7 +5,7 @@
  */
 
 /** Hunspell MAX_CHAR_DISTANCE: the farthest a character is swapped or moved. */
-export const MAX_CHAR_DISTANCE = 4;
+const MAX_CHAR_DISTANCE = 4;
 
 /** Receives a candidate; returns `false` to stop generating. */
 export type Emit = (candidate: string) => boolean;

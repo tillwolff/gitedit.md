@@ -230,7 +230,7 @@ test('a fix on a page open in Edit mode is one undoable change in the editor, wr
   await win.getByRole('button', { name: 'Read', exact: true }).click();
 });
 
-test('Check while typing (F31, D-57): the page open in Edit mode is checked by the worker after a pause in typing; links wait for a run', async () => {
+test('Check while typing (D-57): the page open in Edit mode is checked by the worker after a pause in typing; links wait for a run', async () => {
   const { win } = l;
   const before = readFileSync(fileOf(edge.page), 'utf8');
   const original = canonical(edge.page);

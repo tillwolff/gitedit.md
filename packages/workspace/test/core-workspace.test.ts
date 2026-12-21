@@ -46,7 +46,7 @@ async function settle(ws: Workspace) {
   await ws.idle();
 }
 
-describe('openWorkspace over in-memory ports (IMPLEMENTATION 4 "Open a repository")', () => {
+describe('openWorkspace over in-memory ports', () => {
   it('builds the board tree: config docs root, .gitignore, statuses from git, titles from front matter and H1', async () => {
     const { fs, git, watcher } = await boardRepo();
     const ws = await openWorkspace({ repoId: 'r1', fs, git, watcher, appData: createMemoryAppData() }, { overrides: {}, watch: { debounceMs: 10 } });
@@ -312,7 +312,7 @@ describe('openWorkspace over in-memory ports (IMPLEMENTATION 4 "Open a repositor
     ws.dispose();
   });
 
-  it('folder index for a plain folder (design-specs/Folder.md §8)', async () => {
+  it('folder index for a plain folder', async () => {
     const { fs, git, watcher } = await boardRepo();
     const ws = await openWorkspace({ repoId: 'r1', fs, git, watcher, appData: createMemoryAppData() }, { overrides: {}, watch: false });
     await ws.idle();
@@ -695,7 +695,7 @@ describe('writes on a slow disk (slow-disk audit, D-36)', () => {
 
 // Not timing tests: the 178-file board repository is committed and listed per test, which under a parallel `pnpm test`
 // run can take longer than Vitest's 5 s default.
-describe('docs-root candidates and preview (design-specs/Setup.md §8)', { timeout: 60_000 }, () => {
+describe('docs-root candidates and preview', { timeout: 60_000 }, () => {
   it('lists the repo root and top-level folders with Markdown counts; docs/ is suggested', async () => {
     const fs = createMemoryFileSystem(setupBoardFiles());
     const git = createMemoryGitRepo(fs);

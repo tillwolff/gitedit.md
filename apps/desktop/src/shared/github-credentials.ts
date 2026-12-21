@@ -1,5 +1,5 @@
 /**
- * git and the GitHub sign-in (FR-REPO-03, IMPLEMENTATION 3.7): git's own credential helpers (Git Credential Manager,
+ * git and the GitHub sign-in (FR-REPO-03): git's own credential helpers (Git Credential Manager,
  * osxkeychain) run first; when git still prompts for github.com while the user is signed in to GitHub in GitEdit.md,
  * the host's askpass answers with the account's login and token. After a request that succeeded, git hands that
  * credential to every helper to keep (`store`); the host erases it from them again when the git command has ended and

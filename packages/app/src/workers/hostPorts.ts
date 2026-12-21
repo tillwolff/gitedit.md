@@ -4,7 +4,7 @@ import type { GitPort } from '@gitedit/workspace';
 import type { AppHostClient } from './host';
 
 /**
- * PAL ports over the host connection (IMPLEMENTATION 2.3, 2.6): the workspace worker builds `@gitedit/workspace`'s
+ * PAL ports over the host connection: the workspace worker builds `@gitedit/workspace`'s
  * `WorkspacePorts` from these, so file bytes travel host ⇄ worker over the worker's own MessagePort and never cross
  * the renderer main thread. The same adapters serve the main thread's app data (settings, recent repositories).
  *
@@ -79,7 +79,7 @@ export function createHostWatcher(host: AppHostClient, repoId: RepoId): Watcher 
       }
       for (const b of pending.buffered) cb(b);
       pending.buffered = [];
-      // B3: a restarted host has none of the old host's watches. Watch again, then report an overflow so the workspace
+      // A restarted host has none of the old host's watches. Watch again, then report an overflow so the workspace
       // rescans what changed while nothing watched.
       let restarts = 0;
       const offReconnect =

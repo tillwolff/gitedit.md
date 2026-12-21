@@ -48,7 +48,7 @@ const BL = '\n\n';
 
 const counter = () => screen.getByTestId('change-counter').textContent;
 
-describe('PageDiffPanel (Changes.md §2.2, Compare.md §2.2; FR-DIFF-04..11)', () => {
+describe('PageDiffPanel (FR-DIFF-04..11)', () => {
   beforeEach(() => {
     location.hash = '#/changes';
   });
@@ -231,7 +231,7 @@ describe('PageDiffPanel (Changes.md §2.2, Compare.md §2.2; FR-DIFF-04..11)', (
     expect((screen.getByRole('button', { name: 'Rendered' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('tints a replaced inline code span as a whole box, red on the old side and green on the new side (F50)', async () => {
+  it('tints a replaced inline code span as a whole box, red on the old side and green on the new side', async () => {
     const services = createMockServices({ startWithRepository: true });
     await setView(services, 'rendered', 'split');
     setup(engineDiff('Then `OldCalculator` uses the `angle` in degrees.\n', 'Then `NewCalculator` uses the `angle` in radians.\n'), 'compare', services);

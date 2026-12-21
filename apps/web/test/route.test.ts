@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_DEMO, routeOf } from '../src/route';
 
-describe('routeOf (the website demo link, F48)', () => {
+describe('routeOf (the website demo link)', () => {
   it('starts the app at Welcome for the root and unknown paths', () => {
     expect(routeOf('/')).toEqual({ kind: 'app' });
     expect(routeOf('')).toEqual({ kind: 'app' });

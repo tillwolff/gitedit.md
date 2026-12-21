@@ -3,7 +3,7 @@
  * document content once). Headings carry `id="user-content-<slug>"`; raw HTML `<a name="x">` becomes
  * `name="user-content-x"`.
  */
-export const ID_PREFIX = 'user-content-';
+const ID_PREFIX = 'user-content-';
 
 function cssEscape(s: string): string {
   const css = (globalThis as { CSS?: { escape?(s: string): string } }).CSS;

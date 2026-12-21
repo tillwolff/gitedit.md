@@ -1,7 +1,7 @@
 /**
- * The `gitedit-worker` Trusted Types policy (IMPLEMENTATION 3.11): worker script URLs, same-origin only. Kept apart
+ * The `gitedit-worker` Trusted Types policy: worker script URLs, same-origin only. Kept apart
  * from `trusted.ts` (which loads the HTML policy of `@gitedit/render/dom`) because workers start workers too: the
- * workspace worker runs its parse worker (R3-15, #186). Each realm creates the policy once, on first use; in
+ * workspace worker runs its parse worker (#186). Each realm creates the policy once, on first use; in
  * browsers without Trusted Types the URL stays a plain string.
  */
 interface PolicyLike {

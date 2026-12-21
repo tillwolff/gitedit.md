@@ -41,7 +41,7 @@ describe('branch names (FR-GIT-04, FR-GIT-05)', () => {
     expect(localNameProblem('docs/new', { prefix: 'docs/', existing: ['main'] })).toBeNull();
   });
 
-  it('formats the when column like the board (BranchPicker.md §8)', () => {
+  it('formats the when column like the board', () => {
     expect(whenLabel({ kind: 'local', lastActivity: '2026-09-28T10:00:00Z' }, NOW)).toBe('now');
     expect(whenLabel({ kind: 'local', lastActivity: '2026-09-26T10:00:00Z' }, NOW)).toBe('2 days ago');
     expect(whenLabel({ kind: 'local', lastActivity: '2026-09-25T10:00:00Z' }, NOW)).toBe('3 days ago');

@@ -1,5 +1,5 @@
 /**
- * Sign-in on the web (F56, D-60, FR-REPO-03; WebSignIn board): the repo worker's accounts over a fake github.com,
+ * Sign-in on the web (D-60, FR-REPO-03; WebSignIn board): the repo worker's accounts over a fake github.com,
  * api.github.com and gitlab.com, with the real encrypted store on `fake-indexeddb`, and the in-memory Web Locks and
  * BroadcastChannel for several tabs.
  */
@@ -174,7 +174,7 @@ const showsCode = (changes: AccountStatus[]) => () => changes.some((s) => s.stat
 
 const basic = (user: string, token: string) => ({ Authorization: `Basic ${Buffer.from(`${user}:${token}`).toString('base64')}` });
 
-describe('GitHub sign-in by code through the relay (F56, D-60)', () => {
+describe('GitHub sign-in by code through the relay (D-60)', () => {
   it('shows the code, then keeps the access token only (no "Stay signed in"), which ends after 8 hours', async () => {
     const w = world();
     const t = await w.tab();
@@ -269,7 +269,7 @@ describe('GitHub sign-in by code through the relay (F56, D-60)', () => {
   });
 });
 
-describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
+describe('personal access tokens (WebSignIn "Use a token")', () => {
   it('checks a GitHub token with api.github.com before it keeps it', async () => {
     const w = world();
     const t = await w.tab();
@@ -331,7 +331,7 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     expect(await t.accounts.auth('https://gitlab.com/acme/docs.git')).toBeNull();
   });
 
-  it('a renewal in a tab that has not heard of a sign-out yet does not undo it (review)', async () => {
+  it('a renewal in a tab that has not heard of a sign-out yet does not undo it', async () => {
     const w = world();
     const a = await w.tab({ deaf: true });
     const run = a.api.signIn('github', { method: 'device' });
@@ -351,7 +351,7 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     expect(await a.accounts.auth('https://github.com/acme/private.git')).toBeNull();
   });
 
-  it('a renewal adopts a new sign-in made in another tab instead of renewing the old one (review)', async () => {
+  it('a renewal adopts a new sign-in made in another tab instead of renewing the old one', async () => {
     const w = world();
     const a = await w.tab({ deaf: true });
     const run = a.api.signIn('github', { method: 'device' });
@@ -366,7 +366,7 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     expect(await a.accounts.auth('https://github.com/x/y')).toEqual(basic('maria-keller', 'github_pat_good'));
   });
 
-  it('a sign-in that ends in one tab does not remove a newer sign-in from another tab (review)', async () => {
+  it('a sign-in that ends in one tab does not remove a newer sign-in from another tab', async () => {
     const w = world();
     const a = await w.tab({ deaf: true });
     await a.api.signIn('github', { method: 'device' });
@@ -384,7 +384,7 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
     expect(await (await w.tab()).api.status('github')).toMatchObject({ state: 'signed-in', login: 'maria-keller' });
   });
 
-  it('reads the sign-ins again when the first read failed (review)', async () => {
+  it('reads the sign-ins again when the first read failed', async () => {
     const w = world();
     await (await w.tab()).api.signIn('github', { method: 'pat', token: 'github_pat_good' });
     const t = await w.tab({ failReads: 1 });
@@ -405,8 +405,8 @@ describe('personal access tokens (F56, WebSignIn "Use a token")', () => {
   });
 });
 
-describe('the end of a sign-in (F58 security review)', () => {
-  it('a sign-in by code without "Stay signed in" ends with the browser session; one that stays, and tokens, do not (T1)', async () => {
+describe('the end of a sign-in', () => {
+  it('a sign-in by code without "Stay signed in" ends with the browser session; one that stays, and tokens, do not', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.signIn('github', { method: 'device' });
@@ -427,7 +427,7 @@ describe('the end of a sign-in (F58 security review)', () => {
     expect(await restarted.api.status('gitlab')).toMatchObject({ state: 'signed-in' });
   });
 
-  it('a tab that found the browser session new ends only a sign-in saved before that moment (round 3 review, R3-5)', async () => {
+  it('a tab that found the browser session new ends only a sign-in saved before that moment', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.signIn('github', { method: 'device' });
@@ -448,7 +448,7 @@ describe('the end of a sign-in (F58 security review)', () => {
     expect(await w.stored()).not.toBeNull();
   });
 
-  it('removes the sign-in storage, key included, once the last account signs out (T2)', async () => {
+  it('removes the sign-in storage, key included, once the last account signs out', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.signIn('github', { method: 'device' });
@@ -462,7 +462,7 @@ describe('the end of a sign-in (F58 security review)', () => {
     expect(await (await w.tab()).api.status('gitlab')).toMatchObject({ state: 'signed-in' });
   });
 
-  it('signs out of GitHub only while no tab renews the token (T3)', async () => {
+  it('signs out of GitHub only while no tab renews the token', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.signIn('github', { method: 'device' });
@@ -484,7 +484,7 @@ describe('the end of a sign-in (F58 security review)', () => {
     expect(await w.stored()).toBeNull();
   });
 
-  it('a sign-in that ended with the browser session tells the open tabs and removes the emptied storage (T1, T2)', async () => {
+  it('a sign-in that ended with the browser session tells the open tabs and removes the emptied storage', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.signIn('github', { method: 'device' });
@@ -497,7 +497,7 @@ describe('the end of a sign-in (F58 security review)', () => {
     expect(await w.databases()).not.toContain('gitedit-secrets');
   });
 
-  it('writes a sign-in only while no tab removes the storage (T2)', async () => {
+  it('writes a sign-in only while no tab removes the storage', async () => {
     const w = world();
     const t = await w.tab();
     await t.api.status('github');

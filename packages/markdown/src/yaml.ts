@@ -23,69 +23,29 @@ import {
 
 /**
  * YAML of a repository's own files (a page's front matter, a `yaml` example in a page, `.gitedit/config.yml`), read
- * in time that grows with the size of the text and not with its square (R3-14; first written for the config file,
- * P4 of the review of the round 3 fixes). Such a text is somebody else's and is read without being asked: the page
- * tree reads the front matter of every page of a repository when it opens. Eight things in the `yaml` library took
- * the square of what a text can hold, or more, or ended the program:
+ * in time that grows with the size of the text and not with its square. Such a text is somebody else's and is read
+ * without being asked (the page tree reads the front matter of every page when a repository opens), so the parts of
+ * the `yaml` library that take quadratic time or memory, or use up the stack, are bounded or replaced:
  *
- * - The parser's check for a key written twice holds every key against all keys before it (`uniqueKeys`): the
- *   12,000 short keys that fit into 64 KB took a second, 30,000 keys 7 s, a megabyte of keys minutes. It is off
- *   here; {@link checkYamlDocument} makes the same check with one index per mapping and reports the same error
- *   (`DUPLICATE_KEY`, 'Map keys must be unique', at the key).
- * - Turning a document into values walks the list of anchors and aliases for every alias (`*name`): 35 s for a
- *   megabyte of them. A document with more than {@link MAX_YAML_ALIASES} aliases is an error (`RESOURCE_EXHAUSTION`).
- * - Its guard against aliases that multiply (`maxAliasCount`) walks the whole document for every alias inside an
- *   anchored value: 100 aliases, half of them inside 50 nested anchored sequences, took 6 s for 64 KB. The values are
- *   made with that guard off; {@link yamlDocumentValue} makes the same count in one walk before, and refuses an
- *   alias inside the value it stands for (a value that contains itself), which the library hands out.
- * - The tags `!!omap`, `!!set` and `!!pairs` are resolved in every schema, `!!omap` by holding every key against
- *   all keys before it again (256 KB: 2.6 s), and a `%YAML 1.1` line selects the schema in which `<<` copies a
- *   mapping for every alias. Every text is read as plain YAML 1.2 ({@link REPOSITORY_YAML}): such a tag is a warning
- *   and its value the sequence or mapping as written.
- * - A key that is itself a mapping or a sequence (`? [a, b]`, `{a: 1}: x`) becomes the name of a property, for
- *   which the library prints it as YAML text: the whole key, again for every such key inside it, and with a list of
- *   every anchor (`&name`) before it. Keys inside keys 300 deep (`? ? ? … a`, 600 characters) took 2 s, 500 deep
- *   17 s and a kilobyte more than a minute; a quarter megabyte of `&a [b]: 1` lines 3 s. When values are made, such
- *   a key may have {@link MAX_YAML_KEY_LEVELS} levels of mappings and sequences and {@link MAX_YAML_ALIASES} anchors
- *   before it; more is an error (`RESOURCE_EXHAUSTION`).
- * - The library builds a document by calling itself for every mapping or sequence inside another one, and so does
- *   its token parser when it closes them. Thousands of levels (`[[[[…`, 2 KB) use up the stack: an exception in the
- *   best case, and in Node the end of the process without one when a regular expression is first run that deep.
- *   A text may have {@link MAX_YAML_DEPTH} levels; {@link parseYamlDocument} counts them on the tokens, which it
- *   makes itself without ever letting the token parser hold more open, and builds no document of a deeper text.
+ * - Keys written twice: the library's `uniqueKeys` check is off; {@link checkYamlDocument} makes the same check with
+ *   one index per mapping and reports the same error (`DUPLICATE_KEY`, at the key).
+ * - Aliases (`*name`): a document may have {@link MAX_YAML_ALIASES} (the library walks all anchors for every alias).
+ *   Values are made with the library's `maxAliasCount` guard off; {@link yamlDocumentValue} makes that count in one
+ *   walk and refuses an alias inside the value it stands for.
+ * - Tags and merges: every text is read as plain YAML 1.2 ({@link REPOSITORY_YAML}), so `!!omap`, `!!set`, `!!pairs`
+ *   and `<<` are not resolved (such a tag is a warning, its value the sequence or mapping as written).
+ * - Keys that are mappings or sequences, which the library prints as YAML text for every key they stand in: such a
+ *   key may have {@link MAX_YAML_KEY_LEVELS} levels and {@link MAX_YAML_ALIASES} anchors before it.
+ * - Nesting, which the library builds by recursion: a text may have {@link MAX_YAML_DEPTH} levels, counted on the
+ *   tokens by {@link parseYamlDocument}, which builds no document of a deeper text.
+ * - Mistakes, each an object with a call stack: one text gets {@link MAX_YAML_ERRORS} errors and as many warnings.
+ * - Directives (`%TAG`, `%YAML`), which every tag and every document pays for again: those in force for one document
+ *   may have {@link MAX_YAML_DIRECTIVES} characters, and all of a text, counted for what they apply to,
+ *   {@link MAX_YAML_DIRECTIVES_IN_FORCE}.
  *
- * - The library makes an object for every mistake it finds, with the call stack of the place that found it, and a
- *   text can be made of mistakes alone: three in every two characters of `k: [-,-,-,…`. A megabyte of that took 13 s
- *   and more than 2 GB of memory, which ends a worker (R3-16), and the same text took six times as long to read as
- *   one without a mistake. One text gets {@link MAX_YAML_ERRORS} error objects and as many warnings: at the next
- *   error the reading ends ({@link parseYamlDocument}), and further warnings are not made.
- * - A `%TAG` line gives a handle a prefix (`%TAG !e! tag:example.com,2000:`), and the library makes a name for every
- *   tag written with the handle (`!e!x`): the whole prefix and what follows the handle, a text of its own for every
- *   value. So a few characters of text become a name as long as that line, and no mistake is needed for it. A
- *   megabyte with a prefix of 16,000 characters took 11 s and more than 2 GB, and names of more than 16,383
- *   characters are looked up in time that grows with the square of their number (the engine tells such names apart
- *   by their length alone): 64 KB with a third of it as the prefix took one to two minutes, 96 KB seven (R3-17).
- *   The handles cost as well, each one: where the library prints a key that is a mapping or a sequence, it looks
- *   through all handles for every tagged value in the key (6,000 `%TAG` lines before a key of 6,000 tagged values,
- *   104 KB: 9 s) and writes the handle out for each: behind one handle of 1,010 characters, a megabyte of `[!,!,…]`
- *   as a key became a name of 533 million characters (6 to 14 s and 2.6 to 5.5 GB), and keys printed to one length
- *   of more than 16,383 characters were held against each other (256 KB: one minute, a megabyte: 20 minutes). And
- *   every document of a stream gets its own copy of the handles in force, which stay in force for all documents
- *   that follow after a `%YAML 1.1` line: 6,000 `%TAG` lines before 6,000 documents (98 KB) took 15 s and 2.3 GB.
- *   So the directives (lines that start with `%`) are counted for what they apply to. Those in force for one
- *   document may have {@link MAX_YAML_DIRECTIVES} characters together, and counted once for every document and
- *   once for every tag they are in force for, the directives of a text may have {@link MAX_YAML_DIRECTIVES_IN_FORCE}
- *   characters: past either the reading ends.
- *
- * What is left is the library's own time and memory, which grow with the text and not faster. For the texts
- * measured that is 0.5 to 11 ms per KB, with mistakes or without: 0.5 to 11 s and up to 1.1 GB for a megabyte. The
- * slowest and largest text found has no mistake and no directive: a key of tagged values inside three more keys
- * (`{{{{[!,!,…]: 1}: 1}: 1}: 1}`, 8 to 11 s), which the library prints once for every key it stands in; without a
- * key it is `k: [:,:,:,…]` (4.5 s and 0.9 GB). The readers that are not asked for therefore bound the text they
- * hand over (the page tree 8 KB of front matter, the config file a megabyte); the full parse of a page hands over
- * its front matter whole, and what one page may cost it is R3-15.
- *
- * Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
+ * Past a limit the text gets a `RESOURCE_EXHAUSTION` error. What is left grows with the text and not faster, so the
+ * readers that are not asked for bound the text they hand over (the page tree 8 KB of front matter, the config file a
+ * megabyte). Looking a key up (`doc.getIn`) walks the keys of its mapping as well; {@link pairWithKey} reads the index.
  */
 
 /** The most aliases (`*name`) one YAML document may have. Front matter and a config have no use for them; a few do no harm. */

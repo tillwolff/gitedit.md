@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { crashReport, exitOnUnexpectedErrors, type CrashKind } from '../src/crash';
 
 /**
- * The relay's handler for errors nothing else handled (F58 review, round 3, hardening): it reports the error's kind and
+ * The relay's handler for errors nothing else handled: it reports the error's kind and
  * stack frames without its message, which may hold an address, and exits so that the hosting restarts it.
  */
 describe('the relay on an unexpected error', () => {

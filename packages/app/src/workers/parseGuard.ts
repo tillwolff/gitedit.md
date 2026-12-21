@@ -10,7 +10,7 @@ import type { ParseCore, ParseIndexRequest, ParseIndexResult, ParseMessage, Pars
 const loadCore = (): Promise<ParseCore> => import('./parseCore').then((m) => m.createParseCore());
 
 /**
- * Whole pages parsed in a worker that is ended when one page takes the Markdown parser too long (R3-15, #186).
+ * Whole pages parsed in a worker that is ended when one page takes the Markdown parser too long (#186).
  *
  * micromark's time for some shapes of text grows with the square of their length or faster, and no list of such shapes
  * can be complete for a parser we do not control. So a reader that must stay responsive does not parse a page somebody

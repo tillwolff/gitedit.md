@@ -35,7 +35,7 @@ export function useCommand(spec: CommandSpec, registry: CommandRegistry = defaul
   }, [registry, id, title, keys, priority, inEditable, hidden]);
 }
 
-/** Overlays that are modal dialogs: the shell behind them is `inert` and `aria-hidden` (QuickOpen.md §2). */
+/** Overlays that are modal dialogs: the shell behind them is `inert` and `aria-hidden`. */
 export const MODAL_OVERLAYS: ReadonlySet<Overlay> = new Set<Overlay>([
   'quick-open',
   'search',
@@ -52,8 +52,7 @@ export const MODAL_OVERLAYS: ReadonlySet<Overlay> = new Set<Overlay>([
  * - built-in commands: `Mod+P` quick open, `Mod+B` open branch (BranchPicker), `Escape` closes the open overlay, and
  *   fallbacks that swallow the browser's own `Mod+S` (save page) and `Mod+P` (print) when no command takes them;
  * - focus return: when an overlay closes and focus was lost, focus goes back to where it was before the overlay
- *   opened (QuickOpen.md "focus returns to where it was", PageMenu.md "returns focus to the ⋯ button"), else to the
- *   overlay's trigger (`[data-overlay-anchor="<overlay>"]`);
+ *   opened, else to the overlay's trigger (`[data-overlay-anchor="<overlay>"]`), e.g. the ⋯ button of the page menu;
  *
  * Screens add their own commands with {@link useCommand} (PageScreen: `page.write` Mod+S, `page.toggleSource` Mod+/).
  */

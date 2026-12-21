@@ -1,5 +1,5 @@
 /**
- * Restarting the host after a crash (B3, NFR-05). Owner: desktop.
+ * Restarting the host after a crash (NFR-05). Owner: desktop.
  *
  * When the host utilityProcess ends while the app is not quitting, main starts a new one at once, hands it what the old
  * one had from main (the folder and file grants; the AI keys and the GitHub sign-in already follow every start), and
@@ -34,7 +34,7 @@ export function inChunks<T>(list: readonly T[], size: number): T[][] {
 export const HOST_RESTART_LIMIT = 3;
 export const HOST_RESTART_WINDOW_MS = 60_000;
 
-export interface RestartBudget {
+interface RestartBudget {
   /** Whether another restart is allowed now; counts it when it is. */
   take(): boolean;
 }

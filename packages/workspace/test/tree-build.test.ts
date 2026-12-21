@@ -21,7 +21,7 @@ import {
 } from '../src/index';
 import { PAGE_TREE_FIXTURE } from './fixture';
 
-// --- the PageTree board's data (design-specs/PageTree.md §8) as files + metadata --------------------------------
+// --- the PageTree board's data as files + metadata ---------------------------------------------------------------
 
 const BOARD: [path: string, title: string | null, status?: GitStatusLetter][] = [
   ['docs/README.md', 'Platform docs'],
@@ -80,7 +80,7 @@ const fmt = (tree: TreeSnapshot, o: FlattenOptions) =>
       `${' '.repeat(r.depth * 2)}${r.hasChildren ? (r.expanded ? 'v' : '>') : '.'} [${r.kind}] ${r.label}${r.status ? ` <${r.status}>` : ''}${r.changeDot ? ' (dot)' : ''}`,
   );
 
-describe('buildTree: the PageTree board (design-specs/PageTree.md §4 rendered row sets)', () => {
+describe('buildTree: the PageTree board (rendered row sets)', () => {
   const tree = boardTree();
 
   it('default: titles, assets hidden — the 13 rows of the script output', () => {
@@ -207,7 +207,7 @@ describe('buildTree: the PageTree board (design-specs/PageTree.md §4 rendered r
   });
 });
 
-// --- REQUIREMENTS §3 folder page resolution rules -------------------------------------------------------------
+// --- folder page resolution rules ------------------------------------------------------------------------------
 
 function treeOf(paths: (string | [string, string | null, Partial<PageMeta>?])[], extra: RepoConfigInput = {}, orderFiles = new Map<string, string[]>()) {
   const files: TreeInputFile[] = [];
@@ -225,7 +225,7 @@ function treeOf(paths: (string | [string, string | null, Partial<PageMeta>?])[],
   );
 }
 
-describe('folder page resolution (REQUIREMENTS §3)', () => {
+describe('folder page resolution', () => {
   it('matches folder-page files case-insensitively', () => {
     for (const name of ['README.md', 'readme.md', 'Readme.md', 'INDEX.md']) {
       const t = treeOf([`guide/${name}`, 'guide/a.md']);
@@ -265,7 +265,7 @@ describe('folder page resolution (REQUIREMENTS §3)', () => {
     expect(page.warnings.map((w) => w.code)).toEqual(['page-and-folder-page']);
     expect(page.warnings[0]?.related).toEqual(['ex/README.md']);
     expect(folder.warnings[0]?.fix).toEqual({ label: 'Rename ex.md…', request: { kind: 'rename', target: 'ex.md', renameFile: true } });
-    // a plain folder next to foo.md is not a conflict (REQUIREMENTS names foo/README.md)
+    // a plain folder next to foo.md is not a conflict (only foo/README.md is)
     const plain = treeOf(['g.md', 'g/a.md']);
     expect(plain.nodes.get('g/')?.warnings).toEqual([]);
   });

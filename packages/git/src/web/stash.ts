@@ -12,7 +12,7 @@ import type { Oid, StashEntry } from '../types';
 import { isoDate } from './dates';
 import { DIR, GITDIR, readCommit, refOid, ZERO_OID, type ObjectStore } from './objects';
 
-export const STASH_REF = 'refs/stash';
+const STASH_REF = 'refs/stash';
 const LOG = `${GITDIR}/logs/refs/stash`;
 
 /** One line of the stash's reflog (`<old> <new> <who> <time> <zone>\t<subject>`), oldest first in the file. */

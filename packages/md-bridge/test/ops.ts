@@ -14,7 +14,7 @@ import { schema } from './helpers';
  * columns and insert inline atoms.
  */
 
-export const BLOCK_KINDS = [
+const BLOCK_KINDS = [
   'paragraph',
   'heading',
   'bullet',
@@ -34,7 +34,7 @@ export const BLOCK_KINDS = [
 ] as const;
 export type BlockKind = (typeof BLOCK_KINDS)[number];
 
-export const INLINE_KINDS = ['image', 'math', 'footnoteRef', 'hardBreak', 'html'] as const;
+const INLINE_KINDS = ['image', 'math', 'footnoteRef', 'hardBreak', 'html'] as const;
 export type InlineKind = (typeof INLINE_KINDS)[number];
 
 export type Op =
@@ -324,7 +324,6 @@ export function applyOp(tr: Transaction, op: Op): string | null {
           return 'item-down';
         }
       }
-      return null;
     }
     case 'wrap': {
       const blocks: number[] = [];

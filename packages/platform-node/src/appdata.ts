@@ -7,8 +7,8 @@ import { errnoCode, fsError } from './errors';
 import { longPath } from './paths';
 
 /**
- * App data and recovery drafts on disk (IMPLEMENTATION 2.6 "AppDataStore: JSON files and drafts under userData",
- * 3.8 "Drafts and user state"; NFR-05, FR-GIT-11: nothing is ever written inside a repository).
+ * App data and recovery drafts on disk: JSON files and drafts under userData (NFR-05, FR-GIT-11: nothing is ever
+ * written inside a repository).
  *
  * Layout under `dir` (Electron `userData`, or a subfolder of it):
  *

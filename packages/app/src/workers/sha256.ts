@@ -14,7 +14,7 @@ const K = new Uint32Array([
 const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
 
 /** The SHA-256 digest of `data` as eight 32-bit words. */
-export function sha256Words(data: Uint8Array): Uint32Array {
+function sha256Words(data: Uint8Array): Uint32Array {
   const length = data.length;
   const padded = ((length + 9 + 63) >> 6) << 6;
   const m = new Uint8Array(padded);

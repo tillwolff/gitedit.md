@@ -1,7 +1,7 @@
 import { GITHUB_APP_CLIENT_ID, GITHUB_APP_SLUG, gitHubAppConfig, type GitHubAppConfig } from '@gitedit/git/hosts';
 
 /**
- * The GitEdit.md GitHub App (F3, D-14, IMPLEMENTATION 3.10) the desktop app signs in with in the browser (device flow):
+ * The GitEdit.md GitHub App (D-14) the desktop app signs in with in the browser (device flow):
  * the built-in one (`@gitedit/git/hosts`, shared with the web app), which a development build can replace through the
  * environment.
  *

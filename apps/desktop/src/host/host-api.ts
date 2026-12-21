@@ -62,7 +62,6 @@ import { createFetchImageTransport, createImageDownloader, type ImageTransport }
 import { GIT_PROGRAM_KEY, readChosenGit, type ChosenGit } from './git-program';
 import { readStashConflicts, storedStashConflicts, type StoredStashConflicts } from './stash-conflicts';
 import { hasGitSegment, validateHostCall } from './validate';
-import { keyHint } from '../shared/constants';
 import { gitHubApprovedCredential, gitHubCredential, type GitCredential } from '../shared/github-credentials';
 import { aiRuntimesDir, createAccountProviders } from './ai-account-providers';
 import { createAiProvider } from './ai-provider';
@@ -73,7 +72,7 @@ import type { ModelRequest } from '@gitedit/ai';
 export { validateHostCall } from './validate';
 
 /**
- * The host utilityProcess core (IMPLEMENTATION 2.3: fs, @parcel/watcher, git child processes + askpass bridge).
+ * The host utilityProcess core (fs, @parcel/watcher, git child processes + askpass bridge).
  * It composes `@gitedit/platform-node` (FileSystem, Watcher, ProcessRunner, AppDataStore/DraftStore) and the
  * `@gitedit/git` CLI engine and serves {@link HostMainApi} to every connection (renderer main thread, workspace and
  * markdown workers, and the Electron main process). Thin I/O only: no domain logic.
@@ -101,7 +100,7 @@ export { validateHostCall } from './validate';
  *   reaches; `settings.gitPath` from the renderer's app data is ignored. A change applies without a restart: new
  *   engines at once, each open repository at its next call once its running calls have finished (see `acquire`).
  * - **Conflicts of put-back changes** (the ones GitEdit's own `stash apply` left, with git's stash labels on their
- *   markers) are noted in `<userData>/host-data` too, so they keep those labels after a restart (`stash-conflicts.ts`, B4).
+ *   markers) are noted in `<userData>/host-data` too, so they keep those labels after a restart (`stash-conflicts.ts`).
  * - **Checks** (D-33): pinned dictionary downloads into `<userData>/dictionaries` and the opt-in external link check
  *   (`checks-host.ts`); the only HTTP requests the host makes, each started by a user action.
  * - Every call is schema-validated ({@link validateHostCall}); main-only methods are refused on other connections.
@@ -136,7 +135,7 @@ export interface HostCoreOptions {
   readonly fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Requests of the external link check (the utilityProcess passes `createNetTransport(net)`). Default: over `fetch`. */
   readonly linkTransport?: LinkTransport;
-  /** Requests of "Download into repo" (F15; the utilityProcess passes `createNetImageTransport(net)`). Default: over `fetch`. */
+  /** Requests of "Download into repo" (the utilityProcess passes `createNetImageTransport(net)`). Default: over `fetch`. */
   readonly imageTransport?: ImageTransport;
   /** Checks host tuning (tests: catalogue, spacing, timeouts). */
   readonly checks?: Partial<Omit<ChecksHostOptions, 'dir' | 'fetch' | 'links' | 'appData'>>;
@@ -236,7 +235,7 @@ interface RepoEntry {
   readonly gitWatches: NodeWatchHandle[];
 }
 
-/** Git-dir content that never matters for change detection (objects/logs/…; IMPLEMENTATION 3.7). */
+/** Git-dir content that never matters for change detection (objects/logs/…). */
 const GIT_DIR_IGNORES = ['objects/**', 'logs/**', 'lfs/**', 'hooks/**', 'modules/**', 'fsmonitor--daemon/**', 'rr-cache/**', 'worktrees/*/logs/**'];
 const DEFAULT_PAGE = 1000;
 const MAX_PAGE = 20_000;
@@ -249,7 +248,7 @@ const WRITE_DRAIN_MS = 30_000;
  * still writing it when the watcher reported the change (on Windows a sharing violation, `EBUSY` or `EPERM`). The
  * asset scheme reads a changed image right after the change (FR-REPO-09), and a failed read shows a broken image.
  */
-export const LOCK_RETRY_MS: readonly number[] = [50, 150, 400];
+const LOCK_RETRY_MS: readonly number[] = [50, 150, 400];
 
 /**
  * `read()`, again after each of `delays` while it fails because another program holds the file: `EBUSY`, and on Windows
@@ -402,7 +401,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
     log: (m, e) => log(m, e),
     ...o.checks,
   });
-  // "Download into repo" (F15): public websites only, like the link check (whose e2e test origins it may reach too).
+  // "Download into repo": public websites only, like the link check (whose e2e test origins it may reach too).
   const testOrigins = o.checks?.allowPrivateAddresses;
   const downloadImage = createImageDownloader({
     transport: o.imageTransport ?? createFetchImageTransport(httpFetch),
@@ -506,7 +505,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   const markers = new Map<string, OperationMarker>();
   /**
    * The conflicts GitEdit's `stash apply` left (their markers' labels), shared the same way and noted in the host store,
-   * so they keep their labels after a restart (B4; read at start, before the first engine).
+   * so they keep their labels after a restart (read at start, before the first engine).
    */
   let stashConflicts: StoredStashConflicts = storedStashConflicts(hostData, new Map(), log);
   let disposed = false;
@@ -603,8 +602,8 @@ export function createHostCore(o: HostCoreOptions): HostCore {
   /** The prompts of `repoId`'s git children (`undefined`: clones, inits); `handed` hears of each GitHub token answer. */
   const askpassCallbacks = (repoId: string | undefined, handed?: (c: GitCredential) => void): AskpassCallbacks => ({
     onCredentialRequest: async (r) => {
-      // Signed in to GitHub (FR-REPO-03): when git prompts for github.com (its own credential helpers had nothing,
-      // IMPLEMENTATION 3.7), it gets the account's login and token without asking the user.
+      // Signed in to GitHub (FR-REPO-03): when git prompts for github.com (its own credential helpers had
+      // nothing), it gets the account's login and token without asking the user.
       const account = githubAccount;
       const known = r.protocol === 'https' ? gitHubCredential(account, r) : null;
       if (known !== null) {
@@ -871,7 +870,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
 
   /**
    * The CliRepo for one call (`listing: false`) or paged listing, counted until {@link releaseRepo}. After the git
-   * program changed, the repository is first reopened with the new one (IMPLEMENTATION 3.7), unless calls are still
+   * program changed, the repository is first reopened with the new one, unless calls are still
    * running on it: two CliRepos do not share a write queue, so this call then keeps the current one and the first call
    * after them switches. Listings are reads: they do not hold a switch back and finish on the CliRepo they started on.
    * A failing switch (no usable git any more) rejects the call; the next call tries again.
@@ -1426,7 +1425,7 @@ export function createHostCore(o: HostCoreOptions): HostCore {
       checkExternalLinks: (urls, opts, taskId, signal) =>
         runHostTask(conn, taskId, 'links', signal, (s, emit) => checks.checkExternalLinks(urls, opts, s, emit)),
 
-      // assets (F15): the bytes go back to the renderer, which stores them as an asset of the page.
+      // assets: the bytes go back to the renderer, which stores them as an asset of the page.
       downloadImage: (url, signal) => downloadImage(url, signal),
 
       // AI (FR-AI-08 to FR-AI-43): the key stays here; renderers get the stream of events.
@@ -1436,10 +1435,6 @@ export function createHostCore(o: HostCoreOptions): HostCore {
         ),
       aiModels: async (config) => [...(await aiProvider.models(config))],
       aiTest: (config) => aiProvider.test(config),
-      aiKeyState: async (provider) => {
-        const k = aiKeys.get(provider);
-        return { status: k ? k.status : 'none', hint: keyHint(k?.value ?? null) };
-      },
       aiAccount: (provider) => aiAccounts.account(provider),
       aiSignIn: (signInId, provider, signal) =>
         aiAccounts.signIn(provider, {

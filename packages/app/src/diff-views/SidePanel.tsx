@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
 import { Button } from '@gitedit/ui';
+import { isMarkdownPath } from '@gitedit/workspace';
 import { useObservable, useServices } from '../services/context';
 import type { AppServices, RepoPath } from '../services/types';
 import { navigate } from '../router';
 import './side-panel.css';
 
 /**
- * The 280 px side panel shell of Changes and Compare (Changes.md §2.1, Compare.md §2.1): `#FAFAFA`, right hairline,
+ * The 280 px side panel shell of Changes and Compare: `#FAFAFA`, right hairline,
  * 56 px back row "← Pages". It replaces the page tree while the screen is open; "Pages" returns to the tree.
  */
 export function DiffSidePanel({ label, children, backTo }: { readonly label: string; readonly children: ReactNode; readonly backTo?: RepoPath | null }) {
@@ -35,8 +36,8 @@ export function DiffSidePanel({ label, children, backTo }: { readonly label: str
  * "← Pages": the given page (the selected file's page) when it is a Markdown page, else the docs-root home page
  * (`workspace.resolveRoute(docsRoot)`), else the docs root README.
  */
-export async function backToPages(services: AppServices, preferred: RepoPath | null, docsRoot: RepoPath): Promise<void> {
-  if (preferred && /\.(md|markdown)$/i.test(preferred)) {
+async function backToPages(services: AppServices, preferred: RepoPath | null, docsRoot: RepoPath): Promise<void> {
+  if (preferred && isMarkdownPath(preferred)) {
     navigate({ screen: 'page', path: preferred });
     return;
   }

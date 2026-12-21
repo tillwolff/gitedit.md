@@ -52,7 +52,7 @@ function zlibStored(data) {
 }
 
 /** A grayscale canvas with a few drawing primitives. */
-export class Canvas {
+class Canvas {
   constructor(w, h, bg = 255) {
     this.w = w;
     this.h = h;
@@ -167,7 +167,7 @@ function esc(s) {
  * A .drawio.svg: an SVG image with the uncompressed mxfile XML in the `content` attribute.
  * @param {{id: string, nodes: Array<{id: string, label: string, x: number, y: number, w?: number, h?: number, shape?: string}>, edges: Array<[string, string, string?]>, modified: string}} d
  */
-export function drawioSvg(d) {
+function drawioSvg(d) {
   const W = 120;
   const H = 48;
   const cells = [`<mxCell id="0"/>`, `<mxCell id="1" parent="0"/>`];

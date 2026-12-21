@@ -16,7 +16,7 @@ import type { RealContext } from './context';
 import { gitHostOf } from './gitHost';
 
 /**
- * Diagrams (FR-DIO-01..05, IMPLEMENTATION 3.9) over the workspace worker: reading the embedded `mxfile` XML,
+ * Diagrams (FR-DIO-01..05) over the workspace worker: reading the embedded `mxfile` XML,
  * saving through the `DrawioNormalizer` (worker side, checked atomic write with `expectOid`), and new diagrams as
  * planned `insertAsset` edits (asset strategy, collision-free names, undoable), diagrams created in a folder of the
  * tree as `createFile` edits, and plain `.drawio` files rendered by the hidden render instance and converted with a

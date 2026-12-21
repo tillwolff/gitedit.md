@@ -11,7 +11,6 @@ import {
   normalizeLineBreaks,
   sniffCharset,
   tryDecode,
-  withEol,
 } from '../src/index';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -103,9 +102,9 @@ describe('codec: encode', () => {
     expect(normalizeLineBreaks('a\r\nb\rc\n')).toBe('a\nb\nc\n');
   });
 
-  it('withEol converts line endings', () => {
+  it('writes the line ending of the encoding', () => {
     const d = decode(enc('a\nb\n'));
-    expect(new TextDecoder().decode(encode(d.text, withEol(d.encoding, '\r\n')))).toBe('a\r\nb\r\n');
+    expect(new TextDecoder().decode(encode(d.text, { ...d.encoding, eol: '\r\n', eolOverrides: [] }))).toBe('a\r\nb\r\n');
   });
 
   it('moves surviving line endings and uses the dominant style for new ones in a batch (#188)', () => {

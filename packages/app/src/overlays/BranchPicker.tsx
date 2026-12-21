@@ -23,7 +23,7 @@ import {
 } from '../dialogs/branch';
 import './branch-overlays.css';
 
-export type BranchPickerMode = 'open' | 'choose' | 'delete';
+type BranchPickerMode = 'open' | 'choose' | 'delete';
 
 export interface BranchPickerProps {
   /**
@@ -67,11 +67,11 @@ interface PickerSection {
 }
 
 /**
- * The picker's sections for a query (BranchPicker.md §4): Recent (only without a query), Local branches, Remote
+ * The picker's sections for a query: Recent (only without a query), Local branches, Remote
  * branches (note `Opening one makes a local copy`); case-insensitive substring match on the name; empty sections
  * are dropped. The same branch in Recent and Local are different options (`recent:main`, `local:main`).
  */
-export function pickerSections(
+function pickerSections(
   list: BranchListView,
   query: string,
   o: { readonly mode?: BranchPickerMode; readonly exclude?: ReadonlySet<string> } = {},
@@ -93,7 +93,7 @@ export function pickerSections(
 }
 
 /**
- * Open branch · picker (design-specs/BranchPicker.md; FR-GIT-04, FR-GIT-05, FR-EDIT-15, NFR-05, NFR-11). A modal
+ * Open branch · picker (FR-GIT-04, FR-GIT-05, FR-EDIT-15, NFR-05, NFR-11). A modal
  * 580 wide, 110 px from the top: header (`Open branch`, `Now on docs/deploy-guide`, close), the search field (caret
  * stays there; ↑/↓ move the highlighted option across sections, ↵ opens it, Esc cancels), the 500 px branch list
  * (rows: name, `Current` chip, `protected` marker, `↑2 ↓0`, when), the carry-over band when there are uncommitted

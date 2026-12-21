@@ -1,5 +1,5 @@
 /**
- * The server name a TLS ClientHello asks for (F58 review). The relay connects to an allow-listed host's address, but
+ * The server name a TLS ClientHello asks for. The relay connects to an allow-listed host's address, but
  * the bytes it forwards are the client's own TLS: without this check a client could open `gitlab.com` and then ask the
  * same front end (a CDN that serves many sites) for any other site, using the relay as an HTTPS proxy. The relay holds
  * the client's first bytes back until the whole first TLS record has arrived and forwards them only when that record
@@ -22,7 +22,7 @@ const EXT_SERVER_NAME = 0x0000;
 const EXT_ENCRYPTED_CLIENT_HELLO = 0xfe0d;
 const HOST_NAME = 0x00;
 
-export type ClientHelloCheck =
+type ClientHelloCheck =
   /** Not the whole first record yet: wait for more bytes (up to {@link MAX_FIRST_RECORD}). */
   | { readonly kind: 'incomplete' }
   /** A ClientHello for `host`: forward it. */
@@ -53,12 +53,12 @@ const MAX_SERVER_HEAD = MAX_WARNINGS * ALERT_RECORD + SERVER_HELLO_PREFIX;
 const MAX_HELD = MAX_FIRST_RECORD + 1024;
 
 /**
- * The relay's view of a connection's TLS handshake (F58 review, R1). Every ClientHello the client sends in the clear
+ * The relay's view of a connection's TLS handshake. Every ClientHello the client sends in the clear
  * must name the opened host:
  * - the first: held until its record is complete, then checked ({@link checkClientHello});
  * - after it the client's bytes are held until the server's first record shows whether it asks for a second
  *   ClientHello (a TLS 1.3 HelloRetryRequest); an honest client sends nothing before that answer. A warning alert
- *   before it is skipped (the handshake goes on, so it decides nothing; round 3 review, R3-3); a fatal alert ends
+ *   before it is skipped (the handshake goes on, so it decides nothing); a fatal alert ends
  *   the handshake, and nothing more of the client's goes to the server;
  * - after a HelloRetryRequest the second ClientHello (after an optional change_cipher_spec record) is checked like the
  *   first; TLS 1.3 allows no third.

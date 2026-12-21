@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createQuickOpenIndex, highlightRanges, highlightSegments, parseQuickOpenQuery, type QuickOpenMatch, type QuickOpenResults } from '../src/index';
+import { createQuickOpenIndex, highlightRanges, parseQuickOpenQuery, type QuickOpenMatch, type QuickOpenResults } from '../src/index';
 import { BOARD_CURRENT_PAGE, BOARD_PAGES, BOARD_RECENT } from './fixtures';
 
 const boardIndex = () => {
@@ -23,7 +23,7 @@ describe('quick open query', () => {
   });
 });
 
-describe('quick open: the board table (QuickOpen.md §4.3)', () => {
+describe('quick open: the sample table', () => {
   it('"" lists the 4 recent pages in recency order, without highlights or headings', () => {
     const r = run('');
     expect(r.mode).toBe('recent');
@@ -278,17 +278,11 @@ describe('quick open: incremental updates', () => {
 });
 
 describe('highlight helpers', () => {
-  it('merges indices into ranges and segments', () => {
+  it('merges indices into ranges', () => {
     expect(highlightRanges([3, 0, 1, 2, 7, 9, 8])).toEqual([
       { from: 0, to: 4 },
       { from: 7, to: 10 },
     ]);
-    expect(highlightSegments('Deploy steps', [0, 1, 2, 3])).toEqual([
-      { text: 'Depl', match: true },
-      { text: 'oy steps', match: false },
-    ]);
-    expect(highlightSegments('abc', [])).toEqual([{ text: 'abc', match: false }]);
-    expect(highlightSegments('', [])).toEqual([{ text: '', match: false }]);
   });
 
   it('never splits a surrogate pair and drops out-of-range indices', () => {

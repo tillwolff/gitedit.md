@@ -184,7 +184,7 @@ export const MOCK_PROBLEM_PAGES: readonly MockPage[] = [
 ];
 
 /**
- * A page nested deeper than the Markdown parser's limit (R3-15, #186; dev:web `&too-complex=1`; PageTooComplexRead,
+ * A page nested deeper than the Markdown parser's limit (#186; dev:web `&too-complex=1`; PageTooComplexRead,
  * PageTooComplexEdit): 130 quotes inside each other. Read shows its text as written and Edit its Markdown source, each
  * under a notice.
  */

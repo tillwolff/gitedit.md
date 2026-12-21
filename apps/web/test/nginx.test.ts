@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { TRUSTED_TYPES_POLICIES } from '@gitedit/platform-electron';
-import { assertNoTestOnlyEnv, NGINX_CONF_PATH, nginxSecurityHeaders, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../vite.config';
+import { nginxSecurityHeaders } from '../../../scripts/lib/nginx-headers.mjs';
+import { assertNoTestOnlyEnv, NGINX_CONF_PATH, PREVIEW_DEFAULT_RELAY_URL, previewSandboxOrigin } from '../vite.config';
 
 const SANDBOX = 'https://web-sandbox.example';
 import { DEFAULT_RELAY_URL } from '../src/repo/relay-url';
@@ -15,7 +16,7 @@ const csp = new Map(
     .map(([name, ...values]) => [name!, values]),
 );
 
-describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
+describe('nginx.conf (the web app image)', () => {
   it('enforces Trusted Types with the policies the app creates, as on desktop', () => {
     expect(csp.get('require-trusted-types-for')).toEqual(["'script'"]);
     expect(csp.get('trusted-types')).toEqual([...TRUSTED_TYPES_POLICIES]);
@@ -32,7 +33,7 @@ describe('nginx.conf (the web app image, IMPLEMENTATION 3.11)', () => {
   it('connects only to its own origin, the relay and api.github.com', () => {
     // The relay's origin is filled in at start from the image's environment, by default the app's default relay;
     // api.github.com allows browsers, so the sign-in checks a token there directly (D-60); spelling dictionaries come
-    // from this origin (/dictionaries/), checked against the catalogue's hashes: no CDN (F57).
+    // from this origin (/dictionaries/), checked against the catalogue's hashes: no CDN.
     expect(csp.get('connect-src')).toEqual(["'self'", '${RELAY_ORIGIN}', 'https://api.github.com']);
     const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
     expect(/RELAY_ORIGIN=(\S+)/.exec(dockerfile)?.[1]).toBe(DEFAULT_RELAY_URL);

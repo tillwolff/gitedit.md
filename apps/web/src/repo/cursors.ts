@@ -1,10 +1,10 @@
 import { GitEditError } from '@gitedit/platform';
 
 /** Items per page when the caller names no limit, and the most it may ask for (the desktop host's numbers). */
-export const DEFAULT_PAGE = 2000;
-export const MAX_PAGE = 10_000;
+const DEFAULT_PAGE = 2000;
+const MAX_PAGE = 10_000;
 /** A listing nobody asked for in this long is dropped. */
-export const CURSOR_IDLE_MS = 5 * 60_000;
+const CURSOR_IDLE_MS = 5 * 60_000;
 
 interface Entry {
   readonly iter: AsyncIterator<unknown>;

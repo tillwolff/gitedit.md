@@ -14,7 +14,7 @@ import {
 
 /**
  * The GitHub account (FR-REPO-03). Two ways in:
- * - **Browser sign-in** (F3, D-14, IMPLEMENTATION 3.10): the device flow of the GitEdit.md GitHub App
+ * - **Browser sign-in** (D-14): the device flow of the GitEdit.md GitHub App
  *   (`@gitedit/git/hosts`, shared with the web app). While it runs the account is `signing-in` with the code the user enters on GitHub. Its
  *   access token expires after 8 hours; main refreshes it 5 minutes before that (and at start and on wake from sleep
  *   when it is due) and hands the new one to the host. When GitHub no longer takes the refresh token, the account is
@@ -52,7 +52,7 @@ export interface GitHubAccountOptions {
   /** `<userData>/accounts`. */
   readonly dir: string;
   readonly safeStorage: SafeStorageLike;
-  /** Electron's `net.fetch` (the system proxy settings apply); a plain `fetch` in tests. */
+  /** Fetch through a dedicated Electron session (system proxy settings apply, see `main/index.ts`); a plain `fetch` in tests. */
   readonly fetch: GitHubFetch;
   readonly toHost: (account: { readonly token: string; readonly login: string } | null) => Promise<void>;
   /** A sign-in or sign-out changed the account (main tells every window: `account-changed`). */
@@ -73,7 +73,7 @@ export interface GitHubAccountOptions {
 /** Tokens are at most a few hundred characters (fine-grained ones about 93). */
 const MAX_TOKEN = 512;
 const PROVIDER = 'github';
-/** Refresh this long before the access token expires (IMPLEMENTATION 3.10: ~5 min). */
+/** Refresh this long before the access token expires. */
 const REFRESH_EARLY_MS = 5 * 60_000;
 /** After a refresh that could not reach GitHub, doubling up to {@link RETRY_MAX_MS}. */
 const RETRY_MS = 60_000;

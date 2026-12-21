@@ -129,7 +129,7 @@ export interface SuggestContext {
 const now: () => number = typeof performance !== 'undefined' && typeof performance.now === 'function' ? () => performance.now() : () => Date.now();
 
 /** `true` for German dictionaries (QWERTZ keyboard, capitalised nouns). */
-export function isGermanLang(lang: string | undefined): boolean {
+function isGermanLang(lang: string | undefined): boolean {
   if (!lang) return false;
   const primary = lang.toLowerCase().split(/[-_+]/)[0];
   return primary === 'de' || primary === 'gsw';
@@ -262,7 +262,8 @@ function clampMax(max: number | undefined): number {
   return Number.isFinite(m) ? Math.max(0, m) : DEFAULT_MAX_SUGGESTIONS;
 }
 
-const TYPOGRAPHIC_APOSTROPHE = '’';
+/** U+2019, which a dictionary may spell as `'` (then the word is looked up with `'`, and its suggestions keep the input's `’`). */
+export const TYPOGRAPHIC_APOSTROPHE = '’';
 
 /** Output form of a suggestion: OCONV, and the input's typographic apostrophe when the dictionary uses `'`. */
 function output(ctx: SuggestContext, s: string, input: string): string {
@@ -590,7 +591,7 @@ function suggestWord(run: Run, word: string): boolean {
     phase('move', () => movedChar(w, emit));
     phase('wrong', () => wrongChar(w, data.tryChars(), emit));
     phase('doubletwo', () => doubledTwoChars(w, emit));
-    // two letters forgotten at a part boundary (F35), after every one-edit phase; the ranking decides between them
+    // two letters forgotten at a part boundary, after every one-edit phase; the ranking decides between them
     // and the one-edit candidates, so a few may come on top of a full list
     if (cpd === 1 && run.checker.filter !== null && !run.stopped && run.list.length < oldSug + maxCpd) {
       const cap = run.cap;
@@ -618,7 +619,7 @@ const PAIR_EXTRA = 4;
 /** How many of the dictionary's most common letters (the start of TRY) the forgotten-pair phase combines. */
 const PAIR_LETTERS = 12;
 
-/** The letters the forgotten-pair phase combines (F35): the most common lowercase letters of TRY. */
+/** The letters the forgotten-pair phase combines: the most common lowercase letters of TRY. */
 function pairLetters(run: Run): readonly string[] {
   const out: string[] = [];
   const casing = run.ctx.checker.casing;
@@ -673,7 +674,7 @@ function separatorSuggestions(run: Run, base: string, sep: string, o: SuggestOpt
       .map((p) => sep + p)
       .join('');
     let added = false;
-    // the time limits of the whole word (each part used to start its own: one long token cost several seconds)
+    // the time limits of the whole word, so a token of many parts stays as bounded as one word
     for (const s of suggestRanked(ctx, chunk, o, run.cap, limits, true).toReversed()) {
       const cand = head + s + tail;
       if (run.stray(cand) || !ctx.checkExact(cand)) continue;

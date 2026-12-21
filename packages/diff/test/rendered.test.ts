@@ -3,7 +3,6 @@ import {
   FRONT_MATTER_CHANGE_ID,
   diffMarkdown,
   expandRenderedFold,
-  formatWordDiff,
   pairRenderedForSplit,
   runsForSide,
   toRenderedDiffBlocks,
@@ -12,7 +11,7 @@ import {
   type RenderedDiffBlock,
   type TableDetail,
 } from '../src/index';
-import { describe1, fixture, kinds } from './helpers';
+import { formatWordDiff, describe1, fixture, kinds } from './helpers';
 
 const blocks = (a: string | null, b: string | null, o: Parameters<typeof diffMarkdown>[2] = {}, collapse = false) =>
   toRenderedDiffBlocks(diffMarkdown(a, b, o), { collapseUnchanged: collapse }).map(describe1);
@@ -20,7 +19,7 @@ const blocks = (a: string | null, b: string | null, o: Parameters<typeof diffMar
 const inline = (n: DiffNode | undefined) =>
   formatWordDiff((n!.detail as InlineDetail).tokens.map((t) => ({ op: t.op === 'insert' ? 'add' : t.op === 'delete' ? 'del' : '', text: t.text })));
 
-describe('block alignment (IMPLEMENTATION 3.6 step 3)', () => {
+describe('block alignment', () => {
   it('keeps unchanged pages equal and gives stable ids', () => {
     const t = '# Title\n\nOne.\n\nTwo.\n';
     const d = diffMarkdown(t, t);
@@ -263,7 +262,7 @@ describe('code, Mermaid, math, images, front matter', () => {
     expect(src.lines.map((l) => l.op)).toEqual(['equal', 'delete', 'insert']);
   });
 
-  it('gives image blocks old and new sources for the image diff (FR-DIFF-09, component deferred)', () => {
+  it('gives image blocks old and new sources for the image diff (FR-DIFF-09)', () => {
     expect(blocks('![Diagram](a.png)\n', '![Diagram](b.png)\n')).toEqual(['image mod a.png→b.png']);
   });
 
@@ -285,7 +284,7 @@ describe('code, Mermaid, math, images, front matter', () => {
   });
 });
 
-describe('view model (Changes.md / Compare.md §2.2)', () => {
+describe('view model', () => {
   it('reproduces the Compare board rendered blocks, change count and split rows', () => {
     const d = diffMarkdown(fixture('backend.old.md'), fixture('backend.new.md'));
     const view = toRenderedDiffBlocks(d);

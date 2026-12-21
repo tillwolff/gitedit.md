@@ -1,10 +1,10 @@
 import { connect } from 'node:net';
 
 /**
- * Askpass client mode of the app binary (FR-REPO-03, IMPLEMENTATION 3.7). git runs the askpass launcher, which runs
+ * Askpass client mode of the app binary (FR-REPO-03). git runs the askpass launcher, which runs
  * `"$GITEDIT_ASKPASS_NODE" "$GITEDIT_ASKPASS_MAIN" <prompt>` with `ELECTRON_RUN_AS_NODE=1`. In development the
- * Electron binary then behaves as Node and runs the client script. Packaged builds have the RunAsNode fuse off
- * (IMPLEMENTATION 3.1), so the same command starts this app's main entry instead; we recognise that invocation
+ * Electron binary then behaves as Node and runs the client script. Packaged builds have the RunAsNode fuse off,
+ * so the same command starts this app's main entry instead; we recognise that invocation
  * here, before any window, lock or protocol is touched, and run the identical client protocol.
  */
 export function askpassInvocation(argv: readonly string[], env: NodeJS.ProcessEnv): { prompt: string } | null {

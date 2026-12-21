@@ -4,7 +4,7 @@ import { MemDir, type LockManagerLike, type OpfsDirectoryHandle } from '@gitedit
 import { REPOS_DIR, repoRootPath } from './paths';
 
 /**
- * The demo (`/demo`, F48) on the real services: the sample repository (`apps/web/demo-repo.ts`, made with git at build
+ * The demo (`/demo`) on the real services: the sample repository (`apps/web/demo-repo.ts`, made with git at build
  * time) unpacked into memory for each load, so the demo edits, commits and branches as the app does.
  *
  * - In memory, not in the browser's storage: every load of `/demo` starts with a fresh copy anyway (a reload and
@@ -18,13 +18,13 @@ import { REPOS_DIR, repoRootPath } from './paths';
  */
 
 /** The demo repository's folder, `/repos/<name>` in the load's in-memory root. */
-export const DEMO_REPO_NAME = 'github.com+acme+platform';
+const DEMO_REPO_NAME = 'github.com+acme+platform';
 export const DEMO_REPO_ROOT = repoRootPath(DEMO_REPO_NAME);
 /** Why the demo does not fetch, pull or push (`UNSUPPORTED`, reason `demo`). */
 export const DEMO_NO_REMOTE_REASON = 'The demo repository lives only in this browser and has nowhere to sync. Open your own repository to sync.';
 
 /** What the page tells the demo's repo worker (in the worker's name: `repo-demo {json}`). */
-export interface DemoConfig {
+interface DemoConfig {
   /** This load's id (a random UUID): letters, digits and `-`. */
   readonly tab: string;
   /** Where the zip of the sample repository is (an asset of the app). */

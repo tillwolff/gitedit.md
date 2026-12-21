@@ -20,7 +20,7 @@ import {
 import type { LockManagerLike, SecretStore, TabChannel } from '@gitedit/platform-web';
 
 /**
- * Sign-in on the web (D-60, FR-REPO-03, F56; WebSignIn board), in the repo worker: the only place tokens exist. The
+ * Sign-in on the web (D-60, FR-REPO-03; WebSignIn board), in the repo worker: the only place tokens exist. The
  * page and the other workers see account states, never a token; git requests get the headers from {@link
  * WebAccounts.auth}.
  *
@@ -67,7 +67,7 @@ export interface WebAccounts {
   dispose(): void;
 }
 
-export interface WebAccountsOptions {
+interface WebAccountsOptions {
   readonly secrets: SecretStore;
   readonly tabs?: TabChannel;
   /** Default `navigator.locks`; `null`: none (every renewal runs unguarded). */
@@ -85,8 +85,8 @@ export interface WebAccountsOptions {
   /**
    * Whether this tab starts a new browser session (`browser-session.ts` `endsSessionSignIns`), asked once before the
    * sign-ins are first read: then a GitHub sign-in by code made without "Stay signed in" that was saved before `before`
-   * has ended with the last session (F58 review, T1) and is removed. One saved later was made in this session by
-   * another tab and stays (round 3 review, R3-5). `false` or absent: nothing is removed.
+   * has ended with the last session and is removed. One saved later was made in this session by
+   * another tab and stays. `false` or absent: nothing is removed.
    *
    * The answer is about the moment the tab started, so with this rule the sign-ins are read at once when the accounts
    * are made, not when first asked: a first tab asked late took a sign-in another tab had made meanwhile for one of
@@ -100,7 +100,7 @@ export interface WebAccountsOptions {
   readonly log?: (message: string, err?: unknown) => void;
 }
 
-/** Renew this long before the access token ends (IMPLEMENTATION 3.10: ~5 min). */
+/** Renew this long before the access token ends. */
 const REFRESH_EARLY_MS = 5 * 60_000;
 const RETRY_MS = 60_000;
 const RETRY_MAX_MS = 30 * 60_000;
@@ -110,7 +110,7 @@ const secretName = (id: TokenHostId) => `account:${id}`;
 export const REFRESH_LOCK = 'gitedit:github-refresh';
 /**
  * Web Lock around every write of the stored sign-ins and around "every sign-in gone, so remove the database": a tab
- * signing in must not write into a database another tab is removing (T2). Taken after REFRESH_LOCK, never before.
+ * signing in must not write into a database another tab is removing. Taken after REFRESH_LOCK, never before.
  */
 export const SECRETS_LOCK = 'gitedit:secrets';
 
@@ -286,7 +286,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
     return result;
   };
 
-  /** The last sign-in gone: the database goes too, key included, so the browser can drop its files (T2). */
+  /** The last sign-in gone: the database goes too, key included, so the browser can drop its files. */
   const wipeIfEmpty = (): Promise<void> =>
     serial(() =>
       withSecretsLock(async () => {
@@ -585,7 +585,7 @@ export function createWebAccounts(o: WebAccountsOptions): WebAccounts {
       } else {
         pending?.controller.abort();
         pending = null;
-        // Under the renewal lock: a renewal running in another tab must not write the sign-in back afterwards (T3).
+        // Under the renewal lock: a renewal running in another tab must not write the sign-in back afterwards.
         await withRefreshLock(() => serial(() => commitGitHub(null)));
       }
       await wipeIfEmpty();

@@ -250,7 +250,7 @@ test.describe('Checks around the page', () => {
   });
 });
 
-test.describe('Checks while typing (F31, D-57)', () => {
+test.describe('Checks while typing (D-57)', () => {
   test('with the setting on, the open page gets its spelling underlines at once and a new misspelling after a pause; links wait for a run', async ({
     page,
   }) => {

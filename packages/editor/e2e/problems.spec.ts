@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { keystrokeReport, measureKeystrokes, typeAcrossPage } from './latency';
 import { expect, test, type Page } from './playwright';
 
 /**
@@ -27,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   await load(page, '/?problems=demo');
 });
 
-test('underlines: wavy red errors, wavy amber warnings, dotted grey info, code at its spot (FR-CHECK-07, F34)', async ({ page }) => {
+test('underlines: wavy red errors, wavy amber warnings, dotted grey info, code at its spot (FR-CHECK-07)', async ({ page }) => {
   const look = await page.evaluate(() => {
     const color = (v: string) => {
       const probe = document.createElement('span');
@@ -66,7 +67,7 @@ test('underlines: wavy red errors, wavy amber warnings, dotted grey info, code a
   expect(look.linkUnderline).toBe('none');
   expect(look.spell).toMatchObject({ text: 'pipline', line: 'underline', style: 'wavy', color: look.tokens.warning });
   expect(look.heading).toMatchObject({ text: 'Staging', line: 'underline', style: 'dotted', color: look.tokens.tertiary });
-  // A problem in a code block is underlined at its spot in the block's nested editor (F34); no block is outlined.
+  // A problem in a code block is underlined at its spot in the block's nested editor; no block is outlined.
   expect(look.tag).toMatchObject({ text: 'v2.14.0', line: 'underline', style: 'dotted', color: look.tokens.tertiary });
   expect(look.tagInCode).toBe(true);
   expect(look.outlined).toBe(0);
@@ -100,7 +101,7 @@ test('hovering an underline opens the card after a short delay; leaving closes i
   await expect(c).toBeHidden();
 });
 
-test('hovering an underline inside a code block opens its card too (F34)', async ({ page }) => {
+test('hovering an underline inside a code block opens its card too', async ({ page }) => {
   await mark(page, 'tag').hover();
   const c = card(page);
   await expect(c).toBeVisible();
@@ -248,61 +249,8 @@ test('NFR-03 with 500 problems: keystroke-to-paint on a 1,000-line page (frame w
   expect(setup.decorated).toBe(500);
   await page.keyboard.press('Escape');
   const lines = await page.evaluate(() => window.gitEditHarness.text().split('\n').length);
-  await page.evaluate(() => {
-    const w = window as unknown as { editorMetrics: { sync: number; render: number; latency: number }[] };
-    w.editorMetrics = [];
-    const view = (window.gitEditHarness.editor as unknown as { pmView: { props: { dispatchTransaction: (tr: unknown) => void }; setProps(p: object): void } })
-      .pmView;
-    let cur: { start: number; stamp: number; sync: number } | null = null;
-    const orig = view.props.dispatchTransaction;
-    view.setProps({
-      dispatchTransaction: (tr: unknown) => {
-        orig.call(view, tr);
-        if (cur) cur.sync = performance.now() - cur.start;
-      },
-    });
-    document.querySelector('.ge-ed-prose')!.addEventListener(
-      'keydown',
-      (e) => {
-        const m = { start: performance.now(), stamp: e.timeStamp, sync: 0 };
-        cur = m;
-        requestAnimationFrame(() => {
-          const raf = performance.now();
-          const ch = new MessageChannel();
-          ch.port1.addEventListener('message', () => {
-            const end = performance.now();
-            w.editorMetrics.push({ sync: m.sync, render: end - raf, latency: end - m.stamp });
-          });
-          ch.port1.start();
-          ch.port2.postMessage(0);
-        });
-      },
-      true,
-    );
-  });
-  const sample = 'The quick brown fox jumps over the lazy dog, again and again. ';
-  const sections = await page.evaluate(() => (window.gitEditHarness.text().match(/^## Section /gm) ?? []).length);
-  const at = [0.05, 0.4, 0.7, 0.95].map((f) => Math.max(1, Math.floor(f * sections)));
-  const targets = [`paragraph ${at[0]} with`, `paragraph ${at[1]} with`, `item one of ${at[2]! - 1}`, `paragraph ${at[3]} with`];
-  for (const snippet of targets) {
-    const target = page.locator('.ge-ed-prose').getByText(snippet, { exact: false }).first();
-    await target.scrollIntoViewIfNeeded();
-    await target.click();
-    await page.keyboard.press('End');
-    await page.waitForTimeout(50);
-    for (const ch of sample) {
-      await page.keyboard.press(ch === ' ' ? 'Space' : ch);
-      await page.waitForTimeout(60);
-    }
-  }
-  await page.waitForTimeout(200);
-  const m = await page.evaluate(() => (window as unknown as { editorMetrics: { sync: number; render: number; latency: number }[] }).editorMetrics);
-  const pct = (xs: number[], p: number) => {
-    const s = [...xs].sort((a, b) => a - b);
-    return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))]! * 10) / 10;
-  };
-  const stats = (xs: number[]) => ({ p50: pct(xs, 0.5), p95: pct(xs, 0.95), max: pct(xs, 1) });
-  const work = m.map((x) => x.sync + x.render);
+  await measureKeystrokes(page);
+  await typeAcrossPage(page);
   const round = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 10) / 10]));
   const report = {
     page: { lines, bytes: (await page.evaluate(() => window.gitEditHarness.text().length)) as number },
@@ -311,17 +259,12 @@ test('NFR-03 with 500 problems: keystroke-to-paint on a 1,000-line page (frame w
       shownAfterTyping: await page.evaluate(() => window.gitEditHarness.editor.problems.state.get().count),
       ms: round(setup.ms),
     },
-    keystrokes: m.length,
-    sync: stats(m.map((x) => x.sync)),
-    render: stats(m.map((x) => x.render)),
-    frameWork: stats(work),
-    latencyIncludingFrameWait: stats(m.map((x) => x.latency)),
-    framesMissed: work.filter((w) => w >= 16).length,
+    ...(await keystrokeReport(page)),
   };
   mkdirSync('test-results', { recursive: true });
   writeFileSync('test-results/nfr03-latency-problems.json', JSON.stringify(report, null, 2));
   console.log('NFR-03 (500 problems)', JSON.stringify(report));
-  expect(m.length).toBeGreaterThan(200);
+  expect(report.keystrokes).toBeGreaterThan(200);
   expect(report.frameWork.p95).toBeLessThan(16);
   // Typing next to problems removes only those it touched.
   expect(report.problems.shownAfterTyping).toBeGreaterThan(480);

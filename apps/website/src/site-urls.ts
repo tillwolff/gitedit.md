@@ -17,8 +17,8 @@ export function checkUrl(name: string, value: string): string {
   return value;
 }
 
-/** The web app (T22) and its demo (F48), each `''` when not set: the page then says "coming soon" or leaves the demo out. */
-export interface WebLinks {
+/** The web app and its demo, each `''` when not set: the page then says "coming soon" or leaves the demo out. */
+interface WebLinks {
   readonly webAppUrl: string;
   readonly webDemoUrl: string;
 }

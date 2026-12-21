@@ -4,7 +4,7 @@ import { checkPage, createSpellingEngine } from '../src/index';
 import { ctxOf, only } from './helpers';
 
 /**
- * `createSpellingEngine` (CONTRACTS 3.6, FR-CHECK-12..15): catalogue fallbacks, speller sets, runtime words and
+ * `createSpellingEngine` (FR-CHECK-12..15): catalogue fallbacks, speller sets, runtime words and
  * caches, over small inline dictionaries (the real ones are exercised in real-dictionaries.test.ts).
  */
 
@@ -105,7 +105,7 @@ describe('createSpellingEngine', () => {
     expect(engine.forLanguage('')).toBeNull();
   });
 
-  it('looks up the languages a paragraph may be in without listing missing ones (F33)', () => {
+  it('looks up the languages a paragraph may be in without listing missing ones', () => {
     const { engine } = setup();
     expect(engine.installed('nl')).toBeNull();
     expect(engine.missing).toEqual([]);
@@ -202,7 +202,7 @@ describe('createSpellingEngine', () => {
     expect(en.calls.check).toBe(checks + 1);
   });
 
-  it('does not walk the word lists again when it is handed the very same ones (R3-9)', () => {
+  it('does not walk the word lists again when it is handed the very same ones', () => {
     let walks = 0;
     class Counted extends Map<string, readonly string[]> {
       override [Symbol.iterator]() {

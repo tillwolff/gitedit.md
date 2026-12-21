@@ -31,7 +31,7 @@ import { entrySegments, pathMatcher, readTar, TarError } from './tar';
  * - Progress ends with `received === total` once every byte arrived; checking and unpacking (seconds for Codex while a
  *   virus scanner reads the new executables) report nothing more, so a caller shows "Installing…" from then on.
  */
-export interface RuntimeInstallerOptions {
+interface RuntimeInstallerOptions {
   /** `<userData>/ai/runtimes`; each runtime installs into `<dir>/<kind>/<version>/`. */
   readonly dir: string;
   /** The host's network stack (system proxy and certificates). */
@@ -47,7 +47,7 @@ export interface RuntimeInstallerOptions {
 }
 
 /** One platform's build of a runtime, as `scripts/ai-runtimes.mjs` pins it (D-42). */
-export interface RuntimeBuild {
+interface RuntimeBuild {
   /** `name@version` of the npm package. */
   readonly package: string;
   readonly tarball: string;
@@ -62,7 +62,7 @@ export interface RuntimeBuild {
 }
 
 /** A runtime's pinned version and builds (D-42). */
-export interface RuntimeManifestEntry {
+interface RuntimeManifestEntry {
   /** What messages call it: "GitHub Copilot", "Codex". */
   readonly name: string;
   readonly version: string;

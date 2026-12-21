@@ -8,7 +8,7 @@ import { applyEdits } from '@gitedit/text';
 import { buildSourceMap, extractTitle, parse, reparse, scanFrontMatter } from '../src/index';
 
 /**
- * The 1,000-line page of the rendering spike (IMPLEMENTATION 3.4 "Full parse, 980 lines: 40–58 ms";
+ * The 1,000-line page of the rendering spike (full parse of 980 lines: 40–58 ms;
  * `<scratchpad>/render/gen.mjs`): headings with code and emoji, paragraphs with bold/emphasis/links/math/code,
  * task lists with footnotes, tables, TypeScript fences, display math and alerts.
  */

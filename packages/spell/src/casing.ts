@@ -10,7 +10,7 @@ export const INITCAP = 1;
 export const ALLCAP = 2;
 export const HUHCAP = 3;
 export const HUHINITCAP = 4;
-export type CapType = typeof NOCAP | typeof INITCAP | typeof ALLCAP | typeof HUHCAP | typeof HUHINITCAP;
+type CapType = typeof NOCAP | typeof INITCAP | typeof ALLCAP | typeof HUHCAP | typeof HUHINITCAP;
 
 const DOTTED_I = 0x130; // İ
 const DOTLESS_I = 0x131; // ı

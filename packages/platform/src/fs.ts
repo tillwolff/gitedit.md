@@ -2,7 +2,7 @@ import type { Bytes, RelPath } from './paths';
 import type { Disposable } from './events';
 
 /**
- * File system port (IMPLEMENTATION 2.6). All paths are {@link RelPath}s relative to the workspace root the
+ * File system port. All paths are {@link RelPath}s relative to the workspace root the
  * FileSystem was opened on; implementations must reject paths that escape it (`OUTSIDE_WORKSPACE`), including
  * via symlinks. The FS is byte-exact: no decoding, no newline conversion.
  *

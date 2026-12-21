@@ -2,7 +2,7 @@ import { DEMO_START, expect, START_PAGE, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
- * The first-load budget at run time (F58; the build checks the sizes, `apps/web/first-load.ts`): a first visit to the
+ * The first-load budget at run time (the build checks the sizes, `apps/web/first-load.ts`): a first visit to the
  * start page and to the demo, with the service worker installed, has loaded and cached none of the parts that load on
  * first use only: Harper (and any other WebAssembly), draw.io, MathJax and pdf.js.
  */

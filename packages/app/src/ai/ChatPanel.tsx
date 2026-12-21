@@ -1,11 +1,14 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Button as AriaButton } from 'react-aria-components';
 import { modelDisplayName } from '@gitedit/ai';
+import { isDiagramPath } from '@gitedit/drawio';
+import { isMarkdownPath } from '@gitedit/workspace';
 import type { RemoteImageGate } from '@gitedit/render/dom';
 import { Button, Icon, IconButton, Menu, MenuItem, MenuTrigger, SearchField, Select, Spinner, VisuallyHidden, withHint, type IconName } from '@gitedit/ui';
 import { mentionAt, mentionsInText } from '../services/ai/mentions';
 import { noModelsSentence } from '../services/ai/setup';
 import { useObservable, useServices } from '../services/context';
+import { stripDocsRoot } from '../services/format';
 import type {
   AiAvailability,
   AiChatEntry,
@@ -413,7 +416,7 @@ function ToolText({ summary, docsRoot }: { readonly summary: string; readonly do
   for (const m of summary.matchAll(FILE_PATH)) {
     if (m.index > at) parts.push(summary.slice(at, m.index));
     const path = m[0].trim();
-    parts.push({ path: docsRoot && path.startsWith(`${docsRoot}/`) ? path.slice(docsRoot.length + 1) : path });
+    parts.push({ path: stripDocsRoot(path, docsRoot) });
     at = m.index + m[0].length;
   }
   if (at < summary.length) parts.push(summary.slice(at));
@@ -466,7 +469,7 @@ function Answer({ text, streaming }: { readonly text: string; readonly streaming
 }
 
 /** Remote images become links (they never load in the chat, FR-AI-30). */
-export function answerMarkdown(text: string): string {
+function answerMarkdown(text: string): string {
   return text.replace(/!\[([^\]]*)\]\(\s*<?(https?:\/\/[^)\s>]+)>?([^)]*)\)/g, (_m, alt: string, url: string) => `[${alt || 'Image'} (image)](${url})`);
 }
 
@@ -619,8 +622,8 @@ function ContextTag({ chip, onRemove }: { readonly chip: AiContextChip; readonly
 function mentionIcon(c: AiMentionCandidate): IconName {
   if (c.kind === 'section') return 'hash';
   if (c.kind === 'folder') return 'folder';
-  if (/\.(md|markdown)$/i.test(c.path)) return 'page';
-  if (/\.drawio(\.svg|\.png)?$/i.test(c.path)) return 'diagram';
+  if (isMarkdownPath(c.path)) return 'page';
+  if (isDiagramPath(c.path)) return 'diagram';
   if (/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/i.test(c.path)) return 'image';
   return 'file';
 }

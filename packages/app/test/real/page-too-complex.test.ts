@@ -1,5 +1,5 @@
 /**
- * Pages the Markdown parser must not be given (R3-15, #186), in the real services over the in-memory host: the page
+ * Pages the Markdown parser must not be given (#186), in the real services over the in-memory host: the page
  * view shows such a page as its text without asking the markdown worker, the edit session says so when it opens and
  * before it hands a change from disk to the editor (a pull that brings such a page while it is open in the visual
  * editor), and the markdown worker is never asked to parse such a text (diffs, renders). The services' parse guard runs
@@ -28,7 +28,7 @@ async function open(): Promise<Harness> {
   return current;
 }
 
-describe('pages too complex for the Markdown parser (R3-15, #186)', () => {
+describe('pages too complex for the Markdown parser (#186)', () => {
   it('shows such a page as its text, and never asks the markdown worker to parse it', async () => {
     const h = await open();
     const view = await h.services.pages.view('docs/nested.md');

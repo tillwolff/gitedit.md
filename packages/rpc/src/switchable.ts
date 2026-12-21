@@ -1,8 +1,9 @@
 import { GitEditError, type Unsubscribe } from '@gitedit/platform';
+import { isAbortSignal } from './abort';
 import type { EventMap, RemoteApi, Rpc } from './rpc';
 
 /**
- * A connection that outlives the {@link Rpc} under it (B3, NFR-05: the desktop host process is restarted after a crash
+ * A connection that outlives the {@link Rpc} under it (NFR-05: the desktop host process is restarted after a crash
  * and every window reconnects to the new one). Calls, events and listeners go to the rpc attached last:
  *
  * - **Calls** go to the current rpc while it is open. Calls made before the first one or after it closed wait for the
@@ -14,11 +15,10 @@ import type { EventMap, RemoteApi, Rpc } from './rpc';
  * - `onDisconnect` fires when the current rpc closes by itself (the other side went away), not when `attach` replaces
  *   it; `onReconnect` after every `attach` but the first.
  */
-export interface SwitchableRpc<Remote, Incoming extends EventMap = EventMap, Outgoing extends EventMap = EventMap> {
-  readonly remote: RemoteApi<Remote>;
-  notify<K extends keyof Remote & string>(method: K, ...args: Remote[K] extends (...a: infer A) => unknown ? A : never): void;
-  emit<K extends keyof Outgoing & string>(event: K, payload: Outgoing[K]): void;
-  on<K extends keyof Incoming & string>(event: K, listener: (payload: Incoming[K]) => void): Unsubscribe;
+export interface SwitchableRpc<Remote, Incoming extends EventMap = EventMap, Outgoing extends EventMap = EventMap> extends Pick<
+  Rpc<Remote, Incoming, Outgoing>,
+  'remote' | 'notify' | 'emit' | 'on'
+> {
   /** The rpc in use, `null` before the first {@link attach}. It may be closed (waiting for the next one). */
   readonly current: Rpc<Remote, Incoming, Outgoing> | null;
   /** Whether calls can go out now (an rpc is attached and open). */
@@ -41,7 +41,7 @@ export interface SwitchableRpcOptions {
 }
 
 /** Default wait for the next connection: a restarted host is up in about a second, a loaded PC may take longer. */
-export const SWITCHABLE_WAIT_MS = 30_000;
+const SWITCHABLE_WAIT_MS = 30_000;
 
 interface Waiter {
   resolve(rpc: Rpc<unknown, EventMap, EventMap>): void;
@@ -210,8 +210,4 @@ function signalIn(args: readonly unknown[]): AbortSignal | undefined {
     }
   }
   return undefined;
-}
-
-function isAbortSignal(v: unknown): v is AbortSignal {
-  return typeof AbortSignal !== 'undefined' && v instanceof AbortSignal;
 }

@@ -158,7 +158,7 @@ describe('problem decorations', () => {
     expect(shownText(e, 'term')).toBe('Github');
     expect(shownText(e, 'repeat')).toBe(' the');
     expect(e.view.dom.querySelector('[data-problem="title"]')!.className).toContain('ge-ed-problem--info');
-    // A problem inside a code block is underlined at its spot in the block's nested editor (F34).
+    // A problem inside a code block is underlined at its spot in the block's nested editor.
     expect(shownText(e, 'secret')).toBe('ghp_secret');
     const mark = e.view.dom.querySelector('[data-problem="secret"]') as HTMLElement;
     expect(mark.closest('.cm-content')).not.toBeNull();
@@ -251,7 +251,7 @@ describe('mapping and removal through edits', () => {
     caretAt(e.view, 'Github');
     type(e.view, 's');
     expect(ev.filter((x) => x.type === 'problems-changed').at(-1)).toEqual({ type: 'problems-changed', ids: ['term'] });
-    // Undo brings removed problems back at their places (B8), one undo step at a time.
+    // Undo brings removed problems back at their places, one undo step at a time.
     e.editor.exec({ type: 'undo' });
     expect(e.editor.problems.state.get().count).toBe(5);
     expect(shownText(e, 'term')).toBe('Github');
@@ -283,7 +283,7 @@ describe('mapping and removal through edits', () => {
     expect(sourceText(e, 'spell')).toBe('');
     expect(ev.filter((x) => x.type === 'problems-changed')).toEqual([{ type: 'problems-changed', ids: ['spell'] }]);
     e.editor.exec({ type: 'undo' });
-    // The undo brought the edited problem back (B8).
+    // The undo brought the edited problem back.
     expect(sourceText(e, 'spell')).toBe('pipline');
     e.editor.exec({ type: 'undo' });
     expect(e.doc.text).toBe(MD);
@@ -391,7 +391,7 @@ describe('mapping and removal through edits', () => {
   });
 });
 
-describe('problems inside code, Mermaid and math blocks (F34)', () => {
+describe('problems inside code, Mermaid and math blocks', () => {
   const CODE = [
     '# Code',
     '',
@@ -449,7 +449,7 @@ describe('problems inside code, Mermaid and math blocks (F34)', () => {
     expect(nested(e, 'mermaid')).toBeNull();
   });
 
-  it('typing in the block moves the underline; typing into it removes it and undo brings it back (B8)', () => {
+  it('typing in the block moves the underline; typing into it removes it and undo brings it back', () => {
     e = open(CODE);
     const ev = events(e);
     e.editor.problems.set(codeProblems());
@@ -520,7 +520,7 @@ describe('fixes', () => {
     expect(shownText(e, 'spell')).toBe('pipline');
     expect(ev.some((x) => x.type === 'problems-changed')).toBe(false);
     expect(ev.some((x) => x.type === 'problem-fix')).toBe(false);
-    // Undoing the fix brings the problem back (B8); redoing it removes it again.
+    // Undoing the fix brings the problem back; redoing it removes it again.
     e.editor.exec({ type: 'undo' });
     expect(e.doc.text).toBe(MD);
     expect(e.editor.problems.state.get().count).toBe(6);
@@ -1134,7 +1134,7 @@ describe('ProblemStore (mapping rules)', () => {
     expect(s.planFix('g', 0, text.replace('gamma', 'gamme'))).toBeNull();
   });
 
-  it('brings removed problems back when a change restores the text they were removed from (B8)', () => {
+  it('brings removed problems back when a change restores the text they were removed from', () => {
     const s = new ProblemStore();
     const g = TEXT.indexOf('gamma');
     s.set([p('b', 'beta'), p('g', 'gamma', [{ label: 'Gamma', edits: [{ from: g, to: g + 5, insert: 'Gamma' }] }])], TEXT);

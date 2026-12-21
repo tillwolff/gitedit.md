@@ -3,8 +3,8 @@ import { createQuickOpenIndex, type QuickOpenSearchOptions } from '../src/index'
 import { syntheticCorpus } from './fixtures';
 
 /**
- * NFR-02 / FR-LINK-01 benchmark: one query must stay under 5 ms over 5,000 pages (QuickOpen.md §5: "fuzzysort about
- * 2 ms per query over 5,000 items"). Run with `--silent=false` to see the numbers. Each query is timed as the median of
+ * NFR-02 / FR-LINK-01 benchmark: one query must stay under 5 ms over 5,000 pages (fuzzysort takes about
+ * 2 ms per query over 5,000 items). Run with `--silent=false` to see the numbers. Each query is timed as the median of
  * five cold runs; the medians over the query mix are asserted against the budget, the 90th percentile too with
  * `GITEDIT_BENCH_STRICT=1` (a busy, shared machine adds noise), the maximum is reported only. The synthetic corpus is
  * pessimistic: a small vocabulary makes most queries match thousands of titles and paths.

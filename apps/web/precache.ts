@@ -18,7 +18,7 @@
  */
 
 /**
- * The large parts that load only when first used and are cached only then (F58, the web plan's first-load budget):
+ * The large parts that load only when first used and are cached only then (the first-load budget):
  * Harper's grammar checker (WebAssembly, about 8 MB), draw.io's editor, MathJax with its fonts and pdf.js. Matched
  * against module ids and, for files the workers bring along, built file names.
  */

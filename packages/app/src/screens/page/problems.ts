@@ -9,14 +9,14 @@ import type { AppServices, ChecksService, ChecksState, ProblemAction, ProblemVie
  * {@link ChecksService}. DOM-free.
  */
 
-/** Spelling suggestions shown on the card before "More suggestions…" (CONTRACTS 5.2: up to 3). */
-export const QUICK_SUGGESTIONS = 3;
+/** Spelling suggestions shown on the card before "More suggestions…" (up to 3). */
+const QUICK_SUGGESTIONS = 3;
 
 /** The card action that asks for the full (n-gram) spelling suggestions; not a {@link ProblemAction} of the model. */
 export const MORE_SUGGESTIONS = 'more-suggestions';
 
 /** An action id of the card: a {@link ProblemAction} of the problem model, or {@link MORE_SUGGESTIONS}. */
-export type CardAction = ProblemAction | typeof MORE_SUGGESTIONS;
+type CardAction = ProblemAction | typeof MORE_SUGGESTIONS;
 
 const SPELLING = 'spelling/misspelled';
 
@@ -158,14 +158,14 @@ export function stepProblem(page: readonly ProblemView[], current: string | null
 }
 
 /** Whether the Checks service has checked a page in this repository session (see {@link checkedPages}). */
-export interface CheckedPages {
+interface CheckedPages {
   has(path: RepoPath): boolean;
 }
 
 const checkedTrackers = new WeakMap<ChecksService, CheckedPages>();
 
 /**
- * The pages whose spelling results exist (CONTRACTS 4.3: the browser's own spellchecker goes off for a page once our
+ * The pages whose spelling results exist (the browser's own spellchecker goes off for a page once our
  * results exist, so words are never underlined twice): a finished run of every page covers all of them, "This page"
  * its page, and every page with a listed problem counts (a branch run's page list is not part of the state). Checked
  * pages stay checked after "Clear all" (no flicker); the state going back to `none` (another repository) forgets them.

@@ -1,8 +1,7 @@
 /**
- * The repo worker's git (the web plan's phase 2, "read-only web app"; D-12, D-60): a public repository opened into
- * the browser's storage by a sparse partial clone, then read offline, old versions fetched when online. The git host is
- * `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory stand-ins of
- * `@gitedit/platform-web/testing`.
+ * The repo worker's git (D-12, D-60): a public repository opened into the browser's storage by a sparse partial clone,
+ * then read offline, old versions fetched when online. The git host is `git http-backend` in-process
+ * (`git-server.ts`), the browser's storage the in-memory stand-ins of `@gitedit/platform-web/testing`.
  */
 import { createHash } from 'node:crypto';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
@@ -73,7 +72,7 @@ describe('web clone settings', () => {
     expect(['src/app.ts', 'package.json', 'Dockerfile', 'go.mod'].filter((p) => inWebCheckout(rel(p)))).toEqual([]);
   });
 
-  it('leaves out a path that is not canonical: to the file system it is another file (round 3 review, R3-11)', () => {
+  it('leaves out a path that is not canonical: to the file system it is another file', () => {
     // The clone and every later write ask this one rule. `docs//x.md` comes from a tree entry with an empty name; the
     // writer once asked a rule that let it in, and wrote and deleted `docs/x.md` for it.
     const odd = ['docs//x.md', '/x.md', 'docs/x.md/', 'docs/./x.md', 'docs/../x.md', 'docs\\x.md', 'docs/cafe\u0301.md'];
@@ -104,7 +103,7 @@ describe('web clone settings', () => {
  */
 const GIT_SERVER = { timeout: 30_000 } as const;
 
-describe('repo worker git with a sign-in (F56, D-60)', GIT_SERVER, () => {
+describe('repo worker git with a sign-in (D-60)', GIT_SERVER, () => {
   const AUTH = 'Basic bWFyaWE6Z2hvX3NlY3JldA==';
 
   it('clones a private repository with the sign-in, and sends it for the versions fetched later', async () => {
@@ -141,7 +140,7 @@ describe('repo worker git with a sign-in (F56, D-60)', GIT_SERVER, () => {
   });
 });
 
-describe('repo worker git (phase 2: open a public repository, then read it offline)', GIT_SERVER, () => {
+describe('repo worker git (open a public repository, then read it offline)', GIT_SERVER, () => {
   it('clones a public repository into the browser, then reads it like the desktop host', async () => {
     server.addRepo('acme/platform.git', PAGES);
     const { remote, root, progress } = await tab();
@@ -248,7 +247,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     expect(marks).toEqual([]);
   });
 
-  it('checks out a page named in NFC, and leaves out its twin named in NFD (F58 security review, S6)', async () => {
+  it('checks out a page named in NFC, and leaves out its twin named in NFD', async () => {
     server.addRepo('acme/names.git', [{ 'docs/caf\u00e9.md': 'NFC\n', 'docs/cafe\u0301.md': 'NFD\n', 'docs/only-nfd-\u0065\u0301.md': 'alone\n' }]);
     const { remote } = await tab();
     await remote.cloneRepository('a', server.url('acme/names.git'), '/repos/names');
@@ -258,7 +257,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     expect(await (remote as unknown as AppGitHostApi).gitStatus(repoId)).toEqual([]);
   });
 
-  it('removes a repository from the browser with its drafts and data, only while nothing has it open (F58 security review, S1)', async () => {
+  it('removes a repository from the browser with its drafts and data, only while nothing has it open', async () => {
     server.addRepo('acme/platform.git', PAGES);
     const locks = memoryLocks();
     const { remote, root, appData } = await tab({ locks });
@@ -353,7 +352,7 @@ describe('repo worker git (phase 2: open a public repository, then read it offli
     await remote.cloneRepository('b', server.url('acme/platform.git'), '/repos/p');
   });
 
-  it('keeps the unfinished mark of a failed clone whose folder could not be removed (F58 security review, S4)', async () => {
+  it('keeps the unfinished mark of a failed clone whose folder could not be removed', async () => {
     server.addRepo('acme/platform.git', PAGES);
     const root = new MemDir();
     const { remote } = await tab({ root });

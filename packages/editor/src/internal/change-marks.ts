@@ -116,7 +116,7 @@ interface MarksState {
   readonly exact: boolean;
 }
 
-export const changeMarksKey = new PluginKey<MarksState>('gitedit-change-marks');
+const changeMarksKey = new PluginKey<MarksState>('gitedit-change-marks');
 
 /**
  * Every step of `tr` changes text or inline marks inside one textblock (typing, deleting characters, bold): the

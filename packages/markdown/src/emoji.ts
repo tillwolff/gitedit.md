@@ -1,8 +1,8 @@
-import type { Nodes, Parent, Root, Text } from 'mdast';
+import type { Nodes } from 'mdast';
 import type { ParsedDocument, Range } from './types';
 
 /**
- * Emoji shortcodes (FR-MD-02): `:tada:` → 🎉, like GitHub. This is an analysis/transform helper, never part of
+ * Emoji shortcodes (FR-MD-02): `:tada:` → 🎉, like GitHub. This is an analysis helper, never part of
  * `parse()` output: heading slugs and the printer work on the source text (`:tada:`), only rendering substitutes.
  *
  * The table is injected (`EmojiLookup`), normally gemoji's `nameToEmoji` (render owns the `gemoji` dependency):
@@ -90,28 +90,4 @@ export function findEmojiShortcodes(doc: ParsedDocument, lookup: EmojiLookup): E
   };
   visit(doc.mdast);
   return out;
-}
-
-/**
- * Copy of `tree` with shortcodes substituted in text nodes (positions kept; untouched subtrees are shared, the
- * input is not mutated). Use on a parse you do not cache, or before converting to hast.
- */
-export function transformEmoji(tree: Root, lookup: EmojiLookup): Root {
-  const get = lookupFn(lookup);
-  const map = (node: Nodes): Nodes => {
-    if (node.type === 'text') {
-      const value = replaceEmojiShortcodes(node.value, get);
-      return value === node.value ? node : ({ ...node, value } as Text);
-    }
-    if (!('children' in node)) return node;
-    const children = node.children as Nodes[];
-    let changed = false;
-    const next = children.map((c) => {
-      const m = map(c);
-      if (m !== c) changed = true;
-      return m;
-    });
-    return changed ? ({ ...(node as Parent), children: next } as Nodes) : node;
-  };
-  return map(tree) as Root;
 }

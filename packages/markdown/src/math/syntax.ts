@@ -2,7 +2,7 @@ import { markdownLineEnding, markdownLineEndingOrSpace, markdownSpace, unicodeWh
 import type { Code, Construct, Effects, Extension, State, Token, TokenizeContext } from 'micromark-util-types';
 
 /**
- * `micromark-extension-github-math` (IMPLEMENTATION 3.5, FR-MD-05, Q-29): GitHub's math delimiter rules as a
+ * `micromark-extension-github-math` (FR-MD-05, Q-29): GitHub's math delimiter rules as a
  * micromark text extension. It produces `mathText` tokens that {@link ./mdast} turns into mdast-util-math
  * compatible `inlineMath` nodes (and, for paragraphs that open and close with `$$`, `math` nodes).
  *
@@ -39,7 +39,7 @@ const BACKSLASH = 92;
 /** `\p{L}` / `\p{N}` on one UTF-16 code unit (surrogates count as non-alphanumeric). */
 const ALNUM_RE = /^[\p{L}\p{N}]$/u;
 
-export function isAlphanumericCode(code: Code): boolean {
+function isAlphanumericCode(code: Code): boolean {
   if (code === null || code < 0) return false;
   if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return true;
   if (code < 128) return false;

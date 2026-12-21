@@ -1,4 +1,4 @@
-// The packaged or installed desktop app for the install checks of the live AI checks workflow (T15, T16). Prints
+// The packaged or installed desktop app for the install checks of the live AI checks workflow. Prints
 // `GITEDIT_PACKAGED_APP=<executable>` for $GITHUB_ENV, which apps/desktop/test/built/mcp-relay.test.ts (and the installed-app
 // specs) run instead of the development build.
 //

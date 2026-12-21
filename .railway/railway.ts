@@ -21,7 +21,7 @@ export const partial = 'gitedit';
 const AMSTERDAM = { 'europe-west4-drams3a': 1 };
 
 /**
- * The web app of a channel (D-60, F55): the prebuilt static app (apps/web/Dockerfile), one service per channel, each on
+ * The web app of a channel (D-60): the prebuilt static app (apps/web/Dockerfile), one service per channel, each on
  * its own origin so the beta keeps its own browser storage. `pnpm ship:web` (scripts/ship-web.mjs) deploys it.
  */
 function webApp(name: string, relayName: string, sandboxName: string) {
@@ -80,14 +80,8 @@ export function webRelayOrigin(relayName: string): string {
   return `wss://\${{${relayName}.RAILWAY_PUBLIC_DOMAIN}}`;
 }
 
-/**
- * The encrypted relay of a channel (D-60, F54; apps/relay/Dockerfile): it accepts only pages of its channel's web app
- * (its generated domain; add a custom domain of the web app to `RELAYS` when one is set up), takes the client
- * address from Railway's proxy, and gets 75 seconds between SIGTERM and SIGKILL so a deploy lets a push finish
- * (RELAY_DRAIN_MS is 60 s). The other limits are the relay's defaults (apps/relay/src/relay.ts).
- */
 /** The page origins each relay accepts besides its web service's generated domain (custom domains of the web app). */
-export const RELAYS: Readonly<Record<string, { readonly web: string; readonly origins: readonly string[] }>> = {
+const RELAYS: Readonly<Record<string, { readonly web: string; readonly origins: readonly string[] }>> = {
   relay: { web: 'web', origins: [] },
   'relay-beta': { web: 'web-beta', origins: [] },
 };
@@ -102,16 +96,22 @@ export function relayAllowedOrigins(name: string): string {
   return [`https://\${{${entry.web}.RAILWAY_PUBLIC_DOMAIN}}`, ...entry.origins].join(',');
 }
 
+/**
+ * The encrypted relay of a channel (D-60; apps/relay/Dockerfile): it accepts only pages of its channel's web app
+ * (its generated domain; add a custom domain of the web app to `RELAYS` when one is set up), takes the client
+ * address from Railway's proxy, and gets 75 seconds between SIGTERM and SIGKILL so a deploy lets a push finish
+ * (RELAY_DRAIN_MS is 60 s). The other limits are the relay's defaults (apps/relay/src/relay.ts).
+ */
 function relay(name: string) {
   return service(name, {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'Dockerfile' },
-    // Restarted every time it stops, with no limit (F58 review, round 3, hardening): the relay exits on an error nothing
+    // Restarted every time it stops, with no limit: the relay exits on an error nothing
     // handled (apps/relay/src/crash.ts), and "on failure" gives up after its retries, leaving the web app without git.
     deploy: { healthcheckPath: '/healthz', healthcheckTimeout: 60, restartPolicyType: 'ALWAYS', drainingSeconds: 75 },
     regions: AMSTERDAM,
     env: {
       RELAY_ALLOWED_ORIGINS: relayAllowedOrigins(name),
-      // The client address, which every limit counts by (round 3 review, R3-1). Railway's documentation names
+      // The client address, which every limit counts by. Railway's documentation names
       // X-Real-IP as the header with the client's address. That its edge overwrites a copy the client sends, and that
       // X-Forwarded-For may get another hop inside Railway's network (whose address every client would share), is
       // what Railway's staff say in their help forum, not documented.

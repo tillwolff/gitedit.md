@@ -209,10 +209,10 @@ describe('git with the GitHub sign-in (FR-REPO-03)', () => {
 });
 
 /**
- * Browser sign-in (F3, D-14, IMPLEMENTATION 3.10): the GitHub App's device flow, its expiring tokens and their
+ * Browser sign-in (D-14): the GitHub App's device flow, its expiring tokens and their
  * refresh. A fake github.com answers like GitHub's documented device flow.
  */
-describe('GitHub browser sign-in (F3)', () => {
+describe('GitHub browser sign-in', () => {
   const APP = { clientId: 'Iv23liTEST', installUrl: 'https://github.com/apps/gitedit-md/installations/new' };
   const HOUR = 3_600_000;
 
@@ -546,7 +546,7 @@ describe('GitHub browser sign-in (F3)', () => {
   });
 });
 
-describe('the GitEdit.md GitHub App (F3)', () => {
+describe('the GitEdit.md GitHub App', () => {
   it('takes the app from the environment in development builds, else the built-in one; malformed values count as none', () => {
     expect(gitHubApp({ [GITHUB_APP_CLIENT_ID_ENV]: 'Iv23liDEV', [GITHUB_APP_SLUG_ENV]: 'gitedit-md-dev' }, false)).toEqual({
       clientId: 'Iv23liDEV',
@@ -567,7 +567,7 @@ describe('the GitEdit.md GitHub App (F3)', () => {
   });
 });
 
-describe('the e2e fake GitHub (F3)', () => {
+describe('the e2e fake GitHub', () => {
   it('only for a development build and a loopback http origin', () => {
     const env = (v: string) => ({ [TEST_GITHUB_ORIGIN_ENV]: v });
     expect(testGitHubOrigin(env('http://127.0.0.1:4100'), false)).toBe('http://127.0.0.1:4100');

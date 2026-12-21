@@ -6,18 +6,18 @@ import { errnoCode, TRANSIENT_WINDOWS_CODES } from './errors';
 import { isWindows, longPath } from './paths';
 
 /**
- * Atomic file replacement (NFR-05, IMPLEMENTATION 2.6): write a temp file in the target's folder, `fsync` it, rename
+ * Atomic file replacement (NFR-05): write a temp file in the target's folder, `fsync` it, rename
  * it over the target, then `fsync` the folder (POSIX). Readers see the old or the new bytes, never a torn file.
  * Temp files are named `.~gitedit-<hex>.tmp`; the watcher ignores them ({@link ATOMIC_TEMP_GLOB}).
  */
 
 // The name rule lives in @gitedit/platform, so domain packages (the repository listing) can leave temp files out too.
-export { ATOMIC_TEMP_PREFIX, ATOMIC_TEMP_SUFFIX, isAtomicTempName } from '@gitedit/platform';
+export { isAtomicTempName } from '@gitedit/platform';
 /** Watcher ignore glob for our own temp files. */
 export const ATOMIC_TEMP_GLOB = '**/.~gitedit-*.tmp';
 
 /** Backoff for Windows sharing violations (antivirus, indexers): about one second in total. */
-export const WINDOWS_RETRY_DELAYS_MS: readonly number[] = [10, 25, 50, 100, 200, 300, 400];
+const WINDOWS_RETRY_DELAYS_MS: readonly number[] = [10, 25, 50, 100, 200, 300, 400];
 
 export function atomicTempName(): string {
   return `${ATOMIC_TEMP_PREFIX}${randomBytes(6).toString('hex')}${ATOMIC_TEMP_SUFFIX}`;
@@ -79,7 +79,7 @@ export async function atomicWriteFile(target: string, data: Uint8Array | string,
 }
 
 /** Best-effort `fsync` of a folder so a rename survives a power loss (POSIX only). */
-export async function syncDir(dir: string): Promise<void> {
+async function syncDir(dir: string): Promise<void> {
   let h: fsp.FileHandle | undefined;
   try {
     h = await fsp.open(dir, 'r');

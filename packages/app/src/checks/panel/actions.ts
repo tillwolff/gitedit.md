@@ -25,7 +25,7 @@ export function rerunChecks(services: AppServices): void {
 }
 
 /** The element the status-bar entry offers for the focus (the panel gives the focus back there when it closes). */
-export const CHECKS_ENTRY_FOCUS_ATTR = 'data-checks-entry-focus';
+const CHECKS_ENTRY_FOCUS_ATTR = 'data-checks-entry-focus';
 
 /** Moves the focus to the status-bar checks entry (after the panel closes from its own Close button). */
 export function focusChecksEntry(): void {

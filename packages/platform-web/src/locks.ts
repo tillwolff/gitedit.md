@@ -1,7 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
 
 /**
- * One writer per repository across tabs (web plan: "Several tabs on one repository"): a Web Lock named after the
+ * One writer per repository across tabs: a Web Lock named after the
  * repository. The tab that holds it writes the working tree and runs git; the others follow its changes through
  * `BroadcastChannel` (`channel.ts`) and ask the user to switch when they want to edit. The browser releases the lock
  * when the holding tab closes or crashes, so it never stays stuck.

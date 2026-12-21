@@ -1,7 +1,6 @@
 /**
  * Quick open matcher (FR-LINK-01) and link picker search (FR-EDIT-10) over page titles, paths and headings, built on
- * `fuzzysort` 4 (IMPLEMENTATION 3.8 "Quick open"). Semantics follow design-specs/QuickOpen.md §4.2 with fuzzysort
- * scoring instead of the board's toy scorer:
+ * `fuzzysort` 4:
  *
  * - Empty query: "Recent pages" (up to 4, most recent first), no headings.
  * - `#…`: headings only. `#` alone lists the headings of the current page first (document order), then of recent
@@ -11,8 +10,7 @@
  * - Ranking: fuzzysort score, title over path (path scores are weighted 0.75), boosts for exact, prefix and
  *   word-start matches, recency (`recordVisit` / `recentPaths`) and the current page's folder; headings get a boost
  *   when they are in the current page or a recent page.
- * - "Create page": offered only when nothing matches a non-empty, non-heading query (the board also shows it for
- *   `#zz`; the spec proposes hiding it in headings mode, which we do).
+ * - "Create page": offered only when nothing matches a non-empty, non-heading query (never for `#zz`).
  * - Limits: 5 pages, 4 headings, 4 recent pages by default; queries are cut at 128 characters.
  *
  * Performance (NFR-02): fuzzysort snapshots plus a small delta list for incremental updates; the top candidates are
@@ -20,6 +18,7 @@
  */
 import fuzzysort from 'fuzzysort';
 import type { Prepared, Result, SnapshotKey, SnapshotKeys } from 'fuzzysort';
+import { dirname } from '@gitedit/platform';
 import { highlightRanges, type HighlightRange } from './highlight';
 
 // --- public types ------------------------------------------------------------------------------------------------
@@ -92,7 +91,7 @@ export interface QuickOpenResults {
   readonly total: number;
   /** Where "Create page" would create a page, always computed. */
   readonly createTarget: { readonly folder: string; readonly label: string };
-  /** Set when the no-results block offers "Create page “{title}” in {label}" (QuickOpen.md §4.2 step 6). */
+  /** Set when the no-results block offers "Create page “{title}” in {label}". */
   readonly create: QuickOpenCreate | null;
 }
 
@@ -144,7 +143,7 @@ export interface ParsedQuery {
   readonly text: string;
 }
 
-/** Splits a raw query into the `#` headings flag and the trimmed query (QuickOpen.md §4.2 step 1). */
+/** Splits a raw query into the `#` headings flag and the trimmed query. */
 export function parseQuickOpenQuery(raw: string): ParsedQuery {
   const headingsOnly = raw.startsWith('#');
   const text = (headingsOnly ? raw.slice(1) : raw).trim();
@@ -153,7 +152,7 @@ export function parseQuickOpenQuery(raw: string): ParsedQuery {
 
 // --- tuning ------------------------------------------------------------------------------------------------------
 
-export const QUICK_OPEN_DEFAULTS = {
+const QUICK_OPEN_DEFAULTS = {
   pageLimit: 5,
   headingLimit: 4,
   recentLimit: 4,
@@ -350,7 +349,7 @@ class QuickOpenIndexImpl implements QuickOpenIndex {
     const ctx: Context = {
       recentRank: new Map(recent.slice(0, RECENT_WINDOW).map((p, i) => [p, i] as const)),
       currentPage,
-      currentFolder: currentPage === null ? null : dirOf(currentPage),
+      currentFolder: currentPage === null ? null : dirname(currentPage),
     };
     const createTarget = this.#createTarget(currentPage);
     const done = (mode: QuickOpenResults['mode'], pages: QuickOpenMatch[], headings: QuickOpenMatch[], offerCreate: boolean): QuickOpenResults => {
@@ -483,7 +482,7 @@ class QuickOpenIndexImpl implements QuickOpenIndex {
       title: entry.title,
       rel,
       relOffset: path.length - rel.length,
-      folder: dirOf(path),
+      folder: dirname(path),
       titleFold: fold(entry.title),
       relFold: fold(rel),
       stemFold: fold(dot > 0 ? base.slice(0, dot) : base),
@@ -624,7 +623,7 @@ class QuickOpenIndexImpl implements QuickOpenIndex {
 
   #createTarget(currentPage: string | null): { folder: string; label: string } {
     const root = this.#root;
-    let folder = currentPage === null ? root : dirOf(currentPage);
+    let folder = currentPage === null ? root : dirname(currentPage);
     if (root && folder !== root && !folder.startsWith(`${root}/`)) folder = root;
     const rel = folder === root ? '' : root ? folder.slice(root.length + 1) : folder;
     const label = rel ? `${rel}/` : root ? `${root.slice(root.lastIndexOf('/') + 1)}/` : '/';
@@ -748,13 +747,14 @@ function fold(s: string): string {
   return (/[\u0080-￿]/.test(s) ? s.normalize('NFKD').replace(/[̀-ͯ]/g, '') : s).toLowerCase();
 }
 
-function dirOf(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i < 0 ? '' : p.slice(0, i);
-}
-
+/** Backslashes as `/`, leading and trailing `/` removed; a scan instead of `/\/+$/`, which rescans every run of `/` (#196). */
 function trimSlashes(p: string): string {
-  return p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const s = p.replace(/\\/g, '/');
+  let start = 0;
+  let end = s.length;
+  while (start < end && s[start] === '/') start++;
+  while (end > start && s[end - 1] === '/') end--;
+  return s.slice(start, end);
 }
 
 function clampLimit(v: number | undefined, fallback: number): number {

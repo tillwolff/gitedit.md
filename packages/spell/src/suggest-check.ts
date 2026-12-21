@@ -13,9 +13,10 @@
  *
  * Both checks first ask {@link PartIndex} whether any dictionary form can be that long where the string starts: most
  * candidates derived from a long misspelled compound fail that one binary search, and the compound filter only tries
- * first parts up to that length (B11, NFR-03).
+ * first parts up to that length (NFR-03).
  */
 import { IN_CPD_BEGIN, IN_CPD_END, IN_CPD_NOT, type Hit } from './affix';
+import { boundaries } from './compound';
 import type { Entry } from './dic';
 import { hasFlag, ONLYUPCASE } from './flags';
 import type { SuggestContext } from './suggest';
@@ -29,20 +30,6 @@ import type { PartIndex } from './suggest-span';
 function joinsFreely(ctx: SuggestContext): boolean {
   const f = ctx.aff.flags;
   return ctx.checker.compounder.enabled && (f.compoundFlag !== undefined || f.compoundBegin !== undefined);
-}
-
-/** UTF-16 offsets of the code point boundaries of `s` (`[0, …, s.length]`). */
-function boundaries(s: string): number[] {
-  const out: number[] = [0];
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
-      const lo = s.charCodeAt(i + 1);
-      if (lo >= 0xdc00 && lo <= 0xdfff) i++;
-    }
-    out.push(i + 1);
-  }
-  return out;
 }
 
 /**
@@ -221,7 +208,7 @@ export class CompoundFilter {
    * `false` when `c` (derived from the base word by an edit) cannot be a compound: no chain of a first part, middle
    * parts and a last part (each of at least COMPOUNDMIN letters) covers it. The parts before the edit are the base
    * word's ({@link baseStarts}), the rest after the edit is a rest of the base word ({@link baseTailAt}); only parts
-   * that overlap the edit are looked up, and only as long as {@link PartIndex.span} allows (B11).
+   * that overlap the edit are looked up, and only as long as {@link PartIndex.span} allows.
    */
   possible(c: string): boolean {
     const w = this.base;
@@ -328,7 +315,7 @@ export class CompoundFilter {
   }
 
   /**
-   * Candidates with two letters forgotten at a part boundary of the base word (F35): `head + a + b + rest`, where the
+   * Candidates with two letters forgotten at a part boundary of the base word: `head + a + b + rest`, where the
    * part boundary of the candidate is before `a` (a base start: `Autobahnrast|stätte`), between `a` and `b` (the head
    * part takes `a`, typically a linking `s`: `Geburts|tag`) or after `b`. Only candidates whose parts around the
    * boundary pass the filter reach `emit`, which runs the real check; `false` from `emit` stops.

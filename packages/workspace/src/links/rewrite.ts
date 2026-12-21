@@ -1,11 +1,11 @@
 import { relativeLink, type RelPath } from '@gitedit/platform';
 import type { SourceMap } from '@gitedit/markdown';
 import type { TextEdit } from '@gitedit/text';
+import { isMarkdownFile } from '../core/paths';
 import { decodePath, hrefOfRaw, isExternalHref, resolvePathPart } from './href';
 
 /**
- * Link rewriting as destination-only splices (FR-LINK-02, FR-TREE-09, IMPLEMENTATION 3.8 "Rewrites are splices of
- * the destination text only, preserving the author's style").
+ * Link rewriting as destination-only splices that keep the author's style (FR-LINK-02, FR-TREE-09).
  *
  * Style rules, applied to the destination as written:
  * - Angle brackets, titles and everything outside `destRange` are never touched (they are outside the splice).
@@ -89,7 +89,7 @@ export function rewriteDestText(
     if (/^\.(\/|$)/.test(decoded) && !next.startsWith('../') && !next.startsWith('./')) next = `./${next}`;
   }
   // Folder links keep their trailing slash, unless the folder became a page (`foo/` → `foo.md`).
-  if (decoded.endsWith('/') && !/\.(md|markdown)$/i.test(mapped)) {
+  if (decoded.endsWith('/') && !isMarkdownFile(mapped)) {
     if (!next.endsWith('/')) next += '/';
   } else if (next.endsWith('/') && next.length > 1) next = next.slice(0, -1);
   const result = encodeLike(rawPath, next, style) + rawSuffix;

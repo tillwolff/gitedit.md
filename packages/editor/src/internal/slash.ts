@@ -14,7 +14,7 @@ export interface SlashState {
   readonly index: number;
 }
 
-export const slashKey = new PluginKey<SlashState | null>('gitedit-slash');
+const slashKey = new PluginKey<SlashState | null>('gitedit-slash');
 
 type SlashMeta = { open: number } | { close: true } | { index: number };
 
@@ -89,7 +89,7 @@ export function slashColumns(items: readonly SlashItem[]): SlashItem[][] {
   return [text, insert].filter((c) => c.length > 0);
 }
 
-/** The next active index for an arrow key (two columns side by side, Edit.md §2.3 f). */
+/** The next active index for an arrow key (two columns side by side). */
 export function moveSlashIndex(items: readonly SlashItem[], index: number, key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): number {
   if (items.length === 0) return 0;
   const cols = slashColumns(items);

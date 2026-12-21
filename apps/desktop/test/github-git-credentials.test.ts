@@ -9,7 +9,7 @@ import type { HostCore } from '../src/host/host-api';
 import { connect, connectMain, git, isolateGit, makeCore, tempDir, waitFor, type Client, type MainClient } from './helpers';
 
 /**
- * The GitHub sign-in and git's own credential helpers (FR-REPO-03, IMPLEMENTATION 3.7, NFR-07). git runs its helpers
+ * The GitHub sign-in and git's own credential helpers (FR-REPO-03, NFR-07). git runs its helpers
  * first; when they have nothing, the host's askpass answers github.com with the signed-in account's token. After a
  * request that succeeded, git hands that credential to every helper to keep (`store`), so the token ended up in the
  * user's keychain or, with the `store` helper, in plain text in a file, and git kept using it after Sign out or a
@@ -70,7 +70,6 @@ async function makeRepo(m: MainClient, dir: string, creds?: string): Promise<str
   return dir;
 }
 
-/** A shell loop that waits (at most about 30 s) until `cond` holds. */
 /** Waits in a hook until `cond` holds, at most 30 s (less than a test's time), then fails the hook with `why`. */
 const until = (cond: string, why = `timed out waiting for: ${cond}`) =>
   `n=0; until ${cond}; do n=$((n+1)); [ $n -gt 300 ] && { echo '${why.replace(/'/g, `'\\''`)}' >&2; exit 1; }; sleep 0.1; done`;

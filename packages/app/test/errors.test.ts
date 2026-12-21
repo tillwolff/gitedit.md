@@ -6,7 +6,7 @@ import { noticeFromError } from '../src/dialogs/repo/RepoNotice';
 import { gitErrorToast } from '../src/dialogs/branch/flow';
 
 /**
- * T23: every error code has a plain-language guide with a guided action. The list is a full `Record<ErrorCode, true>`,
+ * Every error code has a plain-language guide with a guided action. The list is a full `Record<ErrorCode, true>`,
  * so a new code does not compile here until it is added (and `GUIDES` in services/errors.ts does not compile without
  * its guide either).
  */
@@ -68,7 +68,7 @@ const JARGON = /\b[A-Z]{2,}_[A-Z_]+\b|\bRPC\b|\bstderr\b|\bpinentry\b|\bIPC\b|\b
 
 const THROWN = 'The thrower says what happened.';
 
-describe('describeError (T23)', () => {
+describe('describeError', () => {
   it.each(CODES)('%s has a guide of its own in plain words, with a guided action', (code) => {
     const g = describeError(new GitEditError(code, THROWN));
     expect(g.code).toBe(code);
@@ -122,8 +122,8 @@ describe('describeError (T23)', () => {
   });
 
   it('a local folder whose git stays read-only: the guide keeps the sentence that names the cause (D-61)', () => {
-    // The guide is one for every cause; the thrower's sentence names it (P4 of the review of the follow-up commits:
-    // a file marked assume-unchanged, beside skip-worktree, an index of version 4 and a sparse checkout).
+    // The guide is one for every cause; the thrower's sentence names it (a file marked assume-unchanged, beside
+    // skip-worktree, an index of version 4 and a sparse checkout).
     const sentence = 'Some files of this repository are marked for git to take as unchanged (assume-unchanged), which the browser cannot do yet.';
     const g = describeError(new GitEditError('READ_ONLY', sentence, { details: { reason: 'local-git-read-only', problem: 'assume-unchanged' } }));
     expect(g).toMatchObject({ title: 'Commit this folder with your git tool', message: sentence, severity: 'warning' });

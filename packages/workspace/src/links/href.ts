@@ -2,7 +2,7 @@ import { toRelPath, type RelPath } from '@gitedit/platform';
 import { decodeCharacterReferences, percentDecode } from '@gitedit/markdown';
 
 /**
- * Href helpers shared by the resolver, the link index and the rewriter (IMPLEMENTATION 3.8 "One resolver").
+ * Href helpers shared by the resolver, the link index and the rewriter.
  *
  * Terms:
  * - **raw dest**: the destination exactly as written in the source (`destRange` of a source map entry).

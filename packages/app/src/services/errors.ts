@@ -3,10 +3,10 @@ import type { Route, SettingsSection } from '../router';
 import type { AppErrorView, KeptStashView } from './types';
 
 /**
- * Error codes → guided actions (IMPLEMENTATION 2.5: "The UI maps each code to a guided action"). Copy is English,
+ * Error codes → guided actions: the UI maps each code to a guided action. Copy is English,
  * kept simple for Lingui extraction later. Colour rule: error text uses `--ge-danger`, warnings `--ge-warning`.
  *
- * Every {@link ErrorCode} has a guide (T23): `GUIDES` is a full `Record<ErrorCode, …>`, so a new code does not compile
+ * Every {@link ErrorCode} has a guide: `GUIDES` is a full `Record<ErrorCode, …>`, so a new code does not compile
  * until it has one, and `test/errors.test.ts` checks each guide's wording and actions. Each surface offers the actions
  * it can run and drops the rest (`noticeFromError`, `gitErrorToast`, the dialogs); `choose-another-name`,
  * `open-config`, `open-repository`, `init-repository` and `reload-page` are hints the surrounding screen already
@@ -99,10 +99,10 @@ const A = {
 
 type GuideSpec = Omit<ErrorGuide, 'code' | 'message'> & { message?: string };
 
-/** Set-aside changes back in the files, the index not updated (B13): the error's own text says where the copy is. */
+/** Set-aside changes back in the files, the index not updated: the error's own text says where the copy is. */
 const STAGING_NOT_RECORDED: GuideSpec = { title: 'Your changes are back', severity: 'warning', actions: [A.changes, A.dismiss] };
 
-/** The web app's git over its size limits (D-60; F58 review part 2): the thrower's sentence says what is too large. */
+/** The web app's git over its size limits (D-60): the thrower's sentence says what is too large. */
 const WEB_TOO_LARGE: GuideSpec = { title: 'Too large for the browser', severity: 'warning', actions: [A.dismiss] };
 
 /**
@@ -120,7 +120,7 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     // to it from the app is refused (the thrower's sentence says which file and what to do).
     'checks-file-too-large': { title: 'Too large for the checks', severity: 'warning', actions: [A.dismiss] },
   },
-  // Set-aside changes back in the files, the index not updated (B13): never "put them back" again, which would fail.
+  // Set-aside changes back in the files, the index not updated: never "put them back" again, which would fail.
   LOCKED: {
     'staging-not-recorded': STAGING_NOT_RECORDED,
     // The web app's local folder mode (D-61): desktop git holds .git/index.lock, or took it at the same moment.
@@ -217,7 +217,7 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
   UNSUPPORTED: {
     // A submodule in Discard: the message names it and says whether the other changes were discarded.
     'linked-repository': { title: 'Discard leaves linked repositories alone', severity: 'warning', actions: [A.dismiss] },
-    // The web app's local folder mode (F59): a folder that is no repository, or one the browser cannot read (the
+    // The web app's local folder mode: a folder that is no repository, or one the browser cannot read (the
     // message says why: SHA-256, reftable, a split index, a linked worktree, a pack too large).
     'local-folder': { title: 'This folder cannot open in the browser', severity: 'warning', actions: [A.dismiss] },
     // The web app's demo: its repository lives only in the browser, and fetch, pull and push say so.
@@ -234,7 +234,7 @@ const REASON_GUIDES: Partial<Record<ErrorCode, Readonly<Record<string, GuideSpec
     'local-file-mode': { title: 'Symlinks and executable files stay with your git tool', severity: 'warning', actions: [A.dismiss] },
     // "Download a copy" of a local folder: it is on the computer already.
     'local-folder-export': { title: 'This folder is on your computer already', severity: 'warning', actions: [A.dismiss] },
-    // The web app in a browser that does not keep the files a site saves (a private window; F58).
+    // The web app in a browser that does not keep the files a site saves (a private window).
     'no-storage': { title: 'This browser cannot keep repositories', severity: 'warning', actions: [A.dismiss] },
     // The web app's merge: a file on one branch where the other has a folder of that name (the message names it).
     'web-file-folder': { title: 'This merge needs the desktop app', severity: 'warning', actions: [A.dismiss] },
@@ -372,7 +372,7 @@ const GUIDES: Record<ErrorCode, GuideSpec> = {
   },
   RPC_CLOSED: {
     title: 'A background process stopped',
-    // B3: the desktop app starts its host process again and the window reconnects; what ran at that moment failed.
+    // The desktop app starts its host process again and the window reconnects; what ran at that moment failed.
     message: 'GitEdit.md starts it again on its own. Try again in a moment; if it keeps failing, reload the window.',
     severity: 'error',
     actions: [A.retry, A.reload, A.copy],

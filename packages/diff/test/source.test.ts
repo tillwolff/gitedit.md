@@ -3,7 +3,6 @@ import {
   computeSourceDiff,
   diffMarkdown,
   expandSourceFold,
-  formatWordDiff,
   linkChanges,
   pairSourceForSplit,
   sourceChangeIds,
@@ -12,7 +11,7 @@ import {
   type SourceDiffRow,
 } from '../src/index';
 import { gitUnified, hasGit, rng, withTempDir } from './git-helpers';
-import { fixture } from './helpers';
+import { formatWordDiff, fixture } from './helpers';
 
 const row = (r: SourceDiffRow) =>
   r.kind === 'hunk'
@@ -81,7 +80,7 @@ describe('source diff model (FR-DIFF-04)', () => {
       'del 23 - Scale billing manually before month-end runs.',
       'add - 25 Billing scales automatically since September.',
     ]);
-    // Compare.md counts 35 inline rows, but its own listing has 34 (1 hunk + 33 lines); the split count matches.
+    // 34 inline rows: 1 hunk + 33 lines.
     expect(rows).toHaveLength(34);
     expect(pairSourceForSplit(rows)).toHaveLength(26);
     expect(sourceChangeIds(rows)).toHaveLength(5);

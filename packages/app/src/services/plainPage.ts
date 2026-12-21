@@ -4,7 +4,7 @@ import type { RenderResult } from '@gitedit/render';
 let plainKeys = 0;
 
 /**
- * Read's view of a page the Markdown parser is not given (R3-15, #186: past its length, nesting or time limit): the
+ * Read's view of a page the Markdown parser is not given (#186: past its length, nesting or time limit): the
  * page's text as it is written, in one preformatted block, made without the parser. The HTML is the text with `&`,
  * `<`, `>` and `"` escaped, so it carries no markup of the page. A new key every time: the DOM commit reuses a block of
  * the same key, and two texts must never share one.

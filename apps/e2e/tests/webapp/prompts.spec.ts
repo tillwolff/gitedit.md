@@ -151,7 +151,7 @@ async function newVersionTest(page: Page, context: BrowserContext, browserName: 
       await reg?.update();
       return { waiting: reg?.waiting?.state ?? null, controlled: navigator.serviceWorker.controller !== null, caches: (await caches.keys()).sort() };
     });
-    // The other tab still runs the old version: its cache stays, so its chunks still load (F58 review, W3).
+    // The other tab still runs the old version: its cache stays, so its chunks still load.
     expect(state).toEqual({ waiting: null, controlled: true, caches: [`gitedit-web-${next}`, `gitedit-web-${version}`].sort() });
 
     // The other tab was not reloaded behind the user's back: it asks, and its button reloads it.

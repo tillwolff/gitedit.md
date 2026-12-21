@@ -34,7 +34,7 @@ vi.mock('@gitedit/markdown', async (importOriginal) => {
       if (args[2].length > BIG_TEXT) counts.reparse++;
       return m.reparse(...args);
     },
-    // The worker's indexes parse through the parse guard's core (R3-15, #186): a whole parse, or only the blocks
+    // The worker's indexes parse through the parse guard's core (#186): a whole parse, or only the blocks
     // around a change of a page kept from before.
     parseWithinLimits: (...args: Parameters<typeof m.parseWithinLimits>) => {
       if (args[0].length > BIG_TEXT) {

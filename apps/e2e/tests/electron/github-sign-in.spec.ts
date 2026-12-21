@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, unexpectedErrors, type Launched } from './support';
 
 /**
- * Sign in to GitHub in the built app (FR-REPO-03, F3) against a local fake of github.com and api.github.com
+ * Sign in to GitHub in the built app (FR-REPO-03) against a local fake of github.com and api.github.com
  * (`GITEDIT_TEST_GITHUB_ORIGIN`, development builds only): the browser sign-in's code, main polling GitHub until the
  * code is confirmed, the account in every window and "Choose repositories"; then a personal access token.
  *

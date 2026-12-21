@@ -1,5 +1,5 @@
 /**
- * Inline (phrasing) diff (IMPLEMENTATION 3.6 step 4): mdast phrasing content becomes word tokens that carry their
+ * Inline (phrasing) diff, step 4 of the rendered diff: mdast phrasing content becomes word tokens that carry their
  * mark stack; inline code, math and images are atomic tokens. Tokens are matched on their text (marks excluded),
  * diffed with diff-match-patch + `cleanupSemantic`, and equal text whose marks or link target changed becomes a
  * `format` change; a word that changed partly is replaced as a whole (cleanup.ts), formatting included.
@@ -19,7 +19,7 @@ export interface Tok {
   readonly wordLike: boolean;
 }
 
-export interface TokenizeOptions {
+interface TokenizeOptions {
   /** Split text into words (only needed for changed blocks; unchanged ones keep one token per text node). */
   readonly segment: boolean;
   /** Drop the `[!WARNING]` marker of an alert's first paragraph. */

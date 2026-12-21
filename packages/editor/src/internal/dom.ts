@@ -14,7 +14,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs | 
   return el;
 }
 
-export function setAttrs(el: Element, attrs: Attrs): void {
+function setAttrs(el: Element, attrs: Attrs): void {
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
     if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2).toLowerCase(), v);
@@ -25,7 +25,7 @@ export function setAttrs(el: Element, attrs: Attrs): void {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/** Icon bodies from design-specs/Edit.md §7 and Source.md §7 (element name + attributes). */
+/** Icon bodies (element name + attributes). */
 type IconPart = readonly [string, Readonly<Record<string, string>>];
 interface IconDef {
   readonly parts: readonly IconPart[];
@@ -115,7 +115,7 @@ export function kbd(text: string): HTMLElement {
   return h('kbd', { class: 'ge-ed-kbd' }, text);
 }
 
-export const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
 
 /** "Ctrl" / "Cmd". */
 export const MOD_LABEL = IS_MAC ? 'Cmd' : 'Ctrl';
@@ -126,7 +126,7 @@ export function clamp(v: number, lo: number, hi: number): number {
 }
 
 /** Inserts HTML produced by a trusted renderer (KaTeX, sanitized Mermaid SVG) through the host's policy. */
-export function setTrustedHtml(el: Element, html: string, policy: ((html: string) => unknown) | undefined): void {
+function setTrustedHtml(el: Element, html: string, policy: ((html: string) => unknown) | undefined): void {
   const value = policy ? policy(html) : html;
   // The value comes from the host's Trusted Types policy (`gitedit-html`) when one is given (production CSP).
   (el as unknown as { innerHTML: unknown }).innerHTML = value;

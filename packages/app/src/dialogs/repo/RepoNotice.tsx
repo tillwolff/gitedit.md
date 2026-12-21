@@ -20,7 +20,7 @@ export interface RepoNoticeState {
 }
 
 /** Handlers for the guided actions a repository flow can run (others are not offered). */
-export interface GuidedHandlers {
+interface GuidedHandlers {
   readonly retry?: () => void;
   /**
    * "Open settings": gets the Settings route of the error ({@link settingsRouteFor}), which opens the section that fixes

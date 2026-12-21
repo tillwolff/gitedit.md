@@ -28,9 +28,8 @@ vi.mock('@gitedit/platform', async (importOriginal) => {
 });
 
 /**
- * A `.gitedit/checks.json` under the megabyte with very many entries (P3 of the review of the round 3 fixes; the
- * files and sizes are the review's). Its matchers were compiled again for every page and every spelling to avoid was
- * a regular expression of its own: the review measured 3.7 s for a page of three lines, and 43 s in one piece for the
+ * A `.gitedit/checks.json` under the megabyte with very many entries. Its matchers were compiled again for every page and every spelling to avoid was
+ * a regular expression of its own: that took 3.7 s for a page of three lines, and 43 s in one piece for the
  * first page.
  *
  * Now a config's globs are compiled once, the lists have limits that Settings → Checks names, and the spellings are
@@ -72,7 +71,7 @@ function time(run: () => void): number {
   return performance.now() - started;
 }
 
-describe('a checks.json of a megabyte with very many entries (P3)', () => {
+describe('a checks.json of a megabyte with very many entries', () => {
   it.each([
     ['a glob', (i: number) => `{"files":"d${i.toString(36)}/*.md","rules":{"spelling":"off"}}`, 'd5/a.md'],
     ['a plain path', (i: number) => `{"files":"d${i.toString(36)}.md","rules":{"spelling":"off"}}`, 'd5.md'],
@@ -103,7 +102,7 @@ describe('a checks.json of a megabyte with very many entries (P3)', () => {
 
   it('compiles the globs of a config once, whatever their number: thirty thousand overrides that no limit cut', () => {
     // A config that was not read from a file, so that the limit of 1,000 does not help: what counts is that the
-    // matchers are made once. Before, 30,000 of them for every question: 0.4 s each in the review, and still 60 ms
+    // matchers are made once. Before, 30,000 of them for every question: 0.4 s each, and still 60 ms
     // each with the matcher of our own behind the old cache of 256 lists.
     const overrides = Array.from({ length: 30_000 }, (_, i) => ({ files: [`d${i.toString(36)}/*.md`], rules: { spelling: 'off' as const } }));
     const config = { ...parseChecksConfig('{}').config, overrides };
@@ -282,7 +281,7 @@ describe('a checks.json of a megabyte with very many entries (P3)', () => {
   });
 });
 
-describe('very many spellings to avoid (P3)', () => {
+describe('very many spellings to avoid', () => {
   const pageOf = (kb: number) => `# Title\n\n${para.repeat(Math.ceil((kb * 1024) / para.length))}`;
 
   it('uses the first 2,000 of 30,000 terminology entries, says so, and checks pages of 1, 10 and 50 KB at once', () => {

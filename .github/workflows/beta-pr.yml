@@ -1,5 +1,5 @@
 # The checks of a pull request from develop into beta (D-47): every test suite, a Windows installer build and the live
-# AI checks against real models (live-ai.yml, T13). Merging it releases the next beta (beta.yml), so these are the
+# AI checks against real models (live-ai.yml). Merging it releases the next beta (beta.yml), so these are the
 # beta's tests. They run only for the repository owner's pull request from develop of this repository; the Release
 # branch guard (release-guard.yml) closes every other pull request into beta, so they never start anything for them.
 # "Ready for beta" is the required check on beta.

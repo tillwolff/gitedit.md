@@ -94,7 +94,7 @@ export function StructureHost() {
     });
   }, [services]);
 
-  // Page shortcuts shown in the page menu (PageMenu.md §4: "They also work without the menu"). The tree handles the
+  // Page shortcuts shown in the page menu (they also work without the menu). The tree handles the
   // same keys for its focused row and prevents their default, so these only run for the page on screen.
   const pageNode = () => {
     const { route, overlay } = parseLocation(location.hash);

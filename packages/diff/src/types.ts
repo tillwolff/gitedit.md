@@ -3,11 +3,11 @@ import type { RelPath } from '@gitedit/platform';
 
 /*
  * Public data types of @gitedit/diff. Everything here is plain, structured-clone-safe data: the engine runs in the
- * markdown worker and its results cross RPC unchanged (IMPLEMENTATION 2.3).
+ * markdown worker and its results cross RPC unchanged.
  */
 
 // =====================================================================================================================
-// Rendered diff engine (D-10, IMPLEMENTATION 3.6)
+// Rendered diff engine (D-10)
 // =====================================================================================================================
 
 export type ChangeKind = 'equal' | 'inserted' | 'deleted' | 'modified' | 'moved';
@@ -67,7 +67,7 @@ export interface VisualDetail {
   readonly kind?: 'mermaid' | 'math' | 'image' | 'html' | 'raw';
   readonly oldSource?: string;
   readonly newSource?: string;
-  /** Images (FR-DIFF-09): the image-diff component (2-up, swipe, onion skin) is deferred; these feed it. */
+  /** Images (FR-DIFF-09): the image source before and after the change, and its alt text. */
   readonly oldSrc?: string;
   readonly newSrc?: string;
   readonly alt?: string;
@@ -218,7 +218,7 @@ export interface SourceDiffOptions {
 }
 
 // =====================================================================================================================
-// View models (design-specs/Changes.md §2.2, Compare.md §2.2)
+// View models
 // =====================================================================================================================
 
 export type BlockChange = 'same' | 'add' | 'del' | 'mod';

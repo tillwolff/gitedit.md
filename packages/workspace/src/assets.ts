@@ -1,9 +1,7 @@
 import { basename, dirname, extname, relativeLink, type RelPath } from '@gitedit/platform';
 import type { RepoConfig } from './config';
 import type { TreeSnapshot } from './tree';
-import type { SourceMap } from '@gitedit/markdown';
-import { isWritableLinkIndex, type LinkIndex } from './links';
-import { indexedLinksOf } from './links/linkIndex';
+import type { LinkIndex } from './links';
 import { encodeLike } from './links/rewrite';
 import {
   expandAssetTemplate,
@@ -19,7 +17,7 @@ import {
 } from './assets/template';
 
 /**
- * Asset storage strategies and naming templates (REQUIREMENTS §9, FR-ASSET-01..11).
+ * Asset storage strategies and naming templates (FR-ASSET-01..11).
  *
  * | Strategy               | Asset path for `docs/guides/deploy.md`               | Travels with the page |
  * | ---------------------- | ---------------------------------------------------- | --------------------- |
@@ -66,7 +64,7 @@ export interface PlannedAsset {
 }
 
 /** Extensions inserted as images (`![alt](…)`); everything else is an attachment link (FR-ASSET-10). */
-export const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'avif', 'bmp', 'ico', 'drawio.svg', 'drawio.png']);
+const IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'avif', 'bmp', 'ico', 'drawio.svg', 'drawio.png']);
 
 function normExt(ext: string): string {
   return ext.replace(/^\.+/, '').toLowerCase();
@@ -117,11 +115,6 @@ export function withCollisionSuffix(fileName: string, n: number): string {
   const ext = extname(fileName);
   const stem = ext ? fileName.slice(0, fileName.length - ext.length) : fileName;
   return `${stem}-${n}${fileName.slice(stem.length)}`;
-}
-
-/** Expands the file-name template and resolves collisions with `exists`. */
-export function assetFileName(assets: RepoConfig['assets'], input: AssetNameInput, exists: (p: RelPath) => boolean): string {
-  return resolveAssetName(assets, input, exists).name;
 }
 
 function resolveAssetName(assets: RepoConfig['assets'], input: AssetNameInput, exists: (p: RelPath) => boolean): { name: string; existing: boolean } {
@@ -179,7 +172,7 @@ export function pastedImageName(now: Date, ext = 'png'): string {
   return `image-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}.${ext}`;
 }
 
-/** How assets of a strategy travel with their page (REQUIREMENTS §9 "Travels with page on move"). */
+/** How assets of a strategy travel with their page when it moves. */
 export type AssetTravel = 'folder' | 'exclusive' | 'none';
 
 /**
@@ -247,30 +240,6 @@ export function pageLocalAssets(
     const refs = referencedBy(a);
     return refs.length > 0 && refs.every((r) => r === page);
   });
-}
-
-/**
- * FR-ASSET-08: assets whose last reference disappears when `page` changes to `next` (call before
- * `links.update(page, next)`). The UI offers to delete them (`{ kind: 'delete', targets }`). Needs the index from
- * `createLinkIndex` (it answers the page's current links); other indexes give `[]`.
- */
-export function assetsLosingLastReference(links: LinkIndex, page: RelPath, next: SourceMap): RelPath[] {
-  if (!isWritableLinkIndex(links)) return [];
-  const isAsset = (p: RelPath | null): p is RelPath => p !== null && !/\.(md|markdown)$/i.test(p);
-  const kept = new Set(
-    indexedLinksOf(page, next)
-      .map((l) => l.target)
-      .filter(isAsset),
-  );
-  const out = new Set<RelPath>();
-  for (const l of links.linksFrom(page)) {
-    if (!isAsset(l.target) || kept.has(l.target) || out.has(l.target)) continue;
-    const t = links.resolve(page, l.href);
-    if (t.kind !== 'asset' || !t.exists) continue;
-    if (links.backlinks(t.path).some((b) => b.from !== page)) continue;
-    out.add(t.path);
-  }
-  return [...out].sort();
 }
 
 /**

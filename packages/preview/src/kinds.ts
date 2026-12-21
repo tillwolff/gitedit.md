@@ -269,11 +269,6 @@ export function isMediaKind(kind: FileKind): kind is 'image' | 'pdf' | 'video' |
   return kind === 'image' || kind === 'pdf' || kind === 'video' || kind === 'audio';
 }
 
-/** Kinds converted from the file's bytes into a {@link import('./types').FileContent}. */
-export function isConvertedKind(kind: FileKind): kind is 'table' | 'spreadsheet' | 'document' | 'slides' | 'code' | 'text' | 'binary' {
-  return !isMediaKind(kind) && kind !== 'markdown' && kind !== 'diagram';
-}
-
 /** Office files: zip packages with XML parts. */
 export function isOfficeKind(kind: FileKind): kind is 'spreadsheet' | 'document' | 'slides' {
   return kind === 'spreadsheet' || kind === 'document' || kind === 'slides';

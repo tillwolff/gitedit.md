@@ -160,8 +160,8 @@ export function createRelayHttp(options: RelayHttpOptions): RelayHttp {
         const body = req.body === undefined ? undefined : await readAll(req.body);
         const signal = req.signal instanceof AbortSignal ? req.signal : undefined;
         const response = await request({ url: req.url, method: req.method, headers: req.headers, body, signal });
-        // An error answer is read here, so its connection closes even when the caller throws without reading it (F58
-        // review: an unread body kept the connection, and a relay slot, open).
+        // An error answer is read here, so its connection closes even when the caller throws without reading it
+        // (an unread body kept the connection, and a relay slot, open).
         const ok = response.status >= 200 && response.status < 300;
         const errorBody = ok ? undefined : await readUpTo(response.body, ERROR_BODY_LIMIT);
         return {

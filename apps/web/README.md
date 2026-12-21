@@ -4,14 +4,14 @@ GitEdit.md in the browser: the web shell around the shared app (`@gitedit/app`).
 `apps/desktop`'s renderer entry: a Vite entry, the web app manifest, a service worker that keeps the app working
 offline, and the security headers (CSP with Trusted Types) of the Docker image that serves it.
 
-The plan for the web version is the "GitEdit.md on the web" document (13 Dec 2026): a fully client-side app with
+The web version (D-60) is a fully client-side app with
 repositories in the browser's own storage (OPFS), in-browser git over our own encrypted relay, no GitEdit account and
 no AI features. This app is its shell, with the repo worker (a `HostApi` over OPFS and in-browser git, `src/repo/`) under
 the shared app's real services.
 
 ## Status
 
-- **Repositories you edit, commit and push (phases 2 and 3 of the web plan, D-60).** Outside the demo the app runs on the shared app's **real
+- **Repositories you edit, commit and push (D-60).** Outside the demo the app runs on the shared app's **real
   services** (`data-services="real"` on `<html>`) over the repo worker and three workers of its own (workspace,
   markdown, checks), as the desktop's renderer does. The start page (WebStart) opens a **public repository by its HTTPS
   address** (WebOpenRepo) without signing in: the repo worker clones it sparsely (the docs root's files only, a pack
@@ -43,7 +43,7 @@ the shared app's real services.
   deleted says "No longer in this browser" with Download again. A window that gives the site no file storage at all
   (private windows of Safari and Firefox: `getDirectory()` rejects) gets NoFileStorage instead of the start page, with
   the demo, which keeps nothing.
-- **Signing in (F56, D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
+- **Signing in (D-60).** The start page's "Sign in to GitHub" and the Sign in offered by Open repository (a
   private repository, or an address that may be one) open WebSignIn: GitHub signs in with its **device flow through the
   relay** (the code shown in the page, no client secret, our servers never see the token), GitLab.com, Bitbucket,
   Azure DevOps and Codeberg with a **personal access token**, "Other server" says that it needs a relay of your own.
@@ -60,7 +60,7 @@ the shared app's real services.
   relay, Bitbucket and Azure DevOps tokens on the first clone. Git requests to the token's host carry it as HTTP Basic
   auth; a 401 or 403 answers `AUTH_REQUIRED` (no sign-in sent) or `AUTH_FAILED` (one was). Other tabs follow sign-ins
   and sign-outs over BroadcastChannel.
-- **Local folders (experimental, Chromium only; D-61, F59).** Where the browser has the folder picker, the start page
+- **Local folders (experimental, Chromium only; D-61).** Where the browser has the folder picker, the start page
   offers "Open local folder…" (Experimental): the folder opens in place as `/local/<id>` (`src/local-folders.ts` keeps
   it in IndexedDB and asks to edit it, again after a reload; rows say "Folder on this computer"). The repo worker opens
   it only when the web engine can read it (else the reason: SHA-256, reftable, a split or sparse index, a linked
@@ -85,7 +85,7 @@ the shared app's real services.
   walk, so it reads those files only (a folder move walks everything again). One tab at a time clones into a folder,
   and a clone that never finished (the tab closed) is not a repository and starts over the next time. A git program,
   link checks and image downloads from other sites answer `UNSUPPORTED`.
-- **What the desktop app does, in the browser too (F57).** Search, page history (following a page across its renames,
+- **What the desktop app does, in the browser too.** Search, page history (following a page across its renames,
   as `git log --follow`), Checks with grammar (Harper's WebAssembly loads on first use), print and export (Mermaid,
   draw.io and the Word and PowerPoint viewer run on the sandbox origin, below). **Spelling dictionaries**: English (US) ships with
   the app; the other 29 languages of the catalogue are served by the web app's own origin (`/dictionaries/<package>@<version>/`,
@@ -94,9 +94,8 @@ the shared app's real services.
   OPFS under `dictionaries/<lang>/`, one tab installing a language at a time (`src/repo/dictionaries.ts`). **Print and
   export** (`src/documents.ts`): Export as HTML downloads the self-contained page, Print opens the browser's print
   dialog for it in a hidden frame without scripts, and Export as PDF opens the same dialog after saying to choose Save
-  as PDF (browsers write PDFs only from there). The diagram editor boots when the pointer reaches a diagram in a page
-  (T26), never on idle: draw.io loads on first use (F58). Changes, Compare, merging
-  and conflicts work too (F57).
+  as PDF (browsers write PDFs only from there). The diagram editor boots when the pointer reaches a diagram in a page,
+  never on idle: draw.io loads on first use. Changes, Compare, merging and conflicts work too.
 - **The relay** is `wss://relay.gitedit.md` unless the build sets `VITE_RELAY_URL`; the image's CSP allows it in
   `connect-src` through `RELAY_ORIGIN` (`nginx.conf` is an envsubst template). `VITE_GITEDIT_TEST_ONLY_TLS_ROOTS` (a
   PEM) makes the TLS client trust only those roots: the Playwright suite's local git host, never a deployed build.
@@ -111,12 +110,12 @@ the shared app's real services.
   show their simple views, diagrams cannot be edited and Mermaid diagrams say that they cannot be shown; a channel
   build (`VITE_CHANNEL`) refuses to start without one. Browsers that give another site its own process (desktop Chrome,
   Edge and Firefox) run draw.io and Mermaid off the page's main thread, so the sandbox must stay on another registrable
-  domain; draw.io still boots only when the pointer reaches a diagram (F58).
+  domain; draw.io still boots only when the pointer reaches a diagram.
 - Only Chromium tells the worker when a connection's `MessagePort` closes. In Firefox and Safari a connection that ends
   without `closeRepository` keeps its repositories (and the writer lock) until the tab closes, so the real services
   close their repositories before they drop a connection.
 - `/demo` opens the sample repository (`acme/platform`) on its deploy guide, with no sign-in and no network: the
-  website's "Try the demo" link (F48). It is a **real git repository**: `tools/fixture-repo` made with git at build
+  website's "Try the demo" link. It is a **real git repository**: `tools/fixture-repo` made with git at build
   time (`demo-repo.ts`, the zip `.demo/demo-platform.zip`, git-ignored, made again when the fixture or `demo-repo.ts`
   change; its `.git` is written there, one pack without deltas, so the zip is the same bytes on every machine, in every
   time zone and with any git config or version, as the reproducible build needs), unpacked by a repo worker of the
@@ -132,7 +131,7 @@ the shared app's real services.
   in Changes, links to other websites in Settings > Checks), Settings > AI (WebSettingsAI), and instead of the app a
   page for phones and tablets (WebUnsupported, the demo too) and one for browsers without Trusted Types, OPFS or
   `createWritable()` (WebUnsupportedBrowser; the demo runs there anyway). `data-support` on `<html>` says which.
-- **First-load budget (F58).** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
+- **First-load budget.** Every build measures what a first visit downloads (`first-load.ts`, gzip as nginx sends
   it) and fails over budget: the start page (the entry and its static imports, their styles, Geist's Latin files and
   the repo worker) under 1,100 KB, the precache under 3,000 KB (977 and 2,769 KB in December 2026; the start page was
   2,130 KB before the change below). Precached workers may not import files that are not precached. Harper, draw.io,
@@ -140,13 +139,13 @@ the shared app's real services.
   never on the start page (`NOT_ON_START_PAGE`); a Playwright test checks a first visit. The workspace, markdown and
   checks workers start on their first use, which is when a repository opens (`src/lazy-workers.ts`; `data-workers` on
   `<html>` says `idle` or `started`), and the mock services load only for a demo that cannot run on the real ones.
-- **Reproducible builds and the source of each version (F58, AGPL-3.0 section 13).** The build writes `/build.json`
+- **Reproducible builds and the source of each version (AGPL-3.0 section 13).** The build writes `/build.json`
   (version, commit, relay, channel; `GITEDIT_SOURCE_COMMIT` or the checkout's `HEAD`), and About and "How this works"
   link the source tree of that commit. The same commit builds the same bytes from any checkout on Linux (`pnpm
   check:web-reproducible`, in the Tests workflow, with the sandbox origin), so `pnpm verify:web <url>` can rebuild a
   deployed version and compare every file it serves, the paths browsers open (`/`, `/demo`, `/demo/<name>`, any other:
   index.html), the security headers (nginx.conf's) and Content-Type of every answer, and the sandbox origin's files and
-  headers the same way (F58 review part 2). The build reads its variables by key
+  headers the same way. The build reads its variables by key
   (`src/env.d.ts`), so no other `VITE_*` variable of the build machine ends up in it, and names a commit only when the
   working tree is clean.
 - Not deployed yet: the Railway services (`web`, `web-beta`) and the deploy in the release workflows (`pnpm ship:web`,
@@ -192,18 +191,18 @@ docker run --rm -p 8080:8080 -e RELAY_ORIGIN=wss://relay.example gitedit-web  # 
 | `src/sw.ts`, `src/sw-plan.ts` | The service worker (`/sw.js`): navigations from the network first with the cached `index.html` offline, built files from the cache first, `/repo-asset/` asked of the page that requested it, nothing else touched. No user data in its caches. A new version waits until the page asks it to take over (`skip-waiting`) or every tab of the old one closed. |
 | `src/sandbox-offline.ts` | Frames the sandbox origin's `offline/index.html`, hidden, once per tab when a repository or the demo opens (online, production builds), so that origin registers its own service worker: Mermaid, the Office viewer and draw.io offline (apps/web-sandbox). `data-sandbox-offline` says how it went. |
 | `precache.ts` | What the worker caches at install: the shell, our own lazily loaded screens and what they import, stylesheets, Geist and our own workers (the repo worker). Shiki's languages, MathJax, pdf.js, KaTeX fonts and WebAssembly are cached when they first load with the worker running (a part used offline must have been used once online); a chunk with a first-use part (`FIRST_USE`: Harper, draw.io, MathJax, pdf.js) never is, even behind a module of our own. |
-| `first-load.ts` | The first-load budget (F58): the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
-| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (the desktop's `workerExportCondition`); `vite preview` sends nginx.conf's headers, with the relay of `VITE_RELAY_URL`. |
-| `third-party.ts`, `licenses-header.txt` | The licence texts served under `/licenses/` (F58): `THIRD-PARTY-NOTICES.txt` from the modules of the page's and every worker's bundles (`scripts/lib/third-party.mjs`, shared with the desktop build) plus the Rust crates of the TLS client (`@gitedit/tls`), GitEdit.md's `LICENSE.txt`, `ATTRIBUTION.txt` and the dictionary's terms. The build fails on a package without a licence text. Not precached; Help / About links them. |
+| `first-load.ts` | The first-load budget: the start page's and the precache's gzip sizes against `FIRST_LOAD_BUDGET`, no first-use part on a first visit and no KaTeX on the start page; the build fails otherwise and prints the sizes. |
+| `vite.config.ts` | Builds `sw.js` as its own entry and writes the precache list and a version into it, so each deployment changes `sw.js`, then checks the first-load budget; writes `/build.json` and the source commit (`sourceCommit()`); builds the workers without the DOM (`workerExportCondition` in `scripts/lib/vite-worker-exports.mjs`, shared with the desktop renderer); `vite preview` sends nginx.conf's headers (`scripts/lib/nginx-headers.mjs`), with the relay of `VITE_RELAY_URL`. |
+| `third-party.ts`, `licenses-header.txt` | The licence texts served under `/licenses/`: `THIRD-PARTY-NOTICES.txt` from the modules of the page's and every worker's bundles (`scripts/lib/third-party.mjs`, shared with the desktop build) plus the Rust crates of the TLS client (`@gitedit/tls`), GitEdit.md's `LICENSE.txt`, `ATTRIBUTION.txt` and the dictionary's terms. The build fails on a package without a licence text. Not precached; Help / About links them. |
 | `nginx.conf`, `Dockerfile` | The image: the CSP (the desktop renderer's policy for a web origin, Trusted Types enforced with the same policy names, `connect-src` the relay of `RELAY_ORIGIN`), HSTS and the other headers, immutable caching of found `/assets/` files, the JavaScript type for `.mjs` (pdf.js's worker), every other path answered with the app. |
 | `src/repo/host.ts` | The repo worker's host: `AppHostApi` and `AppGitHostApi` (the parts of the desktop `HostApi` the app uses) over `@gitedit/platform-web`. Each connection (the page, the workspace and checks workers) gets its own RPC endpoint and its own events; a repository the page opened is open for the tab's other connections too; paths inside `.git` are refused (`OUTSIDE_WORKSPACE`); the first write takes the repository's writer lock (`LOCKED` while another tab has it); every write is reported to the watches (OPFS has no watcher) and to the other tabs; listings are paged with cursors per connection. |
 | `src/repo/repo.worker.ts`, `src/repo/client.ts`, `src/repo/protocol.ts` | The worker entry (OPFS root, IndexedDB, BroadcastChannel, the relay's HTTP client with the TLS WebAssembly loaded on first use; one connection per `repo-connect` message with a `MessagePort`) and the page's side (`startRepoWorker()`: `connect()` for the page, `port()` to hand to another worker). |
-| `src/documents.ts` | Print and export (`system.documents`, F57): Export as HTML as a download, Print in a hidden frame without scripts with the browser's print dialog, Export as PDF through that dialog (`pdf: 'print'`). |
-| `src/repo/dictionaries.ts` | Spelling dictionaries (F57): the catalogue's languages downloaded from the app's own `/dictionaries/` (`hosted-dictionaries.ts`), checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
+| `src/documents.ts` | Print and export (`system.documents`): Export as HTML as a download, Print in a hidden frame without scripts with the browser's print dialog, Export as PDF through that dialog (`pdf: 'print'`). |
+| `src/repo/dictionaries.ts` | Spelling dictionaries: the catalogue's languages downloaded from the app's own `/dictionaries/` (`hosted-dictionaries.ts`), checked against size and SHA-256, kept in OPFS (`dictionaries/<lang>/`, `meta.json` written last), one install per language across tabs (a Web Lock). |
 | `src/repo/accounts.ts` | The sign-ins (`createWebAccounts`): GitHub's device flow over the relay (`@gitedit/git/hosts`), tokens for the other hosts (checked where the host has an API we can reach), "Stay signed in" and the timed renewal under a Web Lock, the encrypted secret store, `auth(url)` (Basic auth headers for git requests to the token's host) and `identity()` (the commit author of a GitHub sign-in); served to the page over its own port (`accounts-connect`). |
 | `src/repo/git.ts`, `src/relay-url.ts`, `src/repo/buffer-global.ts` | Cloning (`cloneRepository`: the address checked, a sparse clone of the docs root with progress, the folder from the git host and name) and the web git capabilities (read-only ones for a host opened `readOnly`); the relay's address; the `Buffer` isomorphic-git expects in a browser (`buffer` 6). |
 | `src/repo/paths.ts`, `src/repo/cursors.ts` | Repository roots (`/repos/<name>`, names checked; local folders `/local/<id>`), repository ids (SHA-256 of the root, like the desktop's), the `.git` rule; the paged listings. |
-| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. It also checks the built-in English (US) files, which Vite bundles from the same folder, against the catalogue before the build reads them (`ensureBundledDictionaries`, review R3-10), as the desktop build does. |
+| `hosted-dictionaries-build.ts` | The build step for the spelling dictionaries: fetches the 29 downloadable languages with their licences (checked against the catalogue) into `packages/spell/vendor` and copies them to `dist/dictionaries/`; `pnpm dev:webapp` serves them from there. It also checks the built-in English (US) files, which Vite bundles from the same folder, against the catalogue before the build reads them (`ensureBundledDictionaries`), as the desktop build does. |
 | `demo-repo.ts`, `src/repo/demo.ts` | The demo's sample repository: made with git and zipped at build time (the Vite plugin in `vite.config.ts`), and unpacked into memory by its own repo worker (`demoConfigOf` from the worker's name, `prepareDemo`, `demoLocks`; the host's `demo` option refuses remote operations). |
 | `src/repo/local.ts`, `src/local-folders.ts` | The local folder mode (D-61): the worker's side (folders by id, caps, errors, git's lock files taken before a git write, what the polling watcher skips, watcher events split into the working tree's and `repo-change` kinds) and the page's (the picker, the store of picked folders, the `readwrite` permission asked before the worker inspects or opens one). |
 | `public/` | Manifest, icons. |
@@ -216,7 +215,7 @@ APIs are wrapped in `packages/platform-web` (PAL implementations, browser APIs o
 
 ## Requirements and decisions
 
-NFR-07 (CSP, Trusted Types, IMPLEMENTATION 3.11; the `.git` rule; tokens only in the repo worker), NFR-08, FR-REPO-03
+NFR-07 (CSP, Trusted Types; the `.git` rule; tokens only in the repo worker), NFR-08, FR-REPO-03
 (sign-in), NFR-05 (drafts in IndexedDB), FR-MD-08
 (repository images), FR-CHECK-13 (dictionaries), FR-MD-13 (print and export), D-21 (layout), D-22 (Docker image), D-60
-(the web version), F48 (the website's demo), F57 (feature parity), T26 (the diagram editor on hover).
+(the web version), D-61 (local folders).

@@ -2,7 +2,7 @@ import { ruleMatchesKey, type Problem } from '@gitedit/checks';
 import type { CommitChecksView } from './types';
 
 /**
- * The summary before a commit (F32, Q-49, D-55), shared by the real and the mock `ChecksService.checkCommit`: what a
+ * The summary before a commit (Q-49, D-55), shared by the real and the mock `ChecksService.checkCommit`: what a
  * check of the pages a commit takes found, as the commit form shows it.
  */
 

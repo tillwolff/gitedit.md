@@ -14,7 +14,7 @@ import {
 import type { RemoteImageBackstop } from './remote-images';
 
 /**
- * Electron main-process helpers (IMPLEMENTATION 3.1 hardening, 3.11 security model). Used by apps/desktop.
+ * Electron main-process helpers (hardening and security model). Used by apps/desktop.
  * Call {@link registerPrivilegedSchemes} before `app.whenReady()`. The protocol handlers themselves are plain
  * `Request → Response` functions in `./protocols` (unit-tested without Electron).
  */
@@ -64,9 +64,6 @@ export function handleAppProtocol(ses: Session, distDir: string, csp: string): v
   ses.protocol.handle(SCHEMES.app, createAppHandler(distDir, csp));
 }
 
-/** @deprecated v1 resolver shape; use {@link AssetSource}. */
-export type AssetResolver = AssetSource;
-
 /**
  * `gitedit-asset://<repoId>/<rev|worktree>/<path>` for `<img>`/`<video>` (FR-MD-08, time travel) through `source`
  * (desktop: the host's `readAsset`). Without a source every request answers 501. See {@link createAssetHandler}.
@@ -100,7 +97,7 @@ export interface HardeningOptions {
 
 /**
  * Blocks navigation away from the app, `window.open` (allow-listed URLs go to the system browser instead),
- * `<webview>`, and navigation of sandbox frames (IMPLEMENTATION 3.1, 3.9 `will-frame-navigate`).
+ * `<webview>`, and navigation of sandbox frames (`will-frame-navigate`).
  */
 export function hardenWebContents(o: HardeningOptions): void {
   const sameApp = (url: string) => {
@@ -141,8 +138,8 @@ export function denyPermissions(ses: Session, o: { appOrigins?: readonly string[
 
 /**
  * NFR-08: the renderer makes no network requests except remote images (Q-28). Requests from sandbox frames
- * (`gitedit-render:`, `gitedit-drawio:`) may only reach their own scheme, `data:` and `blob:`. With `remoteImages`
- * (B7), an `https:` image of the app's own frames also needs the backstop's yes: with "Click to load" only images
+ * (`gitedit-render:`, `gitedit-drawio:`) may only reach their own scheme, `data:` and `blob:`. With `remoteImages`,
+ * an `https:` image of the app's own frames also needs the backstop's yes: with "Click to load" only images
  * from hosts the user loaded an image from go through (`remote-images.ts`).
  */
 export function restrictNetwork(ses: Session, o: { devOrigin?: string; remoteImages?: RemoteImageBackstop }): void {
@@ -168,7 +165,7 @@ export function restrictNetwork(ses: Session, o: { devOrigin?: string; remoteIma
 }
 
 /**
- * IMPLEMENTATION 3.1 / NFR-08: Electron downloads Hunspell dictionaries from a Google CDN on Linux. Point the
+ * NFR-08: Electron downloads Hunspell dictionaries from a Google CDN on Linux. Point the
  * download at the app's own (missing) folder so no request leaves the machine; Windows and macOS use the OS checker.
  */
 export function blockSpellcheckDownloads(ses: Session): void {

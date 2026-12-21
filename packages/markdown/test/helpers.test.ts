@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Blockquote, Heading, Paragraph, Text } from 'mdast';
+import type { Blockquote, Heading, Paragraph } from 'mdast';
 import {
   alertTypeOf,
   createSlugger,
@@ -11,7 +11,6 @@ import {
   replaceEmojiShortcodes,
   scanEmojiShortcodes,
   slugify,
-  transformEmoji,
 } from '../src/index';
 
 const firstBlockquote = (src: string): Blockquote => parse(src).mdast.children.find((n) => n.type === 'blockquote') as Blockquote;
@@ -83,14 +82,6 @@ describe('emoji shortcodes (helper, not parse output)', () => {
     const found = findEmojiShortcodes(parse(src), table);
     expect(found.map((f) => src.slice(f.range.from, f.range.to))).toEqual([':tada:', ':+1:', ':tada:']);
     expect(found.map((f) => f.range.from)).toEqual([8, 24, 49]);
-  });
-
-  it('transformEmoji copies only what changes and keeps the source text in the parse', () => {
-    const doc = parse('# Hi :tada:\n\nplain\n');
-    const out = transformEmoji(doc.mdast, table);
-    expect(((out.children[0] as Heading).children[0] as Text).value).toBe('Hi 🎉');
-    expect(((doc.mdast.children[0] as Heading).children[0] as Text).value).toBe('Hi :tada:');
-    expect(out.children[1]).toBe(doc.mdast.children[1]);
   });
 });
 

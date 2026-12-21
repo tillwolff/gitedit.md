@@ -1,5 +1,5 @@
 /**
- * Adversarial integration tests (review pass): FR-GIT-11..15 safety and correctness against real git. Each test
+ * Adversarial integration tests: FR-GIT-11..15 safety and correctness against real git. Each test
  * names the scenario it guards; most were written to reproduce a bug before it was fixed.
  */
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   });
 
   it('a lock let go before GitEdit finishes the set-aside of a renamed page: the switch completes and switching back puts every change back', async () => {
-    // B13: on a loaded Windows PC the test above once found the working tree clean. Its lock was then let go after a
+    // Regression: on a loaded Windows PC the test above once found the working tree clean. Its lock was then let go after a
     // fixed time (before PR 60), which could pass before GitEdit's own reset: the switch completed with every change in
     // the entry. Nothing was lost; this checks that the entry really holds all of them.
     let release: () => Promise<void> = async () => {};
@@ -108,7 +108,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   });
 
   it('never runs stash apply again after it failed, also while index.lock exists', async () => {
-    // `stash apply` runs on a copy of the index (B13): no lock of the repository's index can stop it, so its failure is
+    // `stash apply` runs on a copy of the index: no lock of the repository's index can stop it, so its failure is
     // its own (a full disk, missing permissions) and running it again could take a half-applied entry for the user's.
     const dir = initRepo({ 'a.md': 'a\n' });
     let applies = 0;
@@ -195,7 +195,7 @@ describe('locks on every write (FR-GIT-12)', () => {
 
   for (const staged of [false, true]) {
     it(`puts set-aside changes back as they were when another tool takes index.lock after stash apply's merge${staged ? ' (with staged changes)' : ''}`, async () => {
-      // Regression (B13; flows-merge e2e on a loaded Windows PC): another tool's `git status` held index.lock right after
+      // Regression (flows-merge e2e on a loaded Windows PC): another tool's `git status` held index.lock right after
       // git's merge, when `stash apply` puts the staging back. git died with the changes applied but all staged; run
       // again, it took that staging as the user's and kept it, so an unstaged edit came back staged.
       const { dir, applies, result } = await stashApplyLocked({ when: afterMerge, ...(staged ? { staged: stageS } : {}) });
@@ -224,7 +224,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   });
 
   it('is not stopped by a lock another tool holds when stash apply starts, also while that tool writes a file', async () => {
-    // Before B13 git failed its first index refresh then and GitEdit ran it again.
+    // Regression: git failed its first index refresh then and GitEdit ran it again.
     const { dir, applies, result } = await stashApplyLocked({ when: 'true', meanwhile: ': > ".~lock.a.md#"', staged: stageS });
     expect(result).toBeUndefined();
     expect(porcelain(dir)).toBe(' M a.md\nM  s.md\n?? .~lock.a.md#\n?? new.md');
@@ -308,7 +308,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   });
 
   it('refuses to put set-aside changes back over an edit the file times hide', async () => {
-    // B13 review: `stash apply` runs on a copy of the index, which is newer than the real one, so git would trust the
+    // Regression: `stash apply` runs on a copy of the index, which is newer than the real one, so git would trust the
     // file times of a file saved in the same moment as the last index write and its merge would overwrite that edit.
     // The files the entry changes are compared by content on the copy. Simulated with core.checkStat=minimal and the
     // old file time (which even the real index misses).
@@ -331,7 +331,7 @@ describe('locks on every write (FR-GIT-12)', () => {
 
   for (const how of ['core.autocrlf', '.gitattributes'] as const) {
     it(`puts set-aside changes back into a file committed with Windows line endings (${how})`, async () => {
-      // B13 review: a content check by `hash-object`, which knows nothing of the index, took such a file (which git
+      // Regression: a content check by `hash-object`, which knows nothing of the index, took such a file (which git
       // leaves as it is) for edited and refused every put-back.
       const dir = initRepo({ 'a.md': 'one\r\ntwo\r\n' });
       if (how === 'core.autocrlf') git(dir, ['config', 'core.autocrlf', 'true']);
@@ -351,7 +351,7 @@ describe('locks on every write (FR-GIT-12)', () => {
   }
 
   it.skipIf(isWindows || process.platform === 'darwin')('puts back a staged new file whose name is not UTF-8 under its own name', async () => {
-    // B13 review: the entries written back were read as UTF-8, so such a name became one with U+FFFD in the index.
+    // Regression: the entries written back were read as UTF-8, so such a name became one with U+FFFD in the index.
     const dir = initRepo({ 'a.md': 'a\n' });
     const name = Buffer.from('caf\xe9.md', 'latin1');
     writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), name]), 'latin 1 name\n');
@@ -461,7 +461,7 @@ describe('locks on every write (FR-GIT-12)', () => {
     await repo.continueOperation({ message: 'Merge topic' });
     expect(git(dir, ['show', 'HEAD:b.md'])).toBe('b on topic');
 
-    // `stash apply` runs on a copy of the index (B13): the lock never stops it, and it runs once.
+    // `stash apply` runs on a copy of the index: the lock never stops it, and it runs once.
     runner.arm((a) => a.includes('stash') && a.includes('apply'));
     await repo.stashApply!(st!.oid);
     expect([runner.hits, runner.failed]).toEqual([1, 0]);

@@ -1,11 +1,12 @@
 import { decodeNamedCharacterReference } from 'decode-named-character-reference';
 import type { Definition, Heading, Image, ImageReference, Link, LinkReference, Nodes } from 'mdast';
+import { rangeOf } from './parse';
 import type { LinkSyntaxData } from './syntax';
 import { createSlugger, headingSlugText, headingText } from './text';
 import type { ParsedDocument, Range } from './types';
 
 /**
- * Per-file source maps (IMPLEMENTATION 3.8 "Link index and link maintenance"). mdast does not give destination
+ * Per-file source maps for the link index and link maintenance. mdast does not give destination
  * sub-ranges; the parser records them from the micromark tokens (`data.syntax`, see `./syntax`), HTML attributes
  * and autolinks are re-scanned from the node's source slice. The link index, the link rewriter (destination
  * splices only), the renderer (link classification) and the outline all consume this.
@@ -121,7 +122,7 @@ export function buildSourceMap(doc: ParsedDocument): SourceMap {
       }
       case 'footnoteReference':
       case 'footnoteDefinition': {
-        const r = range(node);
+        const r = rangeOf(node);
         if (r) footnotes.push({ label: node.label ?? node.identifier, identifier: node.identifier, range: r, definition: node.type === 'footnoteDefinition' });
         break;
       }
@@ -182,12 +183,6 @@ export function decodeCharacterReferences(value: string): string {
   });
 }
 
-function range(node: Nodes): Range | null {
-  const from = node.position?.start.offset;
-  const to = node.position?.end.offset;
-  return from === undefined || to === undefined ? null : { from, to };
-}
-
 const abs = (base: number, rel: readonly [number, number] | undefined): Range | null => (rel ? { from: base + rel[0], to: base + rel[1] } : null);
 
 function syntaxOf(node: { data?: { syntax?: LinkSyntaxData } }): LinkSyntaxData | undefined {
@@ -195,7 +190,7 @@ function syntaxOf(node: { data?: { syntax?: LinkSyntaxData } }): LinkSyntaxData 
 }
 
 function resourceLink(text: string, node: Link | Image): LinkRef {
-  const r = range(node) ?? { from: 0, to: 0 };
+  const r = rangeOf(node) ?? { from: 0, to: 0 };
   const syntax = syntaxOf(node);
   const image = node.type === 'image';
   if (syntax && (syntax.dest || syntax.resource)) {
@@ -229,7 +224,7 @@ function resourceLink(text: string, node: Link | Image): LinkRef {
 }
 
 function referenceLink(text: string, node: LinkReference | ImageReference): LinkRef {
-  const r = range(node) ?? { from: 0, to: 0 };
+  const r = rangeOf(node) ?? { from: 0, to: 0 };
   const syntax = syntaxOf(node);
   const textRange = abs(r.from, syntax?.text);
   const kind: LinkKind = node.referenceType === 'full' ? 'reference' : node.referenceType === 'collapsed' ? 'collapsed' : 'shortcut';
@@ -251,7 +246,7 @@ function referenceLink(text: string, node: LinkReference | ImageReference): Link
 }
 
 function definitionRef(text: string, node: Definition): DefinitionRef | null {
-  const r = range(node);
+  const r = rangeOf(node);
   if (!r) return null;
   const syntax = syntaxOf(node);
   const destRange = abs(r.from, syntax?.dest) ?? { from: r.to, to: r.to };
@@ -271,7 +266,7 @@ function definitionRef(text: string, node: Definition): DefinitionRef | null {
 }
 
 function headingRef(text: string, node: Heading, slug: string): HeadingRef | null {
-  const r = range(node);
+  const r = rangeOf(node);
   if (!r) return null;
   const first = node.children[0];
   const last = node.children[node.children.length - 1];
@@ -292,7 +287,7 @@ const ATTR_RE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?
 const IMAGE_TAGS = new Set(['img', 'source', 'picture', 'image', 'video', 'audio', 'track', 'input']);
 
 function htmlLinks(text: string, node: Nodes & { value: string }, out: LinkRef[]): void {
-  const r = range(node);
+  const r = rangeOf(node);
   if (!r) return;
   let source = text.slice(r.from, r.to);
   if (source.indexOf('<') < 0) return;

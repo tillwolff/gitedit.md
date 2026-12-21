@@ -16,46 +16,27 @@ import {
 import type { TextEdit } from '@gitedit/text';
 import { safeToOffset, safeToPm } from './positions';
 
-/**
- * Where pasted and dropped files land while they are written (FR-EDIT-12, D-36). A file is stored through
- * `host.insertAsset` before its Markdown goes in, which can take seconds on a slow disk; meanwhile the user types on,
- * selects other text, switches to Source or closes the editor, and the file still goes where it was pasted.
+/*
+ * Where pasted and dropped files land while they are written (FR-EDIT-12, D-36). `host.insertAsset` can take seconds
+ * on a slow disk; meanwhile the user types on, selects other text, switches to Source or closes the editor, and the
+ * file still goes where it was pasted.
  *
- * Each paste or drop is a {@link FileTarget}, kept twice:
+ * Each paste or drop is a {@link FileTarget}, kept twice: in canonical offsets per page document ({@link pendingFiles},
+ * moved through every canonical change, so it works in Source mode and after the editor was closed), and as a
+ * {@link FilePlace} in the document of the WYSIWYG view that shows it, exact where the Markdown is ambiguous (a place
+ * between blocks, an empty paragraph, either side of an insertion the printer made). A keystroke maps the place in
+ * O(steps) and converts it to offsets again only where the printed edit may have moved them ({@link printedZones}); a
+ * re-projection, undo or Source edit around it, or a file this view did not land, drops it.
  *
- * - in canonical offsets, per page document ({@link pendingFiles}): moved through every canonical change while any
- *   file is written, so it works in Source mode and after the editor was closed;
- * - as a {@link FilePlace} in the document of the WYSIWYG view that shows it (`Wysiwyg` maps it through its
- *   transactions): exact where the Markdown is ambiguous (a place between blocks, an empty paragraph, either side of
- *   an insertion the printer made at the place). A keystroke maps it in O(steps) and converts it to offsets again
- *   only where the printed edit may have moved them otherwise: in the textblock the keystroke changed, or where the
- *   printer could have made its edit instead ({@link printedZones}). A re-projection, undo or Source edit around it,
- *   or a file this view did not land, drops it: the offsets know better then.
+ * A caret stays in front of text typed at it; a pasted selection is replaced only while nothing was typed or landed
+ * strictly inside it and it does not overlap another pasted selection (a selection the user made meanwhile is never
+ * replaced; selected table cells only while the user has exactly them selected as the file lands); a gap gets a new
+ * paragraph; files pasted at the same place land in paste order. Through the view the file goes in as an undoable
+ * paste, straight in the text as one edit ({@link landInText}). `test/paste.test.ts` holds the detailed rules.
  *
- * Where a file goes:
- *
- * - A caret stays in front of text typed at it (the paste came first), and on its side of text deleted at it that an
- *   undo or redo puts back. A selection keeps what is left of it (all of it deleted: the place it was); once text is
- *   typed or another file lands strictly inside it, or it overlaps another pasted selection, it is no longer replaced:
- *   the file goes in front of what is there. A caret at the start of a pasted selection is a place in front of it. A
- *   selection the user made meanwhile is never replaced (one the file lands next to keeps what it held); selected table
- *   cells only when the user has exactly them selected as the file lands, else the file goes to the start of the
- *   top-left cell. Select all replaces the whole page wherever the user's selection is as the file lands, unless
- *   anything was inserted in the page meanwhile: then the file goes in front of the first block.
- * - A place between blocks (a gap cursor) gets a new paragraph; an empty paragraph gets the file in front of what was
- *   typed there; a caret whose text was deleted up to a table, code block, list or quote gets a new paragraph in front
- *   of that block; a place that became part of a code block lands just after that block, a caret in front of the front
- *   matter just after that (a selection there, such as the whole page, is replaced).
- * - Files pasted at the same place (caret, selection, selected block) land in paste order, whichever is written
- *   first, also across an undo and redo of one of them and across editors on the same page.
- * - Through the view the file goes in as a paste (undoable); straight in the text the printed paste is applied as one
- *   edit at that place, so the user's selection there maps exactly and stays theirs ({@link landInText}).
- * - Limits: without the view's place (Source shown, the editor closed, or a re-projection around it) a gap or selected
- *   block inside a list, quote or table goes after its top-level block; a whole-text `reload` (one edit) moves a place
- *   inside the changed text to its start, like the user's caret; an undo that puts back text deleted and retyped at a
- *   caret in one step, or text deleted inside a run of equal characters, can put the file one character off (the side
- *   is recorded at the printer's offset); a write that never settles keeps its target and the document's listener
- *   until the document is dropped (a closed editor only as long as the host holds the write).
+ * Limits: without the view's place, a gap or selected block inside a list, quote or table goes after its top-level
+ * block; a whole-text `reload` moves a place inside the changed text to its start; an undo can put the file one
+ * character off; a write that never settles keeps its target and the document's listener until the document is dropped.
  */
 
 // ---------------------------------------------------------------------------------------------- places
@@ -83,7 +64,7 @@ export interface FilePlace {
  * (a selected block), never text inside one: a gap cursor or an empty paragraph has no text to hold on to (an empty
  * paragraph is not in the Markdown at all).
  */
-export interface FileOffsets {
+interface FileOffsets {
   readonly from: number;
   readonly to: number;
   readonly block: boolean;
@@ -361,7 +342,7 @@ export function mapPlaceThrough(place: FilePlace, trs: readonly Transaction[]): 
 }
 
 /** A range of the canonical text (both ends included). */
-export type Zone = readonly [from: number, to: number];
+type Zone = readonly [from: number, to: number];
 
 /**
  * Where the printer could have made each of its `edits` (relative to `before`) instead, in the text after them

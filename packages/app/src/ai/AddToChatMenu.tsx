@@ -108,7 +108,7 @@ function pick(target: Element | null): Picked | null {
  * Adds the selection to the chat and opens it (FR-AI-44). Read mode's selection is placed in the page's Markdown first;
  * when it can not be (the properties row), its words are looked up in the text. `editor`: the editor's selection now.
  */
-export async function addToChat(
+async function addToChat(
   services: AppServices,
   path: RepoPath,
   picked: Picked,

@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
- * One page the Markdown parser cannot read must not keep the other pages out of the indexes (R3-14). The parser
- * throws on some pages (it runs out of stack on thousands of nested quotes, R3-15), and a repository is somebody
+ * One page the Markdown parser cannot read must not keep the other pages out of the indexes. The parser
+ * throws on some pages (it runs out of stack on thousands of nested quotes), and a repository is somebody
  * else's text. Before, the first such page ended the full-text pass, in this pass and in every later one, so search
  * never found a page after it; it ended the link index's pass as well, and the worker waited 30 s for the pages
  * that pass had not reached.
@@ -31,7 +31,7 @@ vi.mock('@gitedit/markdown', async (importOriginal) => {
       }
       return m.parse(text, o);
     },
-    // The indexes parse through the parse guard's core (R3-15, #186), which turns the exception into a refusal.
+    // The indexes parse through the parse guard's core (#186), which turns the exception into a refusal.
     parseWithinLimits: (...args: Parameters<typeof m.parseWithinLimits>) => {
       if (args[0].includes('Unreadablemarker')) {
         counts.unreadable++;
@@ -97,7 +97,7 @@ async function setup(files: Readonly<Record<RelPath, string>> = FILES, watch: { 
   return { host, api, errors, events, relisted, addPage, found, passed };
 }
 
-describe('a page the Markdown parser throws on (R3-14)', () => {
+describe('a page the Markdown parser throws on', () => {
   it('does not keep the pages after it out of search and the link index, and the indexes are ready at once', async () => {
     const started = Date.now();
     const { api, errors, events, found } = await setup();
@@ -141,7 +141,7 @@ describe('a page the Markdown parser throws on (R3-14)', () => {
     expect(await found('Marmotwhistle')).toEqual([AFTER]);
   }, 20_000);
 
-  it('leaves search when a repair of it is discarded and only a rescan tells the worker (review of pull request 160)', async () => {
+  it('leaves search when a repair of it is discarded and only a rescan tells the worker (#160)', async () => {
     // Two changed files are a storm for this watcher, as `git checkout -- .` over many files or a branch switch is
     // for the app's: the worker is told to look again, and no page is named.
     const { host, api, relisted, found } = await setup(FILES, { stormThreshold: 1 });

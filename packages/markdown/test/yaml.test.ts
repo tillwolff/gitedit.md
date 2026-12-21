@@ -26,7 +26,7 @@ import {
 import { parseYamlValue } from '../src/yaml';
 
 /**
- * The YAML reader for a repository's own texts (R3-14): the library's parser with its check for a key written twice
+ * The YAML reader for a repository's own texts: the library's parser with its check for a key written twice
  * off, and that check made here in one walk. What it has to keep: the values and the errors of the library, for
  * every text.
  */
@@ -371,10 +371,10 @@ describe('aliases', () => {
   });
 });
 
-describe('mappings and sequences inside one another (R3-14)', () => {
+describe('mappings and sequences inside one another', () => {
   // The library builds a document by calling itself for every level, and so does its token parser when it closes
   // them: a text nested thousands deep used up the stack, and in Node two such pages one after the other ended the
-  // process (second review of pull request 160).
+  // process (#160).
   const TOO_DEEP = `more than ${MAX_YAML_DEPTH} levels of mappings and sequences inside one another`;
   /** Where the 65th of the lines `a:`, each indented one more, has its `a`: behind 64 lines of 3 to 66 characters and 64 blanks. */
   const INDENTED = (64 * 63) / 2 + 3 * 64 + 64;
@@ -458,7 +458,7 @@ describe('mappings and sequences inside one another (R3-14)', () => {
   });
 
   it('ends with an error for two pages that are nested hundreds of levels, one after the other', () => {
-    // The two pages of the review: in Node the second one ended the process inside the library.
+    // Two such pages: in Node the second one ended the process inside the library.
     const page = (n: number): string => `---\n? ${'['.repeat(n)}a${']'.repeat(n)}\n---\n# T\n`;
     for (const n of [800, 1600, 850, 3900]) {
       expect([n, readFrontMatter(page(n))]).toEqual([n, expect.objectContaining({ data: null, error: `The front matter has ${TOO_DEEP}` })]);
@@ -486,9 +486,9 @@ describe('mappings and sequences inside one another (R3-14)', () => {
   });
 });
 
-describe('a key that is a mapping or a sequence (R3-14)', () => {
+describe('a key that is a mapping or a sequence', () => {
   // The library prints such a key as YAML text to name the property: all of it, again for every such key inside
-  // it, and with a list of every anchor before it (second review of pull request 160).
+  // it, and with a list of every anchor before it (#160).
   const KEY_LEVELS = `a key with more than ${MAX_YAML_KEY_LEVELS} levels of mappings and sequences`;
   const KEY_ANCHORS = `a mapping or a sequence as a key behind more than ${MAX_YAML_ALIASES} anchors (&name)`;
 
@@ -623,7 +623,7 @@ describe('a key that is a mapping or a sequence (R3-14)', () => {
     expect([seen.value > 500, seen.deep > 20, seen.key > 100, seen.other > 20]).toEqual([true, true, true, true]);
   });
 
-  // Keys inside keys, written in the five ways of the review. Before: 600 characters of the first took 2 s in each
+  // Keys inside keys, written in five ways. Before: 600 characters of the first took 2 s in each
   // reader, 1 KB 17 s, 2 KB did not end.
   const inKeys: readonly (readonly [string, (n: number) => string])[] = [
     ['? ? ? a', (n) => `${'? '.repeat(n)}a`],
@@ -756,7 +756,7 @@ describe('the parts of the reader', () => {
   });
 });
 
-describe('the errors and warnings of one text (R3-16)', () => {
+describe('the errors and warnings of one text', () => {
   // The library makes an object for every mistake, with the call stack of the place that found it. A megabyte of
   // `k: [-,-,-,…` was 1.5 million of them: 13 s and more than 2 GB, which ends a worker.
   const TOO_MANY = `more than ${MAX_YAML_ERRORS} YAML errors and is not read to its end`;
@@ -954,7 +954,7 @@ describe('the errors and warnings of one text (R3-16)', () => {
   });
 });
 
-describe('the directives of one text (R3-17)', () => {
+describe('the directives of one text', () => {
   // A `%TAG` line gives a handle a prefix, and the library makes the name of every tag written with the handle from
   // it: the whole prefix, as a text of its own, for every value. 64 KB with a third of it as the prefix took one to
   // two minutes, a megabyte with a prefix of 16,000 characters 11 s and more than 2 GB. No mistake is needed.
@@ -1335,7 +1335,7 @@ describe('the directives of one text (R3-17)', () => {
   });
 });
 
-describe('the time for a text of many keys (R3-14)', () => {
+describe('the time for a text of many keys', () => {
   // The library's check held every key against all keys before it. `x:` with a mapping in it sends the readers of a
   // page's front matter past their own scanner of `key: value` lines to the YAML parser. Before: 7 s and more for
   // each of these in each reader. Measured now: 0.3 s for the readers of the front matter, 0.6 s with the Markdown
@@ -1391,7 +1391,7 @@ describe('the time for a text of many keys (R3-14)', () => {
   });
 
   it('reads 100 aliases at once when half of them stand inside 50 anchored values, one in the other', () => {
-    // The text of the review of pull request 160: 50 aliases in a sequence that is anchored 50 times over, and an
+    // The text from the review of #160: 50 aliases in a sequence that is anchored 50 times over, and an
     // alias of each of those. The library's guard walked the text for every alias inside every anchored value:
     // 6 s for these 64 KB in each reader. Measured now: about 0.1 s in each.
     const inner = Array.from({ length: 50 }, (_, i) => `*x${i}`).join(', ');

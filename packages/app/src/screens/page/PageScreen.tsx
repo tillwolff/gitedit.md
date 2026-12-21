@@ -107,7 +107,7 @@ function PageContent({
   // Only what the page shows: the write bookkeeping (`writing`, `lastWrittenAt`) re-renders the status bar's reporter
   // below, not the page (it changes on the typing path).
   const sessionState = editor.session?.state ?? NO_STATE;
-  // R3-15, #186: a page the Markdown parser must not be given (longer, deeper nested or slower than its limits) is
+  // #186: a page the Markdown parser must not be given (longer, deeper nested or slower than its limits) is
   // never shown in the visual editor: Edit shows it in Source, Read as its text.
   const sessionTooComplex = useSelected(sessionState, (s) => s?.tooComplex ?? null);
   // A page whose editor cannot open shows Read under the error notice; the app stays in Edit.
@@ -308,7 +308,7 @@ function PageContent({
     id: 'page.toggleSource',
     title: 'Edit Markdown source',
     keys: ['Mod+/'],
-    // A page the visual editor must not show stays in Source (R3-15).
+    // A page the visual editor must not show stays in Source.
     enabled: () => view !== null && readOnly === null && (effectiveMode !== 'source' || tooComplex === null),
     run: () => switchMode(effectiveMode === 'source' ? 'edit' : 'source'),
   });
@@ -394,7 +394,7 @@ function PageContent({
         {readOnly}
       </Banner>,
     );
-  // R3-15, #186: the Markdown parser is not given this page; it shows as it is written.
+  // #186: the Markdown parser is not given this page; it shows as it is written.
   if (tooComplex !== null) {
     const recheck = effectiveMode !== 'read' && session?.checkMarkdown ? () => void session.checkMarkdown?.() : null;
     notices.push(
@@ -589,7 +589,7 @@ const WRITE_MAX_WAIT_MS = 2000;
 const SLOW_WRITE_MS = 400;
 
 /**
- * The status bar's save state for the open page (StatusBar.md §2, D-36):
+ * The status bar's save state for the open page (D-36):
  * - "Not saved" while a write failed, while the file is deleted on disk (nothing is written until it is put back), and
  *   while the user chooses between their version and a change made on disk (D-37);
  * - "Saving…" once a write keeps the edits off the disk {@link SLOW_WRITE_MS} longer than the write timing allows (the

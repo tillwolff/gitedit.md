@@ -29,7 +29,7 @@ import type { MarkerInput, MergeDocument, MergeInput, MergeResult, PropertyRow, 
 import type { ConfigDiagnostic, Problem } from '@gitedit/checks';
 
 /**
- * RPC surfaces of the renderer workers (IMPLEMENTATION 2.3). The same worker bundles run in both shells.
+ * RPC surfaces of the renderer workers. The same worker bundles run in both shells.
  *
  * - Workspace worker: runs `@gitedit/workspace` (tree, config, links, WorkspaceEdit, drafts, watch pipeline) and the
  *   quick-open index (`@gitedit/search`). It gets a direct MessagePort to the repo host (desktop: the host
@@ -89,7 +89,7 @@ export interface WorkspaceWorkerApi extends PingApi {
    */
   diskChange(path: RelPath, o: DiskChangeRequest): Promise<DiskChangeResult>;
 
-  // --- diagrams (FR-DIO-01/02; IMPLEMENTATION 3.9: the DrawioNormalizer runs here) -------------------------------
+  // --- diagrams (FR-DIO-01/02; the DrawioNormalizer runs here) -----------------------------------------------
   /** The `mxfile` XML of a diagram file and its blob oid. `NOT_FOUND`; `PARSE_ERROR` for an image without a diagram. */
   diagramRead(path: RelPath): Promise<{ readonly xml: string; readonly oid: string }>;
   /**
@@ -102,7 +102,7 @@ export interface WorkspaceWorkerApi extends PingApi {
       readonly xml: string;
       readonly image?: string | Uint8Array;
       readonly imagePage?: number;
-      /** F22: the page chosen for the image (`null` removes the choice; absent keeps it). */
+      /** The page chosen for the image (`null` removes the choice; absent keeps it). */
       readonly imagePageId?: string | null;
       readonly expectOid: string | null;
     },
@@ -175,7 +175,7 @@ export interface WorkspaceWorkerApi extends PingApi {
     o: {
       readonly filters?: SearchFilters;
       readonly limit?: number;
-      /** The user's languages (Settings): their stemmers group word forms on pages without a `lang` (F36). */
+      /** The user's languages (Settings): their stemmers group word forms on pages without a `lang`. */
       readonly languages?: readonly string[];
       readonly signal?: AbortSignal;
     },
@@ -463,7 +463,7 @@ export interface PageDiffData {
 // --- checks worker (D-33, FR-CHECK-01..20) ---------------------------------------------------------------------------
 
 /**
- * The checks worker (IMPLEMENTATION 2.3, D-33): `@gitedit/checks` rules with the `@gitedit/spell` engine, on request
+ * The checks worker (D-33): `@gitedit/checks` rules with the `@gitedit/spell` engine, on request
  * only (FR-CHECK-01). It has its own host port (`host:checks-worker`): pages, `.gitedit/checks.json` and
  * `.gitedit/dictionary.txt` are read there (fresh at the start of every run), downloaded dictionaries through
  * `dictionaryRead`, external links through `checkExternalLinks` (opt-in). English (US) comes from the app bundle (the
@@ -504,7 +504,7 @@ export interface ChecksWorkerApi extends PingApi {
   /**
    * Checks one page text in memory (the open page after a fix, tests): the same rules and context as a run, with the
    * last run's external link results and orphan counts for that page; no network. With `live`, only the rules checked
-   * while typing (F31, D-57).
+   * while typing (D-57).
    */
   checkText(req: ChecksTextRequest): Promise<readonly Problem[]>;
 }
@@ -568,7 +568,7 @@ export interface ChecksTextRequest {
   readonly ignored?: readonly IgnoredKey[];
   readonly titles?: Readonly<Record<RelPath, string>>;
   /**
-   * The checks while typing (F31, D-57): only `LIVE_RULES` (spelling, the glossary, conflict markers, possible secrets), so
+   * The checks while typing (D-57): only `LIVE_RULES` (spelling, the glossary, conflict markers, possible secrets), so
    * no grammar, no headings of linked pages and no link results. The result is what a full check of the text reports
    * for those rules.
    */
@@ -609,7 +609,7 @@ export interface ChecksRunResult {
    */
   readonly grammar: { readonly error: string | null } | null;
   /**
-   * `commit.block` of `.gitedit/checks.json` (F32, D-55): the rule keys whose problems stop a commit of their page
+   * `commit.block` of `.gitedit/checks.json` (D-55): the rule keys whose problems stop a commit of their page
    * (empty: the summary before a commit only warns).
    */
   readonly commitBlock: readonly string[];

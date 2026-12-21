@@ -3,7 +3,7 @@ import { isGitProgramName } from '@gitedit/git';
 import type { AppDataStore, OsId } from '@gitedit/platform';
 
 /**
- * The git program chosen in Settings > Git (IMPLEMENTATION 3.7 "Finding git", step 1), kept by the host.
+ * The git program chosen in Settings > Git (step 1), kept by the host.
  *
  * Main opens the native file dialog (`MainApi.chooseGitProgram`) and hands the picked path to the host on its own
  * connection (`HostMainApi.setGitProgram`, main-only); the host checks it with `checkChosenGit` (named git, runs as

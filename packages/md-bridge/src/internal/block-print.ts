@@ -5,6 +5,7 @@ import { isEmptyParagraph } from './keys';
 import {
   blankPrefix,
   endOfLine,
+  isPhantom,
   listInterruptsParagraph,
   prefixLength,
   renderChain,
@@ -22,7 +23,7 @@ import { diffKeys } from './myers';
 import type { Style } from './style';
 
 /**
- * The block part of the format-preserving printer (IMPLEMENTATION 3.4 step 2.2 "Containers"): containers align
+ * The block part of the format-preserving printer: containers align
  * their children by block id (then by position), reuse the original gaps and line prefixes, and infer them for
  * new children. Unchanged children are emitted byte for byte; children whose container prefix changed (wrap,
  * unwrap, indent) are re-prefixed line by line. Raw atoms are always emitted verbatim (FR-EDIT-14, FR-MD-11).
@@ -46,7 +47,7 @@ export interface BlockPrintCtx {
 /** Container types {@link BlockPrintCtx.partial} applies to. */
 export const PARTIAL_CONTAINERS: ReadonlySet<string> = new Set(['blockquote', 'alert', 'details', 'footnote_definition']);
 
-export function sameChain(a: readonly PrefixPart[], b: readonly PrefixPart[]): boolean {
+function sameChain(a: readonly PrefixPart[], b: readonly PrefixPart[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
@@ -59,7 +60,7 @@ export function sameChain(a: readonly PrefixPart[], b: readonly PrefixPart[]): b
 }
 
 /** Replaces the container prefixes of `oldChain` on every line after the first by the prefix of `newChain`. */
-export function reprefixBytes(bytes: string, oldChain: readonly PrefixPart[], newChain: readonly PrefixPart[]): string {
+function reprefixBytes(bytes: string, oldChain: readonly PrefixPart[], newChain: readonly PrefixPart[]): string {
   if (bytes.indexOf('\n') < 0) return bytes;
   const pre = renderChain(newChain);
   const blank = blankPrefix(newChain);
@@ -132,7 +133,7 @@ export function familyOf(type: string): string {
 }
 
 /** Aligns new children with original source children: identity, then block id, then position (same family). */
-export function alignChildren(node: PMNode, srcs: readonly SrcNode[]): Pair[] {
+function alignChildren(node: PMNode, srcs: readonly SrcNode[]): Pair[] {
   const byPm = new Map<PMNode, number>();
   const byId = new Map<string, number>();
   srcs.forEach((s, i) => {
@@ -884,10 +885,6 @@ export function forcedBlankLine(node: PMNode): boolean {
  * `1.`, or not counting up) come back instead of being counted anew (FR-EDIT-02).
  */
 const itemNumbers = new WeakMap<PMNode, number>();
-
-function isPhantom(s: SrcNode): boolean {
-  return s.kind === 'text' && s.phantom === true;
-}
 
 /**
  * Can a block printed as `next` follow the block printed as `prev` on the next line, without a blank line between

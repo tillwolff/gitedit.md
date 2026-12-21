@@ -3,7 +3,7 @@ import { drawioEditorUrl } from '../protocol';
 import { DrawioClient, type DrawioClientState } from './client';
 
 /**
- * The **warm editor instance** (IMPLEMENTATION 3.9 "Lifecycle" and "Start-up"): draw.io boots once (2–3 s) and is
+ * The **warm editor instance**: draw.io boots once (2–3 s) and is
  * kept between opens, so opening a diagram again only loads it (tens of ms).
  *
  * - {@link DrawioEditorPool.acquire} hands out the warm instance, with its frame moved into the editor's container.
@@ -147,7 +147,7 @@ export class DrawioEditorPool<C extends DrawioEditorPoolClient = DrawioClient> {
   }
 
   /**
-   * Switches an open editor's instance between light and dark at once (Q-36, F24): the app's theme changed while the
+   * Switches an open editor's instance between light and dark at once (Q-36): the app's theme changed while the
    * editor is open. The pool remembers the theme it shows, so a later open with that theme takes it as it is. Rejects
    * (`UNSUPPORTED`, `TIMEOUT`, …) when the instance cannot switch: it keeps its theme, and the next open with the other
    * theme boots a new instance as before.

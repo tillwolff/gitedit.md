@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMockServices } from '../../services/mock/index';
+import { stripDocsRoot } from '../../services/format';
 import type { ChecksState, ProblemView } from '../../services/types';
 import {
   NO_SEVERITY_FILTER,
@@ -10,7 +11,6 @@ import {
   autofixResult,
   checkScopeOf,
   clampPanelHeight,
-  displayPath,
   hasSafeFix,
   highestSeverity,
   lineLabel,
@@ -119,9 +119,9 @@ describe('Problems panel model (FR-CHECK-05, FR-CHECK-09)', () => {
     expect(problemAriaLabel({ ...dictionary, status: 'outdated' })).toBe(
       'Info: Spelling is not checked: the German dictionary (de) is not installed. spelling/dictionary-missing, whole page. Outdated: the text changed since the check',
     );
-    expect(displayPath('docs/guides/deploy.md', 'docs')).toBe('guides/deploy.md');
-    expect(displayPath('docs/guides/deploy.md', '')).toBe('docs/guides/deploy.md');
-    expect(displayPath('other/x.md', 'docs')).toBe('other/x.md');
+    expect(stripDocsRoot('docs/guides/deploy.md', 'docs')).toBe('guides/deploy.md');
+    expect(stripDocsRoot('docs/guides/deploy.md', '')).toBe('docs/guides/deploy.md');
+    expect(stripDocsRoot('other/x.md', 'docs')).toBe('other/x.md');
   });
 
   it('hints and names follow the board ("Press to …", Autofix N)', () => {

@@ -8,7 +8,7 @@ import type { DownloadedRuntimeKind, RuntimeAccount, RuntimeInstaller } from './
  */
 
 /** A runtime update that runs: what the account reads meanwhile, and its outcome (why it failed, or `null`). */
-export interface RuntimeUpdate {
+interface RuntimeUpdate {
   account: RuntimeAccount;
   /** Resolves when it is over: with why it failed, or `null` once the new version is installed. */
   done: Promise<GitEditError | null>;
@@ -24,7 +24,7 @@ export interface RuntimeUpdate {
  * failed or was cancelled does not start the download again). The installer shares one download between an update
  * and a sign-in.
  */
-export interface RuntimeUpdater {
+interface RuntimeUpdater {
   /** The update that runs, or `null`. */
   readonly running: RuntimeUpdate | null;
   /** The older install ({@link RuntimeInstaller.previous}), or `null`; a failure to look is logged. */

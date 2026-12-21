@@ -37,7 +37,7 @@ import { navigate, type SettingsAiTab } from '../../router';
 import { AI_TOKEN_BUDGETS } from '../../services/aiDefaults';
 import { noModelsText } from '../../services/ai/setup';
 import { useObservable, useServices } from '../../services/context';
-import { shortDate, sizeLabel } from '../../services/format';
+import { shortDate, sizeLabel, timeOfDay } from '../../services/format';
 import type { AiAccess, AiActivityEntry, AiMcpView, AiProviderView, AiRepoSettings } from '../../services/types';
 import { modelKey, modelRefOfKey, modelSelectOptions, PROVIDER_MARKS } from '../../ai/providers';
 import { Code, ScopeTag, SettingRow, SettingsSectionFrame, SwitchRow, useSettingsAction, useUserSettings } from './rows';
@@ -735,7 +735,7 @@ function AccountLine({ provider: p, onToken }: { readonly provider: AiProviderVi
 }
 
 /**
- * Claude with the user's Claude plan (F45, D-58): GitEdit.md uses the Claude Code the user installed and signed in to
+ * Claude with the user's Claude plan (D-58): GitEdit.md uses the Claude Code the user installed and signed in to
  * themselves, and has no sign-in of its own (Anthropic allows no other app to offer one). The line says what Claude Code
  * is missing (installing it, signing in there) and offers "Check again"; signed in, it says how to sign out there.
  */
@@ -989,7 +989,7 @@ function GitHubTokenDialog({ replacing, onClose }: { readonly replacing: boolean
 type McpClientKind = 'code' | 'desktop' | 'cursor';
 
 /** "Connect your tools": where the setup goes and what it is, for the command GitEdit's own program runs with `--mcp`. */
-export function mcpClientSetup(kind: McpClientKind, command: { readonly path: string; readonly args: readonly string[] }): { where: string; text: string } {
+function mcpClientSetup(kind: McpClientKind, command: { readonly path: string; readonly args: readonly string[] }): { where: string; text: string } {
   if (kind === 'code') {
     return { where: 'Run in a terminal', text: `claude mcp add gitedit -- "${command.path}" ${command.args.join(' ')}` };
   }
@@ -1254,7 +1254,7 @@ function RepositoryRows({ repoName, repoSettings, tab }: { readonly repoName: st
 }
 
 /** The problem with a never-read pattern, or `null` (FR-AI-11). */
-export function neverReadProblem(pattern: string, existing: readonly string[]): string | null {
+function neverReadProblem(pattern: string, existing: readonly string[]): string | null {
   const p = pattern.trim();
   if (!p) return 'Enter a file name or pattern.';
   if (p.startsWith('/') || /^[a-z]:/i.test(p) || p.split('/').includes('..')) return 'Use a path inside the repository, such as config/secrets.yml.';
@@ -1342,11 +1342,6 @@ export function groupActivity(entries: readonly AiActivityEntry[], now: Date): r
   return groups;
 }
 
-function timeOf(iso: string): string {
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
 export function AiActivityDialog({ onClose }: { readonly onClose: () => void }) {
   const services = useServices();
   const repo = useObservable(services.repositories.current);
@@ -1400,7 +1395,7 @@ export function AiActivityDialog({ onClose }: { readonly onClose: () => void }) 
             {g.rows.map((r) => (
               <div role="row" key={r.id} className={r.changed.length > 0 ? 'ge-ai-activity__row is-change' : 'ge-ai-activity__row'}>
                 <span role="cell" className="ge-ai-activity__time">
-                  {timeOf(r.at)}
+                  {timeOfDay(r.at)}
                 </span>
                 <span role="cell">{r.caller}</span>
                 <span role="cell" className="ge-ai-activity__what">

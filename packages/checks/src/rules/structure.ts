@@ -1,5 +1,5 @@
 import type { Code, Nodes, Table } from 'mdast';
-import { firstYamlError, parseYamlDocuments, slugify, type HeadingRef, type Range } from '@gitedit/markdown';
+import { EMAIL_AUTOLINK, URI_AUTOLINK, firstYamlError, parseYamlDocuments, rangeOf, slugify, type HeadingRef, type Range } from '@gitedit/markdown';
 import type { Fix } from '../types';
 import type { Finding, PageContext } from './page';
 import { conflictRegions } from './safety';
@@ -10,12 +10,6 @@ import { DEFAULT_ACTIONS, rangeSet } from './util';
  * headings, table rows, code block languages, JSON/YAML examples, front matter, bare URLs, trailing whitespace
  * and empty pages.
  */
-
-const rangeOf = (n: Nodes): Range | null => {
-  const from = n.position?.start.offset;
-  const to = n.position?.end.offset;
-  return from === undefined || to === undefined ? null : { from, to };
-};
 
 function lineEnd(text: string, from: number): number {
   const nl = text.indexOf('\n', from);
@@ -76,7 +70,7 @@ function headingFindings(pc: PageContext, out: Finding[]): void {
   }
 }
 
-function tableFindings(pc: PageContext, table: Table, out: Finding[]): void {
+function tableFindings(table: Table, out: Finding[]): void {
   const header = table.children[0];
   if (!header) return;
   const expected = header.children.length;
@@ -188,7 +182,7 @@ function dataBlockFindings(pc: PageContext, code: Code, r: Range, out: Finding[]
 
 function codeFindings(pc: PageContext, out: Finding[]): void {
   const visit = (n: Nodes): void => {
-    if (n.type === 'table' && pc.enabled('structure/table-columns')) tableFindings(pc, n, out);
+    if (n.type === 'table' && pc.enabled('structure/table-columns')) tableFindings(n, out);
     if (n.type === 'code') {
       const r = rangeOf(n);
       if (!r) return;
@@ -252,10 +246,6 @@ function frontMatterFindings(pc: PageContext, out: Finding[]): void {
     demote: true,
   });
 }
-
-/** CommonMark autolinks (spec 6.5): `<scheme:…>` without spaces, controls or angle brackets, and `<email>`. */
-const URI_AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\p{Cc}]*$/u;
-const EMAIL_AUTOLINK = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 
 function bareUrlFindings(pc: PageContext, out: Finding[]): void {
   if (!pc.enabled('structure/bare-url')) return;

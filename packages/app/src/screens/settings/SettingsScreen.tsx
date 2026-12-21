@@ -33,7 +33,7 @@ const SECTIONS: Readonly<Record<SettingsSection, ComponentType>> = {
 };
 
 /**
- * Settings (Settings board v29; REQUIREMENTS §12 user layer): a 64px header with Back (to the screen Settings was
+ * Settings (Settings board v29): a 64px header with Back (to the screen Settings was
  * opened from: the page when a repository is open, else Welcome), the section list on the left (h1, `aria-current`
  * on the section on screen, the footnote and "Reset all settings…") and one section on the right. The section and the
  * Spelling dialogs are in the URL (`#/settings?section=git`, `&dialog=add-language|words`); a dialog shows over the

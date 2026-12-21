@@ -14,7 +14,7 @@
  *   page is all the cache ever holds.
  * - Anything else (other origins, non-GET, a query on a file, a path spelled with `//` or percent-encoding, `/sw.js`,
  *   `/offline/`, `/healthz`): not touched. Only one spelling of each path is kept, so a document cannot fill the cache
- *   with `/drawio/x.png?1`, `?2`, … or `/drawio//x.png` (as apps/web, F58 review W1).
+ *   with `/drawio/x.png?1`, `?2`, … or `/drawio//x.png` (as apps/web).
  *
  * A new deployment changes `sw.js` (the precache list and a hash of the files are in it). Unlike the app's worker, the
  * new one is active at once, for every frame opened after it: the frames run whatever the server has, as they did
@@ -25,15 +25,15 @@
  */
 
 /** Every cache of the sandbox origin starts with this; the version follows. */
-export const SANDBOX_CACHE_PREFIX = 'gitedit-sandbox-';
+const SANDBOX_CACHE_PREFIX = 'gitedit-sandbox-';
 
 /** The prefixes of the pages the worker answers for (apps/web-sandbox `SANDBOX_PATHS`). */
-export const SANDBOX_PAGE_PREFIXES = ['/mermaid/', '/office/', '/drawio/'] as const;
+const SANDBOX_PAGE_PREFIXES = ['/mermaid/', '/office/', '/drawio/'] as const;
 
 /** Content-hashed files, cached on first sight and never fetched again (Vite's `assets/` of the two built pages). */
 const HASHED = /^\/(mermaid|office)\/assets\/[^/]+$/;
 
-export type SandboxFetchPlan = 'cache-first' | 'network-first' | 'page' | 'passthrough';
+type SandboxFetchPlan = 'cache-first' | 'network-first' | 'page' | 'passthrough';
 
 export interface RequestLike {
   readonly method: string;
@@ -105,7 +105,7 @@ export function keepable(response: { readonly status: number; readonly type: str
  * as draw.io's while the user edits a diagram, waited behind them (Firefox, beta checks of 2026-12-16). A few at a time
  * leaves room for the frames.
  */
-export const PRECACHE_CONCURRENCY = 2;
+const PRECACHE_CONCURRENCY = 2;
 
 /**
  * Caches `paths` with at most `concurrency` requests at a time, as `cache.addAll()` would (every answer must be

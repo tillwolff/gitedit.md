@@ -6,7 +6,7 @@ import type { Nodes } from 'mdast';
  * A page as the full-text index sees it (FR-SRCH-01, D-32): the plain text of every block (front matter, link
  * targets, HTML tags, Mermaid sources and Markdown syntax dropped; code kept, people search for commands), one block
  * per line, the headings with their github-slugger anchors (so a hit opens the page at its section), front matter
- * `tags`, `status` and `lang` / `language` (which stemmer groups the page's word forms, F36), and the title as the page
+ * `tags`, `status` and `lang` / `language` (which stemmer groups the page's word forms), and the title as the page
  * tree computes it. Shared by the workspace worker and the mock services.
  */
 export function searchDocument(

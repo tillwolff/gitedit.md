@@ -8,14 +8,11 @@ import {
   assertProjectionInSync,
   formatBlock,
   formatDocument,
-  inferRepoStyle,
   markdownToSlice,
   semanticKey,
   type Projection,
   type RepoStyle,
 } from '../src/index';
-import { SAMPLE } from './fixtures/sample';
-import { STRUCTURES } from './fixtures/structures';
 import { freshBlock } from './ops';
 import { print, project, schema } from './helpers';
 
@@ -285,14 +282,5 @@ describe('markdownToSlice (paste, insertMarkdown)', () => {
     const tr = EditorState.create({ doc: proj.doc }).tr.replace(proj.doc.content.size, proj.doc.content.size, slice);
     const out = print(text, proj, tr.doc, DEFAULT_REPO_STYLE);
     expect(out.text).toBe('Before paste.\n\n- pasted _list_\n- items\n');
-  });
-});
-
-describe('inferRepoStyle', () => {
-  it('finds the dominant style of existing documents', () => {
-    const docs = ['* a\n* b\n\n*x* and __y__\n', 'Title\n=====\n\n* c\n', SAMPLE].map((t) => parse(t));
-    expect(inferRepoStyle(docs)).toMatchObject({ bullet: '*', emphasis: '*', strong: '__', headingStyle: 'setext' });
-    expect(inferRepoStyle(parse(STRUCTURES)).bullet).toBe('-');
-    expect(inferRepoStyle(parse('- a\n\n_e_ **s**\n\n# H\n'))).toMatchObject({ bullet: '-', emphasis: '_', strong: '**', headingStyle: 'atx' });
   });
 });

@@ -26,7 +26,7 @@ export async function readRepoAsset(host: AssetHost, req: Pick<RepoAssetRequest,
 }
 
 /** The part of `navigator.serviceWorker` this uses. */
-export interface ServiceWorkerContainerLike {
+interface ServiceWorkerContainerLike {
   addEventListener(type: 'message', l: (e: MessageEvent) => void): void;
   startMessages?(): void;
 }

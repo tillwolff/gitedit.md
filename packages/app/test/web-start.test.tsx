@@ -13,7 +13,7 @@ import { gitHostLabel, httpsForSsh, isWebRepoAddressTooLong, webRepoFolder, webR
 import { StorageFullBanner, storageSizeLabel } from '../src/web/StorageNotice';
 
 /**
- * The web app's start (the web plan's phase 2, D-60): the start page (WebStart board), Open repository (WebOpenRepo)
+ * The web app's start (D-60): the start page (WebStart board), Open repository (WebOpenRepo)
  * and How this works (WebHowItWorks), on the mock services as the web app.
  */
 let services: MockAppServices | null = null;
@@ -61,7 +61,7 @@ describe('where the web app keeps a repository', () => {
     expect(webRepoFolder('https://github.com/a/b+c')).not.toBe(webRepoFolder('https://github.com/a+b/c'));
     expect(webRepoFolder('https://github.com/')).toBeNull();
     expect(webRepoFolder('not an address')).toBeNull();
-    // A name the browser cannot hold is refused, never shortened: two repositories would share a folder (F58 review, S11).
+    // A name the browser cannot hold is refused, never shortened: two repositories would share a folder.
     const longest = `https://github.com/acme/${'x'.repeat(255 - 'github.com+acme+'.length)}`;
     expect(webRepoFolder(longest)!.length).toBe('/repos/'.length + 255);
     expect(webRepoHost(webRepoFolder(longest)!)).toBe('github.com');
@@ -108,7 +108,7 @@ describe('the start page (WebStart board)', () => {
     );
     expect(screen.getByText(WEB_PRIVACY_TEXT)).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1, name: 'Docs that live in git.' })).toBeTruthy();
-    // Signing in is there (WebSignIn, F56); local folders only where the browser opens them (Chromium).
+    // Signing in is there (WebSignIn); local folders only where the browser opens them (Chromium).
     expect(screen.getByRole('button', { name: /Sign in to GitHub.*for private repos and push/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /local folder/i })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Open the demo' }));
@@ -127,7 +127,7 @@ describe('the start page (WebStart board)', () => {
     expect(screen.getByText('Pushed work is safe on your git host. Work you haven’t pushed lives only in this browser.')).toBeTruthy();
   });
 
-  it('removes a repository from this browser, warning about work only here (F58 security review, S1)', async () => {
+  it('removes a repository from this browser, warning about work only here', async () => {
     const { services } = mount(<WebStart />);
     const list = screen.getByRole('list');
     await userEvent.click(within(list).getByRole('button', { name: 'Remove acme/platform from this browser' }));
@@ -191,7 +191,7 @@ describe('the start page (WebStart board)', () => {
     expect(localOnlyText({ commits: 3, branches: 2, files: 1, stashes: 0 })).toBe(
       '3 commits on 2 branches and changes to 1 file are not pushed yet. They will be lost.',
     );
-    // Set-aside changes are only in this browser too (F58 review part 2).
+    // Set-aside changes are only in this browser too.
     expect(localOnlyText({ commits: 0, branches: 0, files: 0, stashes: 1 })).toBe('1 set of set-aside changes is not pushed yet. It will be lost.');
     expect(localOnlyText({ commits: 0, branches: 0, files: 0, stashes: 2 })).toBe('2 sets of set-aside changes are not pushed yet. They will be lost.');
     expect(localOnlyText({ commits: 3, branches: 2, files: 1, stashes: 1 })).toBe(
@@ -216,7 +216,7 @@ describe('the start page (WebStart board)', () => {
     expect(location.hash).toBe('#/welcome');
   });
 
-  it('offers Open local folder, marked experimental, where the browser opens folders of the computer (F59)', async () => {
+  it('offers Open local folder, marked experimental, where the browser opens folders of the computer', async () => {
     const { services } = mount(<WebStart />, { localFolders: true });
     const pick = vi.spyOn(services.repositories, 'pickFolder').mockResolvedValue(null);
     const button = screen.getByRole('button', { name: /Open local folder…/ });
@@ -269,7 +269,7 @@ describe('the start page (WebStart board)', () => {
     expect(screen.queryByText('No longer in this browser')).toBeNull();
   });
 
-  it('says a local folder it cannot reach is not found, not deleted by the browser (F59)', async () => {
+  it('says a local folder it cannot reach is not found, not deleted by the browser', async () => {
     services = createMockServices({ latencyMs: 0, web: webShell() });
     const rows = services.repositories.recent.get().map((r, i) => (i === 0 ? { ...r, absPath: '/local/k3j9' } : r));
     vi.spyOn(services.repositories.recent, 'get').mockReturnValue(rows);

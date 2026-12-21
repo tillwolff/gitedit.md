@@ -58,7 +58,7 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # Chromium for every suite; Firefox and WebKit for the web app's (e2e:webapp runs in all three, F58).
+      # Chromium for every suite; Firefox and WebKit for the web app's (e2e:webapp runs in all three).
       - name: Playwright's browsers
         run: pnpm --filter @gitedit/e2e exec playwright install chromium ${{ matrix.id == 'checks' && 'firefox webkit' || '' }}
       - name: ${{ matrix.name }}
@@ -79,7 +79,7 @@ jobs:
   wasm:
     name: TLS WebAssembly matches its source
     # The web app serves packages/tls/wasm, the committed build of packages/tls/rust (D-60), so a fresh build with the
-    # pinned toolchain must give the same bytes (F58). Linux: the committed build is made on Ubuntu 24.04 with its
+    # pinned toolchain must give the same bytes. Linux: the committed build is made on Ubuntu 24.04 with its
     # clang 18 (ring compiles C for wasm32), and Windows writes some source paths into it differently.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -106,7 +106,7 @@ jobs:
 
   web-reproducible:
     name: Web app builds reproducibly
-    # The web app's build is the same from any checkout of a commit (F58), so anyone can check a deployed version with
+    # The web app's build is the same from any checkout of a commit, so anyone can check a deployed version with
     # `pnpm verify:web`. Ubuntu 24.04, where beta.yml and release.yml build the deployed web app.
     runs-on: ubuntu-24.04
     timeout-minutes: 30

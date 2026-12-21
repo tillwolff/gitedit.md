@@ -16,10 +16,10 @@ import {
 } from '../src/index';
 
 /**
- * What one page may cost the Markdown parser (R3-15, #186): the limits the parse guard of `@gitedit/app` holds a page
+ * What one page may cost the Markdown parser (#186): the limits the parse guard of `@gitedit/app` holds a page
  * to before a thread that must stay responsive parses it.
  */
-describe('Markdown limits (R3-15, #186)', () => {
+describe('Markdown limits (#186)', () => {
   it('gives a short page 2 s and a megabyte 12 s', () => {
     expect(markdownTimeLimitMs(0)).toBe(2000);
     expect(markdownTimeLimitMs(1024)).toBe(2010);

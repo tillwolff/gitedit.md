@@ -46,7 +46,7 @@ import { tempDir } from './helpers';
 const PRIVACY_LINES =
   /\n\s*Function (OpenPrivacyPolicy|FinishPageShow)\n[\s\S]*?FunctionEnd|\n\s*!define (MUI_FINISHPAGE_TEXT|MUI_FINISHPAGE_TEXT_LARGE|MUI_FINISHPAGE_LINK|MUI_FINISHPAGE_LINK_LOCATION|MUI_PAGE_CUSTOMFUNCTION_SHOW)\b[^\n]*/g;
 
-describe('restarting the host after a crash (B3)', () => {
+describe('restarting the host after a crash', () => {
   it('allows a few restarts a minute, then stops until the oldest is a minute old', () => {
     let now = 1_000_000;
     const budget = createRestartBudget({ now: () => now });
@@ -431,8 +431,6 @@ describe('recent repositories (main)', () => {
       expect((await store.list()).map((r) => r.title)).toEqual(['c', 'a2']);
       const again = createRecentRepositoryStore(join(t.dir, 'recent.json'));
       expect((await again.list()).map((r) => r.absPath)).toEqual(['/r/c', '/r/a']);
-      await again.remove('/r/c');
-      expect((await again.list()).map((r) => r.absPath)).toEqual(['/r/a']);
     } finally {
       await t.cleanup();
     }
@@ -464,7 +462,7 @@ describe('repository folder grants (main, NFR-07)', () => {
     expect(t.granted).toEqual([resolve(repo, 'sub'), repo]);
   });
 
-  it('grants every folder again in a restarted host (B3)', async () => {
+  it('grants every folder again in a restarted host', async () => {
     const t = setup();
     await t.grants.regrant();
     // Nothing granted yet: the new host is not asked.
@@ -478,7 +476,7 @@ describe('repository folder grants (main, NFR-07)', () => {
     expect(t.granted).toEqual([resolve(repo, 'sub'), other]);
   });
 
-  it('grants them again in parts the host takes (at most 100 a call, B3)', async () => {
+  it('grants them again in parts the host takes (at most 100 a call)', async () => {
     const calls: number[] = [];
     const grants = createRepositoryFolderGrants({ allowInHost: async (paths) => (calls.push(paths.length), []), recent: { list: async () => [] } });
     await grants.grant(Array.from({ length: 150 }, (_, i) => resolve(`/r/repo-${i}`)));

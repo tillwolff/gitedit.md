@@ -4,7 +4,7 @@ import type { AppServices } from '../services/types';
 const pools = new WeakMap<AppServices['diagrams'], DrawioEditorPool>();
 
 /**
- * The warm draw.io editor instance of these services (IMPLEMENTATION 3.9 "Lifecycle"): kept after the first open so
+ * The warm draw.io editor instance of these services: kept after the first open so
  * the next one only loads the diagram, and booted early by {@link DiagramEditorPreload} when the user setting allows.
  * `null` without a bundled editor (`diagrams.editorBase`).
  */

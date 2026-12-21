@@ -1,6 +1,15 @@
 import { createSpeller, decodeDictionary, type Speller } from '../src/index';
+import { ONLYUPCASE, type Flag, type FlagMode } from '../src/flags';
 import { HunspellSpeller } from '../src/speller';
 import { ensureDictionaries, FETCH_COMMAND, readDictionary } from '../scripts/dictionaries.mjs';
+
+/** Human-readable form of a decoded flag (`long` flags are two code points, base 0x110000 as in `src/flags.ts`). */
+export function flagToString(flag: Flag, mode: FlagMode): string {
+  if (flag === ONLYUPCASE) return '<onlyupcase>';
+  if (mode === 'num') return String(flag);
+  if (mode === 'long') return String.fromCodePoint(Math.floor(flag / 0x110000), flag % 0x110000);
+  return String.fromCodePoint(flag);
+}
 
 /**
  * Mini dictionary from inline text (our own fixtures, one per directive). `aff` lines may be indented (the indentation

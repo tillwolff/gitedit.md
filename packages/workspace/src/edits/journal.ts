@@ -2,7 +2,7 @@ import type { AppDataStore } from '@gitedit/platform';
 import type { WorkspaceEdit } from '../edits';
 
 /**
- * Write-ahead journal of the applier (IMPLEMENTATION 3.8 step 2), stored in app data (never in the repository,
+ * Write-ahead journal of the applier (step 2 of `applier.ts`), stored in app data (never in the repository,
  * FR-GIT-11). One record per repository: the edit, its inverse (with the bytes of deleted files), the hashes the
  * edit ops will write and a progress list, so `recover()` can finish an apply interrupted by a crash (NFR-05).
  */
@@ -27,7 +27,7 @@ export interface JournalRecord {
   readonly failed?: string;
 }
 
-export interface JournalProgress {
+interface JournalProgress {
   readonly done: readonly string[];
 }
 
@@ -48,11 +48,11 @@ function fromBase64(s: string): Uint8Array {
 }
 
 /** JSON text with `Uint8Array`s as `{ "$b64": "…" }`. */
-export function serialize(value: unknown): string {
+function serialize(value: unknown): string {
   return JSON.stringify(value, (_k, v: unknown) => (v instanceof Uint8Array ? { [B64]: toBase64(v) } : v));
 }
 
-export function deserialize<T>(text: string): T {
+function deserialize<T>(text: string): T {
   return JSON.parse(text, (_k, v: unknown) => {
     if (v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Record<string, unknown>)[B64] === 'string' && Object.keys(v).length === 1) {
       return fromBase64((v as Record<string, string>)[B64]!);

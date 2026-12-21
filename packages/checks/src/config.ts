@@ -5,7 +5,7 @@ import { RULES } from './rules/catalogue';
 import type { Category, RuleId, Severity } from './types';
 
 /**
- * Checks configuration (FR-CHECK-15, FR-CHECK-19; CONTRACTS 3.4).
+ * Checks configuration (FR-CHECK-15, FR-CHECK-19).
  *
  * - `.gitedit/checks.json` (committed, every key optional). Parsing never throws: invalid values become
  *   `CONFIG_INVALID` diagnostics with JSON pointers (and lines) and the default stays; unknown keys become `info`
@@ -24,7 +24,7 @@ export const CHECKS_CONFIG_PATH = '.gitedit/checks.json';
 export const PROJECT_DICTIONARY_PATH = '.gitedit/dictionary.txt';
 
 /**
- * Neither checks file is used beyond this size (review R3-9): they are the repository's own files and are read before
+ * Neither checks file is used beyond this size: they are the repository's own files and are read before
  * every check, the checks while typing included. A megabyte holds some hundred thousand words.
  */
 export const MAX_CHECKS_FILE_BYTES = 1024 * 1024;
@@ -49,7 +49,7 @@ export function checksFileTooLarge(text: string): boolean {
 }
 
 /**
- * How many entries of the lists of `.gitedit/checks.json` are used (P3 of the review of the round 3 fixes). The file
+ * How many entries of the lists of `.gitedit/checks.json` are used. The file
  * is the repository's own, and every entry is looked at for every page: the megabyte alone allowed 30,000 overrides
  * and 36,000 spellings, which cost seconds per page. Real files stay far below; what is over a limit is left out, and
  * Settings → Checks says so. An entry counts by its place in the list, whether it is used or not: a list cannot have
@@ -106,7 +106,7 @@ export interface ChecksConfig {
   readonly frontMatter: { readonly required: readonly string[] };
   readonly externalLinks: { readonly ignoreDomains: readonly string[]; readonly cacheHours: number; readonly timeoutSeconds: number };
   /**
-   * The summary before a commit (F32, Q-49, D-55). `block`: rule keys (ids, id prefixes such as `safety`, or
+   * The summary before a commit (Q-49, D-55). `block`: rule keys (ids, id prefixes such as `safety`, or
    * categories) whose problems stop a commit of the pages they are on; empty (the default): the summary only warns.
    */
   readonly commit: { readonly block: readonly string[] };
@@ -151,7 +151,7 @@ const PREFIXES: ReadonlySet<string> = new Set(RULES.map((r) => r.id.slice(0, r.i
 const SETTINGS: ReadonlySet<string> = new Set(['off', 'error', 'warning', 'info']);
 
 /** `true` for keys a `rules` map may use: rule ids, rule-id prefixes and categories. */
-export function isRuleKey(key: string): boolean {
+function isRuleKey(key: string): boolean {
   return RULE_IDS.has(key) || CATEGORIES.has(key) || PREFIXES.has(key);
 }
 
@@ -525,10 +525,9 @@ export function parseChecksConfig(text: string | null): { readonly config: Check
 // Severity resolution
 
 /**
- * The globs of a config, compiled once for the config (P3 of the review of the round 3 fixes; they were compiled again
- * for every page once a file had more than 256 lists). The globs are the repository's text: `@gitedit/platform`'s own
- * matcher reads them in bounded time, and all lists of one file share one budget of pattern characters, used up in the
- * order `ignore`, then the `overrides` from first to last.
+ * The globs of a config, compiled once for the config object rather than for every page. The globs are the
+ * repository's text: `@gitedit/platform`'s own matcher reads them in bounded time, and all lists of one file share one
+ * budget of pattern characters, used up in the order `ignore`, then the `overrides` from first to last.
  */
 interface CompiledGlobs {
   /** `ignore`, then the `files` of each override. */
@@ -633,11 +632,6 @@ export function effectiveSeverity(config: ChecksConfig, rule: RuleId, page: RelP
 export function ruleMatchesKey(rule: RuleId, key: string): boolean {
   if (rule === key || prefixOf(rule) === key) return true;
   return RULE_IDS.has(rule) && ruleInfo(rule).category === key;
-}
-
-/** Whether a problem of `rule` stops a commit of its page (`commit.block` in `.gitedit/checks.json`; F32, D-55). */
-export function blocksCommit(config: Pick<ChecksConfig, 'commit'>, rule: RuleId): boolean {
-  return config.commit.block.some((key) => ruleMatchesKey(rule, key));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -885,7 +879,7 @@ export function addRuleOverride(text: string | null, page: RelPath, rule: RuleId
 }
 
 /**
- * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `commit.block` in `.gitedit/checks.json` set to
+ * Settings → Checks "Stop commits with a possible secret" (D-55): `commit.block` in `.gitedit/checks.json` set to
  * `keys` (`["safety"]` to stop commits, `[]` to only warn). The list replaces the old value in place; a missing
  * `commit` object or `block` key is added. Clearing a list the file does not have changes nothing (a missing file
  * stays missing: `null`). Throws `CONFIG_INVALID` for files it cannot edit.

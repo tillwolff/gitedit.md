@@ -1,9 +1,9 @@
-import { GitEditError, basename, dirname, extname, toRelPath, type RelPath } from '@gitedit/platform';
+import { GitEditError, basename, dirname, extname, toRelPath, WINDOWS_DEVICE_NAME, type RelPath } from '@gitedit/platform';
 import { slugify } from '@gitedit/markdown';
-import type { RepoConfig } from '../config';
+import { trimTrailing } from '@gitedit/text';
 
 /**
- * Asset path templates (REQUIREMENTS §9): `{docsRoot}`, `{pageDir}`, `{pageName}`, `{pagePath}`, `{name}`,
+ * Asset path templates: `{docsRoot}`, `{pageDir}`, `{pageName}`, `{pagePath}`, `{name}`,
  * `{slug}`, `{ext}`, `{date}`, `{hash:N}`.
  *
  * Definitions (repository-relative unless noted):
@@ -19,8 +19,6 @@ import type { RepoConfig } from '../config';
  * - `{ext}`: lower-case extension without the dot (`png`, `drawio.svg`).
  * - `{date}`: `YYYY-MM-DD` (local time). `{hash:N}`: first N hex characters of the content's sha-256 (`{hash}` = 8).
  */
-
-export type AssetsConfig = RepoConfig['assets'];
 
 export interface AssetTemplateVars {
   readonly docsRoot: RelPath;
@@ -54,13 +52,11 @@ export function templateUsesHash(template: string): boolean {
   return /\{hash(?::\d{1,2})?\}/.test(template);
 }
 
+/** `YYYY-MM-DD` in local time (`{date}` of asset names, `{{date}}` of page templates). */
 export function localDate(now: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
 }
-
-/** Windows device names (`con`, `nul.tar`, `com1`, …), with or without further extensions. */
-export const WINDOWS_DEVICE_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
 
 /** Longest generated stem in code points: generated names stay far below the 255-character limit (NFR-10). */
 export const MAX_GENERATED_STEM = 100;
@@ -73,14 +69,9 @@ export function safeFileStem(name: string): string {
   let s = name.normalize('NFC').replace(/[<>:"/\\|?*]/g, '-');
   let out = '';
   for (const ch of s) out += ch.charCodeAt(0) < 0x20 ? '-' : ch;
-  s = out.replace(/[. ]+$/, '').trim();
+  s = trimTrailing(out, '. ').trim();
   const cps = Array.from(s);
-  if (cps.length > MAX_GENERATED_STEM)
-    s = cps
-      .slice(0, MAX_GENERATED_STEM)
-      .join('')
-      .replace(/[. ]+$/, '')
-      .trim();
+  if (cps.length > MAX_GENERATED_STEM) s = trimTrailing(cps.slice(0, MAX_GENERATED_STEM).join(''), '. ').trim();
   if (s === '') return 'file';
   return WINDOWS_DEVICE_NAME.test(s) ? `${s}-file` : s;
 }

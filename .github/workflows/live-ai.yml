@@ -1,4 +1,4 @@
-# The live AI checks (T13, T14, NFR-13): `pnpm test:live-ai` against real models, before every beta and release
+# The live AI checks (NFR-13): `pnpm test:live-ai` against real models, before every beta and release
 # (called by beta-pr.yml and release-pr.yml) and by hand from Actions after a change of the AI prompts or tool
 # descriptions. On Windows, the platform GitEdit.md ships for, with the desktop app built for the Playwright part.
 #
@@ -93,7 +93,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # T15: the installed app on Windows x64 and on Windows on ARM, installed for the current user and for all users
+  # The installed app on Windows x64 and on Windows on ARM, installed for the current user and for all users
   # (Program Files, which the user cannot write to). The installer runs silently, as with /S from a software
   # distribution tool; the checks then run against the installed GitEdit.md.exe.
   installed:
@@ -156,7 +156,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # T16: the packaged macOS and Linux builds (not shipped yet): their MCP relay, as AI tools start it, and that they start
+  # The packaged macOS and Linux builds (not shipped yet): their MCP relay, as AI tools start it, and that they start
   # and open a repository. On Linux also the chat with a local model (Ollama, FR-AI-31), which needs no key: this job
   # gets no secrets.
   packaged:

@@ -19,8 +19,8 @@ import { applyHeldFix, openFixRoute, takeHeldFix, type SharedEditor } from './sh
  *   editor's text exactly (`anchoredTo`): between a change and the service's re-anchoring the editor maps its problems
  *   itself, and an out-of-step list waits for the next change. The page's ids go along as `known`: an undo shows a
  *   problem an edit removed at once only while the service still lists it (outdated); a fixed one comes back with the
- *   service's next list (B8). Updates run after the change was delivered (a
- *   microtask), so unchanged ranges keep their decorations (NFR-03).
+ *   service's next list. Updates run after the change was delivered (a microtask), so unchanged ranges keep their
+ *   decorations (NFR-03).
  * - **Fixes** (one undo step, exactly once): the card's fix is held back (`sharedEditor.ts`) and applied by
  *   `checks.applyFix`, which removes the problem from the list and comes back as an `incoming` fix. When the service
  *   refuses it while the text is unchanged, the held fix is applied as the editor asked; otherwise the error shows.
@@ -32,7 +32,7 @@ import { applyHeldFix, openFixRoute, takeHeldFix, type SharedEditor } from './sh
  *   screen (page top and a note).
  * - **Panel selection**: when the editor's active problem changes (F8 / Shift+F8, its card opening, a reveal), the
  *   Problems panel selects it and scrolls its row into view (`follow`; FR-CHECK-06).
- * - **Native spellcheck** (CONTRACTS 4.3): the browser's spellchecker is on only while "Check spelling" is on and the
+ * - **Native spellcheck**: the browser's spellchecker is on only while "Check spelling" is on and the
  *   checks have not checked this page yet ({@link checkedPages}), so words are never underlined twice.
  * - **F8 / Shift+F8** also work while the focus is outside the editor (the Problems panel, the page tree): commands
  *   `checks.nextProblem` / `checks.previousProblem` give the editor the focus and step to the problem with its card.
@@ -59,7 +59,7 @@ export function useEditorProblems(editor: EditorController | null, shared: Share
         return false;
       }
       waiting = false;
-      // `known`: the editor brings back on undo only problems the service still has (outdated ones too; B8).
+      // `known`: the editor brings back on undo only problems the service still has (outdated ones too).
       editor.problems.set(toEditorProblems(page, expanded), { known: page.map((p) => p.id) });
       return true;
     };
@@ -152,7 +152,7 @@ export function useEditorProblems(editor: EditorController | null, shared: Share
   }, [editor, shared, services, path]);
 
   // Native spellcheck: off once our checks have checked this page (their spelling results win) or when "Check
-  // spelling" is off (one switch for both); the caller passes `false` while "Check while typing" is on (F31, D-57).
+  // spelling" is off (one switch for both); the caller passes `false` while "Check while typing" is on (D-57).
   useEffect(() => {
     if (!editor) return;
     const checked = checkedPages(services.checks);

@@ -1,5 +1,5 @@
 /*
- * Quick open · Ctrl P (design-specs/QuickOpen.md §2). Dialog 640 wide, 108px from the top (Modal from @gitedit/ui:
+ * Quick open · Ctrl P. Dialog 640 wide, 108px from the top (Modal from @gitedit/ui:
  * r14, 1px #D6D6D6, dialog shadow, scrim). Field 58 (palette SearchField look), listbox capped at 420 and scrolling,
  * key hint bar 40. Rows, group headings, tiles and the create row come from the @gitedit/ui list styles.
  */

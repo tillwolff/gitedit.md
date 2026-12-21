@@ -48,10 +48,10 @@ export const OFFLINE_PAGE = 'offline/index.html';
 export const WORKER_SOURCES = ['src/sw.ts', 'src/sw-plan.ts'];
 
 /** The pages cached when the service worker installs (every file of them); draw.io is cached as it is used. */
-export const PRECACHED_PAGES = ['mermaid', 'office'];
+const PRECACHED_PAGES = ['mermaid', 'office'];
 
 /** What a build was made for, next to the pages (`dist/sandbox.json`); `pnpm ship:web` checks it before deploying. */
-export const BUILD_INFO = 'sandbox.json';
+const BUILD_INFO = 'sandbox.json';
 
 /**
  * Whether the page in `dir` (`mermaid`, `office`) has exactly `appOrigins` built in (`__GITEDIT_APP_ORIGINS__`): the

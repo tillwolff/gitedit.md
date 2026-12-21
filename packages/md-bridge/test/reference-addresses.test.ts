@@ -4,7 +4,7 @@ import { print, project } from './helpers';
 
 /**
  * Addresses written with a character reference (`me&#64;example.org`, so that no program reads them out of the
- * page) in the editor (FR-EDIT-02; review of pull request 160, point 4). The parser's transform makes a link of such
+ * page) in the editor (FR-EDIT-02, #160). The parser's transform makes a link of such
  * an address and gives it no position; `@gitedit/markdown` finds its place in the source again. It did not read a
  * character reference, so the link got an empty place and the text after it the whole stretch up to the next link
  * that was found: typing next to it printed that stretch anew, with every `&#64;` written as `@`.
@@ -49,7 +49,7 @@ describe('typing next to an address that is written with a character reference',
   });
 
   it('does so when the same address stands before it where the parser makes no link of it', () => {
-    // Second review of pull request 160: the link was placed at the first text that reads as its address, also
+    // #160: the link was placed at the first text that reads as its address, also
     // behind `/` or inside a word, where there is no link. Typing between the two wrote both with `@`.
     for (const text of [
       'See /me&#64;x.org or me&#64;x.org today.\n',
@@ -62,13 +62,13 @@ describe('typing next to an address that is written with a character reference',
         expect([text, needle, typed]).toEqual([text, needle, { edits: 1, replaced: 0, text: text.replace(needle, `${needle}!`) }]);
       }
     }
-    // Inside the address that is no link (the review's place: both addresses were written with `@` then).
+    // Inside the address that is no link (typing here once wrote both addresses with `@`).
     const text = 'See /me&#64;x.org or me&#64;x.org today.\n';
     expect(typeAfter(text, '/me@x.or')).toEqual({ edits: 1, replaced: 0, text: 'See /me&#64;x.or!g or me&#64;x.org today.\n' });
   });
 
-  it("inserts one character at the end of a paragraph of 200 such addresses (the review's paragraph)", () => {
-    // With the first fix of R3-14, more such addresses than its search budget paid for took the place of the two
+  it('inserts one character at the end of a paragraph of 200 such addresses', () => {
+    // With the first fix, more such addresses than its search budget paid for took the place of the two
     // links behind them as well: one `!` replaced 3,129 characters of the paragraph and left no `&#64;` in it.
     const emails = Array.from({ length: 200 }, (_, i) => `u${i}&#64;x.org`).join(', ');
     const text = `Intro.\n\nContacts: ${emails}, see "www.site.org" and ,www.other.org now.\n\nLast paragraph.\n`;

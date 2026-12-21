@@ -1,6 +1,6 @@
 /// <reference types="node" />
 /**
- * A page that takes the Markdown parser too long (R3-15, #186): micromark's time for some shapes of text grows with the
+ * A page that takes the Markdown parser too long (#186): micromark's time for some shapes of text grows with the
  * square of their length or faster (8,000 times `]`: 5 s; 10,000 nested list markers: minutes), and one page somebody
  * pushed held up the workspace worker (the page tree, quick open, search) for as long as the parser took, when the
  * repository opened and after every change of the page. The worker now has its indexes made by a parse worker of its
@@ -64,7 +64,7 @@ afterEach(() => {
   disposers = [];
 });
 
-describe('a page that takes the Markdown parser too long (R3-15, #186)', () => {
+describe('a page that takes the Markdown parser too long (#186)', () => {
   it('is left out of the indexes and named; the other pages are indexed, and the worker answers meanwhile', async () => {
     const host = await createMemoryHost(FILES);
     const errors: unknown[] = [];

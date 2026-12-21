@@ -32,6 +32,22 @@ export type QueryState<T> =
     }
   | { readonly status: 'error'; readonly error: unknown };
 
+/** The services' clock, read again every 30 s so relative times ("2 min ago", "Fetched 4 min ago") stay current. */
+export function useNow(services: AppServices): Date {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, []);
+  return clock(services, tick);
+}
+
+/** Reads the clock; `tick` makes the dependency explicit for the React Compiler. */
+function clock(services: AppServices, tick: number): Date {
+  void tick;
+  return services.app.info.now();
+}
+
 /**
  * Fetches on-demand data and refetches when a matching invalidation arrives. `key` changes restart the query. While a
  * refetch or a restart runs the last value stays (`refreshing` is true from the render that starts it).

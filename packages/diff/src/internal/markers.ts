@@ -5,7 +5,7 @@
  */
 import { splitRecords } from './lines';
 
-export type MarkerPart =
+type MarkerPart =
   | { readonly kind: 'clean'; readonly text: string }
   | {
       readonly kind: 'conflict';

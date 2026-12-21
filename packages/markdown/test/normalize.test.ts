@@ -8,7 +8,7 @@ import { SEARCH_BUDGET_BASE, SEARCH_BUDGET_FACTOR, findEscaped } from '../src/no
 import { allNodes, positionProblems } from './helpers';
 
 /**
- * Where the literal autolinks of the GFM transform are in the source (R3-14). The transform makes them from the text
+ * Where the literal autolinks of the GFM transform are in the source. The transform makes them from the text
  * of a paragraph and gives them no position; `normalizePositions` finds each one's text in the source again. It did
  * so with a regular expression built from that text, which the engine refuses to compile for a long text: `parse()`
  * threw on a page with one long address.
@@ -58,7 +58,7 @@ describe('the text of a literal autolink in the source', () => {
     expect(find('a\\.b', 'a\\.b')).toBeNull();
   });
 
-  it('is found behind character references, which are the character they stand for (review of pull request 160)', () => {
+  it('is found behind character references, which are the character they stand for (#160)', () => {
     // An address written so that no program reads it out of the page: the text of the link has an @.
     expect(find('mail me&#64;x.org now', 'me@x.org')).toEqual([5, 17]);
     expect(find('me&#x40;x.org', 'me@x.org')).toEqual([0, 13]);
@@ -285,7 +285,7 @@ describe('the text of a literal autolink in the source', () => {
   });
 });
 
-describe('a page with one long address (R3-14)', () => {
+describe('a page with one long address', () => {
   // Before: `SyntaxError: Invalid regular expression: … Stack overflow` (or `Regular expression too large`) out of
   // `parse()`, for each of these.
   it.each([
@@ -305,10 +305,10 @@ describe('a page with one long address (R3-14)', () => {
   });
 });
 
-describe('a run of addresses that are not in the source as they are shown (R3-14)', () => {
+describe('a run of addresses that are not in the source as they are shown', () => {
   // `&amp;` in the source is `&` in the text of the link. Such a link was not found and got an empty place: the
   // expression was run to the end of the page for each of them, and the next located link was looked for from each
-  // one in turn. Now the source is read as the parser reads it, so each is found (review of pull request 160).
+  // one in turn. Now the source is read as the parser reads it, so each is found (#160).
   const tree = (src: string): Root => {
     const ext = fragmentExtensions();
     return fromMarkdown(src, { extensions: ext.micromark, mdastExtensions: ext.fromMarkdown }) as Root;
@@ -320,7 +320,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
     const mdast = tree(src);
     expect(time(() => normalizePositions(mdast, src))).toBeLessThan(1000);
     expect(positionProblems(mdast, src.length)).toEqual([]);
-    // Its own time limit: the parser itself takes 4 s to make this tree (R3-15), which is not what is measured here.
+    // Its own time limit: the parser itself takes 4 s to make this tree, which is not what is measured here.
   }, 60_000);
 
   it('is placed at once in 15,000 paragraphs of one each', { timeout: 60_000 }, () => {
@@ -344,7 +344,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
     }
   });
 
-  it("places 200 addresses written with a character reference, and the two links behind them (the review's paragraph)", () => {
+  it('places 200 addresses written with a character reference, and the two links behind them', () => {
     // More than the search budget paid for when such an address was not found: the two links behind them, which
     // are in the source as they are shown, got an empty place, and so did every address.
     const emails = Array.from({ length: 200 }, (_, i) => `u${i}&#64;x.org`).join(', ');
@@ -527,7 +527,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
   }, 60_000);
 
   it('places an address where it is a link, not where the same text stands before it without being one', () => {
-    // Second review of pull request 160. Behind `/` the parser makes no link of a mail address, and none of
+    // #160: behind `/` the parser makes no link of a mail address, and none of
     // `www.` or `http` behind a letter or a digit.
     for (const [src, shown, address] of [
       ['See /me&#64;x.org or me&#64;x.org today.', 'me@x.org', 'me&#64;x.org'],
@@ -551,7 +551,7 @@ describe('a run of addresses that are not in the source as they are shown (R3-14
   });
 });
 
-describe('links without a place whose text is not in the source (R3-14)', () => {
+describe('links without a place whose text is not in the source', () => {
   // The parser's own links are in the source. A tree that other code made or changed may hold a link that is not:
   // it gets an empty place, and what it costs is bounded.
   const paragraphOf = (src: string, texts: readonly string[]): Root => {

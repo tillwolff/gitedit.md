@@ -1,4 +1,4 @@
-// `pnpm ship:web --channel production|beta` (D-60, F54, F55): deploys a channel's web app (apps/web), its encrypted
+// `pnpm ship:web --channel production|beta` (D-60): deploys a channel's web app (apps/web), its encrypted
 // relay (apps/relay) and its sandbox origin (apps/web-sandbox: Mermaid, the Office viewer, draw.io) to Railway. The Beta release and Release workflows run it after their publish job while the
 // repository variable WEB_DEPLOY is `true` (D-47); from a maintainer's machine it is the fallback. docs/RELEASING.md
 // "The web app and the relay" is the process around it.
@@ -92,7 +92,7 @@ async function eventually(check) {
 
 /** The start page (with its security headers), the demo and the service worker answer. */
 async function smokeTestWeb(origin, relayUrl, sandboxOrigin, commit) {
-  // The deployed build names the commit it was made from (F58: the app links its source, `pnpm verify:web` rebuilds it).
+  // The deployed build names the commit it was made from (the app links its source, `pnpm verify:web` rebuilds it).
   const info = await (await fetch(`${origin}/build.json`)).json().catch(() => null);
   if (info?.app !== 'GitEdit.md' || info.commit !== commit)
     fail(`${origin}/build.json names commit ${info?.commit ?? 'none'}, not the deployed ${commit ?? 'none (uncommitted changes)'}.`);

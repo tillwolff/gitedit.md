@@ -1,6 +1,6 @@
 /**
  * isomorphic-git's file system client over the PAL (`createIsoGitFs`, D-12): the Node-style codes isomorphic-git
- * checks, and an `EIO` that says what went wrong, since its message is all that reaches the person (F58: a clone in
+ * checks, and an `EIO` that says what went wrong, since its message is all that reaches the person (a clone in
  * WebKit showed only "EIO: <pack path>").
  */
 import { describe, expect, it } from 'vitest';
@@ -55,7 +55,7 @@ describe('createIsoGitFs errors', () => {
   });
 });
 
-describe('createIsoGitFs names (F58 review part 2)', () => {
+describe('createIsoGitFs names', () => {
   it('refuses to write, create or delete a name that is not NFC: the browser would store it as its NFC twin', async () => {
     const calls: string[] = [];
     const record = (name: string) => () => {
@@ -74,7 +74,7 @@ describe('createIsoGitFs names (F58 review part 2)', () => {
     expect(calls).toEqual([]);
   });
 
-  it('refuses to write, create or delete a path with an empty or "." part: it would be another file (round 3 review, R3-11)', async () => {
+  it('refuses to write, create or delete a path with an empty or "." part: it would be another file', async () => {
     const calls: string[] = [];
     const record = (name: string) => (path: string) => {
       calls.push(`${name} ${path}`);

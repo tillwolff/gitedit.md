@@ -14,7 +14,7 @@ import { cx } from './util';
 /** `diagram`: a draw.io file (`.drawio`, `.drawio.svg`, `.drawio.png`) shown like a document, with the shapes icon (FR-DIO-01). */
 export type TreeNodeKind = 'home' | 'page' | 'folder-page' | 'folder' | 'asset-folder' | 'asset' | 'diagram';
 
-export const TREE_KIND_ICON: Readonly<Record<TreeNodeKind, IconName>> = {
+const TREE_KIND_ICON: Readonly<Record<TreeNodeKind, IconName>> = {
   home: 'home',
   page: 'page',
   'folder-page': 'folder-page',

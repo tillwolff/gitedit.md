@@ -11,7 +11,7 @@ import { OverlayHost } from '../overlays/OverlayHost';
 import { PageScreen } from '../screens/page/PageScreen';
 import { activePageEditor } from '../screens/page/edit/sharedEditor';
 import { Rendered } from './Rendered';
-import { RenderedDiff } from './DiffView';
+import { RenderedDiffView } from '../diff-views/RenderedDiffView';
 import { loadRemoteImage, remoteImageGate } from './remoteImages';
 
 /**
@@ -56,7 +56,7 @@ describe('remoteImageGate (per page, per session)', () => {
   });
 });
 
-describe('the desktop network-level backstop (B7)', () => {
+describe('the desktop network-level backstop', () => {
   it('hears of each host the user loaded an image from, once, before the image gets its URL', async () => {
     const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
     const allowed: string[][] = [];
@@ -91,7 +91,7 @@ describe('the desktop network-level backstop (B7)', () => {
   });
 });
 
-describe('the desktop network-level backstop (B7): a host main did not hear of', () => {
+describe('the desktop network-level backstop: a host main did not hear of', () => {
   it('is sent again the next time an image of it is asked for', async () => {
     const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
     const allowed: string[][] = [];
@@ -176,7 +176,7 @@ describe('rendered diffs (Changes, Compare)', () => {
     const NEW = 'https://cdn.example/arch-v2.png';
     const { container } = render(
       <ServicesProvider services={services}>
-        <RenderedDiff blocks={[{ id: 'img', type: 'image', change: 'mod', alt: 'Architecture', oldSrc: OLD, newSrc: NEW }]} layout="split" path={PAGE} />
+        <RenderedDiffView blocks={[{ id: 'img', type: 'image', change: 'mod', alt: 'Architecture', oldSrc: OLD, newSrc: NEW }]} layout="split" path={PAGE} />
       </ServicesProvider>,
     );
     await waitFor(() => expect(container.querySelectorAll('.ge-remote-image')).toHaveLength(2));
@@ -248,7 +248,7 @@ describe('Edit (the editor’s image node view)', { timeout: 20_000 }, () => {
     expect(editorImgs().slice(0, 2)).toEqual([LOGO, BADGE]);
   });
 
-  it('"Download into repo" in the image popover stores a copy as an asset and points the page at it (F15)', async () => {
+  it('"Download into repo" in the image popover stores a copy as an asset and points the page at it', async () => {
     const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
     const ctl = await mountEdit(services);
     const logo = document.querySelector<HTMLElement>('.ge-ed-img')!;

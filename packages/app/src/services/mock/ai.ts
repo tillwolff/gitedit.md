@@ -15,6 +15,7 @@ import {
   type Usage,
 } from '@gitedit/ai';
 import { mxfileOf, type DiagramFormat } from '@gitedit/drawio';
+import { isMarkdownPath } from '@gitedit/workspace';
 import { markdownRefusalError, parseWithinLimits } from '@gitedit/markdown';
 import type { Problem } from '@gitedit/checks';
 import type { AccountProviderKind, KeyProviderKind, ProviderKind, TokenProviderKind } from '@gitedit/ai';
@@ -42,7 +43,7 @@ import type { AiAccountView, AiKeyView } from '../types';
  * the 25 tool call limit); it writes commit messages and rewrites selections. Anything else gets a short answer about
  * the page on screen.
  */
-export interface MockAiHost {
+interface MockAiHost {
   readonly latencyMs: number;
   readonly now: () => Date;
   /** Pages under the docs root with their text on disk. */
@@ -71,7 +72,7 @@ export interface MockAiOptions {
   readonly claude?: MockClaudeState;
   /**
    * A real provider in place of the scripted model: requests, model lists and connection tests go to it (the live AI
-   * checks, T13, NFR-13). The mock's keys and accounts still decide which providers are ready.
+   * checks, NFR-13). The mock's keys and accounts still decide which providers are ready.
    */
   readonly model?: MockAiModel;
 }
@@ -82,7 +83,7 @@ export type MockClaudeState = 'missing' | 'signed-out' | 'signed-in';
 /** See {@link MockAiOptions.model}. */
 export type MockAiModel = Pick<AiBackend, 'stream' | 'models' | 'test'>;
 
-export type MockAiFailure = 'auth' | 'key-elsewhere' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
+type MockAiFailure = 'auth' | 'key-elsewhere' | 'offline' | 'too-long' | 'busy' | 'branch-wait' | 'cut-off' | 'refusal' | 'empty';
 
 export interface MockAiControls {
   /**
@@ -137,7 +138,6 @@ export interface MockAiControls {
    * so a test sees the window close it by itself.
    */
   connectSession(name: string): void;
-  disconnectClient(name: string): void;
   /** An MCP client calls a tool (resolves with what the window answers). */
   callTool(client: string, name: string, input: Readonly<Record<string, unknown>>): Promise<McpResponse>;
   /** What this window published to the MCP server last. */
@@ -393,7 +393,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     },
     files: {
       async pageLinks(path, text) {
-        // As the workspace worker's parse worker: a page beyond the parser's limits is refused (R3-15, #186).
+        // As the workspace worker's parse worker: a page beyond the parser's limits is refused (#186).
         const read = parseWithinLimits(text);
         if ('refusal' in read) throw markdownRefusalError(read.refusal, path);
         const files = new Set(host.files());
@@ -411,7 +411,7 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
             }
             const target = resolveRelative(path, href.split('#')[0]!);
             const exists = files.has(target) || files.has(`${target}/README.md`);
-            links.push({ href, target, kind: /\.(md|markdown)$/i.test(target) ? 'page' : 'asset', broken: !exists, line: i + 1 });
+            links.push({ href, target, kind: isMarkdownPath(target) ? 'page' : 'asset', broken: !exists, line: i + 1 });
           }
         });
         const backlinks: RelPath[] = [];
@@ -553,9 +553,6 @@ export function createMockAiEnvironment(host: MockAiHost, options: MockAiOptions
     connectSession(name) {
       if (!connected.has(name)) connected.set(name, host.now().toISOString());
       askApproval(name, true);
-    },
-    disconnectClient(name) {
-      dropClient(name);
     },
     async callTool(client, name, input) {
       if (!handler) throw new GitEditError('UNSUPPORTED', 'The window serves no MCP requests.');

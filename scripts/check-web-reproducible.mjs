@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `pnpm check:web-reproducible` (F58): builds the web app twice from the same commit, once in this checkout and once in
+// `pnpm check:web-reproducible`: builds the web app twice from the same commit, once in this checkout and once in
 // a temporary second checkout in another folder (its own `pnpm install --frozen-lockfile`), and fails when any built
 // file differs. That is what makes `pnpm verify:web` possible: anyone can rebuild a deployed version from its commit and
 // get the same bytes. The sandbox origin (apps/web-sandbox), which `pnpm verify:web` rebuilds too, is built and compared

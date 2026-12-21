@@ -1,5 +1,5 @@
 /**
- * NFR-02 / IMPLEMENTATION 3.7 measurements on the `--pages 5000` fixture. Opt-in (fixture creation takes ~10 s):
+ * NFR-02 measurements on the `--pages 5000` fixture. Opt-in (fixture creation takes ~10 s):
  * `GITEDIT_PERF=1 pnpm vitest run --project git test/perf.test.ts`.
  */
 import * as nodePath from 'node:path';

@@ -4,7 +4,7 @@ import type { FullTextDocument } from '@gitedit/search';
 import { searchDocument } from './searchDocument';
 
 /**
- * The parse worker's logic (R3-15, #186): whole pages parsed where a page that takes the parser too long can be ended
+ * The parse worker's logic (#186): whole pages parsed where a page that takes the parser too long can be ended
  * (`parseGuard.ts` ends the worker past `markdownTimeLimitMs`), held to the length and nesting limits of
  * `@gitedit/markdown`. Kept free of the worker global, so the guard runs it in-process too (tests, and a browser that
  * cannot start the worker).

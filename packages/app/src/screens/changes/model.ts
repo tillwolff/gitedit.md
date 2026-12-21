@@ -1,5 +1,6 @@
 import { basename, dirname } from '@gitedit/platform';
 import type { TreeNode } from '@gitedit/workspace';
+import { isDiagramPath } from '@gitedit/drawio';
 import type { TreeNodeKind } from '@gitedit/ui';
 import type {
   ChangeEntry,
@@ -13,9 +14,11 @@ import type {
   TreeLabelMode,
   TreeSnapshot,
 } from '../../services/types';
+import { commitsSomething } from '../../services/changes';
+import { stripDocsRoot } from '../../services/format';
 
 /**
- * Pure helpers of the Changes screen (design-specs/Changes.md; FR-GIT-01, FR-GIT-02, FR-GIT-15).
+ * Pure helpers of the Changes screen (FR-GIT-01, FR-GIT-02, FR-GIT-15).
  */
 
 export interface Selection {
@@ -101,7 +104,7 @@ export function commitScope(
 }
 
 /**
- * What the summary before a commit checks (F32, D-55): the files {@link commitScope} commits, without deleted ones (the
+ * What the summary before a commit checks (D-55): the files {@link commitScope} commits, without deleted ones (the
  * service keeps only pages). Staged changes are checked as staged; "Commit all" checks the files as they are. `null`
  * when the commit takes no file that may be a page (nothing to check).
  */
@@ -239,7 +242,7 @@ const CHECK_GROUPS: readonly { readonly test: (rule: string) => boolean; readonl
 ];
 
 /**
- * The problems of the summary before a commit in a few words (F32): `2 broken links and 1 possible secret`. Secrets,
+ * The problems of the summary before a commit in a few words: `2 broken links and 1 possible secret`. Secrets,
  * conflicts, links and spelling are named; the rest is `1 other problem` (`1 problem` when nothing else is named).
  */
 export function commitChecksSummary(problems: readonly Pick<Problem, 'rule'>[]): string {
@@ -257,16 +260,6 @@ export function commitChecksSummary(problems: readonly Pick<Problem, 'rule'>[]):
 }
 
 /**
- * Whether staging an unstaged row puts something in this repository's commit: a linked repository (submodule) with
- * only edits inside it, at the commit it points at, has nothing (those edits are its own repository's), so Commit all
- * and Stage all leave it out; its row stays (FR-GIT-01, FR-GIT-02). One whose folder was deleted (`D`) changes this
- * repository.
- */
-export function commitsSomething(e: Pick<ChangeEntry, 'linkedRepository' | 'status'>): boolean {
-  return !e.linkedRepository || e.linkedRepository.newCommits || e.status === 'D';
-}
-
-/**
  * `Commit 2 files` / `Commit 1 file`; with nothing staged, `Commit all 3 files` (the commit stages every unstaged
  * change first) or `Commit` when there is nothing to commit.
  */
@@ -277,7 +270,7 @@ export function commitLabel(staged: number, unstaged = 0): string {
 }
 
 /**
- * `As Maria Keller · pre-commit hook runs first` (Changes.md §6), plus signing when configured (FR-GIT-15). Hooks and
+ * `As Maria Keller · pre-commit hook runs first`, plus signing when configured (FR-GIT-15). Hooks and
  * signing the commit goes ahead without (`notRun`: the web app's local folders, D-61) are left out.
  */
 export function commitMeta(ctx: Pick<CommitContextView, 'authorName' | 'hooks' | 'signing'> & Partial<Pick<CommitContextView, 'notRun'>>): string | null {
@@ -323,7 +316,7 @@ export function linkedRepositoryNote(l: NonNullable<ChangeEntry['linkedRepositor
 }
 
 /**
- * Row action of a group (Changes.md §4 "Row action by group"). A conflicted file outside an operation (`overlap`: a
+ * Row action of a group. A conflicted file outside an operation (`overlap`: a
  * pull or a stash could not put the user's edit back cleanly) is marked resolved by staging it, once it is sorted out;
  * during a merge or rebase the merge screen resolves it.
  */
@@ -395,7 +388,7 @@ export function listLabel(e: ChangeEntry, labels: TreeLabelMode): { readonly lab
 }
 
 /** The old path of a rename, relative to the docs root like `displayPath`. */
-export function shortPath(oldPath: string, e: Pick<ChangeEntry, 'path' | 'displayPath'>): string {
+function shortPath(oldPath: string, e: Pick<ChangeEntry, 'path' | 'displayPath'>): string {
   const prefix = e.path.endsWith(e.displayPath) ? e.path.slice(0, e.path.length - e.displayPath.length) : '';
   return prefix && oldPath.startsWith(prefix) ? oldPath.slice(prefix.length) : oldPath;
 }
@@ -430,7 +423,7 @@ export function changesTree(entries: readonly ChangeEntry[], tree: TreeSnapshot 
     if (n.pagePath && n.kind !== 'page') byPage.set(n.pagePath, n);
     n.children[labels].forEach((id, i) => position.set(id, i));
   }
-  const rel = (p: string) => (docsRoot && p.startsWith(`${docsRoot}/`) ? p.slice(docsRoot.length + 1) : p);
+  const rel = (p: string) => stripDocsRoot(p, docsRoot);
 
   interface Draft {
     key: string;
@@ -484,7 +477,7 @@ export function changesTree(entries: readonly ChangeEntry[], tree: TreeSnapshot 
       continue;
     }
     const t = byPath.get(e.path);
-    const kind: TreeNodeKind = e.isAsset || t?.kind === 'asset' ? (/\.drawio(\.svg|\.png)?$/i.test(e.path) ? 'diagram' : 'asset') : 'page';
+    const kind: TreeNodeKind = e.isAsset || t?.kind === 'asset' ? (isDiagramPath(e.path) ? 'diagram' : 'asset') : 'page';
     const parent = folder(dirname(e.path));
     parent.children.set(e.path, leaf(e, kind, orderOf(t)));
   }
@@ -517,7 +510,7 @@ function bySiblingOrder(a: { readonly order: number; readonly label: string }, b
 }
 
 /** A visible row of {@link changesTree}: folders are open unless collapsed (`collapsed` holds their keys). */
-export interface ChangesTreeRow {
+interface ChangesTreeRow {
   readonly node: ChangesTreeNode;
   readonly depth: number;
   readonly hasChildren: boolean;

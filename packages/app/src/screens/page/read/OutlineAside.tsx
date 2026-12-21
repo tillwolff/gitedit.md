@@ -7,7 +7,7 @@ import type { PageView, RepoPath } from '../../../services/types';
 import { formatLocation, type Route } from '../../../router';
 
 /**
- * The right panel of Read mode (Main.md §2.5): `<aside aria-label="On this page">` with the outline (FR-MD-10:
+ * The right panel of Read mode: `<aside aria-label="On this page">` with the outline (FR-MD-10:
  * headings 2 and 3, level 3 indented 14px, scroll-spy marks the current section with a dot, ink 500 and
  * `aria-current="location"`) and the "Last change" box (FR-GIT-08: subject, "Author · Sep 24 · sha", "View page
  * history →").
@@ -61,7 +61,7 @@ export function OutlineAside({
   );
 }
 
-/** Outline items shown in the panel: levels 2 and 3 (Main.md §5 `OutlineItem.level: 2 | 3`). */
+/** Outline items shown in the panel: levels 2 and 3. */
 export function outlineItems(outline: readonly OutlineItem[]): OutlineItem[] {
   return outline.filter((o) => o.level === 2 || o.level === 3);
 }

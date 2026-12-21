@@ -28,7 +28,7 @@ import { AssetVersionStore } from '../assetVersions';
  * and {@link MockDiagrams.writeExternally} plays another app changing or deleting a diagram file while its editor is
  * open (FR-REPO-09).
  */
-export interface MockDiagrams {
+interface MockDiagrams {
   readonly service: DiagramService;
   /** `pages.assetVersions`: diagrams written here or by another app ({@link MockDiagrams.writeExternally}). */
   readonly assetVersions: AssetVersionStore;

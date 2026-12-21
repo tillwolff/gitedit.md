@@ -229,7 +229,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     renderWith(services, <GitHubSignInDialog onClose={vi.fn()} />);
     expect(await screen.findByLabelText('Code WDJB-MJHT')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Copy code and open GitHub' }));
-    // F3: the code goes on the clipboard, so the user only pastes it on GitHub.
+    // The code goes on the clipboard, so the user only pastes it on GitHub.
     expect(copyText).toHaveBeenCalledWith('WDJB-MJHT');
     expect(openExternal).toHaveBeenCalledWith('https://github.com/login/device');
     expect(screen.getByRole('button', { name: 'Open GitHub again' })).toBeTruthy();
@@ -239,7 +239,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     expect(screen.getByRole('button', { name: 'Use the browser' })).toBeTruthy();
   });
 
-  it('closes once the browser sign-in finished, and then shows where to choose repositories (F3)', async () => {
+  it('closes once the browser sign-in finished, and then shows where to choose repositories', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const onClose = vi.fn();
@@ -267,7 +267,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     expect(openExternal).toHaveBeenCalledWith('https://github.com/apps/gitedit-md/installations/new');
   });
 
-  it('says why the browser sign-in failed and starts again with a new code (F3)', async () => {
+  it('says why the browser sign-in failed and starts again with a new code', async () => {
     const user = userEvent.setup();
     const mock = createMockServices();
     mock.mock.failNext('accounts.signIn', 'AUTH_FAILED', 'The sign-in was declined on GitHub.');
@@ -280,7 +280,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     expect(signIn).toHaveBeenCalledTimes(2);
   });
 
-  it('offers to start again when the sign-in was stopped elsewhere, not when the user switched to a token (F3)', async () => {
+  it('offers to start again when the sign-in was stopped elsewhere, not when the user switched to a token', async () => {
     const user = userEvent.setup();
     const mock = createMockServices();
     const github = new ValueStore<GitHubAccountState>({ status: 'signed-out' });
@@ -316,7 +316,7 @@ describe('GitHubSignInDialog (FR-REPO-03)', () => {
     expect(screen.queryByText(/This sign-in was stopped/)).toBeNull();
   });
 
-  it('asks for a token when the shell has no browser sign-in (F3)', async () => {
+  it('asks for a token when the shell has no browser sign-in', async () => {
     const mock = createMockServices();
     mock.mock.failNext('accounts.signIn', 'UNSUPPORTED', 'Not here.');
     renderWith(mock, <GitHubSignInDialog onClose={vi.fn()} />);
@@ -409,7 +409,7 @@ describe('AboutDialog (credits)', () => {
     expect(open).toHaveBeenLastCalledWith('https://www.gnu.org/licenses/agpl-3.0.html');
   });
 
-  it('on the web, names and links the source of exactly the running version (AGPL-3.0 section 13, F58)', async () => {
+  it('on the web, names and links the source of exactly the running version (AGPL-3.0 section 13)', async () => {
     const user = userEvent.setup();
     const commit = '0123456789abcdef0123456789abcdef01234567';
     const web = {
@@ -432,7 +432,7 @@ describe('AboutDialog (credits)', () => {
     expect(dialog.textContent).not.toContain('resources/licenses');
     await user.click(within(license).getByRole('link', { name: 'Source code' }));
     expect(open).toHaveBeenLastCalledWith(`https://github.com/tillwolff/gitedit.md/tree/${commit}`);
-    // The licence texts of what it includes, served by the web app itself (F58).
+    // The licence texts of what it includes, served by the web app itself.
     const notices = within(dialog).getByRole('link', { name: 'third-party notices' });
     expect(notices.getAttribute('href')).toBe('/licenses/THIRD-PARTY-NOTICES.txt');
     expect(notices.getAttribute('target')).toBe('_blank');

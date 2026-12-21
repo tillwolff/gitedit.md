@@ -3,7 +3,7 @@ import type { GitStatusLetter, StatusEntry } from '@gitedit/git';
 import type { GitPort } from '../workspace';
 
 /**
- * The repository file listing (IMPLEMENTATION 3.8 ".gitignore"): on desktop the authoritative
+ * The repository file listing, `.gitignore` applied: on desktop the authoritative
  * `git ls-files --cached --others --exclude-standard`, here composed from the GitPort as index entries
  * (`ls-files -s`, with blob OIDs) plus untracked files from `status --untracked-files=all` (ignored files are never
  * reported). Files that need a disk read (dirty, untracked, conflicted) carry `oid: null`. The temp file of an atomic

@@ -19,7 +19,7 @@ import type { RealContext } from './context';
 import type { AiBackend } from '../ai/env';
 
 /**
- * What a shell hands to {@link createRealServices}. The desktop renderer entry builds it from the preload bridge,
+ * What a shell hands to {@link composeRealServices}. The desktop renderer entry builds it from the preload bridge,
  * `MainApi` (window, dialogs, accounts) and `HostApi` (repositories, app data); `@gitedit/app` never imports the
  * Electron packages itself (CONTRIBUTING layering).
  */
@@ -62,7 +62,7 @@ export interface RealServicesDeps {
   /** Resolves once the workers have their host ports (`attachHost`); calls wait for it. */
   readonly ready?: Promise<void>;
   /**
-   * The main thread's parse guard (R3-15, #186): `createPageParser` over `spawnParseWorker`
+   * The main thread's parse guard (#186): `createPageParser` over `spawnParseWorker`
    * (`@gitedit/app/workers/parse`), so a page that takes the Markdown parser too long is shown as its source instead
    * of freezing the window or the markdown worker. Default: in this thread without a time limit (tests).
    */
@@ -139,7 +139,7 @@ export interface RealWindowApi {
   setThemeSource?(theme: 'system' | 'light' | 'dark'): Promise<void>;
   /**
    * The network-level backstop of "Images from other websites: Click to load" (desktop `MainApi.setRemoteImageMode`
-   * and `allowRemoteImages`, B7): the setting, and the images the user loaded (their hosts may then serve images).
+   * and `allowRemoteImages`): the setting, and the images the user loaded (their hosts may then serve images).
    * Absent: nothing below the app holds remote images back.
    */
   setRemoteImageMode?(mode: 'load' | 'click-to-load'): Promise<void>;
@@ -162,7 +162,7 @@ export interface RealUpdatesApi {
 export interface RealAccountsApi {
   status(provider: string): Promise<AccountStatus>;
   /**
-   * `pat`: a personal access token. `device`: in the browser (F3): reports `signing-in` with the user code through
+   * `pat`: a personal access token. `device`: in the browser: reports `signing-in` with the user code through
    * {@link RealAccountsApi.onChange} and resolves once the user entered it on GitHub; the signal cancels it.
    * `UNSUPPORTED` when the shell has no browser sign-in.
    */

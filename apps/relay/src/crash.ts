@@ -1,5 +1,5 @@
 /**
- * What the relay does with an error nothing else handled (F58 review, round 3, hardening): it writes one report to
+ * What the relay does with an error nothing else handled: it writes one report to
  * stderr and exits with 1, so the hosting starts a fresh process (Railway's restart policy `ALWAYS`,
  * `.railway/railway.ts`). A process that goes on after such an error may hold half-closed sockets or broken limits.
  *

@@ -4,7 +4,7 @@ import { createParseCore, type ParseMessage } from '../src/workers/parseCore';
 import { createPageParser, type ParseWorkerLike } from '../src/workers/parseGuard';
 
 /**
- * The parse guard (R3-15, #186): whole pages parsed in a worker that is ended when one takes the Markdown parser longer
+ * The parse guard (#186): whole pages parsed in a worker that is ended when one takes the Markdown parser longer
  * than its time limit. The workers here are stand-ins that run the worker's own core (`parseCore.ts`) a task later, and
  * can hang on a page (as micromark does on 8,000 times `]`), never start, or end under a page.
  */
@@ -55,7 +55,7 @@ function fakeWorkers(o: { hangOn?: string; crashOn?: string; noReady?: boolean }
 
 const PAGE = '# Deploy\n\nSee [the guide](guide.md#setup).\n\n## Setup\n';
 
-describe('parse guard (R3-15, #186)', () => {
+describe('parse guard (#186)', () => {
   it('indexes and checks pages in the worker, and answers a text it checked before at once', async () => {
     const { spawn, spawned } = fakeWorkers();
     const parser = createPageParser({ spawn });

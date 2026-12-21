@@ -42,7 +42,7 @@ import { problemCountsOf, problemsDescription, problemsLabel, rowProblems } from
 import './tree.css';
 
 /**
- * The page tree widget (design-specs/PageTree.md; FR-TREE-01..15, NFR-02, NFR-11), built on `@headless-tree/core`
+ * The page tree widget (FR-TREE-01..15, NFR-02, NFR-11), built on `@headless-tree/core`
  * (keyboard navigation, inline rename, drag and drop with keyboard drag and drop) and `@tanstack/react-virtual`
  * (only the visible rows are in the DOM, so 5,000+ nodes stay fast).
  *

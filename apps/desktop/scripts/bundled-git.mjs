@@ -1,6 +1,6 @@
-// The git that ships with the app (Q-02, F6): dugite-native, the relocatable git builds GitHub Desktop ships (on
+// The git that ships with the app (Q-02): dugite-native, the relocatable git builds GitHub Desktop ships (on
 // Windows Git for Windows' MinGit with Git LFS and Git Credential Manager; GPL-2.0). The host uses it only when no
-// installed git >= 2.39 is found (IMPLEMENTATION 3.7 "Finding git").
+// installed git >= 2.39 is found.
 //
 // - `bundled-git.json` pins the release and the SHA-256 of each archive (the checksums dugite publishes on npm in
 //   `script/embedded-git.json`, so an archive swapped on GitHub fails the build).
@@ -49,7 +49,7 @@ export function gitExecutable(target) {
  * Downloads, checks and unpacks the pinned build for `target` into {@link vendorDir} unless it is there already
  * (unpacked from the archive with the pinned SHA-256). Returns the folder.
  */
-export async function ensureBundledGit(target, { log = console.log, fetchImpl = fetch } = {}) {
+async function ensureBundledGit(target, { log = console.log, fetchImpl = fetch } = {}) {
   const pin = bundledGitPin();
   const entry = pin.targets[target];
   if (!entry) throw new Error(`[git] bundled-git.json pins no build for ${target}.`);

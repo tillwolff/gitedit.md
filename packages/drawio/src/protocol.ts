@@ -2,7 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 import { diagramPages } from './diagram';
 
 /**
- * draw.io's JSON embed protocol as GitEdit uses it (IMPLEMENTATION 3.9 "URL parameters", "Protocol rules"). Our own
+ * draw.io's JSON embed protocol as GitEdit uses it. Our own
  * clean-room description: the editor runs in a cross-origin iframe, messages are JSON strings in both directions.
  */
 
@@ -10,9 +10,9 @@ import { diagramPages } from './diagram';
 export const DRAWIO_VERSION = '32.6.1';
 
 /** Entry page inside the webapp folder (our own page, no inline scripts). */
-export const DRAWIO_ENTRY = 'gitedit.html';
+const DRAWIO_ENTRY = 'gitedit.html';
 
-/** Largest message accepted from the frame (IMPLEMENTATION 3.9: "a string under 64 MB"). */
+/** Largest message accepted from the frame: a string under 64 MB. */
 export const MAX_MESSAGE_LENGTH = 64 * 1024 * 1024;
 
 export interface DrawioUrlOptions {
@@ -79,7 +79,7 @@ export interface PassThroughKey {
   readonly command: DrawioCommand;
 }
 
-/** Ctrl/Cmd+S, Ctrl/Cmd+W, Ctrl/Cmd+P, Ctrl/Cmd+Shift+P and F6 go to GitEdit (IMPLEMENTATION 3.9 "Keyboard"). */
+/** Ctrl/Cmd+S, Ctrl/Cmd+W, Ctrl/Cmd+P, Ctrl/Cmd+Shift+P and F6 go to GitEdit. */
 export const PASS_THROUGH_KEYS: readonly PassThroughKey[] = [
   { key: 's', ctrl: true, command: 'save' },
   { key: 'w', ctrl: true, command: 'close' },
@@ -255,7 +255,7 @@ export type DrawioEvent =
       readonly xml?: string;
       /**
        * The request as draw.io ran it: `scale` is the scale it drew a PNG at, smaller than the one asked for when the
-       * image would have been larger than its canvas limit (`maxCanvasExportArea`, 64 megapixels; B6).
+       * image would have been larger than its canvas limit (`maxCanvasExportArea`, 64 megapixels).
        */
       readonly message?: { readonly gitEditId?: string; readonly scale?: number };
       /** Index of the page open in the editor when it exported. */
@@ -265,8 +265,8 @@ export type DrawioEvent =
   | { readonly event: 'openLink'; readonly href: string; readonly target?: string };
 
 /**
- * Parses and validates one message from the frame (IMPLEMENTATION 3.9 "An incoming message is accepted only if…";
- * the source and origin checks are the caller's). Returns `null` for anything that is not a known, well-formed event.
+ * Parses and validates one message from the frame (the source and origin checks are the caller's). Returns `null` for
+ * anything that is not a known, well-formed event.
  */
 export function parseDrawioMessage(data: unknown): DrawioEvent | null {
   if (typeof data !== 'string' || data.length > MAX_MESSAGE_LENGTH) return null;

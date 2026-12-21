@@ -5,7 +5,7 @@ import type { DiagramDraftView } from '../../services/types';
 import { DiagramComparePanes, diskPicture, pictureError, xmlPicture, type DiagramPictureState } from '../../components/compare/DiagramCompare';
 
 /** How a diagram draft relates to the disk now (D-28). */
-export type DiagramDraftDisk = 'unchanged' | 'changed' | 'deleted' | 'new';
+type DiagramDraftDisk = 'unchanged' | 'changed' | 'deleted' | 'new';
 
 /**
  * The selected diagram draft (kept by an earlier version) in "Recover unsaved changes" (NFR-05, D-28, D-36):

@@ -10,7 +10,7 @@ import { listRepository, type RepoListing } from './listing';
 import { PageMetaCache, orderFilePaths, readOrderFiles, resolvePageMeta, treeInputFrom } from './loader';
 
 /**
- * Setup (FR-REPO-05, FR-REPO-08; design-specs/Setup.md): docs-root candidates with Markdown counts and a read-only
+ * Setup (FR-REPO-05, FR-REPO-08): docs-root candidates with Markdown counts and a read-only
  * top-level preview of the tree a root produces. Nothing is written.
  */
 

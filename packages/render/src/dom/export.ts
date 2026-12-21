@@ -7,7 +7,7 @@ import { purifySvg, purifyToFragment, safeDiagramLink, SVG_LINK_ATTR } from './p
 import { holdRemoteImages, remoteImageHost } from './remote-images';
 
 /**
- * Print and export (FR-MD-13, IMPLEMENTATION 3.5 "Export"): one or more rendered pages as one self-contained HTML
+ * Print and export (FR-MD-13): one or more rendered pages as one self-contained HTML
  * document. No JavaScript, nothing loaded from elsewhere: repository images become `data:` URLs, Mermaid diagrams are
  * their sanitized SVG (each in a declarative shadow root, so its `<style>` stays inside it), the page styles come
  * inline. Images from other websites stay only where the user lets them load ({@link ExportHooks.remoteImage});
@@ -64,7 +64,7 @@ export interface ExportedDocument {
 }
 
 /** Class of a link whose target is not in the export (kept as text). */
-export const EXPORT_UNLINKED_CLASS = 'ge-export-unlinked';
+const EXPORT_UNLINKED_CLASS = 'ge-export-unlinked';
 
 const OFFSET_ATTRS = ['data-src-from', 'data-src-to', 'data-src'];
 const CHROME_SELECTOR = '.ge-anchor, .ge-code__copy, .ge-mermaid__toolbar, .ge-mermaid__caption';

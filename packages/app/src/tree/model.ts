@@ -1,9 +1,10 @@
 import { basename } from '@gitedit/platform';
-import type { EditRequest, TreeLabelMode, TreeNode, TreeNodeId, TreeRowKind, TreeSnapshot } from '@gitedit/workspace';
+import { displayPath, type EditRequest, type TreeLabelMode, type TreeNode, type TreeNodeId, type TreeRowKind, type TreeSnapshot } from '@gitedit/workspace';
+import { isDiagramPath } from '@gitedit/drawio';
 import type { PressHint } from '@gitedit/ui';
 
 /**
- * Pure view model of the page tree (design-specs/PageTree.md §4 "Derived row values", FR-TREE-01..04, 10..12).
+ * Pure view model of the page tree (FR-TREE-01..04, 10..12).
  *
  * It mirrors `flattenTree` from `@gitedit/workspace` exactly (same visibility, filter, order and change-dot rules), but
  * exposes the structure node by node so the tree widget (`@headless-tree/core`) can build, navigate and drop on it:
@@ -30,7 +31,7 @@ export interface TreeModelOptions {
   readonly filter: string;
 }
 
-export interface ModelRow {
+interface ModelRow {
   readonly id: TreeNodeId;
   readonly depth: number;
   readonly kind: TreeRowKind;
@@ -49,7 +50,7 @@ const isAssetNode = (n: TreeNode) => n.kind === 'asset' || n.kind === 'assetFold
  * get the "shapes" icon.
  */
 export function isDiagramNode(n: TreeNode | undefined): boolean {
-  return n !== undefined && n.kind === 'asset' && /\.drawio(\.svg|\.png)?$/i.test(n.name);
+  return n !== undefined && n.kind === 'asset' && isDiagramPath(n.name);
 }
 
 export class TreeModel {
@@ -248,12 +249,6 @@ export class TreeModel {
   }
 }
 
-/** Path shown in tooltips and matched by the filter: the page file, `folder/` for plain and asset folders. */
-export function displayPath(n: TreeNode): string {
-  if (n.pagePath) return n.pagePath;
-  return n.kind === 'plainFolder' || n.kind === 'assetFolder' ? `${n.path}/` : n.path;
-}
-
 /** Docs-root-relative display path (`docs/guides/deploy.md` → `guides/deploy.md`); the docs root itself → `docs/`. */
 export function docsRelative(path: string, docsRoot: string): string {
   if (!docsRoot) return path || '/';
@@ -290,7 +285,7 @@ export function nodeIdForPath(snapshot: TreeSnapshot, path: string | null): Tree
 
 // --------------------------------------------------------------------------------------------------- row helpers
 
-/** Add-row hint (PageTree §4 `addHint`): "to" a plain folder, "inside" pages, folder pages and home. */
+/** Add-row hint: "to" a plain folder, "inside" pages, folder pages and home. */
 export function addHintFor(n: TreeNode, title: string, isHome: boolean): PressHint {
   return !isHome && n.kind === 'plainFolder' ? `Press to add a page to ${title}` : `Press to add a page inside ${title}`;
 }
@@ -334,7 +329,7 @@ export function moveSourcePath(n: TreeNode): string {
 }
 
 /** Entry name in a `.order` file (Azure DevOps Wiki format: pages without `.md`). */
-export function orderName(n: TreeNode): string {
+function orderName(n: TreeNode): string {
   return n.kind === 'page' ? n.name.replace(/\.md$/i, '') : n.name;
 }
 
@@ -363,7 +358,7 @@ export function canDropInto(model: TreeModel, draggedId: TreeNodeId, targetId: T
   return true;
 }
 
-export interface DropPlan {
+interface DropPlan {
   readonly request: EditRequest;
   /** A reorder inside the same folder (FR-TREE-04/05) rather than a move. */
   readonly reorder: boolean;
@@ -431,7 +426,7 @@ export function renameRequest(n: TreeNode, value: string, labels: TreeLabelMode,
     return { kind: 'rename', target: n.pagePath ?? n.path, newFileName: name, renameFile: true };
   }
   if (v === n.name) return null;
-  // Folder pages: the "file name" is the folder name (PageTree.md §5), so the folder is renamed; the target stays
+  // Folder pages: the "file name" is the folder name, so the folder is renamed; the target stays
   // the page file like every page-level request. Plain folders target the folder itself.
   return { kind: 'rename', target: n.kind === 'folderPage' && n.pagePath ? n.pagePath : n.path, newFileName: v, renameFile: true };
 }

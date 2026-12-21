@@ -62,7 +62,7 @@ async function setModes(o: RepoOptions, gitdir: string, wanted: ReadonlyMap<stri
  * whatever the rules say, as in git. isomorphic-git's `add` is therefore called with `force: true`, which there does
  * one thing: for a path that is not in its index it no longer asks its own ignore reader. (For a path in the index it
  * never asked; that is not new with `force`.) Its own reader is the one this engine must not run: one regular
- * expression for each line of `.gitignore` (review R3-13), and letters matched whatever their case and whatever
+ * expression for each line of `.gitignore`, and letters matched whatever their case and whatever
  * `core.ignorecase` says. It is also what kept isomorphic-git from adding a path whose last part is `.git`.
  *
  * **A path in a git folder** (`.git` as any part of it, in the spellings that reach it on Windows and macOS:
@@ -110,7 +110,7 @@ export async function webStage(o: WebStageOptions): Promise<void> {
   const staged = new Map<string, string>();
   if (o.clean) for (const e of await readIndex(fs, gitdir)) if (e.stage === 0) staged.set(e.path, e.oid);
   // As `add` does: a new file the ignore rules match is not added. The rules are read here and not by isomorphic-git,
-  // which a line of `.gitignore` could hold up for minutes (R3-13, `ignore.ts`).
+  // which a line of `.gitignore` could hold up for minutes (`ignore.ts`).
   const isIgnored = await ignoreReaderOf({ fs, dir, gitdir });
   for (const [i, filepath] of o.paths.entries()) {
     if (kinds[i] === 'missing') {

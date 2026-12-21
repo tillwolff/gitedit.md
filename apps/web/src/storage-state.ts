@@ -5,7 +5,7 @@ import { browserName } from './support';
 
 /**
  * How full the browser's storage for this site is, and whether the browser clears it after days without a visit
- * (NFR-05, F58: "warn before the storage quota is reached", Safari's 7-day rule). The app shows it on the start page and
+ * (NFR-05: "warn before the storage quota is reached", Safari's 7-day rule). The app shows it on the start page and
  * on pages (`WebShellService.storage`).
  *
  * Browsers give a site a share of the disk (Chromium and Safari about 60%, Firefox 10% or up to 10 GiB until storage is
@@ -17,12 +17,12 @@ import { browserName } from './support';
 /** Under this much room left a quota of 2 GB or more counts as nearly full (any quota from 90% used). */
 export const LOW_BYTES = 500 * 1024 * 1024;
 /** From this share of the quota in use the storage counts as nearly full. */
-export const NEARLY_FULL_SHARE = 0.9;
+const NEARLY_FULL_SHARE = 0.9;
 /**
  * Safari clears the data of a site after 7 days of Safari use without a visit to it (not calendar days), unless it runs
  * as a web app (Add to Dock, Home Screen).
  */
-export const SAFARI_IDLE_DAYS = 7;
+const SAFARI_IDLE_DAYS = 7;
 
 /** The {@link WebStorageView} of an estimate. */
 export function storageView(

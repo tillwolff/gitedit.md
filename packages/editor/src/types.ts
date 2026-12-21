@@ -108,7 +108,7 @@ export type EditorEvent =
   | { readonly type: 'diagram-edit-request'; readonly assetPath: RelPath }
   /**
    * The pointer moved onto an embedded draw.io diagram, or its "Edit diagram" button got the focus: a click may follow,
-   * so the app may start the diagram editor now (D-30, T26). Once per entry, never while the button keeps the focus.
+   * so the app may start the diagram editor now (D-30). Once per entry, never while the button keeps the focus.
    */
   | { readonly type: 'diagram-edit-intent'; readonly assetPath: RelPath }
   | { readonly type: 'correction'; readonly blocks: readonly string[] }
@@ -223,7 +223,7 @@ export interface EditorHost {
   /**
    * KaTeX preview HTML (trusted renderer output) or a node; throws on invalid TeX, or while the renderer is not loaded
    * yet (then call {@link EditorController.refreshMath} once it is; FR-EDIT-08). The same goes for a formula the host
-   * renders later another way (the app's MathJax fallback for TeX KaTeX rejects, F26): it throws until the result is
+   * renders later another way (the app's MathJax fallback for TeX KaTeX rejects): it throws until the result is
    * there, then the host calls `refreshMath` (inline formulas, math blocks and the open formula popover render again).
    */
   renderMathPreview?(tex: string, display: boolean): string | Node;
@@ -242,7 +242,7 @@ export interface EditorHost {
    */
   remoteImages?(): RemoteImageGate;
   /**
-   * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an image from another website, as the browser
+   * "Download into repo" (FR-ASSET-01): fetches the image at `url` (an image from another website, as the browser
    * resolves it) once, stores it in the repository per the asset settings and returns the `src` to write instead
    * (relative to the page). The image's popover (Enter or double-click on the image) offers it for every image from
    * another website; the editor then points each image of the page that loads `url` at the copy, as one undo step.
@@ -289,7 +289,7 @@ export interface EditorOptions {
   readonly host: EditorHost;
   readonly readOnly?: boolean;
   readonly spellcheck?: { readonly enabled: boolean; readonly languages?: readonly string[] };
-  /** Source mode: soft wrap long lines in the view only (Source.md: the file is not changed). Default `true`. */
+  /** Source mode: soft wrap long lines in the view only (the file is not changed). Default `true`. */
   readonly softWrap?: boolean;
   /** Built-in chrome (selection toolbar, block handle, slash menu, pickers). Default `true`. */
   readonly chrome?: boolean;
@@ -387,7 +387,7 @@ export interface ProblemsController {
   /**
    * Replaces the problems (offsets in the current canonical text). Unchanged problems keep their decorations.
    * `known`: ids of further problems the app still has for the page but does not show (outdated ones). A problem an
-   * edit removed comes back when an undo or redo restores the text it was removed from (B8), but with `known` only
+   * edit removed comes back when an undo or redo restores the text it was removed from, but with `known` only
    * while it is among `problems` or `known`: one the app dropped since (ignored, rule turned off, checked again) does
    * not. Without `known` every removed problem may come back.
    */
@@ -449,7 +449,7 @@ export interface EditorController {
   /**
    * Renders every formula again through {@link EditorHost.renderMathPreview} (inline math, math block previews and
    * the open formula popover's preview). Call it when the host's renderer becomes available after the editor was
-   * created (a lazily loaded KaTeX), or has finished a formula it renders later (MathJax, F26): until then the
+   * created (a lazily loaded KaTeX), or has finished a formula it renders later (MathJax): until then the
    * formulas show their TeX as an error (FR-EDIT-08).
    */
   refreshMath(): void;

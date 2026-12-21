@@ -3,7 +3,7 @@
 The encrypted relay for GitEdit.md on the web (D-60): a WebSocket server that opens one TCP connection per socket to
 an allow-listed git host and forwards bytes both ways. The browser runs TLS itself (`@gitedit/tls`), so everything
 that passes through is ciphertext: the relay cannot read documents or tokens. It logs nothing and stores nothing.
-**Status: hardened and tested locally (F54); Docker image, Railway services (`relay`, `relay-beta`) and the deploy in
+**Status: hardened and tested locally; Docker image, Railway services (`relay`, `relay-beta`) and the deploy in
 the release workflows are ready; the public relay opens with 0.17.0 (`WEB_DEPLOY`, docs/RELEASING.md "The web app
 and the relay").**
 
@@ -25,7 +25,7 @@ and the relay").**
 
 Companies can run the relay themselves, for example so their own GitLab or Gitea is reachable from the web app, or
 so nobody outside their network is in the path. Each production release that deploys the web app publishes the image
-as `ghcr.io/tillwolff/gitedit-relay:<version>` (and `:latest`; release.yml "Publish the relay image", F58).
+as `ghcr.io/tillwolff/gitedit-relay:<version>` (and `:latest`; release.yml "Publish the relay image").
 Each published image has a signed build provenance attestation; before you run it, check that the Release workflow of
 this repository built it (GitHub CLI):
 

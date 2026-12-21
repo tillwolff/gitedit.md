@@ -1,19 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { buildSourceMap, parse, type LinkRef } from '@gitedit/markdown';
+import { buildSourceMap, parse } from '@gitedit/markdown';
 import { applyEdits, decode, encode } from '@gitedit/text';
-import {
-  brokenLinkFix,
-  brokenLinkMessage,
-  createLinkIndex,
-  linkEditsForFile,
-  mapPrefix,
-  relativeLinkTo,
-  resolveHref,
-  rewriteDestination,
-  targetPathOfRaw,
-  type LinkTarget,
-} from '../src/index';
+import { brokenLinkFix, createLinkIndex, linkEditsForFile, mapPrefix, relativeLinkTo, resolveHref, targetPathOfRaw, type LinkTarget } from '../src/index';
 
 const files = new Set([
   'docs/README.md',
@@ -116,27 +105,16 @@ const SAMPLE = [
 ].join('\n');
 
 describe('rewriting (destination-only splices, FR-LINK-02)', () => {
-  const link = (text: string, dest: string): LinkRef => {
-    const m = md(text);
-    const l = m.links.find((x) => x.dest === dest);
-    if (!l) throw new Error(`no link ${dest}`);
-    return l;
-  };
-
   it('keeps the author style: ./, anchors, queries, titles, angle brackets, %20', () => {
     const text = '[a](./setup.md#install "T") [b](<../other dir/My Page.md>) [c](../other%20dir/My%20Page.md?x=1#top) [d](/docs/guides/setup.md)';
-    expect(rewriteDestination(link(text, './setup.md#install'), 'docs/guides/deploy.md', 'docs/guides/setup.md', 'docs/guides/install.md')).toBe(
-      './install.md#install',
-    );
-    expect(rewriteDestination(link(text, '../other dir/My Page.md'), 'docs/guides/deploy.md', 'docs/other dir/My Page.md', 'docs/other dir/Our Page.md')).toBe(
-      '../other dir/Our Page.md',
-    );
+    const rewrite = (map: (p: string) => string) =>
+      applyEdits(text, linkEditsForFile(text, md(text), 'docs/guides/deploy.md', 'docs/guides/deploy.md', map).edits);
     expect(
-      rewriteDestination(link(text, '../other%20dir/My%20Page.md?x=1#top'), 'docs/guides/deploy.md', 'docs/other dir/My Page.md', 'docs/other dir/Our Page.md'),
-    ).toBe('../other%20dir/Our%20Page.md?x=1#top');
-    expect(rewriteDestination(link(text, '/docs/guides/setup.md'), 'docs/guides/deploy.md', 'docs/guides', 'docs/handbook')).toBe('/docs/handbook/setup.md');
+      rewrite((p) => mapPrefix(mapPrefix(p, 'docs/guides/setup.md', 'docs/guides/install.md'), 'docs/other dir/My Page.md', 'docs/other dir/Our Page.md')),
+    ).toBe('[a](./install.md#install "T") [b](<../other dir/Our Page.md>) [c](../other%20dir/Our%20Page.md?x=1#top) [d](/docs/guides/install.md)');
+    expect(rewrite((p) => mapPrefix(p, 'docs/guides', 'docs/handbook'))).toContain('[d](/docs/handbook/setup.md)');
     // unaffected
-    expect(rewriteDestination(link(text, './setup.md#install'), 'docs/guides/deploy.md', 'docs/glossary.md', 'docs/terms.md')).toBeNull();
+    expect(rewrite((p) => mapPrefix(p, 'docs/glossary.md', 'docs/terms.md'))).toBe(text);
   });
 
   it('rebases relative links inside a moved file (foo.md → foo/README.md)', () => {
@@ -200,7 +178,7 @@ describe('rewriting (destination-only splices, FR-LINK-02)', () => {
     const piece = fc.oneof(
       segment.map((d) => `[t](${d})`),
       segment.map((d) => `![i](${d} "title")`),
-      segment.map((d) => `<img src="${d.replace(/[<>]/g, '')}">`),
+      segment.map((d) => `<img src="${d.replace(/[<>"&]/g, '')}">`),
       fc.constantFrom('text ', '`[code](setup.md)` ', '\n\n', '* item\n', '> quote [q](setup.md)\n', '\n```\n[f](setup.md)\n```\n'),
     );
     fc.assert(
@@ -309,15 +287,15 @@ describe('link index (backlinks, broken links, headings)', () => {
     expect(ix.resolve('docs/guides/deploy.md', 'setup.md')).toMatchObject({ kind: 'page', exists: false });
   });
 
-  it('describes broken links and fixes case mismatches (Q-17)', () => {
+  it('fixes case mismatches (Q-17)', () => {
     const ix = index();
     const broken = ix.brokenLinks('docs/guides/setup.md');
-    expect(broken.map(brokenLinkMessage)).toEqual([
-      'Link to "deploy.md#rollback-plan": that page has no heading "#rollback-plan".',
-      'Link to "onboarding.md": the page does not exist.',
-      'Image to "deploy.assets/logo.png": the file does not exist.',
-      'Link to "../Glossary.md" only works on Windows and macOS: the file is "glossary.md". It breaks on GitHub.',
-      'Link to "../../../x.md" points outside the repository.',
+    expect(broken.map((b) => [b.link.dest, b.reason])).toEqual([
+      ['deploy.md#rollback-plan', 'missing-anchor'],
+      ['onboarding.md', 'missing-file'],
+      ['deploy.assets/logo.png', 'missing-file'],
+      ['../Glossary.md', 'case-mismatch'],
+      ['../../../x.md', 'outside-scope'],
     ]);
     const cm = broken.find((b) => b.reason === 'case-mismatch')!;
     const text =
@@ -344,7 +322,6 @@ describe('link index (backlinks, broken links, headings)', () => {
       ['Sub/#intro', 'case-mismatch'],
       ['Nowhere/', 'missing-file'],
     ]);
-    expect(brokenLinkMessage(broken[0]!)).toBe('Link to "Sub/" only works on Windows and macOS: the folder is "sub". It breaks on GitHub.');
     expect(broken.slice(0, 3).map((b) => brokenLinkFix(b)?.insert)).toEqual(['sub/', 'sub', 'sub/#intro']);
     expect(brokenLinkFix(broken[3]!)).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { Emitter, GitEditError, isAbortError, isGitEditError, isInside, ValueStore, type ErrorCode, type Observable, type RelPath } from '@gitedit/platform';
+import { Emitter, GitEditError, isAbortError, isGitEditError, isInside, ValueStore, type ErrorCode, type RelPath } from '@gitedit/platform';
 import {
   allowedTools,
   blockAround,
@@ -61,6 +61,7 @@ import {
   type ToolDefinition,
   type Usage,
 } from '@gitedit/ai';
+import { isMarkdownPath } from '@gitedit/workspace';
 import { DEFAULT_AI_REPO_SETTINGS, defaultModelId, storedChatModel } from '../aiDefaults';
 import { noModelsSentence, providerSetUp } from './setup';
 import type {
@@ -114,14 +115,14 @@ import { createToolHost, decodeText } from './toolHost';
  *   (FR-AI-35 to FR-AI-40);
  * - the activity log (FR-AI-14) and the remote images AI added (FR-AI-13).
  */
-export interface AiServiceHandle extends AiService {
+interface AiServiceHandle extends AiService {
   /** Connects the service to the other services of the window (once, right after they are composed). */
   attach(services: Omit<AppServices, 'ai'>): void;
   dispose(): void;
 }
 
 /** At most this many tool calls per request (FR-AI-33). */
-export const MAX_TOOL_CALLS = 25;
+const MAX_TOOL_CALLS = 25;
 /** How often Settings looks at an account whose runtime is being updated (D-42). */
 const UPDATE_CHECK_MS = 1500;
 /** Activity log entries older than this are dropped (FR-AI-14). */
@@ -205,7 +206,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
   };
   const offs: (() => void)[] = [];
   /**
-   * The sections of a page, or `null` when its Markdown is beyond the parser's limits (R3-15, #186): the workspace
+   * The sections of a page, or `null` when its Markdown is beyond the parser's limits (#186): the workspace
    * worker reads the page's links in its parse worker first, which refuses such a page, so this thread never parses it.
    */
   const sectionsOf = async (path: RepoPath, text: string): Promise<PageSection[] | null> => {
@@ -1001,7 +1002,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
 
   /** The text of a file the chat may read: a page's current text (unsaved edits too), else the file's, `null` for binary files. */
   const fileText = async (path: RelPath): Promise<string | null> => {
-    if (/\.(md|markdown)$/i.test(path)) return aiMarkdown(path);
+    if (isMarkdownPath(path)) return aiMarkdown(path);
     return decodeText(await env.files.readFile(path));
   };
 
@@ -1082,7 +1083,7 @@ export function createAiService(env: AiEnvironment): AiServiceHandle {
           if (body === null) note(`- ${m.token}: the file ${m.path} (not text; read it with read_asset).`);
           else {
             const span = lineRange(body, 0, body.length);
-            const isPageFile = /\.(md|markdown)$/i.test(m.path);
+            const isPageFile = isMarkdownPath(m.path);
             note(`- ${m.token}: the ${isPageFile ? 'page' : 'file'} ${m.path}, lines 1-${span.end}:`);
             lines.push(content(m.path, body, isPageFile ? 'read_page' : 'read_file'));
           }
@@ -2456,7 +2457,7 @@ function repositoryContent(source: string, body: string): string {
 }
 
 /** What a running tool call shows until it is done ("Reading guides/deploy.md…"). */
-export function progressLabel(name: string, input: Readonly<Record<string, unknown>>): string {
+function progressLabel(name: string, input: Readonly<Record<string, unknown>>): string {
   const path = typeof input['path'] === 'string' ? (input['path'] as string) : typeof input['page'] === 'string' ? (input['page'] as string) : null;
   const query = typeof input['query'] === 'string' ? `“${input['query'] as string}”` : '';
   switch (name) {
@@ -2554,7 +2555,7 @@ function pruneActivity(list: readonly AiActivityEntry[], now: Date): AiActivityE
 }
 
 /** Model capabilities: from the provider's list, else what the model id tells (Anthropic's Claude models), else unknown. */
-export function modelInfoOf(models: readonly ModelInfo[] | null, id: string, kind: ProviderKind): ModelInfo {
+function modelInfoOf(models: readonly ModelInfo[] | null, id: string, kind: ProviderKind): ModelInfo {
   const listed = models?.find((m) => m.id === id);
   if (listed) return listed;
   if (kind === 'anthropic' || ((kind === 'openai' || kind === 'claude') && id.startsWith('claude-'))) {
@@ -2625,6 +2626,3 @@ function sameOptions(a: readonly AiModelOption[], b: readonly AiModelOption[]): 
     })
   );
 }
-
-export type { RelPath };
-export type { Observable };

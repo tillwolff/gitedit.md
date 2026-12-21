@@ -12,7 +12,7 @@ import { StatusBar, branchAriaLabel, syncAriaLabel } from './StatusBar';
 
 const statusText = () => screen.getByRole('contentinfo', { name: 'Status' }).textContent ?? '';
 
-describe('StatusBar (StatusBar.md; FR-GIT-03, FR-GIT-04, FR-EDIT-15, FR-EDIT-16)', () => {
+describe('StatusBar (FR-GIT-03, FR-GIT-04, FR-EDIT-15, FR-EDIT-16)', () => {
   beforeEach(() => {
     location.hash = '#/page?path=docs%2Fguides%2Fdeploy.md&mode=read';
     useUiStore.setState({ cursor: null, saveState: 'saved', fileInfo: null });

@@ -16,9 +16,10 @@ import {
   type WalkOptions,
   type WriteOptions,
 } from '@gitedit/platform';
+import { domName } from './idb-util';
 
 /**
- * The PAL {@link FileSystem} over the browser's Origin Private File System (web plan: "Files"; IMPLEMENTATION 2.6).
+ * The PAL {@link FileSystem} over the browser's Origin Private File System.
  * A repository's working tree is a folder in OPFS; this file system is opened on that folder and never leaves it
  * (every path is a canonical RelPath, OPFS has no links, so nothing can escape).
  *
@@ -87,12 +88,10 @@ export async function opfsRoot(storage: { getDirectory?: () => Promise<unknown> 
   return (await storage.getDirectory()) as OpfsDirectoryHandle;
 }
 
-const domName = (e: unknown): string => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
-
 const STORAGE_CHECK = new TextEncoder().encode('GitEdit.md checks that this browser keeps the files it saves.\n');
 
 /**
- * Whether the browser keeps what this site saves in `dir` (F58): writes a small file, reads it back and removes it.
+ * Whether the browser keeps what this site saves in `dir`: writes a small file, reads it back and removes it.
  * Some browsers give a page OPFS but keep nothing (writes succeed and the file stays empty; Playwright's WebKit on
  * Windows, possibly private windows), which would otherwise fail a download halfway with a storage error. Throws
  * `UNSUPPORTED` (`details.reason: 'no-storage'`) when the file does not come back the same, or the browser refuses with
@@ -129,13 +128,6 @@ export async function checkOpfsKeepsFiles(dir: OpfsDirectoryHandle): Promise<voi
     await dir.removeEntry(name).catch(() => {});
   }
   if (!kept) throw noStorage();
-}
-
-/** The folder `path` below `root` (`a/b`), created when `create` is set. `NOT_FOUND` when missing. */
-export async function opfsDirectory(root: OpfsDirectoryHandle, path: string, o: { create?: boolean } = {}): Promise<OpfsDirectoryHandle> {
-  let dir = root;
-  for (const seg of path.split('/').filter((s) => s !== '')) dir = await call(() => dir.getDirectoryHandle(seg, { create: o.create === true }), path, 'open');
-  return dir;
 }
 
 /** Maps an OPFS `DOMException` to the PAL's error codes (`NOT_FOUND`, `LOCKED`, `IO_ERROR`, ...). */

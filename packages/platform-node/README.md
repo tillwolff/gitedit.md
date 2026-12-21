@@ -26,7 +26,7 @@ are separate tests) and used by the desktop host (`apps/desktop/src/host/host-ap
 ## Requirements
 
 FR-REPO-09 (watcher), FR-GIT-11, FR-GIT-12, FR-GIT-13 (process runner, lock-friendly I/O), NFR-05 (atomic writes,
-drafts), NFR-10 (long paths, case-insensitive volumes, NFC/NFD). IMPLEMENTATION 2.6, 3.1, 3.7, 3.8.
+drafts), NFR-10 (long paths, case-insensitive volumes, NFC/NFD).
 
 `writeDelayMs` (both): test only, the desktop host's e2e slow-disk hook (`GITEDIT_TEST_FS_DELAY_MS`, never in packaged
 builds): every write takes that much longer, file writes where the temp file's `fsync` is.

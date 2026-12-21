@@ -1,5 +1,5 @@
 /**
- * git's smart HTTP protocol version 2 for the web engine (D-12, D-60; IMPLEMENTATION 3.7 "sparse partial repo"):
+ * git's smart HTTP protocol version 2 for the web engine (D-12, D-60):
  * isomorphic-git speaks only version 1 and cannot ask for a filtered pack, so the sparse clone talks to the git host
  * itself here. Three calls: the capability advertisement (`GET info/refs` with `Git-Protocol: version=2`), `ls-refs`
  * and `fetch` (with `filter blob:none` for history without file contents, or with blob ids to download only the files
@@ -26,7 +26,7 @@ export function pkt(line: string | Uint8Array): Uint8Array {
   return out;
 }
 export const FLUSH = enc.encode('0000');
-export const DELIM = enc.encode('0001');
+const DELIM = enc.encode('0001');
 
 /** What {@link readPkts} yields: a line's bytes, or one of the special packets. */
 export type Pkt = { readonly kind: 'data'; readonly data: Uint8Array } | { readonly kind: 'flush' | 'delim' | 'end' };
@@ -92,11 +92,11 @@ export interface RemoteOptions {
   readonly maxAnswerBytes?: number;
 }
 
-/** The default {@link RemoteOptions.maxAnswerBytes}: far above the refs of any real repository (F58 review part 2, L2). */
-export const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
+/** The default {@link RemoteOptions.maxAnswerBytes}: far above the refs of any real repository. */
+const MAX_ANSWER_BYTES = 32 * 1024 * 1024;
 
 /**
- * `body` cut off with `TOO_LARGE` once it is over `o.maxAnswerBytes` (F58 review part 2, L2): a git server cannot fill
+ * `body` cut off with `TOO_LARGE` once it is over `o.maxAnswerBytes`: a git server cannot fill
  * the worker's memory with an endless list of refs.
  */
 export async function* cappedAnswer(o: Pick<RemoteOptions, 'maxAnswerBytes'>, body: AsyncIterable<Uint8Array> | undefined): AsyncIterableIterator<Uint8Array> {
@@ -119,7 +119,8 @@ function base(url: string): string {
   while (end > 0 && url.charCodeAt(end - 1) === 47 /* / */) end--;
   return url.slice(0, end);
 }
-const AGENT = 'git/gitedit.md';
+/** The `agent` and `User-Agent` the web engine sends to git hosts. */
+export const AGENT = 'git/gitedit.md';
 
 async function* asyncOf(...parts: Uint8Array[]): AsyncIterableIterator<Uint8Array> {
   for (const p of parts) yield p;

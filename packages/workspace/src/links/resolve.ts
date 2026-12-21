@@ -1,11 +1,10 @@
 import type { RelPath } from '@gitedit/platform';
 import type { LinkTarget } from '../links';
+import { isMarkdownFile } from '../core/paths';
 import { anchorMatches, decodePath, isExternalHref, resolvePathPart, splitHref } from './href';
 
 /** What an existence callback may answer: a file (`true`), a folder (`'dir'`), nothing, or a differently-cased twin. */
 export type ExistsAnswer = boolean | 'dir' | { readonly caseMismatch: RelPath; readonly dir?: boolean };
-
-const isMarkdown = (p: RelPath) => /\.(md|markdown)$/i.test(p);
 
 function hasControlChar(s: string): boolean {
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) < 0x20) return true;
@@ -13,7 +12,7 @@ function hasControlChar(s: string): boolean {
 }
 
 /**
- * Pure href resolution (IMPLEMENTATION 3.8, FR-MD-07, FR-LINK-03, Q-17). `href` is the URL as a renderer sees it
+ * Pure href resolution (FR-MD-07, FR-LINK-03, Q-17). `href` is the URL as a renderer sees it
  * (Markdown escapes resolved, percent-encoding kept). Matching is case-sensitive like GitHub; a differently-cased
  * twin is reported as `caseMismatch` with `exists: false`.
  */
@@ -43,7 +42,7 @@ export function resolveHrefImpl(
   if (folderish || answer === 'dir' || mismatch?.dir) {
     return { kind: 'folder', path: target, exists: answer === 'dir' || answer === true, ...(mismatch?.dir ? { caseMismatch: mismatch.caseMismatch } : {}) };
   }
-  if (isMarkdown(target)) {
+  if (isMarkdownFile(target)) {
     return {
       kind: 'page',
       path: target,

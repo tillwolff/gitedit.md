@@ -453,13 +453,13 @@ describe('classifyGitFailure', () => {
     expect(e.details).toMatchObject({ branch: 'docs/x', worktreePath: 'C:/src/my platform' });
   });
 
-  it("marks git's own long-path limit, which core.longpaths lifts (T23)", () => {
+  it("marks git's own long-path limit, which core.longpaths lifts", () => {
     expect(gitFailure(['checkout', 'main'], 1, 'error: unable to create file docs/a/b.md: Filename too long').details).toMatchObject({
       reason: 'git-long-paths',
     });
   });
 
-  it('names the folder git does not trust as git spells it for safe.directory (T23)', () => {
+  it('names the folder git does not trust as git spells it for safe.directory', () => {
     const suggest = (folder: string) =>
       `fatal: detected dubious ownership in repository at '/srv/docs'\nTo add an exception for this directory, call:\n\n\tgit config --global --add safe.directory ${folder}\n`;
     expect(gitFailure(['status'], 128, suggest('/srv/docs')).details).toMatchObject({ safeDirectory: '/srv/docs' });

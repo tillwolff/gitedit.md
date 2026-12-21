@@ -15,7 +15,7 @@ import { project, schema } from './helpers';
 import { sameBytes } from './corpus';
 
 /**
- * The canonical document (D-05, IMPLEMENTATION 3.4): one CodeMirror state, the only undo history across WYSIWYG and
+ * The canonical document (D-05): one CodeMirror state, the only undo history across WYSIWYG and
  * Source mode (FR-EDIT-15), the codec round trip on save (FR-EDIT-16, Q-08 mixed line endings), drafts (Q-11).
  */
 

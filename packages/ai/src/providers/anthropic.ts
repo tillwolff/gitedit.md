@@ -10,8 +10,6 @@ import type { ChatMessage, ContentBlock, ModelRequest, StopReason, ToolResultCon
  * - Thinking blocks are passed back unchanged, signature included, as the API requires during a tool loop.
  */
 
-export const ANTHROPIC_API_VERSION = '2023-06-01';
-
 export function anthropicRequestParams(req: ModelRequest): Record<string, unknown> {
   return {
     model: req.model,
@@ -94,7 +92,7 @@ export function fromAnthropicMessage(msg: {
   };
 }
 
-export function anthropicStopReason(r: string | null): StopReason {
+function anthropicStopReason(r: string | null): StopReason {
   switch (r) {
     case 'tool_use':
       return 'tool_use';

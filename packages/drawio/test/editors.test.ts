@@ -68,7 +68,7 @@ interface FakeClient extends DrawioEditorPoolClient {
   readonly url: string;
   state: DrawioClientState;
   disposed: boolean;
-  /** Themes the instance was switched to (F24). */
+  /** Themes the instance was switched to. */
   switched: boolean[];
 }
 
@@ -107,7 +107,7 @@ function setup(o: { movable?: boolean; maxUses?: number } = {}) {
   return { doc, pool, created, slot, frame };
 }
 
-describe('DrawioEditorPool: the warm editor instance (IMPLEMENTATION 3.9 "Lifecycle")', () => {
+describe('DrawioEditorPool: the warm editor instance', () => {
   it('keeps the instance after an open: the next open reuses it without reloading the frame', () => {
     const { pool, created, slot, frame } = setup();
     const a = slot();
@@ -218,7 +218,7 @@ describe('DrawioEditorPool: the warm editor instance (IMPLEMENTATION 3.9 "Lifecy
     expect(pool.warm).toBe(false);
     expect(pool.acquire(slot() as unknown as HTMLElement, { dark: false })).toBe(created[1]);
   });
-  it('switches an open editor between light and dark at once, and the next open with that theme takes it (F24, Q-36)', async () => {
+  it('switches an open editor between light and dark at once, and the next open with that theme takes it (Q-36)', async () => {
     const { pool, created, slot } = setup();
     const c = pool.acquire(slot() as unknown as HTMLElement, { dark: false });
     // Back and forth quickly: the switches run in order and end with the last theme asked for.

@@ -2,7 +2,7 @@ import { markdownRefusalError, pageStructure, parseWithinLimits, type PageStruct
 import type { RelPath } from '@gitedit/platform';
 
 /**
- * Reads the structure of whole pages for the link index and page edits (link rewrites, title changes; R3-15, #186).
+ * Reads the structure of whole pages for the link index and page edits (link rewrites, title changes; #186).
  * The app hands in a reader over a worker of its own that is ended when one page takes longer than the parser's time
  * limit (`@gitedit/app`'s parse guard), so no page somebody pushed holds up the workspace worker (the page tree, quick
  * open, search). Rejects `PARSE_ERROR` with `details.refusal` (`markdownRefusalOf`) for a page past a limit.

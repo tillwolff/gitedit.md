@@ -80,7 +80,7 @@ const rgb = (hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16));
 // ------------------------------------------------------------------------------------------------- geometry
 
 /** Parses SVG path data (M L H V C S Q T Z, absolute and relative) into polylines in path units. */
-export function flattenPath(d, segmentsPerCurve = 24) {
+function flattenPath(d, segmentsPerCurve = 24) {
   const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) ?? [];
   const polys = [];
   let poly = null;
@@ -267,7 +267,7 @@ const CUT_FILL = flattenPath(CUT_FILL_PATH);
 const BETA_TEXT = flattenPath(BETA_TEXT_PATH);
 
 /** The part of a closed polyline at or below `y0` (Sutherland–Hodgman against one horizontal edge). */
-export function clipBelow(poly, y0) {
+function clipBelow(poly, y0) {
   const out = [];
   for (let k = 0; k + 1 < poly.length; k++) {
     const [ax, ay] = poly[k];
@@ -290,7 +290,7 @@ export function renderAppIcon(canvas, box = canvas, style = ICON_STYLES.producti
 }
 
 /** The app icon on a `width` × `height` px canvas, the page ({@link PAGE_BOX}) drawn at `box` px centred on it. */
-export function renderAppIconOn(width, height, box, style = ICON_STYLES.production) {
+function renderAppIconOn(width, height, box, style = ICON_STYLES.production) {
   const scale = box / PAGE_BOX.size;
   const at = (polys) => transform(polys, scale, (width - box) / 2 - PAGE_BOX.x * scale, (height - box) / 2 - PAGE_BOX.y * scale);
   const layers = [
@@ -363,7 +363,7 @@ function encodeIcoBmp(rgba, size) {
 }
 
 /** Windows .ico: PNG for 256 (Vista+), BMP below (NSIS and old shells). */
-export function encodeIco(images) {
+function encodeIco(images) {
   const header = Buffer.alloc(6);
   header.writeUInt16LE(0, 0);
   header.writeUInt16LE(1, 2);
@@ -385,7 +385,7 @@ export function encodeIco(images) {
 }
 
 /** macOS .icns with PNG payloads (OSType per pixel size, @1x and @2x variants). */
-export function encodeIcns(pngBySize) {
+function encodeIcns(pngBySize) {
   const TYPES = [
     ['icp4', 16],
     ['icp5', 32],
@@ -415,7 +415,7 @@ export function encodeIcns(pngBySize) {
 
 // ------------------------------------------------------------------------------------------------- SVG sources
 
-export function appIconSvg(side = 1024, style = ICON_STYLES.production) {
+function appIconSvg(side = 1024, style = ICON_STYLES.production) {
   const banner = style.banner
     ? [
         `    <clipPath id="page"><path d="${PAGE_OUTLINE_PATH}"/></clipPath>`,
@@ -436,7 +436,7 @@ export function appIconSvg(side = 1024, style = ICON_STYLES.production) {
   ].join('\n');
 }
 
-export function faviconSvg() {
+function faviconSvg() {
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">`,
     `  <style>path{fill:#0A0A0A}@media (prefers-color-scheme:dark){path{fill:#FFFFFF}}</style>`,

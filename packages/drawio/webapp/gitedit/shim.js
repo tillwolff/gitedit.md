@@ -1,5 +1,5 @@
 /*
- * GitEdit.md shim for the bundled draw.io webapp (IMPLEMENTATION 3.9 "Approach"). MIT licensed, our own code.
+ * GitEdit.md shim for the bundled draw.io webapp. MIT licensed, our own code.
  * Runs before draw.io's bootstrap script and adds what the embed protocol lacks:
  *
  * - URL globals that point at diagrams.net, Google or other services are pinned to null, so draw.io never builds a

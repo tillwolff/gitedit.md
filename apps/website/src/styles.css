@@ -4,7 +4,7 @@
  * the illustrations of git status and diffs (the changed-page badges, the diff lines) and in the purple of AI changes
  * (--ge-ai: the dots and bars the app shows on what the agent changed). Light and dark follow
  * the OS through `light-dark()`; the screenshots switch with them (<picture>).
- * Fonts: Geist and Geist Mono are bundled (T19): Vite copies the woff2 files of @fontsource-variable/geist into
+ * Fonts: Geist and Geist Mono are bundled: Vite copies the woff2 files of @fontsource-variable/geist into
  * dist/assets, so the site loads them from itself (font-src 'self' in nginx.conf; no network fonts). Each subset has a
  * unicode-range, so a page in Latin script loads only the Latin files.
  */

@@ -14,7 +14,7 @@ import { conflictRegions } from './rules/safety';
 import type { Problem, Severity } from './types';
 
 /**
- * Running checks on one page (CONTRACTS 3.5, FR-CHECK-01..03). Pure and synchronous: the checks worker reads the
+ * Running checks on one page (FR-CHECK-01..03). Pure and synchronous: the checks worker reads the
  * pages and calls {@link checkPage} per page; the mock services call it in-thread.
  */
 export type { CheckContext, ExternalLinkResult, PageInput, SpellingDictionary, SpellingEngine } from './context';

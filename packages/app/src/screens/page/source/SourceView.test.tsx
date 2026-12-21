@@ -46,7 +46,7 @@ describe('Source view (Source board; FR-EDIT-01, FR-EDIT-02, FR-EDIT-03)', { tim
     const ctl = await editorReady();
     expect(ctl.mode).toBe('source');
     expect(screen.getByTestId('screen-page-source')).toBeTruthy();
-    // Source.md §2.2: pill, Edit segment current, Split pressed, no Save button.
+    // Pill, Edit segment current, Split pressed, no Save button.
     expect(screen.getByRole('button', { name: 'Close source, back to the visual editor' }).closest('header')?.textContent).toContain('Markdown source');
     const modes = screen.getByRole('group', { name: 'View mode' });
     expect(within(modes).getByRole('button', { name: 'Edit' }).getAttribute('aria-pressed')).toBe('true');

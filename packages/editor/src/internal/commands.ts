@@ -11,7 +11,7 @@ import {
 import { NodeSelection, Selection, TextSelection, type Command, type EditorState, type Transaction } from 'prosemirror-state';
 import { liftTarget, findWrapping } from 'prosemirror-transform';
 import { toggleMark as pmToggleMark } from 'prosemirror-commands';
-import { BLOCK_ID_ATTR, NODE, MARK, markdownToSlice } from '@gitedit/md-bridge';
+import { BLOCK_ID_ATTR, NODE, MARK } from '@gitedit/md-bridge';
 import type { BlockType, MarkType, MermaidTemplate, SlashItemId } from '../types';
 import { isItem, isList, liftListItem, wrapInList } from './lists';
 
@@ -21,9 +21,9 @@ import { isItem, isList, liftListItem, wrapInList } from './lists';
  * repo style (FR-EDIT-03: style attributes stay `null` on new nodes).
  */
 
-export const MARK_OF: Readonly<Record<Exclude<MarkType, 'link'>, string>> = { bold: MARK.strong, italic: MARK.em, strike: MARK.strike, code: MARK.code };
+const MARK_OF: Readonly<Record<Exclude<MarkType, 'link'>, string>> = { bold: MARK.strong, italic: MARK.em, strike: MARK.strike, code: MARK.code };
 
-export function markType(schema: Schema, mark: Exclude<MarkType, 'link'>): PMMarkType {
+function markType(schema: Schema, mark: Exclude<MarkType, 'link'>): PMMarkType {
   return schema.marks[MARK_OF[mark]]!;
 }
 
@@ -32,7 +32,7 @@ export function toggleMark(mark: Exclude<MarkType, 'link'>): Command {
 }
 
 /** Is the mark active on the selection (all of it) or in the stored marks at the caret? */
-export function markActive(state: EditorState, type: PMMarkType): boolean {
+function markActive(state: EditorState, type: PMMarkType): boolean {
   const { from, $from, to, empty } = state.selection;
   if (empty) return !!type.isInSet(state.storedMarks || $from.marks());
   let found = false;
@@ -424,16 +424,6 @@ function placeCaret(tr: Transaction, at: number, end: number): void {
     if (t.node.type.spec.code || t.node.content.size === 0) tr.setSelection(TextSelection.create(tr.doc, t.pos + 1));
     else tr.setSelection(TextSelection.create(tr.doc, t.pos + 1, t.pos + 1 + t.node.content.size));
   } else if (atom >= 0) tr.setSelection(NodeSelection.create(tr.doc, atom));
-}
-
-/** Parses Markdown into a slice (repo style) and puts it at the selection (FR-EDIT-11/12). */
-export function insertMarkdown(markdown: string): Command {
-  return (state, dispatch) => {
-    const slice = markdownToSlice(markdown, state.schema);
-    if (slice.size === 0) return false;
-    if (dispatch) dispatch(state.tr.replaceSelection(slice).scrollIntoView().setMeta('uiEvent', 'paste'));
-    return true;
-  };
 }
 
 // ---------------------------------------------------------------------------------------------------- blocks

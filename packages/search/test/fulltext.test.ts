@@ -174,7 +174,7 @@ describe('full-text query', () => {
   });
 });
 
-describe('word forms and typos (F36)', () => {
+describe('word forms and typos', () => {
   it('finds other forms of a word, ranked below the word itself', () => {
     // "deployed" occurs nowhere; "deploy", "deploys" and "Deployment" are its forms.
     const r = corpus().query('deployed');

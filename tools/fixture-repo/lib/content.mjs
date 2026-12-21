@@ -16,7 +16,7 @@ import { F, md, lines } from './util.mjs';
 //   staged  index    pipeline section, new intro, step 2      (Changes board, staged)
 //   theirs  main     release dashboard: intro, warning, step 2 (Merge board, "Theirs")
 
-export const DEPLOY_VERSIONS = ['v1', 'v2', 'v3', 'v4', 'head', 'staged', 'theirs'];
+const DEPLOY_VERSIONS = ['v1', 'v2', 'v3', 'v4', 'head', 'staged', 'theirs'];
 
 export function deployPage(v) {
   if (!DEPLOY_VERSIONS.includes(v)) throw new Error(`unknown deploy version ${v}`);
@@ -888,27 +888,4 @@ export const adrTemplate = md`
   ## Consequences
 
   What becomes easier or harder because of this decision.
-`;
-
-export const runbookTemplate = md`
-  ---
-  title: "{{title}}"
-  description: When to use this runbook.
-  owner: "@sre-team"
-  status: draft
-  tags: [operations]
-  ---
-
-  # {{title}}
-
-  Use this runbook when ...
-
-  ## Checklist
-
-  - [ ] First step
-  - [ ] Second step
-
-  ## Details
-
-  Explain each step here.
 `;

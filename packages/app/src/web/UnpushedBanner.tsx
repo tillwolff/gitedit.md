@@ -34,11 +34,11 @@ export function unpushedShown(services: AppServices, git: GitStateView | null, r
 }
 
 /**
- * The web app's safety net (NFR-05; IMPLEMENTATION 3.7 "Storage durability"): commits that no remote has live only
- * in this browser's storage, which the browser may clear (Safari after 7 days without a visit, or under storage
- * pressure). The banner says so and offers to push them (Sync, or Publish for a branch not on the remote yet) or to
- * download a copy of the repository with its history ({@link GitService.exportCopy}). "Later" hides it until HEAD
- * moves. Not in the demo, which has nowhere to push (its own banner says so).
+ * The web app's safety net (NFR-05): commits that no remote has live only in this browser's storage, which the browser
+ * may clear (Safari after 7 days without a visit, or under storage pressure). The banner says so and offers to push
+ * them (Sync, or Publish for a branch not on the remote yet) or to download a copy of the repository with its history
+ * ({@link GitService.exportCopy}). "Later" hides it until HEAD moves. Not in the demo, which has nowhere to push (its
+ * own banner says so).
  */
 export function UnpushedBanner() {
   const services = useServices();

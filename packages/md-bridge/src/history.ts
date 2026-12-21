@@ -17,7 +17,7 @@ import { mapOffset, type EolOverride, type TextEdit } from '@gitedit/text';
  * - the stacks serialize to JSON for recovery drafts (Q-11, NFR-05).
  */
 
-export interface HistEvent {
+interface HistEvent {
   /** Undoes the event; applies to the document after it. */
   readonly inverse: ChangeSet;
   /** Selection before the event (restored by undo). */
@@ -34,7 +34,7 @@ export interface HistoryState {
   readonly prevTime: number;
 }
 
-export interface HistoryConfig {
+interface HistoryConfig {
   readonly newGroupDelay: number;
   readonly maxDepth: number;
 }
@@ -112,7 +112,7 @@ export function changeEdits(cs: ChangeSet): TextEdit[] {
 }
 
 /** Maps EOL overrides (character positions) through edits; deleted line breaks drop out. */
-export function mapEolOverrides(list: readonly EolOverride[], edits: readonly TextEdit[]): EolOverride[] {
+function mapEolOverrides(list: readonly EolOverride[], edits: readonly TextEdit[]): EolOverride[] {
   if (list.length === 0) return [];
   const out: EolOverride[] = [];
   for (const o of list) {
@@ -185,7 +185,7 @@ export function historyField(config: HistoryConfig): StateField<HistoryState> {
   });
 }
 
-export interface SerializedHistory {
+interface SerializedHistory {
   readonly version: 1;
   readonly docLength: number;
   readonly done: readonly unknown[];

@@ -10,7 +10,7 @@ import { project } from './helpers';
 
 /**
  * The atom source map between canonical offsets and ProseMirror positions (FR-EDIT-01: Source ⇄ WYSIWYG keeps the
- * cursor; IMPLEMENTATION 3.4 step 3.3: a cursor inside markup snaps to the nearest atom).
+ * cursor; a cursor inside markup snaps to the nearest atom).
  */
 
 /** Every position between two characters (or at the edges) of a textblock's content. */

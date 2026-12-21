@@ -11,7 +11,7 @@ Quick open (Ctrl/Cmd+P) matching over page titles, paths and headings (D-19), an
 | `QuickOpenResults` | `mode` (`recent` / `search` / `headings`), `pages` (top 5), `headings` (top 4), `total`, `createTarget` (always), `create` (only when the no-results block offers "Create page") |
 | `QuickOpenMatch` | `item`, `score`, `highlight` (UTF-16 indices into the title), `ranges` (merged half-open ranges), `pathHighlight`, `matched` (`title` / `path` / `none`) |
 | `parseQuickOpenQuery(raw)` | leading `#` = headings only; trimmed query |
-| `highlightRanges`, `highlightSegments` | indices -> ranges / segments for the HighlightedText component (never splits a surrogate pair) |
+| `highlightRanges` | indices -> ranges for the HighlightedText component (never splits a surrogate pair) |
 | `createFullTextIndex()` | in-memory full-text index (FR-SRCH-01, D-32): `upsert(doc)`, `remove(path)`, `has`, `get` (the document as upserted, for the app's snapshot between sessions), `paths`, `clear`, `size`, `query(q, filters, { limit, languages, signal })` → `FullTextResults`, `facets()` (tags and statuses with page counts) |
 | `FullTextDocument` | `path`, `title`, plain `text` (blocks on lines), `headings` (`offset` into `text`, `text`, `anchor`), `tags`, `status`, `lang` (front matter, picks the stemmer); the app builds it with `searchDocument()` |
 | `SearchHit` | `title` + `titleMarks`, one-line `snippet` + `marks`, `heading` (`text`, `anchor`, `marks`) of the best match, `matches`, `score`, `tags`, `status` |
@@ -21,7 +21,7 @@ Quick open (Ctrl/Cmd+P) matching over page titles, paths and headings (D-19), an
 | `src/stem.ts` (internal) | `stemEnglish` / `stemGerman`: the Snowball English (Porter2) and German algorithms, hand-written (BSD-3-Clause notice in `apps/desktop/build/THIRD-PARTY-NOTICES-HEADER.txt`); `test/stem.test.ts` checks samples of the official vocabularies, the full lists matched word for word |
 | `src/fuzzy.ts` (internal) | `typoDistance` (bounded optimal string alignment to the whole key and to its closest start), `maxTypos` |
 
-Semantics (design-specs/QuickOpen.md section 4.2, with fuzzysort scoring instead of the board's toy scorer):
+Semantics (fuzzysort scoring):
 
 - Empty query: "Recent pages", up to 4, most recent first, no highlights.
 - `#…`: headings only; `#` alone lists the current page's outline, then recent pages' headings.
@@ -29,9 +29,9 @@ Semantics (design-specs/QuickOpen.md section 4.2, with fuzzysort scoring instead
   fuzzysort score, title over path (path weight 0.75), exact / prefix / word-start boosts, recency (`recordVisit`) and
   the current page's folder; headings are boosted in the current and recent pages. Multi-word queries may split across
   title and path.
-- "Create page “{query}” in {label}" only when a non-empty, non-`#` query has no results (the spec's proposal for `#zz`);
+- "Create page “{query}” in {label}" only when a non-empty, non-`#` query has no results;
   the target is the current page's folder, else the docs root.
-- The board's query table (QuickOpen.md 4.3) is a test (`test/search.test.ts`).
+- A table of queries and their results is a test (`test/search.test.ts`).
 
 Performance (NFR-02, `test/bench.test.ts`, synthetic 5,000-page corpus with a small vocabulary, so most queries match
 thousands of items; numbers from a shared 8-thread Windows laptop): titles + paths median 0.9-1.3 ms, p90 2.8-4.7 ms
@@ -45,11 +45,11 @@ Full-text semantics (`src/fulltext.ts`):
 - Ranking: BM25 (k1 1.2, b 0.75) over the body, plus the title (weight 3) and the headings (weight 1.5). A prefix
   expansion counts 0.4-0.8 of an exact match (at most 64 expansions, the most frequent). A term scores its best
   expansion. Pages whose title has every term rank higher; an exact title match ranks first.
-- Word forms (F36): every unquoted single word also accepts the vocabulary's keys with the same Snowball stem (weight
+- Word forms: every unquoted single word also accepts the vocabulary's keys with the same Snowball stem (weight
   0.7). Stems are computed once per new key (English and German, about 1.5 µs each). A form counts only on pages whose
   language has that stemmer: the page's front matter `lang` / `language`, else the query's `languages` (the app
   passes the Settings languages; default English). Languages without a stemmer group nothing.
-- Typos (F36): a word that matches nothing (not itself, no completion, no form in the query's languages) accepts keys
+- Typos: a word that matches nothing (not itself, no completion, no form in the query's languages) accepts keys
   within one edit (4-7 letters) or two (8 and more): insertions, deletions, substitutions and swapped neighbours, to
   the whole key (weight 0.35, two edits 0.21) or to its start while the word is typed (half of that). At most 32, the
   closest and most frequent first. Words with digits get none. A letter-set filter skips most of the vocabulary
@@ -68,7 +68,7 @@ vocabulary of 20,000 words, 24.6 M characters):
 - Queries, including the snippets of the top 50 hits: median 5 ms, p90 about 10 ms. With filters: median 0.5 ms.
 - One page update: about 0.5 ms.
 - Asserted: median < 10 ms with `GITEDIT_BENCH_STRICT=1` (< 20 ms otherwise, for loaded CI machines), p90 < 30 ms.
-- Word forms and typos (F36) added about 2 % to the build (the stems of new keys). A query whose word matches
+- Word forms and typos added about 2 % to the build (the stems of new keys). A query whose word matches
   nothing scans the vocabulary for typos: about 0.5 ms for 20,000 keys in the cloud container (half that on a
   laptop); the bench's no-match queries (`karito melan`) now find pages a typo away and cost what any query with hits
   costs.

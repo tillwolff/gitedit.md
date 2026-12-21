@@ -3,7 +3,7 @@ import { createWatchPipelineImpl } from './watch/pipeline';
 import { ECHO_DELETED as ECHO_DELETED_VALUE } from './watch/constants';
 
 /**
- * Watch pipeline (FR-REPO-09, FR-GIT-13, IMPLEMENTATION 3.8 "Watch pipeline").
+ * Watch pipeline (FR-REPO-09, FR-GIT-13).
  *
  * - Raw events are NFC-normalized and debounced: 100-150 ms trailing, 1 s maximum wait.
  * - **Echo suppression:** the applier and page saves register `{ path, hash, expiresAt }` for their own writes; a
@@ -106,7 +106,7 @@ export function createEchoRegistry(now: () => number = Date.now): EchoRegistry {
 export interface WatchPipelineOptions {
   /** Picomatch globs (repo-relative) whose events are dropped, e.g. `**\/node_modules/**`. Git-dir paths are never dropped. */
   readonly ignore: readonly string[];
-  /** Trailing debounce (default 120 ms; IMPLEMENTATION 3.8: 100-150 ms). */
+  /** Trailing debounce (default 120 ms). */
   readonly debounceMs?: number;
   /** Maximum wait from the first event of a window (default 1 s). */
   readonly maxWaitMs?: number;
@@ -129,7 +129,7 @@ export interface WatchPipelineOptions {
 export interface WatchPipeline extends Disposable {
   readonly changes: EventSource<readonly WorkspaceChange[]>;
   start(): Promise<void>;
-  /** Buffer events while an own operation runs; flush once at the end (IMPLEMENTATION 3.7). Nests. */
+  /** Buffer events while an own operation runs; flush once at the end. Nests. */
   pause(): void;
   resume(): void;
   /** Flushes buffered events now (skipping the debounce) and resolves when they are processed. */

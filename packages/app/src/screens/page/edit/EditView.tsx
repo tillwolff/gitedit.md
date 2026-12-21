@@ -12,7 +12,7 @@ import { useAiUiStore } from '../../../ai/store';
 import './edit.css';
 
 /**
- * Edit mode body (Edit.md §2.3-2.4; FR-EDIT-01 WYSIWYG, FR-EDIT-04..14, FR-EDIT-18): the WYSIWYG editor in the
+ * Edit mode body (FR-EDIT-01 WYSIWYG, FR-EDIT-04..14, FR-EDIT-18): the WYSIWYG editor in the
  * content column (the editor scrolls itself and draws the 680px article, the block handle, the dark selection
  * toolbar, the slash menu, code / Mermaid / math / raw-block node views, link picker and table toolbar) and the
  * "On this page" panel, which follows the editor's scroll and is fed by a live render of the edited text. The header,
@@ -58,7 +58,7 @@ export function EditView(props: PageModeViewProps) {
 }
 
 /** Outline of the text being edited: the page's outline, re-rendered (markdown worker) once typing pauses. */
-export function useLiveOutline(services: AppServices, page: PageView, shared: SharedEditor, delayMs = 400): readonly OutlineItem[] {
+function useLiveOutline(services: AppServices, page: PageView, shared: SharedEditor, delayMs = 400): readonly OutlineItem[] {
   const [outline, setOutline] = useState<readonly OutlineItem[]>(page.rendered.outline);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;

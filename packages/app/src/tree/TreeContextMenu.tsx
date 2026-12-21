@@ -30,7 +30,7 @@ import { copyContextBundle } from '../ai/contextBundle';
 import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVersion } from './model';
 
 /**
- * Tree row context menu (Folder board §2.5; FR-TREE-06, FR-TREE-07, FR-TREE-05/09, FR-GIT-08, FR-TREE-08, FR-TREE-15).
+ * Tree row context menu (FR-TREE-06, FR-TREE-07, FR-TREE-05/09, FR-GIT-08, FR-TREE-08, FR-TREE-15).
  * Opens at the pointer (right-click) or below the row (Shift+F10 / context-menu key); the row keeps the context-target
  * ring while it is open. Context density (32 px items, icon stroke 1.8); "Delete…" uses the destructive red (the one
  * style settled for both menus, see packages/ui).
@@ -43,7 +43,7 @@ import { childConversion, isChildlessFolderPage, isDiagramNode, mayHaveEarlierVe
  * folder pages and asset folders offer "Find unused files" for what is below them (FR-ASSET-09). Pages and folders
  * with pages add "Export as PDF…" and "Export as HTML…" (FR-MD-13): the page or folder with every page below it, in
  * tree order; the item says how many pages come along. "Copy page as Markdown" (a page alone) and "Copy pages as
- * Markdown" (a page with pages below it, a folder with pages; FR-AI-04, F14) copy the same pages as text for an AI tool.
+ * Markdown" (a page with pages below it, a folder with pages; FR-AI-04) copy the same pages as text for an AI tool.
  * In a read-only repository (the web app's, D-60) every item that would change it is left out: New page, New child
  * page, Create README, New diagram, Rename, Duplicate, Move to…, the conversions, Edit diagram, the fixes, Delete and
  * Find unused files (it is for deleting them).
@@ -199,7 +199,7 @@ export function TreeContextMenu({
       Copy relative link
     </MenuItem>,
   );
-  // FR-AI-04: the page's Markdown, or the context bundle of the page or folder with every page below it (F14).
+  // FR-AI-04: the page's Markdown, or the context bundle of the page or folder with every page below it.
   const labels = services.workspace.treeState.get().labels;
   const pages = isAsset ? [] : pagesOfNode(tree, node, labels);
   const below = node.pagePath ? pages.length - 1 : pages.length;

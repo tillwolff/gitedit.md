@@ -247,7 +247,7 @@ function readBlobs(repoDir, specs) {
  * Dry-run merge of `theirs` into `ours` with git merge-tree (nothing is changed).
  * `ours` may be a tree when `base` is given.
  */
-export function mergePreview(repoDir, ours, theirs, base, titles) {
+function mergePreview(repoDir, ours, theirs, base, titles) {
   const args = ['merge-tree', '--write-tree', '-z', '--name-only', '--no-messages'];
   if (base) args.push(`--merge-base=${base}`);
   // git before 2.45 takes only commits next to --merge-base: wrap a tree in a throwaway commit (nothing references it).
@@ -337,7 +337,7 @@ function buildTree(pageInfo, allFiles, letters, generatedPages) {
     }
     const children = [];
     for (const f of n.files) {
-      if (d !== 'docs' && pageFiles.includes(f)) continue; // folder-page files are never children (REQUIREMENTS section 3)
+      if (d !== 'docs' && pageFiles.includes(f)) continue; // folder-page files are never children
       const base = path.posix.basename(f);
       if (base.startsWith('.')) continue;
       if (isMd(f)) {

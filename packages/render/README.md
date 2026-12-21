@@ -10,15 +10,15 @@ MathJax fallback).
 
 | Entry | Realm | What it holds |
 | --- | --- | --- |
-| `.` | markdown worker (DOM-free) | `createPageRenderer` (render, renderFragment, clearCache, prewarm, stats), `createShikiHighlighter`, `createKatexRenderer`, `GITHUB_SANITIZE_SCHEMA`, `GFM_TAGFILTER`, `tagfilter`, Mermaid config/theme/protocol/error normalization (`mermaidConfig`, `MERMAID_VERSION`, `normalizeMermaidError`, `describeMermaid`), link/asset helpers (`defaultClassifyLink`, `gitEditAssetUrl`, `normalizeUri`), `frontMatterView`, `replaceEmoji`, git's conflict regions (`shownConflicts`, `parseAroundConflicts`, `conflictHtml`, `insideConflict`, `CONFLICT_NOTES`, `CONFLICT_LABELS`; for fixture renderers), types |
+| `.` | markdown worker (DOM-free) | `createPageRenderer` (render, renderFragment, clearCache, prewarm, stats), `createShikiHighlighter`, `createKatexRenderer`, `GITHUB_SANITIZE_SCHEMA`, `GFM_TAGFILTER`, `tagfilter`, Mermaid config/theme/protocol/error normalization (`mermaidConfig`, `MERMAID_VERSION`, `normalizeMermaidError`, `describeMermaid`), link/asset helpers (`defaultClassifyLink`, `gitEditAssetUrl`), `escapeHtml`, `frontMatterView`, `replaceEmoji`, git's conflict regions (`shownConflicts`, `parseAroundConflicts`, `conflictHtml`, `insideConflict`, `CONFLICT_NOTES`, `CONFLICT_LABELS`; for fixture renderers), types |
 | `./dom` | renderer main thread | `commitBlocks` (keyed per-block commit, links, Copy, anchors, Mermaid figures, images from other websites), `htmlPolicy` (the one `gitedit-html` Trusted Types policy), `createMermaidHost`, `attachDiagramZoom`, `mountMermaidFigure`, `findAnchorTarget`, `purifySvg`/`purifyToFragment` (DOMPurify second pass), `RemoteImageGate` + `holdRemoteImages`/`applyRemoteImages`/`placeLoadAll`/`remoteImageKey` (click-to-load, Q-28), `buildExportDocument` + `exportCss`/`exportCssFonts` (print and export, FR-MD-13) |
 | `./conflicts` | editor (DOM-free module) | git's conflict regions alone (`conflictHast`, `conflictHtml`, `regionOfText`, `CONFLICT_NOTES`, `CONFLICT_LABELS`): Edit's conflict block builds its DOM from them without the pipeline |
 | `./sandbox` | `gitedit-render://mermaid/` iframe | `startMermaidSandbox` (Mermaid 11.17.2, `securityLevel: 'strict'`, DOMPurify, errors as `{ line, column, message }`) |
 | `./export.css` | renderer (inlined into exports) | what an exported page adds to `styles.css`: the reading column, the folder's table of contents, paper rules (each page on a new sheet, nothing split or scrolled) |
-| `./styles.css` | renderer | rendered-page styles (Main.md §2.4, Source.md §2.5 `.ge-markdown--preview`, PipelineDiagram.md), KaTeX CSS; light/dark through the `@gitedit/ui` tokens |
+| `./styles.css` | renderer | rendered-page styles (the Source split preview's `.ge-markdown--preview` too), KaTeX CSS; light/dark through the `@gitedit/ui` tokens |
 | `./vite.sandbox.config` | build (Node) | `sandboxViteConfig({ outDir, appOrigins })` for the sandbox page build |
 
-## Pipeline (IMPLEMENTATION 3.5)
+## Pipeline
 
 ```text
 parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link classes, asset URLs, content keys
@@ -49,7 +49,7 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   `github-light` / `github-dark` as literal colours, `color: light-dark(...)` + `--shiki-light/dark`) via
   `createShikiHighlighter({ palette })`.
 - **Math**: KaTeX 0.19, `trust: false`, `maxExpand: 1000`, HTML + MathML. A formula KaTeX rejects is tried with
-  **MathJax 4** (`mathjax.ts`, F26; GitHub renders math with MathJax), loaded on first use only
+  **MathJax 4** (`mathjax.ts`; GitHub renders math with MathJax), loaded on first use only
   (`MathRenderer.renderFallback`, memoized): SVG with the glyph paths inline (`fontCache: 'none'`, sized in em like
   KaTeX) plus MathML with the TeX as annotation for screen readers (`.ge-mathjax__mathml`), on MathJax's lite DOM
   adaptor (no DOM in the worker). The font's extra glyph ranges are static dynamic imports, so they are chunks of the
@@ -66,7 +66,7 @@ parse (or request.parsed) -> plan: units, heading slugs, footnote numbers, link 
   source (Read places a selection in a formula by them).
 - **Links**: `RenderHooks.classifyLink(fromPage, href)` gets the rendered (`normalizeUri`) href; `#x` is always
   `anchor`. Images resolve through `RenderHooks.assetUrl(path, rev)` (desktop: `gitedit-asset://<repo>/<rev|worktree>/<path>`,
-  see `gitEditAssetUrl`); plain `.drawio` images get `data-drawio` for the later viewer. Images from other websites
+  see `gitEditAssetUrl`); plain `.drawio` images get `data-drawio` for the diagram viewer. Images from other websites
   (`http(s):`, protocol-relative as `https:`) keep their URL in `data-remote-src` instead of `src`, and a `<source>`
   with such a URL in its `srcset` keeps it in `data-remote-srcset` (`REMOTE_SRC_ATTR` / `REMOTE_SRCSET_ATTR`), so the
   HTML never makes a request by itself; the DOM commit decides (below). The output does not depend on the setting,
@@ -183,8 +183,8 @@ app saves as HTML, and what the desktop prints and turns into a PDF (`apps/deskt
 
 ## Layering
 
-- Root entry: DOM-free (markdown worker). Depends on `@gitedit/markdown`, `@gitedit/text`, `@gitedit/platform`,
-  unified/hast packages, `shiki`, `katex`, `@mathjax/src` and `@mathjax/mathjax-newcm-font` (lazy chunk), `gemoji`,
+- Root entry: DOM-free (markdown worker). Depends on `@gitedit/markdown`, `@gitedit/platform`,
+  hast packages, `shiki`, `katex`, `@mathjax/src` and `@mathjax/mathjax-newcm-font` (lazy chunk), `gemoji`,
   `github-slugger`.
 - `./dom` uses the DOM, `dompurify` and `@panzoom/panzoom` (imported from its ES build path and typed by a cast: its `main` is UMD under
   `"type": "module"`); no `react`.
@@ -197,7 +197,7 @@ line numbers, theme, zoom/pan/full screen), FR-MD-05 (math), FR-MD-06 (highlight
 classification and clicks), FR-MD-08 (relative images incl. `.drawio.svg`/`.drawio.png`), FR-MD-09 (sanitizing),
 FR-MD-10 (outline, anchor scrolling), FR-MD-11 (unknown syntax literal), FR-MD-12 (extensions), NFR-03, NFR-07,
 NFR-08 and Q-28 (images from other websites: click to load); FR-GIT-03 / FR-GIT-07 (a page holding git's markers).
-FR-MD-13 (print and export). Design: design-specs/Main.md, PipelineDiagram.md, Source.md §2.5.
+FR-MD-13 (print and export).
 
 ## Performance (NFR-03)
 

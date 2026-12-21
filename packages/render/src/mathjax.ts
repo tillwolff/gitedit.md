@@ -34,7 +34,7 @@ import { SVG } from '@mathjax/src/js/output/svg.js';
 import { MathJaxNewcmFont } from '@mathjax/mathjax-newcm-font/js/svg.js';
 
 /**
- * MathJax 4 fallback for formulas KaTeX rejects (FR-MD-05, D-09, IMPLEMENTATION 3.5 "Math"; F26). GitHub renders
+ * MathJax 4 fallback for formulas KaTeX rejects (FR-MD-05, D-09). GitHub renders
  * math with MathJax, so a formula KaTeX cannot render (`\bbox`, `\enclose`, `\cancelto`, `\unicode`, `eqnarray`,
  * mhchem, physics, ...) is tried here before the page shows an error.
  *

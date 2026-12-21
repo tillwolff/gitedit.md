@@ -30,7 +30,7 @@ function memoryStore(): LocalFolderStore {
   };
 }
 
-describe('local folders on the page (F59)', () => {
+describe('local folders on the page', () => {
   it('Open local folder: the picker, then the folder kept under /local/<id>; closing the picker opens nothing', async () => {
     const store = memoryStore();
     const { handle } = folder('handbook');
@@ -45,7 +45,7 @@ describe('local folders on the page (F59)', () => {
     expect(await access.pick()).toBeNull();
   });
 
-  it('hands a folder picked in this visit to the repo worker, and never reads it back from the store (F59)', async () => {
+  it('hands a folder picked in this visit to the repo worker, and never reads it back from the store', async () => {
     const store = memoryStore();
     const get = vi.spyOn(store, 'get');
     const f = folder('handbook');

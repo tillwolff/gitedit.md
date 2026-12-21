@@ -1,25 +1,13 @@
 /**
  * git's pattern matching for `.gitattributes` and `.gitignore` (`wildmatch.c`), in a time that only grows with the
- * length of the pattern times the length of the path (review round 3, R3-8).
+ * length of the pattern times the length of the path. A repository's patterns are somebody else's text: a regular
+ * expression made from one can take minutes for one file name, and reads `(`, `+`, `{`, POSIX classes and characters
+ * (not bytes) differently from git.
  *
- * The patterns of a repository's `.gitattributes` are somebody else's text. A regular expression made from one (what
- * picomatch does) can take minutes for a single file name where the pattern has several `*` in one name, and without
- * end where it has a group such as `(a|aa)+`, which freezes the worker that holds the repository. Such an expression
- * also reads `(`, `+`, `{` and `[[:digit:]]` in its own way, where git takes the first three as plain characters, and
- * counts characters where git counts bytes: a rule such as `secret(s)/* filter=git-crypt` then did not match the files
- * git encrypts.
- *
- * Here a pattern becomes a list of steps (a byte, a set of bytes, or a run of bytes for `*`), and a path is matched by
- * walking it once while keeping the set of steps it may be at. No step is tried twice for the same byte, so a match
- * takes at most `steps × bytes` operations whatever the pattern is, and a step can be reached only by the bytes read so
- * far, so also at most about `bytes × bytes`.
- *
- * What a pattern costs to keep (the review of the round 3 fixes, P5): five bytes for each step, and 32 bytes for each
- * different set (`[...]`, one bit for each byte value; equal sets of a pattern share one). A run of `**` parts
- * (`**` and a slash, again and again) is one such part: it matches the same paths, and the steps no longer grow with
- * the run. A match allocates nothing: the two lists of steps a path may be at are shared by every matcher (a pattern
- * of more than {@link SHARED_STEPS} steps, which the readers of `.gitignore` and `.gitattributes` never compile, keeps a
- * pair of its own).
+ * A pattern becomes a list of steps (a byte, a set of bytes, or a run of bytes for `*`), and a path is matched by
+ * walking it once while keeping the set of steps it may be at, so a match takes at most `steps × bytes` operations. A
+ * step costs five bytes, each different set (`[...]`) a 256-bit table; a run of `**` parts is one step; a match
+ * allocates nothing (matchers share their step lists up to {@link SHARED_STEPS} steps).
  *
  * What git does and this follows (checked against `git check-attr` in `test/web-wildmatch.test.ts`):
  * - Bytes of the UTF-8 text, not characters: `?` is one byte, a set holds bytes.
@@ -32,9 +20,8 @@
  *   but not an escaped letter or a single letter in a set, so `\A` and `[A]` then match nothing; ranges also take the
  *   upper-case form of the byte.
  *
- * One difference to older git is not here but one level up, where git compares the plain start of a pattern before it
- * calls this (`path-pattern.ts`): there a pattern such as `a**` followed by `/b` read its `**` as folders, because git
- * cut the plain start `a` off the pattern first. This function reads the pattern it is given as a whole.
+ * This function reads the pattern it is given as a whole; how older git split off a pattern's plain start first is
+ * handled one level up (`path-pattern.ts`).
  */
 
 const SLASH = 0x2f;
@@ -163,7 +150,7 @@ interface Steps {
  * The longest pattern, in steps, that is matched with the two lists every matcher shares: no line the readers of
  * `.gitignore` (4,096 bytes) and `.gitattributes` (2,047) compile has more, since no step is shorter than a byte.
  */
-export const SHARED_STEPS = 4096;
+const SHARED_STEPS = 4096;
 const sharedNow = new Uint8Array(SHARED_STEPS + 1);
 const sharedThen = new Uint8Array(SHARED_STEPS + 1);
 

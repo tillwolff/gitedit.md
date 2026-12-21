@@ -6,7 +6,7 @@ import { createMockServices, type MockAppServices } from '../src/services/mock';
 
 /**
  * `#/gallery` (every designed state on sample data) opens in dev:web and the desktop app, not in the web app, which
- * passes `gallery={false}` (F58 security review, round 3 hardening): there the address leads to the start page.
+ * passes `gallery={false}`: there the address leads to the start page.
  */
 let services: MockAppServices | null = null;
 afterEach(() => {

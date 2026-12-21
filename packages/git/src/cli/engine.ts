@@ -10,7 +10,7 @@ import { CliRepo, type OperationMarker, type StashConflictMarker, type StashConf
 import { cloneName, sleep, splitHost, splitLines, utf8 } from './util';
 
 /**
- * The desktop git CLI driver (D-11, IMPLEMENTATION 3.7). Plain TypeScript on a {@link ProcessRunner}; it runs in
+ * The desktop git CLI driver (D-11). Plain TypeScript on a {@link ProcessRunner}; it runs in
  * the Electron host utilityProcess. See the rules on {@link GitEngine} and `Repo`.
  */
 export interface CliGitEngineOptions {
@@ -58,7 +58,7 @@ export interface CliGitEngineOptions {
   readonly markers?: Map<string, OperationMarker>;
   /**
    * The conflicts GitEdit's own `stash apply` left (their markers' labels), keyed by git dir; shared like `markers`.
-   * Default: a `Map` per engine. The desktop host passes one kept in its data folder, so they outlive a restart (B4).
+   * Default: a `Map` per engine. The desktop host passes one kept in its data folder, so they outlive a restart.
    */
   readonly stashConflicts?: StashConflictRecords;
 }

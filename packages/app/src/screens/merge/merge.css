@@ -1,4 +1,4 @@
-/* Merge · resolve conflicts (design-specs/Merge.md §2, §3). Board values; colours only through tokens. */
+/* Merge · resolve conflicts. Board values; colours only through tokens. */
 
 .ge-mg-screen {
   flex-grow: 1;
@@ -23,7 +23,7 @@
   background: var(--ge-border-subtle);
 }
 
-/* ------------------------------------------------------------------ left panel (§2.1) */
+/* ------------------------------------------------------------------ left panel */
 
 .ge-mg-side {
   height: 100%;
@@ -234,7 +234,7 @@
   gap: 6px;
 }
 
-/* ------------------------------------------------------------------ main (§2.2) */
+/* ------------------------------------------------------------------ main */
 
 .ge-mg-main {
   flex-grow: 1;
@@ -510,7 +510,7 @@
   color: var(--ge-theirs);
 }
 
-/* Source rows (§2.2 table). */
+/* Source rows. */
 .ge-mg-src {
   padding-top: 8px;
   font-family: var(--ge-font-mono);
@@ -576,7 +576,7 @@
   color: var(--ge-text-strong);
 }
 
-/* Result (§2.2 "Result"). */
+/* Result. */
 .ge-mg-result {
   flex-grow: 1;
   min-height: 0;

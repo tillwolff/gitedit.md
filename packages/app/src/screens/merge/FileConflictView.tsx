@@ -1,10 +1,11 @@
-import { formatShortcut, type OsId } from '@gitedit/platform';
-import { Button, IconButton, StatusChip, Swatch } from '@gitedit/ui';
+import type { OsId } from '@gitedit/platform';
+import { Button, StatusChip, Swatch } from '@gitedit/ui';
 import { describeError } from '../../services/errors';
 import type { FileConflictView as FileConflict, FileVersion } from '../../services/types';
 import { fileSummary, FileView, Loading } from '../../files/FileView';
 import { useFilePreview } from '../../files/useFilePreview';
 import { fileSideCopy, fileStatus } from './model';
+import { UndoRedo } from './UndoRedo';
 
 export interface FileConflictViewProps {
   readonly file: FileConflict;
@@ -52,27 +53,7 @@ export function FileConflictView(props: FileConflictViewProps) {
                 Reset
               </Button>
             ) : null}
-            <span className="ge-mg-divider" aria-hidden="true" />
-            <IconButton
-              size={28}
-              appearance="bordered"
-              icon="undo"
-              iconSize={14}
-              label="Undo"
-              hint={`Press to undo your last choice or edit (${formatShortcut(props.os, ['Mod', 'Z'])})`}
-              isDisabled={!props.canUndo}
-              onPress={props.onUndo}
-            />
-            <IconButton
-              size={28}
-              appearance="bordered"
-              icon="redo"
-              iconSize={14}
-              label="Redo"
-              hint={`Press to redo what you undid (${formatShortcut(props.os, ['Mod', 'Shift', 'Z'])})`}
-              isDisabled={!props.canRedo}
-              onPress={props.onRedo}
-            />
+            <UndoRedo os={props.os} canUndo={props.canUndo} canRedo={props.canRedo} onUndo={props.onUndo} onRedo={props.onRedo} />
           </div>
         </section>
         <div className="ge-mg-panes ge-mg-panes--file">

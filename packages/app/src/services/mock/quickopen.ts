@@ -1,5 +1,5 @@
 /**
- * The QuickOpen board's scripted matcher (QuickOpen.md §4.2), used by the mock so dev:web reproduces the designed
+ * The QuickOpen board's scripted matcher, used by the mock so dev:web reproduces the designed
  * result tables. The real implementation is `@gitedit/search` (fuzzysort).
  */
 export function boardMatch(text: string, q: string): { idx: number[]; score: number } | null {

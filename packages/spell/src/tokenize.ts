@@ -27,7 +27,7 @@ function classEscape(chars: Iterable<string>): string {
 const WORD_CHAR = /^[\p{L}\p{M}\p{Nd}]$/u;
 
 /** The tokenizer pattern for a WORDCHARS string (cached). */
-export function wordPattern(wordChars: string): RegExp {
+function wordPattern(wordChars: string): RegExp {
   let re = cache.get(wordChars);
   if (re) return re;
   const joiners = new Set<string>(["'", '’', '­']);

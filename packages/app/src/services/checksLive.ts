@@ -2,7 +2,7 @@ import { LIVE_RULES, type Problem } from '@gitedit/checks';
 
 /**
  * The ChecksService's waits, read each time they start:
- * - `liveDelayMs`: the checks while typing (F31, FR-CHECK-23, D-57; Settings › Spelling "Check while typing"), shared
+ * - `liveDelayMs`: the checks while typing (FR-CHECK-23, D-57; Settings › Spelling "Check while typing"), shared
  *   by the real and the mock ChecksService. A page open in an editor is checked with `LIVE_RULES` when it opens and
  *   this long after its last change (a pause in typing). Only the live rules' problems of the page are replaced; a page
  *   no run checked is never out of date and "Run again" does not cover it.

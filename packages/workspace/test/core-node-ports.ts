@@ -149,7 +149,7 @@ const STATE: Record<string, FileState> = {
   U: 'unmerged',
 };
 
-export function parseStatusZ(out: string): StatusEntry[] {
+function parseStatusZ(out: string): StatusEntry[] {
   const fields = out.split('\0');
   const entries: StatusEntry[] = [];
   for (let i = 0; i < fields.length; i++) {

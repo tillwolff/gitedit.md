@@ -115,7 +115,7 @@ describe('openSecretStore (sign-in tokens encrypted at rest, D-60)', () => {
     expect((await rawRecords(factory)).keys).toHaveLength(1);
   });
 
-  it('wipe deletes the database and the key; this store and another tab’s open a new one on next use (F58 review, T2)', async () => {
+  it('wipe deletes the database and the key; this store and another tab’s open a new one on next use', async () => {
     const factory = new IDBFactory();
     const [a, b] = await Promise.all([open(factory), open(factory)]);
     await a.set('github', 'ghu_old');
@@ -129,7 +129,7 @@ describe('openSecretStore (sign-in tokens encrypted at rest, D-60)', () => {
     b.close();
   });
 
-  it('a write that a wipe overtakes lands in the new database, readable with its key (F58 review, T2)', async () => {
+  it('a write that a wipe overtakes lands in the new database, readable with its key', async () => {
     const factory = new IDBFactory();
     // Encryption held until released, so another tab's wipe lands between the key read and the write.
     let hold: Promise<void> | null = null;

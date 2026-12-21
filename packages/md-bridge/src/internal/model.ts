@@ -1,5 +1,5 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
-import type { BlockId, BlockStyle, InlineAtom, MarkFrame } from '../types';
+import type { BlockId, InlineAtom, MarkFrame } from '../types';
 import type { LinkKind } from '../schema';
 
 /**
@@ -27,7 +27,7 @@ export interface Frame extends MarkFrame {
   readonly ref?: string | null;
 }
 
-export type AtomKind = 'char' | 'soft' | 'hard' | 'code' | 'node';
+type AtomKind = 'char' | 'soft' | 'hard' | 'code' | 'node';
 
 /** One inline atom (see {@link InlineAtom}); `src` is relative to the textblock's `from`. */
 export interface Atom extends InlineAtom {
@@ -143,12 +143,6 @@ export interface LeafSrc extends SrcBase {
 }
 
 export type SrcNode = TextSrc | ContainerSrc | ListSrc | TableSrc | RowSrc | LeafSrc;
-
-/** Record-level metadata beyond the public {@link BlockRecord} fields. */
-export interface RecordExtra {
-  readonly src: SrcNode;
-  readonly style: BlockStyle;
-}
 
 /** The prefix string for new content lines. */
 export function renderChain(chain: readonly PrefixPart[]): string {
@@ -279,51 +273,6 @@ function isBlankRange(text: string, from: number, to: number): boolean {
   return true;
 }
 
-/** A text with container prefixes removed from every line after the first, plus a map back to the source. */
-export interface Stripped {
-  readonly text: string;
-  /** For each line: offset in the source where the kept part starts, and the offset in `text`. */
-  readonly lines: readonly { readonly src: number; readonly out: number }[];
-}
-
-/** Removes the prefixes of `chain` from the lines of `text[from, to)` (the first line is taken as is). */
-export function stripPrefixes(text: string, from: number, to: number, chain: readonly PrefixPart[]): Stripped {
-  const lines: { src: number; out: number }[] = [{ src: from, out: 0 }];
-  if (chain.length === 0) {
-    const out = text.slice(from, to);
-    for (let i = out.indexOf('\n'); i >= 0; i = out.indexOf('\n', i + 1)) lines.push({ src: from + i + 1, out: i + 1 });
-    return { text: out, lines };
-  }
-  let out = '';
-  let pos = from;
-  for (;;) {
-    const nl = text.indexOf('\n', pos);
-    if (nl < 0 || nl >= to) {
-      out += text.slice(pos, to);
-      break;
-    }
-    out += text.slice(pos, nl + 1);
-    const lineEnd = Math.min(to, endOfLine(text, nl + 1));
-    const cut = prefixLength(text, nl + 1, lineEnd, chain);
-    pos = nl + 1 + cut;
-    lines.push({ src: pos, out: out.length });
-  }
-  return { text: out, lines };
-}
-
-/** Maps an offset in a {@link Stripped} text back to the source. */
-export function strippedToSource(s: Stripped, offset: number): number {
-  let lo = 0;
-  let hi = s.lines.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (s.lines[mid]!.out <= offset) lo = mid;
-    else hi = mid - 1;
-  }
-  const line = s.lines[lo]!;
-  return line.src + (offset - line.out);
-}
-
 export function endOfLine(text: string, pos: number): number {
   const nl = text.indexOf('\n', pos);
   return nl < 0 ? text.length : nl;
@@ -340,10 +289,9 @@ export function newBlockId(): BlockId {
   return `n${idCounter.toString(36)}`;
 }
 
-/** Shallow-copies a source node with a new `from`/`to` (relative to its parent). */
-export function shiftSrc<T extends SrcNode>(node: T, delta: number): T {
-  if (delta === 0) return node;
-  return { ...node, from: node.from + delta, to: node.to + delta };
+/** An empty paragraph's source node: it prints as nothing and has no bytes. */
+export function isPhantom(s: SrcNode): boolean {
+  return s.kind === 'text' && s.phantom === true;
 }
 
 /** Children of a source node (containers, lists, tables, rows). */

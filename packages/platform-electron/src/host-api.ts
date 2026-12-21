@@ -48,11 +48,11 @@ import type {
 } from '@gitedit/git';
 
 /**
- * The host utilityProcess API (IMPLEMENTATION 2.3: "host utilityProcess: fs, @parcel/watcher, git child processes +
- * askpass bridge, GitHub API client"). The renderer main thread and the workspace/markdown workers call it over
- * `@gitedit/rpc` on ports from main. The host does thin I/O only; domain logic lives in the workers.
+ * The host utilityProcess API: file system, @parcel/watcher, git child processes and the askpass bridge, AI runtimes,
+ * the MCP hub, and the network work of Checks and image downloads. The renderer main thread and the workspace/markdown
+ * workers call it over `@gitedit/rpc` on ports from main. The host does thin I/O only; domain logic lives in the workers.
  *
- * Security (IMPLEMENTATION 3.1): every call is validated (rpc `validate` hook): `repoId` must be open, RelPaths are
+ * Security: every call is validated (rpc `validate` hook): `repoId` must be open, RelPaths are
  * canonical and contained, absolute paths only where noted (folder inspection, init, clone, reveal). Open, init and
  * clone accept only repository folders main granted (NFR-07: a compromised renderer cannot reach other folders).
  * Tokens never cross this API.
@@ -64,7 +64,7 @@ export interface HostApi extends PingApi {
   // --- repositories ---------------------------------------------------------------------------------------------
   probeGit(): Promise<GitInstallation>;
   /**
-   * (v4) The git program in use and the one chosen in Settings (IMPLEMENTATION 3.7 "Finding git"). Choosing goes
+   * (v4) The git program in use and the one chosen in Settings. Choosing goes
    * through main ({@link HostMainApi.setGitProgram} after `MainApi.chooseGitProgram`'s native dialog); the host never
    * runs a path a renderer names.
    */
@@ -271,7 +271,7 @@ export interface HostApi extends PingApi {
 
   // --- assets (v12) -----------------------------------------------------------------------------------------------
   /**
-   * (v12) "Download into repo" for an image a page shows by web address (F15, FR-ASSET-01): one `GET` of an `http(s)`
+   * (v12) "Download into repo" for an image a page shows by web address (FR-ASSET-01): one `GET` of an `http(s)`
    * URL (no user info, at most 8192 characters) without cookies or credentials, following at most 10 redirects. Public
    * internet addresses only, like {@link HostApi.checkExternalLinks}: the address and every redirect target are checked
    * before they are requested (`PERMISSION_DENIED` for this computer or a private network). The bytes must be an image
@@ -293,8 +293,6 @@ export interface HostApi extends PingApi {
   aiModels(config: AiProviderConfigWire): Promise<AiModelInfoWire[]>;
   /** "Test connection": a tiny request with one tool. Never rejects. */
   aiTest(config: AiProviderConfigWire): Promise<AiConnectionTestWire>;
-  /** Whether a key is stored for a key provider (and its hint), for Settings > AI. */
-  aiKeyState(provider: AiKeyProviderWire): Promise<AiKeyStateWire>;
   /**
    * (v6) The account of GitHub Copilot or Codex (D-42), as their runtime reports it; `signed-out` while the runtime is
    * not downloaded yet (nothing is downloaded for this).
@@ -510,7 +508,7 @@ export interface HostEvents extends Record<string, unknown> {
     readonly line?: string;
   };
   /**
-   * askpass bridge (IMPLEMENTATION 3.7): git needs a credential or a host-key/passphrase decision. Show an in-app
+   * askpass bridge: git needs a credential or a host-key/passphrase decision. Show an in-app
    * dialog and answer with {@link HostApi.answerCredentialRequest}. Never store the answer in the renderer.
    */
   'credential-request': {
@@ -550,9 +548,6 @@ export interface HostEvents extends Record<string, unknown> {
   'mcp-cancel': { readonly requestId: string };
 }
 
-/** What the host may call back on a renderer/worker peer (none besides events). */
-export type HostPeerApi = Record<string, never>;
-
 /**
  * (v2) The host connection of the Electron main process (not reachable from renderers): main serves the
  * `gitedit-asset://` protocol from it and registers files the user picked in a native dialog.
@@ -579,8 +574,8 @@ export interface HostMainApi extends HostApi {
   setGitProgram(absPath: string): Promise<GitProgramState>;
   /**
    * (v5) An AI provider's API key, decrypted by main from its keychain-protected store (FR-AI-29), or `null` when
-   * none is stored; (v6) one per key provider (D-42). Kept in memory only; renderers never read it (they get
-   * {@link HostApi.aiKeyState}). (v11) `origin`: the user saved the OpenAI-compatible key for the endpoint at this
+   * none is stored; (v6) one per key provider (D-42). Kept in memory only; renderers never read it (they get its
+   * state from `MainApi.aiKey`). (v11) `origin`: the user saved the OpenAI-compatible key for the endpoint at this
    * origin (`null`: none was entered yet); the host then sends it to no other server. Keys main reads at start come
    * without it and keep the server they were bound to.
    */
@@ -588,7 +583,7 @@ export interface HostMainApi extends HostApi {
   /**
    * (v8) The GitHub account the user signed in to with a personal access token (FR-REPO-03), decrypted by main, or
    * `null` when signed out. Kept in memory only: git's HTTPS prompts for github.com are answered with it (git's own
-   * credential helpers run first, IMPLEMENTATION 3.7). git hands what the prompt answered to its helpers to keep; the
+   * credential helpers run first). git hands what the prompt answered to its helpers to keep; the
    * host erases the token from them again (`git credential reject`) once that git command has ended, and erases the
    * previous token when this is called with `null` or another account (it resolves after that), so a sign-out or
    * another account applies to git's next call. Only a token git was handed, and only where the helpers still give it
@@ -607,8 +602,5 @@ export interface MainForHostApi {
 export interface HostMainPortMessage {
   readonly type: 'gitedit:connect-main';
 }
-
-/** Version of this contract; bumped on additive changes (see the README, "HostApi changes"). */
-export const HOST_API_VERSION = 12;
 
 export type { AccountStatus };

@@ -15,7 +15,7 @@ export const isRepoConnect = (data: unknown): data is RepoConnectMessage =>
   typeof data === 'object' && data !== null && (data as { type?: unknown }).type === REPO_CONNECT;
 
 /**
- * A folder of the computer the page just picked (the local folder mode, F59), handed to the repo worker directly so
+ * A folder of the computer the page just picked (the local folder mode), handed to the repo worker directly so
  * the worker uses this handle for the rest of the visit instead of reading it back from IndexedDB (cheaper, and
  * Chromium on Windows crashes reading a folder of its own storage back from there, which the e2e test picks). The
  * handle itself follows on the port in `ports[0]` (`local-share.ts`), so a handle the worker cannot take is answered
@@ -38,7 +38,7 @@ export const isRepoLocalFolder = (data: unknown): data is RepoLocalFolderMessage
   typeof (data as { name?: unknown }).name === 'string';
 
 /**
- * The page's first message (F58 review): whether this tab continues the browser session (a reload or a restored tab:
+ * The page's first message: whether this tab continues the browser session (a reload or a restored tab:
  * its `sessionStorage` knew it, `browser-session.ts`), and when its page found the session new by the session cookie
  * (`startedAt`, else `null`). A new browser session signs out of a GitHub sign-in made without "Stay signed in"
  * (`accounts.ts`).

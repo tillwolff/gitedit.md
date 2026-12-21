@@ -2,7 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 import { Fragment, Slice, type Node as PMNode, type Schema } from 'prosemirror-model';
 import type { Nodes } from 'mdast';
 import type { ParsedDocument, RawRange } from '@gitedit/markdown';
-import { applyEdits, normalizeEdits, normalizeLineBreaks, type TextEdit } from '@gitedit/text';
+import { normalizeEdits, normalizeLineBreaks, type TextEdit } from '@gitedit/text';
 import type { BlockId, BlockIndex, BlockRecord, ConflictOptions, PrintResult, Projection, RepoStyle } from './types';
 import { createSchema } from './schema';
 import { stripBlockIds } from './pm';
@@ -24,7 +24,7 @@ export { setCorrectionListener, type CorrectionSample } from './internal/printer
 /**
  * Projection mdast → ProseMirror and the format-preserving printer ProseMirror → text.
  *
- * Open (IMPLEMENTATION 3.4 step 1): decode → parse → normalize position quirks → raw-syntax detection →
+ * Open: decode → parse → normalize position quirks → raw-syntax detection →
  * {@link projectDocument}.
  *
  * ProseMirror transaction → text (step 2), {@link printChange}:
@@ -282,7 +282,7 @@ export function markdownToSlice(markdown: string, schema: Schema = createSchema(
   return stripBlockIds(new Slice(Fragment.from(nodes), open, open), { styles: true });
 }
 
-/** Dev-build invariant: the projection means what the canonical text means and its records match (IMPLEMENTATION §6 risk table). */
+/** Dev-build invariant: the projection means what the canonical text means and its records match. */
 export function assertProjectionInSync(text: string, projection: Projection): void {
   const index = asIndex(projection.blocks);
   const doc = projection.doc;
@@ -315,11 +315,6 @@ export function assertProjectionInSync(text: string, projection: Projection): vo
       details: { block: k, projection: ra[k] ?? null, text: rb[k] ?? null },
     });
   }
-}
-
-/** Applies a print result's edits to its input text (testing helper; equals `result.text`). */
-export function applyPrint(text: string, result: PrintResult): string {
-  return applyEdits(text, result.edits);
 }
 
 export { blockKey as semanticKey } from './internal/keys';

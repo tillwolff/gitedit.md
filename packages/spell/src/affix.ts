@@ -17,11 +17,11 @@ import { hasFlag, type Flag } from './flags';
 export const IN_CPD_NOT = 0;
 export const IN_CPD_BEGIN = 1;
 export const IN_CPD_END = 2;
-export const IN_CPD_OTHER = 3;
-export type InCompound = typeof IN_CPD_NOT | typeof IN_CPD_BEGIN | typeof IN_CPD_END | typeof IN_CPD_OTHER;
+const IN_CPD_OTHER = 3;
+type InCompound = typeof IN_CPD_NOT | typeof IN_CPD_BEGIN | typeof IN_CPD_END | typeof IN_CPD_OTHER;
 
 /** Cross-product option (Hunspell aeXPRODUCT). */
-export const XPRODUCT = 1;
+const XPRODUCT = 1;
 
 /** A dictionary entry reached by a check, with the dictionary word it belongs to. */
 export interface Hit {

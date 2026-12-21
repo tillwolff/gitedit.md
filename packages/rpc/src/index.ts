@@ -2,8 +2,7 @@
  * @gitedit/rpc — birpc over MessagePort / Electron MessagePortMain / Worker, with AbortSignal bridging,
  * transferables and typed error serialization. Runs in every realm (renderer, workers, Electron main, host).
  *
- * Owns IMPLEMENTATION 2.3 (process wiring) and 3.3 "Worker RPC". Requirement IDs: NFR-03 (off-main-thread work),
- * NFR-07 (validated IPC).
+ * Owns process wiring and worker RPC. Requirement IDs: NFR-03 (off-main-thread work), NFR-07 (validated IPC).
  */
 export * from './endpoints';
 export * from './rpc';

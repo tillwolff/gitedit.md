@@ -1,7 +1,7 @@
 import type { GitHubAppConfig } from './github-device-flow';
 
 /**
- * The GitEdit.md GitHub App (F3, D-14, D-60, IMPLEMENTATION 3.10) the desktop and the web app sign in with (device
+ * The GitEdit.md GitHub App (D-14, D-60) the desktop and the web app sign in with (device
  * flow). A GitHub App's client ID is public and the device flow needs no client secret, so both are in the source. Its
  * token reaches only the repositories the app is installed on, so the account dialog links to where the user chooses
  * them.

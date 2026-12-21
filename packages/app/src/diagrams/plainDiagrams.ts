@@ -57,6 +57,7 @@ export function plainDiagramUrl(services: AppServices, path: RepoPath): string {
   return PLACEHOLDER_IMAGE;
 }
 
-function decodeAttr(s: string): string {
+/** An HTML attribute value with the entities the renderers write decoded (`&amp;`, `&quot;`, `&#39;`, `&lt;`, …). */
+export function decodeAttr(s: string): string {
   return s.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_m, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _m);
 }

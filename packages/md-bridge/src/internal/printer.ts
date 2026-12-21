@@ -1,7 +1,7 @@
 import type { Node as PMNode, Schema } from 'prosemirror-model';
 import type { Nodes } from 'mdast';
 import { locateFrontMatter } from '@gitedit/markdown';
-import { applyEdits, normalizeEdits, type TextEdit } from '@gitedit/text';
+import { applyEdits, normalizeEdits, trimTrailing, type TextEdit } from '@gitedit/text';
 import type { BlockId, PrintStrategy, PrintedBlock, RepoStyle } from '../types';
 import { PARTIAL_CONTAINERS, familyOf, forcedBlankLine, listMarkerMoved, listWithOtherMarker, noteForcedBlankLine, printBlock } from './block-print';
 import { collectDefs, definitionsSuffix } from './defs';
@@ -17,7 +17,7 @@ import { posToOffset } from './selection';
 import { effectiveStyle } from './style';
 
 /**
- * ProseMirror transaction → minimal text edits (IMPLEMENTATION 3.4 step 2):
+ * ProseMirror transaction → minimal text edits:
  * 0. the window: identical leading and trailing top-level nodes are clean and skipped (one clean neighbour on each
  *    side stays as context), so a keystroke costs O(changed blocks), not O(document);
  * 1. dirty blocks = top-level nodes whose identity changed (pointer compare; ids, then position pair the rest);
@@ -55,14 +55,14 @@ export function setCorrectionListener(listener: ((sample: CorrectionSample) => v
   correctionListener = listener;
 }
 
-export interface PrintArgs {
+interface PrintArgs {
   readonly state: ProjState;
   readonly after: PMNode;
   readonly style: RepoStyle;
   readonly schema: Schema;
 }
 
-export interface PrintOutcome {
+interface PrintOutcome {
   readonly edits: TextEdit[];
   readonly state: ProjState;
   readonly blocks: PrintedBlock[];
@@ -730,7 +730,7 @@ function syntheticGap(aText: string): Piece {
 function tailPiece(text: string, tailFrom: number, old: Record | undefined, last: Piece | null): Piece {
   const tail: Piece = { kind: 'orig', from: tailFrom, to: text.length };
   if (!old || !last || !/^[ \t\n]*$/.test(text.slice(tailFrom))) return tail;
-  const breaks = (t: string): number => t.length - t.replace(/\n+$/, '').length;
+  const breaks = (t: string): number => t.length - trimTrailing(t, '\n').length;
   const had = breaks(text.slice(old.range.from, old.range.to));
   const has = breaks(last.kind === 'orig' ? text.slice(last.from, last.to) : last.text);
   if (has < had) return { kind: 'text', text: '\n'.repeat(had - has) + text.slice(tailFrom) };

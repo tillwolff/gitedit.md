@@ -15,7 +15,7 @@ import { sameAssetPath } from '../../services/assetVersions';
 import './compare.css';
 
 /**
- * Compare revisions (design-specs/Compare.md; FR-DIFF-01..05, FR-DIFF-08, FR-DIFF-10..13, FR-TREE-10, NFR-04).
+ * Compare revisions (FR-DIFF-01..05, FR-DIFF-08, FR-DIFF-10..13, FR-TREE-10, NFR-04).
  *
  * Left: the base and compare revision cards (each opens the commit picker for its side, FR-DIFF-01), Swap, the
  * summary "6 files changed across 3 commits", the changed files as a list (Pages · n / Assets · n) or inside the
@@ -195,7 +195,7 @@ export function CompareScreen({ base, compare, scope }: { readonly base?: string
   );
 }
 
-/** Revision card (Compare.md §3 RevisionCard): opens the commit picker for its side (FR-DIFF-01). */
+/** Revision card: opens the commit picker for its side (FR-DIFF-01). */
 function RevisionCard({ side, summary: r, now }: { readonly side: 'base' | 'compare'; readonly summary: RevisionSummary | null; readonly now: Date }) {
   if (!r)
     return (

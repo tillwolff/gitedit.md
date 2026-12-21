@@ -8,7 +8,7 @@ import { currentLocation, navigate } from '../../router';
 // The app's one toast region is mounted by StructureHost; branch flows share its queue so toasts never overlap.
 import { structureToasts } from '../structure/flow';
 import { hasWork, withoutRemote } from './names';
-import { putBackAction } from './putBack';
+import { markersSentence, overlapAction, putBackAction } from './putBack';
 import { openBranchDialog, openStartChange } from './store';
 
 /**
@@ -28,7 +28,7 @@ export const branchToasts = structureToasts;
 
 export type GitOpKind = 'fetch' | 'pull' | 'push' | 'sync';
 
-export interface RunningGitOp {
+interface RunningGitOp {
   readonly kind: GitOpKind;
   readonly taskId: string;
   /** Latest progress line ("Receiving objects 42%"), `null` before the first report. */
@@ -43,7 +43,7 @@ interface GitOpsState {
 /** The running fetch/pull/push/sync (one at a time: git serializes them anyway). The Branch menu shows its progress. */
 export const useGitOpsStore = create<GitOpsState>()(() => ({ running: null }));
 
-/** Progress word shown in place of a menu item's meta while it runs (Branch.md §4, "Running push / pull / fetch"). */
+/** Progress word shown in place of a menu item's meta while it runs ("Running push / pull / fetch"). */
 export const GIT_OP_PROGRESS: Readonly<Record<GitOpKind, string>> = {
   fetch: 'Fetching…',
   pull: 'Pulling…',
@@ -170,17 +170,13 @@ export function gitOutcomeToast(kind: GitOpKind, outcome: SyncOutcomeView | null
 function overlapsToast(kind: GitOpKind, outcome: SyncOutcomeView, aheadBefore: number): ToastContent {
   const files = outcome.overlaps ?? [];
   const one = files.length === 1 ? files[0]! : null;
-  const page = one && /\.(md|markdown)$/i.test(one.path) ? one : null;
-  const markers = (page?.kind ?? 'markers') === 'markers';
   const title = one ? `Your edit of ${one.title} overlaps a change from the remote` : 'Your edits overlap changes from the remote';
   const push = kind === 'sync' && aheadBefore > 0 ? ' Nothing was pushed yet: sync again when you are done.' : '';
   return {
     title,
     description: `Pulled the new commits. ${overlapSentence(files)}${push}`,
     tone: 'error',
-    action: page
-      ? { label: `Open ${page.title}`, onAction: () => navigate({ screen: 'page', path: page.path, ...(markers ? { mode: 'source' as const } : {}) }) }
-      : { label: 'Review changes', onAction: () => navigate({ screen: 'changes' }) },
+    action: overlapAction(files),
   };
 }
 
@@ -195,11 +191,7 @@ function overlapSentence(files: readonly OverlapView[]): string {
   if (one?.kind === 'deleted-remote') return `${one.title} was deleted on the remote, and your version is still here: keep it or delete it.`;
   if (one?.kind === 'deleted-mine')
     return `You had deleted ${one.title}, but it changed on the remote, so its new version is back: delete it again if you do not need it.`;
-  if (one) return 'The page now has both versions, between lines of <<<<<<< and >>>>>>>: keep what you want and delete the rest.';
-  if (files.every((f) => (f.kind ?? 'markers') === 'markers'))
-    return `${plural(files.length, 'page')} now have both versions, between lines of <<<<<<< and >>>>>>>: keep what you want and delete the rest.`;
-  const copies = files.some((f) => f.kind === 'copy');
-  return `${plural(files.length, 'file')} changed on both sides: pages have both versions, between lines of <<<<<<< and >>>>>>>${copies ? ', and your version of an image or other file is next to it, marked "(mine)"' : ''}. Keep what you want and delete the rest.`;
+  return markersSentence(files);
 }
 
 function pulledSentence(pulled: SyncOutcomeView['pulled'], count: number): string | null {
@@ -318,7 +310,7 @@ export function gitErrorToast(services: AppServices, error: unknown, kind: GitOp
  * What a branch switch is doing (FR-GIT-04): `switching` the files (git checkout), `loading` the branch's pages (tree,
  * status and page refresh after the checkout). There is nothing to save first: edits are on disk as they are made (D-36).
  */
-export type BranchSwitchPhase = 'switching' | 'loading';
+type BranchSwitchPhase = 'switching' | 'loading';
 
 export interface BranchSwitchProgress {
   /** The branch being opened, without `origin/`. */
@@ -378,7 +370,7 @@ async function withSwitchProgress<T>(
   }
 }
 
-export interface SwitchOptions {
+interface SwitchOptions {
   readonly localChanges: 'carry' | 'stash';
   /** Work in progress before the switch (for the toast); fetched when absent. */
   readonly wip?: WorkInProgressView | null;
@@ -449,7 +441,7 @@ export async function createBranch(
 }
 
 /** "Opened main" + where the local work went. */
-export function switchedToast(
+function switchedToast(
   outcome: CheckoutOutcomeView,
   o: { readonly from: string | null; readonly wip: WorkInProgressView | null; readonly localChanges: 'carry' | 'stash' },
 ): ToastContent {

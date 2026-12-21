@@ -1,5 +1,5 @@
 /**
- * Fetching for the web engine (D-12, D-60; IMPLEMENTATION 3.7 "History deepens lazily with filter"): the remote's
+ * Fetching for the web engine (D-12, D-60): the remote's
  * branches with their new commits and folders, without file contents (`filter blob:none`), as the clone did. The
  * branches' tips this repository already has go along as `have`s, so the server sends only what is new; the files the
  * app needs from the new commits are downloaded when a pull or a branch switch checks them out ({@link fetchBlobs}).
@@ -72,7 +72,7 @@ export async function webFetch(o: WebFetchOptions): Promise<WebFetchResult> {
         .filter((r) => {
           if (!r.name.startsWith('refs/heads/') || !OID.test(r.oid)) return false;
           const name = r.name.slice('refs/heads/'.length);
-          // A name in another Unicode form than NFC would land on its NFC twin's ref file (F58 review part 2): left out.
+          // A name in another Unicode form than NFC would land on its NFC twin's ref file: left out.
           return branchNameProblem(name) === null && isNfc(name);
         })
         .map((r) => [r.name.slice('refs/heads/'.length), r.oid]),
@@ -100,7 +100,7 @@ export async function webFetch(o: WebFetchOptions): Promise<WebFetchResult> {
     const r = await iso
       .fetch({
         fs: s.fs,
-        // Under the same limit as the version 2 fetch (F58 review part 2): a server cannot fill the worker's memory.
+        // Under the same limit as the version 2 fetch: a server cannot fill the worker's memory.
         http: cappedHttp(o, o.maxPackBytes, (bytes) => report({ phase: 'history', bytes })),
         dir: DIR,
         gitdir: GITDIR,
@@ -113,8 +113,8 @@ export async function webFetch(o: WebFetchOptions): Promise<WebFetchResult> {
         ...(o.headers ? { headers: { ...o.headers } } : {}),
       })
       .catch((e: unknown) => {
-        // It writes every branch itself: one in another Unicode form than NFC is refused by the file system (F58 review
-        // part 2), and this fetch cannot leave it out as the version 2 fetch does.
+        // It writes every branch itself: one in another Unicode form than NFC is refused by the file system,
+        // and this fetch cannot leave it out as the version 2 fetch does.
         if ((e as { code?: unknown } | null)?.code === 'EINVAL')
           throw new GitEditError(
             'UNSUPPORTED',

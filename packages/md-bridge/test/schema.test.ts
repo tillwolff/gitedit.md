@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditorState as CMState } from '@codemirror/state';
+import { ChangeSet, EditorState as CMState } from '@codemirror/state';
 import { EditorState } from 'prosemirror-state';
 import { Fragment, Slice, type Node as PMNode } from 'prosemirror-model';
 import { applyEdits } from '@gitedit/text';
@@ -14,7 +14,7 @@ import {
   setRawSyntaxProfiles,
   stripBlockIds,
   syncTransaction,
-  toChangeSet,
+  toChangeSpec,
   userEventFor,
 } from '../src/index';
 import { project, schema } from './helpers';
@@ -249,7 +249,7 @@ describe('CodeMirror adapters', () => {
       { from: 2, to: 7, insert: 'Deploy' },
       { from: 15, to: 20, insert: 'GitEdit' },
     ];
-    const cs = toChangeSet(edits, text.length);
+    const cs = ChangeSet.of(toChangeSpec(edits), text.length);
     const state = CMState.create({ doc: text });
     const next = state.update({ changes: cs }).state;
     expect(next.doc.toString()).toBe(applyEdits(text, edits));

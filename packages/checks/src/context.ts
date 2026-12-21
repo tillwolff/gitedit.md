@@ -5,7 +5,7 @@ import type { GrammarResults } from './grammar';
 import type { Problem, RuleId } from './types';
 
 /**
- * Inputs of a checks run (CONTRACTS 3.5, 3.6). Re-exported from `run.ts`; kept here so the rule modules can use
+ * Inputs of a checks run. Re-exported from `run.ts`; kept here so the rule modules can use
  * them without importing the runner.
  */
 
@@ -41,7 +41,7 @@ export interface SpellingDictionary {
   forcedCase(word: string): string | null;
 }
 
-/** Spelling engine interface (CONTRACTS 3.6). Project and personal words are added to every dictionary by the worker. */
+/** Spelling engine interface. Project and personal words are added to every dictionary by the worker. */
 export interface SpellingEngine {
   /** Dictionaries for a page language; `null` when not installed (→ `spelling/dictionary-missing`). */
   forLanguage(lang: string): SpellingDictionary | null;
@@ -49,7 +49,7 @@ export interface SpellingEngine {
   readonly defaultLanguages: readonly string[];
   /**
    * Like {@link forLanguage}, but a language that is not installed is not reported missing: the dictionaries a
-   * paragraph in another language may be checked with (F33). Without it, paragraphs are checked with the page's
+   * paragraph in another language may be checked with. Without it, paragraphs are checked with the page's
    * languages only.
    */
   installed?(lang: string): SpellingDictionary | null;
@@ -100,7 +100,7 @@ export interface CheckContext {
   readonly pageTitle?: (page: RelPath) => string | undefined;
   /**
    * Only these rules are checked (the others count as off and cost nothing): `LIVE_RULES` for the checks while typing
-   * (F31, D-57). Undefined: every rule. The result is the full check's problems of these rules, ids included, as long as
+   * (D-57). Undefined: every rule. The result is the full check's problems of these rules, ids included, as long as
    * the set holds `terms/glossary` whenever it holds `spelling/misspelled` (spelling skips the glossary's words).
    */
   readonly rules?: ReadonlySet<RuleId>;

@@ -7,19 +7,8 @@ import type { TreeNode } from '../tree';
 import { planAssetPath, type AssetNameInput } from '../assets';
 import { stemOfName, templateUsesHash } from '../assets/template';
 import { extractPageMeta } from '../tree/meta';
-import {
-  EditBuilder,
-  addLinkRewrites,
-  assertValidName,
-  finishEdit,
-  folderLabel,
-  isMarkdownFile,
-  isUnderPath,
-  joinPath,
-  titleOf,
-  type PlanState,
-  type TextFile,
-} from './plan';
+import { EditBuilder, addLinkRewrites, assertValidName, finishEdit, folderLabel, joinPath, titleOf, type PlanState, type TextFile } from './plan';
+import { isMarkdownFile, isUnder } from '../core/paths';
 import { displayedChildren, displayedOrder, isTracked, writeText } from './common';
 import { orderEntryName, orderFileText, setConfigScalarInText } from './order';
 
@@ -401,7 +390,7 @@ export async function planCreateFile(st: PlanState, req: Req<'createFile'>): Pro
   const name = req.fileName.trim();
   assertValidName(name);
   if (isMarkdownFile(name)) throw new GitEditError('INVALID_ARGUMENT', 'Markdown files are pages; use "New page" to create one.', { details: { name } });
-  if (!isUnderPath(req.folder, st.docsRoot))
+  if (!isUnder(req.folder, st.docsRoot))
     throw new GitEditError('INVALID_ARGUMENT', `"${req.folder}" is outside the docs root.`, { details: { folder: req.folder } });
   const folderNode = st.node(req.folder);
   if (folderNode && folderNode.kind === 'asset') throw new GitEditError('INVALID_ARGUMENT', `"${folderNode.name}" is not a folder.`);

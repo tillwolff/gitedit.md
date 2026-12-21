@@ -10,14 +10,17 @@ export * from './types';
 export * from './extensions';
 export { parse, parseTree, rangeOf, withRawSyntax } from './parse';
 export { alertTypeOf, detectAlert, type AlertInfo, type DetectAlertOptions } from './alerts';
+export { EMAIL_AUTOLINK, URI_AUTOLINK } from './autolink';
 export * from './math/index';
 export type { LinkSyntaxData } from './syntax';
 export { normalizePositions } from './normalize';
+export { normalizeUri } from './uri';
 export * from './text';
 export * from './emoji';
 export * from './sourcemap';
 export * from './rawsyntax';
 export { locateFrontMatter } from './fence';
+export { closesFence } from './linescan';
 export * from './frontmatter';
 export * from './frontmatter-edit';
 export {

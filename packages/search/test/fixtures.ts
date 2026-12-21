@@ -1,6 +1,6 @@
 import type { FullTextDocument, QuickOpenPageEntry } from '../src/index';
 
-/** design-specs/QuickOpen.md §8: the board's PAGES, HEADINGS and RECENT (paths are relative to `docs/`). */
+/** Sample PAGES, HEADINGS and RECENT for quick open (paths are relative to `docs/`). */
 const PAGES: [title: string, path: string][] = [
   ['Platform docs', 'README.md'],
   ['Getting started', 'getting-started.md'],

@@ -1,12 +1,12 @@
 import { GitEditError, type RelPath, type WatchEvent } from '@gitedit/platform';
 import type { GitCapabilities, RepoChangeKind } from '@gitedit/git';
-import type { LocalDirectoryHandle, OpfsDirectoryHandle } from '@gitedit/platform-web';
+import { domName, type LocalDirectoryHandle, type OpfsDirectoryHandle } from '@gitedit/platform-web';
 import { WEB_GIT_CAPS } from './git';
 
-export { LOCAL_DIR, localFolderIdOf, localRootPath } from './paths';
+export { localFolderIdOf, localRootPath } from './paths';
 
 /**
- * The local folder mode in the repo worker (the web plan's "Local folder mode", experimental, Chromium only; F59): a
+ * The local folder mode in the repo worker (experimental, Chromium only): a
  * folder of the user's computer, picked on the page (`showDirectoryPicker`) and kept in IndexedDB by an id, is the
  * repository `/local/<id>`. The host (`host.ts`) opens it like an OPFS repository, with these differences:
  *
@@ -126,7 +126,7 @@ export interface GitLockRecord {
 }
 
 /** Locks {@link takeGitLocks} holds until {@link HeldGitLocks.release}. */
-export interface HeldGitLocks {
+interface HeldGitLocks {
   /** The lock files' paths (`.git/index.lock`, …), for the snapshot, which does not report them as another program's. */
   readonly paths: readonly string[];
   /** What to keep until the locks are gone: a tab closed in the middle leaves them, and the next write removes them. */
@@ -143,10 +143,8 @@ export interface HeldGitLocks {
   release(): Promise<GitLockRecord[]>;
 }
 
-const domName = (e: unknown) => (typeof e === 'object' && e !== null && 'name' in e ? String((e as { name: unknown }).name) : '');
-
 /** `LOCKED`: another program holds one of git's locks in the folder. */
-export const gitLockHeldError = (path: string) =>
+const gitLockHeldError = (path: string) =>
   new GitEditError(
     'LOCKED',
     `Another program is using git in this folder (${path} exists). Try again when it is done. If no git program is running, delete ${path} and try again.`,

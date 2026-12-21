@@ -9,7 +9,7 @@
  * The first words of the Mermaid diagram types draw.io converts, lowercased as {@link mermaidDiagramType} returns them
  * (drawio-mcp's `MERMAID_DIAGRAM_TYPES`).
  */
-export const MERMAID_DIAGRAM_TYPES: ReadonlySet<string> = new Set([
+const MERMAID_DIAGRAM_TYPES: ReadonlySet<string> = new Set([
   'flowchart',
   'graph',
   'sequencediagram',
@@ -143,13 +143,13 @@ type Config = { [key: string]: unknown };
 const isConfig = (v: unknown): v is Config => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** A value draw.io's merge merges into (an object or an array), not one it replaces. */
 const isMergeable = (v: unknown): v is Config => typeof v === 'object' && v !== null;
-/** Keys draw.io's merge of configs skips. */
-const UNSAFE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
-
-/** draw.io's merge of Mermaid configs: objects (and arrays) merge key by key, other values replace. */
+/**
+ * draw.io's merge of Mermaid configs: objects (and arrays) merge key by key, other values replace. Like draw.io's, it
+ * skips `__proto__`, `constructor` and `prototype`, so a config can never reach or replace `Object.prototype`.
+ */
 function merge(into: Config, from: Config): void {
   for (const key of Object.keys(from)) {
-    if (UNSAFE_KEYS.has(key)) continue;
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
     const value = from[key];
     const old = into[key];
     if (isMergeable(value) && isMergeable(old)) merge(old, value);

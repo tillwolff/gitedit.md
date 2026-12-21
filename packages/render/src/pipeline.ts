@@ -26,7 +26,7 @@ import type {
  * Worker-side renderer (DOM-free: this module must not touch `document`/`window`). Maintains the per-block cache
  * keyed by block hash; heading slugs are computed across the whole document (duplicate headings get `-1`, `-2`).
  *
- * Flow per render (IMPLEMENTATION 3.5, NFR-03): parse (or reuse `request.parsed`) → document pre-walk (units, slugs,
+ * Flow per render (NFR-03): parse (or reuse `request.parsed`) → document pre-walk (units, slugs,
  * footnote numbers, link classes, asset URLs; see `plan.ts`) → for every unit whose content key is not cached:
  * mdast → hast → [raw] → tagfilter → sanitize → trusted transforms → HTML → cache → assemble (relative offsets made
  * absolute). Unchanged blocks cost a hash and a cache lookup.

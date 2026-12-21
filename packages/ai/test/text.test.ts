@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockAround, diffStat, headingBefore, lineColumn, remoteImageUrls, unifiedDiff } from '../src';
+import { blockAround, headingBefore, lineColumn, remoteImageUrls, unifiedDiff } from '../src';
 
 describe('text helpers (FR-AI-15, FR-AI-21)', () => {
   const doc = '# Title\n\nIntro text.\n\n## Deploy steps\n\n1. Tag\n2. Push\n\n```\n# not a heading\n```\n\nEnd.';
@@ -34,7 +34,6 @@ describe('text helpers (FR-AI-15, FR-AI-21)', () => {
     expect(far.match(/^@@/gm)).toHaveLength(2);
     expect(d).toContain('-d\n+D');
     expect(d).toContain('+k');
-    expect(diffStat(d)).toEqual({ added: 2, removed: 1 });
     expect(unifiedDiff(a, a)).toBe('');
   });
 });

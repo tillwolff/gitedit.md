@@ -1,5 +1,5 @@
 /**
- * The patterns of `.gitattributes` in the web engine (`wildmatch.ts`, review round 3, R3-8): the same answers as
+ * The patterns of `.gitattributes` in the web engine (`wildmatch.ts`): the same answers as
  * `git check-attr` gives, for patterns a repository may hold to slow the browser down or to be read another way than
  * git reads them, and a time a pattern cannot stretch.
  */
@@ -59,7 +59,7 @@ function gits(attributes: string, paths: readonly string[], ignoreCase: boolean)
 const numbered = (patterns: readonly string[]) => patterns.map((p, i) => `${p} p${i}\n`).join('');
 
 /**
- * The same as a file may be written (P6): every seventh pattern in double quotes with C escapes, and after every
+ * The same as a file may be written: every seventh pattern in double quotes with C escapes, and after every
  * eleventh a line for the same pattern that git drops, because one of its attribute names is not one.
  */
 const numberedAsWritten = (patterns: readonly string[]) =>
@@ -141,7 +141,7 @@ describe('attribute patterns as git matches them', () => {
     expect(dependsOnGitVersion('*a**/b')).toBe(false);
   });
 
-  it('takes a run of `**` parts for one, which matches what git matches with the run (P5)', () => {
+  it('takes a run of `**` parts for one, which matches what git matches with the run', () => {
     const patterns = [
       '**/**/x',
       '**/**/**/x',
@@ -183,14 +183,14 @@ describe('attribute patterns as git matches them', () => {
     }
   });
 
-  // The patterns git versions read differently are among them (P1): the engine has both readings, and the one of the
+  // The patterns git versions read differently are among them: the engine has both readings, and the one of the
   // git that runs the tests is compared with that git.
   it.each([false, true])('answers as `git check-attr` does for some 1,000 patterns on some 400 paths (ignore case: %s)', (ignoreCase) => {
     const patterns = [...new Set([...fc.sample(anyPatternOfAnyGit, 1200), ...fc.sample(versionPattern, 200)])];
     const paths = [...new Set(fc.sample(anyPath, 500))];
     expect(patterns.length).toBeGreaterThan(800);
     expect(paths.length).toBeGreaterThan(300);
-    // Some of the patterns in double quotes, and some lines git drops among them (P6).
+    // Some of the patterns in double quotes, and some lines git drops among them.
     const attributes = numberedAsWritten(patterns);
     expect(attributes).toContain('" p3\n');
     expect(attributes).toContain(' dropped5 bad$name\n');
@@ -218,8 +218,8 @@ describe('attribute patterns as git matches them', () => {
     expect([...differing].filter((p) => !dependsOnGitVersion(p))).toEqual([]);
   });
 
-  describe('a pattern git versions read differently (P1)', () => {
-    // The table of the review. git before its fix cut the plain start off and read the `**` after it as "any
+  describe('a pattern git versions read differently', () => {
+    // git before its fix cut the plain start off and read the `**` after it as "any
     // folders"; git since reads it as a `*` that stops at a slash.
     const attributes = '/secrets** filter=git-crypt\nconfig/prod** filter=git-crypt\nassets** filter=lfs\n';
     // [path, the filter in git before its fix (2.43 among them), in git since, what this engine answers]
@@ -302,7 +302,7 @@ describe('attribute patterns as git matches them', () => {
   });
 });
 
-describe('the time a pattern can take (R3-8)', () => {
+describe('the time a pattern can take', () => {
   // Each of these took a regular expression a minute or far longer. They take milliseconds here; the sizes are such
   // that a matcher which tries every way again would end after minutes, as a failed test, and not never.
   it('stays short for many `*` in one name', { timeout: 20_000 }, () => {

@@ -4,7 +4,7 @@ import type { MarkdownWorkerApi } from '../../workers/api';
 import type { PageParser } from '../../workers/parseGuard';
 
 /**
- * The markdown worker behind the page check (R3-15, #186): every request that parses a page (Read, the Source
+ * The markdown worker behind the page check (#186): every request that parses a page (Read, the Source
  * preview, the page diffs of Changes, Compare and History, the merge documents) has its texts checked by the main
  * thread's parse guard first, so no page somebody else wrote holds up the worker that renders every other page. A text
  * past the parser's limits rejects the request with the guard's `PARSE_ERROR` (the view shows it as an error); the

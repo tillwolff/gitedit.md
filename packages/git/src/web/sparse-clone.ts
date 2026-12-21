@@ -1,5 +1,5 @@
 /**
- * The web engine's sparse partial clone (D-12, IMPLEMENTATION 3.7; the web plan's phase 2): a repository opened in the
+ * The web engine's sparse partial clone (D-12): a repository opened in the
  * browser holds the whole history of commits and folders, but only the files the app shows (pages, images, diagrams,
  * GitEdit's own settings), not the rest of the code. That keeps the download and the browser's storage small, and every
  * pack small enough to index in a tab (a 400 MB pack needs about 2.5 GB in Chromium; test/web-perf.test.ts).
@@ -25,7 +25,7 @@ import { GitEditError, type RelPath } from '@gitedit/platform';
 import { isConfigSafeBranchName } from '../cli/refname';
 import type { IsoGitFs } from './fs';
 import { writeIndexFile, type IndexEntryToWrite } from './index-file';
-import { checkedTreeEntries } from './objects';
+import { checkedTreeEntries, DIR, GITDIR, hex } from './objects';
 import { cappedAnswer, discoverV2, fetchPack, isPackTooLarge, lsRefs, type RemoteOptions } from './remote';
 
 export interface SparseCloneProgress {
@@ -66,17 +66,13 @@ export interface SparseCloneResult {
   readonly mode: 'filter' | 'full';
 }
 
-export const DEFAULT_MAX_PACK_BYTES = 100 * 1024 * 1024;
-const DIR = '/';
-const GITDIR = '/.git';
+const DEFAULT_MAX_PACK_BYTES = 100 * 1024 * 1024;
 
 interface TreeFile {
   readonly path: RelPath;
   readonly oid: string;
   readonly mode: string;
 }
-
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
 /** Writes a pack and its index into the repository; `promisor` marks it as coming from a partial clone. */
 export async function storePack(o: { fs: IsoGitFs; cache?: object }, pack: Uint8Array, promisor: boolean): Promise<void> {
@@ -181,7 +177,7 @@ function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) throw new GitEditError('CANCELLED', 'The download was stopped.');
 }
 
-/** The error for a main branch whose name cannot go into the config or the refs (S5). */
+/** The error for a main branch whose name cannot go into the config or the refs. */
 function unusableMainBranch(name: string): GitEditError {
   return new GitEditError('INVALID_REF', 'The repository’s main branch has a name the browser cannot use.', { details: { name } });
 }
@@ -209,7 +205,7 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     const refs = await lsRefs(o);
     const wanted = o.branch ? `refs/heads/${o.branch}` : (refs.find((r) => r.name === 'HEAD')?.target ?? null);
     const ref = wanted ? refs.find((r) => r.name === wanted) : undefined;
-    // The server's answer is checked as fetch checks it (F58 review part 2): a branch, and a full object id.
+    // The server's answer is checked as fetch checks it: a branch, and a full object id.
     if (ref && wanted && (!wanted.startsWith('refs/heads/') || !/^[0-9a-f]{40}$/.test(ref.oid)))
       throw new GitEditError('NETWORK', 'The git host answered with a branch GitEdit.md cannot use.', {
         retryable: false,
@@ -228,10 +224,10 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
   } else {
     // No filter on this server: isomorphic-git's fetch (protocol version 1) of the whole branch, under the same limit.
     mode = 'full';
-    // The server's main branch is checked before isomorphic-git writes it as a ref file (S5): on a file system that
+    // The server's main branch is checked before isomorphic-git writes it as a ref file: on a file system that
     // refuses a `"` in a name (Windows), the write failed before the check below could refuse it.
     if (!o.branch) {
-      // Its ref list under the limit of every answer that is not a pack (F58 review part 2, L2).
+      // Its ref list under the limit of every answer that is not a pack.
       const info = await iso.getRemoteInfo({ http: cappedHttp(o, 0, () => {}), url: o.url, ...(o.headers ? { headers: { ...o.headers } } : {}) });
       const target = typeof info.HEAD === 'string' && info.HEAD.startsWith('refs/heads/') ? info.HEAD.slice('refs/heads/'.length) : null;
       if (target !== null && !isConfigSafeBranchName(target)) throw unusableMainBranch(target);
@@ -258,7 +254,7 @@ export async function sparseClone(o: SparseCloneOptions): Promise<SparseCloneRes
     branch = o.branch ?? (fetched.defaultBranch ?? 'refs/heads/main').replace(/^refs\/heads\//, '');
   }
   throwIfAborted(o.signal);
-  // The server names the branch: it goes into the config and the refs only when it is a valid name (S5).
+  // The server names the branch: it goes into the config and the refs only when it is a valid name.
   if (!isConfigSafeBranchName(branch)) throw unusableMainBranch(branch);
   await writeConfig(o, branch, mode === 'filter');
   await writeRefs(o, branch, head);

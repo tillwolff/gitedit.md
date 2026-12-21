@@ -4,7 +4,7 @@ import type { Point, Position } from 'unist';
 import { LineIndex } from '@gitedit/text';
 
 /**
- * Position quirk normalization (IMPLEMENTATION 3.4 "Open" step 3). After this pass every node has a position,
+ * Position quirk normalization. After this pass every node has a position,
  * every child lies inside its parent, and siblings are ordered and do not overlap:
  *
  * - **Overlapping definitions.** A setext heading (or paragraph) whose content started with link reference
@@ -16,7 +16,7 @@ import { LineIndex } from '@gitedit/text';
  *   character reference, `me&#64;example.org`, are the character they stand for), and each node gets the stretch
  *   that reads as its value ({@link placeRun}). A run that is not the split of one text (a tree that other code
  *   made or changed) is searched link by link ({@link findEscaped}): one pass per link, at most 64 times the run
- *   however many links are not in it (R3-14), and what cannot be located gets an empty range at the scan cursor.
+ *   however many links are not in it, and what cannot be located gets an empty range at the scan cursor.
  *
  * Returns the number of nodes changed. Mutates the tree (called by `parse()` on its own fresh tree).
  */
@@ -132,7 +132,7 @@ export const SEARCH_BUDGET_FACTOR = 64;
 export const SEARCH_BUDGET_BASE = 65_536;
 
 /** The source characters still to be read for one run of position-less nodes. */
-export interface SearchBudget {
+interface SearchBudget {
   left: number;
 }
 
@@ -236,7 +236,7 @@ function findRead(
  * One pass over the source ({@link findRead}), whatever the key and the source repeat. It replaces a regular
  * expression that was built from the key: for a key of some 16,000 characters the engine refused to compile it
  * (`SyntaxError`, "Stack overflow" or "Regular expression too large"), which `parse()` threw on; and it was run over
- * the text to its end, not to `to`, for every key that is not in the run (R3-14). `budget` counts the source
+ * the text to its end, not to `to`, for every key that is not in the run. `budget` counts the source
  * characters read.
  */
 export function findEscaped(text: string, key: string, from: number, to: number, budget: SearchBudget): [number, number] | null {
@@ -266,7 +266,7 @@ function setPos(node: Nodes, from: number, to: number, ctx: Ctx): void {
  *
  * So a link is where it stands in the text, also when the same address stands before it without being a link
  * (`docs/me@example.org, me@example.org`: no link behind `/`), which a search for the address alone cannot know
- * (second review of pull request 160). Returns `false`, and places nothing, for a run that is not such a text.
+ * (#160). Returns `false`, and places nothing, for a run that is not such a text.
  */
 function placeRun(children: Nodes[], i: number, j: number, lo: number, hi: number, budget: SearchBudget, ctx: Ctx): boolean {
   const values: string[] = [];

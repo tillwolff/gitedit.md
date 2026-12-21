@@ -3,8 +3,8 @@ import { ToggleButton as AriaToggleButton } from 'react-aria-components';
 import { Button, Icon, IconButton, Menu, MenuItem, SegmentedControl, Select, Spinner, SplitButton, cx, withHint } from '@gitedit/ui';
 import { showError, showInfo } from '../../dialogs/structure/flow';
 import { useLocation } from '../../router';
-import { useObservable, useServices } from '../../services/context';
-import type { AppServices, ChecksState, ProblemSeverity, ProblemView } from '../../services/types';
+import { useNow, useObservable, useServices } from '../../services/context';
+import type { ChecksState, ProblemSeverity, ProblemView } from '../../services/types';
 import { revealProblem, useRevealStore } from '../reveal';
 import { focusChecksEntry, rerunChecks, setProblemsPanelOpen, startChecks } from './actions';
 import {
@@ -533,20 +533,4 @@ function useWindowHeight(): number {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return h;
-}
-
-/** The services' clock, re-read every 30 s so "2 min ago" stays current. */
-function useNow(services: AppServices): Date {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 30_000);
-    return () => clearInterval(id);
-  }, []);
-  return clock(services, tick);
-}
-
-/** Reads the clock; `tick` makes the dependency explicit for the React Compiler. */
-function clock(services: AppServices, tick: number): Date {
-  void tick;
-  return services.app.info.now();
 }

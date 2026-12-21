@@ -2,7 +2,7 @@ import type { Route } from '../../router';
 import { formatRevisionParam } from '../compare/revisions';
 
 /**
- * Compare routes of the time-travel banner (History.md §4, FR-DIFF-01/02). The revision parameters use the Compare
+ * Compare routes of the time-travel banner (FR-DIFF-01/02). The revision parameters use the Compare
  * screen's URL convention (`screens/compare/revisions.ts`: `commit:<sha>`, `parent:<sha>`, `working-tree`).
  */
 

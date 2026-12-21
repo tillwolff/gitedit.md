@@ -2,7 +2,7 @@ import { GitEditError } from '@gitedit/platform';
 import { mapOffset, normalizeEdits, type TextEdit } from './edits';
 
 /**
- * The byte <-> text codec (IMPLEMENTATION 2.5 "Text codec and offsets"; FR-EDIT-02, FR-EDIT-16, NFR-10).
+ * The byte <-> text codec (FR-EDIT-02, FR-EDIT-16, NFR-10).
  *
  * `decode(bytes)` returns the **canonical text** (BOM stripped, every line break normalized to `\n`) plus a
  * {@link FileEncoding} that records how to restore the exact bytes. `encode(text, encoding)` restores them.
@@ -147,11 +147,6 @@ export function describeEncoding(encoding: FileEncoding): { eolLabel: 'LF' | 'CR
   const eolLabel = encoding.eolOverrides.length > 0 ? 'Mixed' : encoding.eol === '\r\n' ? 'CRLF' : encoding.eol === '\r' ? 'CR' : 'LF';
   const base = encoding.charset === 'utf-8' ? 'UTF-8' : encoding.charset === 'utf-16le' ? 'UTF-16 LE' : 'UTF-16 BE';
   return { eolLabel, encodingLabel: encoding.bom && encoding.charset === 'utf-8' ? `${base} BOM` : base };
-}
-
-/** Returns a copy of `encoding` with a different dominant EOL and no overrides (used by "Convert line endings"). */
-export function withEol(encoding: FileEncoding, eol: Eol): FileEncoding {
-  return { ...encoding, eol, eolOverrides: [] };
 }
 
 function normalize(raw: string, charset: Charset, bom: boolean, defaultEol: Eol): Decoded {

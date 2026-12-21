@@ -10,9 +10,9 @@ import { go, pageRoute, repoRoot } from '../electron/support';
 import { liveProviders, openChat, sendChat, setUpProvider } from './ai-ui';
 
 /**
- * The AI chat in the installed app (T15; FR-AI-29, FR-AI-33, D-42): GitEdit.md as the installer put it on this computer
+ * The AI chat in the installed app (FR-AI-29, FR-AI-33, D-42): GitEdit.md as the installer put it on this computer
  * (`GITEDIT_PACKAGED_APP`, from `scripts/packaged-app.mjs`: an install for the current user or for all users, on
- * Windows x64 or arm64), or a packaged macOS or Linux build (T16), with its shipped fuses, app.asar and CSP. Playwright
+ * Windows x64 or arm64), or a packaged macOS or Linux build, with its shipped fuses, app.asar and CSP. Playwright
  * cannot launch a packaged app (its Node inspector fuse is off), so it starts with `--remote-debugging-port` and the
  * window is reached over CDP; the chat helpers (`ai-ui.ts`) only need its page.
  *

@@ -341,7 +341,7 @@ describe('selection actions (FR-AI-32)', () => {
     expect(e.parent.querySelector('.ge-ed-toolbar [data-action="agent"]')).toBeNull();
   });
 
-  it('offers the same buttons in Source mode, alone, and reports the source selection (F12)', () => {
+  it('offers the same buttons in Source mode, alone, and reports the source selection', () => {
     e = open(MD, { mode: 'source' });
     const events: EditorEvent[] = [];
     e.editor.events.subscribe((ev) => events.push(ev));

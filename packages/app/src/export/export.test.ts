@@ -111,7 +111,7 @@ describe('export (FR-MD-13)', () => {
     expect(services.mock.documents().map((d) => d.kind)).toEqual(['saved']);
   });
 
-  it('exports a PDF through the print dialog where the shell saves PDFs from there (the web app, F57)', async () => {
+  it('exports a PDF through the print dialog where the shell saves PDFs from there (the web app)', async () => {
     for (const t of structureToasts.visibleToasts) structureToasts.close(t.key);
     const services = createMockServices({ startWithRepository: true, latencyMs: 0 });
     const documents = services.system.documents!;

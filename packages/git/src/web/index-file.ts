@@ -4,10 +4,11 @@
  *   engine lists unmerged files from here, as `git status` does (FR-GIT-14);
  * - file modes as recorded, which `webStage` keeps where the file system has no executable bit.
  * Index versions 2, 3 and 4 (path compression) are read; other versions are refused (`UNSUPPORTED`), as the web engine
- * treats them read-only (IMPLEMENTATION 3.7).
+ * treats them read-only.
  */
 import { GitEditError, type RelPath } from '@gitedit/platform';
 import type { ConflictKind, Oid } from '../types';
+import { hex } from './objects';
 
 export interface IndexEntry {
   readonly path: RelPath;
@@ -31,15 +32,6 @@ export interface IndexStat {
   readonly size: number;
   readonly ino: number;
 }
-
-export interface IndexConflict {
-  readonly path: RelPath;
-  /** Blob ids by stage: 1 the merge base, 2 ours, 3 theirs. */
-  readonly stages: { readonly 1?: Oid; readonly 2?: Oid; readonly 3?: Oid };
-  readonly kind: ConflictKind;
-}
-
-const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 
 /** The status letters git prints for a conflict (`UU`, `AA`, …) as a {@link ConflictKind}, from the stages present. */
 export function conflictKindOfStages(s: { 1?: unknown; 2?: unknown; 3?: unknown }): ConflictKind {
@@ -118,18 +110,6 @@ export function readIndexEntries(data: Uint8Array): IndexEntry[] {
     });
   }
   return out;
-}
-
-/** Every path with entries in stages 1 to 3, in index order. */
-export function readIndexConflicts(data: Uint8Array): IndexConflict[] {
-  const byPath = new Map<string, { 1?: Oid; 2?: Oid; 3?: Oid }>();
-  for (const e of readIndexEntries(data)) {
-    if (e.stage === 0) continue;
-    const s = byPath.get(e.path) ?? {};
-    s[e.stage] = e.oid;
-    byPath.set(e.path, s);
-  }
-  return [...byPath].map(([path, stages]) => ({ path: path as RelPath, stages, kind: conflictKindOfStages(stages) }));
 }
 
 /** An entry for {@link writeIndexFile}: a stage 0 entry with the file times isomorphic-git compares. */
@@ -299,7 +279,7 @@ export function indexFileInfo(data: Uint8Array): IndexFileInfo | null {
     const start = off;
     if (off + 62 > end) return info();
     const flags = view.getUint16(off + 60);
-    // The first flags word, in every version: "assume valid" is 0x8000 (P4 of the review of the follow-up commits).
+    // The first flags word, in every version: "assume valid" is 0x8000.
     if (flags & 0x8000) assumeUnchanged = true;
     // The extended flags (version 3 and later): skip-worktree is 0x4000 of the second word.
     if (flags & 0x4000 && off + 64 <= end && view.getUint16(off + 62) & 0x4000) skipWorktree = true;

@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { basename, GitEditError, type RelPath } from '@gitedit/platform';
 import type { CommitInfo } from '@gitedit/git';
 import type { PageHistoryEntry, PageHistoryView } from '../types';
@@ -11,7 +12,7 @@ import type { GitCore } from './gitState';
  * edits are on disk, D-36). Time travel (`pages.atRevision`) and restore (`pages.restoreRevision`, a planned and undoable workspace
  * edit) live in the pages module and reuse the same `--follow` walk in the workspace worker (FR-GIT-09).
  */
-export const HISTORY_PAGE = 30;
+const HISTORY_PAGE = 30;
 
 export async function pageHistory(core: GitCore, path: RelPath, o: { readonly cursor?: string | null; readonly limit?: number }): Promise<PageHistoryView> {
   const id = core.repoId();
@@ -40,7 +41,7 @@ export async function pageHistory(core: GitCore, path: RelPath, o: { readonly cu
     return {
       kind: 'commit',
       sha: c.oid,
-      shortSha: c.oid.slice(0, 7),
+      shortSha: shortOid(c.oid),
       subject: c.subject,
       authorName: c.author.name,
       date: c.author.date,

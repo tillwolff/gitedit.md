@@ -41,16 +41,6 @@ describe('host call validation of the AI calls (HostApi v6, D-42)', () => {
     for (const bad of [[''], [42], [null], [], ['a\0b'], ['chat-1', 'extra']]) expect(() => validateHostCall('aiForgetSession', bad)).toThrowError(invalid);
   });
 
-  it("asks for the key state per key provider (Anthropic, OpenAI-compatible, GitHub Copilot's token), never without one", () => {
-    expect(() => validateHostCall('aiKeyState', ['anthropic'])).not.toThrow();
-    expect(() => validateHostCall('aiKeyState', ['openai'])).not.toThrow();
-    expect(() => validateHostCall('aiKeyState', ['copilot'])).not.toThrow();
-    // `aiKeyState()` of HostApi v5 is refused: the provider comes first now.
-    for (const bad of [[], ['codex'], ['Anthropic'], [null], ['anthropic', 'extra']]) {
-      expect(() => validateHostCall('aiKeyState', bad)).toThrowError(invalid);
-    }
-  });
-
   it('lets only main hand a key to the host, for a key provider', () => {
     expect(MAIN_ONLY_METHODS.has('aiUseKey')).toBe(true);
     // A renderer or worker could otherwise replace the key the host sends requests with.

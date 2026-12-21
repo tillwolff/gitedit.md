@@ -1,6 +1,6 @@
 /*
  * App styles (placeholder level). Tokens and fonts come from @gitedit/ui; rendered Markdown from @gitedit/render.
- * Owner: app. Screen owners replace their sections with the exact board values (design-specs/*.md §2).
+ * Owner: app. Screen owners replace their sections with the exact board values.
  */
 @import '@gitedit/ui/fonts.css';
 @import '@gitedit/ui/tokens.css';

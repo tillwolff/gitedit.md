@@ -371,7 +371,7 @@ describe('Mermaid and math (FR-EDIT-07, FR-EDIT-08)', () => {
     expect(e.doc.text).toBe('Energy $E=mc^3$ here.\n');
   });
 
-  it('refreshMath renders the open formula popover again (a formula the host finishes later, F26)', () => {
+  it('refreshMath renders the open formula popover again (a formula the host finishes later)', () => {
     // The app renders a formula KaTeX rejects with MathJax in the background and then calls refreshMath.
     const done = new Set<string>();
     const renderMathPreview = (tex: string) => {
@@ -489,7 +489,7 @@ describe('images (FR-EDIT-19)', () => {
     expect(e.doc.text).toBe('![Overview](../architecture/overview.drawio.svg) and ![Shot](shot.png)\n');
   });
 
-  it('tells the app when the pointer reaches a diagram or its "Edit diagram" gets the focus, so the editor can start (T26)', () => {
+  it('tells the app when the pointer reaches a diagram or its "Edit diagram" gets the focus, so the editor can start', () => {
     e = open('![Overview](../architecture/overview.drawio.svg) and ![Shot](shot.png)\n');
     const intents: string[] = [];
     e.editor.events.subscribe((ev) => {
@@ -760,7 +760,7 @@ describe('images from other websites (Q-28, NFR-08)', () => {
     expect(nodes(e).filter((n) => imgOf(n).getAttribute('src')?.startsWith('http'))).toHaveLength(3);
   });
 
-  it('never loads an image on the app’s own origin (F58 review: a document must not reach the app’s files)', () => {
+  it('never loads an image on the app’s own origin (a document must not reach the app’s files)', () => {
     e = open(`A ![Own](${location.origin}/assets/big.wasm?1) b ![Upper](${location.origin.toUpperCase()}/x.png)\n`);
     expect(nodes(e).map((n) => imgOf(n).getAttribute('src'))).toEqual([null, null]);
   });
@@ -948,7 +948,7 @@ describe('images from other websites (Q-28, NFR-08)', () => {
   });
 });
 
-describe('"Download into repo" (F15, FR-ASSET-01)', () => {
+describe('"Download into repo" (FR-ASSET-01)', () => {
   const popover = (o: Opened) => o.parent.querySelector('[role="dialog"][aria-label="Image"]:not([hidden])') as HTMLElement | null;
   const downloadButton = (o: Opened) => popover(o)?.querySelector<HTMLButtonElement>('.ge-ed-altpop__download') ?? null;
   /** Opens the image popover of the image at `pos` (Enter on the selected image). */

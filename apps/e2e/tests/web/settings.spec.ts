@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
- * Settings in dev:web (Settings board; REQUIREMENTS §12 user layer, FR-CHECK-13, FR-CHECK-15): opened from Welcome and
+ * Settings in dev:web (Settings board, FR-CHECK-13, FR-CHECK-15): opened from Welcome and
  * from the page tree's repository menu, every change applied at once, the section in the URL, Back to where it was
  * opened, a dictionary download in the mock and the personal dictionary. Real keyboard and focus in Chromium (the
  * unit tests run in happy-dom, which has no layout). Owner: app-shell (packages/app/src/screens/settings).

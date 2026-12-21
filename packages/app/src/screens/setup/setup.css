@@ -1,5 +1,5 @@
 /*
- * Open repository · choose docs root (design-specs/Setup.md §2). Header 64 with a bottom border; content row 1040
+ * Open repository · choose docs root. Header 64 with a bottom border; content row 1040
  * (500 form + 80 gap + 460 preview) starting 88px below the header. Narrow windows stack the preview below.
  * Black and white only; the selected root card is a 1px ink border + 0.5px ink ring.
  */
@@ -199,7 +199,7 @@
   font-weight: var(--ge-weight-semibold);
   color: var(--ge-text-strong);
 }
-/* Radio top-aligned beside a title + description column (Setup.md §2: gap 10, text gap 2). */
+/* Radio top-aligned beside a title + description column (gap 10, text gap 2). */
 .ge-docsroot__scope-option {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);

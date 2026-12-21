@@ -1,3 +1,4 @@
+import { shortOid } from '@gitedit/text';
 import { Button, Chip, Icon, IconButton } from '@gitedit/ui';
 import { isGitEditError } from '@gitedit/platform';
 import { useObservable, useQuery, useServices } from '../../services/context';
@@ -33,7 +34,7 @@ export function FileScreen({ path, rev }: { readonly path: RepoPath; readonly re
   const type = preview.status === 'ready' ? preview.value.type : previewTypeOf(path);
   // Word and PowerPoint files in the viewer frame are pages too (D-40): as wide as a PDF.
   const wide = WIDE.has(type.kind) || (preview.status === 'ready' && preview.value.content.kind === 'office');
-  const shortRev = rev && /^[0-9a-f]{7,}$/i.test(rev) ? rev.slice(0, 7) : rev;
+  const shortRev = rev && /^[0-9a-f]{7,}$/i.test(rev) ? shortOid(rev) : rev;
 
   let body;
   if (preview.status === 'loading') body = <Loading label={`Loading ${name}`} />;

@@ -116,18 +116,6 @@ export function swappedParams(base: RevisionSummary, compare: RevisionSummary): 
   return { base: pin(compare), compare: pin(base) };
 }
 
-/** The picker preselection of a side: branch name + commit sha (CommitPicker "opens preselected"). */
-export function pickerSelection(summary: RevisionSummary | null): { readonly branch: string | null; readonly sha: string | null } {
-  if (!summary) return { branch: null, sha: null };
-  const spec = summary.spec;
-  if (spec.kind === 'branch') return { branch: spec.name, sha: summary.sha };
-  if (spec.kind === 'commit') return { branch: spec.branch ?? summary.branch, sha: spec.sha };
-  if (spec.kind === 'tag') return { branch: spec.name, sha: summary.sha };
-  if (spec.kind === 'workingTree') return { branch: WORKING_TREE, sha: null };
-  if (spec.kind === 'staged') return { branch: STAGED, sha: null };
-  return { branch: summary.branch, sha: summary.sha };
-}
-
 /** Pseudo branches the picker lists for FR-DIFF-01 (working tree, staged). */
 export const WORKING_TREE = ':working-tree';
 export const STAGED = ':staged';

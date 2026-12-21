@@ -41,7 +41,7 @@ export interface SessionDeps {
   readonly onTextChange?: (session: RealPageSession, prev: string, edits: readonly TextEdit[]) => void;
 }
 
-export interface SessionOpenInput {
+interface SessionOpenInput {
   readonly path: RelPath;
   /** The file (the base of the first write). */
   readonly disk: PageFile;
@@ -83,7 +83,7 @@ type Incoming = {
 };
 
 /** Who changed a range marked `external` (FR-AI-27, D-36). */
-export const OUTSIDE_GITEDIT = 'outside GitEdit.md';
+const OUTSIDE_GITEDIT = 'outside GitEdit.md';
 
 /** Idle time after the last change before the page is written (D-36). */
 export const WRITE_DELAY_MS = 500;
@@ -565,7 +565,7 @@ export class RealPageSession {
     this.#deps.onClosed(this);
   }
 
-  // --- the parser's limits (R3-15, #186) -----------------------------------------------------------------------------
+  // --- the parser's limits (#186) -----------------------------------------------------------------------------
   /**
    * Whether the Markdown parser may be given `text` (by default the session's text): the main thread's parse guard
    * answers, and `state.tooComplex` says why not. The editor then shows the page in Source only. A guard that fails
@@ -638,7 +638,7 @@ export class RealPageSession {
         return;
       }
       const take: DiskTake = { next: r.conflict ? ours : (r.merged ?? r.file.text), edits: r.edits, conflict: r.conflict };
-      // A page that arrives too complex for the Markdown parser (a pull brought it, R3-15) goes to the editor only after
+      // A page that arrives too complex for the Markdown parser (a pull brought it) goes to the editor only after
       // the session says so: the editor then shows it in Source before it gets the text, never in the visual editor.
       await this.checkMarkdown(take.next);
       if (this.closedForGood || this.#conflict) return;

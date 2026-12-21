@@ -543,7 +543,7 @@ export const DESIGNED_STATES: readonly {
   },
   {
     board: 'PageTooComplexRead',
-    title: 'Page · too complex for the Markdown parser, in Read (its text as written, R3-15)',
+    title: 'Page · too complex for the Markdown parser, in Read (its text as written)',
     location: { route: { screen: 'page', path: 'docs/runbooks/nested-quotes.md', mode: 'read' }, overlay: null },
     search: 'latency=0&repo=1&too-complex=1',
   },

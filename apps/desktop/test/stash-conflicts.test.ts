@@ -7,7 +7,7 @@ import { MAX_ENTRIES, MAX_REPOS, STASH_CONFLICTS_KEY, readStashConflicts, stored
 import { connect, connectMain, git, isolateGit, makeCore, tempDir, waitFor } from './helpers';
 
 /**
- * The conflicts GitEdit's own `stash apply` left keep git's labels on their markers after a restart (B4, FR-GIT-07):
+ * The conflicts GitEdit's own `stash apply` left keep git's labels on their markers after a restart (FR-GIT-07):
  * the host notes them in its private store, and a new host reads them back.
  */
 let root: string;
@@ -30,7 +30,7 @@ const key = (path: string, ours = oid('a'), theirs = oid('b')) => `${path}\0${ou
 const marker = (...entries: string[]): StashConflictMarker => ({ entries: new Set(entries) });
 const entriesOf = (m: Map<string, StashConflictMarker>) => [...m].map(([gitDir, r]) => [gitDir, [...r.entries]]);
 
-describe('the noted conflicts of put-back changes (B4)', () => {
+describe('the noted conflicts of put-back changes', () => {
   it('writes every change in order and reads it back in a new run', async () => {
     const store = createJsonAppDataStore(abs('store-1'));
     const records = storedStashConflicts(store, new Map(), () => {});

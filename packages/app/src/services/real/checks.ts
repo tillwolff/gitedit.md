@@ -18,12 +18,12 @@ import {
   type ChecksConfig,
   type Fix,
   type Problem,
-  type RelatedLocation,
 } from '@gitedit/checks';
 import { DICTIONARY_CATALOGUE, dictionaryFor } from '@gitedit/spell/catalogue';
 import type { CheckScopeResolved, ChecksRunResult, IgnoredKey, PageFile } from '../../workers/api';
 import { ignoredKeyOf, ignoredPredicate, storedIgnoredKey } from '../../workers/checksIgnore';
-import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, type KeptFix } from '../checksAnchor';
+import { MAX_KEPT_FIXES, moveKeptFixes, reanchorThrough, shiftFixes, type KeptFix } from '../checksAnchor';
+import { compareViews, isPageLevel, sameList, sameRelated, sameScope, sameState } from '../checksCompare';
 import { NO_COMMIT_CHECKS, commitChecksView, withSafetyBlock } from '../commitChecks';
 import { checksTiming, isLiveRule } from '../checksLive';
 import { CHECKS_FILE_PATHS, CHECKS_FILE_STARTERS, checksFilesView, sameChecksFiles, type ChecksFilePath, type ChecksFileRead } from '../checksFiles';
@@ -43,7 +43,8 @@ import type {
   WorkspaceService,
 } from '../types';
 import type { RealContext } from './context';
-import { emptyTreeOid, fileTitle, gitHostOf, hostTaskId, plural, treeTitle } from './gitHost';
+import { plural } from '../format';
+import { emptyTreeOid, fileTitle, gitHostOf, hostTaskId, treeTitle } from './gitHost';
 import type { PagesModule, SessionChange } from './pages';
 import type { RealPageSession } from './session';
 
@@ -72,7 +73,7 @@ import type { RealPageSession } from './session';
  * The main thread never keeps the text of closed pages: their problems refer to the file the worker read, and when
  * that file changes it is read again and the problems are found by their quotes. Heavy work stays in the worker.
  */
-export interface ChecksServiceDeps {
+interface ChecksServiceDeps {
   readonly pages: PagesModule;
   /** Planned, undoable workspace edits (fixes of pages without an open editor; the toast with Undo). */
   readonly workspace: Pick<WorkspaceService, 'plan' | 'apply'>;
@@ -118,14 +119,14 @@ interface Tracked {
   /** Bumped by every re-read from disk, so an older read never wins. */
   version: number;
   /**
-   * Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back (B8).
+   * Problems fixed here since the check, anchored to `text` like the list: an undo of the fix brings them back.
    * A new check of the page (a new entry) forgets them.
    */
   fixed?: KeptFix<ProblemView>[];
   /** Ids of fixed problems listed again (their fix was undone): edited away again (a redo), they are kept again. */
   revived?: Set<string>;
   /**
-   * Only checked while typing (F31, D-57), never by a run: its problems are the live rules' only, and it is never out of date
+   * Only checked while typing (D-57), never by a run: its problems are the live rules' only, and it is never out of date
    * ("Run again" does not cover it). A run or a full check of the page replaces the entry.
    */
   liveOnly?: boolean;
@@ -181,31 +182,10 @@ const NO_STRINGS: readonly string[] = Object.freeze([]);
 const ALL_PAGES: CheckScope = Object.freeze({ kind: 'all' });
 const cancelled = () => new GitEditError('CANCELLED', 'The checks were cancelled.');
 const noRepository = () => new GitEditError('NO_REPOSITORY', 'No repository is open.');
-const sameList = <T>(a: readonly T[], b: readonly T[]) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-const sameRelated = (a: readonly RelatedLocation[] | undefined, b: readonly RelatedLocation[] | undefined) =>
-  a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x.page === b[i]!.page && x.from === b[i]!.from && x.to === b[i]!.to));
-
-const sameState = (a: ChecksState, b: ChecksState) =>
-  a.status === b.status &&
-  (a.progress === b.progress || (a.progress !== null && b.progress !== null && a.progress.done === b.progress.done && a.progress.total === b.progress.total)) &&
-  a.lastRun === b.lastRun &&
-  a.problems === b.problems &&
-  a.stale === b.stale &&
-  a.rerunScope === b.rerunScope &&
-  a.languagesMissing === b.languagesMissing;
-
-const sameScope = (a: CheckScope, b: CheckScope) => a.kind === b.kind && (a.kind !== 'page' || (b.kind === 'page' && a.path === b.path));
-
 /** The page may be out of date: changed or gone since it was checked, or checked against another file list. */
 const pageStale = (t: Tracked, filesKey: string | null): boolean =>
   !t.liveOnly &&
   (t.gone || t.changed || (t.text !== null && t.base !== null && t.text !== t.base) || (filesKey !== null && t.filesKey !== null && t.filesKey !== filesKey));
-
-const compareViews = (a: ProblemView, b: ProblemView) =>
-  a.from - b.from || a.to - b.to || (a.rule < b.rule ? -1 : a.rule > b.rule ? 1 : 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
-const isPageLevel = (p: Pick<Problem, 'from' | 'to' | 'quote'>) => p.from === 0 && p.to === 0 && p.quote.exact === '';
 
 /** A listed problem is still what a check reports (cheap fields first; the nested ones as JSON). */
 function sameProblem(v: ProblemView, p: Problem): boolean {
@@ -253,11 +233,6 @@ function validStep(prev: string, edits: readonly TextEdit[], text: string): read
   } catch {
     return null;
   }
-}
-
-/** Fix edits moved by `delta` (they keep their place relative to the problem's range). */
-function shiftFixes(fixes: readonly Fix[], delta: number): readonly Fix[] {
-  return delta === 0 ? fixes : fixes.map((f) => ({ ...f, edits: f.edits.map((e) => ({ from: e.from + delta, to: e.to + delta, insert: e.insert })) }));
 }
 
 /**
@@ -312,7 +287,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   /** Open-editor changes not re-anchored yet (see `checksTiming.flushMs`). */
   const pending = new Map<RelPath, Step[]>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
-  /** Checks while typing (F31, D-57): Settings › Spelling "Check while typing". */
+  /** Checks while typing (D-57): Settings › Spelling "Check while typing". */
   let liveOn = ctx.settings.get().checksWhileTyping;
   /** Per page with an editor: the timer of its next live check, whether one runs, and whether another one is due after it. */
   const live = new Map<RelPath, { timer: ReturnType<typeof setTimeout> | null; running: boolean; again: boolean }>();
@@ -469,7 +444,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const taken = new Set<string>();
     const key = (rule: string, from: number, to: number) => `${rule}\u0000${from}\u0000${to}`;
     for (const x of results) if (!x.lost && !x.searched && !isPageLevel(x.cur)) taken.add(key(x.cur.rule, x.cur.from, x.cur.to));
-    // Fixed problems whose fix was undone (B8): open again, unless the list has them or a problem of their rule is there.
+    // Fixed problems whose fix was undone: open again, unless the list has them or a problem of their rule is there.
     const ids = back.length ? new Set(list.map((v) => v.id)) : null;
     // "Ignore once" given meanwhile (to the same text elsewhere) covers it too.
     const isIgnored = back.length ? ignoredPredicate(ignored) : null;
@@ -520,7 +495,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     setPage(path, out);
   };
 
-  /** Forgets kept fixed problems (B8) that an undo must not bring back any more (a word added, a rule turned off). */
+  /** Forgets kept fixed problems that an undo must not bring back any more (a word added, a rule turned off). */
   const forgetFixed = (drop: (p: ProblemView) => boolean) => {
     for (const t of tracked.values()) if (t.fixed?.length) t.fixed = t.fixed.filter((k) => !drop(k.cur));
   };
@@ -761,7 +736,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     await refreshDictionaries().catch(ctx.onError);
   })();
   // The worker learns the languages (and loads their dictionaries) once a repository is open: nothing is checked before,
-  // every use of the worker syncs them first, and the web app starts its workers only when a repository opens (F58).
+  // every use of the worker syncs them first, and the web app starts its workers only when a repository opens.
   let languagesWarmed = false;
   const warmLanguages = () => {
     if (languagesWarmed || !ctx.repo.get()) return;
@@ -962,7 +937,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     const key = languageKey(s);
     if (key === lastSpellcheck) return;
     lastSpellcheck = key;
-    // Before a repository opens the worker learns them with the warm-up (saved settings load after start-up, F58).
+    // Before a repository opens the worker learns them with the warm-up (saved settings load after start-up).
     if (!languagesWarmed) return;
     void syncLanguages();
   });
@@ -984,7 +959,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
 
   // --- changes of checked pages ----------------------------------------------------------------------------------------
   deps.pages.sessionChanges.subscribe((ev: SessionChange) => {
-    // Checks while typing (F31, D-57): when the page opens, then after each pause in typing.
+    // Checks while typing (D-57): when the page opens, then after each pause in typing.
     if (ev.kind === 'closed') stopLive(ev.path);
     else scheduleLive(ev.path, ev.kind === 'opened' ? 0 : checksTiming.liveDelayMs);
     const t = tracked.get(ev.path);
@@ -1351,7 +1326,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
   };
 
   /**
-   * The summary before a commit (F32, D-55): the pages of the request, checked by the worker like a run but offline and
+   * The summary before a commit (D-55): the pages of the request, checked by the worker like a run but offline and
    * outside the list (`state` stays). Staged: the index versions, read here and sent as buffers; otherwise open editors
    * win over the files, as in a run.
    */
@@ -1445,7 +1420,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     flushPending(path);
     const fresh = t.base !== null && (t.text ?? before) === t.base;
     const ids = new Set(fixed);
-    // Kept for an undo of the fix (B8): anchored to the text the list is, and moved through the fix below.
+    // Kept for an undo of the fix: anchored to the text the list is, and moved through the fix below.
     const done = (byPage.get(path) ?? NO_PROBLEMS).filter((v) => ids.has(v.id) && v.status === 'open' && !isPageLevel(v));
     if (done.length) t.fixed = [...(t.fixed ?? []), ...done.map((v) => ({ cur: v, lost: false }))].slice(-MAX_KEPT_FIXES);
     for (const v of done) t.revived?.delete(v.id);
@@ -1716,7 +1691,7 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
     publish();
   };
 
-  // --- checks while typing (F31, FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
+  // --- checks while typing (FR-CHECK-23, D-57) -------------------------------------------------------------------------------------
 
   /**
    * Checks the page `delay` ms from now (each change starts the wait again), when it is open in an editor. At most one
@@ -1861,10 +1836,10 @@ export function createChecksService(ctx: RealContext, deps: ChecksServiceDeps): 
         cur = null;
       }
       if (cur?.undecodable) throw new GitEditError('CONFIG_INVALID', `${path} is not UTF-8 text, so it cannot be changed safely.`, { details: { path } });
-      // The checks do not use a checks file of more than a megabyte (R3-9). A change to one that is over the limit
+      // The checks do not use a checks file of more than a megabyte. A change to one that is over the limit
       // would do nothing the user can see, and a change that takes a file over it would switch all of the file off
       // (the word just added still marked, and every other project word with it). Both are refused with the reason,
-      // the first before the change is worked out, which parses the file (P11 of the review of the round 3 fixes).
+      // the first before the change is worked out, which parses the file.
       const checksFile = isChecksFile(path);
       if (checksFile && cur && encode(cur.text, cur.encoding).length > MAX_CHECKS_FILE_BYTES)
         throw new GitEditError(

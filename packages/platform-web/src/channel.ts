@@ -1,7 +1,7 @@
 import { hasDotSegment, hasGitSegment, isRelPath, type RepoId, type WatchEvent } from '@gitedit/platform';
 
 /**
- * What one tab tells the others of the same origin (web plan: "other tabs follow through BroadcastChannel"): files the
+ * What one tab tells the others of the same origin through `BroadcastChannel`: files the
  * writer changed, so their open pages and trees reload them, and app data keys, so they read settings again instead of
  * writing their older copy over them (the desktop's `app-data-changed`, HostApi v9), and sign-ins, so every tab pushes
  * with the same account.
@@ -54,7 +54,7 @@ function isWatchEvent(e: unknown): boolean {
   if (typeof e !== 'object' || e === null) return false;
   const v = e as Record<string, unknown>;
   if (v['type'] === 'overflow') return true;
-  // A working-tree path, as the writer sends (F58 security review, S8): never one into the git folder.
+  // A working-tree path, as the writer sends: never one into the git folder.
   return (
     (v['type'] === 'create' || v['type'] === 'update' || v['type'] === 'delete') &&
     typeof v['path'] === 'string' &&
@@ -65,7 +65,7 @@ function isWatchEvent(e: unknown): boolean {
 }
 
 /**
- * Another tab's file events, as this tab may use them: working-tree paths only (F58 security review, S8). A batch
+ * Another tab's file events, as this tab may use them: working-tree paths only. A batch
  * with any other event, or a huge one, becomes a rescan rather than being lost.
  */
 function checkedEvents(events: readonly unknown[]): readonly WatchEvent[] {

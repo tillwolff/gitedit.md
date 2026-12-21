@@ -1,13 +1,14 @@
 /**
- * Git fixtures (design-specs/StatusBar.md, Branch.md, BranchPicker.md, CommitPicker.md, Changes.md, History.md).
+ * Git fixtures for the status bar, Branch menu, Branch picker, Commit picker, Changes and History.
  * People: Jonas Brandt, Priya Shah, Maria Keller.
  */
+import { shortOid } from '@gitedit/text';
 import type { BranchListItem, ChangeEntry, CommitSummary, PageHistoryEntry, PickerBranch } from '../../types';
 import { sha } from './pages';
 
 const commit = (sha: string, subject: string, authorName: string, date: string): CommitSummary => ({
   sha,
-  shortSha: sha.slice(0, 7),
+  shortSha: shortOid(sha),
   subject,
   authorName,
   date,
@@ -136,7 +137,7 @@ const c0c11 = commit(full('0c11b7f'), 'docs: first deploy guide', 'Priya Shah', 
 const c5b20 = commit(full('5b20d4e'), 'docs: link hotfix process from deploy guide', 'Jonas Brandt', '2026-09-24T15:12:00Z');
 const ca8f2 = commit(full('a8f2c61'), 'docs: rename setup guide to local development', 'Priya Shah', '2026-09-23T09:30:00Z');
 
-/** CommitPicker fixture (CommitPicker.md §8), log order. */
+/** CommitPicker fixture, log order. */
 export const MOCK_PICKER_BRANCHES: readonly PickerBranch[] = [
   { name: 'main', group: 'Local', isCurrent: false, tipSha: c9c41.sha, cursor: null, commits: [c9c41, c7d3a, c2e9c, c91d4, c0c11] },
   { name: 'docs/deploy-guide', group: 'Local', isCurrent: true, tipSha: c5b20.sha, cursor: null, commits: [c5b20, ca8f2, c9c41, c7d3a, c2e9c] },
@@ -180,7 +181,7 @@ export const MOCK_PICKER_BRANCHES: readonly PickerBranch[] = [
 
 export const MOCK_COMMIT_INDEX: ReadonlyMap<string, CommitSummary> = new Map(MOCK_PICKER_BRANCHES.flatMap((b) => b.commits).map((c) => [c.sha, c]));
 
-/** History of docs/guides/deploy.md (History.md §8), newest first. */
+/** History of docs/guides/deploy.md, newest first. */
 export const MOCK_DEPLOY_HISTORY: readonly PageHistoryEntry[] = [
   { kind: 'uncommitted', subject: 'Uncommitted changes', pathAtCommit: 'docs/guides/deploy.md', pendingSummary: 'Staged in the working tree' },
   {
@@ -215,7 +216,7 @@ export const MOCK_DEPLOY_HISTORY: readonly PageHistoryEntry[] = [
   { kind: 'commit', sha: c0c11.sha, shortSha: '0c11b7f', subject: c0c11.subject, authorName: 'Priya Shah', date: c0c11.date, pathAtCommit: 'docs/deploy.md' },
 ];
 
-/** Changes groups (Changes.md §8). Pages written by the editor join `unstaged` (D-36: every edit is on disk). */
+/** Changes groups. Pages written by the editor join `unstaged` (D-36: every edit is on disk). */
 export const MOCK_CHANGE_SEED: { readonly unstaged: ChangeEntry[]; readonly staged: ChangeEntry[] } = {
   unstaged: [
     {

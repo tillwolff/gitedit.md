@@ -2,7 +2,7 @@
  * A remote's address as a host process hands it to the window or page that shows it (NFR-07): the desktop's host to its
  * renderers, the web app's repo worker to the page. A remote URL can carry a password or token in the URL itself
  * (`https://user:token@github.com/…`, `https://ghp_…@github.com/…`), which git keeps in the repository's config, and a
- * folder of the computer opened in the web app may have one (round 3 review, R3-6). The window needs the address only
+ * folder of the computer opened in the web app may have one. The window needs the address only
  * (the pull request link, the remote's name in the UI), never the credentials.
  *
  * What counts as an address with user info: a scheme as git takes one (`is_url`: a letter or digit, then letters,

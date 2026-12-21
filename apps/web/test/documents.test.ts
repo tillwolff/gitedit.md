@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebDocuments } from '../src/documents';
 
 /**
- * Print and export in the browser (`src/documents.ts`, FR-MD-13, F57, #188): Export as HTML downloads the document once
+ * Print and export in the browser (`src/documents.ts`, FR-MD-13, #188): Export as HTML downloads the document once
  * per chosen target, Print loads it into a frame that can run nothing and waits for the print dialog to close.
  */
 

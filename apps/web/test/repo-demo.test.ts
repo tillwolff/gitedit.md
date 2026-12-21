@@ -1,5 +1,5 @@
 /**
- * The demo on the real services (F48, `src/repo/demo.ts`): the sample repository unpacked into memory for every load,
+ * The demo on the real services (`src/repo/demo.ts`): the sample repository unpacked into memory for every load,
  * its settings in memory too, and no remote ever reached.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -67,7 +67,7 @@ const has = async (dir: OpfsDirectoryHandle, name: string) => {
   return false;
 };
 
-describe('the demo (F48)', () => {
+describe('the demo', () => {
   it('carries its settings in the repo worker name, and nothing else is taken for them', () => {
     const name = demoWorkerName({ tab: 'a1b2-c3', zipUrl: 'https://app.gitedit.md/assets/demo-platform-1.zip' });
     expect(demoConfigOf(name)).toEqual({ tab: 'a1b2-c3', zipUrl: 'https://app.gitedit.md/assets/demo-platform-1.zip' });

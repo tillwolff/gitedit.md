@@ -1,6 +1,6 @@
 import type { SlashItem } from './types';
 
-/** Slash menu items in design order (Edit.md §4.3). Output always follows the repo style (FR-EDIT-03). */
+/** Slash menu items in design order. Output always follows the repo style (FR-EDIT-03). */
 export const SLASH_ITEMS: readonly SlashItem[] = [
   { id: 'h1', group: 'Text', label: 'Heading 1', hint: '#', icon: { kind: 'glyph', text: 'H1' } },
   { id: 'h2', group: 'Text', label: 'Heading 2', hint: '##', icon: { kind: 'glyph', text: 'H2' } },

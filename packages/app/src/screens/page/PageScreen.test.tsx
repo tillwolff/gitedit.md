@@ -542,7 +542,7 @@ describe('PageScreen · Edit with git’s conflict markers (FR-GIT-03, FR-GIT-07
   });
 });
 
-describe('PageScreen · a page too complex for the Markdown parser (R3-15, #186)', { timeout: 20_000 }, () => {
+describe('PageScreen · a page too complex for the Markdown parser (#186)', { timeout: 20_000 }, () => {
   afterEach(() => cleanup());
   /** The mock's page of 130 quotes inside each other: deeper than the parser's nesting limit. */
   const NESTED = 'docs/runbooks/nested-quotes.md';

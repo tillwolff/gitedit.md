@@ -15,7 +15,7 @@ import {
 } from './problems';
 
 /**
- * The page's problems as the editor shows them (FR-CHECK-06..08, CONTRACTS 4.3): the card's buttons and labels, the
+ * The page's problems as the editor shows them (FR-CHECK-06..08): the card's buttons and labels, the
  * actions routed to the ChecksService, F8 in Read, and the pages whose spelling results exist (native spellcheck).
  */
 
@@ -198,7 +198,7 @@ describe('F8 in Read (stepProblem)', () => {
   });
 });
 
-describe('pages with spelling results (checkedPages, CONTRACTS 4.3)', () => {
+describe('pages with spelling results (checkedPages)', () => {
   const state = (o: Partial<ChecksState>): ChecksState => ({
     status: 'done',
     progress: null,

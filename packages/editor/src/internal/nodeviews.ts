@@ -46,7 +46,7 @@ function langOf(node: PMNode): string {
   );
 }
 
-/** The problem marks of a nested editor (F34): replaced from the node view's inner decorations, mapped through typing. */
+/** The problem marks of a nested editor: replaced from the node view's inner decorations, mapped through typing. */
 const setProblemMarks = StateEffect.define<CMDecorationSet>();
 const problemMarks = StateField.define<CMDecorationSet>({
   create: () => CMDecoration.none,
@@ -98,7 +98,7 @@ class NestedCode {
     this.setLanguage(langOf(node));
   }
 
-  /** Shows the problems ProseMirror decorates inside the node (F34): its inner decorations, in the node's text. */
+  /** Shows the problems ProseMirror decorates inside the node: its inner decorations, in the node's text. */
   setProblems(inner: DecorationSource | undefined): void {
     const marks = codeProblemMarks(inner, this.cm.state.doc.length);
     const key = marks
@@ -640,7 +640,7 @@ export class RawBlockView implements NodeView {
  * note, every line in mono, marker lines secondary, each version in its own frame. No buttons: the region is resolved in
  * Markdown source; selected (Backspace/Delete next to it, a click) and deleted, it goes whole.
  */
-export function conflictView(node: PMNode): NodeView {
+function conflictView(node: PMNode): NodeView {
   const source = String(node.attrs['source'] ?? '');
   const dom = hastToDom(conflictHast(source, regionOfText(source), { note: 'page', offsets: 'none' }));
   dom.setAttribute('contenteditable', 'false');
@@ -726,7 +726,7 @@ function taskLabel(node: PMNode): string {
 }
 
 /** Task list items with a real checkbox (FR-MD-01); Mod-Enter in the task checks it too (FR-EDIT-18). */
-export class TaskItemView implements NodeView {
+class TaskItemView implements NodeView {
   readonly dom: HTMLElement;
   readonly contentDOM: HTMLElement;
   readonly #box: HTMLInputElement;
@@ -777,7 +777,7 @@ export class TaskItemView implements NodeView {
 }
 
 /** GitHub alerts with a type picker (FR-MD-02). */
-export class AlertView implements NodeView {
+class AlertView implements NodeView {
   readonly dom: HTMLElement;
   readonly contentDOM: HTMLElement;
   readonly #select: HTMLSelectElement;
@@ -825,7 +825,7 @@ export class AlertView implements NodeView {
 }
 
 /** `<details>` groups with an editable summary (FR-EDIT-05 "Details", FR-MD-09). */
-export class DetailsView implements NodeView {
+class DetailsView implements NodeView {
   readonly dom: HTMLElement;
   readonly contentDOM: HTMLElement;
   readonly #input: HTMLInputElement;
@@ -957,7 +957,7 @@ function htmlAttr(source: string, name: string): string | null {
   return a ? (a.value ?? '') : null;
 }
 
-/** Splices `width="n"` into an `<img>` tag; only that attribute changes (FR-EDIT-19, IMPLEMENTATION 3.4). */
+/** Splices `width="n"` into an `<img>` tag; only that attribute changes (FR-EDIT-19). */
 export function setImgWidth(source: string, width: number): string {
   return setImgAttr(source, 'width', String(width));
 }
@@ -997,7 +997,7 @@ export function setImgAttr(source: string, name: 'src' | 'alt' | 'width' | 'heig
 }
 
 /**
- * "Download into repo" (F15, FR-ASSET-01): a transaction that points every image of the page that loads `url` at `src`
+ * "Download into repo" (FR-ASSET-01): a transaction that points every image of the page that loads `url` at `src`
  * (the downloaded copy, relative to the page), `null` when no image does. Markdown images and `<img>` tags count when
  * they load `url` as the browser resolves them (the click-to-load gate's key, {@link remoteImageUrl}), so every
  * spelling of the address changes; a reference image becomes an inline one (its definition stays). Only `src`
@@ -1073,20 +1073,18 @@ export function imgTagAttrs(source: string): ImgTagAttrs {
   return read((name) => htmlAttr(source, name));
 }
 
-/**
- * Images (`image` atoms and `<img>` raw inline HTML) with alt text and resize handles (FR-EDIT-19). Embedded draw.io
- * diagrams (`.drawio.svg`, `.drawio.png`, `.drawio`) also carry an "Edit diagram" button; a click on the diagram or
- * the button asks the app to open the diagram editor (`diagram-edit-request`, FR-DIO-05), and the pointer moving onto
- * the diagram or the focus reaching the button tells the app a click may follow (`diagram-edit-intent`, T26).
- */
 /** "Load all images on this page" (the same words as the Read mode placeholder, `@gitedit/render/dom`). */
-export const LOAD_ALL_IMAGES_LABEL = 'Load all images on this page';
+const LOAD_ALL_IMAGES_LABEL = 'Load all images on this page';
 
 /**
- * Images (FR-EDIT-19): page-relative `src` through `host.assetUrl`, resize handle, alt text popover, draw.io diagrams
- * (FR-DIO-05). An image from another website (Q-28, NFR-08) asks `host.remoteImages`: with `click-to-load` it shows a
- * placeholder button instead ("Image from cdn.example. Press to load", with the alt text) and gets no `src` until the
- * placeholder is pressed, or Enter is pressed on the selected image.
+ * Images (`image` atoms and `<img>` raw inline HTML, FR-EDIT-19): page-relative `src` through `host.assetUrl`,
+ * resize handle, alt text popover. Embedded draw.io diagrams (`.drawio.svg`, `.drawio.png`, `.drawio`) also carry an
+ * "Edit diagram" button; a click on the diagram or the button asks the app to open the diagram editor
+ * (`diagram-edit-request`, FR-DIO-05), and the pointer moving onto the diagram or the focus reaching the button tells
+ * the app a click may follow (`diagram-edit-intent`). An image from another website (Q-28, NFR-08) asks
+ * `host.remoteImages`: with `click-to-load` it shows a placeholder button instead ("Image from cdn.example. Press to
+ * load", with the alt text) and gets no `src` until the placeholder is pressed, or Enter is pressed on the selected
+ * image.
  */
 export class ImageView implements NodeView {
   readonly dom: HTMLElement;
@@ -1223,7 +1221,7 @@ export class ImageView implements NodeView {
     this.view.focus();
   }
 
-  /** A diagram the pointer or the focus reached (T26): the app may start the diagram editor before the click. */
+  /** A diagram the pointer or the focus reached: the app may start the diagram editor before the click. */
   #diagramIntent(): void {
     const path = this.#registration.assetPath;
     if (path !== null && isDiagramPath(path)) this.ctx.emit({ type: 'diagram-edit-intent', assetPath: path });
@@ -1366,7 +1364,7 @@ export class ImageView implements NodeView {
 }
 
 /** Inline math: a rendered atom edited in a popover (FR-EDIT-08). */
-export class MathInlineView implements NodeView {
+class MathInlineView implements NodeView {
   readonly dom: HTMLElement;
   #node: PMNode;
   /** This view's entry in the editor's math registry (`refreshMath`: the renderer loaded after the view was made). */

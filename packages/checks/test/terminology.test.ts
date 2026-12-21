@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { findTerms, foldCase } from '../src/rules/spelling';
 
 /**
- * Finding the spellings to avoid without a regular expression per spelling (P3 of the review of the round 3 fixes):
+ * Finding the spellings to avoid without a regular expression per spelling:
  * `findTerms` has to find what the regular expressions found. `reference` is the code it replaced.
  */
 
@@ -177,7 +177,7 @@ describe('findTerms: time', () => {
   }
 
   it('does not take longer with 36,201 spellings than with one, but for sorting them once', () => {
-    // The file of the review: `{"use":"u","avoid":["a<n>"]}` up to a megabyte. 43 s for the first page before.
+    // A file of `{"use":"u","avoid":["a<n>"]}` entries up to a megabyte. 43 s for the first page before.
     const terminology = Array.from({ length: 36_201 }, (_, i) => ({ use: 'u', avoid: [`a${i.toString(36)}`] }));
     const text = pageOf(50);
     // Measured: 13 ms for the first text (sorting the spellings), 2 ms for the second.

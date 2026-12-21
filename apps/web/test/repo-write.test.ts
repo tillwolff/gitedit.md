@@ -1,5 +1,5 @@
 /**
- * The repo worker's writes (the web plan's phase 3, "edit, commit and push in the browser"; D-36, D-60): pages written
+ * The repo worker's writes (edit, commit and push in the browser; D-36, D-60): pages written
  * in the browser's storage, the status from the host's journal of what it wrote, commits made offline and pushed once
  * online, pulls and branch switches that tell the app's watches which files changed, and other tabs that hear of every
  * git change. The git host is `git http-backend` in-process (`git-server.ts`), the browser's storage the in-memory
@@ -90,7 +90,7 @@ function otherClone(): string {
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 // Real git and a git server in every test: slow machines (Windows under load) need more than the default 5 s.
-describe('repo worker writes (phase 3: edit, commit and push, offline first)', { timeout: 30_000 }, () => {
+describe('repo worker writes (edit, commit and push, offline first)', { timeout: 30_000 }, () => {
   it('edits a page, commits it offline, and pushes it once online', async () => {
     let online = true;
     const origin = newOrigin();
@@ -238,11 +238,11 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect(dec(await remote.fsReadFile(repoId, rel('docs/guides/deploy.md')))).toBe('# Deploy\n\nRun the pipeline.\n');
     expect(await remote.gitPush(repoId, 'pub', { branch: 'docs/try', setUpstream: true })).toMatchObject({ outcome: 'created' });
     expect(git(bare, ['log', '-1', '--format=%s', 'docs/try'])).toBe('Try');
-    // Nothing to set aside (F57).
+    // Nothing to set aside.
     expect(await remote.gitStashPush(repoId, 'x')).toBeNull();
   });
 
-  it('a page written while a pull runs lands after it, so the pull never overwrites it (review)', async () => {
+  it('a page written while a pull runs lands after it, so the pull never overwrites it', async () => {
     const origin = newOrigin();
     const { remote } = await tab(origin);
     await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
@@ -283,7 +283,7 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect((await remote.gitStatus(repoId)).map((e) => e.path)).toEqual(['docs/guides/deploy.md']);
   });
 
-  it('a page written during the first full status still shows in the next one (review)', async () => {
+  it('a page written during the first full status still shows in the next one', async () => {
     const origin = newOrigin();
     const { remote } = await tab(origin);
     await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
@@ -406,7 +406,7 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect((await remote.gitSnapshot(repoId)).upstream).toMatchObject({ ahead: 1, behind: 1 });
   });
 
-  it('merges a branch as the Merge screen does: set aside, preview, conflicts, resolve, finish, put back (F57)', async () => {
+  it('merges a branch as the Merge screen does: set aside, preview, conflicts, resolve, finish, put back', async () => {
     const origin = newOrigin();
     const { remote, changes } = await tab(origin);
     await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');
@@ -460,7 +460,7 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     ]);
   });
 
-  it('refuses a merge whose conflict is on a name in another Unicode form, keeping its NFC twin (F58 review part 2)', async () => {
+  it('refuses a merge whose conflict is on a name in another Unicode form, keeping its NFC twin', async () => {
     // Regression: the browser names files in NFC, so a conflicted `docs/e\u0301.md` (NFD, left out of the checkout) was
     // written over `docs/\u00e9.md`, the user's page, unsaved edits and all.
     const nfc = 'docs/\u00e9.md';
@@ -493,7 +493,7 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect((await remote.gitSnapshot(repoId)).operation).toBeNull();
   });
 
-  it('a merge that deletes a name in another Unicode form leaves its NFC twin alone (F58 review part 2)', async () => {
+  it('a merge that deletes a name in another Unicode form leaves its NFC twin alone', async () => {
     const nfc = 'docs/\u00e9.md';
     const nfd = 'docs/e\u0301.md';
     const twins = server.addRepo('acme/twins2.git', [{ [nfc]: '# Mine\n', [nfd]: 'base\n', 'README.md': '# Twins\n' }]);
@@ -515,7 +515,7 @@ describe('repo worker writes (phase 3: edit, commit and push, offline first)', {
     expect(dec(await remote.fsReadFile(repoId, rel(nfc)))).toBe('# Mine\n');
   });
 
-  it('a pull that merges stops at its conflicts, and the merge can be cancelled (F57)', async () => {
+  it('a pull that merges stops at its conflicts, and the merge can be cancelled', async () => {
     const origin = newOrigin();
     const { remote } = await tab(origin);
     await remote.cloneRepository('c', server.url('acme/platform.git'), '/repos/p');

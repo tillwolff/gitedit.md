@@ -12,7 +12,7 @@
 export const HOSTED_DICTIONARIES_PREFIX = '/dictionaries/';
 
 /** The files of one dictionary, by their catalogue key. */
-export const HOSTED_DICTIONARY_FILES = { aff: 'index.aff', dic: 'index.dic', license: 'license' } as const;
+const HOSTED_DICTIONARY_FILES = { aff: 'index.aff', dic: 'index.dic', license: 'license' } as const;
 
 /** `/dictionaries/<package>@<version>/<file>` (package and version from the catalogue). */
 export function hostedDictionaryPath(pkg: string, version: string, file: keyof typeof HOSTED_DICTIONARY_FILES): string {

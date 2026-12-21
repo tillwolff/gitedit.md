@@ -82,8 +82,8 @@ describe('repositories', () => {
     expect(withToken.displayName).toBe('acme/docs');
 
     // Nor does it get into the folder's name, which is made from the address: with one path part the host stands for
-    // the owner, and the user info stood before it (P6 of the review of the follow-up commits). A `\` in the user name
-    // is part of it (P1).
+    // the owner, and the user info stood before it. A `\` in the user name
+    // is part of it.
     for (const [address, originUrl, displayName] of [
       ['https://maria:SECRET-one@git.example.com/handbook.git', 'https://git.example.com/handbook.git', 'git.example.com/handbook'],
       ['https://SECRET-user@git.example.com/handbook.git', 'https://git.example.com/handbook.git', 'git.example.com/handbook'],
@@ -101,7 +101,7 @@ describe('repositories', () => {
     expect(await ui.remote.inspectFolder(join(root, 'ud'))).toMatchObject({ exists: true, isDirectory: true, repository: null, displayName: 'ud' });
   });
 
-  it('finds the docs root of .gitedit/config.yml, but does not read a config of more than a megabyte (P4)', async () => {
+  it('finds the docs root of .gitedit/config.yml, but does not read a config of more than a megabyte', async () => {
     const repo = join(root, 'with-config');
     await mkdir(join(repo, '.gitedit'), { recursive: true });
     git(repo, ['init', '-q']);

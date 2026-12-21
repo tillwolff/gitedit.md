@@ -3,7 +3,7 @@ import { compressDiagram, decompressDiagram, toUtf8, utf8 } from './bytes';
 import { isPng, pngSize, readPngDiagram, writePngDiagram } from './png';
 import { attr, childElements, decodeEntities, escapeAttr, parseXml, prettyXml, serializeXml, textOf, type XmlElement } from './xml';
 
-/** The three draw.io file formats (REQUIREMENTS §8). */
+/** The three draw.io file formats. */
 export type DiagramFormat = 'drawio' | 'drawio.svg' | 'drawio.png';
 
 /** Format of a diagram path by its (compound) extension, `null` for anything else. Case-insensitive. */
@@ -112,7 +112,7 @@ export function diagramPages(xml: string): DiagramPageInfo[] {
 }
 
 /**
- * `mxfile` attribute of GitEdit.md (F22, FR-DIO-07): the id of the page the image of a `.drawio.svg` / `.drawio.png`
+ * `mxfile` attribute of GitEdit.md (FR-DIO-07): the id of the page the image of a `.drawio.svg` / `.drawio.png`
  * shows, chosen in the diagram editor for this file. draw.io does not know it and leaves it out when it saves; the
  * normalizer keeps it on every write ({@link DiagramSaveInput.imagePageId}). Without it the image shows the export page
  * of the settings (`diagrams.exportPage`, or the page open when saving).
@@ -152,8 +152,8 @@ function hasDrawableCells(model: XmlElement | null): boolean {
 /** The model of an empty page: the root cell and its default layer. */
 export const EMPTY_MODEL_XML = '<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>';
 
-/** `mxfile` attributes that change on every save without meaning anything (IMPLEMENTATION 3.9 rule 1). */
-export const VOLATILE_FILE = new Set(['host', 'modified', 'agent', 'etag', 'version', 'type', 'pages', 'userAgent', 'editor', 'compressed']);
+/** `mxfile` attributes that change on every save without meaning anything. */
+const VOLATILE_FILE = new Set(['host', 'modified', 'agent', 'etag', 'version', 'type', 'pages', 'userAgent', 'editor', 'compressed']);
 /** `mxGraphModel` attributes that follow the viewport. */
 export const VOLATILE_MODEL = new Set(['dx', 'dy']);
 /**
@@ -235,7 +235,7 @@ function canonicalFile(f: ParsedFile): string {
 }
 
 /**
- * The canonical form of a diagram (IMPLEMENTATION 3.9 rule 1): pages decompressed, attributes sorted, volatile
+ * The canonical form of a diagram: pages decompressed, attributes sorted, volatile
  * attributes (`host`, `modified`, `agent`, `etag`, `version`, `dx`, `dy`, …) and formatting whitespace ignored. Two
  * files with the same canonical form show the same diagram. Dirty tracking compares canonical forms, never draw.io's
  * own `modified` flag.
@@ -262,7 +262,7 @@ export interface DiagramSaveInput {
    */
   readonly imagePage?: number;
   /**
-   * The page chosen for the image of this file (F22, {@link IMAGE_PAGE_ATTR}): a page id to store, `null` to remove
+   * The page chosen for the image of this file ({@link IMAGE_PAGE_ATTR}): a page id to store, `null` to remove
    * the choice. Without it the choice stays as it is (the XML's own, else the baseline's). A choice that names no page
    * of the diagram (the page was deleted) is dropped. Changing it alone is a change, written like any other.
    */
@@ -277,7 +277,7 @@ export interface DiagramSaveOutput {
 }
 
 /**
- * `DrawioNormalizer` (IMPLEMENTATION 3.9 "Deterministic output", FR-DIO-02): turns what draw.io exported into the
+ * `DrawioNormalizer` (FR-DIO-02): turns what draw.io exported into the
  * bytes to write, so diagram files stay editable, render on GitHub and change only where they were edited.
  *
  * 1. No-op saves write nothing (canonical forms equal).
@@ -292,7 +292,7 @@ export interface DiagramSaveOutput {
  * 5. `.drawio.png`: the exported image (validated: not draw.io's 1×1 blank unless the image's page is empty) with the
  *    `mxfile` chunk rewritten. The pixels are kept as exported (scale 1, no `pHYs`; D-27).
  * 6. `.drawio`: the pretty XML, with the baseline's line endings, BOM and final newline.
- * 7. GitEdit's image page (`gitedit-image-page`, F22) is kept from the baseline when draw.io left it out, set or removed
+ * 7. GitEdit's image page (`gitedit-image-page`) is kept from the baseline when draw.io left it out, set or removed
  *    by `imagePageId`, and dropped when its page is gone.
  */
 export async function normalizeDiagramSave(input: DiagramSaveInput): Promise<DiagramSaveOutput> {
@@ -412,7 +412,7 @@ function svgExport(image: string | Uint8Array | undefined): string {
 function pngExport(image: string | Uint8Array | undefined, page: ParsedFile['pages'][number] | undefined): Uint8Array {
   if (!(image instanceof Uint8Array) || !isPng(image)) throw new GitEditError('INVALID_ARGUMENT', 'The diagram editor did not return a PNG image.');
   const { width, height } = pngSize(image);
-  // draw.io returns a 1×1 blank image when canvas export is unavailable (IMPLEMENTATION 3.9 "Known bugs"). An empty
+  // draw.io returns a 1×1 blank image when canvas export is unavailable. An empty
   // page exports as 1×1 too, so that one is accepted; the smallest real shape (a 10×10 dot) already exports as 12×12.
   if (width <= 1 && height <= 1 && hasDrawableCells(page?.model ?? null))
     throw new GitEditError('INTERNAL', 'The diagram editor returned a blank image. The file was not changed.');
@@ -420,7 +420,7 @@ function pngExport(image: string | Uint8Array | undefined, page: ParsedFile['pag
 }
 
 /** Replaces the SVG's `content` with `xml`, pins the adaptive-colour id and keeps the baseline's prolog (rule 4). */
-export function svgWithContent(svg: string, xml: string, path: string, baseline: string | null): string {
+function svgWithContent(svg: string, xml: string, path: string, baseline: string | null): string {
   const root = svgRootTag(svg);
   if (!root) throw new GitEditError('INVALID_ARGUMENT', 'The diagram editor did not return an SVG image.');
   const content = root.attrs.get('content');

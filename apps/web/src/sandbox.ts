@@ -37,7 +37,7 @@ export function isolatesCrossSiteFrames(userAgent: string): boolean {
 }
 
 /** What the sandbox gives `composeRealServices` (`RealServicesDeps`): the pages' URLs, or none. */
-export interface SandboxDeps {
+interface SandboxDeps {
   readonly mermaidUrl: string | null;
   readonly officeViewerUrl: string | null;
   readonly drawioBase?: string;

@@ -182,7 +182,7 @@
 
   // --- requests -------------------------------------------------------------------------------------------------------
   var HANDLERS = {
-    // Light or dark at once (Q-36, F24): draw.io's own switch (the contrast button), not persisted in its settings. The
+    // Light or dark at once (Q-36): draw.io's own switch (the contrast button), not persisted in its settings. The
     // diagram, its undo history and the open page stay; UNSUPPORTED where draw.io cannot switch (no light-dark()).
     theme: function (data) {
       var u = ui();

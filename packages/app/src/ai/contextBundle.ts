@@ -4,7 +4,7 @@ import type { ExportPageRef } from '../export/document';
 import { showError, showInfo, structureToasts } from '../dialogs/structure/flow';
 
 /**
- * "Copy pages as Markdown" (FR-AI-04, F14: the context bundle) from the tree's context menu: a page or folder with every
+ * "Copy pages as Markdown" (FR-AI-04: the context bundle) from the tree's context menu: a page or folder with every
  * page below it, in tree order, as one block of text to paste into an AI tool outside the app (ChatGPT, Claude, …).
  * Each page is its Markdown source (`pages.markdown`: the open editor's text, so a change not written yet is in it too)
  * inside a `<page>` tag that names its path in the repository, so the AI can tell the pages apart and follow their
@@ -12,7 +12,7 @@ import { showError, showInfo, structureToasts } from '../dialogs/structure/flow'
  * The text stays exactly the file's, so a page that itself contains `</page>` is not escaped: AI tools read the tags as
  * a hint, not as a format that must parse.
  */
-export interface ContextBundleRequest {
+interface ContextBundleRequest {
   /** The node's title: the page's, or the folder's. */
   readonly title: string;
   readonly pages: readonly ExportPageRef[];
@@ -20,7 +20,7 @@ export interface ContextBundleRequest {
   readonly kind: 'page' | 'folder';
 }
 
-export interface ContextBundle {
+interface ContextBundle {
   readonly text: string;
   /** Pages in the bundle. */
   readonly pages: number;

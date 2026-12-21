@@ -23,7 +23,7 @@ const OUT_DIR = fileURLToPath(new URL('./out/website', import.meta.url));
  * A bucket manifest like the live site's (D-26, D-31): Windows published in two versions, macOS and Linux not yet. The
  * smoke test checks the versions, the "Coming soon" items and the release notes' download links against it.
  */
-export const WEBSITE_DOWNLOADS = {
+const WEBSITE_DOWNLOADS = {
   versions: {
     '0.1.0': { windows: { version: '0.1.0', size: 120_000_000 } },
     '0.2.0': { windows: { version: '0.2.0', size: 125_000_000 } },
@@ -31,7 +31,7 @@ export const WEBSITE_DOWNLOADS = {
 };
 
 /**
- * The website's smoke test and accessibility check (T20, NFR-11): `pnpm e2e:website`. Builds the site (apps/website)
+ * The website's smoke test and accessibility check (NFR-11): `pnpm e2e:website`. Builds the site (apps/website)
  * with {@link WEBSITE_DOWNLOADS} into `out/website` and serves it with `vite preview`, which sends nginx.conf's
  * security headers (CSP with Trusted Types) and answers unknown paths with the 404 page, as the Docker image does.
  * Every run builds afresh on a free port (`reuseExistingServer: false`); `GITEDIT_WEBSITE_PORT` sets the port.

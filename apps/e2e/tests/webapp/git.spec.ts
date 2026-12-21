@@ -5,7 +5,7 @@ import { browserKeepsFiles, expect, expectKeepsNoFilesHere, KEEPS_NO_FILES, test
 import { watchProblems } from './problems';
 
 /**
- * The web plan's phase 2 gate (D-60): open a public repository without signing in, then read it offline. The app is
+ * Opening a public repository in the browser (D-60): open it without signing in, then read it offline. The app is
  * built for the local relay and git host of `git-host.setup.ts` (`webapp.config.ts`): the clone runs through the relay
  * with TLS in the tab, as it does against GitHub. Under the enforced CSP; fails on a violation or an uncaught error.
  */
@@ -40,7 +40,7 @@ test('opens a public repository without signing in, then reads it offline', asyn
   await expect(field).toHaveValue('https://github.com/acme/platform.git');
   await expect(dialog.getByText('GitHub · acme/platform')).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
-  // F58: the start page and Open repository run only the repo worker; the others start with the first repository.
+  // The start page and Open repository run only the repo worker; the others start with the first repository.
   await expect(page.locator('html')).toHaveAttribute('data-workers', 'idle');
 
   if (!(await browserKeepsFiles(page))) {
@@ -131,7 +131,7 @@ function onServer(path: string, args: string[]): string {
   return execFileSync('git', ['--git-dir', join(root, path), ...args], { encoding: 'utf8' }).trim();
 }
 
-test('edits a page, commits it offline, then pushes it online (phase 3 gate of the web plan)', async ({ page, appNetwork, browserName }) => {
+test('edits a page, commits it offline, then pushes it online (D-60)', async ({ page, appNetwork, browserName }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   const before = onServer('acme/handbook.git', ['rev-parse', 'main']);
@@ -218,7 +218,7 @@ test('edits a page, commits it offline, then pushes it online (phase 3 gate of t
   problems.check();
 });
 
-test('removes a repository from this browser, files and history included (F58 security review, S1)', async ({ page, browserName }) => {
+test('removes a repository from this browser, files and history included', async ({ page, browserName }) => {
   test.setTimeout(120_000);
   const problems = watchProblems(page);
   await page.goto('/');

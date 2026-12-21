@@ -1,5 +1,5 @@
 /**
- * `.gitignore` in the web engine (`ignore.ts`, review round 3, R3-13): the same answers as `git check-ignore` gives,
+ * `.gitignore` in the web engine (`ignore.ts`): the same answers as `git check-ignore` gives,
  * and a status that a line of a repository's `.gitignore` cannot hold up.
  */
 import { mkdirSync } from 'node:fs';
@@ -146,7 +146,7 @@ describe('ignore rules as git reads them', () => {
 
   const line = fc.tuple(fc.constantFrom('', '', '', '!'), anyPattern, fc.constantFrom('', '', '', '/')).map(([not, p, slash]) => `${not}${p}${slash}`);
   const lines = (max: number) => fc.array(line, { minLength: 0, maxLength: max }).map((all) => all.map((l) => `${l}\n`).join(''));
-  // `crlf` and `bom`: the files as an editor on Windows saves them (P9). git skips a byte order mark at the start of a
+  // `crlf` and `bom`: the files as an editor on Windows saves them. git skips a byte order mark at the start of a
   // file and takes a carriage return before the line feed for part of the line end.
   const round = fc.record({
     root: lines(6),
@@ -182,7 +182,7 @@ describe('ignore rules as git reads them', () => {
     for (const count of Object.values(saved)) expect(count).toBeGreaterThan(5);
   });
 
-  it('skips a byte order mark and takes a carriage return for part of the line end, as git does (P9)', async () => {
+  it('skips a byte order mark and takes a carriage return for part of the line end, as git does', async () => {
     const files = { '.gitignore': '\ufeff*.log\r\n!keep.log\r\nbuild/\r\n', 'n1/.gitignore': '\ufeff/only-here.md\r\n\ufeff*.tmp\r\nlone\rcr\n' };
     const paths = ['a.log', 'keep.log', 'build/a.md', 'n1/only-here.md', 'n1/a.tmp', 'n1/\ufeffa.tmp', 'n1/lone', 'n1/lone\rcr', 'new.md'];
     const expected = ['a.log', 'build/a.md', 'n1/only-here.md', 'n1/\ufeffa.tmp', 'n1/lone\rcr'].sort();
@@ -191,7 +191,7 @@ describe('ignore rules as git reads them', () => {
   });
 });
 
-describe('status and stage with the ignore rules of a real repository (P9)', () => {
+describe('status and stage with the ignore rules of a real repository', () => {
   /** A repository with one commit, these ignore rules and new files, and `core.ignorecase` set as given. */
   function repository(ignoreCase: boolean): string {
     const dir = tempDir('geignore-');
@@ -267,7 +267,7 @@ describe('status and stage with the ignore rules of a real repository (P9)', () 
   });
 });
 
-describe('a line of .gitignore cannot hold git in the browser up (R3-13)', () => {
+describe('a line of .gitignore cannot hold git in the browser up', () => {
   // isomorphic-git's own `isIgnored` took half a minute for this line and this name of 40 characters, on every status.
   const SLOW_LINE = '*?*?*?*?*?*?*?*?*?*?*?*?zz';
   const NEW_PAGE = 'notes-from-the-team-offsite-in-vienna.md';

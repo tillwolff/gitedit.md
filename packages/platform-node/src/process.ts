@@ -4,10 +4,11 @@ import * as fsp from 'node:fs/promises';
 import * as nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { GitEditError, type ProcessHandle, type ProcessResult, type ProcessRunner, type SpawnOptions } from '@gitedit/platform';
+import { cancelled } from './errors';
 import { isWindows } from './paths';
 
 /**
- * Process runner for the desktop host (IMPLEMENTATION 3.7; FR-GIT-11..13). Rules:
+ * Process runner for the desktop host (FR-GIT-11..13). Rules:
  *
  * - No shell, ever: `args` go to the program verbatim. On Windows only `.exe`/`.com` programs can run this way
  *   (`.cmd`/`.bat` need a shell and are refused by Node).
@@ -85,7 +86,7 @@ function pathKey(env: Record<string, string>): string {
 }
 
 /** Kills a process tree. Windows: `taskkill /T /F`. POSIX: signals the process group (the child must lead one). */
-export async function killProcessTree(pid: number, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
+async function killProcessTree(pid: number, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
   if (isWindows) {
     const exe = nodePath.join(process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows', 'System32', 'taskkill.exe');
     await new Promise<void>((resolve) => {
@@ -205,9 +206,9 @@ export function createNodeProcessRunner(o: NodeProcessRunnerOptions = {}): NodeP
     searchPath,
 
     async run(command, args, opts) {
-      if (opts.signal?.aborted) throw new GitEditError('CANCELLED', 'The operation was cancelled.', { cause: opts.signal.reason });
+      if (opts.signal?.aborted) throw cancelled(opts.signal);
       const env = childEnv(opts.env, await searchPath());
-      if (opts.signal?.aborted) throw new GitEditError('CANCELLED', 'The operation was cancelled.', { cause: opts.signal.reason });
+      if (opts.signal?.aborted) throw cancelled(opts.signal);
       const maxBuffer = opts.maxBuffer ?? DEFAULT_MAX_BUFFER;
       const started = performance.now();
       return new Promise<ProcessResult>((resolve, reject) => {
@@ -281,7 +282,7 @@ export function createNodeProcessRunner(o: NodeProcessRunnerOptions = {}): NodeP
             stderrTruncated = true;
           } else stderr += text;
         };
-        const onAbort = () => fail(new GitEditError('CANCELLED', 'The operation was cancelled.', { cause: opts.signal?.reason }));
+        const onAbort = () => fail(cancelled(opts.signal));
 
         child.stdout!.on('data', (d: Buffer) => {
           if (failure) return;

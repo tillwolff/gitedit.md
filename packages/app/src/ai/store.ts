@@ -7,7 +7,7 @@ import type { AiMention, AiUnsentMessage } from '../services/types';
  * it shows, the message being written (kept while the panel remounts from page to page), and the "Agent" popover on a
  * selection. Session only.
  */
-export interface AiUiState {
+interface AiUiState {
   readonly chatOpen: boolean;
   /** `log`: the conversation; `history`: earlier chats of this repository (FR-AI-34). */
   readonly panel: 'log' | 'history';
@@ -45,7 +45,7 @@ export interface AiUiState {
 }
 
 /** Where the caret goes in a draft that messages came back into (FR-AI-34, FR-AI-44). */
-export interface AiRestoredDraft {
+interface AiRestoredDraft {
   /**
    * Bumped by every restore; a message box applies each one once, and none from before it mounted (one that mounts
    * later only keeps `closed` while the draft is still `draft`).

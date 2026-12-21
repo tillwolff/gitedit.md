@@ -23,7 +23,7 @@
  * board state after start (`dev/aiDemo.ts`: `edit`, `limit`, `error-auth`, `history`, `image`, `mcp-approve`, …);
  * `?disk-demo=overlap|again|follow-up` plays a state of the Two versions window on the deploy page (`dev/diskDemo.ts`, D-37);
  * `?unused=1` adds five images, diagrams and files no page links to (FR-ASSET-09, the Unused files report);
- * `?too-complex=1` adds a page nested deeper than the Markdown parser reads (R3-15: Read shows its text, Edit its source);
+ * `?too-complex=1` adds a page nested deeper than the Markdown parser reads (Read shows its text, Edit its source);
  * `?web=1` runs the app as the web app does (apps/web: no AI, Git or Updates settings; desktop invitations), with
  * `&web-demo=1` its demo banner, `&web-update=1` "Reload to update", `&web-first=1` a first visit (no repositories),
  * `&web-remove-fails=1` removing a repository from the browser fails (WebRemoveRepo's error), `&web-remove-stash=1` its warning

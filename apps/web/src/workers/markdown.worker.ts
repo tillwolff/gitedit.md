@@ -1,5 +1,5 @@
 /**
- * The web app's markdown worker (IMPLEMENTATION 2.3, 3.5): `@gitedit/render` and the `@gitedit/diff` engines, with
+ * The web app's markdown worker: `@gitedit/render` and the `@gitedit/diff` engines, with
  * repository images at `/repo-asset/…` (`repo-assets.ts`, answered by the service worker) instead of the desktop's
  * `gitedit-asset://` scheme. Warmed right after start (NFR-03).
  */

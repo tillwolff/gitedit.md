@@ -9,7 +9,7 @@ import { continueWithPlan } from './flow';
 import type { StructureTarget } from './store';
 
 /**
- * New page / new child page (FR-TREE-06, FR-TREE-07, FR-UX-02 templates later). The file name follows the title
+ * New page / new child page (FR-TREE-06, FR-TREE-07). The file name follows the title
  * until edited. A child of a leaf page explains the conversion `testing.md` → `testing/README.md`; that plan needs
  * confirmation, so the preview (files and links) follows before anything is written.
  */

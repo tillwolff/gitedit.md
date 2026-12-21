@@ -33,7 +33,7 @@ function itemsOf(r: QuickOpenResult | null): ResultItem[] {
     ...r.headings.map((heading) => ({ kind: 'heading', heading }) as const),
   ];
   const title = r.query.trim();
-  // No results → "Create page “…” in guides/". Not offered in headings-only mode (QuickOpen.md §4.2, proposed).
+  // No results → "Create page “…” in guides/". Not offered in headings-only mode.
   if (items.length === 0 && title && r.mode !== 'headings') {
     if (r.createTarget) items.push({ kind: 'create', title, folder: r.createTarget.folder, label: r.createTarget.label });
     // The words may be in a page's text (FR-SRCH-01).
@@ -43,7 +43,7 @@ function itemsOf(r: QuickOpenResult | null): ResultItem[] {
 }
 
 /**
- * Quick open · Ctrl/⌘ P (design-specs/QuickOpen.md; FR-LINK-01, FR-EDIT-10, NFR-11). A modal palette over the app
+ * Quick open · Ctrl/⌘ P (FR-LINK-01, FR-EDIT-10, NFR-11). A modal palette over the app
  * (scrim, focus trapped, background inert, focus restored on close) with an ARIA combobox: the caret stays in the
  * search field, ↑/↓ move the active option (`aria-activedescendant`, wrapping), ↵ opens it, Esc or a scrim click
  * closes. Hover moves the active option too. Results come from `search.quickOpen`:

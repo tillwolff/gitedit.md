@@ -1,5 +1,5 @@
 /**
- * Three-way merges for the web engine (D-12; IMPLEMENTATION 3.7): of one file's
+ * Three-way merges for the web engine (D-12): of one file's
  * text and of whole trees, path by path, on a sparse partial clone, with the results `git merge` (merge-ort) gives.
  * Only files both sides changed, and the candidates of a rename, need their contents, and only those are downloaded
  * (`fetchMissing`).
@@ -22,28 +22,14 @@
 import * as iso from 'isomorphic-git';
 import { merge3, renderWithMarkers, splitRecords, type MergeStyle } from '@gitedit/diff/merge3';
 import { GitEditError, type RelPath } from '@gitedit/platform';
+import { looksBinary } from '@gitedit/text';
+import { fromByteString, toByteString } from '../shared';
 import type { ConflictKind } from '../types';
 import { conflictKindOfStages } from './index-file';
 import { diffTreeIds, DIR, flatTree, GITDIR, isNotFound, writeTreeOf, type ObjectStore, type TreeChange, type TreeFile } from './objects';
 import { detectRenames, type RenameCandidate } from './renames';
 
-/** git's test for binary content: a NUL in the first 8,000 bytes. */
-export function looksBinary(bytes: Uint8Array): boolean {
-  const n = Math.min(bytes.length, 8000);
-  for (let i = 0; i < n; i++) if (bytes[i] === 0) return true;
-  return false;
-}
-
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-
-/** One UTF-16 unit per byte (0 to 255), so `\n` still splits lines and every byte round-trips. */
-function toByteString(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return s;
-}
-
-const fromByteString = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
 /** The labels git writes after its conflict markers (`<<<<<<< HEAD`, `>>>>>>> feature`, `||||||| 1a2b3c4`). */
 export interface MergeLabels {

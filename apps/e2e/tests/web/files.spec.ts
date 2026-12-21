@@ -50,7 +50,7 @@ test('a link to a PDF opens the File screen, and pdf.js draws its pages', async 
   expect(errors).toEqual([]);
 });
 
-test('the text of a PDF can be selected and found (F37)', async ({ page }) => {
+test('the text of a PDF can be selected and found', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`/${SEARCH}#/file?path=${encodeURIComponent(`${ASSETS}/q3-report.pdf`)}`);

@@ -1,5 +1,5 @@
 /**
- * Desktop workspace worker (IMPLEMENTATION 2.3): the shared worker logic of `@gitedit/app` with the host proxies of
+ * Desktop workspace worker: the shared worker logic of `@gitedit/app` with the host proxies of
  * `@gitedit/platform-electron` (file system, watcher, git `Repo`, app data) over the worker's own host MessagePort,
  * which the renderer hands in with `attachHost` (file bytes never cross the renderer main thread).
  */
@@ -11,7 +11,7 @@ import { createHostAppDataStore, createHostFileSystem, createHostRepo, createHos
 let emit: (event: string, payload: unknown) => void = () => {};
 const api = createWorkspaceWorkerApi({
   emit: (event, payload) => emit(event, payload),
-  // Pages are parsed for the indexes in a worker of this worker's own, ended when one takes too long (R3-15, #186).
+  // Pages are parsed for the indexes in a worker of this worker's own, ended when one takes too long (#186).
   pages: createPageParser({ spawn: spawnParseWorker }),
   createPorts(host, repo) {
     const h = host as unknown as HostConnection;

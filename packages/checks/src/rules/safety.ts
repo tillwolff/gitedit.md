@@ -43,7 +43,7 @@ const MIDDLE = /^(=+)[ \t]*$/;
 const BASE = /^(\|+)(?:[ \t]|$)/;
 
 /** git's marker length without a `conflict-marker-size` attribute. */
-export const DEFAULT_MARKER_SIZE = 7;
+const DEFAULT_MARKER_SIZE = 7;
 
 /** A line starting with an opening or closing marker of the length, per length (the scan's quick exit). */
 const OPENING_OR_CLOSING = new Map<number, RegExp>();

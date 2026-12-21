@@ -3,7 +3,7 @@ import fc from 'fast-check';
 import { matchAtxHeading, matchFenceOpen, matchFlatLine, stripClosingHashes, stripFlatComment } from '../src/tree/meta';
 
 /**
- * The line scans of the tree's metadata reader against the regular expressions they stand for (R3-14): the same
+ * The line scans of the tree's metadata reader against the regular expressions they stand for: the same
  * result for every line. The expressions are kept here as the measure; each took the square of a line's length, two
  * of them the cube.
  */

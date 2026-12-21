@@ -3,7 +3,7 @@ import { createShikiHighlighter } from '../src/index';
 import { renderer, renderHtml } from './helpers';
 
 /**
- * A grammar whose chunk does not load (the web app offline before the chunk was cached, F58: a failed language import
+ * A grammar whose chunk does not load (the web app offline before the chunk was cached: a failed language import
  * failed the page's render and surfaced as an uncaught error): Python fails to load until `failPython` is cleared.
  */
 const state = vi.hoisted(() => ({ failPython: true }));

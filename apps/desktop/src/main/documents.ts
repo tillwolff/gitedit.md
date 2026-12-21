@@ -19,10 +19,10 @@ import type { ExportDocumentWire, ExportFileTargetWire, ExportFormatWire } from 
  * next to the target and renamed into place, so a failed write leaves an earlier file whole. The paper size follows the
  * user's country (Letter in the Americas' Letter countries, A4 elsewhere).
  */
-export const EXPORT_FORMATS: readonly ExportFormatWire[] = ['pdf', 'html'];
+const EXPORT_FORMATS: readonly ExportFormatWire[] = ['pdf', 'html'];
 
 /** The longest document main accepts, in characters (the renderer keeps its pictures under a budget of its own first). */
-export const MAX_EXPORT_CHARS = 400 * 1024 * 1024;
+const MAX_EXPORT_CHARS = 400 * 1024 * 1024;
 
 /** How long the export window waits for pictures from other websites before it prints what it has. */
 export const LOAD_TIMEOUT_MS = 20_000;
@@ -214,7 +214,7 @@ async function writeWhole(path: string, bytes: string | Buffer): Promise<void> {
   }
 }
 
-export interface WindowDocuments {
+interface WindowDocuments {
   chooseExportFile(o: { readonly format: ExportFormatWire; readonly suggestedName: string }): Promise<ExportFileTargetWire | null>;
   writeExportFile(id: string, doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;
   printDocument(doc: ExportDocumentWire, signal?: AbortSignal): Promise<void>;

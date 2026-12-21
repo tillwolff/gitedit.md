@@ -10,7 +10,7 @@ import type { ConflictOptions } from '../types';
  * returned `start` is where the fragment begins in the parsed text.
  */
 
-export interface ParsedFragment {
+interface ParsedFragment {
   /** The text that was parsed (positions of `root` refer to it). */
   readonly text: string;
   readonly root: Root;
@@ -26,17 +26,13 @@ export interface ParsedFragment {
 }
 
 /** Raw-syntax detection used for every parse (the parser's default: all built-in detectors). */
-export type RawSyntaxOption = readonly string[] | 'all' | 'none';
+type RawSyntaxOption = readonly string[] | 'all' | 'none';
 
 let rawOption: RawSyntaxOption = 'all';
 
 /** Sets the raw-syntax profiles used by md-bridge parses (Q-10). */
 export function setRawSyntaxProfiles(option: RawSyntaxOption): void {
   rawOption = option;
-}
-
-export function rawSyntaxProfiles(): RawSyntaxOption {
-  return rawOption;
 }
 
 function runParse(text: string, conflicts?: ConflictOptions | null): ParsedDocument {

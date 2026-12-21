@@ -16,7 +16,7 @@ const SHOWN_PROBLEMS = 3;
 /**
  * Checks (Settings board): settings of the repository that is open. "Check links to other websites" is the
  * per-repository network opt-in kept on this computer (`checks.externalLinks`, FR-CHECK-11); "Stop commits with a
- * possible secret" is `commit.block` of `checks.json` (F32, D-55: `checks.setCommitBlock`); the repository's own
+ * possible secret" is `commit.block` of `checks.json` (D-55: `checks.setCommitBlock`); the repository's own
  * settings are files in it, shared when committed (`.gitedit/checks.json`, `.gitedit/dictionary.txt`): each row shows
  * the file (the project dictionary with its word count, `checks.json` with what the checks cannot use) and opens it in
  * the app the computer uses for it, creating a missing one first (`checks.files`, `checks.openFile`). Without a

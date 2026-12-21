@@ -4,14 +4,9 @@ import { trimTrailing, trimTrailingSeparators } from '@gitedit/text';
 /** Small helpers shared by the CLI driver modules. DOM-free and Node-free. */
 
 const decoder = new TextDecoder('utf-8');
-const encoder = new TextEncoder();
 
 export function utf8(bytes: Uint8Array): string {
   return decoder.decode(bytes);
-}
-
-export function toBytes(s: string): Uint8Array {
-  return encoder.encode(s);
 }
 
 /** NFC-normalizes a path coming from git (macOS may report NFD names when `core.precomposeUnicode` is off). */
@@ -89,12 +84,6 @@ const HEX_OID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
 export function isOid(s: string): boolean {
   return HEX_OID.test(s);
-}
-
-export const ZERO_OID_SHA1 = '0000000000000000000000000000000000000000';
-
-export function isZeroOid(s: string): boolean {
-  return /^0+$/.test(s);
 }
 
 /**

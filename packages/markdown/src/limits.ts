@@ -1,7 +1,7 @@
 import { GitEditError } from '@gitedit/platform';
 
 /**
- * What one page may cost the Markdown parser (R3-15, #186).
+ * What one page may cost the Markdown parser (#186).
  *
  * micromark's time for some shapes of text grows with the square of their length or faster (8,000 times `]`: 5 s;
  * 10,000 nested list markers: minutes), and no list of such shapes can be complete for a parser we do not control.

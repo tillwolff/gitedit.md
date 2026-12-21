@@ -5,7 +5,7 @@ import { FONT_SCALES } from './model';
 import { SettingRow, SettingsSectionFrame, SwitchRow, useUserSettings } from './rows';
 
 /**
- * The sections of the Settings screen that edit plain user settings (Settings board, REQUIREMENTS §12 user layer).
+ * The sections of the Settings screen that edit plain user settings (Settings board).
  * Every control writes `UserSettings` at once; the views that have their own switch for the same setting (Read | Edit
  * in the page header, Split in Source, the diff switches) change the same value.
  */

@@ -1,7 +1,7 @@
 import type { RuleId, RuleInfo } from '../types';
 
 /**
- * The rule catalogue (FR-CHECK-10..18, CONTRACTS 3.2): id, category, default severity, autofix capability and the
+ * The rule catalogue (FR-CHECK-10..18): id, category, default severity, autofix capability and the
  * title/description shown in Settings and the docs. Order: category, then importance (this is the Settings order).
  * Ids are stable: they are written into `.gitedit/checks.json` and front matter.
  */
@@ -307,7 +307,7 @@ export const RULES = [
 ] as const satisfies readonly RuleInfo[];
 
 /**
- * The rules checked while typing (F31, FR-CHECK-23, D-57; Settings › Spelling "Check while typing"): misspelled and repeated words,
+ * The rules checked while typing (FR-CHECK-23, D-57; Settings › Spelling "Check while typing"): misspelled and repeated words,
  * the glossary, missing dictionaries, conflict markers and possible secrets. Each reads only the page's own text (no
  * other page, no file list, no network) and costs little, so the page being edited can be checked again after every
  * pause in typing (`CheckContext.rules`). Grammar is left out: Harper takes far longer per page.

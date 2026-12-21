@@ -13,7 +13,7 @@ export interface CloneDialogProps {
   readonly onCloned: (result: OpenResult) => void;
   /** Guided action for `AUTH_REQUIRED` / `AUTH_FAILED` ("Sign in"). */
   readonly onSignIn?: () => void;
-  /** Prefilled URL (tests, deep links later). */
+  /** Prefilled URL, checked when the dialog opens. */
   readonly initialUrl?: string;
 }
 

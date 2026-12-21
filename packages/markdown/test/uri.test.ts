@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeUri } from '../src/links';
+import { normalizeUri } from '../src/uri';
 
 /** The ASCII characters `micromark-util-sanitize-uri` leaves as they are (its `[!#$&-;=?-Z_a-z~]`, written out). */
 const KEPT = "!#$&'()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~";

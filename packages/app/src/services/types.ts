@@ -1,6 +1,6 @@
 /**
- * AppServices — the ONLY API the React UI calls (packages/app). Every screen of the "GitEdit MVP" design is driven
- * through it, so every designed state must be reachable from here. Two implementations exist:
+ * AppServices — the ONLY API the React UI calls (packages/app). Every screen is driven through it, so every designed
+ * state must be reachable from here. Two implementations exist:
  * - `services/mock` — in-memory data mirroring the design's sample content (dev:web, tests, the UI gallery),
  * - `services/real` — composed from the workspace/markdown workers, the host (git, fs) and main (dialogs) over RPC.
  *
@@ -22,46 +22,13 @@
  * - **Dates** are ISO 8601 strings; relative formatting ("2 hours ago", "Sep 24") is the UI's job
  *   (`format.ts`), using `app.info.now()` in tests.
  *
- * Screen → service map (design boards in parentheses)
- * - Welcome: `repositories.recent`, `.pickFolder`, `.pathForDroppedFile`, `.open`, `.openRecent`, `.init`, `.clone`,
- *   `accounts.github`, `app.info` (Ctrl vs ⌘), `app.attributions` (Help/About).
- * - Setup: `repositories.docsRootCandidates`, `.previewDocsRoot`, `.confirmDocsRoot`.
- * - Page tree: `workspace.tree`, `.treeState` + setters, `git.changes` (changes card), `repositories.current`.
- * - Main (Read): `pages.view`, `pages.resolveLink`, `pages.renderMermaid`, `system.copyText`, `system.openExternal`.
- * - Edit / Source: `pages.openEditor` → `PageEditSession` (every change written to the file, D-36; changes on disk
- *   arrive as `incoming` with change marks), `pages.render` (split preview), `workspace.plan` for asset inserts,
- *   `workspace.config` (markdown style, line wrap), `search.quickOpen` (link picker).
- * - Recover unsaved changes (D-28, not designed; drafts of earlier versions only since D-36): `pages.drafts`, `.listDrafts`, `.draftDiff`, `.restoreDraft`,
- *   `.discardDraft`; diagram drafts: `diagrams.drafts`, `.listDrafts`, `.draft`,
- *   `.discardDraft`, `.renderSvg` (pictures).
- * - Diagram editor (D-27, D-36): `diagrams.open`, `.save`, `.create`, `.createAt`, `.registerWriter`, `.flushWrites`,
- *   `.track` ("This diagram changed on disk").
- * - Page menu / tree context menu: `workspace.plan` (+ `apply`/`undo`), `workspace.relativeLink`,
- *   `system.revealInFileManager`, `compare.open`.
- * - Folder index: `workspace.folderIndex`, `workspace.plan({ kind: 'createFolderReadme' | 'setOrderMode' })`.
- * - Quick open: `search.quickOpen`, `search.recentPages`, `search.recordVisit`.
- * - Search (full text, Ctrl Shift F; not designed): `search.fullText`, `workspace.tree` (folder filter).
- * - Status bar + Branch menu: `git.state`, `git.sync/fetch/pull/push`.
- * - Branch picker: `git.branches`, `git.workInProgress`, `git.checkout`, `git.createBranch`.
- * - Changes: `git.changes`, `git.fileDiff`, `git.stage/unstage/discard`, `pages.changeMarks`, `git.commitContext`,
- *   `git.commit`.
- * - Compare + Commit picker: `compare.open`, `compare.pageDiff`, `git.revisionBranches`, `git.listCommits`,
- *   `git.searchRevisions`.
- * - History: `git.pageHistory`, `pages.atRevision`, `pages.restoreRevision`.
- * - File (read-only preview of a file that is not a page, D-40): `files.preview`, `workspace.breadcrumbs`; diffs and
- *   merge panes of such files `files.compare` / `files.preview`.
- * - Merge start + Merge: `merge.preview`, `merge.start`, `merge.openPullRequest`, `merge.session`,
- *   `merge.conflictedPage`, `merge.resolve`, `merge.undo/redo`, `merge.setMessage`, `merge.finish`, `merge.abort`.
- * - Checks (D-33; Problems, ProblemsFooter, StatusBar, PageMenu, Edit boards): status bar entry and Problems panel
- *   `checks.state`, `.run`, `.rerun`, `.cancel`, `.clear`, `.autofix`; problem card and editor underlines
- *   `checks.forPage`, `.applyFix`, `.applyAllOnPage`, `.ignore`, `.addWord`, `.suggestions`; Settings → Spelling
- *   `checks.dictionaries`, `.installDictionary`, `.removeDictionary`, `.personalWords`, `.setPersonalWords`;
- *   Settings → Checks `checks.externalLinks`, `.setExternalLinks`, `.files`, `.openFile`; the panel's open state and
- *   height in settings `problemsPanel`.
+ * The interfaces below follow the screens: pages and diagrams are written straight to disk (D-27, D-36), recovery only
+ * reads drafts of earlier versions (D-28), files that are not pages have their own service (D-40), checks run in their
+ * own worker (D-33).
  */
 import type { ErrorCode, EventSource, Observable, PlatformCapabilities, OsId, Task, TaskProgress, TaskState } from '@gitedit/platform';
 import type { FileEncoding, TextEdit } from '@gitedit/text';
-import type { GitStatusLetter, GitCapabilities } from '@gitedit/git';
+import type { GitStatusLetter, GitCapabilities, OperationKind } from '@gitedit/git';
 import type {
   EditRequest,
   EditWarning,
@@ -200,7 +167,7 @@ export interface AboutInfo {
 /** Where the git in use comes from: chosen in Settings, found automatically (PATH, install places) or shipped with the app. */
 export type GitProgramSource = 'found' | 'chosen' | 'bundled';
 
-/** The git program the app runs (Settings > Git; IMPLEMENTATION 3.7 "Finding git"). */
+/** The git program the app runs (Settings > Git). */
 export interface GitProgramView {
   /** The git in use; `null` when none was found (`GIT_NOT_FOUND`). */
   readonly inUse: {
@@ -316,8 +283,8 @@ export interface WebShellService {
   /** Opens the demo from the start page ("Open the demo", WebStart board's first visit). */
   openDemo(): void;
   /**
-   * The browser can open folders of the computer (the local folder mode: Chromium's File System Access API, experimental;
-   * F59). The start page then offers "Open local folder…" (`repositories.pickFolder`). Absent: not offered.
+   * The browser can open folders of the computer (the local folder mode: Chromium's File System Access API, experimental).
+   * The start page then offers "Open local folder…" (`repositories.pickFolder`). Absent: not offered.
    */
   readonly localFolders?: boolean;
   /**
@@ -330,11 +297,11 @@ export interface WebShellService {
   /**
    * The commit of GitEdit.md's repository this build was made from (40 hex digits), when the build knew it. Help / About
    * and "How this works" link the source code of exactly this version (AGPL-3.0 section 13: whoever uses the web app
-   * gets the source of the version they use; D-46, F58), and the build is reproducible from it (`pnpm verify:web`).
+   * gets the source of the version they use; D-46), and the build is reproducible from it (`pnpm verify:web`).
    */
   readonly sourceCommit?: string;
   /**
-   * The browser's storage for this site (NFR-05, F58): `null` until measured. Pages and the start page warn when it is
+   * The browser's storage for this site (NFR-05): `null` until measured. Pages and the start page warn when it is
    * nearly full (at the quota edits and downloads fail; a disk that runs full may make the browser clear the site's
    * data); the start page says when
    * the browser clears the data of a site not visited for some days (Safari). Absent: never shown (the demo).
@@ -395,10 +362,9 @@ export interface CurrentRepository {
   /** `'shared'` when the docs root comes from `.gitedit/config.yml`, `'local'` for a user override, `'default'` for none. */
   readonly docsRootSource: 'shared' | 'local' | 'default';
   /**
-   * Why this repository cannot be changed here (the git engine's `readOnlyReason`), or `null`. The web app shows
-   * repositories read-only until it writes (D-60, the web plan's phase 3): while set, the tree, the page menu and the
-   * folder page leave out their write actions (new page or diagram, rename, move, duplicate, convert, delete, fixes),
-   * and pages open read-only.
+   * Why this repository cannot be changed here (the git engine's `readOnlyReason`), or `null` (D-60). While set, the
+   * tree, the page menu and the folder page leave out their write actions (new page or diagram, rename, move,
+   * duplicate, convert, delete, fixes), and pages open read-only.
    */
   readonly readOnlyReason: string | null;
   /**
@@ -481,7 +447,7 @@ export interface RepositoryService {
   openRecent(id: string): Promise<OpenResult>;
   removeRecent(id: string): Promise<void>;
   /**
-   * The web app only (F58 security review, S1 and S2): what exists only in this browser of the recent repository `id`
+   * The web app only: what exists only in this browser of the recent repository `id`
    * (commits on any branch that no remote has, those branches, changed files, set-aside changes): what {@link removeFromBrowser} loses.
    * Absent elsewhere, and on the start page it is not offered for local folders.
    */
@@ -514,7 +480,7 @@ export interface RepositoryService {
 }
 
 // =====================================================================================================================
-// Accounts (FR-REPO-03). Desktop: GitHub in the browser (device flow, F3) or a personal access token.
+// Accounts (FR-REPO-03). Desktop: GitHub in the browser (device flow) or a personal access token.
 // =====================================================================================================================
 
 export type GitHubAccountState =
@@ -552,7 +518,7 @@ export type HostAccountState = { readonly status: 'signed-out' } | { readonly st
 export interface AccountsService {
   readonly github: Observable<GitHubAccountState>;
   /**
-   * Signs in by code: GitHub's device flow, on the desktop in main (F3), on the web in the repo worker through the relay
+   * Signs in by code: GitHub's device flow, on the desktop in main, on the web in the repo worker through the relay
    * (D-60). While it runs, `github` is `signing-in` with the code to enter on GitHub; the task ends once the user did.
    * `UNSUPPORTED` when the shell has no browser sign-in (the dialog then asks for a token); `AUTH_FAILED` when the user
    * declined on GitHub or the code expired.
@@ -573,7 +539,7 @@ export interface AccountsService {
 }
 
 // =====================================================================================================================
-// Settings (user layer, REQUIREMENTS §12)
+// Settings (user layer)
 // =====================================================================================================================
 
 export interface UserSettings {
@@ -585,7 +551,7 @@ export interface UserSettings {
    * the page header's switch goes back to Read. Kept across restarts.
    */
   readonly pageMode: 'read' | 'edit';
-  /** Source mode split preview (Source.md: default on). */
+  /** Source mode split preview (default on). */
   readonly sourceSplit: boolean;
   readonly diff: {
     readonly view: 'rendered' | 'source';
@@ -599,7 +565,7 @@ export interface UserSettings {
   };
   /**
    * Width of the text column in Read and Edit in CSS px at 100 % text size (#180), set by dragging the column's edges or
-   * by the presets in Settings > Appearance. Default: the design width (680, Main.md §2.4); see `clampContentWidth` in
+   * by the presets in Settings > Appearance. Default: the design width (680); see `clampContentWidth` in
    * `services/contentWidth.ts`, which also reads the `'normal'` / `'wide'` of earlier versions.
    */
   readonly contentWidth: number;
@@ -610,7 +576,7 @@ export interface UserSettings {
   readonly contentWidthCustom: number;
   /**
    * Width of the left panel (page tree, or the side panel of Changes/Compare/Merge) in CSS px, set by dragging its
-   * divider. The design size (280, Main.md §2.1) is the minimum; see `clampTreeWidth` in `shell/Appearance.tsx`.
+   * divider. The design size (280) is the minimum; see `clampTreeWidth` in `shell/Appearance.tsx`.
    */
   readonly treeWidth: number;
   /**
@@ -627,7 +593,7 @@ export interface UserSettings {
    */
   readonly grammar: { readonly enabled: boolean };
   /**
-   * Settings > Spelling "Check while typing" (F31, FR-CHECK-23, D-57): the page open in the editor is checked with the cheap rules
+   * Settings > Spelling "Check while typing" (FR-CHECK-23, D-57): the page open in the editor is checked with the cheap rules
    * (`LIVE_RULES`: spelling, repeated words, the glossary, conflict markers, possible secrets) when it opens and after
    * each pause in typing; other rules still wait for a run. Off by default.
    */
@@ -641,7 +607,7 @@ export interface UserSettings {
   readonly diagramImagePage: DiagramImagePage;
   /**
    * Boot the draw.io editor before the first "Edit diagram", when the repository has diagrams, so that open is fast
-   * (IMPLEMENTATION 3.9 "Start-up", D-30): in the background once the app is idle after start-up where the editor runs
+   * (D-30): in the background once the app is idle after start-up where the editor runs
    * in a process of its own (desktop, `DiagramService.editorIsolated`), otherwise on the first hover or focus of an
    * "Edit diagram" action. Without it the first open boots the editor (2–3 s); either way the editor is kept warm after
    * an open, so later opens are fast.
@@ -868,8 +834,6 @@ export interface WorkspaceService {
   readonly lastApplied: Observable<AppliedEditView | null>;
   /** Relative link from `fromPage` to `target` ("Copy relative link"; Q-13 folder pages as `foo/README.md`). */
   relativeLink(fromPage: RepoPath | null, target: RepoPath): Promise<string>;
-  /** Absolute host path for "Reveal in file manager" (`null` without host paths). */
-  absolutePath(path: RepoPath): Promise<string | null>;
   /**
    * "Find unused files" (FR-ASSET-09): images, diagrams and other files at or below `folder` (default: the docs root)
    * that no page links to or embeds. Open pages write what is pending first, so a link typed moments ago counts. Delete
@@ -919,7 +883,7 @@ export interface SearchService {
   /**
    * Full-text search over the docs root (FR-SRCH-01): ranked pages with a highlighted snippet each. Words are ANDed
    * and match as prefixes and as other forms of the word (English and German stemming by the page's `lang`, else the
-   * Settings languages), a word found nowhere also a typo away (F36); `"…"` is a phrase, `-word` excludes; case and
+   * Settings languages), a word found nowhere also a typo away; `"…"` is a phrase, `-word` excludes; case and
    * accents are ignored. An empty query with filters lists the matching pages by title. `CANCELLED` when `signal`
    * aborts.
    */
@@ -1015,7 +979,7 @@ export interface PageView {
   /** Set when the page cannot be edited (Edit segment disabled with this tooltip). */
   readonly readOnlyReason: string | null;
   /**
-   * Set when the Markdown parser is not given the page (R3-15, #186): it is longer, deeper nested or slower to read
+   * Set when the Markdown parser is not given the page (#186): it is longer, deeper nested or slower to read
    * than its limits allow. The sentence says which; {@link rendered} is the text as it is written, and Edit shows the
    * page in Source. Absent or `null`: the page is rendered.
    */
@@ -1087,7 +1051,7 @@ export interface EditSessionState {
    */
   readonly error: { readonly code: ErrorCode; readonly message: string } | null;
   /**
-   * The page's text is not given to the Markdown parser (R3-15, #186: longer, deeper nested or slower to read than its
+   * The page's text is not given to the Markdown parser (#186: longer, deeper nested or slower to read than its
    * limits allow; checked when the session opens and for every change taken from disk): the sentence says why. The
    * editor shows it in Source only, never as the visual editor. Absent or `null`: it may be shown either way.
    */
@@ -1202,7 +1166,7 @@ export interface PageEditSession {
    */
   resolveConflict(resolutions: Readonly<Record<string, Resolution | null>>): void;
   /**
-   * Checks the current text against the Markdown parser's limits again (R3-15, #186) and updates
+   * Checks the current text against the Markdown parser's limits again (#186) and updates
    * {@link EditSessionState.tooComplex}: after the page was changed in Source, the visual editor may show it again.
    * Absent: the session's pages are never checked (the mock services).
    */
@@ -1308,7 +1272,7 @@ export interface PageService {
    */
   assetBytes(path: RepoPath, o?: { readonly signal?: AbortSignal }): Promise<Uint8Array | null>;
   /**
-   * "Download into repo" (F15, FR-ASSET-01): fetches the image at `url` (an `http(s)` address the page shows) once and
+   * "Download into repo" (FR-ASSET-01): fetches the image at `url` (an `http(s)` address the page shows) once and
    * stores it as an asset of `page` per the repository's asset settings (one undoable edit, like a pasted image). The
    * caller points the page at `link` (relative to the page, encoded like a Markdown link). Public websites only
    * (`PERMISSION_DENIED`); not an image or larger than 25 MB `INVALID_ARGUMENT`; `NETWORK`, `TIMEOUT`, `CANCELLED`;
@@ -1361,7 +1325,7 @@ export interface PageService {
 }
 
 // =====================================================================================================================
-// Diagrams: the draw.io editor (FR-DIO-01..05, 08; IMPLEMENTATION 3.9)
+// Diagrams: the draw.io editor (FR-DIO-01..05, 08)
 // =====================================================================================================================
 
 /** A diagram opened for editing. */
@@ -1390,7 +1354,7 @@ export interface DiagramSaveRequest {
    */
   readonly imagePage?: number;
   /**
-   * The page chosen for this file's image (F22, `gitedit-image-page`): a page id to store, `null` to remove the choice.
+   * The page chosen for this file's image (`gitedit-image-page`): a page id to store, `null` to remove the choice.
    * Without it the file keeps the choice it has. With a page id and no `imagePage`, that page is rendered.
    */
   readonly imagePageId?: string | null;
@@ -1447,9 +1411,8 @@ export interface DiagramService {
    * Whether the editor's frame runs in a process of its own (desktop: its own site on the `gitedit-drawio://` scheme,
    * and Chromium's site isolation; the web app: its sandbox origin in a browser that isolates sites), so booting it in
    * the background never holds up the page. `false` where it shares the app's main thread (dev:web serves draw.io on
-   * the app's origin; Safari and phones): there the editor warms up on the first hover or
-   * focus of an "Edit diagram" action instead of on idle (IMPLEMENTATION 3.9 "Start-up", D-30). Always `false` without
-   * `editorBase`.
+   * the app's origin; Safari and phones): there the editor warms up on the first hover or focus of an "Edit diagram"
+   * action instead of on idle (D-30). Always `false` without `editorBase`.
    */
   readonly editorIsolated: boolean;
   /** Format of new diagrams (repo config `diagrams.defaultFormat`, default `drawio.png`; FR-DIO-03). */
@@ -1466,7 +1429,7 @@ export interface DiagramService {
    * `CONFLICT` if the file changed on disk since `expectOid`. The diagram editor calls it shortly after every change
    * (D-36), without `image`: the service renders it in the render instance; independent of the page's own writes.
    * `imageDownscaled`: the PNG it rendered is smaller than the diagram, which is over the browser's 64 megapixel canvas
-   * limit (B6); the editor warns.
+   * limit; the editor warns.
    */
   save(request: DiagramSaveRequest): Promise<{ readonly oid: string; readonly unchanged: boolean; readonly imageDownscaled?: true }>;
   /**
@@ -1498,9 +1461,9 @@ export interface DiagramService {
     readonly imagePage?: number;
   }): Promise<{ readonly path: RepoPath; readonly oid: string }>;
   /**
-   * Renders diagram XML to SVG (first page, light theme) in the hidden, sandboxed render instance
-   * (`DrawioRenderer` from `@gitedit/drawio/dom`; FR-DIO-06, later FR-DIO-10 and draft previews). `UNSUPPORTED` when
-   * this shell has no draw.io (`editorBase` is `null`), `CANCELLED` through `signal`.
+   * Renders diagram XML to SVG (first page, light theme) in the hidden, sandboxed render instance (`DrawioRenderer`
+   * from `@gitedit/drawio/dom`): plain diagrams (FR-DIO-06) and visual comparisons (FR-DIO-10). `UNSUPPORTED` when this
+   * shell has no draw.io (`editorBase` is `null`), `CANCELLED` through `signal`.
    */
   renderSvg(xml: string, o?: { readonly signal?: AbortSignal }): Promise<string>;
   /**
@@ -1562,7 +1525,7 @@ export type DiagramPreview =
 // Git: status bar, branch menu/picker, changes, history, revisions (FR-GIT-*, FR-DIFF-01/02)
 // =====================================================================================================================
 
-export type OperationKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'am' | 'bisect';
+export type { OperationKind };
 
 export interface GitStateView {
   /**
@@ -2250,9 +2213,8 @@ export interface ConflictPageSummary {
 
 export interface MergeSessionView {
   /**
-   * `rebase`: a pull with the rebase strategy (or another tool's rebase) stopped at one of the user's commits
-   * (IMPLEMENTATION 3.7 "In-progress operations"). Finish continues the rebase, which may stop at the next commit; the
-   * commits keep their messages. Absent: a merge.
+   * `rebase`: a pull with the rebase strategy (or another tool's rebase) stopped at one of the user's commits. Finish
+   * continues the rebase, which may stop at the next commit; the commits keep their messages. Absent: a merge.
    */
   readonly kind?: 'merge' | 'rebase';
   /** A rebase's commit that stopped: `1 of 2`. */
@@ -2337,7 +2299,7 @@ export interface MergeService {
   preview(request: { readonly from: string; readonly into: string }): Promise<MergePreviewView>;
   /** Sets aside uncommitted work, runs the merge (no commit), opens the session. A clean merge still needs Finish. */
   start(request: { readonly from: string; readonly into: string }): Task<{ readonly conflicts: number }>;
-  /** MVP: opens the GitHub compare URL in the browser (API PR creation deferred). */
+  /** Opens the GitHub compare page for `head` into `base` in the browser. */
   openPullRequest(request: { readonly head: string; readonly base: string }): Promise<{ readonly url: string }>;
   conflictedPage(path: RepoPath): Promise<ConflictedPageView>;
   /** `null` resets a region (Reset). Each call is one undo step. */
@@ -2473,7 +2435,7 @@ export interface ChecksFileView {
 /** The repository's checks files (Settings → Checks; FR-CHECK-15, FR-CHECK-19). */
 export interface ChecksFilesView {
   /**
-   * `commitBlock`: `commit.block` of `checks.json` (F32, D-55), the rules whose problems stop a commit (empty: the
+   * `commitBlock`: `commit.block` of `checks.json` (D-55), the rules whose problems stop a commit (empty: the
    * summary before a commit only warns; Settings' "Stop commits with a possible secret" is on while it covers
    * `safety/secret`).
    */
@@ -2482,7 +2444,7 @@ export interface ChecksFilesView {
   readonly dictionary: ChecksFileView & { readonly words: number };
 }
 
-/** What the summary before a commit checks (F32, D-55): the files a commit takes. */
+/** What the summary before a commit checks (D-55): the files a commit takes. */
 export interface CommitCheckRequest {
   /**
    * The changed files the commit takes (Changes rows); only pages are checked (staged: also Markdown files under the
@@ -2496,7 +2458,7 @@ export interface CommitCheckRequest {
   readonly staged: boolean;
 }
 
-/** The summary before a commit (F32, Q-49, D-55): problems in the pages a commit takes. */
+/** The summary before a commit (Q-49, D-55): problems in the pages a commit takes. */
 export interface CommitChecksView {
   /** Pages checked. */
   readonly pages: number;
@@ -2611,13 +2573,13 @@ export interface ChecksService {
    */
   forPage(path: RepoPath): Observable<readonly ProblemView[]>;
   /**
-   * The summary before a commit (F32, D-55): checks the pages of `request` in the background, like a run but offline
+   * The summary before a commit (D-55): checks the pages of `request` in the background, like a run but offline
    * (no links to other websites) and without touching {@link state}: the Problems panel keeps its list. Rejects
    * `NO_REPOSITORY`, `CANCELLED` (signal).
    */
   checkCommit(request: CommitCheckRequest, signal?: AbortSignal): Promise<CommitChecksView>;
   /**
-   * Settings → Checks "Stop commits with a possible secret" (F32, D-55): `on` adds `safety` (possible secrets and
+   * Settings → Checks "Stop commits with a possible secret" (D-55): `on` adds `safety` (possible secrets and
    * conflict markers) to `commit.block` of `.gitedit/checks.json` unless secrets are covered already; off removes the
    * keys that cover either rule. Other keys of the list stay. A working-tree change of the repository like the other
    * writes to the file; `CONFIG_INVALID` when the file cannot be edited safely.
@@ -3226,7 +3188,7 @@ export interface SystemService {
   copyText(text: string): Promise<void>;
   /**
    * Images from other websites the user loaded (a placeholder pressed, "Load all images on this page"): the desktop's
-   * network-level backstop of "Click to load" lets their hosts serve images from now on (B7, NFR-08). Call it before the
+   * network-level backstop of "Click to load" lets their hosts serve images from now on (NFR-08). Call it before the
    * image gets its URL (main waits for it). Absent: nothing below the app holds remote images back (web, mocks).
    */
   allowRemoteImages?(urls: readonly string[]): Promise<void>;
@@ -3275,7 +3237,7 @@ export interface DocumentOutputService {
   print(doc: ExportDocumentView, o?: { readonly signal?: AbortSignal }): Promise<void>;
   /**
    * How Export as PDF works. `file` (default, desktop): the Save dialog, then the shell writes the PDF. `print` (the web
-   * app, F57: browsers cannot write a PDF themselves): the print dialog, where the user chooses Save as PDF; the app
+   * app: browsers cannot write a PDF themselves): the print dialog, where the user chooses Save as PDF; the app
    * says so first.
    */
   readonly pdf?: 'file' | 'print';

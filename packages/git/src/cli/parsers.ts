@@ -16,7 +16,7 @@ import type {
 import { nfc, splitLines, splitNul, utf8 } from './util';
 
 /**
- * Pure parsers for git's machine-readable output (IMPLEMENTATION 3.7 "Commands"). Each takes the raw stdout bytes
+ * Pure parsers for git's machine-readable output. Each takes the raw stdout bytes
  * of exactly the command named in its TSDoc. Paths are NFC-normalized RelPaths (worktree-relative).
  */
 

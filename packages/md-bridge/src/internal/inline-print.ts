@@ -1,12 +1,24 @@
 import type { Mark, Node as PMNode } from 'prosemirror-model';
-import { backtickMath, codeSpan, escapeBracketText, escapeInline, formatDestination, formatTitle, hasSpecial, inlineMath, rawInline } from './escape';
+import { EMAIL_AUTOLINK, URI_AUTOLINK } from '@gitedit/markdown';
+import {
+  backtickMath,
+  codeSpan,
+  escapeBracketText,
+  escapeInline,
+  escapeTablePipes,
+  formatDestination,
+  formatTitle,
+  hasSpecial,
+  inlineMath,
+  rawInline,
+} from './escape';
 import { inlineAtomKey } from './keys';
 import type { Atom, Frame, TextSrc } from './model';
 import { diffKeys } from './myers';
 import { expandRuns } from './runs';
 
 /**
- * The inline part of the format-preserving printer (IMPLEMENTATION 3.4 step 2.2 "Textblocks").
+ * The inline part of the format-preserving printer.
  *
  * 1. Flatten the new ProseMirror content and the original atoms into units and Myers-diff the unit keys
  *    (softbreak ≡ space, escape ≡ char, entity ≡ char: atoms are keyed by what they show).
@@ -52,7 +64,7 @@ export interface InlinePrintCtx {
   readonly wrap?: { readonly width: number; readonly firstColumn: number } | null;
 }
 
-export interface InlineOut {
+interface InlineOut {
   /** New bytes of the content region (and the trailing whitespace region when given). */
   readonly out: string;
   /** The same without container prefixes (standalone verification). */
@@ -857,10 +869,6 @@ function delimiters(sp: Span, items: readonly Item[], atoms: readonly Atom[], ct
   }
 }
 
-/** CommonMark autolinks (spec 6.5): `<scheme:…>` without spaces, controls or angle brackets, and `<email>`. */
-const URI_AUTOLINK = /^[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>\p{Cc}]*$/u;
-const EMAIL_AUTOLINK = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
-
 /**
  * Can the link span be written `<text>`: its text is an autolink to its target? Not with a `|` in a table cell: the
  * cell needs it escaped, and a backslash is literal in `<…>` (FR-EDIT-10, FR-EDIT-06).
@@ -878,7 +886,7 @@ function newLinkClose(mark: Mark, table: boolean): string {
   const href = String(mark.attrs['href'] ?? '');
   const title = mark.attrs['title'] as string | null;
   const close = '](' + formatDestination(href) + (title ? ' ' + formatTitle(title) : '') + ')';
-  return table ? close.replace(/\|/g, '\\|') : close;
+  return table ? escapeTablePipes(close) : close;
 }
 
 /** Markdown for an inserted inline node. */

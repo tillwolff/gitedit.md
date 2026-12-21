@@ -51,7 +51,7 @@ export const GIT_SCRUBBED_ENV: Readonly<Record<string, undefined>> = Object.free
  * or remote helpers behind the user's back: `core.fsmonitor` names a program that every `git status` runs, so a folder
  * someone else prepared could run code just by being opened; `ext::` and `fd::` remotes run commands or use inherited
  * file descriptors. git already defaults `ext` to never; the override keeps it so under a permissive user config.
- * Hooks, `core.sshCommand` and filters remain honoured (IMPLEMENTATION 3.11, Q-20 workspace trust).
+ * Hooks, `core.sshCommand` and filters remain honoured (Q-20 workspace trust).
  *
  * `core.longpaths`: Git for Windows opens no file beyond MAX_PATH (260 characters) unless it is on, which is not its
  * default, while GitEdit writes files through Node, which has no such limit; without it, pages in deep folders would be
@@ -75,11 +75,11 @@ export const GIT_STABLE_CONFIG: readonly string[] = [
   'core.longpaths=true',
 ];
 
-/** Backoff for "Unable to create '…lock'" (FR-GIT-12, IMPLEMENTATION 3.7). */
+/** Backoff for "Unable to create '…lock'" (FR-GIT-12). */
 export const LOCK_RETRY_DELAYS_MS: readonly number[] = Object.freeze([100, 250, 500, 1000, 2000]);
 
 /** How often a failure {@link GitExecOptions.briefLock} recognizes runs again while no lock file is seen. */
-export const UNSEEN_LOCK_RETRIES = 2;
+const UNSEEN_LOCK_RETRIES = 2;
 
 export interface GitExecOptions {
   readonly cwd: string;
@@ -142,7 +142,7 @@ export interface GitExecutorOptions {
 }
 
 /**
- * Runs git with the stable flags and environment (IMPLEMENTATION 3.7 "Stable output", "Credentials"), retries lock
+ * Runs git with the stable flags and environment, retries lock
  * failures, maps failures to typed errors and kills the child on cancel.
  */
 export class GitExecutor {

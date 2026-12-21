@@ -1,7 +1,7 @@
 import { createParseCore, type ParseMessage } from './parseCore';
 
 /**
- * Parse worker entry (R3-15, #186): whole pages parsed where a page that takes the Markdown parser too long can be
+ * Parse worker entry (#186): whole pages parsed where a page that takes the Markdown parser too long can be
  * ended. Started and ended by `parseGuard.ts` (from the main thread, and from the workspace worker for its indexes);
  * the logic lives in `parseCore.ts`. It says `ready` first, so the guard tells a worker that does not start from a
  * page that takes too long.

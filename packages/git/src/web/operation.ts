@@ -1,7 +1,7 @@
 /**
  * The web engine's view of a merge or rebase in progress (FR-GIT-14): read from
  * git's own state files, as the CLI engine's `operation()` and `conflicts()` read them, so that a merge the browser
- * started, or one desktop git left in a local folder (F59), looks the same to the app.
+ * started, or one desktop git left in a local folder, looks the same to the app.
  */
 import * as iso from 'isomorphic-git';
 import type { RelPath } from '@gitedit/platform';
@@ -30,7 +30,7 @@ async function exists(store: ObjectStore, name: string): Promise<boolean> {
 }
 
 /** The branch HEAD names (`main`), or the short id of a detached HEAD. */
-export async function headLabel(store: ObjectStore): Promise<string> {
+async function headLabel(store: ObjectStore): Promise<string> {
   const text = ((await readStateFile(store, 'HEAD')) ?? '').trim();
   return text.startsWith('ref: ') ? shortRefName(text.slice(5)) : text.slice(0, 7);
 }

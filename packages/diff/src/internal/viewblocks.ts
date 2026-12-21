@@ -1,5 +1,5 @@
 /**
- * Diff nodes → rendered view blocks (Changes.md §2.2.1, Compare.md §2.2): leaves become blocks; a list item becomes
+ * Diff nodes → rendered view blocks: leaves become blocks; a list item becomes
  * one block for its first paragraph plus blocks for its other children; alerts likewise; lists and blockquotes only
  * contribute nesting. Folding of unchanged runs is hierarchical: within every sibling sequence, unchanged nodes next
  * to a change stay visible as context (an unchanged list item shows its first paragraph, the rest folds), everything
@@ -31,7 +31,7 @@ interface Ctx {
 
 export const ROOT_CTX: Ctx = { depth: -1, nest: 0, quote: 0 };
 
-export function changeOf(n: DiffNode): BlockChange {
+function changeOf(n: DiffNode): BlockChange {
   switch (n.kind) {
     case 'equal':
       return 'same';
@@ -84,7 +84,7 @@ function runKind(t: { atom?: InlineToken['atom']; marks: InlineToken['marks'] })
 }
 
 /** Inline tokens → view runs. A format change becomes the old run (`del`) followed by the new run (`add`). */
-export function tokensToRuns(tokens: readonly InlineToken[]): DiffRun[] {
+function tokensToRuns(tokens: readonly InlineToken[]): DiffRun[] {
   const out: DiffRun[] = [];
   const push = (r: DiffRun) => {
     const last = out[out.length - 1];
@@ -160,7 +160,7 @@ function commonOf(n: DiffNode, ctx: Ctx, type: string, change: BlockChange, isLi
 }
 
 /** The block of a leaf node. */
-export function leafBlock(n: DiffNode, ctx: Ctx): RenderedDiffBlock {
+function leafBlock(n: DiffNode, ctx: Ctx): RenderedDiffBlock {
   const change = changeOf(n);
   const attrs = n.attrs?.new ?? n.attrs?.old ?? {};
   const d = n.detail;
@@ -256,7 +256,7 @@ function marker(item: DiffNode, ctx: Ctx): string {
 }
 
 /** The lead block of a container (list item, alert, footnote definition), or `null` for lists and blockquotes. */
-export function leadBlock(n: DiffNode, ctx: Ctx): { block: RenderedDiffBlock; rest: readonly DiffNode[]; ctx: Ctx } | null {
+function leadBlock(n: DiffNode, ctx: Ctx): { block: RenderedDiffBlock; rest: readonly DiffNode[]; ctx: Ctx } | null {
   if (n.blockKind === 'listItem') {
     const l = lead(n);
     const checked = (n.attrs?.new ?? n.attrs?.old)?.checked;
@@ -298,7 +298,7 @@ export function leadBlock(n: DiffNode, ctx: Ctx): { block: RenderedDiffBlock; re
 }
 
 /** Context for the children of a container without a lead block. */
-export function childCtx(n: DiffNode, ctx: Ctx): Ctx {
+function childCtx(n: DiffNode, ctx: Ctx): Ctx {
   if (n.blockKind === 'list')
     return { ...ctx, depth: ctx.depth + 1, list: { ...(n.attrs?.old ? { old: n.attrs.old } : {}), ...(n.attrs?.new ? { new: n.attrs.new } : {}) } };
   if (n.blockKind === 'blockquote') return { ...ctx, quote: ctx.quote + 1 };
@@ -321,7 +321,7 @@ export function blocksOf(n: DiffNode, ctx: Ctx, out: RenderedDiffBlock[]): void 
   for (const c of n.children) blocksOf(c, cc, out);
 }
 
-export function foldBlock(hidden: readonly RenderedDiffBlock[]): RenderedDiffBlock {
+function foldBlock(hidden: readonly RenderedDiffBlock[]): RenderedDiffBlock {
   const types = new Set(hidden.map((b) => b.type));
   const n = hidden.length;
   const what = types.size === 1 ? noun(hidden[0]!.type, n !== 1) : n === 1 ? 'block' : 'blocks';

@@ -20,9 +20,9 @@ export const NGRAM_ANY_MISMATCH = 2;
 export const NGRAM_WEIGHTED = 8;
 
 /** Hunspell MAX_ROOTS, MAX_WORDS, MAX_GUESS and the default MAXNGRAMSUGS. */
-export const MAX_ROOTS = 100;
-export const MAX_WORDS = 100;
-export const MAX_GUESS = 200;
+const MAX_ROOTS = 100;
+const MAX_WORDS = 100;
+const MAX_GUESS = 200;
 export const DEFAULT_MAX_NGRAM_SUGS = 4;
 
 /** How many roots are scored between two looks at the clock. */
@@ -304,7 +304,7 @@ class Best<T> {
   }
 }
 
-export interface NgramOptions {
+interface NgramOptions {
   /** Capitalisation of the original misspelling (NOCAP skips capitalised roots, except German and `ph:` roots). */
   readonly captype: number;
   /** Clock value (ms) at which the root scan stops. */
@@ -320,7 +320,7 @@ export interface NgramOptions {
 }
 
 /** Result of the n-gram phase. */
-export interface NgramResult {
+interface NgramResult {
   /** Hunspell's choice, in its order, at most `maxSugs`. */
   readonly suggestions: readonly string[];
   /**
@@ -331,7 +331,7 @@ export interface NgramResult {
 }
 
 /** At most this many extra guesses are returned. */
-export const MAX_EXTRA = 12;
+const MAX_EXTRA = 12;
 
 /** `ngsuggest` for a lowercase (or, for NOCAP input, original) misspelling `word`. */
 export function ngramSuggest(ctx: SuggestContext, index: NgramIndex, word: string, o: NgramOptions): NgramResult {

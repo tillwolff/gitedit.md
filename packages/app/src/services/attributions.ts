@@ -37,7 +37,7 @@ export function appAttributions(): Attribution[] {
       license: 'Apache-2.0',
       url: 'https://github.com/jgraph/drawio-mcp/blob/main/LICENSE',
     },
-    // The git that ships with the desktop app (Q-02, F6; apps/desktop/bundled-git.json): GPL-2.0, whose notices say
+    // The git that ships with the desktop app (Q-02; apps/desktop/bundled-git.json): GPL-2.0, whose notices say
     // where its source code is. A test in apps/desktop keeps the version in step with the pin.
     {
       subject: 'Git',

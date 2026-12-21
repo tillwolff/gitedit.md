@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AppServices } from '../../services/types';
 import { localNameProblem } from './names';
 
-export interface BranchNameCheck {
+interface BranchNameCheck {
   /** Sentence for the field error, `null` when the name is fine (or still being checked). */
   readonly problem: string | null;
   /** git's check for the current text is still running. */

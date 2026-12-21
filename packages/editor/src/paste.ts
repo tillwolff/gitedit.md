@@ -4,7 +4,7 @@ import { toMdast } from 'hast-util-to-mdast';
 import type { Root } from 'mdast';
 
 /**
- * Rich paste pipeline (FR-EDIT-11, IMPLEMENTATION 3.4 "Paste"): HTML is parsed inertly (`hast-util-from-html`, the
+ * Rich paste pipeline (FR-EDIT-11): HTML is parsed inertly (`hast-util-from-html`, the
  * parser behind `rehype-parse`; never inserted as DOM) → cleanup rules per source app → `hast-util-to-mdast` →
  * mdast → ProseMirror slice through md-bridge's schema (`mdastToSlice`). Plain text that looks like Markdown is parsed
  * as Markdown. `Mod-Shift-V` pastes plain text. Spreadsheet paste creates a GFM table from `text/html`, with TSV as
@@ -118,7 +118,7 @@ function cleanCommon(tree: HastRoot, styleSemantics: boolean): void {
   });
 }
 
-/** Google Docs: the `docs-internal-guid` wrapper, `<p>` in list items, trailing `<br>` (IMPLEMENTATION 3.4). */
+/** Google Docs: the `docs-internal-guid` wrapper, `<p>` in list items, trailing `<br>`. */
 function cleanGoogleDocs(tree: HastRoot): void {
   rewrite(tree, (node) => {
     if (node.type !== 'element') return null;
@@ -270,7 +270,7 @@ export function clipboardToMdast(data: { html: string | null; plain: string | nu
 }
 
 /** TSV (spreadsheet fallback) → table; other plain text → one paragraph per line. */
-export function plainToMdast(plain: string): Root {
+function plainToMdast(plain: string): Root {
   const text = plain.replace(/\r\n?/g, '\n').replace(/\n+$/, '');
   const tsv = tsvTable(text);
   if (tsv) return { type: 'root', children: [tsv] };

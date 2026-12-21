@@ -2,7 +2,7 @@
 
 The bridge between Markdown text and the WYSIWYG model: the ProseMirror schema, the mdast → ProseMirror projection,
 the **format-preserving printer** and the headless canonical document that WYSIWYG and Source mode share (D-05,
-D-07, IMPLEMENTATION 3.4). This package carries the most important quality gate of the product: open + save without
+D-07). This package carries the most important quality gate of the product: open + save without
 edits is byte-identical, and an edit changes only the affected blocks (FR-EDIT-02, NFR-01).
 **Status: implemented** (schema, projection, printer with the full fallback chain, text → ProseMirror re-projection,
 selection source map, canonical document with the one undo history, Format page / Format table, line wrapping,
@@ -18,8 +18,7 @@ Markdown → slice). Model code only: no `prosemirror-view`, no DOM.
 | `src/canonical.ts` | `CanonicalDocument` (CodeMirror state: text, selection, **the only history**; codec; drafts), `createCanonicalDocument` |
 | `src/history.ts` | the history `StateField` (semantics of `@codemirror/commands` `history()`, plus EOL-override restore and JSON drafts) |
 | `src/pm.ts` | `syncTransaction` (adopt a projection with minimal steps), `stripBlockIds` (pastes), `userEventFor` (history grouping), `BRIDGE_META` |
-| `src/codemirror.ts` | `toChangeSpec`, `fromChangeSet`, `toChangeSet` |
-| `src/style.ts` | `inferRepoStyle` (dominant style of a repo's documents) |
+| `src/codemirror.ts` | `toChangeSpec`, `fromChangeSet` |
 | `src/internal/` | `project` (blocks), `inline` (atoms), `records` (block index), `printer` (transactions, gaps, validation, fallbacks), `fastpath` (typing), `block-print`/`inline-print` (preserving printers), `escape`, `keys` (semantic keys), `reproject` (block windows), `selection` (source map), `rebind`, `defs`, `far`, `parser`, `myers`, `model`, `style` |
 
 ## Schema (contract with the editor)
@@ -149,8 +148,7 @@ doc.undo(); // then sync: syncTransaction(view.state, doc.projection.doc), curso
 ```
 
 `RepoStyle` matches the workspace config's `markdown` section (`bullet`, `emphasis`, `strong`, `headingStyle`,
-`lineWrap`) plus optional `fence`, `orderedDelimiter`, `hardBreak`, `rule`; `inferRepoStyle` gives the dominant
-style of existing documents. `lineWrap`: `preserve` keeps line breaks; `none` writes new paragraphs on one line (and
+`lineWrap`) plus optional `fence`, `orderedDelimiter`, `hardBreak`, `rule`. `lineWrap`: `preserve` keeps line breaks; `none` writes new paragraphs on one line (and
 Format page joins lines); a number rewraps every edited or new paragraph as a whole (Q-07 default).
 
 ## Layering
@@ -163,7 +161,7 @@ runs headless in tests and workers).
 
 FR-EDIT-02, FR-EDIT-03 (repo style, line wrap), FR-EDIT-14, FR-EDIT-15 (one history across modes), FR-EDIT-16,
 FR-LINT-02, NFR-01; supports FR-EDIT-01 (selection mapping), FR-EDIT-06 (GFM tables, Q-06), FR-EDIT-11/12 (paste),
-FR-MD-11, FR-CHECK-07 (problem ranges in WYSIWYG). IMPLEMENTATION 3.4, Q-06..Q-09, Q-11.
+FR-MD-11, FR-CHECK-07 (problem ranges in WYSIWYG). Q-06..Q-09, Q-11.
 
 ## Tests and measured results
 
@@ -283,8 +281,7 @@ with the parser and the machine load. Set `MDB_BENCH_STRICT=1` to assert the S-1
   A `[` without its `]` (typed into a paragraph that already has brackets, or the `]` deleted) costs much more,
   0.5-1 s at 50 KB and up to 8 s at 200 KB: micromark-extension-gfm-autolink-literal 2.1.0 walks back to the open
   bracket from every word after it (`previousUnbalanced`), which also slows opening such a page. Making these fast
-  needs an incremental inline parse or a patched extension. `inferRepoStyle` infers bullets, emphasis, strong and
-  heading style only.
+  needs an incremental inline parse or a patched extension.
 - **New lists next to lists** get another marker (`-` → `*`, `.` → `)`) so they do not merge; when both neighbours
   already use the other markers (ordered lists have only two), the lists merge and the projection is corrected. A
   list that got another marker gets its own back once a block with text separates it from its neighbour (a paragraph

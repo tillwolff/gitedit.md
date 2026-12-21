@@ -5,7 +5,7 @@ import { Interner } from './internal/hash';
 import { xdiff } from './internal/xdiff';
 
 /**
- * Source-diff view on `@codemirror/merge` (FR-DIFF-04, FR-DIFF-11; IMPLEMENTATION 3.6). DOM side: import from
+ * Source-diff view on `@codemirror/merge` (FR-DIFF-04, FR-DIFF-11). DOM side: import from
  * `@gitedit/diff/codemirror` in the renderer only.
  *
  * - `inline` layout uses `unifiedMergeView`, `split` uses `MergeView` (side by side, unchanged lines aligned).

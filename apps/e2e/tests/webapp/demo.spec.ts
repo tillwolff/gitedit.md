@@ -2,7 +2,7 @@ import { DEMO_START, expect, test } from './fixtures';
 import { watchProblems } from './problems';
 
 /**
- * The demo (`/demo`, F48) on the real services: the sample repository, made with git at build time, unpacked into
+ * The demo (`/demo`) on the real services: the sample repository, made with git at build time, unpacked into
  * memory for every load (apps/web/src/repo/demo.ts), also where the browser keeps no files (Playwright's WebKit on
  * Windows, fixtures.ts). It commits like the app, never reaches a remote, and starts over on every load.
  */

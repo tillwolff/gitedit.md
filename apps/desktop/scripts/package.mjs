@@ -35,7 +35,7 @@ if (values.store) {
 }
 // The installer's app packages (.nsis.7z): with 7-Zip's own choice of filters, the installer's 7-Zip (electron-builder's
 // Nsis7z plugin) skipped every .exe and .dll of the arm64 package without an error, so the install on Windows on ARM had
-// no GitEdit.md.exe (live AI checks, T15). The x86 filter (BCJ), set for every file of both packages, unpacks
+// no GitEdit.md.exe (live AI checks). The x86 filter (BCJ), set for every file of both packages, unpacks
 // everywhere; it only compresses ARM64 code a little less. `||=`: an empty value would mean 7-Zip's choice again.
 process.env['ELECTRON_BUILDER_7Z_FILTER'] ||= 'BCJ';
 const config = builderConfig(values.channel, values.version, packageVersion);

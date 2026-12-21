@@ -12,18 +12,18 @@ import { StatusBar } from './StatusBar';
 import './shell.css';
 
 /**
- * App shell (Main.md §2.1): left panel 280 (the page tree, or a side panel on Changes/Compare/Merge via `side`), the
+ * App shell: left panel 280 (the page tree, or a side panel on Changes/Compare/Merge via `side`), the
  * main column, and the 28 px status bar across the bottom. The divider between the left panel and the main column can
  * be dragged to widen the panel ({@link SideResizer}); 280 is the minimum. There is NO navigation rail; entry points
  * are contextual (status bar, page header, tree context menu, page menu).
  *
- * Overlays sit above everything, including tree and status bar (Main.md §2.1 z-order). They are rendered by
+ * Overlays sit above everything, including tree and status bar. They are rendered by
  * `OverlayHost` next to the shell, never inside it:
  * - menus (Branch menu, Page menu, tree context menu) are non-modal: no scrim, the shell stays interactive and the
  *   trigger shows its pressed state (`aria-expanded`); triggers carry `data-overlay-anchor="<overlay>"` so a menu can
  *   anchor to them;
  * - dialogs (QuickOpen, BranchPicker, MergeStart, CommitPicker) are modal: the shell becomes `inert` and
- *   `aria-hidden` under the overlay's scrim (QuickOpen.md §2: "make the background inert, not only aria-hidden").
+ *   `aria-hidden` under the overlay's scrim (the background is inert, not only aria-hidden).
  *
  * While a branch opens (`useBranchSwitchStore`), a thin indeterminate bar runs along the top and the tree and the main
  * column are dimmed and `inert` (their content still belongs to the previous branch, and edits must not land in it);
@@ -90,7 +90,7 @@ function SideResizer() {
 }
 
 /**
- * The 52 px page header row (Main.md §2.2): `padding 0 16 0 24`, gap 12, hairline at the bottom. Put the
+ * The 52 px page header row: `padding 0 16 0 24`, gap 12, hairline at the bottom. Put the
  * {@link Breadcrumb} first (it grows), then the actions. Used by Page (Read/Edit/Source), Folder, History and Diagram.
  * In the desktop frame it is also the top edge of the window (`ge-titlebar`: a drag area ending in a divider and the
  * window buttons; window-frame.css).
@@ -99,7 +99,7 @@ export function PageHeader({ children }: { readonly children: ReactNode }) {
   return <header className="ge-pagehead ge-titlebar ge-titlebar--end ge-titlebar--divider">{children}</header>;
 }
 
-/** The 1 × 20 `#E8E8E8` divider between the view-mode switch and the header icons (Main.md §2.2 item 3). */
+/** The 1 × 20 `#E8E8E8` divider between the view-mode switch and the header icons. */
 export function HeaderDivider() {
   return <span className="ge-pagehead__divider" aria-hidden="true" />;
 }

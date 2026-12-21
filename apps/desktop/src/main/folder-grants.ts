@@ -40,13 +40,13 @@ export interface RepositoryFolderGrants {
    */
   confirm(absPath: string, purpose: RepositoryFolderPurpose, ask: (absPath: string, purpose: RepositoryFolderPurpose) => Promise<boolean>): Promise<boolean>;
   /**
-   * B3 (NFR-05): grants every folder granted so far again, in a host process started after the one before crashed (a new
+   * Grants every folder granted so far again, in a host process started after the one before crashed (NFR-05; a new
    * host knows no grants, and the open windows open their repositories in it again).
    */
   regrant(): Promise<void>;
 }
 
-export interface RepositoryFolderGrantsOptions {
+interface RepositoryFolderGrantsOptions {
   /** `HostMainApi.allowRepositoryFolders` on main's own host connection. */
   allowInHost(absPaths: readonly string[]): Promise<readonly string[]>;
   readonly recent: Pick<RecentRepositoryStore, 'list'>;

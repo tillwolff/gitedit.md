@@ -3,7 +3,7 @@ import { writeBeforeClose, type WritesBeforeClose } from '../src/renderer/before
 
 /**
  * The renderer's answer to main's `before-close` (NFR-05, D-36): `true` (main asks "Some changes could not be saved")
- * when edits are left that could not be written. Regression of the D-36 review: the renderer answered `false` even when
+ * when edits are left that could not be written. Regression: the renderer answered `false` even when
  * a page's write failed, and the window closed and dropped the editor's text. The fakes follow the real composition:
  * `ctx.flushWrites()` writes the pages (their `pending` turns false once the file has the text) and resolves `false`
  * when the diagram editor could not write; `packages/app/test/real/write-before-close.test.ts` checks that contract.

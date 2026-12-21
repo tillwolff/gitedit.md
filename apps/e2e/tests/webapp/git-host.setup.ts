@@ -6,10 +6,10 @@ import { sampleDocx } from '@gitedit/preview/testing';
 import { startGitServer, startRelay, tempDir } from '../../../relay/test/helpers';
 
 /** The repository the git tests open (`https://valid.test:<port>/acme/platform.git`). */
-export const TEST_REPO_PATH = 'acme/platform.git';
+const TEST_REPO_PATH = 'acme/platform.git';
 /** A copy of it the edit test pushes to, so the tests that read the other one never see its commit. */
-export const EDIT_REPO_PATH = 'acme/handbook.git';
-/** Pages for the feature parity test (`parity.spec.ts`, F57): a guide renamed in its history, a page to search for. */
+const EDIT_REPO_PATH = 'acme/handbook.git';
+/** Pages for the feature parity test (`parity.spec.ts`): a guide renamed in its history, a page to search for. */
 export const PARITY_REPO_PATH = 'acme/guides.git';
 /**
  * The same pages without the code (`local-folder.spec.ts`): the web app checks out every file of it, so its clone is
@@ -17,7 +17,7 @@ export const PARITY_REPO_PATH = 'acme/guides.git';
  */
 export const PAGES_REPO_PATH = 'acme/pages.git';
 /** A private copy: git answers only with the fake GitHub's token (`https://valid.test:<port>/acme/private.git`). */
-export const PRIVATE_REPO_PATH = 'acme/private.git';
+const PRIVATE_REPO_PATH = 'acme/private.git';
 /** The code the fake GitHub hands out (`signIn.spec.ts`). */
 export const FAKE_USER_CODE = 'WDJB-MJHT';
 /** POST here (on `127.0.0.1:<port>`) to confirm the code, as the user would on github.com. */

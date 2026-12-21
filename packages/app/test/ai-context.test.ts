@@ -317,7 +317,7 @@ describe('chat context (FR-AI-21, FR-AI-30, FR-AI-44)', () => {
     expect(extra).not.toContain('FIRST EXAMPLE BODY');
   });
 
-  it('offers and sends no sections of a page too complex for the Markdown parser, without parsing it here (R3-15, #186)', async () => {
+  it('offers and sends no sections of a page too complex for the Markdown parser, without parsing it here (#186)', async () => {
     const s = open();
     await ready(s);
     s.ai.reportScreen({ screen: 'page', page: { path: DEPLOY, title: 'Deploy to production', mode: 'edit' } });

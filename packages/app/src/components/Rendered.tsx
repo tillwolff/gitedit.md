@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { isAllowedExternalUrl, resolveRelative } from '@gitedit/platform';
+import { isDiagramPath } from '@gitedit/drawio';
 import type { AlertType } from '@gitedit/markdown';
 import type { RenderedLinkKind, RenderResult } from '@gitedit/render';
 import { commitBlocks, type CommitHandle, type RemoteImageGate } from '@gitedit/render/dom';
@@ -8,7 +9,7 @@ import type { AppServices, DiagramPreview, RepoPath } from '../services/types';
 import { navigate } from '../router';
 import { openDiagramViewer } from '../overlays/diagramStore';
 import { warmDiagramEditorOnIntent } from '../diagrams/useWarmDiagramEditor';
-import { PLACEHOLDER_IMAGE, PLAIN_DIAGRAM_HINT } from '../diagrams/plainDiagrams';
+import { PLACEHOLDER_IMAGE, PLAIN_DIAGRAM_HINT, decodeAttr } from '../diagrams/plainDiagrams';
 import { isPlainDiagramPath } from '../services/diagramRendering';
 import { assetChanged } from '../services/assetVersions';
 import { useRemoteImageGate } from './remoteImages';
@@ -244,7 +245,7 @@ export function Rendered(props: RenderedProps) {
 
   // Read mode and old versions: a click on a diagram opens the read-only viewer (FR-DIO-05). Plain .drawio files show
   // a picture only in the working tree. The pointer on a diagram of the working tree starts the diagram editor where
-  // it boots on intent (T26, the web), as the viewer's "Edit diagram" leads there.
+  // it boots on intent (the web), as the viewer's "Edit diagram" leads there.
   const viewDiagrams = props.viewDiagrams === true;
   useEffect(() => {
     const el = ref.current;
@@ -252,7 +253,7 @@ export function Rendered(props: RenderedProps) {
     const diagramAt = (at: EventTarget | null) => {
       const img = (at as Element | null)?.closest?.('img[data-asset-path]');
       const p = img instanceof HTMLElement ? img.dataset['assetPath'] : undefined;
-      return p && isDiagramAsset(p) && !(rev !== null && isPlainDiagramPath(p)) ? p : null;
+      return p && isDiagramPath(p) && !(rev !== null && isPlainDiagramPath(p)) ? p : null;
     };
     const onClick = (e: MouseEvent) => {
       const p = diagramAt(e.target);
@@ -279,10 +280,6 @@ export function Rendered(props: RenderedProps) {
 
 /** Input with which the user takes over the scroll position from a scroll target. */
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-
-function isDiagramAsset(path: string): boolean {
-  return /\.drawio(\.(svg|png))?$/i.test(path);
-}
 
 /** Offset 0 without an anchor: the top of the page, above its first block (front matter is not a block). */
 function isPageTop(t: NonNullable<RenderedProps['target']>): boolean {
@@ -334,7 +331,7 @@ export async function followRenderedLink(
       return;
     case 'asset':
       // Files open read-only in the app (FR-ASSET-12, D-40): diagrams in the diagram viewer, everything else on the File screen.
-      if (!secondary) navigate(isDiagramAsset(target.path) ? { screen: 'diagram', path: target.path } : { screen: 'file', path: target.path });
+      if (!secondary) navigate(isDiagramPath(target.path) ? { screen: 'diagram', path: target.path } : { screen: 'file', path: target.path });
       return;
     case 'external':
       if (isAllowedExternalUrl(target.url)) await services.system.openExternal(target.url).catch(() => {});
@@ -367,10 +364,6 @@ const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
-
-function decodeAttr(s: string): string {
-  return s.replace(/&(amp|quot|#39|#x27|lt|gt);/g, (_m, e: string) => ({ amp: '&', quot: '"', '#39': "'", '#x27': "'", lt: '<', gt: '>' })[e] ?? _m);
 }
 
 function codeBlock(lang: string | undefined, inner: string): string {

@@ -24,8 +24,8 @@ window.harnessNavigations = [];
 window.harnessCopied = [];
 document.addEventListener('securitypolicyviolation', (e) => window.harnessViolations.push(`${e.violatedDirective}: ${e.blockedURI}`));
 
-const params = new URLSearchParams(location.search);
-const sandboxUrl = params.get('sandbox') ?? 'http://127.0.0.1:5332/index.html';
+/** The sandbox `check.mjs` serves on its second origin. */
+const sandboxUrl = 'http://127.0.0.1:5332/index.html';
 const text = await (await fetch('./page.md')).text();
 const renderer = createPageRenderer({
   hooks: { classifyLink: defaultClassifyLink, assetUrl: (path) => `./assets/${path.split('/').pop()}` },

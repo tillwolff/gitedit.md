@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { NOT_BUILT, built, go, launch, openFolder, pageRoute, unexpectedErrors, type Launched } from './support';
 
 /**
- * Security posture of the running app with a repository open (IMPLEMENTATION 3.1, 3.11; NFR-07, NFR-08): the
+ * Security posture of the running app with a repository open (NFR-07, NFR-08): the
  * production CSP on the app document, Trusted Types enforced, no Node in the renderer, the bridge exposes only its
  * port request, navigation and new windows are refused, and the Mermaid sandbox frames the app itself creates cannot
  * reach the network or the app origin; neither can the draw.io editor frame (FR-DIO-08).

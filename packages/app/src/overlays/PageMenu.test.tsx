@@ -33,7 +33,7 @@ function mount(path = DEPLOY, o: { readonly readOnly?: boolean } = {}) {
 const menu = () => screen.findByRole('menu', { name: 'Page actions' });
 const item = async (name: RegExp | string) => within(await menu()).getByRole('menuitem', { name });
 
-describe('PageMenu (PageMenu.md; FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01, FR-LINK-02, FR-AI-04, FR-TREE-05/06/08/09)', () => {
+describe('PageMenu (FR-EDIT-01, FR-GIT-08, FR-DIFF-02, FR-CHECK-01, FR-LINK-02, FR-AI-04, FR-TREE-05/06/08/09)', () => {
   beforeEach(() => {
     useStructureStore.setState({ dialog: null });
     for (const t of structureToasts.visibleToasts) structureToasts.close(t.key);

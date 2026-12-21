@@ -4,7 +4,7 @@ import { parse } from '@gitedit/markdown';
 import { checkPage, externalUrlsOf, hash53, LIVE_RULES, parseChecksConfig, problemId, RULES, type Problem } from '../src/index';
 import { ctxOf, fakeEngine, only } from './helpers';
 
-/** Running checks on a page (CONTRACTS 3.5; FR-CHECK-01, FR-CHECK-02, FR-CHECK-19). */
+/** Running checks on a page (FR-CHECK-01, FR-CHECK-02, FR-CHECK-19). */
 
 const PAGE = [
   '---',
@@ -153,7 +153,7 @@ describe('checkPage', () => {
   });
 });
 
-describe('checkPage with a rule set (checks while typing, F31)', () => {
+describe('checkPage with a rule set (checks while typing)', () => {
   const LIVE = new Set(LIVE_RULES);
   const SECRET = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
   const piece = fc.constantFrom(

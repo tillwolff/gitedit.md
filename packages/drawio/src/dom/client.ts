@@ -13,7 +13,7 @@ import {
 } from '../protocol';
 
 /**
- * One draw.io instance in a cross-origin iframe (IMPLEMENTATION 3.9 `DrawioClient`, D-16, D-17, NFR-07). Clean-room
+ * One draw.io instance in a cross-origin iframe (D-16, D-17, NFR-07). Clean-room
  * implementation of the JSON embed protocol:
  *
  * - The frame loads our entry page (`gitedit.html`) from the isolated draw.io origin with `sandbox="allow-scripts
@@ -208,7 +208,7 @@ export class DrawioClient {
    * PNG with the diagram embedded (`xmlpng`, scale {@link DRAWIO_PNG_SCALE}), plus the XML it embeds (all pages). The
    * image shows `page` (default the first page; `pageId` still works) without switching the visible page (FR-DIO-07).
    * `scale` is the scale draw.io drew it at: smaller than the one asked for when the image would have been over its
-   * 64 megapixel canvas limit (B6).
+   * 64 megapixel canvas limit.
    */
   async exportPng(o: DrawioPngExportOptions = {}): Promise<{ png: Uint8Array; xml: string; currentPage?: number; scale?: number }> {
     const msg = drawioPngExportRequest(o);
@@ -223,7 +223,7 @@ export class DrawioClient {
   }
 
   /**
-   * Switches the editor between light and dark at once (Q-36, F24), through our shim (`webapp/gitedit/ai.js`,
+   * Switches the editor between light and dark at once (Q-36), through our shim (`webapp/gitedit/ai.js`,
    * draw.io's `EditorUi.setDarkMode`): the diagram, its undo history and the open page stay as they are. Rejects with
    * `UNSUPPORTED` when this draw.io cannot (the caller boots an instance with the other theme instead).
    */

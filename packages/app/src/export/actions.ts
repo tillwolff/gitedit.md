@@ -10,7 +10,7 @@ import { buildPagesDocument, type ExportPageRef } from './document';
  * dialog; so does Export as PDF where the shell saves PDFs from there (the web app), after saying to choose Save as PDF. While it works a message says so, with Cancel; one runs at a time. A page of a folder that cannot be read is
  * left out and named. Failures show as an error message with the usual guidance.
  */
-export interface ExportRequest {
+interface ExportRequest {
   /** The document's title: the page's, or the folder's. */
   readonly title: string;
   readonly pages: readonly ExportPageRef[];
@@ -78,7 +78,7 @@ export async function exportPages(services: AppServices, request: ExportRequest,
   try {
     if (!documents) throw new GitEditError('UNSUPPORTED', 'This app cannot save documents.');
     if (request.pages.length === 0) throw new GitEditError('NOT_FOUND', 'There are no pages to export here.');
-    // In a browser a PDF is saved from the print dialog (F57).
+    // In a browser a PDF is saved from the print dialog.
     if (format === 'pdf' && documents.pdf === 'print') {
       await printPdf(services, request);
       return;

@@ -85,12 +85,12 @@ describe('Read mode: a click on a diagram opens the read-only viewer (FR-DIO-05)
     expect(useDiagramStore.getState().request).toEqual({ kind: 'edit', path: OVERVIEW });
   });
 
-  it('hovering Edit diagram warms the editor up where it shares the page (dev:web; IMPLEMENTATION 3.9 "Start-up")', async () => {
+  it('hovering Edit diagram warms the editor up where it shares the page (dev:web)', async () => {
     const user = userEvent.setup();
     const s = createMockServices({ startWithRepository: true, latencyMs: 0, drawioBase: '/__drawio/31.5.3/' });
     const warmUp = vi.spyOn(diagramEditorPool(s)!, 'warmUp').mockImplementation(() => {});
     const { img } = await mountPage(s);
-    // The pointer on the diagram in the page already warms it (T26).
+    // The pointer on the diagram in the page already warms it.
     await user.click(img);
     expect(warmUp).toHaveBeenCalledTimes(1);
     warmUp.mockClear();

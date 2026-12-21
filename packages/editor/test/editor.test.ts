@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { INPUT_RULES, SLASH_ITEMS, filterSlashItems, mathPreviewFrom, mermaidPreviewFrom } from '../src/index';
+import { INPUT_RULES, SLASH_ITEMS, filterSlashItems, mermaidPreviewFrom } from '../src/index';
 import { moveSlashIndex } from '../src/internal/slash';
-import { normalizeUri, resolveRelative } from '../src/internal/context';
+import { resolveRelative } from '../src/internal/context';
 
-describe('slash menu items (Edit.md §4.3)', () => {
+describe('slash menu items', () => {
   it('has the 16 designed items in order', () => {
     expect(SLASH_ITEMS.map((i) => i.label)).toEqual([
       'Heading 1',
@@ -59,7 +59,7 @@ describe('page-relative paths', () => {
 });
 
 describe('host adapters for @gitedit/render', () => {
-  it('maps a MermaidRenderer and a MathRenderer to the preview callbacks', async () => {
+  it('maps a MermaidRenderer to the preview callback', async () => {
     const preview = mermaidPreviewFrom(
       {
         render: async (req) =>
@@ -71,19 +71,5 @@ describe('host adapters for @gitedit/render', () => {
     );
     expect(await preview('flowchart LR', { signal: new AbortController().signal })).toEqual({ svg: '<svg data-theme="dark"/>', ariaLabel: 'Flowchart' });
     expect(await preview('bad', { signal: new AbortController().signal })).toEqual({ error: { message: 'Parse error', line: 2 } });
-    const math = mathPreviewFrom({ renderInline: (t) => `i:${t}`, renderDisplay: (t) => `d:${t}` });
-    expect(math('x', true)).toBe('d:x');
-    expect(math('x', false)).toBe('i:x');
-  });
-});
-
-describe('normalizeUri (as micromark)', () => {
-  it('keeps exactly the characters micromark keeps and encodes every other ASCII character (CodeQL: overly permissive range)', () => {
-    const kept = "!#$&'()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~";
-    for (let code = 0; code < 128; code++) {
-      const c = String.fromCharCode(code);
-      if (c === '%') continue;
-      expect(normalizeUri(`a${c}b`), `character ${code}`).toBe(`a${kept.includes(c) ? c : encodeURIComponent(c)}b`);
-    }
   });
 });

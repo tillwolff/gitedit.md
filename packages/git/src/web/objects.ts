@@ -1,5 +1,5 @@
 /**
- * Object-level helpers of the web engine's writes (D-12, IMPLEMENTATION 3.7 "Commit", "Push"): trees built from the
+ * Object-level helpers of the web engine's writes (D-12): trees built from the
  * index that rewrite only the folders that changed (the "spine"), tree diffs that descend only into folders whose ids
  * differ, and the commits one set of tips has that another lacks (git's painting walk by commit date). They work on
  * a sparse partial clone: trees and commits are all there, blobs only for the files the app checked out, so nothing
@@ -25,20 +25,22 @@ export interface TreeFile {
 }
 
 export const ZERO_OID = '0000000000000000000000000000000000000000';
-export const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 
 const enc = new TextEncoder();
 
 export const isNotFound = (e: unknown) => e instanceof iso.Errors.NotFoundError || (e as { code?: unknown } | null)?.code === 'NotFoundError';
 
+/** Bytes as lower-case hex (an object id from its raw 20 bytes). */
+export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+
 /** Hex SHA-1 of `data` (WebCrypto: browsers, workers and Node 22). */
-export async function sha1Hex(data: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', data as Uint8Array<ArrayBuffer>));
-  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+async function sha1Hex(data: Uint8Array): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-1', data as Uint8Array<ArrayBuffer>)));
 }
 
 /** The id git gives an object of `type` with `content` (`<type> <size>\0<content>`). */
-export async function objectId(type: 'blob' | 'tree' | 'commit', content: Uint8Array): Promise<string> {
+async function objectId(type: 'blob' | 'tree' | 'commit', content: Uint8Array): Promise<string> {
   const header = enc.encode(`${type} ${content.length}\0`);
   const all = new Uint8Array(header.length + content.length);
   all.set(header);
@@ -62,7 +64,7 @@ export async function readCommit(s: ObjectStore, oid: string): Promise<iso.Commi
 }
 
 /**
- * A tree's entries as isomorphic-git read them, refused when one has an empty name (round 3 review, R3-11). git
+ * A tree's entries as isomorphic-git read them, refused when one has an empty name. git
  * refuses such a tree ("empty filename in tree entry") and no git program writes one, but isomorphic-git's check of
  * entry names lets it through. Joined into a path, the entry stands for another file: `docs//x.md` is read, written
  * and deleted as `docs/x.md`, and an empty name at the root is the root itself. A commit from a git host could so
@@ -206,7 +208,7 @@ interface Folder {
 /**
  * Writes the trees for `files` (every file of the new tree, by path) and returns the root tree's id. Folders whose
  * tree comes out the same as in `base` (the parent commit's tree) are not written again: a commit of one page writes
- * the trees on its path up to the root (IMPLEMENTATION 3.7, "rewrite the spine trees"), whatever the repository's size.
+ * the trees on its path up to the root, whatever the repository's size.
  * Files outside the sparse checkout are carried over by id; their blobs need not be here.
  */
 export async function writeTreeOf(s: ObjectStore, files: ReadonlyMap<RelPath, TreeFile>, base: string | null): Promise<{ oid: string; written: number }> {
@@ -349,8 +351,7 @@ export async function isAncestor(s: ObjectStore, ancestor: string, oid: string):
  * The repository's remotes (name and fetch address), for the reader and the writer alike. isomorphic-git lists every
  * `[remote …]` section of the settings, also the one without a name, where git keeps `remote.pushDefault`
  * (`git config remote.pushDefault origin`, the setting for working with a fork). That one is no remote: it has no
- * name and no branches, and asking for them failed the whole branch list of such a folder (P7 of the review of the
- * round 3 follow-up commits).
+ * name and no branches, and asking for them failed the whole branch list of such a folder.
  */
 export async function listRemotes(fs: IsoGitFs): Promise<{ remote: string; url: string }[]> {
   const all: { remote?: string; url: string }[] = await iso.listRemotes({ fs, dir: DIR, gitdir: GITDIR });

@@ -13,7 +13,7 @@ interface Pending {
 }
 
 /**
- * One long-lived `git cat-file --batch-command --buffer` child per repository (IMPLEMENTATION 3.7 "Process cost").
+ * One long-lived `git cat-file --batch-command --buffer` child per repository.
  * Requests are pipelined: each `read`/`readMany` call writes its `contents <spec>` lines plus `flush` and consumes
  * the answers in order. The child is closed after `idleMs` without requests, because its open pack handles make
  * another tool's `git gc` fail on Windows. A crashed child rejects the pending reads; the next read restarts it.

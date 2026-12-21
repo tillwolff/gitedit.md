@@ -178,7 +178,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     });
   }, [editor, services]);
 
-  // Diagrams (FR-DIO-05): open the editor on click, start it when the pointer reaches a diagram (T26: where the editor
+  // Diagrams (FR-DIO-05): open the editor on click, start it when the pointer reaches a diagram (where the editor
   // shares this page's process, as on the web, it boots on that intent instead of on idle). Images reload once their
   // file changed: a diagram saved here, an image changed on disk or by git (FR-REPO-09).
   useEffect(() => {
@@ -227,7 +227,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     };
   }, [editor]);
 
-  // A formula KaTeX rejects renders with MathJax in the background (F26): show its picture once it is there.
+  // A formula KaTeX rejects renders with MathJax in the background: show its picture once it is there.
   useEffect(() => {
     if (!editor) return;
     let frame = 0;
@@ -282,7 +282,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     return marks.subscribe((m) => editor.setChangeMarks(m));
   }, [editor, session]);
 
-  // With "Check while typing" (F31, D-57) our checks check the page as it is edited: the browser's spellchecker stays off.
+  // With "Check while typing" (D-57) our checks check the page as it is edited: the browser's spellchecker stays off.
   useEditorProblems(editor, shared, page.path, settings.spellcheck.enabled && !settings.checksWhileTyping);
   // "Agent" on a selection (FR-AI-32).
   useEditorAi(editor, page.path);
@@ -303,7 +303,7 @@ function startPosition(shared: SharedEditor, target: PagePosition | null): Edito
 
 /**
  * Goes to a heading of the page, which the editor finds by parsing the page: not for a page the Markdown parser must
- * not be given (R3-15, #186), which stays where it is.
+ * not be given (#186), which stays where it is.
  */
 function scrollToHeading(editor: EditorController, session: PageModeViewProps['session'], anchor: string): void {
   if (!session.state.get().tooComplex) editor.scrollToHeading(anchor);

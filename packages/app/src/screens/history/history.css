@@ -1,5 +1,5 @@
 /*
- * Page history · time travel (design-specs/History.md §2). The content column reuses the page screen's Read layout
+ * Page history · time travel. The content column reuses the page screen's Read layout
  * (screens/page/read); this file adds the 640 px article, the black time-travel banner, the 320 px History panel with
  * its commit timeline, and the loading / empty / error states. Tokens only; the banner is the inverse surface.
  */
@@ -15,7 +15,7 @@
   display: flex;
   flex-direction: column;
 }
-/* §2.2: the article is 640 wide here (Main uses 680 because it has no side panel). */
+/* The article is 640 wide here (Main uses 680 because it has no side panel). */
 .ge-history-screen .ge-read__article {
   width: min(var(--ge-content-width, 640px), 640px);
 }

@@ -32,7 +32,7 @@ const REMOTE_URL_FN = /\b(?:url|src)\((?!\s*["']?\s*#)/i;
 const FETCH_CONSTRUCT = /@import|\b(?:-webkit-)?image-set\(|\bimage\(|\bcross-fade\(/i;
 
 /** CSS that can make the browser fetch something (escapes decoded). */
-export function cssFetches(css: string): boolean {
+function cssFetches(css: string): boolean {
   if (!/[(@\\]/.test(css)) return false;
   const plain = decodeCssEscapes(css);
   return REMOTE_URL_FN.test(plain) || FETCH_CONSTRUCT.test(plain);
@@ -43,7 +43,7 @@ const IMPORT_RULE = /@import\b[^;{}]*;?/gi;
 const IMAGE_FN = /(?:-webkit-)?(?:image-set|image|cross-fade)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi;
 
 /** `css` without anything that fetches a resource (`''` when that cannot be done precisely). */
-export function scrubCss(css: string): string {
+function scrubCss(css: string): string {
   if (!cssFetches(css)) return css;
   const out = css
     .replace(IMPORT_RULE, '')
@@ -62,7 +62,7 @@ function isLocalRef(value: string, element: string): boolean {
 }
 
 /** DOMPurify `afterSanitizeAttributes` hook: scrubs one element's attributes. */
-export function scrubSvgAttributes(node: Element): void {
+function scrubSvgAttributes(node: Element): void {
   const name = node.localName.toLowerCase();
   if (name !== 'a') {
     for (const attr of RESOURCE_ATTRS) {
@@ -81,7 +81,7 @@ export function scrubSvgAttributes(node: Element): void {
 }
 
 /** DOMPurify `afterSanitizeElements` hook: scrubs the text of `<style>` elements. */
-export function scrubSvgStyle(node: Node): void {
+function scrubSvgStyle(node: Node): void {
   if (node.nodeName.toLowerCase() !== 'style') return;
   const css = node.textContent ?? '';
   const clean = scrubCss(css);

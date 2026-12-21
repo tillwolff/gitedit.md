@@ -1,8 +1,7 @@
 /**
- * The web engine's writes (D-12, D-60; the web plan's phase 3, "edit, commit and push in the browser"): staging,
- * commits, branches, fetch, pull and push on a sparse partial clone in the browser, with the CLI engine's results and
- * error codes, so the shared app cannot tell the engines apart. The parity tests run both on the same repositories
- * (`test/web-writer.test.ts`).
+ * The web engine's writes (D-12, D-60): staging, commits, branches, fetch, pull and push on a sparse partial clone in
+ * the browser, with the CLI engine's results and error codes, so the shared app cannot tell the engines apart. The
+ * parity tests run both on the same repositories (`test/web-writer.test.ts`).
  *
  * How it differs from isomorphic-git's own commands, which fail or are slow on a partial clone:
  * - Commit writes only the trees on the paths that changed (`writeTreeOf`); files outside the checkout are carried
@@ -16,10 +15,10 @@
  *   anything changes (`MERGE_CONFLICT`, `details.reason: 'web-conflict'`) and the app offers a merge instead.
  * - Merges of branches (`merge`, `resolveConflict`, `continueOperation`, `abortOperation`) and stashes (`stashPush`,
  *   `stashApply`, `stashDrop`, `localChanges: 'stash'`) write git's own state files, index stages and stash commits,
- *   so desktop git reads them the same (F57, `test/web-merge.test.ts`).
+ *   so desktop git reads them the same (`test/web-merge.test.ts`).
  *
- * Not here yet: `commit --only`, signing (the web has no keys; `GitCapabilities.signing.providerVerified` is for a
- * later GitHub-signed commit), directory renames and criss-cross merges (see `merge.ts`).
+ * Not supported: `commit --only`, signing (the web has no keys), directory renames and criss-cross merges (see
+ * `merge.ts`).
  */
 import * as iso from 'isomorphic-git';
 import { GitEditError, isRelPath, type RelPath } from '@gitedit/platform';
@@ -27,6 +26,7 @@ import { branchNameProblem, isConfigSafeBranchName } from '../cli/refname';
 import { GITEDIT_STASH_TAG } from '../cli/parsers';
 import { randomTag } from '../cli/util';
 import { withoutUrlCredentials } from '../hosts/remote-url';
+import { fileList, pushRejectionCode } from '../shared';
 import type {
   CheckoutResult,
   CommitResult,
@@ -45,18 +45,9 @@ import type {
 import { webFetch } from './fetch';
 import type { IsoGitFs } from './fs';
 import { readIndexEntries, writeIndexFile, type IndexEntry, type IndexEntryToWrite } from './index-file';
-import {
-  looksBinary,
-  mergeText,
-  mergeTrees,
-  mergeTreesFull,
-  storeMergeBlobs,
-  writeMergedTree,
-  type FullMergeResult,
-  type MergeLabels,
-  type MergeConflict,
-} from './merge';
-import { conflictsOf, headLabel, readOperation, readStateFile } from './operation';
+import { looksBinary } from '@gitedit/text';
+import { mergeText, mergeTrees, mergeTreesFull, storeMergeBlobs, writeMergedTree, type FullMergeResult, type MergeLabels, type MergeConflict } from './merge';
+import { conflictsOf, readOperation, readStateFile } from './operation';
 import { dropStash, readStashes, storeStash } from './stash';
 import {
   commitsBetween,
@@ -182,7 +173,7 @@ export interface WebRepoWriter {
    */
   unpushed(signal?: AbortSignal): Promise<number>;
   /**
-   * Everything that exists only in this browser (F58 security review, S2): the commits of every local branch that no
+   * Everything that exists only in this browser: the commits of every local branch that no
    * remote-tracking branch has (each counted once), how many branches have such commits, and the files with changes
    * not committed (staged, unstaged, untracked or conflicted). What removing the repository from the browser loses.
    */
@@ -218,7 +209,7 @@ export interface LocalOnlyWork {
   readonly commits: number;
   readonly branches: number;
   readonly files: number;
-  /** Set-aside changes (stash entries): no remote has them (F58 review part 2). */
+  /** Set-aside changes (stash entries): no remote has them. */
   readonly stashes: number;
 }
 
@@ -303,7 +294,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   let queue: Promise<unknown> = Promise.resolve();
   /** The files the running write changed (reported when it ends, also when it fails halfway). */
   let touched: WorktreeEvent[] = [];
-  /** One write at a time (IMPLEMENTATION 3.7: one write queue per repository). */
+  /** One write at a time: one write queue per repository. */
   function write<T>(fn: () => Promise<T>): Promise<T> {
     const run = async () => {
       touched = [];
@@ -441,7 +432,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   /** Removes a worktree file and the folders it leaves empty, as git does. */
   async function removeWorktree(path: RelPath): Promise<void> {
     // A name not in NFC is never in the working tree here (`requireNfcWrites`): removing it would delete its NFC twin.
-    // The same for any other path that is not canonical (an empty part): it names another file (round 3 review, R3-11).
+    // The same for any other path that is not canonical (an empty part): it names another file.
     if (!isRelPath(path)) return;
     const removed = await fs.promises.unlink(`/${path}`).then(
       () => true,
@@ -467,8 +458,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
    * there anyway is the user's own unless it holds what the entry has: git too looks again at such an entry before it
    * overwrites the file.
    *
-   * Who asks here, and what the write then goes by (review of the round 3 fixes, and P2 of the review of its
-   * follow-up commits):
+   * Who asks here, and what the write then goes by:
    * - A switch, a merge or pull, cancelling a merge and putting set-aside changes back write and remove by the
    *   checkout rule (`o.include`), not by the mark. Inside the rule their checks ask here whatever the mark says (the
    *   put-back for marked entries only: the status shows the others). Outside the rule they neither look nor write
@@ -761,12 +751,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
 
   /** The error for a ref the remote refused, as the CLI engine maps `push --porcelain`'s `!`. */
   function rejected(reason: string, remoteMessages: readonly string[], ref: string): GitEditError {
-    const text = `${reason}\n${remoteMessages.join('\n')}`;
-    const code = /protected|GH006|GH013/i.test(text)
-      ? 'PROTECTED_BRANCH'
-      : /non-fast-forward|fetch first|stale info|already exists|updated since checkout/i.test(reason)
-        ? 'NON_FAST_FORWARD'
-        : 'REMOTE_REJECTED';
+    const code = pushRejectionCode(reason, remoteMessages);
     const message =
       code === 'NON_FAST_FORWARD'
         ? 'The remote has changes you do not have yet. Pull first, then push again.'
@@ -809,7 +794,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   async function branchFor(name: string): Promise<string> {
     const problem = branchNameProblem(name);
     if (problem) throw new GitEditError('INVALID_REF', `"${name}" is not a valid branch name. ${problem}`, { details: { name } });
-    // Its upstream goes into the config, which cannot hold a `"` in a branch name here (S5); its ref file must be NFC.
+    // Its upstream goes into the config, which cannot hold a `"` in a branch name here; its ref file must be NFC.
     if (!isConfigSafeBranchName(name))
       throw new GitEditError(
         'INVALID_REF',
@@ -828,7 +813,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   }
 
   /**
-   * Names written into the config (`[branch "<name>"]`): never one that could end the section early (S5). Checked
+   * Names written into the config (`[branch "<name>"]`): never one that could end the section early. Checked
    * before anything changes (the switch, the push), and again when written.
    */
   function requireUpstreamNames(branch: string, remote: string, remoteBranch: string): void {
@@ -881,7 +866,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
   /**
    * Refuses, before anything changes, a merge, pull or putting back of set-aside changes that would write a file whose
    * name is not in NFC (a conflict, or a set-aside new file): the browser's files are named in NFC, so it would
-   * overwrite its NFC twin, another file (F58 security review, part 2; such files are left out of the checkout, S6).
+   * overwrite its NFC twin, another file (such files are left out of the checkout).
    */
   function requireNfcWrites(paths: Iterable<string>, what: string): void {
     const odd = [...paths].filter((p) => p.normalize('NFC') !== p).sort();
@@ -955,8 +940,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const conflicted = new Map(r.conflicts.map((c) => [c.path, c]));
     const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
     // Removals first: a file the merge deletes may be the folder of an incoming one. Like the writes below, a removal
-    // asks the checkout rule: outside it nothing was checked out and no check looked, so a file there is the user's own
-    // (P2 of the review of the follow-up commits).
+    // asks the checkout rule: outside it nothing was checked out and no check looked, so a file there is the user's own.
     for (const p of r.touched) if (!r.files.has(p) && !conflicted.has(p) && o.include(p)) await removeWorktree(p);
     for (const p of r.touched) {
       const f = r.files.get(p);
@@ -1167,7 +1151,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
     const stats = new Map<RelPath, IndexEntryToWrite['stat']>();
     // The reset leaves the working tree alone where an entry is marked as left out: no file was read there above, so
     // one that is there anyway is the user's own and was not set aside. Removing it, or writing HEAD's version over
-    // it, would lose it (P2 of the review of the follow-up commits). The entry goes back to HEAD's and keeps its mark.
+    // it, would lose it. The entry goes back to HEAD's and keeps its mark.
     const reset = [...touchedPaths].filter((p) => !byPath.get(p)?.skipWorktree);
     await ensureBlobs(reset.flatMap((p) => (headFiles.get(p) && o.include(p) ? [headFiles.get(p)!.oid] : [])));
     // As git: the saved new files go first (`clean`), then the reset, so a file staged as deleted but present as a
@@ -1758,7 +1742,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         if (!h.oid) return 0;
         const tips: string[] = [];
         for (const remote of await remoteNames()) tips.push(...(await trackingTips(remote)).values());
-        // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here (S2).
+        // Nothing fetched to compare with (an empty repository cloned, or no remote): every commit is only here.
         return (await commitsBetween(store, [h.oid], tips, signal)).length;
       }),
 
@@ -1892,7 +1876,7 @@ export function createWebRepoWriter(o: WebRepoWriterOptions): WebRepoWriter {
         for (const p of back) {
           const f = headFiles.get(p);
           // A file the merge brought goes. Outside the checkout the merge wrote none (but a conflict's), so a file
-          // there is the user's own and stays (P2 of the review of the follow-up commits).
+          // there is the user's own and stays.
           if (!f) {
             if (o.include(p) || unmerged.has(p)) await removeWorktree(p);
           } else if (o.include(p)) stats.set(p, await writeWorktree(p, await readBlob(f.oid)));
@@ -1974,9 +1958,4 @@ function stripComments(message: string): string {
     .split('\n')
     .filter((l) => !l.startsWith('#'))
     .join('\n');
-}
-
-/** `a.md`, `a.md and b.md`, `a.md and 2 other files`. */
-function fileList(paths: readonly string[]): string {
-  return paths.length <= 2 ? paths.join(' and ') : `${paths[0]} and ${paths.length - 1} other files`;
 }

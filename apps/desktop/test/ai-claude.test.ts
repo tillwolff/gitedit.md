@@ -21,7 +21,7 @@ import type { RuntimeEvent, RuntimeSession } from '../src/host/ai-runtime-types'
 import { tempDir, waitFor } from './helpers';
 
 /**
- * The Claude plan provider (F45, D-58) against an in-process fake of Claude Code's stream-json protocol: the adapter's
+ * The Claude plan provider (D-58) against an in-process fake of Claude Code's stream-json protocol: the adapter's
  * `spawn` returns a fake child that answers `initialize`, asks our MCP server for its tools and plays a scripted turn.
  * The check against the real Claude Code at the end runs only with `GITEDIT_CLAUDE_BINARY` set (it talks to a fake
  * Anthropic API on this computer, so it needs no account).

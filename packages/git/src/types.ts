@@ -1,7 +1,7 @@
 import type { RelPath } from '@gitedit/platform';
 
 /**
- * Result and value types of the git engine (IMPLEMENTATION 3.7). Paths are {@link RelPath}s relative to the
+ * Result and value types of the git engine. Paths are {@link RelPath}s relative to the
  * **worktree root** (not the docs root). Dates are ISO 8601 strings with offset (`%aI`). Object ids are full
  * lower-case hex (40 chars for SHA-1, 64 for SHA-256 repositories).
  */
@@ -141,7 +141,7 @@ export interface RepoSnapshot {
    * time of the clone (mtime of the `refs/remotes/<remote>/HEAD` it wrote).
    */
   readonly lastFetchedAt: number | null;
-  /** Opaque fingerprint of HEAD target, index stat, ref stats and state files (IMPLEMENTATION 3.7). */
+  /** Opaque fingerprint of HEAD target, index stat, ref stats and state files. */
   readonly fingerprint: string;
 }
 

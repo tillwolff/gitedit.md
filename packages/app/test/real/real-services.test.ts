@@ -893,7 +893,7 @@ describe('full-text search (FR-SRCH-01)', () => {
     await expect(h.services.search.fullText('deploy', { signal: ac.signal })).rejects.toMatchObject({ code: 'CANCELLED' });
   });
 
-  it('finds word forms in the user’s languages and keeps the index until the repository leaves the list (F36)', async () => {
+  it('finds word forms in the user’s languages and keeps the index until the repository leaves the list', async () => {
     const GERMAN = '# Notizen\n\nDas Haus am See.\n';
     const { h } = await openRepo({ ...FILES, 'docs/notizen.md': GERMAN });
     await h.workspace.remote.idle();
@@ -910,7 +910,7 @@ describe('full-text search (FR-SRCH-01)', () => {
   });
 });
 
-describe('"Download into repo" (F15, FR-ASSET-01)', () => {
+describe('"Download into repo" (FR-ASSET-01)', () => {
   it('fetches the image in the host and stores it as an asset of the page, undoably', async () => {
     const { h } = await openRepo();
     const page = 'docs/guides/deploy.md';
@@ -935,7 +935,7 @@ describe('shell services', () => {
     expect(h.window.calls).toContain('theme dark');
   });
 
-  it('tells main the setting "Images from other websites" and what the user loaded (B7)', async () => {
+  it('tells main the setting "Images from other websites" and what the user loaded', async () => {
     const h = await harness();
     await eventually(async () => expect(h.window.calls).toContain('remote-images load'));
     await h.services.settings.update({ remoteImages: 'click-to-load' });
@@ -952,7 +952,7 @@ describe('shell services', () => {
       versions: [{ name: 'Electron', version: '44.5.1' }],
       git: { version: 'git 2.52.0 (system)', path: '/usr/bin/git', source: 'found', supported: true },
     });
-    // F3: in the browser (main's device flow), with where to choose the repositories the GitHub App may reach.
+    // In the browser (main's device flow), with where to choose the repositories the GitHub App may reach.
     const browser = { status: 'signed-in', login: 'maria-keller', method: 'browser', accessUrl: 'https://github.com/apps/gitedit-md/installations/new' };
     expect(await h.services.accounts.signIn().result).toEqual(browser);
     expect(h.services.accounts.github.get()).toEqual(browser);

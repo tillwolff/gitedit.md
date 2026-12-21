@@ -1,5 +1,5 @@
 /**
- * Desktop markdown worker (IMPLEMENTATION 2.3, 3.5): `@gitedit/render` (per-block cache, Shiki, KaTeX) and the
+ * Desktop markdown worker: `@gitedit/render` (per-block cache, Shiki, KaTeX) and the
  * `@gitedit/diff` engines; images resolve to `gitedit-asset://`. Warmed right after start (NFR-03).
  */
 import { createRpc, fromWorker, type DomPortLike } from '@gitedit/rpc';

@@ -22,7 +22,7 @@ describe('createWebShell', () => {
     expect(env.navigate).toHaveBeenLastCalledWith('/demo', 'assign');
   });
 
-  it('names the commit the build was made from, when it knows one (F58)', () => {
+  it('names the commit the build was made from, when it knows one', () => {
     expect(createWebShell(false, fakeEnv(), { sourceCommit: 'a'.repeat(40) }).sourceCommit).toBe('a'.repeat(40));
     expect('sourceCommit' in createWebShell(false, fakeEnv(), { sourceCommit: null })).toBe(false);
     // The browser's storage (NFR-05): passed on, never in the demo, which stores nothing.

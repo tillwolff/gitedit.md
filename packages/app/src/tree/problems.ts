@@ -1,5 +1,6 @@
 import type { Observable } from '@gitedit/platform';
 import type { TreeNodeId } from '@gitedit/workspace';
+import { plural } from '../services/format';
 import type { ChecksState, RepoPath } from '../services/types';
 import type { TreeModel } from './model';
 
@@ -15,7 +16,7 @@ import type { TreeModel } from './model';
  *   ("In this folder: …" on a collapsed folder).
  */
 
-export interface ProblemCounts {
+interface ProblemCounts {
   readonly count: number;
   readonly errors: number;
   readonly warnings: number;
@@ -112,10 +113,6 @@ export function rowProblems(model: TreeModel, id: TreeNodeId, counts: ReadonlyMa
     c = path ? counts.get(path) : undefined;
   }
   return c && c.count > 0 ? c : null;
-}
-
-function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 /** The row's `aria-description` part: "3 problems". */

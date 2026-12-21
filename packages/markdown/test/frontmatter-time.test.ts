@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractTitle, readFrontMatter, scanFrontMatter } from '../src/index';
 
 /**
- * What the start of a page can cost its readers (R3-14). The page tree, quick open and the folder listings read the
+ * What the start of a page can cost its readers. The page tree, quick open and the folder listings read the
  * front matter and the first heading of every page of a repository, and a page is text somebody else may have
  * written. Each shape here took time that grew with the square of its length.
  *
@@ -20,7 +20,7 @@ function time(run: () => void): number {
 const fm = (yaml: string, body = '# Body\n'): string => `---\n${yaml}\n---\n${body}`;
 const SPACES = ' '.repeat(64_000);
 
-describe('a front matter value with a long run of spaces or tabs (R3-14)', () => {
+describe('a front matter value with a long run of spaces or tabs', () => {
   // Before: `/[ \t]+$/` walked from every space of the run to its end. 0.8 to 3.4 s for each of these, in each reader.
   it.each([
     ['plain', `a${SPACES}b`, `a${SPACES}b`],
@@ -51,7 +51,7 @@ describe('a front matter value with a long run of spaces or tabs (R3-14)', () =>
   });
 });
 
-describe('a code fence before the first heading (R3-14)', () => {
+describe('a code fence before the first heading', () => {
   it('is closed by a fence as long, for a fence of 60,000 characters and thousands of lines inside it', () => {
     // An expression with the fence's length in it was built for every line inside a fence.
     const fence = '`'.repeat(60_000);
