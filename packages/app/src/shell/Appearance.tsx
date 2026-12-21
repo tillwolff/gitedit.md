@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useObservable, useServices } from '../services/context';
-import type { UserSettings } from '../services/types';
+import { clampContentWidth } from '../services/contentWidth';
 
 /**
  * Appearance hooks (FR-UX-03): light and dark follow the OS, adjustable content width and font size.
@@ -9,7 +9,9 @@ import type { UserSettings } from '../services/types';
  *   `light-dark()` tokens follow the OS live; `light`/`dark` force one theme through `data-theme`.
  * - Content width and font size become CSS custom properties on `<html>`, read by the page column
  *   (`screens/page/read/read.css`) and by anything else that renders page content:
- *   - `--ge-content-width`: `680px` (`normal`, Main.md §2.4) or `880px` (`wide`);
+ *   - `--ge-content-width`: the `contentWidth` setting in px (#180; default 680, Main.md §2.4), clamped by
+ *     `clampContentWidth` (`services/contentWidth.ts`). Dragging the column's edges (`ContentWidthResizers`) sets it
+ *     while the drag lasts and stores it when the drag ends;
  *   - `--ge-content-zoom`: `fontScale / 100` (Settings "Text size": 90/100/110/125), clamped to 0.75–1.5. Page text
  *     only ("Menus and panels keep their size"): Read's article and the Source split preview apply it as CSS `zoom`
  *     (every board size scales together); Edit and Source pass it to the editor as `--ge-ed-text-scale`
@@ -21,8 +23,6 @@ import type { UserSettings } from '../services/types';
  *
  * Mounted once by `App`.
  */
-export const CONTENT_WIDTH_PX: Readonly<Record<UserSettings['contentWidth'], number>> = { normal: 680, wide: 880 };
-
 export function contentZoom(fontScale: number): number {
   if (!Number.isFinite(fontScale) || fontScale <= 0) return 1;
   return Math.min(1.5, Math.max(0.75, fontScale / 100));
@@ -55,7 +55,7 @@ export function AppearanceSync() {
     const el = document.documentElement;
     if (theme === 'system') delete el.dataset['theme'];
     else el.dataset['theme'] = theme;
-    el.style.setProperty('--ge-content-width', `${CONTENT_WIDTH_PX[contentWidth] ?? CONTENT_WIDTH_PX.normal}px`);
+    el.style.setProperty('--ge-content-width', `${clampContentWidth(contentWidth)}px`);
     el.style.setProperty('--ge-content-zoom', String(contentZoom(fontScale)));
     el.style.setProperty('--ge-tree-width', `${clampTreeWidth(treeWidth)}px`);
     el.style.setProperty('--ge-chat-width', `${clampChatWidth(chatWidth)}px`);
