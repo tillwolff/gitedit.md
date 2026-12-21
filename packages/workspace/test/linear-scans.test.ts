@@ -23,7 +23,16 @@ function time(run: () => void): number {
 }
 
 describe('stripHtmlTags', () => {
-  const old = (s: string) => s.replace(/<\/?[A-Za-z][^>]*>/g, '');
+  /** The expression `stripHtmlTags` replaces, applied match by match. */
+  const old = (s: string) => {
+    let out = '';
+    let at = 0;
+    for (const m of s.matchAll(/<\/?[A-Za-z][^>]*>/g)) {
+      out += s.slice(at, m.index);
+      at = m.index + m[0].length;
+    }
+    return out + s.slice(at);
+  };
 
   it('takes out what the expression took out, for every text (property)', () => {
     expect(stripHtmlTags('A <b>bold</b> <br/> <1> < a> </ b> x<y')).toBe('A bold  <1> < a> </ b> x<y');

@@ -127,7 +127,7 @@ describe('diagram XML for AI (FR-AI-26)', () => {
           cells
             .map(
               (c) =>
-                `<mxCell id="${c.id}" value="${c.value.replace('<', '&lt;')}" vertex="1" parent="1"><mxGeometry x="${c.x}" width="10" height="10" as="geometry"/></mxCell>`,
+                `<mxCell id="${c.id}" value="${c.value.replaceAll('<', '&lt;')}" vertex="1" parent="1"><mxGeometry x="${c.x}" width="10" height="10" as="geometry"/></mxCell>`,
             )
             .join('') +
           '</root></mxGraphModel>',

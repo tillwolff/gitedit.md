@@ -86,7 +86,7 @@ try {
     const page = await browser.newPage({ viewport: { width: 1000, height: 900 }, colorScheme: scheme, deviceScaleFactor: 1 });
     page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && report.console.push(`${scheme} ${m.type()}: ${m.text()}`));
     page.on('pageerror', (e) => report.pageErrors.push(`${scheme}: ${e.message}`));
-    await page.goto(`${APP}/harness.html?sandbox=${encodeURIComponent(`${SANDBOX}/index.html`)}`);
+    await page.goto(`${APP}/harness.html`);
     await page.waitForSelector('html[data-ready="true"]', { timeout: 60000 });
     report[scheme] = await page.evaluate(() => {
       const figs = [...document.querySelectorAll('figure.ge-mermaid')];
