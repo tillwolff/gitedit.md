@@ -541,3 +541,44 @@ describe('PageScreen · Edit with git’s conflict markers (FR-GIT-03, FR-GIT-07
     expect(view.querySelector('.ge-conflict')).toBeTruthy();
   });
 });
+
+describe('PageScreen · a page too complex for the Markdown parser (R3-15, #186)', { timeout: 20_000 }, () => {
+  afterEach(() => cleanup());
+  /** The mock's page of 130 quotes inside each other: deeper than the parser's nesting limit. */
+  const NESTED = 'docs/runbooks/nested-quotes.md';
+
+  it('Read shows its text as it is written, under a notice that says why', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0, seedTooComplex: true });
+    mount(services, `#/page?path=${encodeURIComponent(NESTED)}&mode=read`);
+    expect(await screen.findByText('This page is shown as plain Markdown.')).toBeTruthy();
+    expect(screen.getByText(/Its Markdown is nested more than 128 levels deep\. Its text is shown as it is written\./)).toBeTruthy();
+    const plain = document.querySelector('.ge-plain-source');
+    expect(plain?.textContent).toBe(services.mock.pageText(NESTED));
+    expect(document.querySelector('blockquote')).toBeNull();
+  });
+
+  it('Edit shows its Markdown source only: no visual editor, no preview and no way back to them', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0, seedTooComplex: true });
+    mount(services, `#/page?path=${encodeURIComponent(NESTED)}&mode=edit`);
+    expect(await screen.findByTestId('screen-page-source')).toBeTruthy();
+    const source = await screen.findByRole('textbox', { name: 'Markdown source' });
+    expect(source.textContent).toContain('# Nested quotes');
+    expect(screen.getByText(/You can still edit its Markdown here\./)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Page editor' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Split/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close source, back to the visual editor' })).toBeNull();
+    // Mod+/ does not open the visual editor either.
+    key('/', { ctrlKey: true, code: 'Slash' });
+    await sleep(50);
+    expect(screen.getByTestId('screen-page-source')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Page editor' })).toBeNull();
+  });
+
+  it('opens a page that is not too complex as before', async () => {
+    const services = createMockServices({ startWithRepository: true, latencyMs: 0, seedTooComplex: true });
+    mount(services, `#/page?path=${encodeURIComponent(DEPLOY)}&mode=edit`);
+    expect(await screen.findByRole('textbox', { name: 'Page editor' })).toBeTruthy();
+    expect(screen.queryByText('This page is shown as plain Markdown.')).toBeNull();
+  });
+});

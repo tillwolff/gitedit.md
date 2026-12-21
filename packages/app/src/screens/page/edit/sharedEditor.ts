@@ -264,6 +264,10 @@ export function applyHeldFix(shared: SharedEditor, held: HeldFix): boolean {
  */
 function applyIncoming(e: Internal, ev: Parameters<Parameters<PageEditSession['incoming']['subscribe']>[0]>[0]): void {
   if (ev.text === e.doc.text) return;
+  // R3-15, #186: the session found the new text too complex for the Markdown parser (a pull brought it) and says so
+  // before it hands it over: the visual editor would parse it on this thread at once, Source does not parse it. The
+  // page screen then keeps the editor in Source.
+  if (e.session.state.get().tooComplex && e.controller && e.controller.mode !== 'source') e.controller.setMode('source');
   const userEvent = ev.reason === 'fix' ? FIX_USER_EVENT : ev.reason === 'ai' ? AI_USER_EVENT : ev.reason;
   if (!applyIncomingFix(e, ev.edits, ev.text, ev.addToHistory, userEvent)) e.doc.reload(ev.text, { addToHistory: ev.addToHistory });
 }

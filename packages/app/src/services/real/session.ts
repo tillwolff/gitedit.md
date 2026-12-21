@@ -2,6 +2,7 @@ import { basename, Emitter, GitEditError, ValueStore, type RelPath } from '@gite
 import { applyResolutions, mergeTexts, type MergeDocument, type Resolution } from '@gitedit/diff';
 import { applyEdits, describeEncoding, diffToEdit, mapEncoding, type FileEncoding, type TextEdit } from '@gitedit/text';
 import { diffTextEdits } from '@gitedit/workspace';
+import { markdownRefusalMessage } from '@gitedit/markdown';
 import { takeDiskText, type DiskFile, type DiskTake, type PageFile } from '../../workers/api';
 import { toAppErrorView } from '../errors';
 import type { FileMarks } from '../changeMarks';
@@ -189,6 +190,7 @@ export class RealPageSession {
       flush: () => this.flush(),
       putBack: () => this.putBack(),
       resolveConflict: (r) => this.resolveConflict(r),
+      checkMarkdown: () => this.checkMarkdown(),
       incoming: this.incoming,
       conflictMarkersChanged: this.conflictMarkersChanged,
       applyAiEdit: (edits, o) => this.applyAiEdit(edits, o.by, o.expect, o.created),
@@ -563,6 +565,24 @@ export class RealPageSession {
     this.#deps.onClosed(this);
   }
 
+  // --- the parser's limits (R3-15, #186) -----------------------------------------------------------------------------
+  /**
+   * Whether the Markdown parser may be given `text` (by default the session's text): the main thread's parse guard
+   * answers, and `state.tooComplex` says why not. The editor then shows the page in Source only. A guard that fails
+   * for another reason (not the page's) leaves the page as it was.
+   */
+  async checkMarkdown(text: string = this.text): Promise<void> {
+    let reason: string | null;
+    try {
+      const refusal = await this.#deps.ctx.pages.check(text);
+      reason = refusal ? markdownRefusalMessage(refusal) : null;
+    } catch (err) {
+      this.#deps.ctx.onError(err);
+      return;
+    }
+    if ((this.state.get().tooComplex ?? null) !== reason) this.state.update((s) => ({ ...s, tooComplex: reason }));
+  }
+
   // --- disk changes ------------------------------------------------------------------------------------------------
   /**
    * FR-REPO-09, D-36: the file changed or was deleted on disk (not by this session). `own`: GitEdit's own git operation
@@ -618,6 +638,11 @@ export class RealPageSession {
         return;
       }
       const take: DiskTake = { next: r.conflict ? ours : (r.merged ?? r.file.text), edits: r.edits, conflict: r.conflict };
+      // A page that arrives too complex for the Markdown parser (a pull brought it, R3-15) goes to the editor only after
+      // the session says so: the editor then shows it in Source before it gets the text, never in the visual editor.
+      await this.checkMarkdown(take.next);
+      if (this.closedForGood || this.#conflict) return;
+      if (this.disk !== disk || this.state.get().deleted !== deleted) continue;
       if (this.text === ours) return this.#applyDiskTake(r.file, take, own);
       const carried = rebaseDiskTake(ours, this.text, take);
       if (carried) return this.#applyDiskTake(r.file, carried, own);

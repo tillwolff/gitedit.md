@@ -83,7 +83,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
         ...(position ? { position } : {}),
       });
       adoptController(shared, ctl);
-      if (t?.anchor) ctl.scrollToHeading(t.anchor);
+      if (t?.anchor) scrollToHeading(ctl, p.session, t.anchor);
       if (takeFocusOnOpen(p.page.path)) {
         const end = shared.doc.text.length;
         ctl.setPosition({ selection: { anchor: end, head: end } });
@@ -91,7 +91,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
       }
     } else {
       ctl.setMode(em);
-      if (t?.anchor) ctl.scrollToHeading(t.anchor);
+      if (t?.anchor) scrollToHeading(ctl, p.session, t.anchor);
       else if (t && !samePosition(t, shared.lastReported)) ctl.setPosition(t);
       else if (shared.stash) ctl.setPosition(shared.stash);
       if (takeFocus(shared)) ctl.focus();
@@ -119,7 +119,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
     if (!editor || target === applied.current) return;
     applied.current = target;
     if (!target) return;
-    if (target.anchor) editor.scrollToHeading(target.anchor);
+    if (target.anchor) scrollToHeading(editor, latest.current.props.session, target.anchor);
     else if (!samePosition(target, shared.lastReported)) editor.setPosition(target);
   }, [editor, target, shared]);
 
@@ -173,7 +173,7 @@ export function usePageEditor(props: PageModeViewProps, slot: RefObject<HTMLDivE
         fromPage: latest.current.props.page.path,
         href: e.href,
         kind: 'link',
-        scrollToAnchor: (id) => editor.scrollToHeading(id.replace(/^#/, '')),
+        scrollToAnchor: (id) => scrollToHeading(editor, latest.current.props.session, id.replace(/^#/, '')),
       });
     });
   }, [editor, services]);
@@ -299,4 +299,12 @@ function startPosition(shared: SharedEditor, target: PagePosition | null): Edito
   const sel = shared.session.initial.selection;
   if (!shared.initialApplied && sel) return { selection: sel };
   return null;
+}
+
+/**
+ * Goes to a heading of the page, which the editor finds by parsing the page: not for a page the Markdown parser must
+ * not be given (R3-15, #186), which stays where it is.
+ */
+function scrollToHeading(editor: EditorController, session: PageModeViewProps['session'], anchor: string): void {
+  if (!session.state.get().tooComplex) editor.scrollToHeading(anchor);
 }

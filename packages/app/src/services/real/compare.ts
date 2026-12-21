@@ -196,10 +196,10 @@ export function createCompareService(core: GitCore): CompareService {
     await Promise.all(
       unknown.slice(0, MAX_TITLE_READS).map(async (f) => {
         const text = await (f.status === 'D' ? sideText(core, base, f.oldPath ?? f.path) : sideText(core, compare, f.path)).catch(() => null);
-        titles.set(f.path, await markdownTitle(text ?? '', f.path));
+        titles.set(f.path, await markdownTitle(text ?? '', f.path, ctx.pages));
       }),
     );
-    for (const f of unknown) if (!titles.has(f.path)) titles.set(f.path, await markdownTitle('', f.path));
+    for (const f of unknown) if (!titles.has(f.path)) titles.set(f.path, await markdownTitle('', f.path, ctx.pages));
     return titles;
   };
 

@@ -473,3 +473,13 @@
   text-decoration: underline 2px var(--ge-ink);
   text-underline-offset: 3px;
 }
+/* A page the Markdown parser is not given (R3-15, #186): its text as it is written, wrapped like Source. */
+.ge-plain-source {
+  margin: 0;
+  font-family: var(--ge-font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: none;
+}

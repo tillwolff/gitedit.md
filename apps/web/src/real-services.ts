@@ -1,5 +1,6 @@
 import { trustedWorkerUrl, webRepoFolder, webRepoHost } from '@gitedit/app';
 import { composeRealServices, type RealServicesComposition } from '@gitedit/app/services/real';
+import { createPageParser, spawnParseWorker } from '@gitedit/app/workers/parse';
 import type { ChecksWorkerApi, ChecksWorkerEvents, MarkdownWorkerApi, WorkspaceWorkerApi, WorkspaceWorkerEvents } from '@gitedit/app/workers/api';
 import { GitEditError, isAllowedExternalUrl, type OsId } from '@gitedit/platform';
 import { localFoldersSupported } from '@gitedit/platform-web';
@@ -109,6 +110,9 @@ export function startRealServices(o: {
     host,
     // No `ready`: the stand-ins' calls wait for the host ports themselves, so the start page's calls start nothing.
     workers: deferred.workers,
+    // Pages are checked in a parse worker of this tab (started on first use) before it parses them or the markdown
+    // worker does (R3-15, #186).
+    pages: createPageParser({ spawn: spawnParseWorker }),
     accounts: o.repo.accounts(),
     // The web app's folders are its own (`/repos/<host>+<owner>+<name>`): rows show the git host instead.
     displayPath: (absPath) => webRepoHost(absPath) ?? (localFolderIdOf(absPath) !== null ? LOCAL_FOLDER_LABEL : absPath),

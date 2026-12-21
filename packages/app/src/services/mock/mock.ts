@@ -32,7 +32,8 @@ import { UndoStack, applyResolutions, mergeTexts, type MergeDocument, type Merge
 import { diagramFormatOf } from '@gitedit/drawio';
 import { takeDiskText } from '../../workers/api';
 import { createFullTextIndex } from '@gitedit/search';
-import { buildSourceMap, parse } from '@gitedit/markdown';
+import { buildSourceMap, markdownRefusalMessage, parse, parseWithinLimits } from '@gitedit/markdown';
+import { plainPageRender } from '../plainPage';
 import type { PhrasingContent } from 'mdast';
 import type {
   AppErrorView,
@@ -142,7 +143,14 @@ import { previewTypeOf } from '../fileTypes';
 import { unusedFilesView } from '../unusedFiles';
 import { mockSampleFiles, SAMPLE_MERGE_FILE_CONFLICTS, SAMPLE_PAGE } from './data/files';
 import { createMockChecks, type MockChecks } from './checks';
-import { DEPLOY_MD_WITH_PROBLEMS, MOCK_CHECKS_JSON, MOCK_CHECKS_JSON_BROKEN, MOCK_PROBLEM_PAGES, MOCK_PROJECT_DICTIONARY } from './data/problems';
+import {
+  DEPLOY_MD_WITH_PROBLEMS,
+  MOCK_CHECKS_JSON,
+  MOCK_CHECKS_JSON_BROKEN,
+  MOCK_PROBLEM_PAGES,
+  MOCK_PROJECT_DICTIONARY,
+  MOCK_TOO_COMPLEX_PAGE,
+} from './data/problems';
 import type { DiagramRendererLike } from '../diagramRendering';
 import type { HunspellData } from '@gitedit/spell';
 import { DEFAULT_AI_SETTINGS } from '../aiDefaults';
@@ -183,6 +191,11 @@ export interface MockOptions {
   readonly notRun?: { readonly hooks: boolean; readonly signing: boolean };
   /** Files the web app's clone left out as too large for the browser (dev:web `&web-left-out=1`; WebLeftOut). */
   readonly leftOut?: readonly string[];
+  /**
+   * A page nested deeper than the Markdown parser's limit (R3-15, #186; dev:web `&too-complex=1`; PageTooComplexRead,
+   * PageTooComplexEdit): Read shows it as its text and Edit as its Markdown source, as the real services do.
+   */
+  readonly seedTooComplex?: boolean;
   /** Artificial latency per call in ms (dev:web uses ~60 ms; tests 0). */
   readonly latencyMs?: number;
   /** Start with `acme/platform` open (skips Welcome). */
@@ -431,6 +444,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
     editedAt: p.editedAt ?? null,
   });
   const pages = new Map<string, PageState>(MOCK_PAGES.map((p) => [p.path, pageState(p)]));
+  if (options.seedTooComplex) pages.set(MOCK_TOO_COMPLEX_PAGE.path, pageState(MOCK_TOO_COMPLEX_PAGE));
   /** Repository files outside the docs root (`.gitedit/checks.json`, `.gitedit/dictionary.txt`); edited by the checks. */
   const repoFiles = new Map<string, string>();
   if (options.seedProblems) {
@@ -2571,9 +2585,10 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             lastCommit: lastCommitView(p),
             hasPreviousVersion: p.lastCommit !== null,
             fileInfo: fileInfo(),
-            rendered: renderOf(path, text),
+            rendered: tooComplexOf(text) === null ? renderOf(path, text) : plainPageRender(path, text),
             oid: sha('0000000'),
             readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
+            tooComplex: tooComplexOf(text),
           };
         }),
       render: (request) =>
@@ -2654,6 +2669,7 @@ export function createMockServices(options: MockOptions = {}): MockAppServices {
             readOnlyReason: options.readOnly ? MOCK_READ_ONLY_REASON : null,
             error: null,
             movedTo: null,
+            tooComplex: tooComplexOf(sessions.get(path)?.text ?? p.text),
           });
           const incoming = new Emitter<{
             edits: readonly { from: number; to: number; insert: string }[];
@@ -3800,4 +3816,13 @@ function createMockWindowFrame(): WindowFrameService {
     },
     async close() {},
   };
+}
+
+/**
+ * Why the Markdown parser is not given `text`, as the real services' parse guard says it (R3-15, #186), without its
+ * time limit: the mock's pages are its own, and the seeded one is past the nesting limit. `null`: it is rendered.
+ */
+function tooComplexOf(text: string): string | null {
+  const r = parseWithinLimits(text);
+  return 'refusal' in r ? markdownRefusalMessage(r.refusal) : null;
 }
