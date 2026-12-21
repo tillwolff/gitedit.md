@@ -33,6 +33,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   display: flex;
   justify-content: center;
   box-sizing: border-box;
@@ -422,6 +423,7 @@
   margin: 10px 0 0;
   padding: 0 20px 8px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   list-style: none;
 }
 .ge-settings-langs__row {
@@ -535,6 +537,7 @@
   margin: 12px 0 0;
   padding: 4px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   list-style: none;
   border: 1px solid var(--ge-border-subtle);
   border-radius: var(--ge-radius-10);
@@ -677,6 +680,7 @@
   list-style: none;
   max-height: min(420px, 50vh);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border: 1px solid var(--ge-border);
   border-radius: var(--ge-radius-8);
 }
@@ -942,6 +946,7 @@
   flex: 1 1 auto;
   min-height: 160px;
   overflow: auto;
+  scrollbar-gutter: stable;
   border-top: 1px solid var(--ge-border-subtle);
 }
 .ge-ai-activity__row {

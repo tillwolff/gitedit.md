@@ -24,8 +24,12 @@ How to keep it (AGENTS.md "Release notes"):
 - Choose how wide the text of a page is in Read and Edit: drag either edge of the page to make room for wide tables,
   diagrams and code, or narrow it for long text; a double-click on the edge goes back to the default width. Settings
   › Appearance › Page width switches between Default, Full width and your Custom width, and shows the width you chose.
+- Scrollbars are slimmer and no longer have arrow buttons at their ends.
 
 ### Fixed
+
+- Settings no longer shows a second scrollbar for the whole window next to its own.
+- Text and lists no longer shift sideways when a scrollbar appears or disappears.
 
 - The AI assistant now reads the text of PDF files in your repository. Before, it often said a PDF had no readable
   text.

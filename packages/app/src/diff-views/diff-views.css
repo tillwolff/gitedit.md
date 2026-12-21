@@ -111,6 +111,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   position: relative;
 }
 .ge-dv-body:focus-visible {

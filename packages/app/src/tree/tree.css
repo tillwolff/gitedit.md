@@ -5,6 +5,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overflow-x: hidden;
   box-sizing: border-box;
   padding: 0 8px;

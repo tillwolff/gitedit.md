@@ -10,6 +10,7 @@
   display: flex;
   flex-direction: column;
   overflow: auto;
+  scrollbar-gutter: stable;
   background: var(--ge-paper);
   color: var(--ge-ink);
   font-family: var(--ge-font-sans);
