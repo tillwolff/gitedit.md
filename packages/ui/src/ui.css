@@ -4,6 +4,39 @@
  * [data-selected], [data-focused], [data-disabled], [data-open]); `.is-*` classes force a state (gallery previews).
  */
 
+/* ============================================================== scrollbars
+   One slim scrollbar everywhere, without the arrow buttons of the Windows classic scrollbar: a 10 px gutter, a 6 px
+   rounded thumb on a transparent track. Every vertical scroll area also sets `scrollbar-gutter: stable`, so content
+   never moves sideways when its scrollbar appears or goes away. Chromium ignores the ::-webkit-scrollbar pseudo
+   elements on an element that sets `scrollbar-width` or `scrollbar-color`, so those are only used where the pseudo
+   elements do not exist (Firefox, whose thin scrollbar has no arrows either). */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: var(--ge-text-faint) padding-box;
+}
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--ge-text-dim);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ge-text-faint) transparent;
+  }
+}
+
 /* ============================================================== utilities */
 .ge-visually-hidden {
   position: absolute;
@@ -1143,6 +1176,7 @@
 .ge-dialog-panel__body {
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-dialog-panel__body--padded {
   display: flex;
@@ -1363,6 +1397,14 @@
 
 /* switch (Settings board): track 40 × 24 r12, on ink / off grey; knob 18, inverse colour, 3px inset, slides 16px.
    Dark: the off track is one step lighter than the board's grey, so it keeps 3:1 against the page. */
+/* Checkbox, switch and radio are positioned so React Aria's visually hidden <input> (position: absolute, 1 × 1) stays
+   inside the control. Without it, the input escapes its scroll area to the window and makes the whole window scroll
+   (a second scrollbar on Settings). */
+.ge-checkbox,
+.ge-switch,
+.ge-radio {
+  position: relative;
+}
 .ge-switch {
   display: inline-flex;
   align-items: center;
@@ -1597,6 +1639,7 @@
   box-sizing: border-box;
   outline: none;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-listbox--panel {
   background: var(--ge-surface-panel);

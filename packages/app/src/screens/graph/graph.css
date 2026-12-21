@@ -178,6 +178,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 .ge-graph-list {
   position: relative;
@@ -388,6 +389,7 @@
 .ge-graph-commit__message.is-expanded {
   max-height: min(320px, 40vh);
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
 }
 .ge-graph-commit__subject.is-clamped,
@@ -489,6 +491,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   padding: 12px 8px 16px;
 }
 .ge-graph-files__head {
@@ -535,6 +538,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-graph-state__box {
   max-width: 460px;

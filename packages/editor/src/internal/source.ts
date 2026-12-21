@@ -41,7 +41,7 @@ const theme = EditorView.theme({
     fontSize: 'calc(12.5px * var(--ge-ed-text-scale, 1))',
   },
   '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': { fontFamily: 'var(--ge-font-mono)', lineHeight: 'calc(22px * var(--ge-ed-text-scale, 1))', overflow: 'auto' },
+  '.cm-scroller': { fontFamily: 'var(--ge-font-mono)', lineHeight: 'calc(22px * var(--ge-ed-text-scale, 1))', overflow: 'auto', scrollbarGutter: 'stable' },
   '.cm-content': { padding: '8px 0 40vh', caretColor: 'var(--ge-ink, #0a0a0a)' },
   '.cm-line': { padding: '0 16px 0 0' },
   '.cm-gutters': { backgroundColor: 'transparent', border: 'none', color: 'var(--ge-text-gutter, #767676)' },

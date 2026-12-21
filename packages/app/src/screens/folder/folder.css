@@ -9,6 +9,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-folder-index__article {
   width: 720px;

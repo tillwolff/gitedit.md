@@ -34,6 +34,7 @@
   flex-grow: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 .ge-dsp__group-heading {
   margin: 0;

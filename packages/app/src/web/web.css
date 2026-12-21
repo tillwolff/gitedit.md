@@ -420,6 +420,7 @@
 .ge-left-out__list {
   max-height: 240px;
   overflow: auto;
+  scrollbar-gutter: stable;
   margin: 0;
   padding: 8px 12px;
   list-style: none;
